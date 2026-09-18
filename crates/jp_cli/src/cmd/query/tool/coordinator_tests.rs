@@ -170,6 +170,38 @@ fn joins_reasoning_falls_back_to_the_defaults_block_for_an_unconfigured_tool() {
 }
 
 #[test]
+fn the_global_style_hides_a_tool_with_no_configuration() {
+    let opted_out = ToolConfig::from_partial(
+        jp_config::conversation::tool::PartialToolConfig {
+            source: Some(ToolSource::Builtin { tool: None }),
+            style: Some(PartialDisplayStyleConfig {
+                hidden: Some(false),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        vec![],
+    )
+    .expect("valid tool config");
+
+    let mut tools_config = jp_config::AppConfig::new_test().conversation.tools;
+    tools_config.defaults.style.hidden = true;
+    tools_config.insert("opted_out".to_string(), opted_out);
+
+    let coordinator = ToolCoordinator::new(tools_config, empty_executor_source());
+
+    // The control: a tool setting `hidden = false` itself still overrides the
+    // `'*'` block, so the claim below is about the missing entry rather than
+    // about the defaults being read nowhere.
+    assert!(!coordinator.is_hidden("opted_out"));
+
+    // An MCP server's tools are the ordinary case for this: nothing names them
+    // under `conversation.tools`, so the `'*'` block is the only thing that can
+    // hide them.
+    assert!(coordinator.is_hidden("never_configured"));
+}
+
+#[test]
 fn test_question_target_nonexistent_tool() {
     let coordinator = ToolCoordinator::new(
         jp_config::AppConfig::new_test().conversation.tools,

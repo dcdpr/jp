@@ -464,10 +464,7 @@ impl ToolCoordinator {
     }
 
     pub fn parameter_style(&self, tool_name: &str) -> ParametersStyle {
-        self.tools_config
-            .get(tool_name)
-            .map(|c| c.style().parameters.clone())
-            .unwrap_or_default()
+        self.tools_config.style(tool_name).parameters.clone()
     }
 
     /// Return the name the tool is invoked under.
@@ -691,9 +688,7 @@ impl ToolCoordinator {
     }
 
     pub fn is_hidden(&self, tool_name: &str) -> bool {
-        self.tools_config
-            .get(tool_name)
-            .is_some_and(|cfg| cfg.style().hidden)
+        self.tools_config.style(tool_name).hidden
     }
 
     /// Whether this tool's chrome joins the reasoning region it was called
@@ -1289,22 +1284,11 @@ impl ToolCoordinator {
                         .map(|t| t.tool_name.clone())
                         .unwrap_or_default();
                     let is_error = response.result.is_err();
-                    let (inline_results, results_file_link) = self
-                        .tools_config
-                        .get(&tool_name)
-                        .map(|c| {
-                            (
-                                c.style().inline_results(is_error).clone(),
-                                c.style().results_file_link(is_error).clone(),
-                            )
-                        })
-                        .unwrap_or_default();
+                    let style = self.tools_config.style(&tool_name);
+                    let inline_results = style.inline_results(is_error).clone();
+                    let results_file_link = style.results_file_link(is_error).clone();
 
-                    let is_hidden = self
-                        .tools_config
-                        .get(&tool_name)
-                        .is_some_and(|cfg| cfg.style().hidden);
-                    if !is_hidden {
+                    if !self.is_hidden(&tool_name) {
                         tool_renderer.render_result(&response, &inline_results, &results_file_link);
                     }
 
@@ -1616,24 +1600,13 @@ impl ToolCoordinator {
         match result {
             ExecutorResult::Completed(response) => {
                 let is_error = response.result.is_err();
-                let (inline_results, results_file_link) = self
-                    .tools_config
-                    .get(&tool.tool_name)
-                    .map(|c| {
-                        (
-                            c.style().inline_results(is_error).clone(),
-                            c.style().results_file_link(is_error).clone(),
-                        )
-                    })
-                    .unwrap_or_default();
+                let style = self.tools_config.style(&tool.tool_name);
+                let inline_results = style.inline_results(is_error).clone();
+                let results_file_link = style.results_file_link(is_error).clone();
 
                 match self.result_mode(&tool.tool_name) {
                     ResultMode::Unattended => {
-                        let is_hidden = self
-                            .tools_config
-                            .get(&tool.tool_name)
-                            .is_some_and(|cfg| cfg.style().hidden);
-                        if !is_hidden {
+                        if !self.is_hidden(&tool.tool_name) {
                             tool_renderer.render_result(
                                 &response,
                                 &inline_results,
@@ -1681,11 +1654,7 @@ impl ToolCoordinator {
                                 );
                             }
                         } else {
-                            let is_hidden = self
-                                .tools_config
-                                .get(&tool.tool_name)
-                                .is_some_and(|cfg| cfg.style().hidden);
-                            if !is_hidden {
+                            if !self.is_hidden(&tool.tool_name) {
                                 tool_renderer.render_result(
                                     &response,
                                     &inline_results,

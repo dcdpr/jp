@@ -578,6 +578,43 @@ fn tool_style_overrides_the_global_default_per_field() {
 }
 
 #[test]
+fn the_global_style_applies_to_a_tool_with_no_entry() {
+    use crate::{
+        PartialAppConfig,
+        conversation::tool::style::{InlineResults, PartialDisplayStyleConfig},
+        util::build,
+    };
+
+    let mut partial = PartialAppConfig::new_test();
+    partial.conversation.tools.defaults.style.hidden = Some(true);
+    partial.conversation.tools.defaults.style.inline_results = Some(InlineResults::Off);
+    partial
+        .conversation
+        .tools
+        .tools
+        .insert("my_tool".to_owned(), PartialToolConfig {
+            source: Some(ToolSource::Local { tool: None }),
+            style: Some(PartialDisplayStyleConfig {
+                hidden: Some(false),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+    let config = build(partial).unwrap();
+    let tools = &config.conversation.tools;
+
+    // The control: a named tool still overrides the `'*'` block field by field.
+    assert!(!tools.style("my_tool").hidden);
+    assert_eq!(tools.style("my_tool").inline_results, InlineResults::Off);
+
+    // A tool an MCP server supplies has no entry here at all, and the `'*'`
+    // block is the only place its style can come from.
+    assert!(tools.style("unnamed").hidden);
+    assert_eq!(tools.style("unnamed").inline_results, InlineResults::Off);
+}
+
+#[test]
 fn resolved_tool_style_omits_fields_taken_from_the_global_defaults() {
     use crate::{PartialAppConfig, conversation::tool::style::InlineResults, util::build};
 

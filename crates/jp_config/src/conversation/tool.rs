@@ -149,6 +149,21 @@ impl ToolsConfig {
             })
     }
 
+    /// Get the display style that applies to `name`.
+    ///
+    /// A tool with no configuration of its own is styled by the global `*`
+    /// block, exactly like one that has a configuration but sets no style keys.
+    /// A tool an MCP server supplies is the ordinary case: nothing names it
+    /// under `conversation.tools`, so the `*` block is the only place its style
+    /// can come from.
+    #[must_use]
+    pub fn style(&self, name: &str) -> &style::DisplayStyleConfig {
+        self.tools
+            .get(name)
+            .and_then(|tool| tool.style.as_ref())
+            .unwrap_or(&self.defaults.style)
+    }
+
     /// Returns `true` if a tool with the given name is configured.
     #[must_use]
     pub fn contains(&self, name: &str) -> bool {
