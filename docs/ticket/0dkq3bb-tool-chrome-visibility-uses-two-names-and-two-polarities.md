@@ -1,7 +1,7 @@
 # Tool chrome visibility uses two names and two polarities
 
 - **Status**: Todo
-- **Kind**: Enhancement
+- **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-09-07
 
@@ -10,10 +10,10 @@ directions:
 
 ```toml
 [style.tool_call]
-show = false                          # global: hide tool chrome
+show = false # global: hide tool chrome
 
 [conversation.tools.cargo_test.style]
-hidden = true                         # per-tool: hide tool chrome
+hidden = true # per-tool: hide tool chrome
 ```
 
 `show = false` and `hidden = true` mean the same thing.
@@ -35,10 +35,10 @@ pick a side:
 
 ```toml
 [style.tool_call.progress]
-stderr_rows = "auto"        # global: is there a window, how tall
+stderr_rows = "auto" # global: is there a window, how tall
 
 [conversation.tools.cargo_test.style]
-print_stderr = false        # per-tool: does this tool feed it
+print_stderr = false # per-tool: does this tool feed it
 ```
 
 That pair is positive at both levels, which is the convention this ticket
@@ -54,7 +54,7 @@ and inverts:
 
 ```toml
 [conversation.tools.cargo_test.style]
-show = false                          # was: hidden = true
+show = false # was: hidden = true
 ```
 
 Double negatives in config are worse than the inconsistency, which is the

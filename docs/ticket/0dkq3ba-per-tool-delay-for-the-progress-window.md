@@ -1,7 +1,7 @@
 # Per-tool delay for the progress window
 
 - **Status**: Todo
-- **Kind**: Enhancement
+- **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-09-07
 
