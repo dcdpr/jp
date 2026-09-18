@@ -140,6 +140,60 @@ fn flushing_a_shaded_canvas_waits_for_the_printer() {
 }
 
 #[test]
+fn an_owned_prompt_canvas_carries_the_reasoning_background() {
+    // The inline reply widget owns its output stream instead of borrowing one,
+    // so it takes a different route out of the prompter than the menus do.
+    let (prompter, out) = prompter_with_output(MockPromptBackend::new());
+    prompter.set_background(Some(terminal_region()));
+
+    {
+        let mut canvas = prompter.owned_canvas();
+        canvas.write_all(b"Edit result before delivery").unwrap();
+    }
+    prompter.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "\x1b[48;5;236mEdit result before delivery\x1b[49m"
+    );
+}
+
+#[test]
+fn an_owned_prompt_canvas_outside_a_reasoning_block_is_unshaded() {
+    let (prompter, out) = prompter_with_output(MockPromptBackend::new());
+
+    {
+        let mut canvas = prompter.owned_canvas();
+        canvas.write_all(b"Edit result before delivery").unwrap();
+    }
+    prompter.printer.flush();
+
+    assert_eq!(*out.lock(), "Edit result before delivery");
+}
+
+#[test]
+fn the_inline_editor_shades_through_the_owned_canvas() {
+    // The two tests above drive the canvas directly, so they hold even while a
+    // prompt method still reaches for a bare owned writer. This one goes
+    // through `edit_result`, whose widget renders the whole prompt itself.
+    let (prompter, out) = prompter_with_output(
+        MockPromptBackend::new()
+            .with_reply_echo("Edit result before delivery")
+            .with_reply_outcomes([ReplyOutcome::Submit("edited".to_owned())]),
+    );
+    prompter.set_background(Some(terminal_region()));
+
+    let edited = prompter.edit_result("original").expect("the mock submits");
+    prompter.printer.flush();
+
+    assert_eq!(edited.as_deref(), Some("edited"));
+    assert_eq!(
+        *out.lock(),
+        "\x1b[48;5;236mEdit result before delivery\x1b[49m"
+    );
+}
+
+#[test]
 fn clearing_the_background_unshades_later_prompts() {
     let (prompter, out) = prompter_with_output(MockPromptBackend::new());
 

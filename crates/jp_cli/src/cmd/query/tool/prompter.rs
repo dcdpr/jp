@@ -11,7 +11,7 @@
 //! The `jp_llm` crate remains pure.
 
 use std::{
-    fmt::Write as _,
+    fmt::{self, Write as _},
     io::{self, Write as _},
     sync::{Arc, Mutex, PoisonError},
 };
@@ -150,6 +150,61 @@ impl Drop for PromptCanvas<'_> {
     }
 }
 
+/// A [`fmt::Write`] view of an owned byte stream.
+///
+/// [`ShadedWriter`] shades text and the inline reply widget takes ownership of
+/// a byte writer; this is the seam between the two.
+struct ByteSink(Box<dyn io::Write + Send>);
+
+impl fmt::Write for ByteSink {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.0.write_all(s.as_bytes()).map_err(|_err| fmt::Error)
+    }
+}
+
+/// An owned prompt writer carrying the reasoning background, when one is open.
+///
+/// Serves the widgets that take ownership of their output stream rather than
+/// borrowing one, which is everything reached through
+/// [`PromptBackend::inline_reply`].
+struct OwnedPromptCanvas {
+    /// The owned stream, shaded with the open block's background.
+    writer: ShadedWriter<ByteSink>,
+}
+
+impl OwnedPromptCanvas {
+    fn new(output: Box<dyn io::Write + Send>, background: &DefaultBackground) -> Self {
+        Self {
+            writer: ShadedWriter::new(ByteSink(output), background),
+        }
+    }
+}
+
+impl io::Write for OwnedPromptCanvas {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let text = str::from_utf8(buf).map_err(io::Error::other)?;
+        self.writer.write_str(text).map_err(io::Error::other)?;
+        Ok(buf.len())
+    }
+
+    /// A widget flushes before it reads a key, and on this path a flush is a
+    /// barrier rather than a buffer drain: it blocks until the printer's worker
+    /// has written everything queued ahead of it.
+    /// Shading decorates the writer and must not swallow that.
+    fn flush(&mut self) -> io::Result<()> {
+        self.writer.get_mut().0.flush()
+    }
+}
+
+impl Drop for OwnedPromptCanvas {
+    /// Close the background here rather than at the end of each prompt: a
+    /// prompt can end by cancellation or by an error, and a background left
+    /// open paints everything printed after it.
+    fn drop(&mut self) {
+        let _err = self.writer.finish();
+    }
+}
+
 impl ToolPrompter {
     /// Creates a new tool prompter with a custom prompt backend.
     ///
@@ -194,6 +249,22 @@ impl ToolPrompter {
                 PromptCanvas::Shaded(Box::new(ShadedWriter::new(writer, background)))
             }
             None => PromptCanvas::Plain(writer),
+        }
+    }
+
+    /// An owned prompt writer shaded with the open reasoning block, if there is
+    /// one.
+    fn owned_canvas(&self) -> Box<dyn io::Write + Send> {
+        let writer = self.printer.owned_prompt_writer();
+
+        match self
+            .background
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            Some(background) => Box::new(OwnedPromptCanvas::new(writer, background)),
+            None => writer,
         }
     }
 
@@ -463,7 +534,7 @@ impl ToolPrompter {
     fn inline_edit(&self, message: &str, seed: &str) -> Result<InlineEditResult, Error> {
         let mut text = seed.to_owned();
         loop {
-            let output = self.printer.owned_prompt_writer();
+            let output = self.owned_canvas();
             match self
                 .prompt_backend
                 .inline_reply(message, &text, self.edit_mode, true, None, output)

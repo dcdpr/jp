@@ -216,6 +216,7 @@ impl PromptBackend for TerminalPromptBackend {
 pub struct MockPromptBackend {
     inline_responses: Mutex<VecDeque<char>>,
     reply_outcomes: Mutex<VecDeque<ReplyOutcome>>,
+    reply_echo: Mutex<Option<String>>,
     text_responses: Mutex<VecDeque<String>>,
     select_responses: Mutex<VecDeque<String>>,
     password_responses: Mutex<VecDeque<String>>,
@@ -241,6 +242,17 @@ impl MockPromptBackend {
     #[must_use]
     pub fn with_reply_outcomes(self, outcomes: impl IntoIterator<Item = ReplyOutcome>) -> Self {
         *self.reply_outcomes.lock() = outcomes.into_iter().collect();
+        self
+    }
+
+    /// Render `text` to the output stream `inline_reply` is handed, before it
+    /// returns its scripted outcome.
+    ///
+    /// The real widget draws to that stream; a mock that never writes to it
+    /// leaves any decorator wrapped around it unobservable.
+    #[must_use]
+    pub fn with_reply_echo(self, text: impl Into<String>) -> Self {
+        *self.reply_echo.lock() = Some(text.into());
         self
     }
 
@@ -294,8 +306,12 @@ impl PromptBackend for MockPromptBackend {
         _edit_mode: ReplyEditMode,
         _editor_escape: bool,
         _help: Option<&str>,
-        _output: Box<dyn Write + Send>,
+        mut output: Box<dyn Write + Send>,
     ) -> Result<ReplyOutcome, InquireError> {
+        if let Some(echo) = self.reply_echo.lock().as_deref() {
+            let _err = output.write_all(echo.as_bytes());
+        }
+
         self.reply_outcomes
             .lock()
             .pop_front()
