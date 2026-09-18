@@ -1389,6 +1389,41 @@ fn test_sanitize_preserves_events_when_no_chat_request() {
     assert!(stream.first().unwrap().event.is_turn_start());
 }
 
+/// `sanitize` runs before every provider request within a turn, so a second
+/// pass over a stream it already repaired has to leave it alone.
+///
+/// The leading-`TurnStart` step decides whether one is needed by comparing the
+/// position of the first `TurnStart` against the position of the first
+/// `ChatRequest`.
+/// With no `ChatRequest` in the stream, each pass used to inject another
+/// `TurnStart`, and every extra one raises `turn_count`.
+#[test]
+fn sanitize_is_idempotent_on_a_stream_with_no_chat_request() {
+    let mut stream = ConversationStream::new_test();
+    stream.push(ConversationEvent::new(
+        ChatResponse::reasoning("Thinking about it..."),
+        Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
+    ));
+
+    // The first pass injects the `TurnStart` the stream lacks. That half always
+    // worked; asserting it separately is what makes a failure below belong to
+    // the passes that follow rather than to the injection itself.
+    stream.sanitize();
+    assert_eq!(stream.iter().filter(|e| e.event.is_turn_start()).count(), 1);
+    assert_eq!(stream.turn_count(), 1);
+
+    // Three more passes, because the count grew by one per pass.
+    for pass in 2..=4 {
+        stream.sanitize();
+        assert_eq!(
+            stream.iter().filter(|e| e.event.is_turn_start()).count(),
+            1,
+            "pass {pass} changed the number of turn starts"
+        );
+        assert_eq!(stream.turn_count(), 1, "pass {pass} changed the turn count");
+    }
+}
+
 #[test]
 fn test_has_chat_request() {
     let empty = ConversationStream::new_test();

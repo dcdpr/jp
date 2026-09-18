@@ -902,9 +902,10 @@ impl ConversationStream {
     ///    [`InquiryResponse`] is missing.
     /// 6. Removes a trailing [`TurnStart`] with no following events (artifact
     ///    of an interrupted turn).
-    /// 7. Normalizes [`TurnStart`] events: ensures the stream begins with
-    ///    exactly one `TurnStart` and re-indexes all turn starts to a
-    ///    zero-based sequence.
+    /// 7. Collapses the [`TurnStart`] markers ahead of the first
+    ///    [`ChatRequest`] into one, adding it when it is missing.
+    ///
+    /// Repairing an already-repaired stream changes nothing.
     ///
     /// [`InquiryRequest`]: crate::event::InquiryRequest
     /// [`InquiryResponse`]: crate::event::InquiryResponse
@@ -1062,18 +1063,23 @@ impl ConversationStream {
         });
     }
 
-    /// Ensures the stream has exactly one leading [`TurnStart`] and that all
-    /// `TurnStart` indices form a zero-based sequence.
+    /// Ensures the stream opens with exactly one [`TurnStart`].
     ///
-    /// After filtering, the stream may have multiple stale `TurnStart`s from
-    /// earlier turns piled up at the front, or gaps in the index sequence.
+    /// After filtering, several stale `TurnStart`s from earlier turns can be
+    /// piled up at the front, or the marker that opened the surviving turn can
+    /// be gone.
     /// This step:
     ///
-    /// - Inserts a `TurnStart(0)` if the stream has events but no leading
-    ///   `TurnStart`.
-    /// - Removes duplicate `TurnStart`s that precede the first `ChatRequest`
-    ///   (keeping only the last one).
-    /// - Re-indexes all `TurnStart` events to `0, 1, 2, …`.
+    /// - Removes the `TurnStart`s that precede the first [`ChatRequest`],
+    ///   keeping only the last one.
+    /// - Inserts a `TurnStart` ahead of the first `ChatRequest` when none
+    ///   precedes it, or at the front when the stream carries no `ChatRequest`.
+    ///
+    /// A stream of nothing but `TurnStart`s is left alone, and running this
+    /// over a stream it already repaired changes nothing.
+    ///
+    /// [`ChatRequest`]: crate::event::ChatRequest
+    /// [`TurnStart`]: crate::event::TurnStart
     fn normalize_turn_starts(&mut self) {
         if self
             .events
@@ -1094,11 +1100,11 @@ impl ConversationStream {
         // single one.
         if let Some(chat_pos) = first_chat_pos {
             let leading_turn_starts: Vec<usize> = self.events[..chat_pos]
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| matches!(&e.payload, EventPayload::Event(event) if event.is_turn_start()))
-                .map(|(i, _)| i)
-                .collect();
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| matches!(&e.payload, EventPayload::Event(event) if event.is_turn_start()))
+            .map(|(i, _)| i)
+            .collect();
 
             if leading_turn_starts.len() > 1 {
                 // Keep the last one, remove the rest.
@@ -1113,27 +1119,33 @@ impl ConversationStream {
             }
         }
 
-        // Ensure there's a TurnStart before the first ChatRequest.
-        let first_event_is_turn_start = self
-            .events
-            .iter()
-            .any(|e| matches!(&e.payload, EventPayload::Event(event) if event.is_turn_start()))
-            && self.events.iter().position(
-                |e| matches!(&e.payload, EventPayload::Event(event) if event.is_turn_start()),
-            ) < self.events.iter().position(
-                |e| matches!(&e.payload, EventPayload::Event(event) if event.is_chat_request()),
-            );
+        // Ensure there's a TurnStart before the first ChatRequest. Both
+        // positions are re-read here, since the dedup above may have removed
+        // events.
+        //
+        // The two are matched rather than compared as `Option`s: `None <
+        // Some(_)`, so a stream with no `ChatRequest` would read as having one
+        // earlier than any turn start, and every pass would inject another
+        // marker into a stream that already had one.
+        let turn_start_pos = self.events.iter().position(
+            |e| matches!(&e.payload, EventPayload::Event(event) if event.is_turn_start()),
+        );
+        let chat_pos = self.events.iter().position(
+            |e| matches!(&e.payload, EventPayload::Event(event) if event.is_chat_request()),
+        );
 
-        if !first_event_is_turn_start {
-            // Find where to insert (right before the first ChatRequest,
-            // or at position 0 if there are no ChatRequests).
-            let insert_pos = self
-                .events
-                .iter()
-                .position(
-                    |e| matches!(&e.payload, EventPayload::Event(event) if event.is_chat_request()),
-                )
-                .unwrap_or(0);
+        let covered = match (turn_start_pos, chat_pos) {
+            (Some(turn_start), Some(chat)) => turn_start < chat,
+            // Nothing for the marker to precede; the one already there covers
+            // the stream.
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+
+        if !covered {
+            // Insert right before the first ChatRequest, or at position 0 if
+            // there are no ChatRequests.
+            let insert_pos = chat_pos.unwrap_or(0);
 
             let timestamp = self
                 .events
