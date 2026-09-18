@@ -111,3 +111,35 @@ identical filter correctly omitted it.
 A board listing answered `Todo` for a file that read `Done`.
 Still open, still unexplained, and now without a misleading companion theory
 attached to it.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-09-18T18:31:52Z
+
+Looked for a mechanism and found none, so recording where I searched rather than
+leaving the next reader to repeat it.
+
+- `store::list` reads every ticket file from disk on every call.
+  There is no cache in the Rust path at all: `docs/ticket/.board.json` holds the
+  VitePress board's *column ordering*, and the only readers of it are
+  `docs/.vitepress/config.mts` and `docs/.vitepress/loaders/ticket-shared.mjs`.
+  The tool never opens it.
+- `parse::document` scopes metadata to `Doc::metadata_range`, which is the
+  contiguous run of `- **Key**: Value` lines starting at the first non-empty
+  line after the title heading and ending at the first line that is not one.
+  A comment quoting a status line therefore cannot contribute a `Status` pair,
+  and neither can anything in the description.
+- `metadata()` takes the last `Status` pair in that block if a ticket somehow
+  carried two, which would need two `- **Status**:` lines adjacent to the title.
+  T-0dd9cpr has one.
+
+So the parse is not the explanation, and neither is a stale read.
+That leaves the possibility that the listing was correct about a file that was
+momentarily different on disk — but the blame evidence in the description
+argues against that too.
+
+Recommend leaving this open and unassigned until it recurs.
+If it does, the thing worth capturing at that moment is the file's bytes
+(`shasum` of the ticket file) alongside the listing output, since every
+hypothesis so far turns on whether the two agreed at the instant of the call.
