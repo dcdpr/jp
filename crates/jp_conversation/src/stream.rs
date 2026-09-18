@@ -1293,7 +1293,9 @@ impl ConversationStream {
 
     /// Retain only the last `n` turns, dropping earlier ones.
     ///
-    /// A turn is delimited by a [`TurnStart`] event.
+    /// Turns are counted the way [`Self::turn_count`] counts them, so events
+    /// recorded before the first [`TurnStart`] count as the implicit leading
+    /// turn they form.
     /// If there are `n` or fewer turns, the stream is left unchanged.
     ///
     /// Dropping leading turns renumbers the remaining ones; [`Self::retain`]
@@ -1307,29 +1309,13 @@ impl ConversationStream {
             return;
         }
 
-        let turn_count = self
-            .events
-            .iter()
-            .filter(|e| matches!(&e.payload, EventPayload::Event(ev) if ev.is_turn_start()))
-            .count();
-
-        if turn_count <= n {
+        let count = self.turn_count();
+        if count <= n {
             return;
         }
 
-        let skip = turn_count - n;
-        let mut turns_seen = 0;
-        let mut keeping = false;
-
-        self.retain(|event| {
-            if event.is_turn_start() {
-                turns_seen += 1;
-                if turns_seen > skip {
-                    keeping = true;
-                }
-            }
-            keeping
-        });
+        let skip = count - n;
+        self.retain_turns(|turn| turn >= skip);
     }
 
     /// Retain only the turns whose 0-based index satisfies `keep`, dropping the

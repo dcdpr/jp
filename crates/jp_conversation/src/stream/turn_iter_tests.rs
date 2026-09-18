@@ -226,6 +226,35 @@ fn retain_last_turns_keeps_last_n() {
     assert_eq!(req.content, "Q3");
 }
 
+/// Events recorded before the first `TurnStart` form an implicit turn 0, so a
+/// stream shaped that way has one more turn than it has `TurnStart` events.
+#[test]
+fn retain_last_turns_counts_the_implicit_leading_turn() {
+    let mut stream = ConversationStream::new_test();
+    stream.extend(vec![
+        ConversationEvent::new(ChatRequest::from("Q1"), ts(0, 0, 1)),
+        ConversationEvent::new(TurnStart, ts(0, 1, 0)),
+        ConversationEvent::new(ChatRequest::from("Q2"), ts(0, 1, 1)),
+        ConversationEvent::new(TurnStart, ts(0, 2, 0)),
+        ConversationEvent::new(ChatRequest::from("Q3"), ts(0, 2, 1)),
+    ]);
+    assert_eq!(stream.turn_count(), 3);
+
+    stream.retain_last_turns(2);
+
+    let requests: Vec<_> = stream
+        .iter_turns()
+        .map(|turn| {
+            turn.iter()
+                .find_map(|e| e.event.as_chat_request())
+                .unwrap()
+                .content
+                .clone()
+        })
+        .collect();
+    assert_eq!(requests, ["Q2", "Q3"]);
+}
+
 #[test]
 fn retain_last_turns_noop_when_fewer_turns() {
     let mut stream = ConversationStream::new_test();
