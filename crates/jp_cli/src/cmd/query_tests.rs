@@ -238,6 +238,43 @@ fn mount_seeds_an_unconfigured_tool_from_the_defaults() {
     assert_eq!(seed.fs[0].path.as_deref(), Some("src"));
 }
 
+/// A batch of mounts either all happen or none do.
+///
+/// The symlinks land in the workspace tree, so one left behind by a failed run
+/// is a stray file the user may commit.
+/// It is also useless on its own: the approval store is written once after the
+/// whole batch, so a link created before the failure has no approval entry and
+/// no tool can follow it.
+#[test]
+fn a_failing_mount_leaves_no_symlink_from_the_mounts_before_it() {
+    let tmp = Utf8TempDir::new().unwrap();
+    let root = tmp.path().join("workspace");
+    let external = tmp.path().join("external");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&external).unwrap();
+
+    let workspace = Workspace::in_memory(root.clone());
+    let now = Utc::now();
+
+    // Absolute names, because `resolve_name` reads a relative one against the
+    // real process CWD rather than the workspace root.
+    let good = format!("{root}/ok={external}");
+    let bad = format!("{root}/typo={}/nowhere", tmp.path());
+
+    // The good mount succeeds on its own, so its absence below is the batch
+    // declining to start rather than a mount that could never have been made.
+    create_mount_effects(std::slice::from_ref(&good), &workspace, None, now).unwrap();
+    assert!(root.join("ok").is_symlink());
+    std::fs::remove_file(root.join("ok")).unwrap();
+
+    create_mount_effects(&[good, bad], &workspace, None, now).unwrap_err();
+
+    assert!(
+        !root.join("ok").is_symlink(),
+        "the first mount's symlink outlived the batch that failed"
+    );
+}
+
 fn make_id(secs: u64) -> ConversationId {
     ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs))
         .unwrap()

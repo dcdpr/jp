@@ -1,6 +1,6 @@
 # A failing `--mount` leaves earlier mounts' symlinks behind
 
-- **Status**: Todo
+- **Status**: Done
 - **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-08-14
@@ -79,3 +79,40 @@ Symlinks" (Draft), Phase 5.
 Its "Effects of `--mount`" section enumerates the steps for a *single* mount and
 does not say what happens when one of several fails.
 Whichever resolution is chosen should be written back there.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-09-18T15:39:01Z
+
+Took the suggested resolution: validate the whole batch, then apply it.
+
+`create_mount_effects` now runs two passes.
+The first parses every spec, resolves every name, canonicalizes every target,
+and rejects in-workspace targets — all without touching the filesystem.
+The second creates the symlinks and records the approvals.
+A typo, an escaping name, an unresolvable target, or an in-workspace target
+anywhere in the batch now fails with nothing on disk, and no unwind logic was
+needed.
+
+The scoped-out case stays scoped out, as the ticket argued: a symlink creation
+that fails on the Nth link for a filesystem reason still leaves the links made
+before it.
+That is now stated in the function's doc comment rather than left to be
+rediscovered.
+
+Test: `a_failing_mount_leaves_no_symlink_from_the_mounts_before_it` in
+`crates/jp_cli/src/cmd/query_tests.rs`.
+It creates the good mount **alone** first and asserts the symlink appears, then
+removes it and runs the two-spec batch.
+Without that first half the final assertion would also hold if the mount had
+never been creatable in the test environment — and it nearly wasn't:
+`resolve_name` interprets a relative `NAME` against the real process CWD, which
+is the crate directory under `cargo test`, so the test uses absolute names under
+the workspace root.
+
+RFD D43's "Effects of `--mount`" gained a "Several mounts in one invocation"
+subsection recording the batch semantics, since the existing steps describe a
+single mount only.

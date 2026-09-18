@@ -555,6 +555,27 @@ along or the mount would silently widen `T` back to whatever it had before the
 6. The next host-side policy compilation finds the seeded approval and compiles
    the rule with `approved_target` set.
 
+##### Several mounts in one invocation
+
+Steps 1 through 3 above describe a single mount.
+With several `--mount` flags, the validating half of step 1 and 2 runs for every
+spec before the first symlink is created: names are resolved, targets are
+canonicalized, and in-workspace targets are rejected, all without touching the
+filesystem.
+A bad spec anywhere in the batch therefore fails with no symlink on disk.
+
+This matters because the two side effects have different granularity.
+Symlinks are created one per spec; the approval store is written once, after
+the whole batch.
+A symlink created before a failure would have no approval entry, so it would sit
+in the workspace tree — visible to `git status` — while being unusable by any
+tool.
+
+A symlink creation that fails for a filesystem reason (permissions, a name
+already taken by a real file) still leaves the links made before it in place.
+Unwinding those requires deciding what to report when the unwind itself fails,
+which this RFD leaves open.
+
 #### `--no-mount`
 
 `--no-mount` removes mounts symmetrically:

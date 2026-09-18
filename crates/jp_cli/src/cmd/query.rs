@@ -2890,6 +2890,18 @@ fn apply_mounts(
 
 /// Create the symlinks and seed the approval store for `--mount` flags (stage
 /// 2).
+///
+/// Every spec is parsed, resolved, and checked before any symlink is created,
+/// so a typo'd name or an unresolvable target anywhere in the batch fails
+/// without leaving a link on disk.
+/// That matters because the approval store is written once, after the whole
+/// batch: a link created before a failure would have no approval entry and no
+/// tool could follow it.
+///
+/// A symlink creation that fails for a filesystem reason (permissions, a name
+/// already taken by a real file) still leaves the links made before it.
+/// Undoing those needs unwind logic whose own failures would have to be
+/// reported, which is a larger decision than this validation pass.
 fn create_mount_effects(
     mounts: &[String],
     workspace: &Workspace,
@@ -2910,7 +2922,10 @@ fn create_mount_effects(
         .map(ApprovalStore::load)
         .unwrap_or_default();
 
+    // First pass: resolve and validate every spec, touching nothing. A failure
+    // here leaves the workspace exactly as it was found.
     let mut rules = Vec::new();
+    let mut resolved = Vec::new();
     for spec in mounts {
         let spec = MountSpec::parse(spec).map_err(|e| Error::CliConfig(e.to_string()))?;
         let rule_path = spec
@@ -2927,21 +2942,24 @@ fn create_mount_effects(
             Error::CliConfig(format!("mount target '{target}' cannot be resolved: {e}"))
         })?;
 
-        // An external mount must point outside the workspace. Reject an
-        // in-workspace target before any side effect, so a rejected mount
-        // leaves no symlink or approval entry behind.
+        // An external mount must point outside the workspace.
         if canonical.starts_with(&root_canonical) {
             return Err(Error::CliConfig(format!(
                 "mount target '{target}' is inside the workspace; mounts are for external paths"
             )));
         }
 
+        rules.push(spec.rule(rule_path.as_str()));
+        resolved.push((link, rule_path, canonical));
+    }
+
+    // Second pass: every spec is known good, so the side effects begin.
+    for (link, rule_path, canonical) in resolved {
         // Link to the canonical absolute target so the symlink resolves the
         // same regardless of where it sits and matches the recorded approval
         // (a relative target would resolve against the link's parent instead).
         create_workspace_symlink(&link, &canonical)?;
         store.record(rule_path.as_str(), canonical, now);
-        rules.push(spec.rule(rule_path.as_str()));
     }
 
     if let Some(path) = approvals_path {
