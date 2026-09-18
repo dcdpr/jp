@@ -316,6 +316,32 @@ fn latest_resolves_the_newest_live_checkout() {
     assert_eq!(selected.id, Some(Id::from_str("bbb22").unwrap()));
 }
 
+/// The picker pads the name column so every checkout path starts in the same
+/// place.
+/// A workspace directory's name reaches the slug unaltered, so a name holding
+/// wide characters has to be measured in terminal columns rather than in bytes
+/// or `char`s.
+#[test]
+fn picker_labels_pad_the_name_column_in_terminal_columns() {
+    let rows = vec![
+        WorkspaceRow {
+            id: Id::from_str("aaa11").unwrap(),
+            slug: Some("\u{65e5}\u{672c}".to_owned()),
+            root: Utf8PathBuf::from("/a"),
+        },
+        WorkspaceRow {
+            id: Id::from_str("bbb22").unwrap(),
+            slug: Some("abcdef".to_owned()),
+            root: Utf8PathBuf::from("/b"),
+        },
+    ];
+
+    assert_eq!(picker_labels(&rows), vec![
+        "\u{65e5}\u{672c}    /a".to_owned(),
+        "abcdef  /b".to_owned(),
+    ]);
+}
+
 #[test]
 fn latest_errors_with_an_empty_registry() {
     let tmp = tempdir().unwrap();

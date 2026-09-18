@@ -31,6 +31,7 @@ use std::{
 use camino::{Utf8Path, Utf8PathBuf, absolute_utf8};
 use crossterm::style::Stylize as _;
 use inquire::Select;
+use jp_term::width::display_width;
 use jp_workspace::{
     Id, Workspace,
     roots::{self, RootEntry},
@@ -473,11 +474,7 @@ pub(crate) fn select_root(
 /// Prompt among rows, mirroring the RFD's picker sketch: the display name,
 /// padded, then the checkout path.
 fn pick(message: &str, rows: Vec<WorkspaceRow>) -> Result<SelectedRoot> {
-    let width = rows.iter().map(|row| row.name().len()).max().unwrap_or(0);
-    let labels: Vec<String> = rows
-        .iter()
-        .map(|row| format!("{:<width$}  {}", row.name(), row.root))
-        .collect();
+    let labels = picker_labels(&rows);
 
     let mut writer = io::stderr();
     let selected = Select::new(message, labels.clone()).prompt_with_writer(&mut writer)?;
@@ -491,6 +488,26 @@ fn pick(message: &str, rows: Vec<WorkspaceRow>) -> Result<SelectedRoot> {
         .nth(index)
         .expect("index within bounds")
         .into_selected())
+}
+
+/// One label per row: the display name padded to the widest, then the checkout
+/// path.
+///
+/// The padding is counted in terminal columns, so a name holding wide
+/// characters leaves the path column where every other row put it.
+fn picker_labels(rows: &[WorkspaceRow]) -> Vec<String> {
+    let width = rows
+        .iter()
+        .map(|row| display_width(row.name()))
+        .max()
+        .unwrap_or(0);
+
+    rows.iter()
+        .map(|row| {
+            let padding = " ".repeat(width.saturating_sub(display_width(row.name())));
+            format!("{}{padding}  {}", row.name(), row.root)
+        })
+        .collect()
 }
 
 /// The deduplicated (ID, slug) pairs known to the registry.
