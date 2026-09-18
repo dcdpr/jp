@@ -21,10 +21,19 @@ enum AnsiParseState {
 /// An iterator that yields characters from an input string along with a boolean
 /// indicating if the character is considered "visual" (i.e., not part of an
 /// ANSI escape sequence or a non-ESC control character).
+///
+/// Every character of the input is yielded, in order; the flag only says
+/// whether it occupies a column.
+/// A consumer writing the stream on to a terminal can rebuild the input from
+/// what it receives.
 #[derive(Debug)]
 pub struct VisibleCharsIterator<'a> {
     /// The underlying iterator.
     chars: Peekable<Chars<'a>>,
+
+    /// A character read ahead of its turn, to be yielded before the iterator
+    /// advances again.
+    lookahead: Option<char>,
 
     /// The current state of the ANSI parser.
     state: AnsiParseState,
@@ -35,6 +44,7 @@ impl<'a> VisibleCharsIterator<'a> {
     pub fn new(input: &'a str) -> Self {
         VisibleCharsIterator {
             chars: input.chars().peekable(),
+            lookahead: None,
             state: AnsiParseState::Normal,
         }
     }
@@ -44,6 +54,12 @@ impl Iterator for VisibleCharsIterator<'_> {
     type Item = (char, bool);
 
     fn next(&mut self) -> Option<Self::Item> {
+        // A character taken early to settle a terminator still belongs to the
+        // output, and its state was decided when it was read.
+        if let Some(c) = self.lookahead.take() {
+            return Some((c, false));
+        }
+
         // Get the next character from the underlying iterator.
         // If the string is exhausted, return None.
         let c = self.chars.next()?;
@@ -86,9 +102,13 @@ impl Iterator for VisibleCharsIterator<'_> {
                     '\x1b' => {
                         // Check for String Terminator "ESC \"
                         if self.chars.peek() == Some(&'\\') {
-                            // Consume the '\' as it's part of the terminator
-                            // sequence
-                            self.chars.next();
+                            // Take the '\' here so it is not mistaken for text
+                            // once the state is back to Normal, and hold it to
+                            // be yielded next: dropping it would leave a bare
+                            // ESC on the terminal, and the terminal would then
+                            // eat whatever followed looking for the missing
+                            // terminator.
+                            self.lookahead = self.chars.next();
                         }
 
                         self.state = AnsiParseState::Normal;
@@ -101,3 +121,7 @@ impl Iterator for VisibleCharsIterator<'_> {
         Some((c, is_visual))
     }
 }
+
+#[cfg(test)]
+#[path = "typewriter_tests.rs"]
+mod tests;
