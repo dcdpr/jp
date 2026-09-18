@@ -1,13 +1,20 @@
 use async_trait::async_trait;
 use camino_tempfile::Utf8TempDir;
-use jp_config::conversation::tool::{ToolConfig, ToolSource, style::PartialDisplayStyleConfig};
+use jp_config::{
+    ToPartial as _,
+    conversation::tool::{
+        CommandConfigOrString, ToolConfig, ToolSource,
+        access::{AccessConfig, EnvRuleConfig},
+        style::PartialDisplayStyleConfig,
+    },
+};
 use jp_inquire::{ReplyOutcome, prompt::MockPromptBackend};
 use jp_llm::tool::executor::MockExecutor;
 use jp_printer::{ErrChannel, OutputFormat, Printer};
 use schematic::Config as _;
 
 use super::{super::executor::TerminalExecutorSource, *};
-use crate::render::tool::ToolRenderer;
+use crate::{access::approvals::ApprovalStore, render::tool::ToolRenderer};
 
 fn empty_executor_source() -> Box<dyn jp_llm::tool::executor::ExecutorSource> {
     Box::new(TerminalExecutorSource::new(
@@ -850,4 +857,62 @@ async fn custom_formatter_receives_the_invoked_tool_name() {
     let output = String::from_utf8(strip_ansi_escapes::strip(stderr.lock().as_str()))
         .expect("valid utf-8 after stripping ANSI");
     assert_eq!(output, "Calling tool ls\n\nfs_list_files\n");
+}
+
+/// A custom formatter is handed the tool's compiled access grants, the same
+/// ones the `run` action receives.
+///
+/// A formatter previewing which paths and variables a call will touch cannot
+/// report a denied variable without them.
+#[tokio::test]
+async fn custom_formatter_receives_the_tools_access_grants() {
+    let access = AccessConfig {
+        fs: vec![],
+        env: vec![EnvRuleConfig {
+            name: "AWS_*".to_owned(),
+            read: Some(true),
+        }],
+    };
+
+    let tool_config = ToolConfig::from_partial(
+        jp_config::conversation::tool::PartialToolConfig {
+            source: Some(ToolSource::Local { tool: None }),
+            access: Some(access.to_partial()),
+            style: Some(PartialDisplayStyleConfig {
+                parameters: Some(ParametersStyle::Custom(CommandConfigOrString::String(
+                    "echo {{context.access.env[0].name}}={{context.access.env[0].read}}".to_owned(),
+                ))),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        vec![],
+    )
+    .expect("valid tool config");
+
+    let mut tools_config = jp_config::AppConfig::new_test().conversation.tools;
+    tools_config.insert("aws".to_owned(), tool_config);
+
+    // The formatter is spawned with this path as its working directory, and it
+    // is what `fs` rules would be anchored to.
+    let root = Utf8TempDir::new().expect("temp dir");
+    let coordinator = ToolCoordinator::new(tools_config, empty_executor_source())
+        .with_access(root.path().to_owned(), Arc::new(ApprovalStore::default()));
+
+    let (printer, _stdout, _stderr) = Printer::memory(OutputFormat::TextPretty);
+    let tool_renderer = ToolRenderer::new(
+        ErrChannel::new(Arc::new(printer)),
+        jp_config::AppConfig::new_test().style,
+        root.path().to_owned(),
+        jp_llm::tool::InvocationContext::default(),
+    );
+
+    let outcome = coordinator
+        .render_approved_tool("aws", &Map::new(), &tool_renderer)
+        .await;
+
+    match outcome {
+        RenderOutcome::Rendered { content } => assert_eq!(content.as_deref(), Some("AWS_*=true")),
+        RenderOutcome::Suppressed { error } => panic!("custom formatter failed: {error}"),
+    }
 }

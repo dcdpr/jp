@@ -107,7 +107,7 @@ use jp_llm::tool::{
 };
 use jp_mcp::Client;
 use jp_printer::Printer;
-use jp_tool::{AnswerType, Question};
+use jp_tool::{AccessPolicy, AnswerType, Question};
 use jp_workspace::ConversationMut;
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
@@ -121,6 +121,10 @@ use super::{
 };
 use crate::{
     Error,
+    access::{
+        approvals::ApprovalStore,
+        compile::{CompileError, compile_tool_policy},
+    },
     cmd::query::{
         interrupt::signals::{ToolInterruptResult, handle_tool_interrupt},
         turn::{
@@ -376,6 +380,15 @@ fn tool_question_to_inquiry_question(q: &Question) -> InquiryQuestion {
     iq
 }
 
+/// What a tool's access grants are compiled from when rendering its arguments.
+///
+/// The workspace root anchors every `fs` rule path, and the approval store
+/// decides which `external` targets are trusted.
+struct AccessInputs {
+    root: Utf8PathBuf,
+    approvals: Arc<ApprovalStore>,
+}
+
 pub struct ToolCoordinator {
     executors: Vec<(usize, Box<dyn Executor>)>,
     tool_states: HashMap<String, ToolCallState>,
@@ -387,6 +400,11 @@ pub struct ToolCoordinator {
     /// Keyed by tool call ID.
     /// Drained by the turn loop to write into event metadata.
     rendered_arguments: HashMap<String, String>,
+    /// Inputs for compiling the grants a custom argument formatter receives.
+    ///
+    /// `None` on a coordinator built without [`Self::with_access`], which sends
+    /// a formatter a null `context.access`.
+    access: Option<AccessInputs>,
 }
 
 impl ToolCoordinator {
@@ -399,6 +417,7 @@ impl ToolCoordinator {
             executor_source,
             cancellation_token: CancellationToken::new(),
             rendered_arguments: HashMap::new(),
+            access: None,
         }
     }
 
@@ -408,6 +427,18 @@ impl ToolCoordinator {
     #[must_use]
     pub fn with_interrupt(mut self, config: ToolInterruptConfig) -> Self {
         self.interrupt_config = config;
+        self
+    }
+
+    /// Supply what a tool's `access` grants compile against, so a custom
+    /// argument formatter receives the same policy the tool's `run` action
+    /// does.
+    ///
+    /// Without this, a formatter is sent a null `context.access` and cannot
+    /// tell a tool with no grants from one whose grants were never passed on.
+    #[must_use]
+    pub fn with_access(mut self, root: Utf8PathBuf, approvals: Arc<ApprovalStore>) -> Self {
+        self.access = Some(AccessInputs { root, approvals });
         self
     }
 
@@ -785,9 +816,54 @@ impl ToolCoordinator {
         }
 
         let style = self.parameter_style(tool_name);
+        let access = match self.formatter_access(tool_name, &style) {
+            Ok(access) => access,
+            Err(error) => {
+                return RenderOutcome::Suppressed {
+                    error: format!("invalid access policy for tool '{tool_name}': {error}"),
+                };
+            }
+        };
+
         tool_renderer
-            .render_approved(tool_name, &self.invoked_name(tool_name), arguments, &style)
+            .render_approved(
+                tool_name,
+                &self.invoked_name(tool_name),
+                arguments,
+                &style,
+                access.as_ref(),
+            )
             .await
+    }
+
+    /// Compile the grants a custom argument formatter is handed.
+    ///
+    /// Returns `Ok(None)` for a built-in parameter style, for a tool declaring
+    /// no grants, and for a coordinator built without [`Self::with_access`].
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`CompileError`] for a malformed rule.
+    /// An unenforceable policy must not be replaced by an empty one, which
+    /// would read as unrestricted access.
+    fn formatter_access(
+        &self,
+        tool_name: &str,
+        style: &ParametersStyle,
+    ) -> Result<Option<AccessPolicy>, CompileError> {
+        // Only a custom formatter is handed a context. Compiling for the
+        // built-in styles would let a malformed `access` block suppress a tool
+        // call that never reaches a formatter.
+        if !matches!(style, ParametersStyle::Custom(_)) {
+            return Ok(None);
+        }
+
+        let (Some(inputs), Some(config)) = (self.access.as_ref(), self.tools_config.get(tool_name))
+        else {
+            return Ok(None);
+        };
+
+        compile_tool_policy(config.access(), &inputs.root, &inputs.approvals)
     }
 
     /// Determines permission for a single tool without blocking on user input.

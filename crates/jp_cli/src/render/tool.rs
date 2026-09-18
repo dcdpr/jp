@@ -28,6 +28,7 @@ use jp_md::{
 };
 use jp_printer::{ErrChannel, LineSink, OutputLines, RegionStyle, StatusRegion};
 use jp_term::osc::hyperlink;
+use jp_tool::AccessPolicy;
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
@@ -291,16 +292,21 @@ impl ToolRenderer {
     /// `invoked_name` is what the tool's implementation is called, which a
     /// `source` override can make different, and is what a custom formatter
     /// receives.
+    ///
+    /// `access` is the tool's compiled grant set, reaching a custom formatter
+    /// as `context.access`.
+    /// `None` sends a null, which a tool reads as "no grants declared".
     pub async fn render_approved(
         &self,
         name: &str,
         invoked_name: &str,
         arguments: &Map<String, Value>,
         style: &ParametersStyle,
+        access: Option<&AccessPolicy>,
     ) -> RenderOutcome {
         if let ParametersStyle::Custom(cmd_config) = style {
             let cmd = cmd_config.clone().command();
-            self.render_custom_tool_call(name, invoked_name, arguments, cmd)
+            self.render_custom_tool_call(name, invoked_name, arguments, cmd, access)
                 .await
         } else {
             self.render_tool_call(name, arguments, style);
@@ -321,8 +327,18 @@ impl ToolRenderer {
         invoked_name: &str,
         arguments: &Map<String, Value>,
         cmd: CommandConfig,
+        access: Option<&AccessPolicy>,
     ) -> RenderOutcome {
-        match format_args_custom(invoked_name, arguments, cmd, &self.root, &self.invocation).await {
+        match format_args_custom(
+            invoked_name,
+            arguments,
+            cmd,
+            &self.root,
+            &self.invocation,
+            access,
+        )
+        .await
+        {
             Ok(content) if !content.is_empty() => {
                 let styled_name = name.yellow().bold();
                 self.write_chrome(self.current_region.as_ref(), |w| {
@@ -814,12 +830,18 @@ fn format_args_json(arguments: Map<String, Value>) -> String {
 ///
 /// `tool_name` is the name the tool is invoked under, which is the name its own
 /// implementation answers to rather than the key the assistant called.
+///
+/// The context carries the same `access` grants the tool is given when it runs,
+/// so a formatter can preview which paths and variables a call is allowed to
+/// touch.
+/// A `None` policy sends `"access": null`, as the run path does.
 async fn format_args_custom(
     tool_name: &str,
     arguments: &Map<String, Value>,
     cmd: CommandConfig,
     root: &Utf8Path,
     invocation: &InvocationContext,
+    access: Option<&AccessPolicy>,
 ) -> Result<String, String> {
     let ctx = serde_json::json!({
         "tool": {
@@ -829,6 +851,7 @@ async fn format_args_custom(
         "context": {
             "action": jp_tool::Action::FormatArguments,
             "root": root,
+            "access": access,
             "workspace_id": &invocation.workspace_id,
             "conversation_id": &invocation.conversation_id,
         },

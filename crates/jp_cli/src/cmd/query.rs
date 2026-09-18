@@ -1103,11 +1103,16 @@ impl Query {
             .collect();
         let builtin_executors =
             BuiltinExecutors::new().register("describe_tools", DescribeTools::new(docs_map));
-        let executor_source =
-            TerminalExecutorSource::new(builtin_executors, tools, approvals, invocation.clone());
+        let executor_source = TerminalExecutorSource::new(
+            builtin_executors,
+            tools,
+            approvals.clone(),
+            invocation.clone(),
+        );
         let tool_coordinator =
             ToolCoordinator::new(cfg.conversation.tools.clone(), Box::new(executor_source))
-                .with_interrupt(cfg.interrupt.tool_call.clone());
+                .with_interrupt(cfg.interrupt.tool_call.clone())
+                .with_access(root.clone(), approvals);
         let prompt_backend = Arc::new(TerminalPromptBackend);
 
         run_turn_loop(

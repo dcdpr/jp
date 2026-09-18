@@ -9,6 +9,7 @@ use jp_config::{
 use jp_conversation::event::ToolCallResponse;
 use jp_md::format::{BackgroundFill, DefaultBackground};
 use jp_printer::{ErrChannel, OutputFormat, Printer, SharedBuffer, TerminalCapability};
+use jp_tool::EnvRule;
 use serde_json::{Map, Value};
 
 use super::*;
@@ -200,7 +201,7 @@ async fn test_render_custom_arguments_after_approval() {
     let style = ParametersStyle::Custom(CommandConfigOrString::String("echo custom-output".into()));
 
     let outcome = renderer
-        .render_approved("ssh_run", "ssh_run", &args, &style)
+        .render_approved("ssh_run", "ssh_run", &args, &style, None)
         .await;
 
     assert!(matches!(outcome, RenderOutcome::Rendered {
@@ -679,6 +680,7 @@ async fn test_format_custom_content_returns_raw_content() {
         cmd,
         root.path(),
         &jp_llm::tool::InvocationContext::default(),
+        None,
     )
     .await
     .unwrap();
@@ -703,10 +705,46 @@ async fn test_format_args_custom_exposes_invocation_ids() {
         workspace_id: "ws-abc".into(),
         conversation_id: "conv-xyz".into(),
     };
-    let result = format_args_custom("my_tool", &args, cmd, root.path(), &invocation)
+    let result = format_args_custom("my_tool", &args, cmd, root.path(), &invocation, None)
         .await
         .unwrap();
     assert_eq!(result, "ws-abc/conv-xyz");
+}
+
+/// A custom formatter reads the tool's grants through `context.access`, the
+/// same field the `run` action is given.
+///
+/// The policy is echoed field by field rather than as a JSON blob: the blob's
+/// key order is not part of the contract, and a formatter reaches individual
+/// rules the same way a tool does.
+#[tokio::test]
+async fn test_format_args_custom_exposes_access_policy() {
+    let root = Utf8TempDir::new().unwrap();
+    let args = Map::new();
+    let cmd = CommandConfigOrString::String(
+        "echo {{context.access.env[0].name}}={{context.access.env[0].read}}".into(),
+    )
+    .command();
+    let policy = AccessPolicy {
+        env: vec![EnvRule {
+            name: "AWS_*".into(),
+            read: true,
+        }],
+        ..AccessPolicy::default()
+    };
+
+    let result = format_args_custom(
+        "my_tool",
+        &args,
+        cmd,
+        root.path(),
+        &jp_llm::tool::InvocationContext::default(),
+        Some(&policy),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(result, "AWS_*=true");
 }
 
 #[test]
