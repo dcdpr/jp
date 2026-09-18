@@ -60,7 +60,7 @@ use jp_workspace::{
 use relative_path::RelativePath;
 use serde_json::Value;
 use tokio::runtime::{self, Runtime};
-use tracing::{debug, info, trace, warn};
+use tracing::{debug, info, level_filters::LevelFilter, trace, warn};
 
 use crate::{
     bootstrap::WorkspaceRequirement,
@@ -1322,35 +1322,44 @@ pub(crate) fn register_workspace_checkout(
     Ok(())
 }
 
-const JP_CRATES: &[&str] = &[
-    "attachment",
-    "attachment_bear_note",
-    "attachment_cmd_output",
-    "attachment_file_content",
-    "attachment_http_content",
-    "attachment_internal",
-    "attachment_mcp_resources",
-    "cli",
-    "config",
-    "conversation",
-    "format",
-    "id",
-    "inquire",
-    "llm",
-    "macro",
-    "mcp",
-    "md",
-    "openrouter",
-    "printer",
-    "serde",
-    "storage",
-    "task",
-    "term",
-    "test",
-    "tombmap",
-    "tool",
-    "workspace",
-];
+/// The target prefix every JP crate's tracing events carry.
+///
+/// A filter directive matches its target against the start of the event's
+/// target, so this one directive reaches every `jp_*` crate — including one
+/// added after this line was written.
+const JP_TARGET_PREFIX: &str = "jp_";
+
+/// The filter directives for the stderr layer.
+///
+/// `level` is the ceiling for JP's own events and for plugin output.
+/// `more` decides what else is heard: at `0` nothing, at `1` the third-party
+/// baseline in `baseline`, and above that everything.
+///
+/// `log_filter` is a user's `--log-filter` argument.
+/// It wins for the targets it names: a longer target beats a shorter one
+/// whatever the order, and it is added last so that naming one of these targets
+/// exactly replaces it.
+fn stderr_filter_directives(
+    level: LevelFilter,
+    more: u8,
+    baseline: &str,
+    log_filter: Option<&str>,
+) -> String {
+    let mut directives = match more {
+        0 => vec!["off".to_owned()],
+        1 => vec![baseline.to_owned()],
+        _ => vec!["trace".to_owned()],
+    };
+
+    directives.push(format!("{JP_TARGET_PREFIX}={level}"));
+    // Plugin stderr and protocol log messages.
+    directives.push(format!("plugin={level}"));
+    if let Some(directive) = log_filter {
+        directives.push(directive.to_owned());
+    }
+
+    directives.join(",")
+}
 
 pub struct TracingGuard {
     sink: Option<TraceSink>,
@@ -1408,7 +1417,6 @@ fn configure_logging(
     log_file: Option<&str>,
     log_filter: Option<&str>,
 ) -> Option<TracingGuard> {
-    use tracing::level_filters::LevelFilter;
     use tracing_subscriber::{fmt, prelude::*};
 
     let (mut level, more) = match verbose {
@@ -1437,12 +1445,12 @@ fn configure_logging(
     ];
 
     // File layer: always captures full trace for post-mortem debugging.
-    let mut file_filter = vec![reasonable_more.to_vec().join(",")];
-    for krate in JP_CRATES {
-        file_filter.push(format!("jp_{krate}=trace"));
-    }
-    // Plugin stderr and protocol log messages.
-    file_filter.push("plugin=trace".to_owned());
+    let file_filter = [
+        reasonable_more.join(","),
+        format!("{JP_TARGET_PREFIX}=trace"),
+        // Plugin stderr and protocol log messages.
+        "plugin=trace".to_owned(),
+    ];
     let file_env_filter = tracing_subscriber::EnvFilter::new(file_filter.join(","));
 
     // An explicit `--log-file <path>` pins the trace log to that path;
@@ -1473,22 +1481,12 @@ fn configure_logging(
     let log_to_stderr = logs_to_stderr(verbose, quiet, log_file, log_filter);
 
     if log_to_stderr {
-        let mut term_filter: Vec<_> = match more {
-            0 => vec!["off".to_owned()],
-            1 => vec![reasonable_more.to_vec().join(",")],
-            _ => vec!["trace".to_owned()],
-        };
-        for krate in JP_CRATES {
-            term_filter.push(format!("jp_{krate}={level}"));
-        }
-        // Plugin stderr and protocol log messages.
-        term_filter.push(format!("plugin={level}"));
-        // User-supplied directives come last so they override the baseline
-        // for any targets they mention.
-        if let Some(directive) = log_filter {
-            term_filter.push(directive.to_owned());
-        }
-        let term_env_filter = tracing_subscriber::EnvFilter::new(term_filter.join(","));
+        let term_env_filter = tracing_subscriber::EnvFilter::new(stderr_filter_directives(
+            level,
+            more,
+            &reasonable_more.join(","),
+            log_filter,
+        ));
 
         let use_json = match log_format {
             LogFormat::Json => true,

@@ -1,4 +1,7 @@
-use std::{env, fs, sync::Arc};
+use std::{
+    env, fs,
+    sync::{Arc, Mutex},
+};
 
 use camino::Utf8PathBuf;
 use camino_tempfile::tempdir;
@@ -19,6 +22,7 @@ use relative_path::RelativePathBuf;
 use serde_json::Value;
 use serial_test::serial;
 use test_log::test;
+use tracing_subscriber::{Layer as _, layer::Context, prelude::*};
 
 use super::*;
 use crate::env_testing::EnvVarGuard;
@@ -65,6 +69,88 @@ fn quiet_closes_the_printers_chrome_channel() {
     let printer = build_printer(&Globals::default(), OutputFormat::TextPretty);
     assert!(printer.chrome_repaints());
     printer.shutdown();
+}
+
+/// Collect the targets of the events that pass the stderr filter built for
+/// `level`, `more` and `log_filter`.
+///
+/// The filter is the thing under test, so the layer behind it records only what
+/// reached it and formats nothing: a rendered line would carry a timestamp and
+/// a format this crate does not own.
+fn targets_passing_stderr_filter(
+    level: LevelFilter,
+    more: u8,
+    log_filter: Option<&str>,
+    emit: impl FnOnce(),
+) -> Vec<String> {
+    struct Recorder(Arc<Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Recorder {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(event.metadata().target().to_owned());
+        }
+    }
+
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let filter = tracing_subscriber::EnvFilter::new(stderr_filter_directives(
+        level,
+        more,
+        "trace,reqwest=off",
+        log_filter,
+    ));
+    let subscriber =
+        tracing_subscriber::registry().with(Recorder(Arc::clone(&recorded)).with_filter(filter));
+
+    tracing::subscriber::with_default(subscriber, emit);
+
+    recorded.lock().unwrap().clone()
+}
+
+/// The stderr filter is an allow-list: a target it does not name is off however
+/// high `-v` goes.
+/// It named each JP crate by hand, and crates added later (`jp_github` among
+/// them) fell outside every name in it.
+#[test]
+fn the_stderr_filter_admits_every_jp_crate() {
+    let targets = targets_passing_stderr_filter(LevelFilter::WARN, 0, None, || {
+        warn!(target: "jp_llm::provider", "llm");
+        warn!(target: "jp_github::handlers", "github");
+        warn!(target: "jp_attachment_github::lib", "attachment");
+        warn!(target: "plugin", "plugin");
+        // Third-party targets stay off, and a JP event below the level is
+        // still filtered: admitting every crate is not admitting everything.
+        warn!(target: "reqwest::connect", "third party");
+        info!(target: "jp_llm::provider", "below the level");
+    });
+
+    assert_eq!(targets, [
+        "jp_llm::provider",
+        "jp_github::handlers",
+        "jp_attachment_github::lib",
+        "plugin"
+    ]);
+}
+
+/// A `--log-filter` directive decides the level for the targets it names, in
+/// both directions: it can silence a JP crate the baseline admits, and admit a
+/// third-party one the baseline turns off.
+#[test]
+fn a_log_filter_directive_overrides_the_baseline() {
+    let targets = targets_passing_stderr_filter(
+        LevelFilter::WARN,
+        0,
+        Some("jp_llm=off,reqwest=warn"),
+        || {
+            warn!(target: "jp_llm::provider", "silenced by the directive");
+            warn!(target: "jp_config::util", "still at the baseline");
+            warn!(target: "reqwest::connect", "asked for explicitly");
+        },
+    );
+
+    assert_eq!(targets, ["jp_config::util", "reqwest::connect"]);
 }
 
 fn write_config(path: &camino::Utf8Path, content: &str) {
