@@ -346,42 +346,36 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             _ => unreachable!(),
         };
 
-        let marker_width = if parent.list_type == ListType::Bullet {
-            2
+        let marker = if parent.list_type == ListType::Bullet {
+            "- ".to_owned()
         } else {
-            let mut listmarker = String::new();
-            let list_number = self.ol_stack.last_mut().map_or(parent.start, |last_stack| {
-                let n = *last_stack;
+            // The stack holds the number the *next* item will take, so entering
+            // claims the current one and steps it on, while exiting reads back
+            // the one this item was drawn with. Both phases have to measure the
+            // same marker: a list crossing from one digit to two would
+            // otherwise shrink the prefix by more than it grew it, and every
+            // line below would lose a character of whatever encloses the list.
+            let list_number = self.ol_stack.last_mut().map_or(parent.start, |next| {
                 if entering {
-                    *last_stack += 1;
+                    let number = *next;
+                    *next += 1;
+                    number
+                } else {
+                    next.saturating_sub(1)
                 }
-                n
             });
             let delim = if parent.delimiter == ListDelimType::Paren {
                 ")"
             } else {
                 "."
             };
-            write!(listmarker, "{list_number}{delim} ")?;
-            listmarker.len()
+
+            format!("{list_number}{delim} ")
         };
+        let marker_width = marker.len();
 
         if entering {
-            if parent.list_type == ListType::Bullet {
-                self.writer.output("- ", false)?;
-            } else {
-                let list_number = self
-                    .ol_stack
-                    .last()
-                    .map_or(parent.start, |last| last.saturating_sub(1));
-                let delim = if parent.delimiter == ListDelimType::Paren {
-                    ")"
-                } else {
-                    "."
-                };
-                let marker = format!("{list_number}{delim} ");
-                self.writer.output(&marker, false)?;
-            }
+            self.writer.output(&marker, false)?;
             self.writer.begin_content = true;
             for _ in 0..marker_width {
                 write!(self.writer.prefix, " ")?;

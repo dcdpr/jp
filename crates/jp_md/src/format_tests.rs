@@ -105,6 +105,25 @@ fn test_terminal_blockquote() {
 }
 
 #[test]
+fn an_ordered_list_that_reaches_two_digits_keeps_its_prefix() {
+    // The list item's continuation prefix is extended by the width of its own
+    // marker and has to shrink by the same amount. A list that crosses from one
+    // digit to two is where the two can disagree, and the blockquote is what
+    // makes the loss visible: a prefix one character short renders `>` where
+    // the reader should see `> `.
+    let formatter = Formatter::new();
+    let actual = formatter.format_terminal("> 9. nine\n> 10. ten\n").unwrap();
+
+    // The first line is the control: it shows the blockquote prefix and the
+    // one-digit marker are both intact, so a failure on the second is the
+    // widening alone.
+    assert_eq!(
+        actual,
+        "\u{1b}[38;2;131;148;150m> 9. nine\u{1b}[0m\n\u{1b}[38;2;131;148;150m> 10. ten\u{1b}[39m\n"
+    );
+}
+
+#[test]
 fn test_terminal_blockquote_continuation_lines_colored() {
     // Bug: in a multi-line blockquote, the first `>` is rendered in the
     // blockquote gray, but subsequent `>` markers (from the prefix) are
