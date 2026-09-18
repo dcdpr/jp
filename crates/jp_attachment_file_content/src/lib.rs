@@ -1,7 +1,8 @@
 use std::{borrow::Cow, collections::BTreeSet, error::Error, fs};
 
 use async_trait::async_trait;
-use camino::Utf8Path;
+use camino::{Utf8Path, Utf8PathBuf};
+use clean_path::Clean as _;
 use glob::Pattern;
 use ignore::{WalkBuilder, WalkState, overrides::OverrideBuilder};
 use jp_attachment::{
@@ -224,6 +225,12 @@ fn sanitize_pattern<'a>(mut pattern: &'a str, cwd: &Utf8Path) -> Cow<'a, str> {
 const MAX_BINARY_SIZE: u64 = 10 * 1024 * 1024;
 
 fn build_attachment(path: &Utf8Path, cwd: &Utf8Path) -> Option<Attachment> {
+    // `strip_prefix` compares components without interpreting them, so
+    // `<cwd>/../secret.txt` passes it. Collapsing `..` first is what makes the
+    // check below mean "inside the working directory".
+    let cleaned = Utf8PathBuf::try_from(path.as_std_path().clean()).ok()?;
+    let path = cleaned.as_path();
+
     let Ok(rel) = path.strip_prefix(cwd) else {
         warn!(
             path = %path,

@@ -292,6 +292,66 @@ async fn test_file_get_wrong_extension_detected_by_magic_bytes()
     Ok(())
 }
 
+/// Patterns are workspace-relative, and the workspace is the only tree a
+/// `file:` attachment reads from.
+/// A URI carrying `..` must not reach outside it.
+#[tokio::test]
+#[test_log::test]
+async fn a_parent_traversal_reads_nothing_outside_the_workspace()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    let tmp = tempdir()?;
+    fs::write(tmp.path().join("secret.txt"), "outside")?;
+    let cwd = tmp.path().join("workspace");
+    fs::create_dir(&cwd)?;
+    fs::write(cwd.join("inside.txt"), "inside")?;
+
+    for uri in [
+        "file://../secret.txt",
+        "file:../secret.txt",
+        "file:/../secret.txt",
+        "file:///../secret.txt",
+    ] {
+        let mut handler = FileContent::default();
+        handler.add(&Url::parse(uri)?, &cwd).await?;
+
+        let client = Client::new(IndexMap::default());
+        let attachments = handler.get(&cwd, client).await?;
+        assert!(
+            attachments.is_empty(),
+            "{uri} read outside the workspace: {:?}",
+            attachments
+                .iter()
+                .map(|a| a.source.clone())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    // The same handler shape does find a file that is inside, so the
+    // assertions above cannot pass by the fixture reading nothing at all.
+    let mut handler = FileContent::default();
+    handler.add(&Url::parse("file:/inside.txt")?, &cwd).await?;
+    let client = Client::new(IndexMap::default());
+    assert_eq!(handler.get(&cwd, client).await?.len(), 1);
+
+    // Only the host-position form carries `..` as far as a pattern; `url`
+    // resolves the segment away in the other three. Pinned so the loop above
+    // is known to be exercising the escape rather than three spellings of the
+    // same already-safe URI.
+    assert_eq!(
+        uri_to_pattern(&Url::parse("file://../secret.txt")?)?.as_str(),
+        "/../secret.txt"
+    );
+    for uri in [
+        "file:../secret.txt",
+        "file:/../secret.txt",
+        "file:///../secret.txt",
+    ] {
+        assert_eq!(uri_to_pattern(&Url::parse(uri)?)?.as_str(), "/secret.txt");
+    }
+
+    Ok(())
+}
+
 #[tokio::test]
 #[test_log::test]
 async fn test_file_add_rejects_oversized_binary() -> Result<(), Box<dyn Error + Send + Sync>> {

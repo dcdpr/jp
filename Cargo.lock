@@ -2213,6 +2213,7 @@ dependencies = [
  "async-trait",
  "camino",
  "camino-tempfile",
+ "clean-path",
  "crossbeam-channel",
  "glob",
  "ignore",
