@@ -32,14 +32,17 @@ impl IntoPartialAppConfig for Rm {
             .map(|v| v.parse(workspace.map(Workspace::root)))
             .collect::<Result<Vec<_>, _>>()?;
 
-        for attachment in partial.conversation.attachments {
+        for attachment in partial.conversation.attachments.iter() {
             let url = AttachmentConfig::from_partial(attachment.clone(), vec![])?.to_url()?;
             if !to_remove_attachments.contains(&url) {
-                attachments.push(attachment);
+                attachments.push(attachment.clone());
             }
         }
 
-        partial.conversation.attachments = attachments.into();
+        // Assigned through the list rather than over it: the merge strategy and
+        // dedup flag describe how the list combines with other layers, which
+        // dropping an item from it does not change.
+        *partial.conversation.attachments = attachments;
         Ok(partial)
     }
 }

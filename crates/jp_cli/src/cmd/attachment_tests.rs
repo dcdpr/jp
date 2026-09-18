@@ -1,5 +1,10 @@
 use camino_tempfile::tempdir;
-use jp_config::AppConfig;
+use clap::Parser as _;
+use jp_config::{
+    AppConfig, PartialAppConfig, PartialConfig as _,
+    conversation::attachment::PartialAttachmentConfig,
+    types::vec::{MergeableVec, MergedVec, MergedVecStrategy},
+};
 use jp_conversation::ConversationId;
 use jp_printer::{OutputFormat, Printer};
 use jp_workspace::Workspace;
@@ -152,6 +157,89 @@ fn load_conversation_attachments_propagates_other_errors() {
         Error::AttachmentFailed { uri, .. } => assert_eq!(uri, bad_uri),
         other => panic!("expected AttachmentFailed, got {other:?}"),
     }
+}
+
+/// `rm` is a subcommand, so it parses on its own rather than through the whole
+/// CLI: its `attachments` field is private to its module.
+#[derive(clap::Parser)]
+struct RmCli {
+    #[command(flatten)]
+    rm: rm::Rm,
+}
+
+/// How a list merges is a property of the list, not of how many items it holds,
+/// so dropping one item must leave the merge metadata where it was.
+///
+/// A bare list merges by appending, so a removal that replaced the configured
+/// list with a bare one puts the removed attachment back the next time the
+/// layer is merged.
+#[test]
+fn removing_an_attachment_keeps_the_lists_merge_metadata() {
+    let keep = Url::parse("https://example.com/keep").unwrap();
+    let drop = Url::parse("https://example.com/drop").unwrap();
+
+    let mut partial = PartialAppConfig::default();
+    partial.conversation.attachments = MergeableVec::Merged(MergedVec {
+        value: vec![keep.clone().into(), drop.clone().into()],
+        strategy: Some(MergedVecStrategy::Replace),
+        dedup: Some(true),
+        discard_when_merged: false,
+    });
+
+    let cli = RmCli::try_parse_from(["rm", drop.as_str()]).unwrap();
+    let out = cli
+        .rm
+        .apply_cli_config(None, partial.clone(), None)
+        .unwrap();
+
+    // The positive control: without it, a list that was never filtered at all
+    // would satisfy every assertion below.
+    assert_eq!(out.conversation.attachments.len(), 1);
+
+    match &out.conversation.attachments {
+        MergeableVec::Merged(merged) => {
+            assert_eq!(merged.strategy, Some(MergedVecStrategy::Replace));
+            assert_eq!(merged.dedup, Some(true));
+        }
+        MergeableVec::Vec(_) => panic!("the list lost its merge metadata"),
+    }
+}
+
+/// The consequence of the metadata above, through the same merge a stored
+/// config delta runs when the conversation is loaded again.
+#[test]
+fn a_removed_attachment_does_not_come_back_when_the_layer_merges() {
+    let keep = Url::parse("https://example.com/keep").unwrap();
+    let drop = Url::parse("https://example.com/drop").unwrap();
+
+    let mut partial = PartialAppConfig::default();
+    partial.conversation.attachments = MergeableVec::Merged(MergedVec {
+        value: vec![keep.clone().into(), drop.clone().into()],
+        strategy: Some(MergedVecStrategy::Replace),
+        dedup: Some(true),
+        discard_when_merged: false,
+    });
+
+    let cli = RmCli::try_parse_from(["rm", drop.as_str()]).unwrap();
+    let out = cli
+        .rm
+        .apply_cli_config(None, partial.clone(), None)
+        .unwrap();
+
+    partial.merge(&(), out).unwrap();
+
+    let merged: Vec<_> = partial
+        .conversation
+        .attachments
+        .iter()
+        .map(|a| match a {
+            PartialAttachmentConfig::Url(url) => url.clone(),
+            other @ PartialAttachmentConfig::Object(_) => {
+                panic!("the fixture stores URL attachments, got {other:?}")
+            }
+        })
+        .collect();
+    assert_eq!(merged, [keep]);
 }
 
 #[test]
