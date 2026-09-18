@@ -45,6 +45,38 @@ fn test_instructions_assign() {
     ]);
 }
 
+/// `position` is a documented field of `[[assistant.instructions]]`, so `--cfg
+/// assistant.instructions.0.position=N` has to reach it the way every other
+/// field of the section does.
+#[test]
+fn position_is_assignable_by_its_own_key() {
+    // The whole-object spelling already carried `position`. Asserting it first
+    // is what makes a failure below about the dotted key rather than about the
+    // field never having been reachable at all.
+    let mut whole = PartialInstructionsConfig::default();
+    let kv = KvAssignment::try_from_cli(":", r#"{"position":3}"#).unwrap();
+    whole.assign(kv).unwrap();
+    assert_eq!(whole.position, Some(3));
+
+    let mut p = PartialInstructionsConfig::default();
+
+    let kv = KvAssignment::try_from_cli("position", "-2").unwrap();
+    p.assign(kv).unwrap();
+    assert_eq!(p.position, Some(-2));
+
+    let kv = KvAssignment::try_from_cli("position:", "7").unwrap();
+    p.assign(kv).unwrap();
+    assert_eq!(p.position, Some(7));
+
+    // A value that is not a whole number is refused rather than rounded to one,
+    // in either spelling, and leaves the field as it was.
+    let kv = KvAssignment::try_from_cli("position:", "1.5").unwrap();
+    p.assign(kv).unwrap_err();
+    let kv = KvAssignment::try_from_cli("position", "high").unwrap();
+    p.assign(kv).unwrap_err();
+    assert_eq!(p.position, Some(7));
+}
+
 #[test]
 fn test_example_assign() {
     let mut p = PartialExampleConfig::default();
