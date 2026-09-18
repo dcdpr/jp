@@ -325,6 +325,8 @@ The rule keeps git-visible editing as the common path:
 For the JP-managed editor commands (`jp conversation edit --events` /
 `--metadata` / `--base-config`), JP validates the edit after the editor exits by
 loading it back exactly as the next startup would.
+A bare `jp conversation edit` opens the whole conversation directory, so all
+three files are validated.
 A valid edit is synchronized from the edited workspace copy to the durable
 user-local copy immediately — byte-for-byte, preserving the user's exact
 content — so both copies stay consistent rather than deferring the sync.

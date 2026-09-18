@@ -145,8 +145,11 @@ impl Edit {
             .clone()
             .ok_or("no filesystem storage configured")?;
 
+        let (events, metadata, base_config) = self.edited_files();
+
         let ids: Vec<_> = handles.iter().map(ConversationHandle::id).collect();
         let mut paths = Vec::new();
+        let mut edited = Vec::new();
         for id in &ids {
             paths.extend(resolve_paths(
                 &fs,
@@ -155,11 +158,12 @@ impl Edit {
                 self.metadata,
                 self.base_config,
             )?);
+            edited.extend(resolve_paths(&fs, id, events, metadata, base_config)?);
         }
 
         // Snapshot the pre-edit content so an edit that fails to load can be
         // reverted, leaving the conversation untouched.
-        let snapshots: Vec<(Utf8PathBuf, Option<String>)> = paths
+        let snapshots: Vec<(Utf8PathBuf, Option<String>)> = edited
             .iter()
             .map(|path| (path.clone(), fs::read_to_string(path).ok()))
             .collect();
@@ -221,6 +225,20 @@ impl Edit {
         Ok(())
     }
 
+    /// Which of a conversation's files this invocation puts at risk, as
+    /// `(events, metadata, base_config)`.
+    ///
+    /// Naming no file opens the conversation directory instead, from which any
+    /// of the three can be changed, so all three are at risk.
+    /// This is what to snapshot and what to validate; it is not what the editor
+    /// opens, which for that form is the directory itself.
+    const fn edited_files(&self) -> (bool, bool, bool) {
+        match (self.events, self.metadata, self.base_config) {
+            (false, false, false) => (true, true, true),
+            flags => flags,
+        }
+    }
+
     /// Validate edited files by loading them back exactly as the next startup
     /// would, so a successful return means the edit will not be sanitized away.
     fn validate_edits(
@@ -228,14 +246,16 @@ impl Edit {
         fs: &FsStorageBackend,
         ids: &[ConversationId],
     ) -> Result<(), LoadError> {
+        let (events, metadata, base_config) = self.edited_files();
+
         for id in ids {
-            if self.events || self.base_config {
+            if events || base_config {
                 // No fallback: a file the user just edited has to stand on its
                 // own, rather than pass validation on values borrowed from the
                 // workspace config.
                 fs.load_conversation_stream(id, &PartialAppConfig::empty())?;
             }
-            if self.metadata {
+            if metadata {
                 fs.load_conversation_metadata(id)?;
             }
         }

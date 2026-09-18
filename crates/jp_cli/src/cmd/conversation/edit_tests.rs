@@ -10,7 +10,7 @@ use jp_workspace::Workspace;
 use serde_json::Value;
 use tokio::runtime::Runtime;
 
-use super::{Edit, ExpirationDuration};
+use super::{Edit, ExpirationDuration, resolve_paths};
 use crate::{Globals, cmd::conversation_id::PositionalIds, ctx::Ctx};
 
 #[test]
@@ -82,6 +82,22 @@ fn restore_snapshots_reverts_and_removes() {
     );
 }
 
+/// An `Edit` opening the named files, with every property flag unset.
+fn edit_with(events: bool, metadata: bool, base_config: bool) -> Edit {
+    Edit {
+        target: PositionalIds::from_targets(vec![]),
+        local: None,
+        pin: None,
+        expires_at: None,
+        no_expires_at: false,
+        title: None,
+        no_title: false,
+        events,
+        metadata,
+        base_config,
+    }
+}
+
 /// Set up a workspace holding one persisted conversation, with an editor
 /// command naming a program that cannot be spawned.
 ///
@@ -126,18 +142,7 @@ fn open_editor_refuses_a_non_interactive_invocation() {
     .unwrap();
     let (mut ctx, _tmp) = setup(id);
 
-    let edit = || Edit {
-        target: PositionalIds::from_targets(vec![]),
-        local: None,
-        pin: None,
-        expires_at: None,
-        no_expires_at: false,
-        title: None,
-        no_title: false,
-        events: true,
-        metadata: false,
-        base_config: false,
-    };
+    let edit = || edit_with(true, false, false);
 
     assert!(
         !ctx.term.interactive,
@@ -168,4 +173,51 @@ fn open_editor_refuses_a_non_interactive_invocation() {
     let error = edit().run_open_editor(&mut ctx, &[handle]).unwrap_err();
 
     assert_eq!(error.message.as_deref(), Some("Editor error"));
+}
+
+/// A bare `jp conversation edit` opens the conversation *directory*, so the
+/// user can change any of the three files in it.
+/// Both the snapshot taken before the edit and the validation run after it have
+/// to cover all three.
+#[test]
+fn a_bare_edit_covers_every_file_in_the_directory() {
+    let id = ConversationId::try_from(
+        chrono::DateTime::<chrono::Utc>::UNIX_EPOCH + Duration::from_mins(200),
+    )
+    .unwrap();
+    let (ctx, _tmp) = setup(id);
+    let fs = ctx.fs_backend.clone().unwrap();
+
+    let (events, metadata, base_config) = edit_with(false, false, false).edited_files();
+    let paths = resolve_paths(&fs, &id, events, metadata, base_config).unwrap();
+
+    // The directory itself can be neither read into a snapshot nor loaded
+    // back, so it must never stand in for the files it holds.
+    assert_eq!(
+        paths
+            .iter()
+            .map(|path| path.file_name().unwrap_or_default())
+            .collect::<Vec<_>>(),
+        vec!["events.json", "metadata.json", "base_config.json"]
+    );
+
+    // Nothing is corrupt yet, so a failure below is the corruption and not a
+    // file the fixture never wrote.
+    edit_with(false, false, false)
+        .validate_edits(&fs, &[id])
+        .unwrap();
+
+    let metadata_path = fs.conversation_metadata_path(&id).unwrap();
+    fs::write(&metadata_path, "}not json{").unwrap();
+
+    let error = edit_with(false, false, false)
+        .validate_edits(&fs, &[id])
+        .unwrap_err();
+    assert!(error.to_string().contains("metadata.json"), "got: {error}");
+
+    // An invocation that named a file still validates only that file: the
+    // widening above belongs to the bare form alone.
+    edit_with(true, false, false)
+        .validate_edits(&fs, &[id])
+        .unwrap();
 }
