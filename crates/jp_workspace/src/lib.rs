@@ -787,41 +787,45 @@ impl Workspace {
 
     /// Get conversation metadata via a handle.
     ///
-    /// Returns an error if the conversation data cannot be loaded from the
-    /// backing store (e.g. the file was deleted or is corrupt).
+    /// Returns [`Error::NotFound`] when the store has no metadata for the
+    /// conversation, and [`Error::Load`] when it has some that cannot be read:
+    /// a hand-edited `metadata.json` with a typo, or a half-written file from
+    /// an interrupted persist.
+    /// The load error names the file and the parse failure.
     pub fn metadata(&self, h: &ConversationHandle) -> Result<RwLockReadGuard<'_, Conversation>> {
         let id = &h.id();
-        let arc = self
-            .state
-            .conversations
-            .get(id)
-            .and_then(|cell| {
-                maybe_init_conversation(&*self.loader, (id, cell));
-                cell.get()
-            })
-            .ok_or_else(|| Error::not_found("Conversation metadata", id))?;
-        Ok(arc.read())
+        let not_found = || Error::not_found("Conversation metadata", id);
+
+        let cell = self.state.conversations.get(id).ok_or_else(not_found)?;
+        if let Err(error) = try_init_conversation(&*self.loader, (id, cell))
+            && !error.kind().is_missing()
+        {
+            return Err(error.into());
+        }
+
+        Ok(cell.get().ok_or_else(not_found)?.read())
     }
 
     /// Get the event stream via a handle.
     ///
-    /// Returns an error if the conversation data cannot be loaded from the
-    /// backing store (e.g. the file was deleted or is corrupt).
+    /// Returns [`Error::NotFound`] when the store has no stream for the
+    /// conversation, and [`Error::Load`] when it has one that cannot be read.
+    /// The load error names the file and the parse failure.
     pub fn events(
         &self,
         h: &ConversationHandle,
     ) -> Result<RwLockReadGuard<'_, ConversationStream>> {
         let id = &h.id();
-        let arc = self
-            .state
-            .events
-            .get(id)
-            .and_then(|cell| {
-                maybe_init_events(&*self.loader, &self.fallback_config, (id, cell));
-                cell.get()
-            })
-            .ok_or_else(|| Error::not_found("Conversation events", id))?;
-        Ok(arc.read())
+        let not_found = || Error::not_found("Conversation events", id);
+
+        let cell = self.state.events.get(id).ok_or_else(not_found)?;
+        if let Err(error) = try_init_events(&*self.loader, &self.fallback_config, (id, cell))
+            && !error.kind().is_missing()
+        {
+            return Err(error.into());
+        }
+
+        Ok(cell.get().ok_or_else(not_found)?.read())
     }
 
     /// Acquire an exclusive cross-process lock on a conversation.
@@ -1144,47 +1148,84 @@ impl Workspace {
     }
 }
 
+/// Populate `cell` from the store, leaving it empty if the load fails.
+///
+/// For the read paths that have no way to report a failure.
+/// The reason is logged by [`try_init_conversation`] before it is dropped here.
 fn maybe_init_conversation(
     loader: &dyn LoadBackend,
-    (id, cell): (&ConversationId, &OnceLock<Arc<RwLock<Conversation>>>),
+    cell: (&ConversationId, &OnceLock<Arc<RwLock<Conversation>>>),
 ) {
+    drop(try_init_conversation(loader, cell));
+}
+
+/// Populate `cell` from the store, unless it already holds a value.
+///
+/// Returns the load failure as well as logging it, so a caller that can report
+/// an error tells the user why the conversation is unreadable rather than that
+/// it is absent.
+fn try_init_conversation(
+    loader: &dyn LoadBackend,
+    (id, cell): (&ConversationId, &OnceLock<Arc<RwLock<Conversation>>>),
+) -> std::result::Result<(), jp_storage::LoadError> {
     if cell.get().is_some() {
-        return;
+        return Ok(());
     }
 
     let meta = match loader.load_conversation_metadata(id) {
         Ok(meta) => meta,
         Err(error) => {
             warn!(%id, %error, cause = %error.kind(), "Failed to load conversation metadata. Skipping.");
-            return;
+            return Err(error);
         }
     };
 
     if let Err(error) = cell.set(Arc::new(RwLock::new(meta))) {
         warn!(%id, ?error, "Failed to initialize conversation metadata. Skipping.");
     }
+
+    Ok(())
 }
 
+/// Populate `cell` from the store, leaving it empty if the load fails.
+///
+/// For the read paths that have no way to report a failure.
+/// The reason is logged by [`try_init_events`] before it is dropped here.
 fn maybe_init_events(
     loader: &dyn LoadBackend,
     fallback: &PartialAppConfig,
-    (id, cell): (&ConversationId, &OnceLock<Arc<RwLock<ConversationStream>>>),
+    cell: (&ConversationId, &OnceLock<Arc<RwLock<ConversationStream>>>),
 ) {
+    drop(try_init_events(loader, fallback, cell));
+}
+
+/// Populate `cell` from the store, unless it already holds a value.
+///
+/// Returns the load failure as well as logging it, so a caller that can report
+/// an error tells the user why the stream is unreadable rather than that it is
+/// absent.
+fn try_init_events(
+    loader: &dyn LoadBackend,
+    fallback: &PartialAppConfig,
+    (id, cell): (&ConversationId, &OnceLock<Arc<RwLock<ConversationStream>>>),
+) -> std::result::Result<(), jp_storage::LoadError> {
     if cell.get().is_some() {
-        return;
+        return Ok(());
     }
 
     let stream = match loader.load_conversation_stream(id, fallback) {
         Ok(stream) => stream,
         Err(error) => {
             warn!(%id, %error, cause = %error.kind(), "Failed to load conversation events. Skipping.");
-            return;
+            return Err(error);
         }
     };
 
     if let Err(error) = cell.set(Arc::new(RwLock::new(stream))) {
         warn!(%id, ?error, "Failed to initialize conversation events. Skipping.");
     }
+
+    Ok(())
 }
 
 /// Returns the directory JP stores its per-user data in.

@@ -442,6 +442,51 @@ fn test_workspace_acquire_conversation() {
     assert_eq!(*workspace.metadata(&handle).unwrap(), conversation);
 }
 
+/// A `metadata.json` that exists but will not deserialize has to be reported as
+/// unreadable, not as missing.
+///
+/// Both used to arrive as "Not found", which sends the user looking for a
+/// conversation they still have.
+/// The file is hand-editable by design, so a typo in it is reached without
+/// anything else going wrong.
+#[test]
+fn metadata_that_cannot_be_parsed_is_not_reported_as_missing() {
+    let dir = tempdir().unwrap();
+    let storage = dir.path().join("workspace");
+    let fs = FsStorageBackend::new(&storage).unwrap();
+
+    let mut seed = workspace_with_fs(dir.path(), &fs);
+    let id = seed.create_conversation(Conversation::default(), Arc::new(AppConfig::new_test()));
+    let handle = seed.acquire_conversation(&id).unwrap();
+    let mut conv = seed.test_lock(handle).into_mut();
+    conv.update_metadata(|_| {});
+    conv.flush().unwrap();
+    drop(conv);
+    drop(seed);
+
+    // Valid JSON and an object, so store sanitization accepts it: RFD 052
+    // checks the shape and skips the field values. `labels` is a known field
+    // carrying the wrong type, which is what a hand edit produces.
+    let metadata_path = fs.conversation_metadata_path(&id).unwrap();
+    fs::write(&metadata_path, "{\"labels\": \"not-an-array\"}").unwrap();
+
+    let mut ws = workspace_with_fs(dir.path(), &FsStorageBackend::new(&storage).unwrap());
+    ws.load_conversation_index();
+    let handle = ws.acquire_conversation(&id).unwrap();
+
+    let error = ws.metadata(&handle).unwrap_err();
+    let Error::Load(load) = &error else {
+        panic!("unreadable metadata must not report as missing, got: {error}");
+    };
+
+    // Naming the file is what makes the error actionable: without it the user
+    // has no way to know which of their conversations to open.
+    assert!(
+        load.to_string().contains(metadata_path.as_str()),
+        "the error must name the file: {load}"
+    );
+}
+
 #[test]
 fn test_workspace_create_conversation() {
     let mut workspace = Workspace::in_memory(Utf8PathBuf::new());

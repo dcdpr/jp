@@ -1,6 +1,6 @@
 # Unparseable conversation metadata reports as Not found
 
-- **Status**: Todo
+- **Status**: Done
 - **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-08-24
@@ -96,6 +96,74 @@ case above: no amount of unknown-field skipping helps a reader that knows
 `labels` and expects a string.
 Widening the reader before narrowing the writer is what covers that, and it is a
 release-sequencing question rather than something this ticket can fix.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-09-18T15:34:50Z
+
+Fixed, but the description is half right about where the error is lost.
+
+The `OnceLock` boundary in `maybe_init_conversation` is one swallow point.
+The first one is a layer lower, in
+`FsStorageBackend::load_conversation_metadata`:
+
+```rust
+self.storage
+    .load_conversation_metadata(id)
+    .or_else(|_| self.storage.load_archived_conversation_metadata(id))
+```
+
+`or_else(|_| ..)` discards the parse error and falls through to the archive,
+which does not hold the conversation, so the caller gets
+`MissingConversationMetadata`.
+By the time `jp_workspace` sees it the reason is already gone — threading it
+through the lazy-init path alone would have surfaced "not found" with extra
+steps.
+Both layers are in one commit because fixing either alone changes nothing.
+
+The archive fallback stays: a conversation living only in the archive must still
+resolve by id.
+It is now gated on `error.kind().is_missing()`.
+
+In `jp_workspace`, each init helper split in two.
+`try_init_conversation` / `try_init_events` return `Result<(), LoadError>`;
+`maybe_init_conversation` / `maybe_init_events` stay as wrappers that drop the
+error for the four read paths that cannot report one.
+That leaves those four call sites unchanged and puts the discard in one
+documented place, rather than six `let _ =` bindings — which also trip
+`let_underscore_drop`, since `LoadError` has a destructor.
+`metadata()` and `events()` call the `try_` variants and return `Error::Load`
+for anything that is not `is_missing()`, so a genuinely absent conversation
+still reports `NotFound`.
+
+No new error variant was needed: `jp_workspace::Error::Load(#[from]
+jp_storage::LoadError)` already existed, and `jp_cli` renders it through
+`impl_from_error!` and `with_cause`, which walks the whole source chain.
+The output now carries the path and the parse failure:
+
+```
+Storage load error
+unable to load <...>/conversations/<id>/metadata.json
+invalid type: string "not-an-array", expected a sequence at line 1 column 25
+```
+
+Test: `metadata_that_cannot_be_parsed_is_not_reported_as_missing` in
+`crates/jp_workspace/src/lib_tests.rs`.
+It overwrites a real conversation's `metadata.json` with `{"labels":
+"not-an-array"}` — valid JSON and an object, so RFD 052 sanitization accepts
+it, which is exactly the gap described above.
+It asserts both the variant and that the error names the file.
+Watched fail before either fix, and again with only the workspace half in place.
+
+Related, not fixed: `Storage::load_conversation_metadata_batch` has the same
+`.or_else(|_| ..)` collapse.
+It feeds `ensure_all_metadata_loaded`, which only warns, so the symptom there is
+a conversation vanishing from listings rather than a wrong error — that is
+T-057ee4y, and it starts at the two chained `or_else` calls in
+`crates/jp_storage/src/load.rs`.
 
 [RFD 031]: ../rfd/031-durable-conversation-storage-with-workspace-projection.md
 [RFD 052]: ../rfd/052-workspace-data-store-sanitization.md

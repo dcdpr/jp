@@ -232,9 +232,16 @@ impl LoadBackend for FsStorageBackend {
         &self,
         id: &ConversationId,
     ) -> std::result::Result<Conversation, LoadError> {
-        self.storage
-            .load_conversation_metadata(id)
-            .or_else(|_| self.storage.load_archived_conversation_metadata(id))
+        match self.storage.load_conversation_metadata(id) {
+            // Only a conversation the live partition does not hold is worth
+            // looking for in the archive. One that is there but unreadable
+            // would come back from the archive lookup as missing, which
+            // reports a conversation the user still has as gone.
+            Err(error) if error.kind().is_missing() => {
+                self.storage.load_archived_conversation_metadata(id)
+            }
+            result => result,
+        }
     }
 
     fn load_conversation_metadata_batch(

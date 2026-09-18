@@ -44,3 +44,38 @@ Found while triaging review feedback on the macOS app PR (dcdpr/jp#1008, comment
 3815419227).
 Not introduced there; the app only made an existing silent failure completely
 silent.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-09-18T15:35:00Z
+
+Same mechanism as T-07sxt3q, which is now fixed for the single-conversation read
+path.
+The listing path is still open, and the starting point is narrower than it
+looks.
+
+`Storage::load_conversation_metadata_batch` (`crates/jp_storage/src/load.rs`)
+ends each id with two chained fallbacks:
+
+```rust
+.or_else(|_| self.load_conversation_metadata(id))
+.or_else(|_| self.load_archived_conversation_metadata(id));
+```
+
+The first is deliberate and documented: a stale path from the directory scan
+falls back to the rescanning loader.
+The second collapses a *corrupt* live file into the archive lookup, which does
+not hold it, so the entry comes back as `MissingConversationMetadata`.
+`ensure_all_metadata_loaded` then warns and moves on, and the conversation is
+absent from every listing with no indication why.
+
+T-07sxt3q fixed the equivalent collapse in
+`FsStorageBackend::load_conversation_metadata` by gating the archive fallback on
+`error.kind().is_missing()`.
+The same gate applies here, but the interesting part of this ticket is what the
+listing should then *do* with an entry it cannot read — a row saying the
+conversation is unreadable is a different decision from returning an error, and
+that is the part worth designing rather than copying.
