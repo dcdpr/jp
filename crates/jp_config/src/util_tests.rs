@@ -705,6 +705,52 @@ fn test_find_file_in_load_path_substitutes_an_unmatched_extension() {
     );
 }
 
+/// `json5` is one of the extensions JP probes for, so a `config.json5` has to
+/// parse as JSON5 rather than be found and then rejected.
+#[test]
+fn test_load_partial_at_path_reads_json5() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    // Every line here is JSON5 and none of it is JSON: a comment, an unquoted
+    // key, a single-quoted string, and a trailing comma.
+    write_config(
+        &root.join("config.json5"),
+        indoc::indoc!(
+            r"
+                {
+                  // Who the transcript attributes a turn to.
+                  user: { name: 'Ada' },
+                }
+            "
+        ),
+    );
+
+    let partial = load_partial_at_path(root.join("config.json5"))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(partial.user.name.as_deref(), Some("Ada"));
+}
+
+/// The reported symptom: `json5` is probed before `yaml`, so a `config.json5`
+/// that the loader could not parse failed the whole lookup and took the
+/// `config.yaml` beside it down with it.
+#[test]
+fn test_json5_does_not_break_a_lookup_that_also_has_yaml() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    write_config(&root.join("config.json5"), "{ user: { name: 'Ada' } }\n");
+    write_config(&root.join("config.yaml"), "user:\n  name: Grace\n");
+
+    // Resolving the extensionless name walks the probe order, which reaches
+    // `json5` first.
+    let partial = load_partial_at_path(root.join("config")).unwrap().unwrap();
+
+    assert_eq!(partial.user.name.as_deref(), Some("Ada"));
+}
+
 #[test]
 fn test_load_partial_at_path_self_extending_cycle() {
     let tmp = tempdir().unwrap();

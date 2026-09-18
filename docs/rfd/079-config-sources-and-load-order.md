@@ -29,10 +29,9 @@ Extensions are tried in that order at each location.
 The first existing file wins.
 If no file exists at a given source, that source contributes nothing.
 
-One caveat on `json5`: it is probed but cannot be parsed, because the loader
-registers TOML, JSON/JSONC, and YAML formats only.
-A `config.json5` file is found and then fails with `NoMatchingFormat`, and
-because `json5` is probed before `yaml` it also shadows a `config.yaml` sibling.
+A `.json` file is parsed as JSONC, so comments are allowed.
+The reverse mismatch still stands: `jsonc` parses but is not in the probe list,
+so a `config.jsonc` is reachable only through an explicit `--cfg @path`.
 
 ## Implicit loading
 

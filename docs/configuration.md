@@ -104,7 +104,7 @@ your system, both inside and outside of a workspace:
 
 #### File Formats
 
-A configuration file can be TOML, JSON, or YAML.
+A configuration file can be TOML, JSON, JSON5, or YAML.
 The examples on this page use TOML, but the same applies to the other formats.
 
 At every location above, JP probes for the file stem with each of these
@@ -114,11 +114,8 @@ extensions in order, and uses the first one it finds:
 toml, json, json5, yaml, yml
 ```
 
-**`.json5` is probed but cannot be parsed.** The loader recognizes TOML, JSON,
-JSONC, and YAML only, so a `config.json5` file is found and then fails to load.
-Because `json5` is probed before `yaml`, it also shadows a `config.yaml` sibling
-in the same directory.
-Do not name your configuration files `.json5`.
+A `.json` file may carry comments (JSONC); a `.json5` file may additionally use
+unquoted keys, single-quoted strings, and trailing commas.
 
 #### Stopping The Chain
 

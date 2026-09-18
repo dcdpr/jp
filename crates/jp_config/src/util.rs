@@ -10,7 +10,11 @@ use std::{
 use camino::Utf8Path;
 use glob::glob;
 use indexmap::IndexMap;
-use schematic::{ConfigLoader, MergeError, MergeResult, PartialConfig};
+use schematic::{
+    ConfigError, ConfigLoader, MergeError, MergeResult, ParserError, PartialConfig, Source,
+    SourceFormat,
+};
+use serde::de::DeserializeOwned;
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
@@ -76,6 +80,53 @@ impl ExtendsStack {
     fn pop(&mut self) {
         self.ancestors.pop();
     }
+}
+
+/// Parser for the `json5` extension.
+///
+/// JSON5 is a wider grammar than JSON — unquoted keys, single-quoted strings,
+/// comments, trailing commas — so it needs its own deserializer rather than
+/// riding along with the `json` and `jsonc` parser.
+struct Json5Format;
+
+impl<T: DeserializeOwned> SourceFormat<T> for Json5Format {
+    fn should_parse(&self, source: &Source) -> bool {
+        source.get_file_ext() == Some("json5")
+    }
+
+    fn parse(
+        &self,
+        _source: &Source,
+        content: &str,
+        _cache_path: Option<&Path>,
+    ) -> Result<T, ConfigError> {
+        // An empty file is an empty config, matching how the other formats
+        // read one.
+        let content = if content.trim().is_empty() {
+            "{}"
+        } else {
+            content
+        };
+
+        let parsed = serde_json5::from_str(content).map_err(|error| ParserError {
+            // `serde_json5` reports a line and column in its message rather
+            // than a field path, so there is nothing to put here.
+            path: String::new(),
+            message: error.to_string(),
+        })?;
+
+        Ok(parsed)
+    }
+}
+
+/// A loader that parses every extension [`CONFIG_FILE_EXTENSIONS`] probes for.
+///
+/// `ConfigLoader::new` brings TOML, JSON, and YAML; JSON5 is registered here so
+/// a `config.json5` that the probe finds is a file the loader can read.
+fn config_loader() -> ConfigLoader<AppConfig> {
+    let mut loader = ConfigLoader::<AppConfig>::new();
+    loader.add_format(Json5Format);
+    loader
 }
 
 /// Load multiple partial configurations, starting with the first.
@@ -304,7 +355,7 @@ fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
         Err(error) => return Err(error),
     }
 
-    let mut loader = ConfigLoader::<AppConfig>::new();
+    let mut loader = config_loader();
     for entry in dedup_keep_last(entries) {
         if entry.optional {
             loader.file_optional(&entry.path)?;
@@ -329,7 +380,7 @@ fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
 ///
 /// [RFD 038]: https://jp.computer/rfd/038
 pub fn load_loader_directives<P: AsRef<Path>>(path: P) -> Result<PartialLoaderConfig, Error> {
-    Ok(ConfigLoader::<AppConfig>::new()
+    Ok(config_loader()
         .file(path.as_ref())?
         .load_partial(&())?
         .loader)
@@ -522,7 +573,7 @@ fn resolve_extends_of(
 ) -> Result<(), Error> {
     let root = path.parent().map(Path::to_path_buf);
 
-    let (before, after): (Vec<_>, Vec<_>) = ConfigLoader::<AppConfig>::new()
+    let (before, after): (Vec<_>, Vec<_>) = config_loader()
         .file(path)?
         .load_partial(&())?
         .extends
