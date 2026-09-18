@@ -1,6 +1,6 @@
 # The reasoning background drops out while a prompt is up
 
-- **Status**: Todo
+- **Status**: Done
 - **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-09-08
@@ -126,3 +126,42 @@ painted the row rather than clearing it, and the shell prompt inherited it after
 `prompter_tests.rs` has a test that abandons a prompt mid-session and asserts
 the close still lands; worth extending to the editor path rather than writing a
 new one.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-09-18T18:03:42Z
+
+The `Ctrl+X` path is done, so this is closed.
+
+`ToolPrompter::inline_edit` now draws through `owned_canvas()`, the owned
+counterpart to `canvas()`.
+Took the first of the two options listed under "What remains": a
+`ByteSink(Box<dyn io::Write + Send>)` implementing `fmt::Write`, wrapped in the
+same `ShadedWriter`, carried by an `OwnedPromptCanvas` that implements
+`io::Write` for the widget and calls `finish()` on `Drop`.
+Widening `owned_prompt_writer`'s return type would have reached `jp_inquire` and
+the interrupt handler to fix one prompt.
+
+`flush` forwards to the innermost writer rather than the decorator, for the
+reason already recorded on `PromptCanvas`: on this path a flush is the barrier
+that makes the bytes land before the widget takes the terminal, not a buffer
+drain.
+
+That covers `edit_arguments`, the skip-reason editor, and `edit_result` — every
+prompt reached through the inline reply widget.
+
+Testing needed one change outside `jp_cli`: `MockPromptBackend::inline_reply`
+took its `output` and dropped it unread, so a decorator wrapped around it
+emitted nothing and a shaded run was byte-identical to an unshaded one.
+`with_reply_echo` renders text to that stream the way the real widget does.
+
+Three tests in `prompter_tests.rs`, watched fail in two separate configurations
+— with only the call site reverted, and with only the canvas neutered — so the
+wiring test is exercising the call site rather than re-testing the canvas.
+
+Still unshaded, and out of scope here: the interrupt menu's inline reply
+(`cmd/query/interrupt/handler.rs`) and `cmd/plugin/dispatch.rs`.
+Neither is a tool prompt, and the reasoning background is set on the prompter by
+the tool coordinator, so neither reaches a region by this mechanism.
+`OwnedPromptCanvas` is reusable if that changes.
