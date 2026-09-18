@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    env,
+    env, iter,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex},
@@ -544,20 +544,23 @@ const STDERR_TAIL_LINES: usize = 100;
 /// before anyone reads costs a bounded amount of memory.
 const STDERR_CHANNEL_LINES: usize = 256;
 
-/// Render a command (program + arguments) as a single human-readable line.
+/// Render a command (program + arguments) as a single shell-ready line.
+///
+/// Every word is shell-quoted, so a program path or argument containing spaces
+/// or shell metacharacters comes back as the one word it was passed as.
+/// The line is reported in the errors a failed server start produces, where it
+/// is what the user re-runs to reproduce the failure.
+///
+/// Quoting fails only on an interior NUL byte, which no spawnable command can
+/// hold; a plain space-join is the fallback.
 fn render_command(cmd: &Command) -> String {
     let std_cmd = cmd.as_std();
-    let prog = std_cmd.get_program().to_string_lossy();
-    let args = std_cmd
-        .get_args()
-        .map(|a| a.to_string_lossy().into_owned())
+    let words = iter::once(std_cmd.get_program())
+        .chain(std_cmd.get_args())
+        .map(|word| word.to_string_lossy().into_owned())
         .collect::<Vec<_>>();
 
-    if args.is_empty() {
-        prog.into_owned()
-    } else {
-        format!("{prog} {}", args.join(" "))
-    }
+    shlex::try_join(words.iter().map(String::as_str)).unwrap_or_else(|_| words.join(" "))
 }
 
 /// Render the captured stderr tail for inclusion in an `InitializeError`.

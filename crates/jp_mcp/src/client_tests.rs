@@ -48,6 +48,30 @@ fn render_command_program_with_multiple_args() {
     );
 }
 
+// The rendered line is what an error tells the user to run, so an argument
+// holding a space has to come back as the one word it was. Without quoting,
+// this reads to a shell as two path arguments.
+#[test]
+fn render_command_quotes_an_argument_holding_a_space() {
+    let mut cmd = Command::new("npx");
+    cmd.arg("-y")
+        .arg("@modelcontextprotocol/server-filesystem")
+        .arg("/Users/me/My Documents");
+    assert_eq!(
+        render_command(&cmd),
+        "npx -y @modelcontextprotocol/server-filesystem '/Users/me/My Documents'"
+    );
+}
+
+// A program path is quoted on the same terms as an argument: it is the first
+// word of the same command line.
+#[test]
+fn render_command_quotes_a_program_holding_a_space() {
+    let mut cmd = Command::new("/opt/my tools/mcp-server");
+    cmd.arg("--stdio");
+    assert_eq!(render_command(&cmd), "'/opt/my tools/mcp-server' --stdio");
+}
+
 #[test]
 fn render_stderr_tail_empty_returns_empty_string() {
     let buffer = Arc::new(Mutex::new(VecDeque::<String>::new()));
@@ -157,7 +181,10 @@ async fn startup_timeout_attaches_stderr_tail() {
             timeout_secs,
             stderr,
         } => {
-            assert_eq!(cmd, "sh -c echo compiling >&2; sleep 30");
+            // The script is one argument to `sh -c`, and the reported line
+            // says so: unquoted, a shell reads `sleep 30` as a second command
+            // of its own.
+            assert_eq!(cmd, "sh -c 'echo compiling >&2; sleep 30'");
             assert_eq!(timeout_secs, 1);
             assert_eq!(stderr, "\nstderr:\n  compiling");
         }
