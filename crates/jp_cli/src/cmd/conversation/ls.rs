@@ -71,6 +71,20 @@ enum Sort {
     Local,
 }
 
+/// A timestamp rendered as how long ago it was, empty when there is none.
+///
+/// A timestamp ahead of the clock has no elapsed time to report and reads as
+/// "now".
+/// Two machines sharing a conversation through version control do not agree on
+/// the second, and `conversation edit --events` invites hand-written
+/// timestamps.
+fn relative(when: Option<DateTime<Utc>>) -> String {
+    when.map_or_else(String::new, |when| {
+        let ago = (Utc::now() - when).to_std().unwrap_or_default();
+        timeago::Formatter::new().convert(ago)
+    })
+}
+
 /// The table column a sort field maps to, used to draw the sort marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SortColumn {
@@ -314,10 +328,7 @@ impl Ls {
                 })
                 .unwrap_or_default()
         } else {
-            details.last_event_at.map_or_else(String::new, |t| {
-                let ago = (Utc::now() - t).to_std().expect("valid duration");
-                timeago::Formatter::new().convert(ago)
-            })
+            relative(details.last_event_at)
         };
 
         let mut row = Row::new();

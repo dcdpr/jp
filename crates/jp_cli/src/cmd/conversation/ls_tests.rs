@@ -69,6 +69,22 @@ fn header_marks_only_the_sorted_column() {
     assert!(!rendered.contains("ID ↑"), "got:\n{rendered}");
 }
 
+/// The activity column reports how long ago a conversation was last written to.
+/// A conversation projected into the workspace and committed carries the clock
+/// of whichever machine wrote it, so "last written to" is routinely a second or
+/// two into this machine's future.
+#[test]
+fn a_timestamp_in_the_future_has_no_elapsed_time() {
+    assert_eq!(relative(None), "");
+    assert_eq!(
+        relative(Some(Utc::now() + chrono::Duration::hours(1))),
+        "now"
+    );
+
+    let ago = relative(Some(Utc::now() - chrono::Duration::hours(2)));
+    assert_eq!(ago, "2 hours ago");
+}
+
 #[test]
 fn local_cell_marks_external_distinctly() {
     assert_eq!(strip_str(local_cell(false, false)), "N");
