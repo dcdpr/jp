@@ -74,7 +74,9 @@ impl FromStr for Color {
 
 /// Parse a 6-digit hex string (without `#`) into an RGB color.
 fn parse_hex_rgb(hex: &str) -> Option<Color> {
-    if hex.len() != 6 {
+    // The channels are cut at byte indices below, so a non-ASCII input of the
+    // right byte count would split a character rather than fail to parse.
+    if hex.len() != 6 || !hex.is_ascii() {
         return None;
     }
     let r = u8::from_str_radix(&hex[0..2], 16).ok()?;

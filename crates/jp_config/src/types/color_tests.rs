@@ -37,6 +37,16 @@ fn parse_invalid() {
     assert!("hello".parse::<Color>().is_err());
 }
 
+/// A hex body is measured in bytes and then sliced at byte indices, so a
+/// non-ASCII value of the right byte length must be rejected rather than
+/// splitting a character in half.
+#[test]
+fn parse_rejects_a_multibyte_hex_body() {
+    assert!("#日本".parse::<Color>().is_err());
+    assert!("#aé日".parse::<Color>().is_err());
+    assert!("#fffäf".parse::<Color>().is_err());
+}
+
 #[test]
 fn serde_roundtrip_ansi256() {
     let c = Color::Ansi256(236);
