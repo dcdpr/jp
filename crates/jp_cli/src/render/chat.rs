@@ -45,6 +45,7 @@ use jp_md::{
     theme,
 };
 use jp_printer::{OutputWidth, PrintableExt as _, Printer, RegionStyle, StatusRegion};
+use jp_term::width::display_width;
 use tracing::warn;
 
 /// The kind of content last pushed into the renderer.
@@ -953,11 +954,12 @@ fn build_role_header_line(
     let suffix_part = suffix.map(|s| format!(" ({s})")).unwrap_or_default();
     let detail_part = detail.map(|d| format!(" {d} ──")).unwrap_or_default();
 
-    // Compute fill against the unstyled width so ANSI escapes don't throw
-    // off the column count.
+    // Compute fill against the unstyled terminal width: ANSI escapes are
+    // zero-width, and a label in a wide script occupies more columns than it
+    // has characters.
     let left = format!("── {label}{suffix_part} ");
     let fill = width
-        .saturating_sub(left.chars().count() + detail_part.chars().count())
+        .saturating_sub(display_width(&left) + display_width(&detail_part))
         .max(3);
     let dashes = "─".repeat(fill);
 

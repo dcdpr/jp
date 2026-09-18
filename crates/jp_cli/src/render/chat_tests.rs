@@ -433,6 +433,32 @@ fn test_progress_reasoning_shows_dots() {
     assert_eq!(*err.lock(), "reasoning.....");
 }
 
+/// The header fills the whole output width and no more: the `─` run is sized
+/// against the terminal columns the label occupies, not against its character
+/// count.
+/// A name written in a wide script would otherwise push the line past the edge
+/// and wrap a stray tail of dashes onto the next row.
+#[test]
+fn the_role_header_is_measured_in_terminal_columns() {
+    // `日本` is two characters and four columns; `アリス` is three and six.
+    for label in ["alice", "日本", "アリス"] {
+        let line = build_role_header_line(label, None, None, 40, false);
+        assert_eq!(
+            jp_term::width::display_width(&line),
+            40,
+            "header for {label:?}: {line:?}"
+        );
+    }
+
+    // The suffix and the detail are measured the same way.
+    let line = build_role_header_line("日本", Some("モデル"), Some("ターン 2"), 60, false);
+    assert_eq!(jp_term::width::display_width(&line), 60, "{line:?}");
+
+    // A pretty header carries ANSI styling around the same visible text.
+    let line = build_role_header_line("日本", Some("モデル"), Some("ターン 2"), 60, true);
+    assert_eq!(jp_term::width::display_width(&line), 60, "{line:?}");
+}
+
 /// `progress` leaves the cursor on the `reasoning...` row so the next chunk can
 /// append a dot to it.
 /// The answer that follows shares the terminal with that row, so the region has
