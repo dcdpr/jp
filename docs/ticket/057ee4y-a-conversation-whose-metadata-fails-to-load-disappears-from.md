@@ -79,3 +79,39 @@ The same gate applies here, but the interesting part of this ticket is what the
 listing should then *do* with an entry it cannot read — a row saying the
 conversation is unreadable is a different decision from returning an error, and
 that is the part worth designing rather than copying.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-09-18T18:17:19Z
+
+The gate half from comment #1 is done.
+The ticket stays open for the part it says is worth designing.
+
+`Storage::load_conversation_metadata_batch` now gates its archive fallback on
+`error.kind().is_missing()`, matching what
+`FsStorageBackend::load_conversation_metadata` already did.
+Its comment claimed the two mirrored each other, which stopped being true when
+T-07sxt3q landed; that is corrected too.
+
+What changed for a user: `ensure_all_metadata_loaded`'s warning carries the path
+and the parse failure rather than `conversation metadata not found`.
+The conversation is still absent from the listing, and the listing still says
+nothing about it — so the macOS app, which installs no tracing subscriber, is
+exactly as silent as before.
+
+Tests in `crates/jp_storage/src/lib_tests.rs`:
+
+- `the_batch_loader_says_corrupt_metadata_is_corrupt_not_missing` — watched
+  fail reporting `MissingConversationMetadata`, which is the bug verbatim.
+- `the_batch_loader_still_finds_an_archived_conversation` — the fallback is the
+  reason the collapse existed, so narrowing it needs the lookup it was there for
+  pinned.
+  Passed in the same red run.
+
+What remains is the whole of the ticket's own proposal: a listing that carries
+per-entry failures alongside the conversations that loaded, so `jp conversation
+ls`, `jp serve web` and `jp_ffi` can each decide what to show.
+That is an API change on `Workspace::conversations()` and three consumers, and
+the decision about what a sidebar row for an unreadable conversation looks like
+is the part worth arguing before coding.
