@@ -105,6 +105,24 @@ fn test_terminal_blockquote() {
 }
 
 #[test]
+fn a_table_is_separated_from_the_block_after_it() {
+    // A table is rendered whole on the way into the node, so the renderer never
+    // makes a second pass over it. The paragraph on either side is the control:
+    // both gaps have to look the same.
+    let formatter = Formatter::new();
+    let actual = formatter
+        .format_terminal(
+            "Before.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nAfter the table.\n\nLast.\n",
+        )
+        .unwrap();
+
+    assert_eq!(
+        actual,
+        "Before.\n\n| a   | b   |\n|-----|-----|\n| 1   | 2   |\n\nAfter the table.\n\nLast.\n"
+    );
+}
+
+#[test]
 fn an_ordered_list_that_reaches_two_digits_keeps_its_prefix() {
     // The list item's continuation prefix is extended by the width of its own
     // marker and has to shrink by the same amount. A list that crosses from one

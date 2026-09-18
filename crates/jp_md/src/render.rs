@@ -813,8 +813,10 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
     /// Format a table with aligned columns.
     fn format_table_aligned(&mut self, node: Node<'a>, entering: bool) -> Result<bool, fmt::Error> {
+        // The whole table is rendered on the way in and its children are never
+        // visited, so both separators are emitted here: there is no exit pass
+        // to put the trailing one in.
         if !entering {
-            self.writer.blankline();
             return Ok(false);
         }
 
@@ -833,6 +835,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         if let Some(rendered) = table::format_table(node, self.options, budget) {
             self.writer.output(&rendered, false)?;
         }
+        self.writer.blankline();
 
         Ok(false)
     }
