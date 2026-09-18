@@ -225,6 +225,50 @@ async fn optional_server_failure_is_tolerated() {
     );
 }
 
+// Every `Client` lives inside the async runtime, so that is where anything
+// formatting one runs. A `Debug` that reaches for a blocking lock aborts the
+// process there instead of printing.
+#[tokio::test]
+async fn debug_renders_inside_the_runtime() {
+    let mut providers = IndexMap::new();
+    providers.insert("alpha".to_owned(), stdio_config(MISSING_BINARY, true));
+
+    let client = Client::new(providers);
+    let rendered = format!("{client:?}");
+
+    assert!(
+        rendered.starts_with("Client {"),
+        "expected a Client debug struct, got: {rendered}"
+    );
+    assert!(
+        rendered.contains("alpha"),
+        "expected the configured server in: {rendered}"
+    );
+    // Nothing is running, and an uncontended lock must be read rather than
+    // given up on, so the running set renders as an empty list.
+    assert!(
+        rendered.contains("services: []"),
+        "expected the running set to be read, got: {rendered}"
+    );
+}
+
+// A `Debug` that takes a lock cannot render while the client is mutating
+// itself, which is exactly when a diagnostic is wanted. The write guard here
+// stands in for a `run_services` call in flight.
+#[tokio::test]
+async fn debug_renders_while_the_running_set_is_being_written() {
+    let client = Client::default();
+    let guard = client.services.write().await;
+
+    let rendered = format!("{client:?}");
+    drop(guard);
+
+    assert!(
+        rendered.contains("services: <locked>"),
+        "expected the held lock to be reported, got: {rendered}"
+    );
+}
+
 #[tokio::test]
 async fn required_server_failure_propagates() {
     let server_name = "missing".to_owned();

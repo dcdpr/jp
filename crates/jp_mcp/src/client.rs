@@ -123,12 +123,20 @@ pub struct Client {
 }
 
 impl std::fmt::Debug for Client {
+    /// Render the client without waiting for either lock.
+    ///
+    /// A field whose lock is held right now renders as `<locked>`.
+    /// Formatting has no way to wait: it is not async, and blocking the thread
+    /// would abort the process when the client is formatted from inside the
+    /// runtime, which is where every client lives.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Client")
-            .field("servers", &self.servers)
-            .field("services", &self.services.blocking_read().keys())
-            .field("child_cwd", &self.child_cwd)
-            .finish()
+        let mut d = f.debug_struct("Client");
+        d.field("servers", &self.servers);
+        match self.services.try_read() {
+            Ok(services) => d.field("services", &services.keys()),
+            Err(_) => d.field("services", &format_args!("<locked>")),
+        };
+        d.field("child_cwd", &self.child_cwd).finish()
     }
 }
 
