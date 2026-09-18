@@ -54,7 +54,7 @@ mod turn_loop;
 
 use std::{
     borrow::Cow,
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     env,
     fmt::Write as _,
     fs,
@@ -2551,23 +2551,23 @@ fn apply_enable_tools(
         &v.conversation.tools.tools
     });
 
-    // Validate all named tools exist.
-    let missing: HashSet<_> = directives
-        .iter()
-        .filter_map(ToolDirective::as_single)
-        .filter(|name| !existing_tools.contains_key(*name))
-        .collect();
+    // Validate all named tools exist. Collected in the order the directives
+    // named them, deduplicated on first mention, so the error reads back the
+    // list the user typed.
+    let mut missing: Vec<String> = Vec::new();
+    for name in directives.iter().filter_map(ToolDirective::as_single) {
+        if !existing_tools.contains_key(name) && !missing.iter().any(|seen| seen == name) {
+            missing.push(name.to_owned());
+        }
+    }
 
     if missing.len() == 1 {
         return Err(ToolError::NotFound {
-            name: missing.iter().next().unwrap().to_string(),
+            name: missing.remove(0),
         }
         .into());
     } else if !missing.is_empty() {
-        return Err(ToolError::NotFoundN {
-            names: missing.into_iter().map(ToString::to_string).collect(),
-        }
-        .into());
+        return Err(ToolError::NotFoundN { names: missing }.into());
     }
 
     // Apply directives left-to-right. Each directive only flips a tool's

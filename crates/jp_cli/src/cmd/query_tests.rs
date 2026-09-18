@@ -904,6 +904,60 @@ fn test_sticky_tool_named_disable_and_bulk_skip() {
     assert_eq!(sticky.allow_toggle, AllowToggle::IfNamed);
 }
 
+/// The "tools not found" error names the missing tools in the order the
+/// directives named them, each one once.
+///
+/// Five missing names rather than two: a shorter list can land in the right
+/// order by accident, and the order has to be the user's regardless of how the
+/// set was collected.
+#[test]
+fn missing_tools_are_named_in_the_order_they_were_given() {
+    let error = IntoPartialAppConfig::apply_cli_config(
+        &Query {
+            tool_directives: directives(vec![
+                ToolDirective::Enable("zulu".into()),
+                // Exists, so it must not show up in the error at all.
+                ToolDirective::Disable("explicitly_enabled_tool".into()),
+                ToolDirective::Enable("yankee".into()),
+                ToolDirective::Enable("xray".into()),
+                ToolDirective::Disable("whiskey".into()),
+                ToolDirective::Enable("victor".into()),
+                // Named twice; reported once.
+                ToolDirective::Disable("zulu".into()),
+            ]),
+            ..Default::default()
+        },
+        None,
+        make_partial_with_tools(),
+        None,
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Tools not found: zulu, yankee, xray, whiskey, victor"
+    );
+}
+
+#[test]
+fn a_single_missing_tool_is_named_on_its_own() {
+    let error = IntoPartialAppConfig::apply_cli_config(
+        &Query {
+            tool_directives: directives(vec![
+                ToolDirective::Enable("explicit_tool".into()),
+                ToolDirective::Enable("zulu".into()),
+            ]),
+            ..Default::default()
+        },
+        None,
+        make_partial_with_tools(),
+        None,
+    )
+    .unwrap_err();
+
+    assert_eq!(error.to_string(), "Tool not found: zulu");
+}
+
 #[test]
 fn test_tool_use_accepts_tool_enabled_via_defaults() {
     // A tool with no per-tool `enable` is enabled via the default-on fallback,
