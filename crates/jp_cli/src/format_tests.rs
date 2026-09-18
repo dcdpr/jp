@@ -1,9 +1,62 @@
+use std::str::FromStr as _;
+
 use jp_conversation::{
-    ByteSize, Compaction, Labels, PolicySpec, ReasoningPolicy, SummaryPolicy, ToolCallPolicy,
+    ByteSize, Compaction, ConversationId, Labels, PolicySpec, ReasoningPolicy, SummaryPolicy,
+    ToolCallPolicy,
 };
 use jp_term::table::{Details, details};
 
 use super::*;
+
+/// The two `jp c show` views are one thing rendered two ways: the rows are
+/// prose, the payload is the machine-readable contract.
+/// A label the rows show and the payload omits leaves a script no way to read
+/// what a reader can see.
+#[test]
+fn the_details_payload_carries_the_labels_the_rows_render() {
+    let id = ConversationId::from_str("jp-c17636257521").expect("valid conversation id");
+    let labels = Labels::from_iter([("crate", vec!["jp_config", "jp_llm"]), ("draft", vec![""])]);
+
+    let details = conversation::DetailsFmt::new(id)
+        .with_labels(label_detail_items(&labels))
+        .with_pretty_printing(false);
+
+    // The rows half, asserted first: without it a failure below could be the
+    // labels never having reached the formatter at all. Written a line at a
+    // time because the indentation is the assertion, and a `\`-continued
+    // string literal drops the leading spaces of each continued line.
+    assert_eq!(details.to_string().lines().collect::<Vec<_>>(), [
+        "     ID  jp-c17636257521",
+        " Labels",
+        "         1. crate",
+        "             jp_config",
+        "             jp_llm",
+        "         2. draft",
+    ]);
+
+    assert_eq!(
+        details.json(),
+        serde_json::json!({
+            "id": "jp-c17636257521",
+            "title": null,
+            "assistant": null,
+            "active": null,
+            "pinned": null,
+            "local": null,
+            "events": 0,
+            "turns": 0,
+            "last_message_at": null,
+            "last_activated_at": null,
+            "expires_at": null,
+            "labels": [
+                { "key": "crate", "values": ["jp_config", "jp_llm"] },
+                { "key": "draft", "values": [] },
+            ],
+            "attachments": [],
+            "compactions": [],
+        })
+    );
+}
 
 /// Values are listed beneath their key rather than comma-separated, because a
 /// value may contain a comma itself.

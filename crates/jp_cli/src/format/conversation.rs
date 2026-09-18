@@ -214,6 +214,11 @@ impl DetailsFmt {
             "last_message_at": self.last_message_at,
             "last_activated_at": self.last_activated_at,
             "expires_at": self.expires_at,
+            "labels": self
+                .labels
+                .iter()
+                .map(|item| item.json.clone())
+                .collect::<Vec<_>>(),
             "attachments": self
                 .attachments
                 .iter()
