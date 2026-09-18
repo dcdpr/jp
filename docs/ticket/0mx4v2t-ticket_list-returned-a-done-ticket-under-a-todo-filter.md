@@ -74,3 +74,40 @@ Run `cargo_install_tools`, then repeat `ticket_list --kind bug --status todo`
 and check for any `Done` ticket in the output.
 If the skew hypothesis holds, the fix is to make the tool report its own build
 against the checkout rather than answer silently.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-09-18T17:23:03Z
+
+Striking the "possibly related" lead this ticket carries, so nobody spends a
+session on it.
+
+The two `Kind: Enhancement` files that appeared modified out of nowhere were not
+a tool writing where it should not.
+A human was editing them in the same worktree: commit `adee210b` ("fixes")
+coerces both Kinds by hand, reflows the TOML blocks in one of them via `just
+fmt-markdown`, and deletes T-0mwt5f9 as resolved.
+Every symptom that looked like a rogue writer follows from someone working
+alongside the session.
+
+That also withdraws the **build-skew** hypothesis recorded here.
+It was tested: `cargo_install_tools` was run at the start of a later session,
+and the files still changed afterwards.
+
+What this ticket reports is untouched by any of that.
+The evidence is `git blame` on the ticket file at the session's starting
+revision:
+
+```
+2a3cba2 ...  3: - **Status**: Done
+```
+
+The status line had read `Done` on disk since 2026-09-07, the tree was clean, no
+commit in that session touched the file, and a repeat `ticket_list` with the
+identical filter correctly omitted it.
+A board listing answered `Todo` for a file that read `Done`.
+Still open, still unexplained, and now without a misleading companion theory
+attached to it.
