@@ -1031,12 +1031,14 @@ impl ToolDefinition {
 
 /// Split a description string into a short summary and remaining detail.
 ///
-/// If the text is short (single line, ≤120 chars), it is returned as the
-/// summary with no remaining description.
+/// The summary is the first sentence and the rest of the text is the detail.
+/// A sentence ends at a period followed by a newline, or by a space and an
+/// uppercase letter; the second condition keeps `e.g. foo` from reading as a
+/// boundary.
 ///
-/// Otherwise, the first sentence is extracted as the summary.
-/// A sentence ends at ` .  ` or `.\n`.
-/// The remainder becomes the description.
+/// Text with no such boundary splits at its first line break instead, and text
+/// with neither comes back whole as the summary.
+/// Length plays no part: a two-sentence line splits however short it is.
 pub(crate) fn split_description(text: &str) -> (String, Option<String>) {
     let text = text.trim();
 
