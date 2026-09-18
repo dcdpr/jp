@@ -66,3 +66,46 @@ fn an_ordinary_chunk_carries_no_error() {
 
     assert_eq!(chunk.error, None);
 }
+
+/// Parallel tool calls arrive as one assistant message each and belong in a
+/// single `tool_calls` array.
+#[test]
+fn merging_assistant_messages_gathers_every_tool_call() {
+    let merged = merge_consecutive_assistant_messages(vec![
+        json!({"role": "assistant", "tool_calls": [{"id": "a"}]}),
+        json!({"role": "assistant", "tool_calls": [{"id": "b"}]}),
+    ]);
+
+    assert_eq!(merged, vec![json!({
+        "role": "assistant",
+        "tool_calls": [{"id": "a"}, {"id": "b"}],
+    })]);
+}
+
+/// Two responses of one kind in a turn are two halves of one message: a stream
+/// retry commits what it had before resending, and an interrupt-and-continue
+/// does the same, so the conversation holds both.
+///
+/// Folding them has to keep both halves.
+/// Text the model already produced is history, and the next request carries it.
+#[test]
+fn merging_assistant_messages_keeps_both_halves_of_the_text() {
+    let merged = merge_consecutive_assistant_messages(vec![
+        json!({"role": "user", "content": "question"}),
+        json!({"role": "assistant", "reasoning_content": "first thought, "}),
+        json!({"role": "assistant", "reasoning_content": "second thought"}),
+        json!({"role": "assistant", "content": "first half, "}),
+        json!({"role": "assistant", "content": "second half"}),
+        json!({"role": "user", "content": "follow-up"}),
+    ]);
+
+    assert_eq!(merged, vec![
+        json!({"role": "user", "content": "question"}),
+        json!({
+            "role": "assistant",
+            "reasoning_content": "first thought, second thought",
+            "content": "first half, second half",
+        }),
+        json!({"role": "user", "content": "follow-up"}),
+    ]);
+}

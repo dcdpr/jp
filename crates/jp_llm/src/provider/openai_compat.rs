@@ -138,6 +138,10 @@ pub(crate) fn parse_chunk(data: &str, provider: &str) -> Option<StreamChunk> {
 ///
 /// Both the `reasoning` (Cerebras) and `reasoning_content` (llama.cpp) field
 /// names are handled.
+///
+/// Text of one kind is appended, not replaced: a turn that was retried or
+/// interrupted mid-response holds the halves as separate events, and both are
+/// part of what the model said.
 pub(crate) fn merge_consecutive_assistant_messages(messages: Vec<Value>) -> Vec<Value> {
     messages
         .into_iter()
@@ -154,11 +158,19 @@ pub(crate) fn merge_consecutive_assistant_messages(messages: Vec<Value>) -> Vec<
                 }
 
                 for key in ["reasoning", "reasoning_content", "content"] {
-                    if let Some(value) = message.get(key)
-                        && value.is_string()
-                    {
-                        last[key] = value.clone();
-                    }
+                    let Some(value) = message.get(key).and_then(Value::as_str) else {
+                        continue;
+                    };
+
+                    // Two responses of one kind are two halves of one message,
+                    // which is why they are appended rather than replaced. Any
+                    // separation between them already travels in the text: the
+                    // renderer joins consecutive same-kind responses into one
+                    // region on the same basis.
+                    last[key] = match last.get(key).and_then(Value::as_str) {
+                        Some(head) => json!(format!("{head}{value}")),
+                        None => json!(value),
+                    };
                 }
 
                 return acc;
