@@ -330,6 +330,49 @@ fn re_importing_replaces_content_and_keeps_triage() {
     assert_eq!(ticket.metadata.github.as_deref(), Some("#123"));
 }
 
+/// An issue retitled upstream moves its ticket file, the way an edit does.
+///
+/// The filename is how a ticket is found; leaving it on the old slug makes the
+/// file disagree with the heading it carries.
+#[test]
+fn re_importing_a_retitled_issue_moves_the_file() {
+    let dir = Utf8TempDir::new().unwrap();
+    let upstream = |title: &'static str| Import {
+        number: 123,
+        title,
+        description: "Body.",
+        comments: vec![],
+        kind: Kind::Bug,
+        authors: "gh:someone",
+        date: "2026-08-05",
+    };
+
+    let first = import(dir.path(), &upstream("Crash on empty input")).unwrap();
+    assert!(
+        first.path.as_str().ends_with("-crash-on-empty-input.md"),
+        "{}",
+        first.path
+    );
+
+    let second = import(dir.path(), &upstream("Panic on missing argument")).unwrap();
+
+    assert!(!second.created);
+    assert_eq!(second.id, first.id);
+    assert!(
+        second
+            .path
+            .as_str()
+            .ends_with("-panic-on-missing-argument.md"),
+        "the filename still carries the old title: {}",
+        second.path
+    );
+
+    // Moved, not copied: two files claiming one id is an error `store::list`
+    // refuses outright, so a duplicate would take the whole board down.
+    assert!(second.path.is_file());
+    assert!(!first.path.exists(), "the old file was left behind");
+}
+
 #[test]
 fn imported_content_is_escaped_on_the_way_in() {
     let dir = Utf8TempDir::new().unwrap();

@@ -254,7 +254,7 @@ pub fn edit(
     fs::write(&from, updated)?;
 
     let to = match title {
-        Some(title) => dir.join(format!("{}{}.md", id.file_prefix(), slug(title))),
+        Some(title) => path_for(dir, id, title),
         None => from.clone(),
     };
 
@@ -432,12 +432,32 @@ pub fn import(dir: &Utf8Path, upstream: &Import<'_>) -> Result<Imported> {
         .ok_or(ParseError::MissingMetadata)?;
     fs::write(&path, updated)?;
 
+    // An issue retitled upstream belongs at the slug its new title produces, so
+    // the filename never disagrees with the heading. As in `edit`, the content
+    // is written first: an interrupted import leaves a right heading and a
+    // stale slug, and re-importing finishes the move.
+    let path = match path_for(dir, id, &title) {
+        moved if moved != path => {
+            fs::rename(&path, &moved)?;
+            moved
+        }
+        _ => path,
+    };
+
     Ok(Imported {
         id,
         path,
         created,
         comments: comments.len(),
     })
+}
+
+/// The file a ticket with this id and title belongs at.
+///
+/// The id half is fixed, so references to the ticket survive a retitling; only
+/// the slug moves.
+fn path_for(dir: &Utf8Path, id: TicketId, title: &str) -> Utf8PathBuf {
+    dir.join(format!("{}{}.md", id.file_prefix(), slug(title)))
 }
 
 /// Mark a ticket as `Done`, returning its path and the status it held before.
