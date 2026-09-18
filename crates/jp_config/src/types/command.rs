@@ -32,7 +32,7 @@
 //! Quoting *inside* a span is minijinja text rather than shell syntax, so it is
 //! not part of that check.
 
-use std::{fmt, str::FromStr};
+use std::{borrow::Cow, fmt, str::FromStr};
 
 use schematic::{Config, PartialConfig as _};
 use serde::{Deserialize, Serialize};
@@ -252,18 +252,23 @@ pub struct CommandConfig {
 }
 
 impl fmt::Display for CommandConfig {
+    /// Render the command as the single line that will run.
+    ///
+    /// A user reads this in the prompt asking whether to allow the command, so
+    /// a shell command is shown as the `sh -c` invocation it becomes, with its
+    /// script quoted the way the shell will read it back.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.shell {
-            writeln!(f, "/bin/sh -c'")?;
+            let script = shell_command_line(&self.program, &self.args);
+            let quoted =
+                shlex::try_quote(&script).map_or_else(|_| format!("'{script}'"), Cow::into_owned);
+
+            return write!(f, "sh -c {quoted}");
         }
 
         write!(f, "{}", self.program)?;
         for arg in &self.args {
             write!(f, " {arg}")?;
-        }
-
-        if self.shell {
-            write!(f, "'")?;
         }
 
         Ok(())

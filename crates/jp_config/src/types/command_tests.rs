@@ -73,6 +73,39 @@ fn test_command_config_string_empty_parses_to_empty_program() {
     });
 }
 
+/// The rendering reaches a user in the prompt asking whether to run the
+/// command, so it has to be one line and it has to say what will run.
+#[test]
+fn a_shell_command_renders_as_the_line_it_runs() {
+    let cmd = CommandConfig {
+        program: "git branch --show-current".to_owned(),
+        args: vec![],
+        shell: true,
+    };
+    assert_eq!(cmd.to_string(), "sh -c 'git branch --show-current'");
+
+    // Arguments are quoted the same way the executor quotes them, so a
+    // multi-word argument reads as the one word it will be. The outer quoting
+    // switches to double quotes once the script contains a single one, which
+    // is what `shlex` picks and is the more readable of the two valid forms.
+    let cmd = CommandConfig {
+        program: "grep".to_owned(),
+        args: vec!["foo bar".to_owned(), "file".to_owned()],
+        shell: true,
+    };
+    assert_eq!(cmd.to_string(), "sh -c \"grep 'foo bar' file\"");
+}
+
+#[test]
+fn a_direct_command_renders_as_program_and_arguments() {
+    let cmd = CommandConfig {
+        program: "grep".to_owned(),
+        args: vec!["foo".to_owned(), "file".to_owned()],
+        shell: false,
+    };
+    assert_eq!(cmd.to_string(), "grep foo file");
+}
+
 #[test]
 fn shell_command_line_no_args_is_program_verbatim() {
     // The program is shell syntax and must pass through untouched.
