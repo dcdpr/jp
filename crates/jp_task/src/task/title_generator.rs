@@ -120,6 +120,17 @@ impl Task for TitleGeneratorTask {
         self: Box<Self>,
         ctx: &mut Workspace,
     ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        // A run reaches here with no title when the response carried none and
+        // when it was cancelled, neither of which is an instruction to clear the
+        // title the conversation already has.
+        let Some(title) = self.title.clone() else {
+            trace!(
+                conversation_id = %self.conversation_id,
+                "No generated title to apply."
+            );
+            return Ok(());
+        };
+
         if let Ok(handle) = ctx.acquire_conversation(&self.conversation_id) {
             // Lock the conversation before writing the title. The query's
             // lock has been released by the time task sync runs.
@@ -134,7 +145,7 @@ impl Task for TitleGeneratorTask {
                 }
             };
             let mut conv = lock.into_mut();
-            conv.update_metadata(|m| m.title = self.title.clone());
+            conv.update_metadata(|m| m.title = Some(title.clone()));
             if let Err(e) = conv.flush() {
                 warn!(error = %e, "Failed to persist title update.");
             }
@@ -144,9 +155,7 @@ impl Task for TitleGeneratorTask {
         // emit the OSC-2 sequence when the original invocation was on a
         // terminal — writing it into a captured pipe pollutes the output
         // without any visible effect.
-        if self.is_tty
-            && let Some(title) = &self.title
-        {
+        if self.is_tty {
             let display = format!("{}: {title}", self.conversation_id);
             jp_term::osc::set_title(display);
         }
@@ -154,3 +163,7 @@ impl Task for TitleGeneratorTask {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "title_generator_tests.rs"]
+mod tests;
