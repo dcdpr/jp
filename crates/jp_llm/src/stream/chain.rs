@@ -214,8 +214,15 @@ impl EventChain {
         self.pending.iter().map(event_text_len).sum()
     }
 
+    /// Try to merge `pending` into `buffer` on an overlap of at least
+    /// `min_overlap` characters.
+    ///
+    /// Returns the merged events on success and nothing while the answer is
+    /// still open, so a caller that has more text coming can keep feeding it.
+    /// `min_overlap` is the caller's floor rather than the chain's, because the
+    /// caller that has run out of text settles for a shorter one.
     fn attempt_merge(&mut self, min_overlap: usize) -> Vec<Event> {
-        if self.pending_text_len() < self.min_overlap {
+        if self.pending_text_len() < min_overlap {
             return vec![];
         }
 
@@ -366,3 +373,7 @@ pub(crate) fn find_merge_point(
     // No overlap found
     0
 }
+
+#[cfg(test)]
+#[path = "chain_tests.rs"]
+mod tests;
