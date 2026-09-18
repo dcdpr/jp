@@ -433,6 +433,51 @@ fn test_progress_reasoning_shows_dots() {
     assert_eq!(*err.lock(), "reasoning.....");
 }
 
+/// `progress` leaves the cursor on the `reasoning...` row so the next chunk can
+/// append a dot to it.
+/// The answer that follows shares the terminal with that row, so the region has
+/// to close the line before anything else is rendered.
+#[test]
+fn a_progress_reasoning_line_is_closed_before_the_answer() {
+    let mut config = AppConfig::new_test();
+    config.style.reasoning.display = ReasoningDisplayConfig::Progress;
+    let (mut renderer, out, err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::Reasoning {
+        reasoning: "First\n\n".into(),
+    });
+    renderer.render_response(&ChatResponse::Reasoning {
+        reasoning: "Second\n\n".into(),
+    });
+    renderer.render_response(&ChatResponse::Message {
+        message: "Answer.\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    // The dots line is terminated and spaced from what follows, exactly as
+    // `static` spaces its own line.
+    assert_eq!(*err.lock(), "reasoning....\n\n");
+    assert_eq!(*out.lock(), "Answer.\n\n");
+}
+
+/// Tool chrome lands on the same stream as the dots, so the boundary closes the
+/// line too — otherwise the tool header is appended to it.
+#[test]
+fn a_progress_reasoning_line_is_closed_before_tool_chrome() {
+    let mut config = AppConfig::new_test();
+    config.style.reasoning.display = ReasoningDisplayConfig::Progress;
+    let (mut renderer, _out, err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::Reasoning {
+        reasoning: "Thinking\n\n".into(),
+    });
+    renderer.enter_tool_call();
+    renderer.printer.flush();
+
+    assert_eq!(*err.lock(), "reasoning...\n\n");
+}
+
 #[tokio::test]
 async fn test_timer_reasoning_suppresses_output() {
     let mut config = AppConfig::new_test();

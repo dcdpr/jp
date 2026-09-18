@@ -134,6 +134,14 @@ pub struct ChatRenderer {
     code_block: Option<CodeBlockState>,
     /// Active reasoning timer region, used by `Timer` display mode.
     reasoning_timer: StatusRegion,
+    /// Whether an unterminated `Progress` reasoning line sits on the chrome
+    /// channel.
+    ///
+    /// That mode writes `reasoning...` and appends a dot per chunk, leaving the
+    /// cursor on the row so the next chunk can extend it.
+    /// Anything rendered afterwards shares that row, so the line is closed when
+    /// the region ends.
+    progress_line_open: bool,
     /// The blank-line separator owed before the next rendered content, if any.
     ///
     /// Raised by a rendered reasoning block and by the tool-call boundary a
@@ -177,6 +185,7 @@ impl ChatRenderer {
             reasoning_chars_count: 0,
             code_block: None,
             reasoning_timer: StatusRegion::inert(),
+            progress_line_open: false,
             pending_separator: None,
             fixups: Fixups::llm_quirks(),
             para_source: String::new(),
@@ -351,6 +360,7 @@ impl ChatRenderer {
                     self.flush_on_transition(ContentKind::Reasoning);
                     self.printer.eprint("reasoning...");
                 }
+                self.progress_line_open = true;
             }
 
             ReasoningDisplayConfig::Static => {
@@ -699,6 +709,7 @@ impl ChatRenderer {
         // Leaving the region ends any ephemeral chrome: the timer line and the
         // content about to be committed share the terminal row.
         self.cancel_reasoning_timer();
+        self.close_progress_line();
         self.drain_buffer();
         // A plain flush leaves the current content region (a content-kind
         // transition, a role header, or end of stream), so the deferred
@@ -752,6 +763,19 @@ impl ChatRenderer {
     /// per-character delay can no longer grow as the queue empties.
     pub fn signal_typewriter_drain(&self) {
         self.printer.mark_typewriter_drained();
+    }
+
+    /// Close an open `Progress` reasoning line.
+    ///
+    /// Leaves a blank line after it, so the content that follows is spaced from
+    /// the chrome the way `Static` spaces its own line.
+    fn close_progress_line(&mut self) {
+        if !self.progress_line_open {
+            return;
+        }
+
+        self.progress_line_open = false;
+        self.printer.eprintln("\n");
     }
 
     /// Cancel the reasoning timer if one is running.
@@ -836,8 +860,10 @@ impl ChatRenderer {
     /// call does not extend a shaded reasoning region.
     pub fn enter_tool_call(&mut self) -> Option<DefaultBackground> {
         let continues = self.reasoning_region_continues();
-        // The tool header takes over the terminal row the timer line occupies.
+        // The tool header takes over the terminal row the ephemeral reasoning
+        // chrome occupies.
         self.cancel_reasoning_timer();
+        self.close_progress_line();
         self.drain_buffer();
         if self.pending_separator == Some(SeparatorOrigin::ToolCall) {
             self.pending_separator = None;
