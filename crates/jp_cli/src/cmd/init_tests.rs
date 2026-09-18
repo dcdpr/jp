@@ -63,6 +63,73 @@ fn create_workspace_writes_the_id_and_the_collected_answers() {
     );
 }
 
+/// A workspace already standing at the target is left exactly as it was.
+///
+/// Both files matter: the ID selects the user-local conversation store, so
+/// replacing it orphans every `--local` conversation, and `config.toml` is
+/// written whole rather than merged.
+#[test]
+fn create_workspace_refuses_to_overwrite_an_existing_workspace() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("project");
+    let storage = root.join(".jp");
+    fs::create_dir_all(&storage).unwrap();
+    fs::write(storage.join(".id"), "preamble\nab3cd\n").unwrap();
+    fs::write(
+        storage.join("config.toml"),
+        "[assistant.model.id]\nprovider = \"openai\"\nname = \"gpt-5.6-terra\"\n",
+    )
+    .unwrap();
+
+    let error = Init::create_workspace(
+        &root,
+        RunMode::Ask,
+        ProviderId::Anthropic,
+        &Name("claude-sonnet-4".to_owned()),
+    )
+    .expect_err("a second init overwrote the workspace");
+
+    assert_eq!(error.message, Some(already_initialized(&storage)));
+    assert_eq!(
+        fs::read_to_string(storage.join(".id")).unwrap(),
+        "preamble\nab3cd\n",
+        "the workspace ID was replaced"
+    );
+    assert_eq!(
+        fs::read_to_string(storage.join("config.toml")).unwrap(),
+        "[assistant.model.id]\nprovider = \"openai\"\nname = \"gpt-5.6-terra\"\n",
+        "the workspace config was replaced"
+    );
+}
+
+/// The refusal comes before the wizard, so a second `init` asks nothing — and
+/// in particular does not write `user.name` to user-global config on its way to
+/// refusing.
+#[test]
+fn init_refuses_an_existing_workspace_before_it_prompts() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("project");
+    fs::create_dir_all(root.join(".jp")).unwrap();
+
+    let (printer, _, _) = Printer::memory(OutputFormat::Text);
+    let init = Init {
+        path: Some(root.clone()),
+    };
+
+    let error = init
+        .run(&printer, true)
+        .expect_err("a second init was allowed to proceed");
+    assert_eq!(error.message, Some(already_initialized(&root.join(".jp"))));
+}
+
+/// The refusal message for a workspace already standing at `storage`.
+fn already_initialized(storage: &Utf8Path) -> String {
+    format!(
+        "Workspace already initialized at {storage}. Use `jp config set` to change its settings, \
+         or remove it to start over"
+    )
+}
+
 #[test]
 fn suggests_a_current_ga_model_for_supported_providers() {
     let id = |provider| default_model_id_for(provider).map(|id| id.name.to_string());

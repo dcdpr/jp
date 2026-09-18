@@ -28,19 +28,12 @@ pub(crate) struct Init {
 impl Init {
     /// Create the workspace at `path` and configure it through the wizard.
     ///
-    /// Errors under `--no-interactive`: every value the wizard needs comes from
-    /// a prompt, and no flag supplies them.
+    /// Errors when the target already holds a workspace, and under
+    /// `--no-interactive`, where every value the wizard needs comes from a
+    /// prompt and no flag supplies them.
     /// Nothing reaches disk until every answer is in hand, so a run that stops
     /// early leaves no half-initialized workspace behind.
     pub(crate) fn run(&self, printer: &Printer, no_interactive: bool) -> Output {
-        if no_interactive {
-            return Err(
-                "`jp init` asks which model to use and whether to confirm tool calls, and nobody \
-                 is available to answer; run it without --no-interactive"
-                    .into(),
-            );
-        }
-
         let cwd: Utf8PathBuf = std::env::current_dir()?
             .try_into()
             .map_err(FromPathBufError::into_io_error)?;
@@ -56,6 +49,19 @@ impl Init {
 
         if !root.has_root() {
             root = cwd.join(root);
+        }
+
+        // Ahead of the wizard, so a run that cannot proceed asks nothing — and
+        // in particular does not persist `user.name` to user-global config on
+        // its way to refusing.
+        Self::reject_existing_workspace(&root)?;
+
+        if no_interactive {
+            return Err(
+                "`jp init` asks which model to use and whether to confirm tool calls, and nobody \
+                 is available to answer; run it without --no-interactive"
+                    .into(),
+            );
         }
 
         // Interactive configuration
@@ -92,6 +98,8 @@ impl Init {
         provider: ProviderId,
         name: &Name,
     ) -> Output {
+        Self::reject_existing_workspace(root)?;
+
         fs::create_dir_all(root)?;
 
         let storage = root.join(DEFAULT_STORAGE_DIR);
@@ -116,6 +124,29 @@ impl Init {
         )?;
 
         Ok(())
+    }
+
+    /// Error if `root` already holds a workspace.
+    ///
+    /// Both of the files below are written whole rather than merged, and
+    /// neither loss is recoverable:
+    ///
+    /// - `.jp/.id` keys the user-local conversation store, so a replacement ID
+    ///   selects a different one and every `--local` conversation disappears
+    ///   from every listing, with nothing left recording where they went.
+    /// - `.jp/config.toml` is overwritten by the two sections the wizard
+    ///   collects, dropping every other setting.
+    fn reject_existing_workspace(root: &Utf8Path) -> Output {
+        let storage = root.join(DEFAULT_STORAGE_DIR);
+        if !storage.exists() {
+            return Ok(());
+        }
+
+        Err(format!(
+            "Workspace already initialized at {storage}. Use `jp config set` to change its \
+             settings, or remove it to start over"
+        )
+        .into())
     }
 
     /// Ask for and persist `user.name` to user-global config, unless it is
