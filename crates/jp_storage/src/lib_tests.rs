@@ -9,7 +9,10 @@ use jp_conversation::{Conversation, ConversationId, ConversationStream};
 use test_log::test;
 
 use super::*;
-use crate::backend::{ConversationFilter, Projection, StoragePresence};
+use crate::{
+    backend::{ConversationFilter, Projection, StoragePresence},
+    load::LoadErrorInner,
+};
 
 #[test]
 fn test_storage_handles_missing_src() {
@@ -874,6 +877,67 @@ fn metadata_resolves_by_newer_mtime() {
         presence,
         StoragePresence::Projected,
         "a conversation present in both roots is projected"
+    );
+}
+
+#[test]
+fn the_batch_loader_says_corrupt_metadata_is_corrupt_not_missing() {
+    let tmp = tempdir().unwrap();
+    let (storage, workspace, _user_dir) = dual_root_storage(tmp.path());
+
+    let id = ConversationId::try_from_deciseconds_str("17636257526").unwrap();
+    let conv_dir = workspace.join(CONVERSATIONS_DIR).join(id.to_dirname(None));
+    fs::create_dir_all(&conv_dir).unwrap();
+
+    // Valid JSON and a JSON object, so workspace sanitization leaves the
+    // conversation in place; only the field's type is wrong. That is the shape
+    // a hand-edited `metadata.json` takes.
+    fs::write(
+        conv_dir.join(METADATA_FILE),
+        r#"{"labels": "not-an-array"}"#,
+    )
+    .unwrap();
+    write_events(&conv_dir, 1, 1_000);
+
+    let mut loaded = storage.load_conversation_metadata_batch(&[id]);
+    let (_, result) = loaded.pop().expect("one id in, one result out");
+    let error = result.expect_err("the metadata does not parse");
+
+    assert!(
+        matches!(error.kind(), LoadErrorInner::Json(_)),
+        "a conversation the user still has must not report as missing, got {error:?}"
+    );
+    assert!(
+        error.to_string().contains(METADATA_FILE),
+        "the error names the file to fix, got {error}"
+    );
+}
+
+#[test]
+fn the_batch_loader_still_finds_an_archived_conversation() {
+    // The archive fallback is the reason the collapse above existed, so pin
+    // that narrowing it did not cost the lookup it was there for.
+    let tmp = tempdir().unwrap();
+    let (storage, workspace, _user_dir) = dual_root_storage(tmp.path());
+
+    let id = ConversationId::try_from_deciseconds_str("17636257527").unwrap();
+    let archived = workspace
+        .join(CONVERSATIONS_DIR)
+        .join(ARCHIVE_DIR)
+        .join(id.to_dirname(None));
+    fs::create_dir_all(&archived).unwrap();
+    write_meta(&archived, Some("archived title"), 1_000);
+    write_events(&archived, 1, 1_000);
+
+    let mut loaded = storage.load_conversation_metadata_batch(&[id]);
+    let (_, result) = loaded.pop().expect("one id in, one result out");
+
+    assert_eq!(
+        result
+            .expect("the archived metadata loads")
+            .title
+            .as_deref(),
+        Some("archived title")
     );
 }
 

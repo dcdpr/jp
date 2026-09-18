@@ -320,10 +320,11 @@ impl Storage {
 
         ids.par_iter()
             .map(|id| {
-                // Fast path: read straight from the resolved directory. On any
-                // miss or failure (stale path, corrupt active metadata), fall
-                // back to the rescanning loader, including the archive — this
-                // mirrors `FsStorageBackend::load_conversation_metadata`.
+                // Fast path: read straight from the resolved directory. On a
+                // miss or a stale path, fall back to the rescanning loader,
+                // which resolves the directory again with the in-flight-persist
+                // retry — so a read that lost a race to a concurrent persist
+                // gets a second chance at the file.
                 let result = match dirs.get(id) {
                     Some(dir) => Self::load_conversation_metadata_at(dir, id),
                     None => Err(LoadError {
@@ -332,7 +333,17 @@ impl Storage {
                     }),
                 }
                 .or_else(|_| self.load_conversation_metadata(id))
-                .or_else(|_| self.load_archived_conversation_metadata(id));
+                // Only a conversation the live partition does not hold is worth
+                // looking for in the archive. One that is there but unreadable
+                // would come back from the archive lookup as missing, which
+                // reports a conversation the user still has as gone.
+                .or_else(|error| {
+                    if error.kind().is_missing() {
+                        self.load_archived_conversation_metadata(id)
+                    } else {
+                        Err(error)
+                    }
+                });
 
                 (*id, result)
             })
