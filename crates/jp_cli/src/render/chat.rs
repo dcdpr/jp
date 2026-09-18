@@ -123,6 +123,12 @@ pub struct ChatRenderer {
     /// (`progress`/`static`/`timer`) never reaches them, so it never marks a
     /// non-shaded region as continuable.
     last_response_kind: Option<ContentKind>,
+    /// Characters of reasoning rendered so far in the current region, against
+    /// which a `<number>` display mode spends its budget.
+    ///
+    /// Reset wherever a reasoning region ends, so the budget is what the
+    /// configuration says it is: the first N characters of *this* region's
+    /// reasoning, not of every region the process renders.
     reasoning_chars_count: usize,
     /// State for the current streaming fenced code block, if any.
     code_block: Option<CodeBlockState>,
@@ -210,6 +216,7 @@ impl ChatRenderer {
         // A user message ends any reasoning region; a tool call that follows
         // must not continue the previous response's reasoning.
         self.last_response_kind = None;
+        self.reasoning_chars_count = 0;
     }
 
     /// Render a labeled role-boundary header.
@@ -247,6 +254,7 @@ impl ChatRenderer {
         // A role boundary ends any reasoning region: a region never spans a
         // turn boundary or survives a user message.
         self.last_response_kind = None;
+        self.reasoning_chars_count = 0;
     }
 
     /// Print a line of turn framing on the channel this flow puts it on.

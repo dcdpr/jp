@@ -557,6 +557,60 @@ fn test_truncate_reasoning() {
     assert_eq!(*out.lock(), "This is a ...\n\n");
 }
 
+// `<number>` means the first N characters of the reasoning content, and a
+// reasoning region ends at a user message. A budget carried across that
+// boundary spends itself on the first turn and leaves every later turn's
+// reasoning invisible.
+#[test]
+fn a_user_message_restarts_the_reasoning_truncation_budget() {
+    let mut config = AppConfig::new_test();
+    config.style.reasoning.display =
+        ReasoningDisplayConfig::Truncate(TruncateChars { characters: 10 });
+    config.style.reasoning.background = None;
+
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::reasoning("First turn thinking."));
+    renderer.render_request("Next question.");
+    renderer.render_response(&ChatResponse::reasoning("Second turn thinking."));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        strip_ansi(&out.lock()),
+        "First turn...\n\nNext question.\n\nSecond tur...\n\n"
+    );
+}
+
+// The other end of a reasoning region: the role header a new turn opens with.
+// This is the boundary the live query path crosses, where no user message is
+// rendered between one turn's reasoning and the next.
+#[test]
+fn a_role_header_restarts_the_reasoning_truncation_budget() {
+    let mut config = AppConfig::new_test();
+    config.style.reasoning.display =
+        ReasoningDisplayConfig::Truncate(TruncateChars { characters: 10 });
+    config.style.reasoning.background = None;
+
+    let (printer, out, _err) = Printer::memory(OutputFormat::Text);
+    let mut renderer = ChatRenderer::new(
+        Arc::new(printer.clone().with_output_width(OutputWidth::Declared(20))),
+        config.style,
+        RenderFlow::Replay,
+    );
+
+    renderer.render_response(&ChatResponse::reasoning("First turn thinking."));
+    renderer.render_role_header("jp", None, None);
+    renderer.render_response(&ChatResponse::reasoning("Second turn thinking."));
+    renderer.flush();
+    printer.flush();
+
+    assert_eq!(
+        strip_ansi(&out.lock()),
+        "First turn...\n\n\n── jp ──────────────\n\nSecond tur...\n\n"
+    );
+}
+
 #[test]
 fn test_no_separator_between_reasoning_and_message() {
     let mut config = AppConfig::new_test();
