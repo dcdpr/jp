@@ -278,6 +278,27 @@ fn markdown_strips_ansi() {
     assert!(output.contains("| Green |"), "got: {output}");
 }
 
+/// Markdown cells are padded so the pipes line up when the table is read as
+/// text, which makes a cell's width its width in terminal columns.
+/// A CJK character is one `char` and two columns, so padding by `char` count
+/// leaves the column two short.
+#[test]
+fn markdown_columns_are_measured_in_terminal_columns() {
+    let output = list_markdown(row(&["name", "n"]), vec![
+        row(&["\u{65e5}\u{672c}", "1"]),
+        row(&["abcd", "2"]),
+    ]);
+
+    assert_eq!(
+        output,
+        "| name | n |
+| ---- | - |
+| \u{65e5}\u{672c} | 1 |
+| abcd | 2 |
+"
+    );
+}
+
 #[test]
 fn list_without_footer() {
     let output = list(header(), rows(), false);

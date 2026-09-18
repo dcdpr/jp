@@ -1,5 +1,7 @@
 use comfy_table::{Cell, CellAlignment, Row, Table};
 
+use crate::width::display_width;
+
 pub const EMPTY: &str = "                   ";
 pub const UTF8_FULL: &str = "││──├──┤     ──╭╮╰╯";
 
@@ -410,14 +412,13 @@ fn max_columns(rows: &[&Row]) -> usize {
         .unwrap_or(0)
 }
 
-/// Compute the visual width needed for each column.
+/// Compute the visual width needed for each column, in terminal columns.
 fn column_widths(rows: &[&Row], col_count: usize) -> Vec<usize> {
     let mut widths = vec![0_usize; col_count];
     for row in rows {
         for (idx, cell) in row.cell_iter().enumerate() {
             if idx < col_count {
-                let content = strip_ansi_escapes::strip_str(cell.content());
-                widths[idx] = widths[idx].max(content.len());
+                widths[idx] = widths[idx].max(display_width(&cell.content()));
             }
         }
     }
@@ -438,8 +439,11 @@ fn push_md_row(out: &mut String, row: &Row, widths: &[usize], col_count: usize) 
             .map(|c| strip_ansi_escapes::strip_str(c.content()))
             .unwrap_or_default();
 
+        // Padded by hand: a format specifier's width counts `char`s, which is
+        // neither the byte count nor the column count the pipes line up on.
         let w = widths.get(idx).copied().unwrap_or(1);
-        out.push_str(&format!(" {content:<w$} |"));
+        let padding = " ".repeat(w.saturating_sub(display_width(&content)));
+        out.push_str(&format!(" {content}{padding} |"));
     }
     out.push('\n');
 }
