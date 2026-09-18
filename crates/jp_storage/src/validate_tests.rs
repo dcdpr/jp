@@ -167,6 +167,37 @@ fn test_corrupt_metadata_is_detected() {
     ));
 }
 
+/// A conversation's metadata is an object.
+/// A file holding some other JSON value can never load as one, so it belongs in
+/// the trash with an explanation rather than passing the sweep and failing
+/// every later read.
+#[test]
+fn metadata_that_is_not_an_object_is_corrupt() {
+    let tmp = tempdir().unwrap();
+    let storage = Storage::new(tmp.path()).unwrap();
+
+    for (index, body) in ["[]", "null", "\"a title\""].into_iter().enumerate() {
+        let id = ConversationId::try_from_deciseconds_str(format!("1763625752{index}")).unwrap();
+        write_valid(tmp.path(), &id);
+        let dir = tmp.path().join(CONVERSATIONS_DIR).join(id.to_dirname(None));
+        fs::write(dir.join(METADATA_FILE), body).unwrap();
+    }
+
+    let result = storage.validate_conversations();
+    assert!(
+        result.valid.is_empty(),
+        "none of these can load as a conversation: {:?}",
+        result.valid
+    );
+    assert_eq!(result.invalid.len(), 3);
+    for entry in &result.invalid {
+        assert!(
+            matches!(entry.error, ValidationError::CorruptMetadata { .. }),
+            "expected corrupt metadata, got {entry}"
+        );
+    }
+}
+
 #[test]
 fn test_missing_events_is_detected() {
     let tmp = tempdir().unwrap();

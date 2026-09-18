@@ -1,8 +1,9 @@
-use std::fmt;
+use std::{collections::BTreeMap, fmt};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use jp_conversation::ConversationId;
 use rayon::prelude::*;
+use serde::de::IgnoredAny;
 use tracing::{debug, trace};
 
 use crate::{
@@ -281,19 +282,26 @@ fn validate_entry(
 
 /// Confirm `metadata.json` is a valid JSON object.
 ///
-/// Uses [`IgnoredAny`] to skip all field values — no allocations, no schema
-/// checks.
-/// Content validation happens at load time.
+/// The top-level shape is all that is checked: field values are skipped with
+/// [`IgnoredAny`], and which keys are present is left to load time.
+/// A file holding any other JSON value can never deserialize as a conversation,
+/// so it is corrupt however well-formed its JSON is.
 ///
 /// [`IgnoredAny`]: serde::de::IgnoredAny
 fn validate_metadata(path: &Utf8Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    validate_json_file(path)
+    let buf = std::fs::read(path)?;
+
+    // Deserializing into a map is what rejects a top-level array: serde_json
+    // will fill a struct from one, but not a map. The value type is zero-sized
+    // because only the shape is read.
+    #[expect(clippy::zero_sized_map_values)]
+    serde_json::from_slice::<BTreeMap<String, IgnoredAny>>(&buf)?;
+
+    Ok(())
 }
 
 /// Confirm a file is valid JSON.
 fn validate_json_file(path: &Utf8Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use serde::de::IgnoredAny;
-
     let buf = std::fs::read(path)?;
     serde_json::from_slice::<IgnoredAny>(&buf)?;
     Ok(())
@@ -313,8 +321,6 @@ fn validate_json_file(path: &Utf8Path) -> Result<(), Box<dyn std::error::Error +
 ///
 /// [`IgnoredAny`]: serde::de::IgnoredAny
 fn validate_events(path: &Utf8Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use serde::de::IgnoredAny;
-
     #[derive(serde::Deserialize)]
     struct EventProbe {
         #[expect(dead_code)]
