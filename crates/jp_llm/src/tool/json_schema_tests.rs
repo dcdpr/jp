@@ -306,6 +306,51 @@ mod with_overrides {
     }
 }
 
+mod descriptions {
+    use super::*;
+
+    /// The placeholder is the source's text, so a source that declared one is
+    /// woven into the user's sentence.
+    #[test]
+    fn a_placeholder_carries_the_source_description() {
+        let source = json!({
+            "type": "object",
+            "properties": { "path": { "type": "string", "description": "The file." } }
+        });
+        let overrides = configs(&[(
+            "path",
+            json!({ "summary": "{{description}} Must be absolute." }),
+        )]);
+
+        let schema = with_overrides("tools.demo.parameters", &source, &overrides).unwrap();
+
+        assert_eq!(
+            schema["properties"]["path"],
+            json!({ "type": "string", "description": "The file. Must be absolute." })
+        );
+    }
+
+    /// A parameter declared in configuration alone has no source description,
+    /// which is the ordinary shape for a local or built-in tool.
+    ///
+    /// Substitution is literal, so the space the template put after the
+    /// placeholder survives; only the placeholder itself is consumed.
+    #[test]
+    fn a_placeholder_with_no_source_description_resolves_to_nothing() {
+        let parameters = configs(&[(
+            "path",
+            json!({ "type": "string", "summary": "{{description}} Must be absolute." }),
+        )]);
+
+        let schema = from_config("tools.demo.parameters", &parameters).unwrap();
+
+        assert_eq!(
+            schema["properties"]["path"],
+            json!({ "type": "string", "description": " Must be absolute." })
+        );
+    }
+}
+
 mod validate {
     use super::*;
 

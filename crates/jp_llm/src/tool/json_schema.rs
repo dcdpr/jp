@@ -799,18 +799,24 @@ fn types_match(left: &[String], right: &OneOrManyTypes) -> bool {
     normalize(left.to_vec()) == normalize(type_names(right))
 }
 
+/// The placeholder a user description uses to embed the source's own text.
+const SOURCE_DESCRIPTION_PLACEHOLDER: &str = "{{description}}";
+
 /// Merge a user-provided description with the one the source declared.
 ///
 /// A user description containing `{{description}}` has the source's text
 /// substituted in; otherwise the user's text wins outright.
+/// A source that declared no description substitutes as nothing, so the
+/// placeholder never reaches the model.
 /// With no user description the source's is kept as-is.
 #[must_use]
 pub fn merge_description(user: Option<String>, source: Option<&str>) -> Option<String> {
     match (user, source) {
         (None, Some(source)) => Some(source.to_owned()),
         // TODO: should use `minijinja` instead of raw string replacement.
-        (Some(user), Some(source)) => Some(user.replace("{{description}}", source)),
-        (Some(user), None) => Some(user),
+        (Some(user), source) => {
+            Some(user.replace(SOURCE_DESCRIPTION_PLACEHOLDER, source.unwrap_or_default()))
+        }
         (None, None) => None,
     }
 }
