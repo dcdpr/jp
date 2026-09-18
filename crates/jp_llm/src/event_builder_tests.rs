@@ -457,17 +457,40 @@ fn drain_drops_incomplete_tool_call_but_keeps_partial_text() {
         "drain must not emit tool-call requests for unflushed buffers",
     );
 
+    // The reasoning buffer is at index 1 and the message at index 2, so index
+    // order puts reasoning first.
     let kinds: Vec<_> = drained.iter().map(|e| &e.kind).collect();
-    assert!(matches!(
-        kinds.as_slice(),
-        [
-            EventKind::ChatResponse(ChatResponse::Reasoning { .. }),
-            EventKind::ChatResponse(ChatResponse::Message { .. }),
-        ] | [
-            EventKind::ChatResponse(ChatResponse::Message { .. }),
-            EventKind::ChatResponse(ChatResponse::Reasoning { .. }),
-        ]
-    ));
+    assert!(matches!(kinds.as_slice(), [
+        EventKind::ChatResponse(ChatResponse::Reasoning { .. }),
+        EventKind::ChatResponse(ChatResponse::Message { .. }),
+    ]));
+}
+
+/// `drain` yields the buffers it flushes in stream-index order, as
+/// `peek_partial_events` does: every caller either appends the result to a
+/// conversation stream or concatenates the text, so the order is the content.
+///
+/// Eight buffers rather than two, because `buffers` is a `HashMap`: a two-key
+/// walk lands in ascending order half the time, and a test built on two would
+/// pass without the sort on most runs.
+#[test]
+fn drain_returns_buffers_in_index_order() {
+    let mut builder = EventBuilder::new();
+
+    for index in 0..8 {
+        builder.handle_part(index, EventPart::Message(index.to_string()), Map::new());
+    }
+
+    let text: String = builder
+        .drain()
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            EventKind::ChatResponse(ChatResponse::Message { message }) => Some(message),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(text, "01234567");
 }
 
 #[test]

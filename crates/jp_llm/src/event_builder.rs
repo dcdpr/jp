@@ -268,14 +268,14 @@ impl EventBuilder {
     /// `tool_result`.
     /// Drop these with a warning.
     ///
+    /// The events come back in stream-index order, which is the order callers
+    /// append them to a conversation or concatenate their text in.
+    ///
     /// [`Event::Finished`]: crate::event::Event::Finished
     /// [`Event::Flush`]: crate::event::Event::Flush
-    #[expect(
-        clippy::needless_collect,
-        reason = "collect breaks the borrow on self.buffers"
-    )]
     pub fn drain(&mut self) -> Vec<ConversationEvent> {
-        let indices: Vec<usize> = self.buffers.keys().copied().collect();
+        let mut indices: Vec<usize> = self.buffers.keys().copied().collect();
+        indices.sort_unstable();
         indices
             .into_iter()
             .filter_map(|index| {
