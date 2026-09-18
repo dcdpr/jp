@@ -262,6 +262,48 @@ fn test_result_separates_following_header() {
     assert_eq!(strip_ansi(&err.lock()), "\ndone\n\nCalling tool foo\n");
 }
 
+/// Every result gets a file of its own, holding the content it was given.
+///
+/// Twenty in a tight loop, deliberately: they fall inside one millisecond,
+/// which is the window a clock-derived name cannot separate.
+/// A result written over another one leaves the user following a link to
+/// somebody else's output.
+#[test]
+fn each_result_file_gets_its_own_path() {
+    let dir = camino_tempfile::tempdir().unwrap();
+
+    let written: Vec<(Utf8PathBuf, String)> = (0..20)
+        .map(|i| {
+            let content = format!("result {i}");
+            let path = write_result_file(dir.path(), Some("json"), &content)
+                .expect("the result file was not written");
+            (path, content)
+        })
+        .collect();
+
+    let paths: std::collections::BTreeSet<&Utf8PathBuf> =
+        written.iter().map(|(path, _)| path).collect();
+    assert_eq!(paths.len(), 20, "two results shared one file: {paths:?}");
+
+    for (path, content) in &written {
+        assert_eq!(&std::fs::read_to_string(path).unwrap(), content);
+        assert_eq!(path.extension(), Some("json"));
+    }
+}
+
+/// A result whose language could not be identified gets an extensionless file,
+/// so an editor opening the link does not guess a syntax from a stale one.
+#[test]
+fn a_result_file_without_a_language_has_no_extension() {
+    let dir = camino_tempfile::tempdir().unwrap();
+
+    for ext in [None, Some("")] {
+        let path = write_result_file(dir.path(), ext, "plain").expect("not written");
+        assert_eq!(path.extension(), None, "unexpected extension for {ext:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "plain");
+    }
+}
+
 #[test]
 fn test_render_result_basic() {
     let (renderer, out, _) = create_renderer();

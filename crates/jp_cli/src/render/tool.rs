@@ -2,16 +2,16 @@ use std::{
     collections::HashMap,
     env, fmt,
     fmt::Write as _,
-    fs,
+    io::Write as _,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time,
     time::Duration,
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
+use camino_tempfile::Builder;
 use crossterm::style::Stylize as _;
 use jp_config::{
     conversation::tool::{
@@ -32,6 +32,34 @@ use jp_tool::AccessPolicy;
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
+
+/// Write a tool result to a file of its own under `dir`, returning its path.
+///
+/// The name is drawn at random and the file created exclusively, so no two
+/// results share one however close together they land, and an existing file is
+/// never written through.
+/// `dir` is shared between users on some systems, which is the other reason the
+/// name is not predictable.
+///
+/// `ext`, when non-empty, becomes the file's extension, which is what gives an
+/// editor opening the link its syntax highlighting.
+///
+/// Returns `None` when the file could not be written.
+fn write_result_file(dir: &Utf8Path, ext: Option<&str>, content: &str) -> Option<Utf8PathBuf> {
+    let suffix = match ext {
+        Some(e) if !e.is_empty() => format!(".{e}"),
+        _ => String::new(),
+    };
+
+    let mut file = Builder::new()
+        .prefix("tool_call_")
+        .suffix(&suffix)
+        .tempfile_in(dir)
+        .ok()?;
+
+    file.write_all(content.as_bytes()).ok()?;
+    file.keep().ok().map(|(_, path)| path)
+}
 
 /// Map the `stderr_rows` config key onto the printer's window budget.
 ///
@@ -502,19 +530,14 @@ impl ToolRenderer {
 
         let inner_content = lines.join("\n");
 
-        // Write to temp file
-        let millis = time::SystemTime::now()
-            .duration_since(time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .subsec_millis();
-
-        let file_name = match ext.as_ref() {
-            Some(e) if !e.is_empty() => format!("tool_call_{millis}.{e}"),
-            _ => format!("tool_call_{millis}"),
+        // The file exists only to back a link, so it is written only when one
+        // will be shown.
+        let path = match results_file_link {
+            LinkStyle::Off => None,
+            LinkStyle::Full | LinkStyle::Osc8 => Utf8PathBuf::try_from(env::temp_dir())
+                .ok()
+                .and_then(|dir| write_result_file(&dir, ext.as_deref(), &inner_content)),
         };
-
-        let path = env::temp_dir().join(&file_name);
-        let _err = fs::write(&path, &inner_content);
 
         // Determine max lines based on config
         let total_lines = inner_content.lines().count();
@@ -568,24 +591,22 @@ impl ToolRenderer {
             self.write_chrome(region, |w| write!(w, "{output}"));
         }
 
-        // Render file links
-        let wrote_link = match results_file_link {
-            LinkStyle::Off => false,
-            LinkStyle::Full => {
-                self.write_chrome(region, |w| writeln!(w, "see: {}", path.display()));
+        // Render file links. A result whose file could not be written gets no
+        // link: an unfollowable one is worse than none.
+        let wrote_link = match (results_file_link, &path) {
+            (LinkStyle::Off, _) | (_, None) => false,
+            (LinkStyle::Full, Some(path)) => {
+                self.write_chrome(region, |w| writeln!(w, "see: {path}"));
                 true
             }
-            LinkStyle::Osc8 => {
+            (LinkStyle::Osc8, Some(path)) => {
                 self.write_chrome(region, |w| {
                     writeln!(
                         w,
                         "[{}] [{}]",
+                        hyperlink(format!("file://{path}"), "open in editor".red().to_string()),
                         hyperlink(
-                            format!("file://{}", path.display()),
-                            "open in editor".red().to_string()
-                        ),
-                        hyperlink(
-                            format!("copy://{}", path.display()),
+                            format!("copy://{path}"),
                             "copy to clipboard".red().to_string()
                         )
                     )
