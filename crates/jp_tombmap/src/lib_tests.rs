@@ -62,6 +62,40 @@ impl ExpectedState {
     }
 }
 
+/// `a.clone_from(&b)` has to leave `a` equivalent to `b.clone()`, and a
+/// `TombMap` is its change sets as much as its entries: a persistence layer
+/// reads `removed_keys` to decide what to delete and `modified_keys` to decide
+/// what to write.
+#[test]
+fn clone_from_replaces_the_change_sets_as_well_as_the_entries() {
+    let mut source: TombMap<&'static str, i32> = TombMap::new();
+    source.insert("kept", 1);
+    source.insert("dropped", 2);
+    source.remove(&"dropped");
+    source.insert("kept", 10);
+
+    // A destination with change sets of its own, naming different keys, so a
+    // leftover is visible rather than coincidentally equal.
+    let mut target: TombMap<&'static str, i32> = TombMap::new();
+    target.insert("other", 3);
+    target.insert("stale", 4);
+    target.remove(&"stale");
+    target.insert("other", 30);
+
+    target.clone_from(&source);
+
+    let expected = source.clone();
+    assert_eq!(target, expected);
+    assert_eq!(sorted(target.removed_keys()), ["dropped"]);
+    assert_eq!(sorted(target.modified_keys()), ["kept"]);
+}
+
+fn sorted<'a>(keys: impl Iterator<Item = &'a &'static str>) -> Vec<&'static str> {
+    let mut keys: Vec<&'static str> = keys.copied().collect();
+    keys.sort_unstable();
+    keys
+}
+
 #[test]
 fn tomb_map_operations_and_tracking() {
     let mut map: TombMap<&'static str, i32> = TombMap::new();

@@ -1096,7 +1096,13 @@ where
 
     #[inline]
     fn clone_from(&mut self, source: &Self) {
+        // All three, because the tombstones and the modification marks are as
+        // much a part of the map as its entries. `PartialEq` compares only the
+        // live entries, so a destination left holding its own change sets still
+        // compares equal to the source it was copied from.
         self.live.clone_from(&source.live);
+        self.dead.clone_from(&source.dead);
+        self.modified.clone_from(&source.modified);
     }
 }
 
