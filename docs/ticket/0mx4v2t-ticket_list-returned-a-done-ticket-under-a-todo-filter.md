@@ -1,0 +1,76 @@
+# ticket_list returned a Done ticket under a todo filter
+
+- **Status**: Todo
+- **Kind**: Bug
+- **Authors**: jp
+- **Date**: 2026-09-18
+- **Label**: domain=tooling
+- **Label**: type=bug
+
+Seen once, not reproduced, but the evidence rules out the obvious explanations.
+
+## What happened
+
+The first `ticket_list` call of a session (`kind: bug`, `status: todo`) returned
+32 tickets, one of which was:
+
+```
+T-0dd9cpr Todo  Bug  `--quiet` does not suppress printer output despite its help text
+```
+
+T-0dd9cpr was closed on 2026-09-07 by `2a3cba2e` ("fix(cli, printer): Close the
+chrome channel under --quiet").
+Its file has said `Done` ever since.
+
+## Why it is not a stale working tree
+
+`git blame` at the session's starting revision puts the status line squarely in
+the closing commit:
+
+```
+$ git blame -L 1,10 8e6ea599 -- docs/ticket/0dd9cpr-...md
+2a3cba2 ...  3: - **Status**: Done
+```
+
+The working tree was clean, the file was untracked by any commit in the session,
+and a later `ticket_list` with the identical filter correctly omitted the
+ticket.
+So the file was `Done` on disk at the moment the call reported `Todo`.
+
+## Where to look
+
+`list()` in `.config/jp/tools/src/ticket.rs` filters with
+`status.is_none_or(|status| status == ticket.metadata.status)`, which reads
+correct.
+That points at either `parse::document` in `crates/internal/ticket` misreading
+the metadata block under some condition, or the tool binary serving the call
+being a build older than the parser in the tree.
+
+The second possibility is worth ruling out first, and cheaply: `jp-tools` is
+installed separately from the workspace build (`cargo_install_tools`), so a
+session can be served by a binary that predates the checkout it is reading.
+If that is the cause, the bug is that nothing detects the skew — a stale binary
+answering questions about current files is a wrong answer with no warning.
+
+## Possibly related
+
+In the same session, `docs/ticket/0dkq3ba-*.md` and `docs/ticket/0dkq3bb-*.md`
+appeared as modified in `git status` partway through, with `Kind: Enhancement`
+coerced to `Bug` and their TOML code blocks reflowed.
+No ticket tool was called against either file: `reflow()` runs on exactly one
+path, from `create` and `comment` only, and neither `list` nor `close` writes
+outside the ticket it names.
+Both files were reverted by hand and stayed clean afterwards.
+
+Two unexplained behaviours from the same tooling in one session may share a
+cause.
+A stale binary with a different parser and renderer would explain both: an older
+`Kind` parser accepting `Enhancement`, an older renderer rewriting the file, and
+an older status filter.
+
+## How to confirm
+
+Run `cargo_install_tools`, then repeat `ticket_list --kind bug --status todo`
+and check for any `Done` ticket in the output.
+If the skew hypothesis holds, the fix is to make the tool report its own build
+against the checkout rather than answer silently.
