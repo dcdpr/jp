@@ -181,11 +181,12 @@ impl Workspace {
     /// Opening writes to disk: the user-local silo is created if missing, its
     /// `storage` symlink is repointed at this workspace root, and the workspace
     /// ID is persisted back to the store.
-    /// A store whose ID file is missing, unreadable, or malformed is assigned a
-    /// fresh ID.
+    /// A store whose ID file is missing or unreadable is assigned a fresh ID.
     ///
     /// Returns [`Error::WorkspaceNotFound`] when neither `dir` nor any of its
-    /// parents holds a store.
+    /// parents holds a store, and [`Error::Id`] when the store holds an ID that
+    /// cannot be parsed.
+    /// Nothing is written in either case.
     ///
     /// [`conversations`]: Self::conversations
     /// [`load_conversation_index`]: Self::load_conversation_index
@@ -216,11 +217,14 @@ impl Workspace {
         let storage = root.join(storage_dir);
         trace!(storage = %storage, "Initializing workspace storage.");
 
-        let id = Id::load(&storage)
-            .transpose()
-            .ok()
-            .flatten()
-            .unwrap_or_default();
+        // Only an absent ID means "new workspace". An ID that is present but
+        // unparseable is corruption, and minting a replacement would key the
+        // user-local silo below to a different directory, hiding every
+        // conversation stored under the real ID before overwriting it.
+        let id = match Id::load(&storage) {
+            None => Id::new(),
+            Some(result) => result?,
+        };
         trace!(%id, "Loaded unique workspace ID.");
 
         let user_root = user_data_dir()?.join("workspace");

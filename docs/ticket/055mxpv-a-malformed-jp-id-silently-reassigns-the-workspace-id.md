@@ -1,6 +1,6 @@
 # A malformed `.jp/.id` silently reassigns the workspace ID
 
-- **Status**: Todo
+- **Status**: Done
 - **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-08-19
@@ -69,3 +69,37 @@ was left alone in that PR.
 unreadable, or malformed" gets a fresh ID, so the behaviour is at least written
 down until this lands.
 That sentence should go back to describing only the missing case once it does.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-09-18T15:16:37Z
+
+Fixed as described.
+`open_inner` now matches on `Id::load` directly, so only an absent file means
+"new workspace" and a malformed one propagates as `Error::Id` before
+`user_data_dir()` is consulted or any silo is created.
+The `open` doc comment is narrowed back to the missing case, as the Scope
+section asked.
+
+Test: `open_refuses_a_malformed_workspace_id` in
+`crates/jp_workspace/src/lib_tests.rs`.
+It asserts three things rather than just the return type, because the return
+type is the least of the damage: `open` returns `Error::Id`, `.jp/.id` is
+byte-for-byte unchanged, and the user-data directory was never created.
+Watched fail first; the pre-fix output named the minted ID and the silo it had
+already made.
+
+Still open, deliberately: a *zero-byte* `.jp/.id` mints a fresh ID.
+`Id::load` does `read_to_string(..).ok()?` then `.lines().last()`, so an empty
+file yields `None` and is indistinguishable from an absent one at that
+signature.
+Closing it means changing what `None` means to four other call sites
+(`jp_cli::bootstrap`, `cmd/workspace/show.rs`, `cmd/workspace/target.rs`,
+`jp_workspace::roots`).
+All four collapse `Err` and `None` to the same outcome today, so it looks safe,
+but it is a contract change and belongs in its own commit.
+Nothing in JP writes a zero-byte `.id`, so it is reachable only from a truncated
+write or a mangled checkout.
