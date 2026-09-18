@@ -44,6 +44,40 @@ fn opener_split_across_chunks() {
     assert_eq!(x.reasoning, "x");
 }
 
+/// The holdback cuts the buffer at a byte offset, and inside an open block that
+/// offset can land in the middle of a multi-byte character.
+///
+/// Reasoning is prose, so a model reasoning in any non-Latin script reaches
+/// this on an ordinary chunk.
+#[test]
+fn accumulating_holds_back_on_a_character_boundary() {
+    let mut x = ReasoningExtractor::default();
+    x.handle("<think>\n");
+
+    // 15 bytes, so the holdback cuts at byte 7 — inside the third character.
+    x.handle("日本語です");
+    x.handle("</think>\ndone");
+
+    assert_eq!(x.reasoning, "日本語です");
+    assert_eq!(x.other, "done");
+}
+
+/// A closer straddling a chunk boundary is still found when the holdback had to
+/// move off a character boundary to make its cut.
+///
+/// Moving the cut forward shortens the retained tail, so this pins that it
+/// stays long enough for the tag the tail exists to catch.
+#[test]
+fn closer_split_across_chunks_after_a_multibyte_cut() {
+    let mut x = ReasoningExtractor::default();
+    x.handle("<think>\n");
+    x.handle("日本語です</think");
+    x.handle(">\ndone");
+
+    assert_eq!(x.reasoning, "日本語です");
+    assert_eq!(x.other, "done");
+}
+
 /// A stream that ends inside an open block: `finalize` treats the remainder as
 /// reasoning (no closer present).
 #[test]

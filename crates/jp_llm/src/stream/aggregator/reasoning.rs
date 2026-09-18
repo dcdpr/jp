@@ -53,14 +53,9 @@ impl ReasoningExtractor {
                         // No tag found. We can safely move most of the buffer
                         // to `other`, but must keep a small tail in case a tag
                         // is split across chunks.
-                        let tail_len = self.buffer.len().min("<think>\n".len() - 1);
-                        let mut drain_to = self.buffer.len() - tail_len;
+                        let drain_to = self.holdback_cut("<think>\n");
 
                         if drain_to > 0 {
-                            while !self.buffer.is_char_boundary(drain_to) {
-                                drain_to += 1;
-                            }
-
                             self.other.push_str(&self.buffer[..drain_to]);
                             self.buffer.drain(..drain_to);
                         }
@@ -83,8 +78,7 @@ impl ReasoningExtractor {
                     } else {
                         // No closing tag found yet. Move "safe" part of the
                         // buffer to `reasoning`.
-                        let tail_len = self.buffer.len().min("</think>\n".len() - 1);
-                        let drain_to = self.buffer.len() - tail_len;
+                        let drain_to = self.holdback_cut("</think>\n");
 
                         if drain_to > 0 {
                             self.reasoning.push_str(&self.buffer[..drain_to]);
@@ -104,6 +98,27 @@ impl ReasoningExtractor {
                 }
             }
         }
+    }
+
+    /// Where to cut the buffer so the tail still holds a `tag` split across two
+    /// chunks.
+    ///
+    /// The tail is one byte shorter than `tag`, which is the longest prefix of
+    /// it that can arrive without the whole tag being present.
+    /// A byte offset that far back can land inside a multi-byte character, so
+    /// the cut moves forward to the next character boundary; a tag is ASCII, so
+    /// moving forward never crosses into one.
+    ///
+    /// Returns `0` when the whole buffer has to be held.
+    fn holdback_cut(&self, tag: &str) -> usize {
+        let tail_len = self.buffer.len().min(tag.len() - 1);
+        let mut cut = self.buffer.len() - tail_len;
+
+        while !self.buffer.is_char_boundary(cut) {
+            cut += 1;
+        }
+
+        cut
     }
 
     /// Call this after the stream has finished to process any remaining data
