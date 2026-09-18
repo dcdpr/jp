@@ -46,6 +46,29 @@ fn labels_round_trip_through_metadata() {
     );
 }
 
+/// A title is cut to 60 *characters*, so a shorter title written in a
+/// multi-byte script must reach the directory name whole.
+#[test]
+fn a_multibyte_title_keeps_its_slug() {
+    let id = ConversationId::try_from_deciseconds(17_457_886_043).unwrap();
+
+    // 21 characters, 63 bytes: inside the limit by the measure that matters.
+    assert_eq!(
+        id.to_dirname(Some("会話のタイトルを日本語で書いたときの挙動を")),
+        "17457886043-会話のタイトルを日本語で書いたときの挙動を"
+    );
+
+    // A title that really is over the limit still drops the word the cut
+    // landed in the middle of.
+    assert_eq!(
+        id.to_dirname(Some(
+            "A very long title that definitely exceeds the sixty character limit for testing \
+             purposes"
+        )),
+        "17457886043-a-very-long-title-that-definitely-exceeds-the-sixty"
+    );
+}
+
 /// A field the reader does not know is skipped rather than failing the load.
 ///
 /// That is what lets a JP built before a field existed read a conversation

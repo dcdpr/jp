@@ -134,6 +134,9 @@ impl Conversation {
     }
 }
 
+/// How many characters of a conversation title reach its directory name.
+const TITLE_SLUG_CHARS: usize = 60;
+
 /// ID wrapper for Conversation
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ConversationId(#[serde(with = "jp_id::serde")] DateTime<Utc>);
@@ -213,31 +216,45 @@ impl ConversationId {
     }
 
     /// Create a directory name from the conversation id.
+    ///
+    /// The title contributes a slug of at most [`TITLE_SLUG_CHARS`] characters,
+    /// lowercased, with everything non-alphanumeric replaced by `-`.
+    /// A title too long for that loses the word the cut landed in the middle
+    /// of.
+    /// An absent, empty, or wholly non-alphanumeric title leaves the timestamp
+    /// alone.
+    #[must_use]
     pub fn to_dirname(&self, title: Option<&str>) -> String {
-        let len = title.map(str::len).unwrap_or_default();
-        let title = title
-            .unwrap_or_default()
-            .trim()
+        let source = title.unwrap_or_default().trim();
+        // Characters, not bytes: `take` counts characters, so measuring the
+        // title in bytes reports a title in a multi-byte script as over-long
+        // while nothing was actually cut.
+        let truncated = source.chars().count() > TITLE_SLUG_CHARS;
+        let slug = source
             .chars()
-            .take(60)
+            .take(TITLE_SLUG_CHARS)
             .map(|c| if c.is_alphanumeric() { c } else { '-' })
             .collect::<String>()
             .trim_end_matches('-')
             .to_lowercase();
 
         let ts = self.as_deciseconds().to_string();
-        if title.is_empty() {
+        if slug.is_empty() {
             return ts;
         }
 
-        let mut title = format!("{ts}-{title}");
-        if len > 60
-            && let Some(i) = title.rfind('-')
+        let mut dirname = format!("{ts}-{slug}");
+        // The separator between the timestamp and the slug sits at `ts.len()`,
+        // so requiring a later one keeps a slug with no word break of its own
+        // from being dropped in full.
+        if truncated
+            && let Some(i) = dirname.rfind('-')
+            && i > ts.len()
         {
-            title.truncate(i);
+            dirname.truncate(i);
         }
 
-        title
+        dirname
     }
 }
 
