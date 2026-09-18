@@ -841,12 +841,20 @@ impl KvAssignment {
     }
 
     /// Try to parse the value as an unsigned 32-bit integer.
+    ///
+    /// A number outside the range is refused rather than truncated, so
+    /// `key=<n>` and `key:=<n>` agree on which values fit.
     pub(crate) fn try_u32(self) -> Result<u32, KvAssignmentError> {
         let Self { key, value, .. } = self;
 
         match value {
-            #[expect(clippy::cast_possible_truncation)]
-            KvValue::Json(Value::Number(v)) if v.is_u64() => Ok(v.as_u64().expect("is u64") as u32),
+            KvValue::Json(Value::Number(ref v)) if v.is_u64() => {
+                let n = v.as_u64().expect("is u64");
+                match u32::try_from(n) {
+                    Ok(n) => Ok(n),
+                    Err(err) => assignment_error(&key, Value::from(n), err.into()),
+                }
+            }
             KvValue::Json(_) => type_error(&key, &value, &["number", "string"]),
             KvValue::String(v) => Ok(v
                 .parse()
@@ -887,12 +895,20 @@ impl KvAssignment {
     }
 
     /// Try to parse the value as a signed 32-bit integer.
+    ///
+    /// A number outside the range is refused rather than truncated, so
+    /// `key=<n>` and `key:=<n>` agree on which values fit.
     pub(crate) fn try_i32(self) -> Result<i32, KvAssignmentError> {
         let Self { key, value, .. } = self;
 
         match value {
-            #[expect(clippy::cast_possible_truncation)]
-            KvValue::Json(Value::Number(v)) if v.is_i64() => Ok(v.as_i64().expect("is i64") as i32),
+            KvValue::Json(Value::Number(ref v)) if v.is_i64() => {
+                let n = v.as_i64().expect("is i64");
+                match i32::try_from(n) {
+                    Ok(n) => Ok(n),
+                    Err(err) => assignment_error(&key, Value::from(n), err.into()),
+                }
+            }
             KvValue::Json(_) => type_error(&key, &value, &["number", "string"]),
             KvValue::String(v) => Ok(v
                 .parse()

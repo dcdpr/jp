@@ -440,6 +440,48 @@ fn test_kv_assignment_try_u32() {
     );
 }
 
+/// `--cfg key=N` and `--cfg key:=N` name the same number, so they must agree on
+/// whether it fits.
+#[test]
+fn a_number_outside_u32_is_refused_in_both_spellings() {
+    // `u32::MAX + 4`, which truncates to `3`.
+    let kv = KvAssignment::try_from_cli("foo", "4294967299").unwrap();
+    assert_matches!(
+        kv.try_u32().unwrap_err().error,
+        KvAssignmentErrorKind::ParseInt { .. }
+    );
+
+    let kv = KvAssignment::try_from_cli("foo:", "4294967299").unwrap();
+    assert_matches!(
+        kv.try_u32().unwrap_err().error,
+        KvAssignmentErrorKind::Parse { .. }
+    );
+
+    // The largest value that does fit still does, so the bound is not off by
+    // one.
+    let kv = KvAssignment::try_from_cli("foo:", "4294967295").unwrap();
+    assert_eq!(kv.try_u32().unwrap(), u32::MAX);
+}
+
+/// The signed counterpart, which truncates at both ends.
+#[test]
+fn a_number_outside_i32_is_refused_in_both_spellings() {
+    let kv = KvAssignment::try_from_cli("foo", "-2147483649").unwrap();
+    assert_matches!(
+        kv.try_i32().unwrap_err().error,
+        KvAssignmentErrorKind::ParseInt { .. }
+    );
+
+    let kv = KvAssignment::try_from_cli("foo:", "-2147483649").unwrap();
+    assert_matches!(
+        kv.try_i32().unwrap_err().error,
+        KvAssignmentErrorKind::Parse { .. }
+    );
+
+    let kv = KvAssignment::try_from_cli("foo:", "-2147483648").unwrap();
+    assert_eq!(kv.try_i32().unwrap(), i32::MIN);
+}
+
 #[test]
 #[expect(clippy::too_many_lines)]
 fn test_kv_assignment_try_vec_of_nested() {
