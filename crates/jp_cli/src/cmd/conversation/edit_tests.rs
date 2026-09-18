@@ -2,6 +2,7 @@ use std::{fs, sync::Arc, time::Duration};
 
 use camino::Utf8PathBuf;
 use camino_tempfile::{Utf8TempDir, tempdir};
+use clap::Parser as _;
 use jp_config::{AppConfig, types::command::CommandConfigOrString};
 use jp_conversation::{Conversation, ConversationId};
 use jp_printer::{OutputFormat, Printer};
@@ -79,6 +80,39 @@ fn restore_snapshots_reverts_and_removes() {
     assert!(
         !created.exists(),
         "a file created by the edit is removed on revert"
+    );
+}
+
+/// Parses an [`Edit`] on its own, without the surrounding `jp conversation`
+/// command tree.
+#[derive(Debug, clap::Parser)]
+struct EditCli {
+    #[command(flatten)]
+    edit: Edit,
+}
+
+/// The file flags name which files to open, and several can be named at once
+/// (RFD 047: "Flags can be combined to open multiple files").
+#[test]
+fn the_file_flags_combine() {
+    let cli = EditCli::try_parse_from(["edit", "--events", "--metadata"]).unwrap();
+    assert_eq!(
+        (cli.edit.events, cli.edit.metadata, cli.edit.base_config),
+        (true, true, false)
+    );
+
+    let cli = EditCli::try_parse_from(["edit", "-e", "-m", "-b"]).unwrap();
+    assert_eq!(
+        (cli.edit.events, cli.edit.metadata, cli.edit.base_config),
+        (true, true, true)
+    );
+
+    // Opening a file and mutating a property remain mutually exclusive, which
+    // is what the two separate groups are for.
+    let error = EditCli::try_parse_from(["edit", "--events", "--local"]).unwrap_err();
+    assert!(
+        error.to_string().contains("cannot be used with"),
+        "got: {error}"
     );
 }
 

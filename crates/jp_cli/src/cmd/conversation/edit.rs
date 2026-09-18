@@ -2,6 +2,7 @@ use std::{fmt::Write as _, fs, str::FromStr, time::Duration};
 
 use camino::Utf8PathBuf;
 use chrono::Utc;
+use clap::ArgGroup;
 use crossterm::style::Stylize as _;
 use inquire::Confirm;
 use jp_config::PartialAppConfig;
@@ -26,6 +27,9 @@ use crate::{
 };
 
 #[derive(Debug, clap::Args)]
+// The file flags name which files to open, so several of them compose; an
+// implicitly declared group would allow only one.
+#[command(group(ArgGroup::new("file").multiple(true)))]
 pub(crate) struct Edit {
     #[command(flatten)]
     target: PositionalIds<true, true>,
