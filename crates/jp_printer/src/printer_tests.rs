@@ -95,6 +95,91 @@ fn test_flush_instant_with_no_pending_tasks() {
     assert_eq!(*out.lock(), "already sent");
 }
 
+/// A writer that parks inside its first write until the test releases it.
+///
+/// Holding the worker inside one write is what makes the command ordering below
+/// exact: everything the test queues is in the channel before the worker can
+/// service any of it.
+struct GatedWriter {
+    /// Signalled once the worker is inside the first write.
+    entered: Sender<()>,
+
+    /// Blocks that first write until the test sends.
+    release: Receiver<()>,
+
+    /// Whether the gate is still closed.
+    closed: bool,
+
+    /// Where the bytes land.
+    out: SharedBuffer,
+}
+
+impl io::Write for GatedWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.closed {
+            self.closed = false;
+            let _ = self.entered.send(());
+            let _ = self.release.recv();
+        }
+
+        self.out.lock().push_str(&String::from_utf8_lossy(buf));
+
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_shutdown_met_while_draining_stops_the_worker() {
+    let out: SharedBuffer = Arc::new(Mutex::new(String::new()));
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+
+    let printer = Printer::new(
+        GatedWriter {
+            entered: entered_tx,
+            release: release_rx,
+            closed: true,
+            out: Arc::clone(&out),
+        },
+        io::sink(),
+        None,
+        OutputFormat::TextPretty,
+    );
+
+    printer.println("before");
+    entered_rx
+        .recv()
+        .expect("the worker reaches the gated write");
+
+    // Queued while the worker is parked, so the drain is guaranteed to meet
+    // the `Shutdown` rather than the run loop meeting it first.
+    let (ack_tx, ack_rx) = mpsc::channel();
+    printer.send(Command::FlushInstant(ack_tx));
+    printer.println("drained");
+    printer.send(Command::Shutdown);
+    printer.println("after");
+
+    release_tx
+        .send(())
+        .expect("the worker is waiting on the gate");
+    ack_rx.recv().expect("the instant flush is acknowledged");
+
+    // Stops the worker if the drain did not, so the join cannot hang on the
+    // very failure this test is about.
+    printer.shutdown();
+
+    assert_eq!(
+        *out.lock(),
+        "before\ndrained\n",
+        "`drained` shows the drain ran; `after` would show the consumed `Shutdown` never stopped \
+         the worker"
+    );
+}
+
 #[test]
 fn test_pretty_false_strips_ansi() {
     let (printer, out, _) = Printer::memory(OutputFormat::Text);

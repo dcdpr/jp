@@ -1038,9 +1038,12 @@ impl<O: io::Write, E: io::Write> Worker<O, E> {
                     let _ = tx.send(());
                 }
                 Command::FlushInstant(tx) => {
-                    self.drain_instant();
+                    let stop = self.drain_instant();
                     *self.delay_control.skip.lock() = false;
                     let _ = tx.send(());
+                    if stop {
+                        break;
+                    }
                 }
                 Command::Shutdown => break,
             }
@@ -1090,10 +1093,12 @@ impl<O: io::Write, E: io::Write> Worker<O, E> {
     /// Drain all pending commands, printing instantly.
     ///
     /// Processes queued `Print` tasks as `Instant` (ignoring typewriter
-    /// delays).
-    /// Honors `Flush` (signals the sender) and `Shutdown` (stops the worker) if
-    /// encountered during the drain.
-    fn drain_instant(&mut self) {
+    /// delays), and signals the sender of any `Flush` it meets.
+    ///
+    /// Returns whether a `Shutdown` was met.
+    /// The command is consumed here, so the caller has to stop the worker on
+    /// its behalf: nothing else will ever see it.
+    fn drain_instant(&mut self) -> bool {
         while let Ok(cmd) = self.rx.try_recv() {
             match cmd {
                 Command::Print(task) => {
@@ -1115,9 +1120,11 @@ impl<O: io::Write, E: io::Write> Worker<O, E> {
                     // Nested FlushInstant: we're already draining, just signal.
                     let _ = tx.send(());
                 }
-                Command::Shutdown => break,
+                Command::Shutdown => return true,
             }
         }
+
+        false
     }
 
     /// Process a print task instantly, ignoring typewriter delays.
