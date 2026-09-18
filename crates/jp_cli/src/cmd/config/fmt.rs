@@ -13,37 +13,42 @@ pub(crate) struct Fmt {
     /// Run fmt in check mode.
     #[arg(long)]
     check: bool,
-
-    /// Format all configuration files.
-    #[arg(long)]
-    all: bool,
 }
 
 impl Fmt {
-    pub(crate) fn run(self, ctx: &mut Ctx) -> Output {
-        let targets = if self.target == Target::default() {
-            vec![
-                Target::default(),
-                Target {
-                    user_workspace: true,
-                    ..Default::default()
-                },
-                Target {
-                    user_global: true,
-                    ..Default::default()
-                },
-                Target {
-                    cwd: true,
-                    ..Default::default()
-                },
-            ]
-        } else {
-            vec![self.target]
-        };
+    /// The configuration files this run formats.
+    ///
+    /// With no target flag, every file that applies to the workspace: the
+    /// workspace config, the user-workspace config, the user-global config, and
+    /// the `.jp.toml` chain above the current directory.
+    /// A target flag narrows the run to that file alone.
+    fn targets(&self) -> Vec<Target> {
+        if self.target != Target::default() {
+            return vec![self.target];
+        }
 
+        vec![
+            Target::default(),
+            Target {
+                user_workspace: true,
+                ..Default::default()
+            },
+            Target {
+                user_global: true,
+                ..Default::default()
+            },
+            Target {
+                cwd: true,
+                ..Default::default()
+            },
+        ]
+    }
+
+    pub(crate) fn run(self, ctx: &mut Ctx) -> Output {
         let mut ok = true;
         let mut msg = String::new();
-        let results = targets
+        let results = self
+            .targets()
             .into_iter()
             .map(|target| self.fmt_target(target, ctx));
 
@@ -110,3 +115,7 @@ impl Fmt {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "fmt_tests.rs"]
+mod tests;

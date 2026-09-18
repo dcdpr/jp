@@ -1,6 +1,6 @@
 # `jp config fmt --all` is accepted and then ignored
 
-- **Status**: Todo
+- **Status**: Done
 - **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-08-27
@@ -40,3 +40,41 @@ verifies, and the broad default is the more useful one for a formatter.
 Found while rewriting `docs/configuration.md` against the code.
 The flag was never documented, so nothing user-facing depends on it yet.
 That makes this the cheapest moment to delete it.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-09-18T17:25:49Z
+
+Took **option 1**: the flag is gone.
+`jp config fmt --all` is now refused rather than accepted and ignored.
+
+Option 2 was not close.
+A default that formats only the workspace file would silently shrink what an
+existing `jp config fmt --check` verifies in CI, and a formatter whose default
+misses three of the four files it knows about is the wrong default.
+The description already reaches that conclusion; nothing found while fixing it
+argued the other way.
+
+Docs needed no change — as the Context section says, the flag was never
+documented.
+`docs/configuration.md` already spells the usage as `jp config fmt [--check]
+[--user-global | --user-workspace | --cwd]`.
+
+## Why this needed a test at all
+
+A `clap` field is written by the generated parser whether or not the command
+body reads it, so an inert flag is never dead code and never draws a warning.
+That is why this one survived: nothing but a test of the parsed surface can
+catch it.
+`fmt_has_no_all_flag` is that test, and it was watched fail with the flag
+restored.
+
+The target selection moved into `Fmt::targets()` so the claim that makes the
+flag redundant is assertable without a `Ctx`: two tests pin that a bare run
+covers all four targets and that a named target covers only itself.
+Testing it through `run` is not currently possible — the `user_global` target
+resolves through `std::env::home_dir()`, so an end-to-end test would read and
+write the developer's real `~/.config/jp/config.toml`.
