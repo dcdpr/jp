@@ -35,7 +35,7 @@
 //! [`sentence`]: crate::sentence
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::Entry},
     ops::Range,
     sync::Arc,
 };
@@ -663,7 +663,8 @@ fn extract_reference_links(text: &str) -> String {
     let result = if all_defs.is_empty() {
         text_after
     } else {
-        all_defs.sort_by(|a, b| a.label.cmp(&b.label));
+        // CommonMark resolves duplicate labels to their first definition.
+        all_defs.sort_by_key(|def| normalize_label(&def.label));
         let mut result = text_after.trim_end().to_owned();
         if !result.is_empty() {
             result.push_str("\n\n");
@@ -856,13 +857,14 @@ struct LabelMap {
 }
 
 impl LabelMap {
-    /// Register a definition.
+    /// Register the first definition of a normalized label.
     /// If the `(url, title)` pair doesn't already have a canonical label, this
     /// one becomes it.
     fn register(&mut self, def: &LinkDef) {
-        self.by_label
-            .entry(normalize_label(&def.label))
-            .or_insert_with(|| (def.url.clone(), def.title.clone()));
+        let Entry::Vacant(entry) = self.by_label.entry(normalize_label(&def.label)) else {
+            return;
+        };
+        entry.insert((def.url.clone(), def.title.clone()));
         self.by_url_title
             .entry((def.url.clone(), def.title.clone()))
             .or_insert_with(|| def.label.clone());

@@ -194,6 +194,62 @@ fn inline_destinations_with_spaces_get_delimited_definitions() {
 }
 
 #[test]
+fn sorting_reference_definitions_preserves_the_first_matching_label() {
+    let body = indoc! {"
+        Read [ref].
+
+        [ref]: /first
+        [REF]: /second
+    "};
+    let expected_html = "<p>Read <a href=\"/first\">ref</a>.</p>\n";
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, body);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(format_markdown_with(&formatted, &options), body);
+}
+
+#[test]
+fn inline_links_do_not_reuse_shadowed_reference_destinations() {
+    let body = indoc! {"
+        Read [ref] and [other](/second).
+
+        [ref]: /first
+        [ref]: /second
+    "};
+    let expected = indoc! {"
+        Read [ref] and [other].
+
+        [other]: /second
+        [ref]: /first
+        [ref]: /second
+    "};
+    let expected_html =
+        "<p>Read <a href=\"/first\">ref</a> and <a href=\"/second\">other</a>.</p>\n";
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, expected);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
 fn paragraph_with_trailing_ref_link_defs_reflows_only_the_paragraph() {
     let body = indoc! {"
         First. Second.
