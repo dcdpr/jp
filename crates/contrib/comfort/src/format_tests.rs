@@ -247,6 +247,59 @@ fn empty_reference_destinations_survive_canonical_formatting() {
 }
 
 #[test]
+fn inline_destinations_with_unbalanced_parentheses_stay_delimited() {
+    let body = "Read [close](<docs/intro)>) and [open](<docs/(intro> \"Opening\").\n";
+    let expected = indoc! {r#"
+        Read [close] and [open].
+
+        [close]: <docs/intro)>
+        [open]: <docs/(intro> "Opening"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="docs/intro)">close</a> and <a href="docs/(intro" title="Opening">open</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, expected);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
+fn reference_destinations_with_unbalanced_parentheses_stay_delimited() {
+    let body = indoc! {r#"
+        Read [close] and [open].
+
+        [close]: <docs/intro)>
+        [open]: <docs/(intro> "Opening"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="docs/intro)">close</a> and <a href="docs/(intro" title="Opening">open</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, body);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(format_markdown_with(&formatted, &options), body);
+}
+
+#[test]
 fn sorting_reference_definitions_preserves_the_first_matching_label() {
     let body = indoc! {"
         Read [ref].
