@@ -69,6 +69,8 @@ pub enum EntryType {
     Macro,
     Method,
     Module,
+    /// A static variable declared by the crate.
+    Static,
     Struct,
     Trait,
     Type,
@@ -87,6 +89,7 @@ impl EntryType {
             EntryType::Macro,
             EntryType::Method,
             EntryType::Module,
+            EntryType::Static,
             EntryType::Struct,
             EntryType::Trait,
             EntryType::Type,
@@ -106,6 +109,7 @@ impl fmt::Display for EntryType {
             EntryType::Macro => write!(f, "Macro"),
             EntryType::Method => write!(f, "Method"),
             EntryType::Module => write!(f, "Module"),
+            EntryType::Static => write!(f, "Static"),
             EntryType::Struct => write!(f, "Struct"),
             EntryType::Trait => write!(f, "Trait"),
             EntryType::Type => write!(f, "Type"),
@@ -127,6 +131,7 @@ impl FromStr for EntryType {
             "macro" => Ok(Self::Macro),
             "method" => Ok(Self::Method),
             "module" => Ok(Self::Module),
+            "static" => Ok(Self::Static),
             "struct" => Ok(Self::Struct),
             "trait" => Ok(Self::Trait),
             "type" => Ok(Self::Type),
@@ -473,3 +478,7 @@ fn generate_sqlite_index(entries: Vec<DocsetEntry>, conn: &mut Connection) -> Re
 
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "index_tests.rs"]
+mod tests;
