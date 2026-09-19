@@ -790,8 +790,9 @@ fn reference_link_label(slice: &str) -> Option<String> {
 }
 
 /// A single CommonMark reference-link definition.
-/// `title` is empty when the definition has no title; otherwise it's the
-/// unescaped title text (matching how comrak hands us inline-link titles).
+/// `title` is empty when the definition has no title.
+/// Otherwise, backslash escapes are decoded while HTML character references
+/// retain their source form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct LinkDef {
     label: String,
@@ -880,14 +881,15 @@ impl LabelMap {
         title: &str,
         defs: &mut Vec<LinkDef>,
     ) -> String {
-        // Comrak decodes inline URLs; definitions retain their source escapes.
+        // Comrak decodes inline values; definitions retain character references.
+        let title = title.replace('&', "&amp;");
         let url = url
             .replace('\\', r"\\")
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
         // (url, title) already has a canonical label?
-        let key = (url.clone(), title.to_owned());
+        let key = (url.clone(), title.clone());
         if let Some(existing_label) = self.by_url_title.get(&key) {
             let existing_label = existing_label.clone();
             return if existing_label == text {
@@ -913,12 +915,12 @@ impl LabelMap {
             text.to_owned()
         };
         self.by_label
-            .insert(normalize_label(&label), (url.clone(), title.to_owned()));
+            .insert(normalize_label(&label), (url.clone(), title.clone()));
         self.by_url_title.insert(key, label.clone());
         defs.push(LinkDef {
             label: label.clone(),
             url,
-            title: title.to_owned(),
+            title,
         });
         if label == text {
             format!("[{text}]")
@@ -1172,8 +1174,8 @@ fn collect_excluded_ranges_for_refdefs<'a>(
 /// A multi-line title's internal break collapses to a single space.
 ///
 /// Title is optional and may be enclosed in `"..."`, `'...'`, or `(...)`.
-/// Backslash escapes inside the title are unescaped (CommonMark semantics) so
-/// the stored value matches how comrak gives us inline-link titles.
+/// Backslash escapes inside the title are unescaped; HTML character references
+/// are retained.
 /// Returns `None` when `span` doesn't match the reference-definition shape.
 fn parse_reference_definition(span: &str) -> Option<LinkDef> {
     let line = span.replace('\n', " ");

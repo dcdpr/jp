@@ -237,6 +237,66 @@ fn reference_titles_preserve_literal_backslashes() {
 }
 
 #[test]
+fn inline_titles_preserve_entity_like_text() {
+    let body = indoc! {r#"
+        Read [named](/docs "&amp;copy;") and [numeric](/docs "&amp;#65;") and [plain](/plain "A & B").
+    "#};
+    let expected = indoc! {r#"
+        Read [named] and [numeric] and [plain].
+
+        [named]: /docs "&amp;copy;"
+        [numeric]: /docs "&amp;#65;"
+        [plain]: /plain "A &amp; B"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="/docs" title="&amp;copy;">named</a> and <a href="/docs" title="&amp;#65;">numeric</a> and <a href="/plain" title="A &amp; B">plain</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
+fn inline_titles_reuse_entity_escaped_definitions() {
+    let body = indoc! {r#"
+        Read [named] and [copy](/docs "&amp;copy;").
+
+        [named]: /docs "&amp;copy;"
+    "#};
+    let expected = indoc! {r#"
+        Read [named] and [copy][named].
+
+        [named]: /docs "&amp;copy;"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="/docs" title="&amp;copy;">named</a> and <a href="/docs" title="&amp;copy;">copy</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
 fn reference_destinations_with_spaces_keep_their_delimiters() {
     let body = indoc! {r#"
         Read [guide] and [copy](<docs/setup guide.md> "Setup").
