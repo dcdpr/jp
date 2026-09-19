@@ -1,6 +1,6 @@
 use std::{fs, sync::LazyLock};
 
-use scraper::{Html, Selector};
+use scraper::{ElementRef, Html, Selector};
 use url::Url;
 
 use crate::{dl, error::Error, query::GLOBAL_CLIENT};
@@ -23,29 +23,38 @@ pub async fn get_crate_source_resource(uri: &Url) -> Result<String, Error> {
         .map_or(uri.path(), |(_, v)| v);
 
     let html = fs::read_to_string(root.join(path))?;
-    let document = Html::parse_document(&html);
-
-    // rustdoc renders the source code inside `<pre class="rust">`. `.text()`
-    // strips all the syntax-highlighting span wrappers and returns plain text.
-    let source = document
-        .select(&PRE_RUST)
-        .next()
-        .map(|el| el.text().collect::<String>())
-        .unwrap_or_default();
-
-    // The source is plain text, but rustdoc prefixes each line with a line
-    // number followed by the source code. Strip the line numbers and skip
-    // anything that doesn't start with a digit (e.g. line-number separators).
-    let mut clean_source = String::new();
-    for line in source.lines() {
-        if !line.starts_with(|c: char| c.is_ascii_digit()) {
-            continue;
-        }
-
-        let line = line.trim_start_matches(|c: char| c.is_ascii_digit());
-        clean_source.push_str(line);
-        clean_source.push('\n');
-    }
-
-    Ok(clean_source)
+    Ok(extract_source(&html))
 }
+
+/// Extract plain Rust source from a rustdoc source page.
+fn extract_source(html: &str) -> String {
+    let document = Html::parse_document(html);
+
+    let Some(source) = document.select(&PRE_RUST).next() else {
+        return String::new();
+    };
+
+    source
+        .descendants()
+        .filter_map(|node| {
+            let text = node.value().as_text()?;
+            // Line numbers have their own anchors. Removing digits from flattened
+            // text would also remove numeric literals and digits inside strings.
+            if node
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(|element| {
+                    element.value().name() == "a"
+                        && element.value().attr("data-nosnippet").is_some()
+                })
+            {
+                return None;
+            }
+            Some(text.text.as_ref())
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "get_crate_source_resource_tests.rs"]
+mod tests;
