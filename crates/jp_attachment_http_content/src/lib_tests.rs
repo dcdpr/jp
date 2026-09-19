@@ -39,6 +39,51 @@ async fn html_content_type_is_case_insensitive() {
     );
 }
 
+#[tokio::test]
+async fn http_errors_are_not_attached_as_content() {
+    let server = MockServer::start_async().await;
+    let missing = server
+        .mock_async(|when, then| {
+            when.method(GET).path("/missing");
+            then.status(404)
+                .header("Content-Type", "text/html")
+                .body("<h1>Not found</h1>");
+        })
+        .await;
+    let unavailable = server
+        .mock_async(|when, then| {
+            when.method(GET).path("/unavailable");
+            then.status(503)
+                .header("Content-Type", "text/plain")
+                .body("Service unavailable");
+        })
+        .await;
+    let valid = server
+        .mock_async(|when, then| {
+            when.method(GET).path("/valid");
+            then.status(200)
+                .header("Content-Type", "text/plain")
+                .body("Requested document");
+        })
+        .await;
+    let valid_url = Url::parse(&server.url("/valid")).unwrap();
+    let urls = BTreeSet::from([
+        Url::parse(&server.url("/missing")).unwrap(),
+        Url::parse(&server.url("/unavailable")).unwrap(),
+        valid_url.clone(),
+    ]);
+
+    let attachments = fetch_all(&urls).await.unwrap();
+
+    missing.assert();
+    unavailable.assert();
+    valid.assert();
+    assert_eq!(attachments, [Attachment::text(
+        valid_url,
+        "Requested document"
+    )]);
+}
+
 mod html_to_markdown {
     use super::*;
 

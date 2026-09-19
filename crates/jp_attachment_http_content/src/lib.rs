@@ -7,7 +7,10 @@ use jp_attachment::{
     Attachment, BoxedHandler, HANDLERS, Handler, distributed_slice, linkme, typetag,
 };
 use jp_mcp::Client;
-use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue, USER_AGENT};
+use reqwest::{
+    Response,
+    header::{CONTENT_TYPE, HeaderMap, HeaderValue, USER_AGENT},
+};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, error};
 use url::Url;
@@ -117,7 +120,12 @@ impl Handler for HttpContent<Https> {
 async fn fetch_all(urls: &BTreeSet<Url>) -> Result<Vec<Attachment>, Box<dyn Error + Send + Sync>> {
     let mut attachments = vec![];
     for url in urls {
-        let response = match http_client().get(url.clone()).send().await {
+        let response = match http_client()
+            .get(url.clone())
+            .send()
+            .await
+            .and_then(Response::error_for_status)
+        {
             Ok(response) => response,
             Err(error) => {
                 error!(uri = %url, %error, "Failed to fetch HTTP content.");
