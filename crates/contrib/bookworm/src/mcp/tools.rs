@@ -182,8 +182,9 @@ impl FromStr for PathRoot {
 
 /// Serialize any `Serialize` value into pretty-printed, LLM-friendly XML.
 ///
-/// Strings containing `<` or `>` (Rust code, HTML) are wrapped in CDATA so the
-/// LLM sees them verbatim instead of XML-escaped (`&lt;Vec&lt;Foo&gt;&gt;`).
+/// Strings containing `<`, `>`, or `&` (Rust code, HTML) are wrapped in CDATA
+/// so the LLM sees them verbatim instead of XML-escaped
+/// (`&lt;Vec&lt;Foo&gt;&gt;`).
 /// Multi-line strings are split onto separate indented lines for readability.
 /// `None`/missing fields are skipped.
 pub(crate) fn format_xml<T: Serialize>(value: &T, root: &str) -> Result<String, Error> {
@@ -266,7 +267,7 @@ fn write_indent(out: &mut String, depth: usize) {
 fn write_content(out: &mut String, value: &Value) {
     match value {
         Value::String(s) => {
-            if s.contains('<') || s.contains('>') {
+            if s.contains(['<', '>', '&']) {
                 let _ = write!(out, "<![CDATA[{s}]]>");
             } else {
                 out.push_str(s);

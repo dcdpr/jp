@@ -3,6 +3,27 @@ use serde_json::json;
 use super::format_xml;
 
 #[test]
+fn ampersands_are_literal_content_in_xml() {
+    let sample = json!({
+        "type_info": "pub fn inspect(value: &str)",
+        "documentation": "Use &str.\nThe literal entity spelling is &amp;.",
+    });
+
+    assert_eq!(
+        format_xml(&sample, "Item").unwrap(),
+        concat!(
+            "<Item>\n",
+            "  <type_info><![CDATA[pub fn inspect(value: &str)]]></type_info>\n",
+            "  <documentation>\n",
+            "    <![CDATA[Use &str.]]>\n",
+            "    <![CDATA[The literal entity spelling is &amp;.]]>\n",
+            "  </documentation>\n",
+            "</Item>",
+        ),
+    );
+}
+
+#[test]
 fn format_xml_breaks_multiline_strings_onto_indented_lines() {
     let sample = json!({
         "path": "Foo",
