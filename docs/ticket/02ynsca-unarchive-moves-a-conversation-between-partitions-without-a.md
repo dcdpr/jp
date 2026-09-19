@@ -1,6 +1,6 @@
 # `unarchive` moves a conversation between partitions without a lock
 
-- **Status**: Todo
+- **Status**: Done
 - **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-08-15
@@ -41,3 +41,23 @@ proof of the lock, in the shape `archive_conversation` already uses, and
 updating the three call sites to acquire it.
 Worth checking whether the picker paths in `use_.rs` can acquire a lock at the
 point they currently call through, or whether they need restructuring first.
+
+## Resolution
+
+`Workspace::unarchive_conversation` acquires its backend conversation lock before
+reading archive presence and holds it through the move, metadata write and index
+updates. Contention returns `LockFailed` without changing the conversation.
+
+The public signature stays unchanged. `ConversationMut` is obtained from the
+live index and persists to the live partition; requiring it for restoration
+would need a separate archived-conversation access API. Internal acquisition
+protects the restore callers without admitting archived data into that API.
+The operation fails immediately on contention rather than opening a wait prompt.
+
+Deterministic filesystem tests prove refusal while another guard holds the lock,
+unchanged partitions and metadata on refusal, and successful restoration after
+release. A checking backend proves the lock remains held during both the move
+and the metadata write. The nonexistent-ID test also checks release on failure.
+Both regression tests failed before the fix; the metadata-write check separately
+failed with an intentionally shortened guard lifetime. Workspace and CLI package
+checks and tests pass.

@@ -932,7 +932,16 @@ impl Workspace {
     /// Moves the conversation back to the live partition and inserts it into
     /// the in-memory index.
     /// Returns a handle for the restored conversation.
+    ///
+    /// Holds the conversation lock through the move and metadata write.
+    /// Returns [`Error::LockFailed`] without changing the conversation if the
+    /// lock is already held.
     pub fn unarchive_conversation(&mut self, id: &ConversationId) -> Result<ConversationHandle> {
+        let _lock_guard = self
+            .locker
+            .try_lock(&id.to_string(), None)?
+            .ok_or_else(|| Error::LockFailed(id.to_string()))?;
+
         // Capture where the archived copy lives before moving it, so a private
         // `--local` conversation isn't projected into the workspace on restore.
         let presence = self

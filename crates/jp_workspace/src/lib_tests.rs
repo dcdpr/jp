@@ -1,4 +1,4 @@
-use std::{collections::HashMap, env, fs, sync::Arc, time::Duration};
+use std::{collections::HashMap, env, fs, result::Result as StdResult, sync::Arc, time::Duration};
 
 use camino_tempfile::tempdir;
 use chrono::Utc;
@@ -10,10 +10,11 @@ use jp_config::{
     util::build,
 };
 use jp_storage::{
+    Error as StorageError,
     backend::{FsStorageBackend, NullLockBackend, NullPersistBackend, PersistBackend as _},
     value::read_json,
 };
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use serial_test::serial;
 use test_log::test;
 
@@ -1097,6 +1098,129 @@ fn test_archive_sets_archived_at() {
 }
 
 #[test]
+fn unarchive_refuses_a_held_conversation_lock() {
+    let tmp = tempdir().unwrap();
+    let backend = FsStorageBackend::new(tmp.path()).unwrap();
+    let mut workspace = workspace_with_fs(tmp.path(), &backend);
+    let id = ConversationId::try_from(datetime!(2024-06-01 00:00:00 Z)).unwrap();
+    let metadata = Conversation {
+        title: Some("Archived work".into()),
+        archived_at: Some(datetime!(2024-06-02 00:00:00 Z)),
+        ..Conversation::default()
+    };
+    backend
+        .write(
+            &id,
+            &metadata,
+            &ConversationStream::new_test(),
+            Projection::Projected,
+        )
+        .unwrap();
+    backend.archive(&id).unwrap();
+    let holder = backend.try_lock(&id.to_string(), None).unwrap().unwrap();
+
+    let error = workspace.unarchive_conversation(&id).unwrap_err();
+    assert_eq!(error, Error::LockFailed(id.to_string()));
+    assert_eq!(
+        backend.load_conversation_ids(ConversationFilter::default()),
+        vec![]
+    );
+    assert_eq!(
+        backend.load_conversation_ids(ConversationFilter { archived: true }),
+        vec![id]
+    );
+    assert_eq!(backend.load_conversation_metadata(&id).unwrap(), metadata);
+    assert!(workspace.acquire_conversation(&id).is_err());
+
+    drop(holder);
+    let handle = workspace.unarchive_conversation(&id).unwrap();
+    assert_eq!(handle.id(), id);
+    assert_eq!(
+        backend.load_conversation_ids(ConversationFilter::default()),
+        vec![id]
+    );
+    assert_eq!(
+        backend.load_conversation_ids(ConversationFilter { archived: true }),
+        vec![]
+    );
+    assert_eq!(
+        backend.load_conversation_metadata(&id).unwrap(),
+        Conversation {
+            archived_at: None,
+            ..metadata
+        }
+    );
+    assert!(backend.try_lock(&id.to_string(), None).unwrap().is_some());
+}
+
+/// Records persistence operations only while the filesystem lock is held.
+#[derive(Debug)]
+struct LockCheckedPersistBackend {
+    backend: FsStorageBackend,
+    operations: Mutex<Vec<&'static str>>,
+}
+
+impl PersistBackend for LockCheckedPersistBackend {
+    fn write(
+        &self,
+        id: &ConversationId,
+        metadata: &Conversation,
+        events: &ConversationStream,
+        projection: Projection,
+    ) -> StdResult<(), StorageError> {
+        assert!(self.backend.try_lock(&id.to_string(), None)?.is_none());
+        assert!(self.backend.lock_info(&id.to_string()).is_some());
+        self.operations.lock().push("write");
+        self.backend.write(id, metadata, events, projection)
+    }
+
+    fn remove(&self, id: &ConversationId) -> StdResult<(), StorageError> {
+        self.backend.remove(id)
+    }
+
+    fn archive(&self, id: &ConversationId) -> StdResult<(), StorageError> {
+        self.backend.archive(id)
+    }
+
+    fn unarchive(&self, id: &ConversationId) -> StdResult<(), StorageError> {
+        assert!(self.backend.try_lock(&id.to_string(), None)?.is_none());
+        assert!(self.backend.lock_info(&id.to_string()).is_some());
+        self.operations.lock().push("unarchive");
+        self.backend.unarchive(id)
+    }
+}
+
+#[test]
+fn unarchive_holds_the_lock_through_the_move_and_metadata_write() {
+    let tmp = tempdir().unwrap();
+    let backend = FsStorageBackend::new(tmp.path()).unwrap();
+    let id = ConversationId::try_from(datetime!(2024-06-01 00:00:00 Z)).unwrap();
+    backend
+        .write(
+            &id,
+            &Conversation {
+                archived_at: Some(datetime!(2024-06-02 00:00:00 Z)),
+                ..Conversation::default()
+            },
+            &ConversationStream::new_test(),
+            Projection::Projected,
+        )
+        .unwrap();
+    backend.archive(&id).unwrap();
+    let persist = Arc::new(LockCheckedPersistBackend {
+        backend: backend.clone(),
+        operations: Mutex::new(vec![]),
+    });
+    let mut workspace = workspace_with_fs(tmp.path(), &backend).with_persist(persist.clone());
+
+    let handle = workspace.unarchive_conversation(&id).unwrap();
+
+    assert_eq!(handle.id(), id);
+    assert_eq!(*persist.operations.lock(), ["unarchive", "write"]);
+    assert!(backend.try_lock(&id.to_string(), None).unwrap().is_some());
+}
+
+#[test]
 fn test_unarchive_restores_to_index() {
     let tmp = tempdir().unwrap();
     let root = tmp.path().join("root");
@@ -1276,7 +1400,16 @@ fn test_unarchive_nonexistent_returns_error() {
     let mut ws = workspace_with_fs(&root, &fs_backend);
 
     let id = ConversationId::try_from(datetime!(2024-06-01 00:00:00 Z)).unwrap();
-    assert!(ws.unarchive_conversation(&id).is_err());
+    assert!(matches!(
+        ws.unarchive_conversation(&id),
+        Err(Error::Storage(StorageError::ConversationNotFound(found))) if found == id
+    ));
+    assert!(
+        fs_backend
+            .try_lock(&id.to_string(), None)
+            .unwrap()
+            .is_some()
+    );
 }
 
 /// Conversations that live only in the user-local silo must be listed by a
