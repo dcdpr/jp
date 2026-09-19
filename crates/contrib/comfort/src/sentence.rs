@@ -178,7 +178,8 @@ pub fn split_sentences(text: &str, atomic_ranges: &[Range<usize>]) -> Vec<String
     // (`\x00PH<n>\x00`) contain no whitespace.
     let normalized = collapse_whitespace(&substituted);
 
-    let raw_segments: Vec<&str> = normalized.unicode_sentences().collect();
+    // Keep symbol-only segments too; `unicode_sentences` filters them out.
+    let raw_segments: Vec<&str> = normalized.split_sentence_bounds().collect();
     if raw_segments.is_empty() {
         return vec![trimmed.to_owned()];
     }

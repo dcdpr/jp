@@ -600,6 +600,16 @@ fn source_without_doc_comments_is_unchanged() {
 }
 
 #[test]
+fn source_reflow_preserves_symbol_only_sentences() {
+    let source = "/// Ready. 🚀\npub fn launch() {}\n";
+    let expected = "/// Ready.\n/// 🚀\npub fn launch() {}\n";
+
+    let formatted = format_source(source, 80);
+    assert_eq!(formatted, expected);
+    assert_eq!(format_source(&formatted, 80), expected);
+}
+
+#[test]
 fn multiple_blocks_are_all_reformatted() {
     let src = indoc! {"
         /// First. Second.

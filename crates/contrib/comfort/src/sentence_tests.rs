@@ -70,6 +70,12 @@ fn empty_input() {
 }
 
 #[test]
+fn sentences_without_letters_or_numbers_are_preserved() {
+    assert_eq!(split("Ready. 🚀"), vec!["Ready.", "🚀"]);
+    assert_eq!(split("✅! Ready."), vec!["✅!", "Ready."]);
+}
+
+#[test]
 fn single_sentence() {
     assert_eq!(split("Just one sentence."), vec!["Just one sentence."]);
 }
