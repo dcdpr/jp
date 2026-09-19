@@ -1,6 +1,6 @@
 # Unlinking a conversation lock file on release can leave two holders
 
-- **Status**: Todo
+- **Status**: Done
 - **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-09-10
@@ -87,3 +87,26 @@ sequence — the existing `test_fs_remove_on_drop` acquires and drops in order
 and never overlaps.
 Something that holds the guard's drop between the close and the unlink while a
 second acquisition runs, or three coordinated processes.
+
+## Resolution
+
+Conversation lock files remain in place after guard release and during workspace
+cleanup. The resource locker has no `remove_on_drop` option. Holder diagnostics
+probe the OS lock before returning retained metadata, so an idle file does not
+keep a stale session alive. Existing workspace lock paths remain usable after
+user storage is attached.
+
+The regression tests force the interleaving with a pre-opened file handle. A
+contender opens the held inode before the guard drops, then locks that handle.
+Before the fix, another acquisition succeeds at the recreated path. A separate
+test opens an idle file before workspace cleanup and proves the same failure.
+Neither test needs sleeps, scheduler luck, or separate processes. Both failed
+against the original implementation and pass with stable lock files.
+
+Stale-holder and path-stability tests also failed against the original code.
+The session-cleanup test failed with the holder probe deliberately disabled,
+proving that persistent files do not falsely keep completed sessions alive.
+Full storage, workspace and CLI test suites passed.
+
+Stop older JP processes when upgrading. Older executables can still unlink
+these shared files.

@@ -497,6 +497,8 @@ impl Storage {
     /// A lock file is orphaned if no process holds the `flock` on it.
     /// This attempts a non-blocking lock; if it succeeds, the file is orphaned
     /// and its path is returned.
+    /// Do not remove returned files while acquisitions can run; another process
+    /// may already have an open handle to the inode.
     #[must_use]
     pub fn list_orphaned_lock_files(&self) -> Vec<Utf8PathBuf> {
         let Some(locks_dir) = self.user_storage_with_path(RelativePath::new(lock::LOCKS_DIR))

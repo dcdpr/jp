@@ -87,47 +87,19 @@ pub trait ResourceGuard: Send + Sync + Debug {}
 /// directory, held via OS advisory locks.
 ///
 /// Killing the holding process releases the OS lock automatically; the lock
-/// file may remain, but a leftover file does not block the next acquisition.
+/// file remains, but a leftover file does not block the next acquisition.
+/// Lock files must not be removed while acquisitions can run: an open handle
+/// can still refer to the unlinked inode while a new file is locked at its
+/// path.
 #[derive(Debug, Clone)]
 pub struct FsResourceLocker {
     dir: Utf8PathBuf,
-
-    /// Remove the lock file when the guard drops.
-    ///
-    /// Unlinking is never fully sound.
-    /// The OS lock releases when the handle closes, so a contender that opens
-    /// the path in the window before the unlink takes a lock on an inode about
-    /// to disappear, while the next acquisition creates and locks a fresh file
-    /// at the same path: two holders at once.
-    /// RFD 106 calls this the release-then-unlink defect.
-    ///
-    /// [`ResourceLocker::try_lock`] bounds that window to the few instructions
-    /// between the close and the unlink.
-    /// [`ResourceLocker::lock`] would make it a certainty, because a blocking
-    /// waiter is already parked on the doomed inode when the unlink lands, and
-    /// is refused for that reason.
-    remove_on_drop: bool,
 }
 
 impl FsResourceLocker {
     /// A locker placing its lock files in `dir` (created on demand).
     pub fn new(dir: impl Into<Utf8PathBuf>) -> Self {
-        Self {
-            dir: dir.into(),
-            remove_on_drop: false,
-        }
-    }
-
-    /// Remove lock files when their guard drops.
-    ///
-    /// Restricts the locker to [`ResourceLocker::try_lock`]:
-    /// [`ResourceLocker::lock`] returns an error, because a blocking waiter
-    /// parks on the inode a concurrent drop is about to unlink and would end up
-    /// holding it alongside whoever locks the recreated path.
-    #[must_use]
-    pub fn with_remove_on_drop(mut self) -> Self {
-        self.remove_on_drop = true;
-        self
+        Self { dir: dir.into() }
     }
 
     fn lock_path(&self, resource: &str) -> Utf8PathBuf {
@@ -135,7 +107,7 @@ impl FsResourceLocker {
     }
 
     /// Open (or create) the lock file for `resource`.
-    fn open(&self, resource: &str) -> Result<(File, Utf8PathBuf), LockError> {
+    fn open(&self, resource: &str) -> Result<File, LockError> {
         let path = self.lock_path(resource);
         std::fs::create_dir_all(&self.dir).map_err(|e| LockError::new(resource, e))?;
 
@@ -147,15 +119,11 @@ impl FsResourceLocker {
             .open(&path)
             .map_err(|e| LockError::new(resource, e))?;
 
-        Ok((file, path))
+        Ok(file)
     }
 
-    fn guard(&self, file: File, path: Utf8PathBuf, info: Option<&str>) -> Box<dyn ResourceGuard> {
-        let mut guard = FsResourceGuard {
-            file: Some(file),
-            path,
-            remove_on_drop: self.remove_on_drop,
-        };
+    fn guard(file: File, info: Option<&str>) -> Box<dyn ResourceGuard> {
+        let mut guard = FsResourceGuard { file };
 
         // Holder info is purely diagnostic; failing to record it must not fail
         // the acquisition. `None` truncates, so a file left behind by an
@@ -172,13 +140,13 @@ impl ResourceLocker for FsResourceLocker {
         resource: &str,
         info: Option<&str>,
     ) -> Result<Option<Box<dyn ResourceGuard>>, LockError> {
-        let (file, path) = self.open(resource)?;
+        let file = self.open(resource)?;
 
         if !try_exclusive_lock(&file) {
             return Ok(None);
         }
 
-        Ok(Some(self.guard(file, path, info)))
+        Ok(Some(Self::guard(file, info)))
     }
 
     fn lock(
@@ -186,23 +154,13 @@ impl ResourceLocker for FsResourceLocker {
         resource: &str,
         info: Option<&str>,
     ) -> Result<Box<dyn ResourceGuard>, LockError> {
-        // Refused before the file is created: a blocking waiter parks on the
-        // inode a concurrent drop is about to unlink, and would hold it
-        // alongside whoever locks the recreated path.
-        if self.remove_on_drop {
-            return Err(LockError::new(
-                resource,
-                io::Error::other("blocking lock is unavailable with remove_on_drop"),
-            ));
-        }
-
-        let (file, path) = self.open(resource)?;
+        let file = self.open(resource)?;
 
         if !exclusive_lock(&file) {
             return Err(LockError::new(resource, io::Error::last_os_error()));
         }
 
-        Ok(self.guard(file, path, info))
+        Ok(Self::guard(file, info))
     }
 
     fn is_held(&self, resource: &str) -> bool {
@@ -229,33 +187,18 @@ impl ResourceLocker for FsResourceLocker {
 /// The OS lock is held as long as the `File` is open.
 #[derive(Debug)]
 struct FsResourceGuard {
-    file: Option<File>,
-    path: Utf8PathBuf,
-    remove_on_drop: bool,
+    file: File,
 }
 
 impl FsResourceGuard {
     /// Record holder info in the lock file (best-effort).
     fn write_info(&mut self, info: &str) -> io::Result<()> {
-        let Some(file) = self.file.as_mut() else {
-            return Ok(());
-        };
+        let file = &mut self.file;
 
         file.set_len(0)?;
         file.seek(io::SeekFrom::Start(0))?;
         file.write_all(info.as_bytes())?;
         file.flush()
-    }
-}
-
-impl Drop for FsResourceGuard {
-    fn drop(&mut self) {
-        // Drop the file handle first to release the OS lock.
-        self.file.take();
-
-        if self.remove_on_drop {
-            let _err = std::fs::remove_file(&self.path);
-        }
     }
 }
 

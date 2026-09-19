@@ -112,7 +112,8 @@ impl FsStorageBackend {
 
     /// List orphaned lock file paths in user storage.
     ///
-    /// Filesystem-specific: returns full paths for direct file removal.
+    /// This is a snapshot for inspection, not permission to remove the files.
+    /// A concurrent acquisition may already have opened any returned path.
     /// The trait method [`LockBackend::list_orphaned_locks`] returns
     /// conversation IDs instead.
     #[must_use]

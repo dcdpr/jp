@@ -266,12 +266,12 @@ This content is informational only — the actual locking is done by the OS via
 If the process exits, crashes, or is killed (including SIGKILL), the OS releases
 the lock automatically.
 
-The lock file itself is eagerly deleted when the lock guard is dropped (normal
-exit, Ctrl+C, panics).
-If the process is killed with SIGKILL, the lock file orphans on disk but the OS
-releases the underlying lock automatically.
-Orphaned files are harmless and are cleaned up by a background task (see [Stale
-File Cleanup](#stale-file-cleanup)).
+The lock file stays in place after release, including normal exit, interrupts,
+panics, and SIGKILL. A contender may have opened the inode before attempting
+its lock, so deleting the path would allow a later contender to lock a different
+inode. Unlocked files do not block acquisitions, and holder diagnostics check
+the OS lock before reporting the stored metadata. [Stale File
+Cleanup](#stale-file-cleanup) leaves these files intact.
 
 #### What the lock protects
 
@@ -413,7 +413,8 @@ the process holds the lock.
 reference obtained through it is guaranteed to be protected by the lock for its
 entire lifetime.
 
-The lock file is deleted in the `Drop` implementation of `ConversationLock`.
+Dropping the final lock guard closes its file handle and releases the OS lock.
+The lock file remains in place.
 
 #### Non-persisting queries skip the lock
 
@@ -880,10 +881,11 @@ the sequence.
 Runs synchronously at the end of every `jp` invocation (alongside ephemeral
 conversation cleanup) via `Workspace::cleanup_stale_files()`:
 
-- **Lock files**: `Storage::list_orphaned_lock_files()` attempts a non-blocking
-  `flock` on each `.lock` file; if it succeeds, the file is orphaned and
-  deleted.
-  Uses `lock::is_orphaned_lock()` internally.
+- **Lock files**: retained after release and during cleanup. Concurrent
+  acquisitions may already have opened the file, so unlinking it would let
+  another writer lock a different inode at the same path. Lock-holder
+  diagnostics probe the OS lock rather than treating file existence as proof
+  that a process holds it.
 - **Session mappings**: `Storage::list_session_files()` lists all session
   mapping files.
   Each mapping is evaluated based on its `SessionSource`:

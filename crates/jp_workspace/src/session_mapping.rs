@@ -280,28 +280,24 @@ impl Workspace {
         self.record_session_activation(session, conv.id(), now)
     }
 
-    /// Remove orphaned lock files and stale session mappings.
+    /// Remove stale session mappings without removing conversation lock files.
     ///
-    /// - Lock files are orphaned if no process holds the flock.
-    /// - Session mappings are stale based on the session source:
-    ///   - **Getsid/Hwnd** (process liveness is checkable): the session is
-    ///     deleted only when the originating process is confirmed dead.
-    ///     A live process keeps its session unconditionally — we don't check
-    ///     conversation existence because another process may be mid-persist or
-    ///     the conversation may have been created after our index loaded.
-    ///   - **Env** (liveness unknown): falls back to conversation existence.
-    ///     If none of the conversations in the history exist on disk, the
-    ///     mapping is removed.
+    /// Lock files persist so concurrent acquisitions use the same inode.
+    /// Session mappings are stale based on the session source:
+    ///
+    /// - **Getsid/Hwnd** (process liveness is checkable): the session is
+    ///   deleted only when the originating process is confirmed dead.
+    ///   A live process keeps its session unconditionally.
+    ///   We don't check conversation existence because another process may be
+    ///   mid-persist or the conversation may have been created after our index
+    ///   loaded.
+    /// - **Env** (liveness unknown): falls back to conversation existence.
+    ///   If none of the conversations in the history exist on disk, the mapping
+    ///   is removed.
     pub fn cleanup_stale_files(&self, fs: Option<&FsStorageBackend>) {
         let Some(fs) = fs else {
             return;
         };
-
-        // Remove orphaned lock files (filesystem-specific: needs file paths).
-        for path in fs.list_orphaned_lock_files() {
-            debug!(path = %path, "Removing orphaned lock file.");
-            drop(fs::remove_file(&path));
-        }
 
         // Session maintenance rewrites files through the session backend but
         // deletes them with direct filesystem calls. A backend that discards

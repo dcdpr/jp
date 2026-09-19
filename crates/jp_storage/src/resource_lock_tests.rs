@@ -112,31 +112,13 @@ fn test_blocking_lock_waits_for_release() {
 }
 
 #[test]
-fn test_fs_remove_on_drop() {
+fn test_fs_keeps_lock_file_on_drop() {
     let dir = Utf8TempDir::new().unwrap();
-    let keeping = FsResourceLocker::new(dir.path().to_owned());
-    let removing = FsResourceLocker::new(dir.path().to_owned()).with_remove_on_drop();
+    let locker = FsResourceLocker::new(dir.path().to_owned());
 
-    let guard = keeping.try_lock("kept", None).unwrap().unwrap();
+    let guard = locker.try_lock("kept", None).unwrap().unwrap();
     drop(guard);
     assert!(dir.path().join("kept.lock").exists());
-
-    let guard = removing.try_lock("removed", None).unwrap().unwrap();
-    assert!(dir.path().join("removed.lock").exists());
-    drop(guard);
-    assert!(!dir.path().join("removed.lock").exists());
-}
-
-#[test]
-fn test_fs_blocking_lock_refused_when_removing_on_drop() {
-    let dir = Utf8TempDir::new().unwrap();
-    let locker = FsResourceLocker::new(dir.path().to_owned()).with_remove_on_drop();
-
-    // Refused outright, and before the lock file is created: a blocking waiter
-    // would park on an inode a concurrent drop is about to unlink.
-    let error = locker.lock("res", None).unwrap_err();
-    assert_eq!(error.resource, "res");
-    assert!(!dir.path().join("res.lock").exists());
 }
 
 #[test]

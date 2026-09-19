@@ -668,6 +668,55 @@ fn cleanup_keeps_archived_conversations_in_session_history() {
     assert_eq!(mapping.active_conversation_id(), Some(archived));
 }
 
+#[cfg(unix)]
+#[test]
+fn cleanup_preserves_open_lock_handles() {
+    let (_tmp, workspace, backend) = setup();
+    let backend = backend.unwrap();
+    let locks_dir = backend.user_storage_path().unwrap().join("locks");
+    fs::create_dir_all(&locks_dir).unwrap();
+    let path = locks_dir.join("conv-1.lock");
+    fs::write(&path, "").unwrap();
+
+    // An acquisition has opened the inode but has not taken the lock yet.
+    let contender = fs::File::open(&path).unwrap();
+    workspace.cleanup_stale_files(Some(&backend));
+    contender.try_lock().unwrap();
+
+    assert!(backend.try_lock("conv-1", None).unwrap().is_none());
+    drop(contender);
+    assert!(backend.try_lock("conv-1", None).unwrap().is_some());
+}
+
+#[test]
+fn cleanup_removes_session_after_an_unpersisted_conversation_is_unlocked() {
+    let (_tmp, workspace, backend) = setup();
+    let backend = backend.unwrap();
+    let session = Session {
+        id: SessionId::new("other-tab").unwrap(),
+        source: SessionSource::env("JP_SESSION"),
+    };
+    let id = ConversationId::try_from(datetime!(2025-07-19 14:00:00 Z)).unwrap();
+    let guard = backend.try_lock(&id.to_string(), None).unwrap().unwrap();
+    workspace
+        .record_session_activation(&session, id, datetime!(2025-07-19 14:00:00 Z))
+        .unwrap();
+
+    workspace.cleanup_stale_files(Some(&backend));
+    assert_eq!(
+        workspace
+            .load_session_mapping(&session)
+            .unwrap()
+            .active_conversation_id(),
+        Some(id)
+    );
+
+    drop(guard);
+    workspace.cleanup_stale_files(Some(&backend));
+    assert!(workspace.load_session_mapping(&session).is_none());
+    assert!(backend.list_session_files().is_empty());
+}
+
 /// Cleanup reads lock state from the filesystem backend it is handed, not from
 /// the workspace's lock backend — which is a no-op under `--no-persist` and
 /// would report every conversation as unlocked, deleting another process's

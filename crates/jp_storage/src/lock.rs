@@ -58,6 +58,8 @@ impl super::Storage {
     ///
     /// The lock file is placed in user storage if available, otherwise in
     /// workspace storage.
+    /// The file remains after release so contenders that opened it before
+    /// release still synchronize on the same inode.
     ///
     /// Returns `Ok(Some(guard))` if the lock was acquired, `Ok(None)` if
     /// another process holds it, or `Err` on I/O errors.
@@ -78,34 +80,30 @@ impl super::Storage {
         })
         .ok();
 
-        // Conversation lock files double as presence markers (see
-        // `is_conversation_locked` and the orphan scan), so they are removed
-        // when the guard drops. Removal is not free: a contender that opens the
-        // path between the handle closing and the unlink locks an inode about
-        // to disappear, while the next acquisition locks a fresh file at the
-        // same path. `try_lock` keeps that to the close/unlink window instead
-        // of the certainty a blocking wait would give, but does not close it;
-        // RFD 106 tracks the fix as the release-then-unlink defect.
         FsResourceLocker::new(dir)
-            .with_remove_on_drop()
             .try_lock(conversation_id, info.as_deref())
             .map_err(|error| error.source.into())
     }
 
     /// Read lock holder info for a conversation.
     ///
-    /// Returns `None` if there's no lock file or the file can't be parsed.
+    /// Returns `None` if the conversation is unlocked or the file can't be read
+    /// or parsed.
     /// Checks user storage first, then workspace storage.
+    /// This is a best-effort snapshot; the holder can change during the read.
     #[must_use]
     pub fn read_conversation_lock_info(&self, conversation_id: &str) -> Option<LockInfo> {
         let path = self.lock_file_path(conversation_id).ok()?;
+        if is_orphaned_lock(&path) {
+            return None;
+        }
         read_lock_info(&path)
     }
 
-    /// Check whether a conversation is currently locked by another process.
+    /// Check whether a conversation is currently locked by any process.
     ///
-    /// Returns `true` if a lock file exists and is held (not orphaned).
-    /// Returns `false` if no lock file exists or the lock is orphaned.
+    /// An existing unlocked file returns `false`; lock files persist after
+    /// release so concurrent acquisitions keep using the same inode.
     #[must_use]
     pub fn is_conversation_locked(&self, conversation_id: &str) -> bool {
         match self.lock_file_path(conversation_id) {
@@ -119,6 +117,7 @@ impl super::Storage {
     /// Returns `Ok(path)` if a lock file already exists (checking user storage
     /// first, then workspace storage), or `Err(path)` with the preferred write
     /// location if no lock file exists.
+    /// File existence selects the location, not whether the lock is held.
     fn lock_file_path(
         &self,
         conversation_id: &str,
@@ -161,3 +160,7 @@ pub(crate) fn is_orphaned_lock(path: &camino::Utf8Path) -> bool {
         false
     }
 }
+
+#[cfg(test)]
+#[path = "lock_tests.rs"]
+mod tests;
