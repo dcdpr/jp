@@ -794,6 +794,7 @@ fn reference_link_label(slice: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct LinkDef {
     label: String,
+    /// Destination source text, retaining CommonMark escapes.
     url: String,
     title: String,
 }
@@ -883,8 +884,10 @@ impl LabelMap {
         title: &str,
         defs: &mut Vec<LinkDef>,
     ) -> String {
+        // Comrak decodes inline URLs; definitions retain their source escapes.
+        let url = url.replace('\\', r"\\");
         // (url, title) already has a canonical label?
-        let key = (url.to_owned(), title.to_owned());
+        let key = (url.clone(), title.to_owned());
         if let Some(existing_label) = self.by_url_title.get(&key) {
             let existing_label = existing_label.clone();
             return if existing_label == text {
@@ -910,11 +913,11 @@ impl LabelMap {
             text.to_owned()
         };
         self.by_label
-            .insert(normalize_label(&label), (url.to_owned(), title.to_owned()));
+            .insert(normalize_label(&label), (url.clone(), title.to_owned()));
         self.by_url_title.insert(key, label.clone());
         defs.push(LinkDef {
             label: label.clone(),
-            url: url.to_owned(),
+            url,
             title: title.to_owned(),
         });
         if label == text {

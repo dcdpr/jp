@@ -300,6 +300,65 @@ fn reference_destinations_with_unbalanced_parentheses_stay_delimited() {
 }
 
 #[test]
+fn inline_destinations_preserve_literal_backslashes() {
+    let body = indoc! {r"
+        Read [path](docs/\\_file) and [percent](docs/%5C_file).
+    "};
+    let expected = indoc! {r"
+        Read [path] and [percent].
+
+        [path]: docs/\\_file
+        [percent]: docs/%5C_file
+    "};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="docs/%5C_file">path</a> and <a href="docs/%5C_file">percent</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
+fn inline_destinations_reuse_backslash_escaped_definitions() {
+    let body = indoc! {r"
+        Read [path] and [copy](docs/\\_file).
+
+        [path]: docs/\\_file
+    "};
+    let expected = indoc! {r"
+        Read [path] and [copy][path].
+
+        [path]: docs/\\_file
+    "};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="docs/%5C_file">path</a> and <a href="docs/%5C_file">copy</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
 fn sorting_reference_definitions_preserves_the_first_matching_label() {
     let body = indoc! {"
         Read [ref].
