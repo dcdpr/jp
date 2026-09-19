@@ -102,6 +102,29 @@ fn test_uri_to_query() {
 }
 
 #[test]
+fn search_tags_are_percent_decoded_once() {
+    let handler = BearNotes::default();
+    let query = Query::Search {
+        query: "literal %20 + text".to_owned(),
+        tags: vec!["encoded%20space".to_owned(), "a+b".to_owned()],
+        exclude_archived: true,
+    };
+
+    let uri = handler.query_to_uri(&query).unwrap();
+    assert_eq!(uri_to_query(&uri).unwrap(), query);
+}
+
+#[test]
+fn percent_encoded_text_in_a_tag_is_not_decoded_as_invalid_utf8() {
+    let uri = Url::parse("bear://search/?tag=literal%25FF").unwrap();
+    assert_eq!(uri_to_query(&uri).unwrap(), Query::Search {
+        query: String::new(),
+        tags: vec!["literal%FF".to_owned()],
+        exclude_archived: false,
+    });
+}
+
+#[test]
 fn test_exclude_archived_round_trips() {
     let handler = BearNotes::default();
     let query = Query::Search {

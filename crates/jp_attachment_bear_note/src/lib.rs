@@ -181,8 +181,8 @@ fn uri_to_query(uri: &Url) -> Result<Query, Box<dyn Error + Send + Sync>> {
     let path = percent_decode_str(path)?;
     let query_pairs = uri
         .query_pairs()
-        .map(|(k, v)| percent_decode_str(&v).map(|v| (k.to_string(), v)))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect::<Vec<_>>();
 
     let query = match uri.host_str() {
         // Support official "Copy Link" x-callback-url links:
