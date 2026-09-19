@@ -243,7 +243,8 @@ fn write_xml_node(out: &mut String, key: &str, value: &Value, depth: usize) {
                 out.push('\n');
                 for line in s.lines() {
                     write_indent(out, depth + 1);
-                    let _ = writeln!(out, "{line}");
+                    write_content(out, &Value::String(line.to_owned()));
+                    out.push('\n');
                 }
                 write_indent(out, depth);
             } else {
@@ -346,6 +347,10 @@ pub(crate) fn valid_crate_version(s: &str) -> bool {
 }
 
 #[cfg(test)]
+#[path = "tools_tests.rs"]
+mod output_tests;
+
+#[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
@@ -396,23 +401,6 @@ mod tests {
         assert!(!xml.contains("<documentation>"));
         assert!(xml.contains("<path>foo</path>"));
         assert!(xml.contains("<kind>Struct</kind>"));
-    }
-
-    #[test]
-    fn format_xml_breaks_multiline_strings_onto_indented_lines() {
-        let sample = Sample {
-            path: "Foo".into(),
-            kind: "Enum".into(),
-            type_info: Some("pub enum Foo<T> {\n    A(T),\n    B,\n}".into()),
-            documentation: None,
-        };
-        let xml = format_xml(&sample, "Item").unwrap();
-
-        // Each line of the signature appears on its own line; angle
-        // brackets are preserved verbatim via CDATA.
-        assert!(xml.contains("A(T),"), "missing per-line content:\n{xml}");
-        assert!(xml.contains("Foo<T>"), "signature scrubbed:\n{xml}");
-        assert!(!xml.contains("&lt;T&gt;"), "generic escaped:\n{xml}");
     }
 
     #[test]

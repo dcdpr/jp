@@ -1,0 +1,46 @@
+use serde_json::json;
+
+use super::format_xml;
+
+#[test]
+fn format_xml_breaks_multiline_strings_onto_indented_lines() {
+    let sample = json!({
+        "path": "Foo",
+        "kind": "Enum",
+        "type_info": "pub enum Foo<T> {\n    A(T),\n    B,\n}",
+    });
+
+    assert_eq!(
+        format_xml(&sample, "Item").unwrap(),
+        concat!(
+            "<Item>\n",
+            "  <path>Foo</path>\n",
+            "  <kind>Enum</kind>\n",
+            "  <type_info>\n",
+            "    <![CDATA[pub enum Foo<T> {]]>\n",
+            "        A(T),\n",
+            "        B,\n",
+            "    }\n",
+            "  </type_info>\n",
+            "</Item>",
+        ),
+    );
+}
+
+#[test]
+fn multiline_plain_text_keeps_blank_lines_without_cdata() {
+    let sample = json!({"documentation": "First paragraph.\n\nSecond paragraph."});
+
+    assert_eq!(
+        format_xml(&sample, "Item").unwrap(),
+        concat!(
+            "<Item>\n",
+            "  <documentation>\n",
+            "    First paragraph.\n",
+            "    \n",
+            "    Second paragraph.\n",
+            "  </documentation>\n",
+            "</Item>",
+        ),
+    );
+}
