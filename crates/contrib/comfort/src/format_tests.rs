@@ -359,6 +359,66 @@ fn inline_destinations_reuse_backslash_escaped_definitions() {
 }
 
 #[test]
+fn inline_destinations_preserve_entity_like_text() {
+    let body = indoc! {r"
+        Read [named](docs/&amp;copy;) and [numeric](docs/&amp;#65;) and [query](search?a=1&b=2).
+    "};
+    let expected = indoc! {r"
+        Read [named] and [numeric] and [query].
+
+        [named]: docs/&amp;copy;
+        [numeric]: docs/&amp;#65;
+        [query]: search?a=1&amp;b=2
+    "};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="docs/&amp;copy;">named</a> and <a href="docs/&amp;#65;">numeric</a> and <a href="search?a=1&amp;b=2">query</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
+fn inline_destinations_reuse_entity_escaped_definitions() {
+    let body = indoc! {r"
+        Read [named] and [copy](docs/&amp;copy;).
+
+        [named]: docs/&amp;copy;
+    "};
+    let expected = indoc! {r"
+        Read [named] and [copy][named].
+
+        [named]: docs/&amp;copy;
+    "};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="docs/&amp;copy;">named</a> and <a href="docs/&amp;copy;">copy</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
 fn sorting_reference_definitions_preserves_the_first_matching_label() {
     let body = indoc! {"
         Read [ref].

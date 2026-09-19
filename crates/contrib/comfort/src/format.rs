@@ -885,7 +885,7 @@ impl LabelMap {
         defs: &mut Vec<LinkDef>,
     ) -> String {
         // Comrak decodes inline URLs; definitions retain their source escapes.
-        let url = url.replace('\\', r"\\");
+        let url = url.replace('\\', r"\\").replace('&', "&amp;");
         // (url, title) already has a canonical label?
         let key = (url.clone(), title.to_owned());
         if let Some(existing_label) = self.by_url_title.get(&key) {
