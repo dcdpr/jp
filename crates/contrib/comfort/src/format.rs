@@ -1294,7 +1294,8 @@ fn match_close_bracket(bytes: &[u8], open: usize) -> Option<usize> {
 
 /// Parse a CommonMark reference-definition title.
 /// Accepts the three CommonMark forms: `"..."`, `'...'`, or `(...)`.
-/// Backslash escapes inside the title are unescaped.
+/// Backslash escapes of ASCII punctuation are unescaped; other backslashes
+/// remain literal.
 fn parse_quoted_title(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let (open, close) = match bytes.first()? {
@@ -1313,12 +1314,12 @@ fn parse_quoted_title(s: &str) -> Option<String> {
     // `"foo"bar"` would otherwise parse as `foo"bar`. For parens we don't
     // try to balance properly; nested unescaped parens are rare in titles.
     let mut unescaped = String::with_capacity(inner.len());
-    let mut chars = inner.chars();
+    let mut chars = inner.chars().peekable();
     while let Some(c) = chars.next() {
-        if c == '\\' {
-            if let Some(next) = chars.next() {
-                unescaped.push(next);
-            }
+        if c == '\\'
+            && let Some(next) = chars.next_if(char::is_ascii_punctuation)
+        {
+            unescaped.push(next);
             continue;
         }
         if c as u32 == u32::from(open) && open == close {

@@ -4,6 +4,7 @@
 //! Output is deterministic and idempotent, so we assert on exact strings where
 //! it's useful and on invariants otherwise.
 
+use comrak::{Options, markdown_to_html};
 use indoc::indoc;
 use pretty_assertions::assert_eq;
 
@@ -109,6 +110,36 @@ fn pruning_keeps_image_references_inside_links() {
 
     let formatted = format_markdown_with(body, &options);
     assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
+fn reference_titles_preserve_literal_backslashes() {
+    let body = indoc! {r#"
+        See [path].
+
+        [path]: /path "C:\notes\資料 and \"quoted\" \\ end"
+    "#};
+    let expected = indoc! {r#"
+        See [path].
+
+        [path]: /path "C:\\notes\\資料 and \"quoted\" \\ end"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>See <a href="/path" title="C:\notes\資料 and &quot;quoted&quot; \ end">path</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, expected);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
     assert_eq!(format_markdown_with(&formatted, &options), expected);
 }
 
