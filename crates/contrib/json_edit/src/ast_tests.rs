@@ -41,6 +41,48 @@ fn get_string_value() {
 }
 
 #[test]
+fn escaped_keys_are_read_by_their_decoded_name() {
+    let doc = Document::parse(r#"{"\u0061": 1, "quote\"": 2, "line\nfeed": 3}"#).unwrap();
+    let obj = doc.as_object().unwrap();
+    let keys: Vec<_> = obj.members().filter_map(|m| m.key()).collect();
+    assert_eq!(keys, ["a", "quote\"", "line\nfeed"]);
+    assert_eq!(obj.get("a").unwrap().text(), "1");
+    assert_eq!(
+        doc.to_string(),
+        r#"{"\u0061": 1, "quote\"": 2, "line\nfeed": 3}"#
+    );
+}
+
+#[test]
+fn unicode_escape_pairs_are_decoded_in_keys() {
+    let doc = Document::parse(r#"{"\uD83D\uDE80": 1}"#).unwrap();
+    let obj = doc.as_object().unwrap();
+    obj.set("🚀", "2");
+    assert_eq!(doc.to_string(), r#"{"\uD83D\uDE80": 2}"#);
+}
+
+#[test]
+fn setting_an_escaped_key_twice_replaces_its_value() {
+    let doc = Document::parse("{}").unwrap();
+    let obj = doc.as_object().unwrap();
+    obj.set(r"path\name", "1");
+    obj.set(r"path\name", "2");
+    assert_eq!(doc.to_string(), r#"{"path\\name": 2}"#);
+    assert!(obj.remove(r"path\name"));
+    assert_eq!(doc.to_string(), "{}");
+}
+
+#[test]
+fn json5_escaped_keys_keep_their_original_spelling() {
+    let doc = Document::parse_json5(r"{'it\'s': 1, '\x61': 2, plain: 3}").unwrap();
+    let obj = doc.as_object().unwrap();
+    obj.set("it's", "4");
+    obj.set("a", "5");
+    obj.set("plain", "6");
+    assert_eq!(doc.to_string(), r"{'it\'s': 4, '\x61': 5, plain: 6}");
+}
+
+#[test]
 fn get_number_value() {
     let doc = Document::parse(r#"{"n": 42}"#).unwrap();
     let obj = doc.as_object().unwrap();

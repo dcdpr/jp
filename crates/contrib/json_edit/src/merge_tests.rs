@@ -35,6 +35,13 @@ fn merge_recurses_into_nested_objects() {
 }
 
 #[test]
+fn merge_recurses_through_an_escaped_key() {
+    let doc = Document::parse(r#"{"\u0061": {"keep": 1, "change": 2}}"#).unwrap();
+    deep_merge(&doc, &json!({"a": {"change": 3}})).unwrap();
+    assert_eq!(doc.to_string(), r#"{"\u0061": {"keep": 1, "change": 3}}"#);
+}
+
+#[test]
 fn merge_replaces_non_object_with_value() {
     let doc = Document::parse(r#"{"key": 42}"#).unwrap();
     deep_merge(&doc, &json!({"key": "hello"})).unwrap();

@@ -2776,6 +2776,7 @@ dependencies = [
  "pretty_assertions",
  "rowan",
  "serde_json",
+ "serde_json5",
 ]
 
 [[package]]

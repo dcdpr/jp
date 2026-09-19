@@ -1,6 +1,8 @@
 use std::fmt;
 
 use rowan::GreenNodeBuilder;
+use serde_json::from_str as decode_json;
+use serde_json5::from_str as decode_json5;
 
 use crate::{
     error::ParseError,
@@ -295,10 +297,17 @@ impl Member {
         self.key_token().map(|t| t.text().to_string())
     }
 
-    /// The key as a plain string (quotes stripped).
+    /// The key with string escapes decoded and quotes removed.
     #[must_use]
     pub fn key(&self) -> Option<String> {
-        self.key_token().map(|t| strip_quotes(t.text()))
+        let token = self.key_token()?;
+        if token.kind() == SyntaxKind::String {
+            // JSON's decoder combines UTF-16 surrogate pairs; serde_json5 does not.
+            return decode_json(token.text())
+                .or_else(|_| decode_json5(token.text()))
+                .ok();
+        }
+        Some(token.text().to_owned())
     }
 
     /// The value element, if present.
@@ -395,16 +404,6 @@ impl Array {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-fn strip_quotes(text: &str) -> String {
-    if (text.starts_with('"') && text.ends_with('"'))
-        || (text.starts_with('\'') && text.ends_with('\''))
-    {
-        text[1..text.len() - 1].to_string()
-    } else {
-        text.to_string()
-    }
-}
 
 fn escape_json_key(s: &str) -> String {
     let mut out = String::with_capacity(s.len());

@@ -9,6 +9,7 @@ version = "0.1.0"
 [dependencies]
 rowan = { workspace = true }
 serde_json = { workspace = true, features = ["std"] }
+serde_json5 = { workspace = true }
 
 [dev-dependencies]
 indoc = { workspace = true }
