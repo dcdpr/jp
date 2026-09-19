@@ -213,6 +213,29 @@ async fn test_commands_get_missing_binary_names_command() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_signaled_command_is_not_reported_as_successful() {
+    let root = camino_tempfile::tempdir().unwrap();
+    let mut commands = Commands::default();
+    commands
+        .add(
+            &Url::parse("cmd://sh?arg=-c&arg=kill%20-TERM%20%24%24").unwrap(),
+            root.path(),
+        )
+        .await
+        .unwrap();
+
+    let attachments = commands
+        .get(root.path(), Client::new(IndexMap::default()))
+        .await
+        .unwrap();
+    assert_eq!(attachments, vec![Attachment::text(
+        "sh -c kill -TERM $$",
+        "<Output>\n  <code>-1</code>\n</Output>",
+    )]);
+}
+
 #[tokio::test]
 async fn test_commands_get() {
     let commands = Commands(

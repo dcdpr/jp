@@ -60,7 +60,8 @@ struct Output {
     #[serde(skip_serializing_if = "Option::is_none")]
     stderr: Option<String>,
 
-    /// The exit code of the command.
+    /// The exit code of the command, or -1 if it terminated without an exit
+    /// code.
     code: i32,
 }
 
@@ -135,7 +136,7 @@ impl Handler for Commands {
             let output = Output {
                 stdout: (!stdout.is_empty()).then(|| stdout.to_string()),
                 stderr: (!stderr.is_empty()).then(|| stderr.to_string()),
-                code: output.status.code().unwrap_or(0),
+                code: output.status.code().unwrap_or(-1),
             };
 
             let mut attachment = Attachment::text(cmd_line, output.try_to_xml()?);
