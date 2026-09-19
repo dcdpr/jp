@@ -99,7 +99,9 @@ impl<'a> Parser<'a> {
                 self.bump(); // ,
                 self.skip_trivia();
 
-                // Trailing comma (JSON5) or missing member
+                if self.current() == Some(SyntaxKind::RBrace) && self.dialect == Dialect::Json {
+                    self.error("trailing comma is not allowed in JSON");
+                }
                 if self.current() == Some(SyntaxKind::RBrace) || self.current().is_none() {
                     break;
                 }
@@ -165,7 +167,9 @@ impl<'a> Parser<'a> {
                 self.bump(); // ,
                 self.skip_trivia();
 
-                // Trailing comma (JSON5) or end
+                if self.current() == Some(SyntaxKind::RBracket) && self.dialect == Dialect::Json {
+                    self.error("trailing comma is not allowed in JSON");
+                }
                 if self.current() == Some(SyntaxKind::RBracket) || self.current().is_none() {
                     break;
                 }

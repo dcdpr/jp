@@ -64,6 +64,38 @@ fn lossless_roundtrip_trailing_comma_json5() {
 }
 
 #[test]
+fn trailing_comma_in_object_is_json5_only() {
+    let input = r#"{"a": 1,}"#;
+    let result = parse(input, Dialect::Json);
+    assert_eq!(result.errors, [ParseError {
+        message: "trailing comma is not allowed in JSON".into(),
+        offset: 8,
+    }]);
+    assert_eq!(SyntaxNode::new_root(result.green_node).to_string(), input);
+
+    let result = parse(input, Dialect::Json5);
+    assert_eq!(result.errors, []);
+    assert_eq!(SyntaxNode::new_root(result.green_node).to_string(), input);
+    assert_eq!(parse(r#"{"a": 1}"#, Dialect::Json).errors, []);
+}
+
+#[test]
+fn trailing_comma_in_array_is_json5_only() {
+    let input = "[1, 2,\n]";
+    let result = parse(input, Dialect::Json);
+    assert_eq!(result.errors, [ParseError {
+        message: "trailing comma is not allowed in JSON".into(),
+        offset: 7,
+    }]);
+    assert_eq!(SyntaxNode::new_root(result.green_node).to_string(), input);
+
+    let result = parse(input, Dialect::Json5);
+    assert_eq!(result.errors, []);
+    assert_eq!(SyntaxNode::new_root(result.green_node).to_string(), input);
+    assert_eq!(parse("[1, 2\n]", Dialect::Json).errors, []);
+}
+
+#[test]
 fn tree_structure_object() {
     let input = r#"{"key": "val"}"#;
     let root = parse_json(input);
