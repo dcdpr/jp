@@ -635,6 +635,33 @@ fn extract_returns_no_snippet_for_empty_content() {
 }
 
 #[test]
+fn search_snippet_handles_offsets_shifted_by_lowercasing() {
+    let db = BearDb::in_memory().unwrap();
+    let results = db
+        .with_connection(|conn, cte| {
+            conn.execute(
+                "UPDATE ZSFNOTE SET ZTEXT = ?1 WHERE ZUNIQUEIDENTIFIER = 'note-1'",
+                ["İ日abcdefghijk"],
+            )?;
+            execute(conn, cte, &SearchParams {
+                queries: vec!["日".into()],
+                mode: SearchMode::Like,
+                snippet_chars: 4,
+                ..Default::default()
+            })
+        })
+        .unwrap();
+
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].note_id, "note-1");
+    assert_eq!(results[0].line_hits, [1]);
+    assert_eq!(results[0].total_hits, 1);
+    let snippet = results[0].snippet.as_ref().unwrap();
+    assert_eq!(snippet.line, 1);
+    assert_eq!(snippet.text, "İ日ab…");
+}
+
+#[test]
 fn make_snippet_short_line_returned_unchanged() {
     let line = "hello world";
     assert_eq!(make_snippet(line, 0, 200), "hello world");

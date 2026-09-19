@@ -671,9 +671,9 @@ fn extract_hits_and_snippet(
 /// Prefixes and/or suffixes the result with `…` when truncation actually
 /// happened.
 ///
-/// `match_byte_pos` is a hint and is clamped to the line's byte length, so
-/// callers can safely pass approximate positions derived from a lower-cased
-/// copy of the line.
+/// `match_byte_pos` is a hint and is clamped to a character boundary within the
+/// line, so callers can safely pass approximate positions derived from a
+/// lower-cased copy of the line.
 fn make_snippet(line: &str, match_byte_pos: usize, max_chars: usize) -> String {
     let char_count = line.chars().count();
     if char_count <= max_chars {
@@ -681,7 +681,7 @@ fn make_snippet(line: &str, match_byte_pos: usize, max_chars: usize) -> String {
     }
 
     let half = max_chars / 2;
-    let clamped_pos = match_byte_pos.min(line.len());
+    let clamped_pos = line.floor_char_boundary(match_byte_pos);
     let match_char_pos = line[..clamped_pos].chars().count();
 
     let mut start_char = match_char_pos.saturating_sub(half);
