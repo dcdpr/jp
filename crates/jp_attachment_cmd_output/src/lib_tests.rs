@@ -95,6 +95,42 @@ fn test_uri_to_command_hierarchical() {
     }
 }
 
+#[tokio::test]
+async fn percent_escapes_reach_the_command_as_literal_arguments() {
+    let root = camino_tempfile::tempdir().unwrap();
+    let uri = Url::parse("cmd://printf?arg=%25s&arg=literal%2520text").unwrap();
+    let mut commands = Commands::default();
+    commands.add(&uri, root.path()).await.unwrap();
+
+    let attachments = commands
+        .get(root.path(), Client::new(IndexMap::default()))
+        .await
+        .unwrap();
+    assert_eq!(attachments, vec![Attachment::text(
+        "printf %s literal%20text",
+        "<Output>\n  <stdout>literal%20text</stdout>\n  <code>0</code>\n</Output>",
+    )]);
+    assert_eq!(commands.list().await.unwrap(), vec![uri]);
+}
+
+#[test]
+fn argument_aliases_decode_percent_escapes_once() {
+    let uri = Url::parse(
+        "cmd://printf?arg=%2520&args=%25FF&arg[]=%2B&args[]=two+words&description=%2520",
+    )
+    .unwrap();
+    assert_eq!(uri_to_command(&uri).unwrap(), Command {
+        cmd: "printf".to_owned(),
+        args: vec![
+            "%20".to_owned(),
+            "%FF".to_owned(),
+            "+".to_owned(),
+            "two words".to_owned()
+        ],
+        description: Some("%20".to_owned()),
+    });
+}
+
 #[test]
 fn test_uri_to_command_opaque() {
     let cases = [

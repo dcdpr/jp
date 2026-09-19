@@ -3,8 +3,8 @@ use std::{collections::BTreeSet, error::Error};
 use async_trait::async_trait;
 use camino::Utf8Path;
 use jp_attachment::{
-    Attachment, BoxedHandler, HANDLERS, Handler, distributed_slice, linkme, percent_decode_str,
-    percent_encode_str, typetag,
+    Attachment, BoxedHandler, HANDLERS, Handler, distributed_slice, linkme, percent_encode_str,
+    typetag,
 };
 use jp_mcp::Client;
 use serde::{Deserialize, Serialize};
@@ -158,8 +158,7 @@ fn uri_to_command(uri: &Url) -> Result<Command, Box<dyn Error + Send + Sync>> {
         .filter_map(|(k, v)| {
             (k == "arg" || k == "args" || k == "arg[]" || k == "args[]").then(|| v.to_string())
         })
-        .map(|v| percent_decode_str(&v))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect();
 
     let description = uri
         .query_pairs()
