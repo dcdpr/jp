@@ -158,6 +158,37 @@ fn search_with_tag_filter() {
 }
 
 #[test]
+fn repeated_tag_filters_still_match_notes_with_every_distinct_tag() {
+    let db = BearDb::in_memory().unwrap();
+    for mode in [SearchMode::Fts, SearchMode::Like] {
+        let results = db
+            .with_connection(|conn, cte| {
+                conn.execute("UPDATE ZSFNOTE SET ZTEXT = 'sharedterm'", [])?;
+                execute(conn, cte, &SearchParams {
+                    queries: vec!["sharedterm".into()],
+                    tags: vec![
+                        "productivity".into(),
+                        "projects/jp".into(),
+                        "productivity".into(),
+                    ],
+                    mode,
+                    ..Default::default()
+                })
+            })
+            .unwrap();
+
+        assert_eq!(
+            results
+                .iter()
+                .map(|m| m.note_id.as_str())
+                .collect::<Vec<_>>(),
+            ["note-1"],
+            "{mode:?} must require both distinct tags without counting productivity twice"
+        );
+    }
+}
+
+#[test]
 fn search_with_tag_filter_no_match() {
     let db = BearDb::in_memory().unwrap();
     let results = search_with(&db, &SearchParams {

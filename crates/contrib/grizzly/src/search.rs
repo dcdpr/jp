@@ -378,10 +378,10 @@ fn push_filters(
     bind_values: &mut Vec<Box<dyn rusqlite::types::ToSql>>,
 ) {
     if !params.tags.is_empty() {
+        let tags: HashSet<_> = params.tags.iter().collect();
+        let tag_count = tags.len();
         let values = Rc::new(
-            params
-                .tags
-                .iter()
+            tags.into_iter()
                 .cloned()
                 .map(Value::from)
                 .collect::<Vec<_>>(),
@@ -394,9 +394,8 @@ fn push_filters(
                 JOIN tags t ON t.id = nt.tag_id
                 WHERE t.name IN rarray(?{idx})
                 GROUP BY nt.note_id
-                HAVING COUNT(DISTINCT t.name) = {}
-            )",
-            params.tags.len()
+                HAVING COUNT(DISTINCT t.name) = {tag_count}
+            )"
         ));
     }
 
