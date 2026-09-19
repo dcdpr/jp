@@ -1,4 +1,5 @@
 use super::*;
+use crate::Note;
 
 /// Minimal ZSFNOTE + ZSFNOTETAG tables so the validation query can find links.
 fn setup_backing_tables(conn: &Connection) {
@@ -33,6 +34,53 @@ fn discovers_junction_table() {
     assert_eq!(meta.junction_table, "Z_5TAGS");
     assert_eq!(meta.notes_column, "Z_5NOTES");
     assert_eq!(meta.tags_column, "Z_13TAGS");
+}
+
+#[test]
+fn discovers_an_untagged_database() {
+    let conn = setup_test_db();
+    conn.execute_batch("DELETE FROM Z_5TAGS; DELETE FROM ZSFNOTETAG;")
+        .unwrap();
+
+    let meta = discover(&conn).unwrap();
+    assert_eq!(meta.junction_table, "Z_5TAGS");
+    assert_eq!(meta.notes_column, "Z_5NOTES");
+    assert_eq!(meta.tags_column, "Z_13TAGS");
+    let cte = normalizing_cte(&meta);
+    assert_eq!(
+        Note::get_by_id(&conn, &cte, "n1").unwrap(),
+        Some(Note {
+            id: "n1".into(),
+            title: "Note".into(),
+            content: Some("body".into()),
+            tags: vec![],
+            updated_at: Some("2001-01-01 00:00:00".into()),
+        })
+    );
+
+    conn.execute_batch("DELETE FROM ZSFNOTE;").unwrap();
+    assert_eq!(discover(&conn).unwrap().junction_table, "Z_5TAGS");
+}
+
+#[test]
+fn refuses_ambiguous_empty_junction_tables() {
+    let conn = setup_test_db();
+    conn.execute_batch(
+        "DELETE FROM Z_5TAGS;
+         CREATE TABLE Z_3TAGS (Z_3NOTES INTEGER, Z_3TAGS INTEGER);",
+    )
+    .unwrap();
+
+    assert!(matches!(discover(&conn), Err(Error::SchemaDiscovery)));
+}
+
+#[test]
+fn an_empty_junction_requires_valid_backing_tables() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch("CREATE TABLE Z_5TAGS (Z_5NOTES INTEGER, Z_13TAGS INTEGER);")
+        .unwrap();
+
+    assert!(matches!(discover(&conn), Err(Error::SchemaDiscovery)));
 }
 
 #[test]
@@ -106,9 +154,12 @@ fn fails_when_no_candidates() {
 fn fails_when_all_candidates_invalid() {
     let conn = Connection::open_in_memory().unwrap();
     setup_backing_tables(&conn);
-    // Table exists but is empty.
-    conn.execute_batch("CREATE TABLE Z_5TAGS (Z_5NOTES INTEGER, Z_13TAGS INTEGER);")
-        .unwrap();
+    // Rows that reference neither backing table are not evidence of a valid schema.
+    conn.execute_batch(
+        "CREATE TABLE Z_5TAGS (Z_5NOTES INTEGER, Z_13TAGS INTEGER);
+         INSERT INTO Z_5TAGS VALUES (999, 999);",
+    )
+    .unwrap();
 
     assert!(discover(&conn).is_err());
 }

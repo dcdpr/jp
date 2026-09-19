@@ -21,8 +21,10 @@ pub struct SchemaMetadata {
 /// Core Data junction tables follow the pattern `Z_<number><RELATIONSHIP>`.
 /// We look for tables whose columns reference both notes (column ending in
 /// `NOTES`) and tags (column ending in `TAGS`).
-/// Multiple candidates may exist (e.g. `Z_5TAGS`, `Z_5NOTETAGS`), so we
-/// validate each by checking it actually joins `ZSFNOTE` and `ZSFNOTETAG` rows.
+/// Multiple candidates may exist (e.g. `Z_5TAGS`, `Z_5NOTETAGS`), so we prefer
+/// a table that actually joins `ZSFNOTE` and `ZSFNOTETAG` rows.
+/// An empty table is accepted only when it is the sole candidate and has both
+/// columns, so databases without tagged notes can still be read.
 pub fn discover(conn: &Connection) -> Result<SchemaMetadata, Error> {
     // Find ALL candidate junction tables containing "TAGS" in the name.
     let mut stmt = conn.prepare(
@@ -42,8 +44,7 @@ pub fn discover(conn: &Connection) -> Result<SchemaMetadata, Error> {
 
     debug!(?candidates, "junction table candidates");
 
-    // Try each candidate — pick the first one that has valid columns AND
-    // produces at least one note-tag link.
+    // Existing links disambiguate databases with several relationship tables.
     for table in &candidates {
         let columns = conn
             .prepare(&format!("PRAGMA table_info({table})"))?
@@ -62,22 +63,30 @@ pub fn discover(conn: &Connection) -> Result<SchemaMetadata, Error> {
             continue;
         };
 
-        // Validate: does this junction table actually link ZSFNOTE rows to
-        // ZSFNOTETAG rows? A dead or unrelated table will have zero matches.
-        let count: i64 = conn
-            .query_row(
-                &format!(
-                    "SELECT COUNT(*) FROM {table} jt
-                     WHERE EXISTS (SELECT 1 FROM ZSFNOTE n WHERE n.Z_PK = jt.{notes_col})
-                       AND EXISTS (SELECT 1 FROM ZSFNOTETAG t WHERE t.Z_PK = jt.{tags_col})
-                     LIMIT 1"
-                ),
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+        let Ok(count) = conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM {table} jt
+                 WHERE EXISTS (SELECT 1 FROM ZSFNOTE n WHERE n.Z_PK = jt.{notes_col})
+                   AND EXISTS (SELECT 1 FROM ZSFNOTETAG t WHERE t.Z_PK = jt.{tags_col})
+                 LIMIT 1"
+            ),
+            [],
+            |row| row.get::<_, i64>(0),
+        ) else {
+            continue;
+        };
 
-        if count == 0 {
+        // No data can validate the relationship in an untagged database. Do not
+        // guess between candidates or accept rows with invalid references.
+        let empty_single_candidate = count == 0
+            && candidates.len() == 1
+            && conn.query_row(
+                &format!("SELECT NOT EXISTS (SELECT 1 FROM {table})"),
+                [],
+                |row| row.get::<_, bool>(0),
+            )?;
+
+        if count == 0 && !empty_single_candidate {
             debug!(
                 table,
                 notes_col, tags_col, "skipping candidate: no valid note-tag links"
