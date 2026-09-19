@@ -3,6 +3,35 @@ use serde_json::json;
 use super::format_xml;
 
 #[test]
+fn cdata_terminators_remain_literal_in_scalar_xml() {
+    assert_eq!(
+        format_xml(&"]]><literal>]]>", "Documentation").unwrap(),
+        concat!(
+            "<Documentation>\n",
+            "  <![CDATA[]]]]><![CDATA[><literal>]]]]><![CDATA[>]]>\n",
+            "</Documentation>",
+        ),
+    );
+}
+
+#[test]
+fn cdata_terminators_remain_literal_in_multiline_xml() {
+    let sample = json!({"documentation": "A CDATA section ends with ]]>.\n<tag> is literal too."});
+
+    assert_eq!(
+        format_xml(&sample, "Item").unwrap(),
+        concat!(
+            "<Item>\n",
+            "  <documentation>\n",
+            "    <![CDATA[A CDATA section ends with ]]]]><![CDATA[>.]]>\n",
+            "    <![CDATA[<tag> is literal too.]]>\n",
+            "  </documentation>\n",
+            "</Item>",
+        ),
+    );
+}
+
+#[test]
 fn ampersands_are_literal_content_in_xml() {
     let sample = json!({
         "type_info": "pub fn inspect(value: &str)",

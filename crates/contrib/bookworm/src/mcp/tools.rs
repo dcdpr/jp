@@ -268,7 +268,9 @@ fn write_content(out: &mut String, value: &Value) {
     match value {
         Value::String(s) => {
             if s.contains(['<', '>', '&']) {
-                let _ = write!(out, "<![CDATA[{s}]]>");
+                // Split before the final '>' so embedded terminators stay literal.
+                let escaped = s.replace("]]>", "]]]]><![CDATA[>");
+                let _ = write!(out, "<![CDATA[{escaped}]]>");
             } else {
                 out.push_str(s);
             }
