@@ -114,6 +114,99 @@ fn pruning_keeps_image_references_inside_links() {
 }
 
 #[test]
+fn pruning_matches_unicode_case_folded_labels() {
+    let body = indoc! {"
+        Read [street][STRASSE] and [sigma][Σ] and [final][σ].
+
+        [Straße]: /street
+        [ς]: /sigma
+        [unused]: /unused
+    "};
+    let expected = indoc! {"
+        Read [street][STRASSE] and [sigma][Σ] and [final][σ].
+
+        [Straße]: /street
+        [ς]: /sigma
+    "};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="/street">street</a> and <a href="/sigma">sigma</a> and <a href="/sigma">final</a>.</p>
+    "#};
+    let options = FormatOptions {
+        prune_reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
+fn inline_labels_disambiguate_unicode_case_fold_collisions() {
+    let body = "Read [Straße](/first) and [STRASSE](/second).\n";
+    let expected = indoc! {"
+        Read [Straße] and [STRASSE][STRASSE-2].
+
+        [Straße]: /first
+        [STRASSE-2]: /second
+    "};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="/first">Straße</a> and <a href="/second">STRASSE</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
+fn unicode_case_folded_definitions_keep_first_match_precedence() {
+    let body = indoc! {"
+        Read [STRASSE] and [other](/second).
+
+        [Straße]: /first
+        [STRASSE]: /second
+    "};
+    let expected = indoc! {"
+        Read [STRASSE] and [other].
+
+        [other]: /second
+        [Straße]: /first
+        [STRASSE]: /second
+    "};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="/first">STRASSE</a> and <a href="/second">other</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
 fn reference_titles_preserve_literal_backslashes() {
     let body = indoc! {r#"
         See [path].

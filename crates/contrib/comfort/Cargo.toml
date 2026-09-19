@@ -14,6 +14,7 @@ version.workspace = true
 
 [dependencies]
 cargo_metadata = { workspace = true }
+caseless = { workspace = true }
 clap = { workspace = true, features = ["std", "derive", "help", "usage", "error-context"] }
 comrak = { workspace = true }
 ignore = { workspace = true }

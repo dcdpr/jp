@@ -634,6 +634,7 @@ name = "comfort"
 version = "0.1.0"
 dependencies = [
  "cargo_metadata",
+ "caseless",
  "clap",
  "comrak",
  "ignore",

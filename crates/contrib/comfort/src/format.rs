@@ -40,6 +40,7 @@ use std::{
     sync::Arc,
 };
 
+use caseless::default_case_fold_str;
 use comrak::{
     Arena, Options, ResolvedReference,
     nodes::{AstNode, NodeValue, TableAlignment},
@@ -823,17 +824,12 @@ impl LinkDef {
     }
 }
 
-/// Normalize a reference label per CommonMark §4.7: Unicode case fold, then
-/// trim outer whitespace and collapse internal whitespace runs to a single
-/// space.
-/// Two labels match when their normalized forms are equal.
+/// Normalize a reference label with Unicode case folding and whitespace
+/// collapse.
 ///
-/// We use `str::to_lowercase` as a pragmatic stand-in for full Unicode case
-/// folding — it covers ASCII and the Latin/Cyrillic/Greek scripts that show up
-/// in practice, without pulling in a new dependency.
+/// Two labels match when their normalized forms are equal.
 fn normalize_label(label: &str) -> String {
-    label
-        .to_lowercase()
+    default_case_fold_str(label)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
