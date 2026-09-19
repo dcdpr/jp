@@ -1,4 +1,43 @@
+use jp_test::mock::{GET, MockServer};
+
 use super::*;
+
+#[tokio::test]
+async fn html_content_type_is_case_insensitive() {
+    let server = MockServer::start_async().await;
+    let html = server
+        .mock_async(|when, then| {
+            when.method(GET).path("/html");
+            then.status(200)
+                .header("Content-Type", "Text/HTML; charset=utf-8")
+                .body("<h1>Title</h1><script>hidden()</script>");
+        })
+        .await;
+    let plain = server
+        .mock_async(|when, then| {
+            when.method(GET).path("/plain");
+            then.status(200)
+                .header("Content-Type", "text/plain")
+                .body("<h1>Keep this literal</h1>");
+        })
+        .await;
+    let urls = BTreeSet::from([
+        Url::parse(&server.url("/html")).unwrap(),
+        Url::parse(&server.url("/plain")).unwrap(),
+    ]);
+
+    let attachments = fetch_all(&urls).await.unwrap();
+
+    html.assert();
+    plain.assert();
+    assert_eq!(
+        attachments
+            .iter()
+            .map(Attachment::as_text)
+            .collect::<Vec<_>>(),
+        [Some("# Title"), Some("<h1>Keep this literal</h1>")]
+    );
+}
 
 mod html_to_markdown {
     use super::*;

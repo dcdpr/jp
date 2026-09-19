@@ -2253,8 +2253,10 @@ dependencies = [
  "htmd",
  "jp_attachment",
  "jp_mcp",
+ "jp_test",
  "reqwest",
  "serde",
+ "tokio",
  "tracing",
  "url",
 ]
