@@ -12,7 +12,7 @@ use quick_xml::{
 use crate::{
     error::{Error, Result},
     xml::{
-        XML_VERSION,
+        XML_VERSION, append_reference,
         schema::{Column, EngineeringType, Schema},
         value::{Cell, CompositeCell, LeafCell},
     },
@@ -237,6 +237,14 @@ impl<R: BufRead> RowReader<R> {
                         _ => {}
                     }
                 }
+                Event::GeneralRef(reference) => match current {
+                    Some("mnemonic") => append_reference(&mut mnemonic, &reference)?,
+                    Some("name") => append_reference(&mut name, &reference)?,
+                    Some("engineering-type") => {
+                        append_reference(&mut engineering_type, &reference)?
+                    }
+                    _ => {}
+                },
                 Event::End(e) => {
                     let qn = e.name();
                     let n = std::str::from_utf8(qn.as_ref())?;
@@ -307,6 +315,7 @@ impl<R: BufRead> RowReader<R> {
                     children.push(self.parse_cell_empty(&owned)?);
                 }
                 Event::Text(t) => text.push_str(&t.xml_content(XML_VERSION)?),
+                Event::GeneralRef(reference) => append_reference(&mut text, &reference)?,
                 Event::CData(t) => text.push_str(std::str::from_utf8(&t)?),
                 Event::End(e) => {
                     let qn = e.name();
@@ -398,3 +407,7 @@ fn attr_u64(start: &BytesStart<'_>, key: &[u8]) -> Result<Option<u64>> {
         None => None,
     })
 }
+
+#[cfg(test)]
+#[path = "stream_tests.rs"]
+mod tests;

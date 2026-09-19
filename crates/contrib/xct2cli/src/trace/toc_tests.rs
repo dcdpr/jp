@@ -1,3 +1,5 @@
+use serde_json::{json, to_value};
+
 use super::Toc;
 
 /// Every fixture here is compact, with no whitespace between elements.
@@ -79,4 +81,30 @@ fn an_unreadable_pid_reads_as_minus_one() {
         .collect();
 
     assert_eq!(pids, [-1, -1]);
+}
+
+#[test]
+fn summary_text_preserves_xml_references() {
+    let xml = concat!(
+        "<trace-toc><run number=\"1\"><info><summary>",
+        "<template-name>CPU &amp; GPU &lt;main&gt;</template-name>",
+        "<end-reason>&quot;User&apos;s stop&quot; &#65;&#x1F680; &amp;lt;</end-reason>",
+        "<duration>1.5</duration>",
+        "</summary></info></run></trace-toc>",
+    );
+    let toc = Toc::parse(xml.as_bytes()).unwrap();
+    let summary = toc.first_run().unwrap().info.summary.as_ref().unwrap();
+    assert_eq!(
+        to_value(summary).unwrap(),
+        json!({
+            "start_date": null,
+            "end_date": null,
+            "duration": "1.5",
+            "end_reason": "\"User's stop\" A🚀 &lt;",
+            "instruments_version": null,
+            "template_name": "CPU & GPU <main>",
+            "recording_mode": null,
+            "time_limit": null
+        })
+    );
 }

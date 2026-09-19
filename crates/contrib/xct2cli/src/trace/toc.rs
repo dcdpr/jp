@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::{
     error::{Error, Result},
-    xml::XML_VERSION,
+    xml::{XML_VERSION, append_reference},
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -205,6 +205,9 @@ fn read_summary<R: std::io::BufRead>(reader: &mut Reader<R>) -> Result<Summary> 
                 if current.is_some() {
                     text_buf.push_str(&t.xml_content(XML_VERSION)?);
                 }
+            }
+            Event::GeneralRef(reference) if current.is_some() => {
+                append_reference(&mut text_buf, &reference)?;
             }
             Event::End(e) => {
                 let n = std::str::from_utf8(e.name().as_ref())?.to_string();
