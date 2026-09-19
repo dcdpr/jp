@@ -802,9 +802,9 @@ impl LinkDef {
     /// Render as a definition line, without the trailing newline.
     /// Uses double-quoted title syntax; embedded backslashes and double quotes
     /// are backslash-escaped (CommonMark allows backslash escapes in titles).
-    /// Destinations containing whitespace are enclosed in angle brackets.
+    /// Empty destinations and those containing whitespace use angle brackets.
     fn render(&self) -> String {
-        let url = if self.url.contains(char::is_whitespace) {
+        let url = if self.url.is_empty() || self.url.contains(char::is_whitespace) {
             format!("<{}>", self.url)
         } else {
             self.url.clone()
@@ -1231,9 +1231,6 @@ fn parse_reference_definition(span: &str) -> Option<LinkDef> {
         let end = after.find(char::is_whitespace).unwrap_or(after.len());
         (after[..end].to_owned(), &after[end..])
     };
-    if url.is_empty() {
-        return None;
-    }
 
     let rest = rest.trim();
     let title = if rest.is_empty() {

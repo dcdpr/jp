@@ -194,6 +194,59 @@ fn inline_destinations_with_spaces_get_delimited_definitions() {
 }
 
 #[test]
+fn empty_inline_destinations_get_delimited_definitions() {
+    let body = "Read [here]() and [named](<> \"Current page\").\n";
+    let expected = indoc! {r#"
+        Read [here] and [named].
+
+        [here]: <>
+        [named]: <> "Current page"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="">here</a> and <a href="" title="Current page">named</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, expected);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
+fn empty_reference_destinations_survive_canonical_formatting() {
+    let body = indoc! {r#"
+        Read [here] and [named].
+
+        [here]: <>
+        [named]: <> "Current page"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="">here</a> and <a href="" title="Current page">named</a>.</p>
+    "#};
+    let options = FormatOptions {
+        canonical: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, body);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(format_markdown_with(&formatted, &options), body);
+}
+
+#[test]
 fn sorting_reference_definitions_preserves_the_first_matching_label() {
     let body = indoc! {"
         Read [ref].
