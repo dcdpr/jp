@@ -419,6 +419,36 @@ fn inline_destinations_reuse_entity_escaped_definitions() {
 }
 
 #[test]
+fn inline_destinations_preserve_angle_brackets() {
+    let body = indoc! {r#"
+        Read [plain](docs/\<tag\>) and [space](<docs/space \<tag\>> "Title") and [literal](docs/&amp;lt;).
+    "#};
+    let expected = indoc! {r#"
+        Read [plain] and [space] and [literal].
+
+        [literal]: docs/&amp;lt;
+        [plain]: docs/&lt;tag&gt;
+        [space]: <docs/space &lt;tag&gt;> "Title"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="docs/%3Ctag%3E">plain</a> and <a href="docs/space%20%3Ctag%3E" title="Title">space</a> and <a href="docs/&amp;lt;">literal</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
 fn sorting_reference_definitions_preserves_the_first_matching_label() {
     let body = indoc! {"
         Read [ref].
