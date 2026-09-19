@@ -492,6 +492,15 @@ fn gfm_pipe_tables_are_preserved_verbatim() {
 }
 
 #[test]
+fn markdown_reflow_preserves_code_span_text_across_crlf() {
+    let body = "Use `alpha\r\nbeta` here. Another sentence.";
+    let expected = "Use `alpha beta` here.\nAnother sentence.";
+
+    assert_eq!(reflow_markdown(body, 0), expected);
+    assert_eq!(reflow_markdown(expected, 0), expected);
+}
+
+#[test]
 fn paragraph_with_backslash_hard_break_is_preserved_verbatim() {
     // GFM hard break: `\` at end of line. The paragraph stays untouched
     // even when it contains content sembr would otherwise split.

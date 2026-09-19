@@ -273,6 +273,19 @@ fn runs_of_whitespace_collapse_to_one_space() {
 }
 
 #[test]
+fn crlf_in_inline_code_folds_to_one_space() {
+    assert_eq!(split("Use `alpha\r\n  beta  gamma` here."), vec![
+        "Use `alpha beta  gamma` here."
+    ]);
+    assert_eq!(split("Use `alpha\n  beta  gamma` here."), vec![
+        "Use `alpha beta  gamma` here."
+    ]);
+    assert_eq!(split("Use `alpha\r  beta  gamma` here."), vec![
+        "Use `alpha beta  gamma` here."
+    ]);
+}
+
+#[test]
 fn inline_code_internal_whitespace_is_preserved_through_normalisation() {
     // The two spaces inside the backticks survive the whitespace collapse
     // because the inline code span is placeholdered first.

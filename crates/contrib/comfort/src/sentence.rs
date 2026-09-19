@@ -194,8 +194,8 @@ pub fn split_sentences(text: &str, atomic_ranges: &[Range<usize>]) -> Vec<String
         .collect()
 }
 
-/// Replace any newline (CR or LF) followed by horizontal whitespace with a
-/// single space.
+/// Replace any newline (CRLF, CR or LF) followed by horizontal whitespace with
+/// a single space.
 /// Multi-space runs that don't include a newline are left alone (matching
 /// CommonMark's preservation of literal spaces in inline code, and avoiding
 /// surprising changes elsewhere).
@@ -210,6 +210,9 @@ fn fold_line_breaks(s: &str) -> String {
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '\n' || c == '\r' {
+            if c == '\r' && chars.peek() == Some(&'\n') {
+                chars.next();
+            }
             out.push(' ');
             while chars.peek().is_some_and(|next| matches!(*next, ' ' | '\t')) {
                 chars.next();
