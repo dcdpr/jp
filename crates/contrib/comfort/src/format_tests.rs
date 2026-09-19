@@ -7,7 +7,10 @@
 use indoc::indoc;
 use pretty_assertions::assert_eq;
 
-use super::{format_markdown_canonical, format_source, reflow_markdown, reflow_paragraph};
+use super::{
+    FormatOptions, format_markdown_canonical, format_markdown_with, format_source, reflow_markdown,
+    reflow_paragraph,
+};
 
 // ---------------------------------------------------------------------------
 // reflow_paragraph: sentence splitting + width wrapping
@@ -76,6 +79,37 @@ fn reference_link_definitions_are_preserved_verbatim() {
     assert_eq!(reflow_markdown(body, 0), body);
     // Idempotent under width-wrapping too.
     assert_eq!(reflow_markdown(body, 80), body);
+}
+
+#[test]
+fn pruning_keeps_image_references_inside_links() {
+    let body = indoc! {"
+        [![Build][badge]](https://example.com/build)
+
+        [![Docs][docs-badge]][docs]
+
+        [badge]: https://example.com/build.svg
+        [docs-badge]: https://example.com/docs.svg
+        [docs]: https://example.com/docs
+        [unused]: https://example.com/unused
+    "};
+    let expected = indoc! {"
+        [![Build][badge]](https://example.com/build)
+
+        [![Docs][docs-badge]][docs]
+
+        [badge]: https://example.com/build.svg
+        [docs-badge]: https://example.com/docs.svg
+        [docs]: https://example.com/docs
+    "};
+    let options = FormatOptions {
+        prune_reference_links: true,
+        ..Default::default()
+    };
+
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, expected);
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
 }
 
 #[test]

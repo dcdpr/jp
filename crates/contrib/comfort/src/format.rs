@@ -747,20 +747,20 @@ fn collect_referenced_labels<'a>(
     out: &mut HashSet<String>,
 ) {
     let data = node.data();
-    if matches!(data.value, NodeValue::Link(_) | NodeValue::Image(_)) {
-        if let Some(range) = sourcepos_to_byte_range(line_starts, body_len, &data.sourcepos) {
-            // Images carry a leading `!`; the bracket structure after it is
-            // identical to a link's.
-            let slice_full = &text[range];
-            let slice = slice_full.strip_prefix('!').unwrap_or(slice_full);
-            if is_reference_form_link(slice)
-                && let Some(label) = reference_link_label(slice)
-            {
-                out.insert(normalize_label(&label));
-            }
+    if matches!(data.value, NodeValue::Link(_) | NodeValue::Image(_))
+        && let Some(range) = sourcepos_to_byte_range(line_starts, body_len, &data.sourcepos)
+    {
+        // Images carry a leading `!`; the bracket structure after it is
+        // identical to a link's.
+        let slice_full = &text[range];
+        let slice = slice_full.strip_prefix('!').unwrap_or(slice_full);
+        if is_reference_form_link(slice)
+            && let Some(label) = reference_link_label(slice)
+        {
+            out.insert(normalize_label(&label));
         }
-        return;
     }
+    // A link can contain an image that cites a separate definition.
     for child in node.children() {
         collect_referenced_labels(child, text, line_starts, body_len, out);
     }
