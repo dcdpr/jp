@@ -297,7 +297,7 @@ impl<R: BufRead> RowReader<R> {
         let id = attr_u64(start, b"id")?;
         let fmt = attr_string(start, b"fmt")?;
         if let Some(r) = attr_u64(start, b"ref")? {
-            self.consume_until_end(&name)?;
+            self.reader.read_to_end_into(start.name(), &mut self.buf)?;
             return self.lookup_ref(r);
         }
         let mut text = String::new();
@@ -378,10 +378,6 @@ impl<R: BufRead> RowReader<R> {
 
     fn lookup_ref(&self, id: u64) -> Result<Rc<Cell>> {
         self.ids.get(&id).cloned().ok_or(Error::UnresolvedRef(id))
-    }
-
-    fn consume_until_end(&mut self, _name: &str) -> Result<()> {
-        Ok(())
     }
 }
 

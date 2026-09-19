@@ -71,6 +71,46 @@ fn schema_text_preserves_xml_references() {
 }
 
 #[test]
+fn expanded_cell_references_preserve_following_cells() {
+    let xml = concat!(
+        "<trace-query-result><node><row>",
+        r#"<frame id="1" fmt="main">0x10</frame></row>"#,
+        "<row><backtrace>",
+        r#"<frame ref="1"></frame><frame ref="1"/>"#,
+        "</backtrace><duration>7</duration></row>",
+        "</node></trace-query-result>",
+    );
+    let mut reader = RowReader::new(Cursor::new(xml));
+    assert!(matches!(
+        reader.next_event().unwrap(),
+        Some(RowReaderEvent::NodeStart(_))
+    ));
+    let Some(RowReaderEvent::Row(original)) = reader.next_event().unwrap() else {
+        panic!("expected the original frame row");
+    };
+    assert_eq!(original.len(), 1);
+    assert_eq!(original[0].text(), Some("0x10"));
+    assert_eq!(original[0].fmt(), Some("main"));
+
+    let Some(RowReaderEvent::Row(cells)) = reader.next_event().unwrap() else {
+        panic!("expected the backtrace row");
+    };
+    assert_eq!(cells.len(), 2);
+    assert_eq!(cells[0].element(), Some("backtrace"));
+    let frames = cells[0].children();
+    assert_eq!(frames.len(), 2);
+    assert!(Rc::ptr_eq(&frames[0], &original[0]));
+    assert!(Rc::ptr_eq(&frames[1], &original[0]));
+    assert_eq!(cells[1].element(), Some("duration"));
+    assert_eq!(cells[1].text(), Some("7"));
+    assert!(matches!(
+        reader.next_event().unwrap(),
+        Some(RowReaderEvent::NodeEnd)
+    ));
+    assert!(reader.next_event().unwrap().is_none());
+}
+
+#[test]
 fn an_unknown_cell_entity_is_not_silently_discarded() {
     let xml = "<trace-query-result><node><row><string>A&unknown;B</string></row></node></\
                trace-query-result>";
