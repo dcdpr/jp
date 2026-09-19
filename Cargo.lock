@@ -1571,6 +1571,7 @@ dependencies = [
 name = "grizzly"
 version = "0.1.0"
 dependencies = [
+ "camino-tempfile",
  "clap",
  "directories",
  "jp_tool",

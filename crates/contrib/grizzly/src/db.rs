@@ -127,16 +127,21 @@ impl BearDb {
     }
 
     fn open_readonly(path: &str) -> Result<Connection> {
+        // Read-only opening protects Bear's database while permitting the
+        // temporary FTS indexes. `query_only` also forbids those temp writes.
         let conn = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         conn.busy_timeout(Duration::from_secs(5))?;
-        conn.pragma_update(None, "query_only", "ON")?;
 
         Ok(conn)
     }
 }
+
+#[cfg(test)]
+#[path = "db_tests.rs"]
+mod connection_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
