@@ -144,6 +144,56 @@ fn reference_titles_preserve_literal_backslashes() {
 }
 
 #[test]
+fn reference_destinations_with_spaces_keep_their_delimiters() {
+    let body = indoc! {r#"
+        Read [guide] and [copy](<docs/setup guide.md> "Setup").
+
+        [guide]: <docs/setup guide.md> "Setup"
+    "#};
+    let expected = indoc! {r#"
+        Read [guide] and [copy][guide].
+
+        [guide]: <docs/setup guide.md> "Setup"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="docs/setup%20guide.md" title="Setup">guide</a> and <a href="docs/setup%20guide.md" title="Setup">copy</a>.</p>
+    "#};
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, expected);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
+fn inline_destinations_with_spaces_get_delimited_definitions() {
+    let body = "Read [guide](<docs/setup guide.md>).\n";
+    let expected = "Read [guide].\n\n[guide]: <docs/setup guide.md>\n";
+    let expected_html = "<p>Read <a href=\"docs/setup%20guide.md\">guide</a>.</p>\n";
+    let options = FormatOptions {
+        reference_links: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(formatted, expected);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(format_markdown_with(&formatted, &options), expected);
+}
+
+#[test]
 fn paragraph_with_trailing_ref_link_defs_reflows_only_the_paragraph() {
     let body = indoc! {"
         First. Second.
