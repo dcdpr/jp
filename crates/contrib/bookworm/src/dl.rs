@@ -279,7 +279,7 @@ async fn rewrite_urls(root: &Path, client: &reqwest::Client) -> Result<(), Error
 
                 data = data.replace(
                     &format!(r#""/{}""#, &path),
-                    &format!("{path_til_root}/{path}"),
+                    &format!(r#""{path_til_root}{path}""#),
                 );
             }
         }

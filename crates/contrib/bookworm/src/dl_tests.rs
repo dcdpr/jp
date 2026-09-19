@@ -1,8 +1,33 @@
 use std::fs;
 
 use camino_tempfile::tempdir;
+use reqwest::Client;
 
 use super::*;
+
+#[tokio::test]
+async fn rewritten_asset_urls_are_relative_to_each_html_file() {
+    let dir = tempdir().expect("tempdir");
+    let root = dir.path().as_std_path();
+    fs::create_dir_all(root.join("-/rustdoc.static")).unwrap();
+    fs::create_dir_all(root.join("example/nested")).unwrap();
+    // Cached assets keep this test independent of docs.rs and the network.
+    fs::write(root.join("-/rustdoc.static/rustdoc-test.css"), "body {}").unwrap();
+    let html = r#"<link rel="stylesheet" href="/-/rustdoc.static/rustdoc-test.css"><a href="index.html">Home</a>"#;
+    fs::write(root.join("help.html"), html).unwrap();
+    fs::write(root.join("example/nested/index.html"), html).unwrap();
+
+    rewrite_urls(root, &Client::new()).await.unwrap();
+
+    assert_eq!(
+        fs::read_to_string(root.join("help.html")).unwrap(),
+        r#"<link rel="stylesheet" href="-/rustdoc.static/rustdoc-test.css"><a href="index.html">Home</a>"#,
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("example/nested/index.html")).unwrap(),
+        r#"<link rel="stylesheet" href="../../-/rustdoc.static/rustdoc-test.css"><a href="index.html">Home</a>"#,
+    );
+}
 
 /// Build a fake docs.rs extraction layout under `root`.
 ///
