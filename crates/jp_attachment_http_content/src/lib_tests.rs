@@ -84,6 +84,43 @@ async fn http_errors_are_not_attached_as_content() {
     )]);
 }
 
+#[tokio::test]
+async fn html_in_a_parameter_does_not_change_the_media_type() {
+    let server = MockServer::start_async().await;
+    let plain = server
+        .mock_async(|when, then| {
+            when.method(GET).path("/plain");
+            then.status(200)
+                .header("Content-Type", "text/plain; profile=\"html\"")
+                .body("<h1>Keep this literal</h1>");
+        })
+        .await;
+    let xhtml = server
+        .mock_async(|when, then| {
+            when.method(GET).path("/xhtml");
+            then.status(200)
+                .header("Content-Type", "application/xhtml+xml; charset=utf-8")
+                .body("<h1>Title</h1>");
+        })
+        .await;
+    let urls = BTreeSet::from([
+        Url::parse(&server.url("/plain")).unwrap(),
+        Url::parse(&server.url("/xhtml")).unwrap(),
+    ]);
+
+    let attachments = fetch_all(&urls).await.unwrap();
+
+    plain.assert();
+    xhtml.assert();
+    assert_eq!(
+        attachments
+            .iter()
+            .map(Attachment::as_text)
+            .collect::<Vec<_>>(),
+        [Some("<h1>Keep this literal</h1>"), Some("# Title")]
+    );
+}
+
 mod html_to_markdown {
     use super::*;
 

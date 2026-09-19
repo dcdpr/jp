@@ -147,7 +147,8 @@ async fn fetch_all(urls: &BTreeSet<Url>) -> Result<Vec<Attachment>, Box<dyn Erro
 
         let body = response.text().await?;
 
-        let content = if content_type.to_ascii_lowercase().contains("html") {
+        let media_type = content_type.split(';').next().unwrap_or_default();
+        let content = if media_type.to_ascii_lowercase().contains("html") {
             html_to_markdown(&body)?
         } else {
             body
