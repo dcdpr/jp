@@ -1236,7 +1236,17 @@ fn parse_reference_definition(span: &str) -> Option<LinkDef> {
     // run of non-whitespace bytes; the title (if any) follows after
     // whitespace.
     let (url, rest) = if let Some(after_lt) = after.strip_prefix('<') {
-        let end = after_lt.find('>')?;
+        let mut chars = after_lt.char_indices();
+        let end = loop {
+            match chars.next()? {
+                (_, '\\') => {
+                    // An escaped `>` belongs to the destination.
+                    chars.next()?;
+                }
+                (offset, '>') => break offset,
+                _ => {}
+            }
+        };
         (after_lt[..end].to_owned(), &after_lt[end + 1..])
     } else {
         let end = after.find(char::is_whitespace).unwrap_or(after.len());

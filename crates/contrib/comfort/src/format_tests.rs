@@ -449,6 +449,33 @@ fn inline_destinations_preserve_angle_brackets() {
 }
 
 #[test]
+fn escaped_destination_delimiters_survive_canonical_formatting() {
+    let body = indoc! {r#"
+        Read [close] and [escaped] and [slash].
+
+        [close]: <docs/space \>tail> "Closing"
+        [escaped]: <docs/\\\>tail>
+        [slash]: <docs/\\> "Backslash"
+    "#};
+    let expected_html = indoc! {r#"
+        <p>Read <a href="docs/space%20%3Etail" title="Closing">close</a> and <a href="docs/%5C%3Etail">escaped</a> and <a href="docs/%5C" title="Backslash">slash</a>.</p>
+    "#};
+    let options = FormatOptions {
+        canonical: true,
+        ..Default::default()
+    };
+
+    assert_eq!(markdown_to_html(body, &Options::default()), expected_html);
+    let formatted = format_markdown_with(body, &options);
+    assert_eq!(
+        markdown_to_html(&formatted, &Options::default()),
+        expected_html
+    );
+    assert_eq!(formatted, body);
+    assert_eq!(format_markdown_with(&formatted, &options), body);
+}
+
+#[test]
 fn sorting_reference_definitions_preserves_the_first_matching_label() {
     let body = indoc! {"
         Read [ref].
