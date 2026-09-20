@@ -65,7 +65,7 @@ use std::{
 
 use camino::{Utf8Path, Utf8PathBuf};
 use chrono::{DateTime, Utc};
-use clap::{ArgAction, builder::TypedValueParser as _};
+use clap::ArgAction;
 use crossterm::style::Stylize as _;
 use indexmap::IndexMap;
 use jp_attachment::Attachment;
@@ -169,8 +169,12 @@ pub(crate) struct Query {
     /// -s 'summary' → single string field -s 'name, age int, bio' → mixed
     /// types -s 'summary: a brief summary' → field with description
     ///
+    /// To read the schema from a file, prefix the path with `@`: `-s
+    /// @schema.json`.
+    /// A bare path is read as a DSL field name, not as a file.
+    ///
     /// See: <https://jp.computer/rfd/030-schema-dsl>
-    #[arg(short = 's', long, value_parser = string_or_path.try_map(parse_schema))]
+    #[arg(short = 's', long, value_parser = parse_schema_arg)]
     schema: Option<schemars::Schema>,
 
     /// Replay the last message in the conversation.
@@ -3313,6 +3317,35 @@ fn set_terminal_title(id: ConversationId, title: Option<&str>) {
         None => id.to_string(),
     };
     jp_term::osc::set_title(display);
+}
+
+/// Resolve a `--schema` value into a JSON Schema.
+///
+/// `@path` reads the file; anything else is a schema definition, either raw
+/// JSON or the concise DSL.
+/// A bare path is a definition by that rule and parses as one, taking the whole
+/// path as a single field name, so it is refused here rather than by the
+/// provider that rejects the property key.
+fn parse_schema_arg(s: &str) -> Result<schemars::Schema> {
+    if arg_file_path(s).is_none() && names_an_unread_file(s) {
+        return Err(Error::Schema(format!(
+            "'{s}' is a file that exists, but a schema is read from a file only through the \
+             '@path' form.\n\nDid you mean:  --schema @{s}"
+        )));
+    }
+
+    parse_schema(string_or_path(s)?)
+}
+
+/// Whether a `--schema` value is a path to an existing file.
+///
+/// The DSL reserves no separator ([RFD 030]), so `api/version` is a legal field
+/// name; a file check alone would reject `-s summary` in a directory holding a
+/// file of that name.
+///
+/// [RFD 030]: https://jp.computer/rfd/030-schema-dsl
+fn names_an_unread_file(s: &str) -> bool {
+    s.chars().any(std::path::is_separator) && Utf8Path::new(s).is_file()
 }
 
 /// Parse a schema string as either a concise DSL or raw JSON Schema.

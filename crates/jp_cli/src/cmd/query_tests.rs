@@ -3463,6 +3463,48 @@ fn read_arg_file_returns_file_contents() {
     assert_eq!(read_arg_file(path.as_str()).unwrap(), "# Notes\n\nbody\n");
 }
 
+#[test]
+fn schema_reads_a_file_through_the_at_sigil() {
+    let dir = camino_tempfile::tempdir().unwrap();
+    let path = dir.path().join("schema.json");
+    std::fs::write(
+        &path,
+        r#"{"type":"object","properties":{"title":{"type":"string"}}}"#,
+    )
+    .unwrap();
+
+    let query = parse_query(&["-s", &format!("@{path}")]).unwrap();
+    let schema = serde_json::to_value(query.schema.unwrap()).unwrap();
+
+    assert_eq!(schema["properties"]["title"]["type"], "string");
+}
+
+#[test]
+fn schema_given_a_bare_path_names_the_sigil() {
+    // Unguarded, this parses: the whole path becomes one field name, and the
+    // failure lands at the provider over the property key rather than at the
+    // flag.
+    let dir = camino_tempfile::tempdir().unwrap();
+    let path = dir.path().join("schema.json");
+    std::fs::write(&path, r#"{"type":"object","properties":{}}"#).unwrap();
+
+    let err = parse_query(&["-s", path.as_str()]).unwrap_err().to_string();
+
+    assert!(err.contains("only through the '@path' form"), "{err}");
+    assert!(err.contains(&format!("--schema @{path}")), "{err}");
+}
+
+#[test]
+fn schema_keeps_a_slash_in_a_field_name_when_no_file_is_there() {
+    // RFD 030 reserves neither `/` nor `.`, so this is a one-field schema and
+    // stays one. A separator counts as a path only alongside a file of that
+    // name.
+    let query = parse_query(&["-s", "api/version"]).unwrap();
+    let schema = serde_json::to_value(query.schema.unwrap()).unwrap();
+
+    assert_eq!(schema["properties"]["api/version"]["type"], "string");
+}
+
 /// Host for [`Query`]'s arguments, so tests can drive the real clap parser
 /// rather than constructing a [`Query`] the CLI could never produce.
 #[derive(clap::Parser)]

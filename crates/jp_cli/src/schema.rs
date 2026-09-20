@@ -15,7 +15,9 @@
 //! ```
 //!
 //! - `?` marks the field as optional (not in `required`).
-//! - `name` is required — alphanumeric, hyphens, or underscores.
+//! - `name` is required.
+//!   Any sequence of characters the grammar does not reserve; quote it to
+//!   include a reserved character or a space, as in `"my field" int`.
 //! - `type` is optional; defaults to `string`.
 //! - `description` is optional text after a colon.
 //!
