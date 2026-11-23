@@ -17,11 +17,11 @@ with `Invalid 'signature' in 'thinking' block`.
 For accounts created on or after 2026-08-31 the first of these is the default
 rather than an opt-in.
 
-JP handles both in `anthropic.rs`: `classify_thinking_rejection` classifies the
-error, `build_thinking_patches` strips the signatures from the assistant turn
-containing the offending block so subsequent requests omit that turn's
-reasoning, and the stream yields `FinishReason::Retry` so `turn_loop` reissues
-the request.
+JP handles both in `anthropic/thinking_repair.rs`:
+`classify_thinking_rejection` classifies the error, `build_thinking_patches`
+strips the signatures from the assistant turn containing the offending block so
+subsequent requests omit that turn's reasoning, and the stream yields
+`FinishReason::Retry` so `turn_loop` reissues the request.
 It is tested and it converges.
 
 It is also entirely reactive.
