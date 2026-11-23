@@ -52,17 +52,26 @@ Attachments are currently resolved at the start of each `jp query` invocation
 and prepended to the first user message, regardless of when they were added to
 the conversation.
 A resource attached at turn 30 appears at turn 0.
-This has three consequences:
+This has four consequences:
 
 1. **Cache invalidation.** Unchanged content preserves the prompt cache (same
    tokens at the same position), but changing even a single byte at position 0
    invalidates the cache for the entire conversation history.
 
-2. **Semantic mismatch.** The user's message at turn 30 ("look at this file")
+2. **Rejected requests and lost reasoning.** Claude models with preserved
+   thinking bind each replayed `thinking` block to the content before it
+   ([prefix checks][anthropic-prefix]), and the first user message precedes all
+   of them.
+   Claude Fable 5.2 answers a changed attachment with a 400, and JP retries
+   without any of the conversation's earlier reasoning (T-1p4mce7).
+   [RFD 105] describes the same loss on OpenAI from GPT-6.2 on, where the
+   reasoning is removed without an error.
+
+3. **Semantic mismatch.** The user's message at turn 30 ("look at this file")
    refers to content placed 30 turns earlier, forcing the LLM to connect a
    recent instruction with distant context.
 
-3. **Inconsistency with tool calls.** Tool results appear at the turn where the
+4. **Inconsistency with tool calls.** Tool results appear at the turn where the
    tool was called, whereas attachments appear at turn 0.
    Two mechanisms for delivering resources to the LLM follow different rules.
 
@@ -73,6 +82,11 @@ For resources with inherently dynamic content (command output with timestamps,
 every invocation.
 This invalidates the cache on every turn, even when the LLM does not need fresh
 data.
+On Claude Fable 5.2 each of those invocations is also rejected once and repaired
+by dropping the earlier turns' reasoning, so the model never sees reasoning from
+a previous invocation (T-1p4mce7).
+An attachment that changes as rarely as the current date has the same cost once
+a day, which is the example Anthropic's documentation uses.
 The current model gives JP no way to distinguish between content that changed
 because the user edited a file and content that changed because command output
 includes a timestamp.
@@ -685,6 +699,11 @@ Depends on all previous phases.
 - [RFD 036: Conversation Compaction][RFD 036]: Relevant for how resource
   metadata interacts with compacted conversations, and for superseded resource
   removal heuristics.
+- [RFD 105: Mid-Conversation Operator Directives][RFD 105]: Keeps `system` and
+  `tools` unchanged across configuration changes.
+  This RFD does the same for the first user message.
+- [Prefix checks on thinking blocks][anthropic-prefix]: What Claude models with
+  preserved thinking compare, and what each does when the check fails.
 
 [MCP Resources]: https://modelcontextprotocol.io/specification/2025-11-25/server/resources.md
 [MCP Tasks]: https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks.md
@@ -695,4 +714,6 @@ Depends on all previous phases.
 [RFD 058]: 058-typed-content-blocks-for-tool-responses.md
 [RFD 066]: 066-content-addressable-blob-store.md
 [RFD 067]: 067-resource-deduplication-for-token-efficiency.md
+[RFD 105]: 105-mid-conversation-operator-directives.md
 [RFD 135]: 135-jp-decide.md
+[anthropic-prefix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
