@@ -635,6 +635,223 @@ async fn a_rejected_thinking_block_is_repaired_at_admission() {
     assert_matches!(events[2], Event::Finished(FinishReason::Retry));
 }
 
+mod prefix_mismatch {
+    use jp_config::providers::llm::LlmProviderConfig;
+    use jp_conversation::thread::ThreadBuilder;
+    use jp_test::mock::Vcr;
+    use test_log::test;
+
+    use super::*;
+    use crate::{
+        event::{EventMatcher, record_patches},
+        provider::{DynProvider, tests::test_support::provider_test_support},
+        tests::test_support::{ProviderTestMode, fixture_dir},
+    };
+
+    /// Send `stream` to `provider` and append the content of the response to
+    /// it.
+    ///
+    /// Returns every event of the response, including the ones that carry no
+    /// content: notices, patches, and the finish reason.
+    async fn send(
+        provider: &dyn DynProvider,
+        model: &ModelDetails,
+        stream: &mut ConversationStream,
+    ) -> Vec<Event> {
+        let query = ChatQuery {
+            thread: ThreadBuilder::new()
+                .with_events(stream.clone())
+                .build()
+                .unwrap(),
+            tools: vec![],
+            tool_choice: ToolChoice::default(),
+            truncation: Truncation::default(),
+        };
+
+        let events: Vec<Event> = provider
+            .chat_completion_stream(model, query)
+            .await
+            .unwrap()
+            .try_collect()
+            .await
+            .unwrap();
+
+        let mut builder = EventBuilder::new();
+        for event in events.clone() {
+            match event {
+                Event::Part {
+                    index,
+                    part,
+                    metadata,
+                } => builder.handle_part(index, part, metadata),
+                Event::Flush { index, metadata } => {
+                    let flushed = builder
+                        .handle_flush(index, metadata)
+                        .expect("no tool is offered, so no tool call can fail to decode");
+                    stream.extend(flushed);
+                }
+                Event::Finished(_) => stream.extend(builder.drain()),
+                _ => {}
+            }
+        }
+
+        events
+    }
+
+    /// The Anthropic thinking signatures on `stream`'s events, in order.
+    fn thinking_signatures(stream: &ConversationStream) -> Vec<String> {
+        stream
+            .iter()
+            .filter_map(|event| event.metadata.get(THINKING_SIGNATURE_KEY))
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Records what Claude Fable 5.2 does when content between two answers
+    /// changes after both were produced.
+    ///
+    /// The second answer's thinking follows the edited prompt, so the API
+    /// rejects it; the first answer's thinking precedes the edit and stays
+    /// valid.
+    /// The repair must strip the second answer's thinking only, and the API
+    /// must accept the retry that still carries the first answer's thinking.
+    #[test(tokio::test)]
+    async fn test_prefix_mismatch_keeps_thinking_before_the_named_block() -> Result {
+        let model = table_details(&"claude-fable-5-2".parse().unwrap()).unwrap();
+
+        let route = provider_test_support(PROVIDER).api();
+        let mut config = LlmProviderConfig::default();
+        let vcr = Vcr::new(route.base_url(&config))
+            .with_fixture_suffix(&fixture_dir(PROVIDER, ProviderTestMode::Api));
+
+        vcr.cassette(
+            function_name!(),
+            |rule| {
+                rule.filter(|when| {
+                    when.any_request();
+                });
+            },
+            |recording, url| async move {
+                route.set_base_url(&mut config, url);
+                if !recording {
+                    route.use_replay_credentials(&mut config);
+                }
+                let provider = route
+                    .provider(&config, recording)
+                    .unwrap_or_else(|error| panic!("{error}"));
+                let provider = provider.as_ref();
+
+                // Fable 5.2 decides per request whether to think, and answers a
+                // simple question without a thinking block. The first two answers
+                // each need one, so their prompts are multi-step problems that end
+                // with the phrase Anthropic documents for encouraging thinking on a
+                // turn, sent at an effort that thinks more readily than the default.
+                //
+                // See: <https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking>
+                let mut stream = TestRequest::chat(PROVIDER)
+                    .model(model.id.clone())
+                    .reasoning(Some(PartialReasoningConfig::Custom(
+                        PartialCustomReasoningConfig {
+                            effort: Some(ReasoningEffort::XHigh),
+                            exclude: Some(false),
+                        },
+                    )))
+                    .as_thread()
+                    .expect("a chat request carries a thread")
+                    .events
+                    .clone();
+
+                stream.extend([ConversationEvent::from(ChatRequest::from(
+                    "A clock loses 7 minutes every 3 hours. It is set correctly at 08:00 on \
+                     Monday. What time does it show at 17:30 on Wednesday? Please think hard \
+                     before responding.",
+                ))]);
+                let first = send(provider, &model, &mut stream).await;
+                assert_eq!(
+                    first.last(),
+                    Some(&Event::Finished(FinishReason::Completed))
+                );
+                let first_answer = thinking_signatures(&stream);
+                assert!(
+                    !first_answer.is_empty(),
+                    "the first answer must carry signed thinking, got: {first:?}"
+                );
+
+                stream.extend([ConversationEvent::from(ChatRequest::from(
+                    "A second clock gains 4 minutes every 5 hours and is set correctly at the \
+                     same moment. How many minutes apart do the two clocks read at 17:30 on \
+                     Wednesday? Please think hard before responding.",
+                ))]);
+                let second = send(provider, &model, &mut stream).await;
+                assert_eq!(
+                    second.last(),
+                    Some(&Event::Finished(FinishReason::Completed))
+                );
+                let both_answers = thinking_signatures(&stream);
+                let second_answer = &both_answers[first_answer.len()..];
+                assert!(
+                    !second_answer.is_empty(),
+                    "the second answer must carry signed thinking, got: {second:?}"
+                );
+
+                // The second prompt sits between the two answers, so editing it
+                // changes what precedes the second answer's thinking and nothing
+                // that precedes the first answer's.
+                stream
+                    .iter_mut()
+                    .filter_map(ConversationEvent::as_chat_request_mut)
+                    .nth(1)
+                    .expect("the second prompt")
+                    .content = "A second clock gains 6 minutes every 5 hours and is set correctly \
+                                at the same moment. How many minutes apart do the two clocks read \
+                                at 17:30 on Wednesday? Please think hard before responding."
+                    .to_owned();
+
+                stream.extend([ConversationEvent::from(ChatRequest::from(
+                    "Which of the two clocks is closer to the real time at that moment?",
+                ))]);
+                let rejected = send(provider, &model, &mut stream).await;
+                let [
+                    Event::Notice(_),
+                    Event::Patch(patches),
+                    Event::Finished(FinishReason::Retry),
+                ] = rejected.as_slice()
+                else {
+                    panic!("expected a notice, a patch and a retry, got: {rejected:?}");
+                };
+
+                let targets: Vec<&str> = patches
+                    .iter()
+                    .map(|patch| {
+                        let EventMatcher::MetadataValue { value, .. } = &patch.matcher;
+                        value.as_str()
+                    })
+                    .collect();
+                assert_eq!(targets, second_answer);
+                assert_eq!(record_patches(&mut stream, patches), second_answer.len());
+
+                // The request the retry sends is built from the projected stream,
+                // which must still carry the first answer's signature.
+                let mut projected = stream.clone();
+                projected.apply_projection();
+                assert_eq!(thinking_signatures(&projected), first_answer);
+
+                let retried = send(provider, &model, &mut stream).await;
+                assert_eq!(
+                    retried.last(),
+                    Some(&Event::Finished(FinishReason::Completed)),
+                    "the retry that keeps the first answer's thinking must be accepted, got: \
+                     {retried:?}"
+                );
+
+                vec![]
+            },
+        )
+        .await
+    }
+}
+
 #[test]
 fn chaining_stops_when_the_budget_is_exhausted() {
     let max_tokens = Event::Finished(FinishReason::MaxTokens);
