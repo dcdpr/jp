@@ -714,8 +714,9 @@ impl ForcedToolFallback {
 /// Neither follow-up is sent when the response reports a spent subscription
 /// window, since it would be billed as extra usage.
 ///
-/// If the API rejects a thinking block in the request, emits [`Event::Patch`]
-/// instructions to fix the conversation stream and finishes with
+/// If the API rejects a thinking block in the request, emits an
+/// [`Event::Notice`] saying which reasoning is dropped and [`Event::Patch`]
+/// instructions to fix the conversation stream, and finishes with
 /// [`FinishReason::Retry`] so the caller can rebuild and retry.
 #[expect(clippy::too_many_lines)]
 fn call(
@@ -760,7 +761,8 @@ fn call(
                 // A stale signature fails request validation, so it is
                 // answered at admission rather than on the stream. The repair
                 // is the same one the stream loop performs below.
-                if let Some(patches) = thinking_repair(&request, &error) {
+                if let Some((notice, patches)) = thinking_repair(&request, &error) {
+                    yield Event::Notice(notice);
                     yield Event::Patch(patches);
                     yield Event::Finished(FinishReason::Retry);
                     return;
@@ -803,8 +805,9 @@ fn call(
         pin_mut!(stream);
         while let Some(result) = stream.next().await {
             if let Err(ref err) = result
-                && let Some(patches) = thinking_repair(&request, err)
+                && let Some((notice, patches)) = thinking_repair(&request, err)
             {
+                yield Event::Notice(notice);
                 yield Event::Patch(patches);
                 yield Event::Finished(FinishReason::Retry);
                 return;
@@ -1231,10 +1234,10 @@ fn soft_force_retry(
 
 /// Why the API refused a thinking block.
 ///
-/// Both kinds are repaired the same way: removing the block's metadata so
+/// Every kind is repaired the same way: removing a block's metadata so
 /// subsequent requests omit the reasoning instead of sending a native thinking
 /// block.
-/// They differ in where the offending block can appear, which determines where
+/// They differ in which blocks the repair covers, and in where
 /// [`fallback_thinking_block`] searches when the error carries no usable
 /// position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1249,22 +1252,50 @@ enum ThinkingRejection {
     /// This always concerns the final assistant turn, whatever position the
     /// message names.
     UnmodifiableTurn,
+
+    /// A thinking block follows content that changed after the block was
+    /// produced: `system`, `tools`, or an earlier message.
+    ///
+    /// The API names the first such block, and every thinking block after it
+    /// follows the same changed content.
+    PrefixMismatch,
 }
 
-/// The patches that repair a request Anthropic refused over a `thinking` block.
+impl ThinkingRejection {
+    /// The user-facing notice for a repair that omits `count` reasoning blocks
+    /// from the retried request and from every later one.
+    fn notice(self, count: usize) -> String {
+        let cause = match self {
+            Self::InvalidSignature => "its signature is invalid",
+            Self::UnmodifiableTurn => "the latest assistant turn was modified",
+            Self::PrefixMismatch => "the conversation before it changed",
+        };
+        let blocks = if count == 1 { "block" } else { "blocks" };
+
+        format!(
+            "Anthropic rejected earlier reasoning because {cause}. Retrying without {count} \
+             reasoning {blocks}; later requests omit that reasoning too, and the model may redo \
+             it."
+        )
+    }
+}
+
+/// The repair for a request Anthropic refused over a `thinking` block: a notice
+/// for the user, and the patches to record.
 ///
 /// Anthropic answers such a request with a 400 `invalid_request_error`, which
 /// reaches the caller either at admission or as a stream error depending on how
 /// far the request got.
 /// Both routes repair the same way: strip the offending metadata from the
 /// conversation and ask the caller to retry.
+/// The notice says how many reasoning blocks the patches omit, and why.
 ///
 /// Returns `None` when the error is about something else, or when no thinking
 /// block can be located to patch.
 fn thinking_repair(
     request: &types::CreateMessagesRequest,
     error: &StreamError,
-) -> Option<Vec<EventPatch>> {
+) -> Option<(String, Vec<EventPatch>)> {
     let rejection = classify_thinking_rejection(error)?;
     let patches = build_thinking_patches(request, error, rejection)?;
 
@@ -1274,7 +1305,7 @@ fn thinking_repair(
         "Thinking block rejected by the API, patching history and retrying: {error}"
     );
 
-    Some(patches)
+    Some((rejection.notice(patches.len()), patches))
 }
 
 /// Classify an Anthropic `invalid_request_error` about a `thinking` block the
@@ -1291,6 +1322,12 @@ fn classify_thinking_rejection(error: &StreamError) -> Option<ThinkingRejection>
         return None;
     }
 
+    // Tested first: this message opens with the generic signature wording, and
+    // Anthropic documents this sentence as the only part of it to match on.
+    if message.contains("bound to a different conversation") {
+        return Some(ThinkingRejection::PrefixMismatch);
+    }
+
     // Tested before the signature wording: the unmodifiable-blocks message names
     // `thinking` blocks without mentioning a signature, and when a request draws
     // both complaints the turn-scoped one is the more specific.
@@ -1303,12 +1340,14 @@ fn classify_thinking_rejection(error: &StreamError) -> Option<ThinkingRejection>
         .then_some(ThinkingRejection::InvalidSignature)
 }
 
-/// Extract the `(turn_index, flat_content_index)` from an Anthropic error
-/// message like `"messages.1.content.0: Invalid 'signature' …"`.
+/// Extract `(N, M)` from an Anthropic error message like
+/// `"messages.N.content.M: Invalid 'signature' ..."`.
 ///
-/// These are **logical turn** indices — not our `request.messages[]` array
-/// positions.
-/// Use [`resolve_turn_position`] to map them to actual message and
+/// What the pair indexes depends on the rejection.
+/// For a [`ThinkingRejection::PrefixMismatch`] it is a position in
+/// `request.messages[]` and in that message's content.
+/// For the other rejections it is a **logical turn** and a flat content index
+/// within that turn, which [`resolve_turn_position`] maps to message and
 /// content-block indices in the request.
 fn parse_signature_error_position(msg: &str) -> Option<(usize, usize)> {
     let rest = msg.split("messages.").nth(1)?;
@@ -1395,8 +1434,11 @@ fn is_tool_result_message(msg: &types::Message) -> bool {
 /// On the next request rebuild, [`convert_event`] omits reasoning events that
 /// carry no signature or redacted payload.
 ///
-/// A rejected block strips every `thinking` and `redacted_thinking` block in
-/// the assistant turn containing it.
+/// A [`ThinkingRejection::PrefixMismatch`] strips the block the API named and
+/// every thinking block after it; see [`prefix_mismatch_patches`].
+///
+/// For the other rejections, a rejected block strips every `thinking` and
+/// `redacted_thinking` block in the assistant turn containing it.
 /// Anthropic treats that turn as one assistant message and requires its
 /// thinking blocks back intact, so dropping a subset is rejected with `thinking
 /// blocks ... cannot be modified`; dropping all of them leaves only text and
@@ -1420,6 +1462,13 @@ fn build_thinking_patches(
     rejection: ThinkingRejection,
 ) -> Option<Vec<EventPatch>> {
     let api_position = parse_signature_error_position(error.message());
+
+    // A prefix mismatch reaches past one turn, and its position indexes the
+    // request directly rather than through logical turns.
+    if rejection == ThinkingRejection::PrefixMismatch {
+        return prefix_mismatch_patches(request, api_position);
+    }
+
     let msg_idx = api_position
         .and_then(|(turn, flat)| resolve_turn_position(&request.messages, turn, flat))
         .map(|(msg_idx, _)| msg_idx)
@@ -1445,6 +1494,45 @@ fn build_thinking_patches(
     (!patches.is_empty()).then_some(patches)
 }
 
+/// Build the patches for a [`ThinkingRejection::PrefixMismatch`]: the thinking
+/// block the API named and every thinking block after it.
+///
+/// `api_position` indexes `request.messages[]` and that message's content.
+/// The API names the first invalid block, so the blocks before it keep their
+/// metadata.
+///
+/// If `api_position` does not name a thinking block, the patches cover every
+/// thinking block in the request.
+/// Stripping a subset without knowing which blocks are invalid can leave a gap
+/// between thinking blocks, which the API also rejects.
+///
+/// Returns `None` if the request holds no thinking block.
+fn prefix_mismatch_patches(
+    request: &types::CreateMessagesRequest,
+    api_position: Option<(usize, usize)>,
+) -> Option<Vec<EventPatch>> {
+    let start = api_position
+        .filter(|&(msg_idx, content_idx)| {
+            identify_thinking_block(request, msg_idx, content_idx).is_some()
+        })
+        .or_else(|| fallback_thinking_block(request, ThinkingRejection::PrefixMismatch))?;
+
+    let patches: Vec<EventPatch> = thinking_blocks_from(request, start)
+        .into_iter()
+        .filter_map(|(mi, ci)| identify_thinking_block(request, mi, ci))
+        .map(|(key, value)| thinking_patch(key, value))
+        .collect();
+
+    debug!(
+        ?api_position,
+        ?start,
+        patches = patches.len(),
+        "Located the thinking blocks invalidated by a prefix change."
+    );
+
+    Some(patches)
+}
+
 /// Where to look for the offending thinking block when the error carries no
 /// position, or names one that does not resolve.
 ///
@@ -1453,13 +1541,17 @@ fn build_thinking_patches(
 /// turn cannot satisfy that complaint, and costs a valid signature per attempt.
 /// A stale signature can sit anywhere, so that search starts at the oldest
 /// block and later rounds walk forward.
+/// A prefix mismatch without a position leaves no block known to be valid, so
+/// it starts at the oldest block as well.
 fn fallback_thinking_block(
     request: &types::CreateMessagesRequest,
     rejection: ThinkingRejection,
 ) -> Option<(usize, usize)> {
     match rejection {
         ThinkingRejection::UnmodifiableTurn => last_turn_thinking_block(request),
-        ThinkingRejection::InvalidSignature => find_oldest_thinking_block(request),
+        ThinkingRejection::InvalidSignature | ThinkingRejection::PrefixMismatch => {
+            find_oldest_thinking_block(request)
+        }
     }
 }
 
@@ -1563,6 +1655,22 @@ fn turn_thinking_blocks(
                 .into_iter()
                 .map(move |ci| (mi, ci))
         })
+        .collect()
+}
+
+/// Every thinking and redacted-thinking block at or after `start`, as
+/// `(msg_idx, content_idx)` pairs in request order.
+fn thinking_blocks_from(
+    request: &types::CreateMessagesRequest,
+    start: (usize, usize),
+) -> Vec<(usize, usize)> {
+    (start.0..request.messages.len())
+        .flat_map(|mi| {
+            thinking_block_indices(request, mi)
+                .into_iter()
+                .map(move |ci| (mi, ci))
+        })
+        .filter(|&block| block >= start)
         .collect()
 }
 

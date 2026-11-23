@@ -554,9 +554,9 @@ async fn a_spent_window_stops_the_forced_tool_retry() {
 /// A thinking block the API refuses is a request-validation failure, so it is
 /// answered at admission rather than on the stream.
 ///
-/// Drives a real 400 through `call`: a stale signature must produce the patch
-/// and retry that let the caller rebuild its history, not a terminal error the
-/// user cannot act on.
+/// Drives a real 400 through `call`: a stale signature must produce the notice,
+/// patch and retry that let the caller rebuild its history, not a terminal
+/// error the user cannot act on.
 #[test(tokio::test)]
 async fn a_rejected_thinking_block_is_repaired_at_admission() {
     let server = MockServer::start_async().await;
@@ -619,11 +619,20 @@ async fn a_rejected_thinking_block_is_repaired_at_admission() {
     assert_eq!(endpoint.calls_async().await, 1);
     assert_eq!(
         events.len(),
-        2,
-        "expected a patch and a retry, got: {events:?}"
+        3,
+        "expected a notice, a patch and a retry, got: {events:?}"
     );
-    assert_matches!(&events[0], Event::Patch(patches) if patches.len() == 1);
-    assert_matches!(events[1], Event::Finished(FinishReason::Retry));
+    assert_eq!(
+        events[0],
+        Event::Notice(
+            "Anthropic rejected earlier reasoning because its signature is invalid. Retrying \
+             without 1 reasoning block; later requests omit that reasoning too, and the model may \
+             redo it."
+                .to_owned()
+        )
+    );
+    assert_matches!(&events[1], Event::Patch(patches) if patches.len() == 1);
+    assert_matches!(events[2], Event::Finished(FinishReason::Retry));
 }
 
 #[test]
@@ -4168,7 +4177,7 @@ mod thinking_signature_recovery {
         provider::anthropic::{
             ThinkingRejection, build_thinking_patches, classify_thinking_rejection,
             find_oldest_thinking_block, identify_thinking_block, parse_signature_error_position,
-            resolve_turn_position,
+            resolve_turn_position, thinking_repair,
         },
     };
 
@@ -5020,6 +5029,220 @@ mod thinking_signature_recovery {
         assert_eq!(resolve_turn_position(&msgs, 1, 2), Some((1, 2)));
         // Turn 1, flat index 3 = ToolResult in messages[2]
         assert_eq!(resolve_turn_position(&msgs, 1, 3), Some((2, 0)));
+    }
+
+    /// Message shape of a request Claude Fable 5.2 rejected for a prefix
+    /// mismatch, as `(role, blocks)` per message.
+    ///
+    /// Roles are `u` and `a`.
+    /// Blocks are `x` for text or a document, `c` for a tool call, `r` for a
+    /// tool result, and `t` for signed thinking.
+    /// The six assistant turns start at messages 1, 29, 37, 71, 75 and 89, and
+    /// only the last two carry thinking.
+    #[rustfmt::skip]
+    const PREFIX_MISMATCH_SHAPE: &[(char, &str)] = &[
+        ('u',"xxxxxxx"), ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"c"),   // 0
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"c"),   // 6
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"c"),   // 12
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"c"),   // 18
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"x"),  ('u',"x"), ('a',"c"),   // 24
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"x"),   // 30
+        ('u',"x"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"c"),   // 36
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"c"),   // 42
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"c"),   // 48
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"c"),   // 54
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"c"),   // 60
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"x"),  ('u',"x"), ('a',"c"),   // 66
+        ('u',"r"),       ('a',"x"),  ('u',"x"), ('a',"tc"), ('u',"r"), ('a',"tc"),  // 72
+        ('u',"r"),       ('a',"c"),  ('u',"r"), ('a',"c"),  ('u',"r"), ('a',"tc"),  // 78
+        ('u',"r"),       ('a',"tc"), ('u',"r"), ('a',"tx"), ('u',"x"), ('a',"tcc"), // 84
+        ('u',"rr"),      ('a',"tc"), ('u',"r"), ('a',"tx"), ('u',"x"),              // 90
+    ];
+
+    /// The rejection the API returned for [`PREFIX_MISMATCH_SHAPE`].
+    const PREFIX_MISMATCH_ERROR: &str =
+        "api error: invalid_request_error: messages.89.content.0: Invalid `signature` in \
+         `thinking` block. The block is bound to a different conversation. Remove the block, or \
+         set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\". That setting \
+         requires the `thinking-binding-controls-2026-08-01` value in the `anthropic-beta` \
+         header. A message older than `messages.0.content.2` differs from when this block was \
+         created.";
+
+    /// Messages for [`PREFIX_MISMATCH_SHAPE`], with each thinking block signed
+    /// `sig_<message index>`.
+    fn prefix_mismatch_messages() -> Vec<types::Message> {
+        PREFIX_MISMATCH_SHAPE
+            .iter()
+            .enumerate()
+            .map(|(idx, &(role, blocks))| {
+                let content = blocks
+                    .chars()
+                    .map(|kind| match kind {
+                        't' => make_thinking("thought", &format!("sig_{idx}")),
+                        'c' => make_tool_use("tu"),
+                        'r' => make_tool_result("tu"),
+                        _ => make_text("filler"),
+                    })
+                    .collect();
+
+                let role = if role == 'a' {
+                    MessageRole::Assistant
+                } else {
+                    MessageRole::User
+                };
+
+                msg(role, content)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn detects_prefix_mismatch_error() {
+        let error = StreamError::other(PREFIX_MISMATCH_ERROR);
+        assert_eq!(
+            classify_thinking_rejection(&error),
+            Some(ThinkingRejection::PrefixMismatch)
+        );
+    }
+
+    /// A prefix mismatch names the first invalid block by its index in the
+    /// `messages` array, and the thinking blocks after it are invalid too.
+    ///
+    /// The five blocks of the turn at messages 75 to 87 precede the named block
+    /// and keep their signatures.
+    #[test]
+    fn prefix_mismatch_strips_the_named_block_and_every_later_one() {
+        let request = request(prefix_mismatch_messages());
+        assert_eq!(request.messages.len(), 95);
+
+        let error = StreamError::other(PREFIX_MISMATCH_ERROR);
+
+        let patches = patches_for(&request, &error).unwrap();
+
+        assert_eq!(patch_targets(&patches), [
+            ("anthropic_thinking_signature", "sig_89"),
+            ("anthropic_thinking_signature", "sig_91"),
+            ("anthropic_thinking_signature", "sig_93"),
+        ]);
+    }
+
+    /// The notice counts the blocks the repair strips, which for a prefix
+    /// mismatch can be more than the one block the API named.
+    #[test]
+    fn prefix_mismatch_repair_tells_the_user_what_is_dropped() {
+        let request = request(prefix_mismatch_messages());
+        let error = StreamError::other(PREFIX_MISMATCH_ERROR);
+
+        let (notice, patches) = thinking_repair(&request, &error).unwrap();
+
+        assert_eq!(patches.len(), 3);
+        assert_eq!(
+            notice,
+            "Anthropic rejected earlier reasoning because the conversation before it changed. \
+             Retrying without 3 reasoning blocks; later requests omit that reasoning too, and the \
+             model may redo it."
+        );
+    }
+
+    #[test]
+    fn unmodifiable_turn_repair_tells_the_user_what_is_dropped() {
+        let request = request(vec![
+            msg(MessageRole::User, vec![make_text("first")]),
+            msg(MessageRole::Assistant, vec![
+                make_redacted("r0"),
+                make_thinking("t1", "sig_1"),
+                make_tool_use("tu1"),
+            ]),
+            msg(MessageRole::User, vec![make_tool_result("tu1")]),
+        ]);
+
+        let error = StreamError::other(
+            "api error: invalid_request_error: `thinking` or `redacted_thinking` blocks in the \
+             latest assistant message cannot be modified.",
+        );
+
+        let (notice, patches) = thinking_repair(&request, &error).unwrap();
+
+        assert_eq!(patches.len(), 2);
+        assert_eq!(
+            notice,
+            "Anthropic rejected earlier reasoning because the latest assistant turn was modified. \
+             Retrying without 2 reasoning blocks; later requests omit that reasoning too, and the \
+             model may redo it."
+        );
+    }
+
+    /// `messages.3` is the fourth message of the request, whose first block is
+    /// `s2`.
+    /// As a logical-turn index, 3 would name the turn at message 9 and leave
+    /// `s2` to `s4` in the request.
+    #[test]
+    fn prefix_mismatch_position_is_an_array_index() {
+        let request = request(tool_use_conversation());
+
+        let error = StreamError::other(
+            "api error: invalid_request_error: messages.3.content.0: Invalid `signature` in \
+             `thinking` block. The block is bound to a different conversation.",
+        );
+
+        let patches = patches_for(&request, &error).unwrap();
+
+        assert_eq!(patch_targets(&patches), [
+            ("anthropic_thinking_signature", "s2"),
+            ("anthropic_thinking_signature", "s3"),
+            ("anthropic_thinking_signature", "s4"),
+            ("anthropic_thinking_signature", "s5"),
+            ("anthropic_thinking_signature", "s6"),
+            ("anthropic_thinking_signature", "s7"),
+        ]);
+    }
+
+    /// With no position, no block is known to be valid, so every thinking block
+    /// is stripped in one patch set and the repair takes one round.
+    #[test]
+    fn prefix_mismatch_without_a_position_strips_every_thinking_block() {
+        let request = request(tool_use_conversation());
+
+        let error = StreamError::other(
+            "api error: invalid_request_error: Invalid `signature` in `thinking` block. The block \
+             is bound to a different conversation.",
+        );
+
+        let patches = patches_for(&request, &error).unwrap();
+
+        assert_eq!(patch_targets(&patches), [
+            ("anthropic_thinking_signature", "s1"),
+            ("anthropic_thinking_signature", "s2"),
+            ("anthropic_thinking_signature", "s3"),
+            ("anthropic_thinking_signature", "s4"),
+            ("anthropic_thinking_signature", "s5"),
+            ("anthropic_thinking_signature", "s6"),
+            ("anthropic_thinking_signature", "s7"),
+        ]);
+    }
+
+    /// `messages.1.content.1` is a text block, so the position does not
+    /// identify a thinking block and is treated as unusable.
+    #[test]
+    fn prefix_mismatch_naming_a_non_thinking_block_strips_every_thinking_block() {
+        let request = request(tool_use_conversation());
+
+        let error = StreamError::other(
+            "api error: invalid_request_error: messages.1.content.1: Invalid `signature` in \
+             `thinking` block. The block is bound to a different conversation.",
+        );
+
+        let patches = patches_for(&request, &error).unwrap();
+
+        assert_eq!(patch_targets(&patches), [
+            ("anthropic_thinking_signature", "s1"),
+            ("anthropic_thinking_signature", "s2"),
+            ("anthropic_thinking_signature", "s3"),
+            ("anthropic_thinking_signature", "s4"),
+            ("anthropic_thinking_signature", "s5"),
+            ("anthropic_thinking_signature", "s6"),
+            ("anthropic_thinking_signature", "s7"),
+        ]);
     }
 }
 

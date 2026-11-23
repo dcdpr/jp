@@ -125,3 +125,34 @@ So does a credential fallback to another account
 Both are lost reasoning with no notice to the user.
 
 Source: https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-23T15:38:31Z
+
+Confirmed against the API on 2026-11-20 and 2026-11-23, with `claude-fable-5-2`
+and an API key:
+
+- A changed attachment is enough to trigger the 400.
+  Attachments are prepended to the first user message, and the error named
+  `messages.0.content.2`, the `Current Date` attachment.
+  Every thinking block produced after it was rejected as `bound to a different
+  conversation`.
+- This workspace's `default` persona attaches `cmd://date?arg=+%Y-%m-%d`.
+  A conversation continued on a later day therefore changes its first message,
+  which is the example Anthropic's prefix-check page uses.
+- On the subscription (ACP) route the same changing attachment produced no error
+  and no repair across two invocations.
+  What Claude Code does with the mismatched blocks is unknown, so the model may
+  lose that reasoning there without any notice.
+- Thinking produced on the subscription and replayed with an API key drew no
+  error on the first API-key request.
+  That fits the documented silent drop for blocks from another account.
+
+T-1p4mce7 fixes the reactive repair: a prefix mismatch costs one rejected
+request and prints a notice, where it used to cost one request per
+thinking-bearing turn.
+The repair still drops the reasoning of every turn after the change.
+Predicting the mismatch removes the rejected request; only a stable first
+message, `system`, and `tools` keep the reasoning.
