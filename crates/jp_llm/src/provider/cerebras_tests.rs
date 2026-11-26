@@ -7,7 +7,11 @@ use jp_conversation::{
 use reqwest_eventsource::Error as SseError;
 
 use super::*;
-use crate::{provider::openai_compat::StreamChunk, query::Truncation};
+use crate::{
+    provider::openai_compat::StreamChunk,
+    query::Truncation,
+    tests::test_support::{TestRequest, run_test},
+};
 
 /// Regression: a model absent from the table must still request the parsed
 /// reasoning format.
@@ -231,7 +235,7 @@ async fn test_unknown_model_auto_omits_effort() -> jp_test::Result {
     // No table entry, so support is unknown and `auto` defers the effort.
     let details = ModelDetails::empty(id.clone());
 
-    let request = crate::test::TestRequest::chat(PROVIDER)
+    let request = TestRequest::chat(PROVIDER)
         .model(id)
         .model_details(details)
         .reasoning(Some(
@@ -239,7 +243,7 @@ async fn test_unknown_model_auto_omits_effort() -> jp_test::Result {
         ))
         .chat_request("What is 2 + 2?");
 
-    crate::test::run_test(PROVIDER, jp_test::function_name!(), Some(request)).await
+    run_test(PROVIDER, jp_test::function_name!(), Some(request)).await
 }
 
 /// Records a live request for a model absent from the table with reasoning
@@ -252,7 +256,7 @@ async fn test_unknown_model_off_sends_none() -> jp_test::Result {
     let id: ModelIdConfig = "cerebras/gemma-4-31b".parse().unwrap();
     let details = ModelDetails::empty(id.clone());
 
-    let request = crate::test::TestRequest::chat(PROVIDER)
+    let request = TestRequest::chat(PROVIDER)
         .model(id)
         .model_details(details)
         .reasoning(Some(
@@ -260,7 +264,7 @@ async fn test_unknown_model_off_sends_none() -> jp_test::Result {
         ))
         .chat_request("What is 2 + 2?");
 
-    crate::test::run_test(PROVIDER, jp_test::function_name!(), Some(request)).await
+    run_test(PROVIDER, jp_test::function_name!(), Some(request)).await
 }
 
 fn sse_message(data: &str) -> SseEvent {

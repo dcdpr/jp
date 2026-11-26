@@ -21,13 +21,14 @@ use jp_conversation::{
 };
 use jp_test::mock::{Snap, Vcr};
 use jp_tool::{ToolDefinition, ToolDocs};
+use serde_json::{Map, Value};
 
 use crate::{
     error::StreamErrorKind,
     event::{Event, FinishReason},
     event_builder::EventBuilder,
     model::ModelDetails,
-    provider::{ProviderTestRoute, provider_test_support},
+    provider::{ProviderTestRoute, number_ids, provider_test_support},
     query::{ChatQuery, Truncation},
 };
 
@@ -46,7 +47,7 @@ use crate::{
 /// behavior.
 /// What playback verifies instead is the request: a cassette matches on its
 /// recorded body, so a change to what JP sends fails the test on its own.
-fn assert_tool_calls_match_schema(tools: &[ToolDefinition], events: &[TestEvent]) {
+pub(super) fn assert_tool_calls_match_schema(tools: &[ToolDefinition], events: &[TestEvent]) {
     for event in events {
         let TestEvent::Flushed(event) = event else {
             continue;
@@ -485,7 +486,7 @@ pub async fn run_test_mode(
     requests: impl IntoIterator<Item = TestRequest>,
     mode: ProviderTestMode,
 ) -> jp_test::Result {
-    crate::test::run_chat_completion_mode(
+    run_chat_completion_mode(
         test_name,
         provider,
         LlmProviderConfig::default(),
@@ -518,7 +519,7 @@ pub async fn run_chat_completion(
 /// directory name (e.g. `JP_TEST_UPSTREAM_VLLM` or
 /// `JP_TEST_UPSTREAM_OPENAI_SUBSCRIPTION`).
 /// Ignored during playback.
-fn upstream_env(provider: ProviderId, mode: ProviderTestMode) -> String {
+pub(super) fn upstream_env(provider: ProviderId, mode: ProviderTestMode) -> String {
     format!(
         "JP_TEST_UPSTREAM_{}",
         fixture_dir(provider, mode).to_uppercase()
@@ -935,84 +936,110 @@ pub(crate) fn test_model_details(id: ProviderId) -> ModelDetails {
     provider_test_support(id).api().model()
 }
 
-// This module is the test harness itself, so its own tests live here rather
-// than in the sibling `_tests.rs` file the crate uses for production modules.
-#[cfg(test)]
-mod harness_tests {
-    use jp_conversation::event::ToolCallRequest;
-    use serde_json::{Map, json};
+/// The body of an insta snapshot, after its `---` delimited header.
+///
+/// Lines may end in `\r\n`: a Windows checkout converts the fixtures unless
+/// told otherwise.
+pub(crate) fn snapshot_body(raw: &str) -> Option<&str> {
+    let mut offset = 0;
+    let mut delimiters = 0;
 
-    use super::*;
+    for line in raw.split_inclusive('\n') {
+        offset += line.len();
 
-    fn tool_call(arguments: Map<String, serde_json::Value>) -> TestEvent {
-        TestEvent::Flushed(ConversationEvent::new(
-            EventKind::ToolCallRequest(ToolCallRequest::new(
-                "call_1".to_owned(),
-                "run_me".to_owned(),
-                arguments,
-            )),
-            Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
-        ))
+        if line.trim_end_matches(['\r', '\n']) == "---" {
+            delimiters += 1;
+            if delimiters == 2 {
+                return Some(&raw[offset..]);
+            }
+        } else if delimiters == 0 {
+            // The header has to open the file.
+            return None;
+        }
     }
 
-    fn run_me() -> Vec<ToolDefinition> {
-        vec![ToolDefinition {
-            name: "run_me".to_owned(),
-            docs: ToolDocs::default(),
-            parameters: json!({
-                "type": "object",
-                "properties": { "foo": { "type": "string" } },
-                "required": []
-            }),
-        }]
+    None
+}
+
+/// Reduce a recorded conversation to what two billing routes must agree on.
+///
+/// Kept: the order and kind of events, what the user asked, which tools were
+/// called, what they returned, and which call each result answers.
+///
+/// Dropped, since two runs never share them:
+///
+/// - Timestamps and provider metadata.
+/// - The model's wording, reasoning, structured answers, and chosen tool
+///   arguments; only the kind of answer is kept.
+/// - Config deltas, which the harness writes when it points a route at its own
+///   model.
+/// - Tool call ids, which the host mints; they are numbered instead, so a
+///   result answering the wrong call still shows.
+///
+/// A run of answers of one kind is collapsed into one, since the model decides
+/// how many items to split its answer into.
+pub(crate) fn project_conversation(conversation: &Value) -> Value {
+    let mut events: Vec<Value> = vec![];
+
+    for event in conversation
+        .get("events")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(projected) = project_event(event) else {
+            continue;
+        };
+
+        if projected.get("type") == Some(&Value::from("chat_response"))
+            && events.last() == Some(&projected)
+        {
+            continue;
+        }
+
+        events.push(projected);
     }
 
-    #[test]
-    fn a_declared_argument_passes() {
-        let arguments = json!({
-          "foo": "x"
-        })
-        .as_object()
-        .cloned()
-        .unwrap();
+    let mut events = Value::Array(events);
+    number_ids(&mut events, &["id"]);
 
-        assert_tool_calls_match_schema(&run_me(), &[tool_call(arguments)]);
+    events
+}
+
+/// One event as [`project_conversation`] keeps it, or `None` when dropped.
+fn project_event(event: &Value) -> Option<Value> {
+    let kind = event.get("type")?.as_str()?;
+    let mut kept = Map::new();
+    kept.insert("type".to_owned(), Value::from(kind));
+
+    let copy = |kept: &mut Map<String, Value>, keys: &[&str]| {
+        for key in keys {
+            if let Some(value) = event.get(*key) {
+                kept.insert((*key).to_owned(), value.clone());
+            }
+        }
+    };
+
+    match kind {
+        "config_delta" => return None,
+
+        // Reasoning is optional output: whether the model summarizes its
+        // thinking at all varies between runs.
+        "chat_response" if event.get("reasoning").is_some() => return None,
+
+        "chat_response" => {
+            let variant = ["message", "data"]
+                .into_iter()
+                .find(|key| event.get(*key).is_some())
+                .unwrap_or("unknown");
+            kept.insert("variant".to_owned(), Value::from(variant));
+        }
+
+        "chat_request" => copy(&mut kept, &["content", "schema"]),
+        "tool_call_request" => copy(&mut kept, &["id", "name"]),
+        "tool_call_response" => copy(&mut kept, &["id", "content", "is_error"]),
+        _ => copy(&mut kept, &["id"]),
     }
 
-    /// The shape a provider produces when the schema never reached the model: a
-    /// well-formed call naming an argument the tool does not have.
-    #[test]
-    #[should_panic(expected = "undeclared argument")]
-    fn an_invented_argument_fails() {
-        let arguments = json!({
-          "command": "ls"
-        })
-        .as_object()
-        .cloned()
-        .unwrap();
-
-        assert_tool_calls_match_schema(&run_me(), &[tool_call(arguments)]);
-    }
-
-    // One variable per route, so pointing one self-hosted provider at a remote
-    // server leaves every other provider recording against its own endpoint.
-    #[test]
-    fn each_route_reads_its_own_upstream_variable() {
-        assert_eq!(
-            upstream_env(ProviderId::Vllm, ProviderTestMode::Api),
-            "JP_TEST_UPSTREAM_VLLM"
-        );
-        assert_eq!(
-            upstream_env(ProviderId::Llamacpp, ProviderTestMode::Api),
-            "JP_TEST_UPSTREAM_LLAMACPP"
-        );
-        assert_eq!(
-            upstream_env(ProviderId::Openai, ProviderTestMode::Api),
-            "JP_TEST_UPSTREAM_OPENAI"
-        );
-        assert_eq!(
-            upstream_env(ProviderId::Openai, ProviderTestMode::Subscription),
-            "JP_TEST_UPSTREAM_OPENAI_SUBSCRIPTION"
-        );
-    }
+    Some(Value::Object(kept))
 }

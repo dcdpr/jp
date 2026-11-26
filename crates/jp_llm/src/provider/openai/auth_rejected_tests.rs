@@ -13,8 +13,12 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
-use super::{Openai, Provider as _, STREAMING_UNSUPPORTED};
-use crate::{StreamError, StreamErrorKind, model::ModelDetails, query::ChatQuery};
+use crate::{
+    StreamError, StreamErrorKind,
+    model::ModelDetails,
+    provider::openai::{Openai, Provider as _, STREAMING_UNSUPPORTED},
+    query::ChatQuery,
+};
 
 /// Two variables the environment always holds, standing in for two API keys.
 const WORK_KEY_ENV: &str = if cfg!(windows) { "USERNAME" } else { "USER" };

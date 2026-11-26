@@ -1,3 +1,33 @@
+#[path = "auth_rejected_tests.rs"]
+mod auth_rejected_tests;
+
+#[path = "fold_tests.rs"]
+mod fold_tests;
+
+#[path = "latency_tests.rs"]
+mod latency_tests;
+
+#[path = "notice_tests.rs"]
+mod notice_tests;
+
+#[path = "parity_tests.rs"]
+mod parity_tests;
+
+#[path = "redeem_tests.rs"]
+mod redeem_tests;
+
+#[path = "subscription_request_tests.rs"]
+mod subscription_request_tests;
+
+#[path = "switchable_tests.rs"]
+mod switchable_tests;
+
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
+#[path = "usage_limit_tests.rs"]
+mod usage_limit_tests;
+
 mod service_tier {
     use jp_config::{
         PartialAppConfig, assistant::tool_choice::ToolChoice, model::parameters::ServiceTier,
@@ -2261,7 +2291,10 @@ mod unknown_model {
         thread::ThreadBuilder,
     };
 
-    use super::super::{ENCRYPTED_CONTENT_KEY, ITEM_ID_KEY, test_support::catalog_model_details};
+    use super::{
+        super::{ENCRYPTED_CONTENT_KEY, ITEM_ID_KEY},
+        test_support::catalog_model_details,
+    };
     use crate::{
         model::{ModelDetails, ReasoningDetails},
         provider::build_request_value,
@@ -3666,7 +3699,7 @@ mod recorded {
     use super::super::{ModelResponse, PROVIDER, map_model};
     use crate::{
         model::ModelDetails,
-        test::{TestRequest, run_test},
+        tests::test_support::{TestRequest, run_test},
     };
 
     /// Catalog `ModelDetails` for a real OpenAI model name, via `map_model` so

@@ -9,8 +9,11 @@ use test_log::test;
 use super::*;
 use crate::{
     query::Truncation,
-    test::{TestRequest, run_test},
+    tests::test_support::{TestRequest, run_test},
 };
+
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
 
 // TODO: Test specific conditions as detailed in
 // <https://ai.google.dev/gemini-api/docs/thought-signatures>:

@@ -15,6 +15,18 @@ use crate::{
     },
 };
 
+#[path = "cut_off_tests.rs"]
+mod cut_off_tests;
+
+#[path = "recorded_tests.rs"]
+mod recorded_tests;
+
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
+#[path = "workflow_tests.rs"]
+mod workflow_tests;
+
 #[test]
 fn qualified_runtime_pair() {
     qualify_versions(b"0.102.0\n", b"2.1.321 (Claude Code)\n").unwrap();

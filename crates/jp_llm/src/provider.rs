@@ -555,12 +555,12 @@ impl ProviderTestSupport for UnsupportedTestRoute {
 #[cfg(test)]
 pub(crate) fn provider_test_support(id: ProviderId) -> &'static dyn ProviderTestSupport {
     match id {
-        ProviderId::Anthropic => &anthropic::test_support::TEST_SUPPORT,
+        ProviderId::Anthropic => &anthropic::tests::test_support::TEST_SUPPORT,
         ProviderId::Cerebras => &cerebras::TEST_SUPPORT,
-        ProviderId::Google => &google::test_support::TEST_SUPPORT,
+        ProviderId::Google => &google::tests::test_support::TEST_SUPPORT,
         ProviderId::Llamacpp => &llamacpp::TEST_SUPPORT,
         ProviderId::Ollama => &ollama::TEST_SUPPORT,
-        ProviderId::Openai => &openai::test_support::TEST_SUPPORT,
+        ProviderId::Openai => &openai::tests::test_support::TEST_SUPPORT,
         ProviderId::Openrouter => &openrouter::TEST_SUPPORT,
         ProviderId::Test => &mock::TEST_SUPPORT,
         ProviderId::Vllm => &vllm::TEST_SUPPORT,
@@ -570,13 +570,4 @@ pub(crate) fn provider_test_support(id: ProviderId) -> &'static dyn ProviderTest
 }
 
 #[cfg(test)]
-#[path = "provider/tool_decoding_tests.rs"]
-mod tool_decoding_tests;
-
-#[cfg(test)]
-#[path = "provider_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "provider/compaction_request_tests.rs"]
-mod compaction_request_tests;

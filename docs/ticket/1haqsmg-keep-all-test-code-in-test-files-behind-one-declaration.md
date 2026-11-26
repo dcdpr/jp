@@ -53,7 +53,7 @@ pinned, when `qual` reports it.
 - [x] Audit existing `#[cfg(test)]` sites across the workspace.
 - [x] Write the check, red against the current tree.
 - [x] Convert the `mod.rs` files.
-- [ ] Move trailing test modules into one declaration, and inline test modules
+- [x] Move trailing test modules into one declaration, and inline test modules
       into test files.
 - [ ] Move or remove the test-only items, crate by crate.
 - [ ] Inject the clock, the provider factory, and `grizzly`'s connection opener.
@@ -186,3 +186,18 @@ Counted in full, four files exceed the 800-line `SRP-002` limit:
 `.config/jp/tools/src/code.rs` (1,667), `tool/mcp_executor.rs` (1,188),
 `jp_config/src/lib.rs` (1,014) and `jp_conversation/src/stream.rs` (985).
 `fs/modify_file.rs` comes to 792.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-26T15:59:54Z
+
+Every production file now reaches its tests through one closing declaration, and
+no production file holds an inline test module, with one exception:
+`grizzly/src/db.rs`'s `pub(crate) mod tests { … }`.
+
+That module holds no tests.
+It is `setup_test_schema`, the fixture behind `BearDb::in_memory` and the
+`DbPath::Memory` arm, both of which reference it from production code.
+It moves to `db/tests/test_support` with the connection-opener injection, which
+removes both references; moving it first would rewrite them twice.

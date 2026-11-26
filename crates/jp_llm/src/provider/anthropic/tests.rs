@@ -22,8 +22,14 @@ use test_log::test;
 use super::*;
 use crate::{
     query::Truncation,
-    test::{TestRequest, run_test},
+    tests::test_support::{TestRequest, run_test},
 };
+
+#[path = "fallback_tests.rs"]
+mod fallback_tests;
+
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
 
 const MAGIC_STRING: &str = "ANTHROPIC_MAGIC_STRING_TRIGGER_REDACTED_THINKING_46C9A13E193C177646C7398A98432ECCCE4C1253D5E2D82641AC0E52CC2876CB";
 

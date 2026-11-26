@@ -21,10 +21,11 @@ use tokio::{
 };
 use tracing_subscriber::{layer::SubscriberExt as _, registry};
 
-use super::{super::recorded_tests::UsageCapture, *};
+use super::*;
 use crate::{
     error::StreamErrorKind,
     event::{EventPart, FinishReason},
+    provider::anthropic::acp::tests::test_support::UsageCapture,
 };
 
 fn prepared() -> PreparedRequest {

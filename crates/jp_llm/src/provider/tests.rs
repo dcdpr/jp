@@ -11,11 +11,17 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::{
     error::StreamErrorKind,
-    test::{
+    tests::test_support::{
         ProviderTestMode, TestEvent, TestRefusal, TestRequest, fixture_attachment, run_test_mode,
         test_model_details,
     },
 };
+
+#[path = "compaction_request_tests.rs"]
+mod compaction_request_tests;
+
+#[path = "tool_decoding_tests.rs"]
+mod tool_decoding_tests;
 
 /// Generate every provider's recorded suite, once per billing route.
 ///

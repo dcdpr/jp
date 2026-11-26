@@ -14,17 +14,19 @@ use jp_config::{
 use jp_credentials::PROVIDER_ANTHROPIC;
 use serde_json::Value;
 
-use super::{
-    Anthropic, BetaFeatures, CLAUDE_CODE_IDENTITY_LINE, IDENTITY_LINE_OVERRIDE, create_request,
-    http,
-};
 use crate::{
     credential::Credential,
     error::Result,
     model::{ModelDetails, ReasoningDetails},
     provider::{
-        ApiTestRoute, DynProvider, ProviderTestRoute, ProviderTestSupport, first_stored_profile,
-        notices::SeenNotices, number_ids, replay_credential_env,
+        ApiTestRoute, DynProvider, ProviderTestRoute, ProviderTestSupport,
+        anthropic::{
+            Anthropic, BetaFeatures, CLAUDE_CODE_IDENTITY_LINE, IDENTITY_LINE_OVERRIDE,
+            create_request, http,
+        },
+        first_stored_profile,
+        notices::SeenNotices,
+        number_ids, replay_credential_env,
     },
     query::ChatQuery,
 };

@@ -7,23 +7,20 @@
 //! actually does, and write the recording back.
 //! Same switch and same fixture root as the workspace's HTTP cassettes.
 //!
-//! The recording is the only non-circular evidence that [`super::schema`]
-//! spells the protocol's field names correctly: those types are written by
-//! hand, and a fixture written from the same reading of the spec would agree
-//! with them whether or not the adapter does.
+//! The recording is the only non-circular evidence that [`schema`] spells the
+//! protocol's field names correctly: those types are written by hand, and a
+//! fixture written from the same reading of the spec would agree with them
+//! whether or not the adapter does.
 //!
 //! `live.jsonl` does not cover a tool host, so it has no
 //! `session/request_permission` requests or tool-call session updates.
 //! Capturing those requires a recording with tools enabled: `cut_off_tests`
 //! records against a stub tool server, and `RECORD=1 jp query` records against
 //! the JP MCP Host.
+//!
+//! [`schema`]: crate::provider::anthropic::acp::schema
 
-use std::{
-    collections::BTreeMap,
-    env, fmt,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{collections::BTreeMap, time::Duration};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use datetime_literal::datetime;
@@ -33,89 +30,27 @@ use jp_conversation::{
     event::{ChatRequest, ChatResponse, ConversationEvent},
     thread::ThreadBuilder,
 };
-use jp_credentials::{CATEGORY_LLM, CredentialSecret, CredentialStore, PROVIDER_ANTHROPIC};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-use tracing::{
-    Event as TracingEvent, Subscriber,
-    field::{Field, Visit},
-    instrument::WithSubscriber as _,
-};
-use tracing_subscriber::{
-    Layer,
-    layer::{Context, SubscriberExt as _},
-    registry,
-};
+use tracing::instrument::WithSubscriber as _;
+use tracing_subscriber::{layer::SubscriberExt as _, registry};
 use uuid::Uuid;
 
-use super::{
-    Error,
-    cassette::{self, Framed, Recorded},
-    inspect, model_details, options,
-    schema::agent_method,
-    served_models,
-    transcript::PreparedRequest,
-    transport::{self, NativeArtifact, Transport},
-};
 use crate::{
     error::{StreamError, StreamErrorKind},
     event::{Event, EventPart, FinishReason},
-    query::{ChatQuery, QueryContext},
+    provider::anthropic::acp::{
+        Error,
+        cassette::{self, Framed, Recorded},
+        inspect, model_details, options,
+        schema::agent_method,
+        served_models,
+        tests::test_support::{UsageCapture, context, only_connection, recording_login},
+        transcript::PreparedRequest,
+        transport::{self, NativeArtifact, Transport},
+    },
+    query::ChatQuery,
 };
-
-/// Return the Claude Code login directory to use when recording fixtures.
-///
-/// Picks the lexicographically first subscription profile registered via `jp
-/// provider llm auth login anthropic`.
-/// Returns `None` if no subscription profile is registered, falling back to
-/// Claude Code's default login.
-pub(super) fn recording_login() -> Option<Utf8PathBuf> {
-    let document = CredentialStore::file_default().ok()?.load().ok()?;
-    document
-        .profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC)?
-        .iter()
-        .filter_map(|(name, credential)| match &credential.secret {
-            CredentialSecret::External { directory } => Some((name, directory)),
-            _ => None,
-        })
-        .min_by_key(|(name, _)| *name)
-        .map(|(_, directory)| directory.clone())
-}
-
-/// Test-only observer of the production diagnostic event, never conversation
-/// metadata.
-#[derive(Clone, Default)]
-pub(super) struct UsageCapture(Arc<Mutex<Option<Value>>>);
-
-impl UsageCapture {
-    pub(super) fn snapshot(&self) -> Option<Value> {
-        self.0.lock().unwrap().clone()
-    }
-}
-
-struct UsageVisitor(Option<Value>);
-impl Visit for UsageVisitor {
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        if field.name() == "usage" {
-            self.0 = Some(
-                serde_json::from_str(&format!("{value:?}")).expect("usage diagnostic must be JSON"),
-            );
-        }
-    }
-}
-
-impl<S: Subscriber> Layer<S> for UsageCapture {
-    fn on_event(&self, event: &TracingEvent<'_>, _: Context<'_, S>) {
-        if event.metadata().target() != "jp_llm::provider::anthropic::acp::transport" {
-            return;
-        }
-        let mut visitor = UsageVisitor(None);
-        event.record(&mut visitor);
-        if let Some(value) = visitor.0 {
-            *self.0.lock().unwrap() = Some(value);
-        }
-    }
-}
 
 fn query(policy: CachePolicy, tag: &str) -> ChatQuery {
     let mut config = AppConfig::new_test();
@@ -153,14 +88,6 @@ fn query(policy: CachePolicy, tag: &str) -> ChatQuery {
         .build()
         .unwrap()
         .into()
-}
-
-pub(super) fn context() -> QueryContext {
-    QueryContext {
-        root: Utf8PathBuf::from_path_buf(env::current_dir().unwrap()).unwrap(),
-        mcp_endpoint: None,
-        invocation: None,
-    }
 }
 
 /// Mode-specific inputs to `transport::drive` (live vs. replayed).
@@ -418,13 +345,6 @@ async fn cache_reconstruction() {
     );
     assert_eq!(tokens(&off, "cache_read_input_tokens"), 0);
     assert_eq!(tokens(&off, "cache_creation_input_tokens"), 0);
-}
-
-pub(super) fn only_connection(name: &str) -> Vec<Framed> {
-    let read = cassette::read(name).unwrap_or_else(|error| panic!("{error}"));
-    let mut scripts = cassette::connections(read);
-    assert_eq!(scripts.len(), 1, "`{name}` should hold one connection");
-    scripts.remove(0)
 }
 
 /// Under `RECORD=1`, opens a session against the installed adapter without

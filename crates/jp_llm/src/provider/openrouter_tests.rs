@@ -4,7 +4,11 @@ use jp_test::{Result, function_name};
 use serde_json::json;
 
 use super::*;
-use crate::{model::ReasoningDetails, query::Truncation, test::TestRequest};
+use crate::{
+    model::ReasoningDetails,
+    query::Truncation,
+    tests::test_support::{TestRequest, run_chat_completion},
+};
 
 macro_rules! test_all_models {
         ($($fn:ident),* $(,)?) => {
@@ -931,7 +935,7 @@ async fn run_test(
     test_name: impl AsRef<str>,
     requests: impl IntoIterator<Item = TestRequest>,
 ) -> Result {
-    crate::test::run_chat_completion(
+    run_chat_completion(
         test_name,
         ProviderId::Openrouter,
         LlmProviderConfig::default(),

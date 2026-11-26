@@ -1617,8 +1617,4 @@ fn is_function_response_content(content: &types::Content) -> bool {
 }
 
 #[cfg(test)]
-pub(crate) mod test_support;
-
-#[cfg(test)]
-#[path = "google_tests.rs"]
-mod tests;
+pub(super) mod tests;
