@@ -108,6 +108,13 @@ and tools remain configured in JP.
 
 ### Flow selection and migration
 
+> [!NOTE]
+> T-19mv6rh removed the `direct` flow and the `subscription_flow` setting.
+> Subscription entries always go through ACP, and `jp provider llm auth login
+> anthropic` no longer accepts `--direct` or `--setup-token`.
+> A config file that sets `subscription_flow` fails to load; a conversation that
+> stored it loads without it.
+
 `subscription_flow` selects the transport implementation for `subscription`
 authentication entries without changing the billing kind, model, or service
 tier.

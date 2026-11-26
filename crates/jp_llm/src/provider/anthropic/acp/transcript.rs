@@ -95,7 +95,7 @@ impl PreparedRequest {
                 .beta_headers
                 .clone(),
         );
-        let (mut request, _, _) = create_request(model, query, true, &beta, false)?;
+        let (mut request, _, _) = create_request(model, query, true, &beta)?;
         let system_prompt = match request.system.take() {
             Some(System::String(text)) => text,
             Some(System::Content(blocks)) => blocks

@@ -5154,26 +5154,6 @@ set: []
 help: Some("Store a long-lived setup token read from the first line of stdin, instead of running the browser login")
 long_help: Some("Store a long-lived setup token read from the first line of stdin, instead of running the browser login.\n\nRun the provider's token command, then paste the value it prints at JP's prompt; the prompt names the command and the token's shape. A token command that runs interactively cannot be the source of a pipe, since a pipeline's stages all start at once; piping from a non-interactive source (a clipboard tool, a file) works.")
 
-### direct
-short: None
-long: Some("direct")
-visible_aliases: []
-hidden_aliases: []
-short_aliases: None
-index: None
-action: SetTrue
-num_args: Some(0)
-value_type: bool
-possible_values: []
-value_names: None
-value_delimiter: None
-default_values: ["false"]
-help_heading: None
-conflicts: ["config_dir"]
-set: []
-help: Some("Opt in to direct Anthropic subscription tokens and their account-policy risk. Requires `--setup-token`. Queries also require `subscription_flow=direct`")
-long_help: None
-
 ### config_dir
 short: None
 long: Some("config-dir")

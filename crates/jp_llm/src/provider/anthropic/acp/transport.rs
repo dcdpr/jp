@@ -532,7 +532,7 @@ pub(super) async fn drive(
             },
             _ = tick.tick() => {
                 // Anthropic can buffer an entire argument value. Keep the same
-                // liveness policy as the direct flow while that block is open.
+                // liveness policy as the API-key route while that block is open.
                 let pending = state.lock().unwrap_or_else(PoisonError::into_inner).has_tool_activity();
                 if pending {
                     emit(&heartbeat, vec![Event::KeepAlive]).await.map_err(Error::Protocol)?;

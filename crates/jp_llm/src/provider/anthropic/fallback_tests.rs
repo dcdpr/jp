@@ -130,7 +130,7 @@ fn exhausted() -> EventStream {
 #[tokio::test]
 async fn acp_stream_advances_before_requesting_a_host_rebuild() {
     let (provider, model, store) = provider(&["sub:sub", "sub:sub2", "api_key"]);
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, exhausted())
         .collect::<Vec<_>>()
@@ -152,7 +152,7 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
             .kind,
         StreamErrorKind::SubscriptionExhausted
     );
-    let next = provider.resolve(model.name()).await.unwrap();
+    let next = provider.resolve(model.name()).unwrap();
     assert_eq!(
         next.selected.as_ref().map(|selected| &selected.entry),
         Some(&AuthEntry::Subscription(Some("sub2".into())))
@@ -182,7 +182,7 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
         events.last().unwrap().as_ref().unwrap_err().kind,
         StreamErrorKind::CredentialChanged
     );
-    let next = provider.resolve(model.name()).await.unwrap();
+    let next = provider.resolve(model.name()).unwrap();
     assert_eq!(
         next.selected.map(|selected| selected.entry),
         Some(AuthEntry::ApiKey(None))
@@ -193,7 +193,7 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
 #[tokio::test]
 async fn acp_stream_moves_only_the_exhausted_family_to_the_next_credential() {
     let (provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
-    let attempt = provider.resolve(&model.id.name).await.unwrap();
+    let attempt = provider.resolve(&model.id.name).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, family_refused("sonnet"))
         .collect::<Vec<_>>()
@@ -204,14 +204,14 @@ async fn acp_stream_moves_only_the_exhausted_family_to_the_next_credential() {
     );
 
     for refused in ["claude-sonnet-5", "claude-sonnet-5-5"] {
-        let next = provider.resolve(refused).await.unwrap();
+        let next = provider.resolve(refused).unwrap();
         assert_eq!(
             next.selected.map(|selected| selected.entry),
             Some(AuthEntry::Subscription(Some("sub2".into()))),
             "{refused}"
         );
     }
-    let other = provider.resolve("claude-opus-5").await.unwrap();
+    let other = provider.resolve("claude-opus-5").unwrap();
     assert_eq!(
         other.selected.map(|selected| selected.entry),
         Some(AuthEntry::Subscription(Some("sub".into())))
@@ -234,7 +234,7 @@ async fn a_family_scoped_refusal_switches_a_model_with_a_display_name() {
     // The API's model listing sets `display_name`; credential routing must key
     // on `model.id.name` so family-scoped cooldowns still match.
     model.display_name = Some("Claude Sonnet 5".into());
-    let attempt = provider.resolve(&model.id.name).await.unwrap();
+    let attempt = provider.resolve(&model.id.name).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, family_refused("sonnet"))
         .collect::<Vec<_>>()
@@ -268,7 +268,7 @@ async fn a_family_scoped_refusal_switches_a_model_with_a_display_name() {
 #[tokio::test]
 async fn acp_stream_keeps_exhaustion_terminal_without_an_authorized_fallback() {
     let (provider, model, _) = provider(&["sub:sub"]);
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, exhausted())
         .collect::<Vec<_>>()
@@ -283,7 +283,7 @@ async fn acp_stream_keeps_exhaustion_terminal_without_an_authorized_fallback() {
 #[tokio::test]
 async fn acp_stream_does_not_switch_for_ordinary_rate_limits() {
     let (provider, model, store) = provider(&["sub:sub", "sub:sub2", "api_key"]);
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let input: EventStream = Box::pin(stream::iter(vec![Err(StreamError::rate_limit(None))]));
     let events = provider
         .with_acp_fallback(&model, attempt, input)
@@ -297,7 +297,6 @@ async fn acp_stream_does_not_switch_for_ordinary_rate_limits() {
     assert_eq!(
         provider
             .resolve(model.name())
-            .await
             .unwrap()
             .selected
             .map(|selected| selected.entry),
@@ -319,7 +318,7 @@ async fn acp_stream_does_not_switch_for_ordinary_rate_limits() {
 #[tokio::test]
 async fn acp_exhaustion_of_the_inherited_login_is_terminal() {
     let (provider, model, _) = provider(&["subscription", "api_key"]);
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, exhausted())
         .collect::<Vec<_>>()
@@ -331,7 +330,6 @@ async fn acp_exhaustion_of_the_inherited_login_is_terminal() {
     assert_eq!(
         provider
             .resolve(model.name())
-            .await
             .unwrap()
             .selected
             .map(|selected| selected.entry),
@@ -343,7 +341,7 @@ async fn acp_exhaustion_of_the_inherited_login_is_terminal() {
 async fn acp_exhaustion_is_terminal_when_the_cooldown_cannot_be_written() {
     let backend = Arc::new(Freezable::default());
     let (provider, model, store) = provider_on(&["sub:sub", "sub:sub2"], backend.clone());
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     backend.read_only.store(true, Ordering::SeqCst);
     let events = provider
         .with_acp_fallback(&model, attempt, exhausted())
@@ -372,11 +370,10 @@ async fn rebuild_switch_between_api_keys_is_refused() {
         ("a".into(), SET_ENV_VAR.into()),
         ("b".into(), SET_ENV_VAR.into()),
     ]));
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let error = StreamError::new(StreamErrorKind::InsufficientQuota, "out of credits");
     let next = provider
         .advance(&attempt, &error, model.name())
-        .await
         .expect("the second key can serve this request");
     assert_eq!(
         next.selected.map(|selected| selected.entry),
@@ -385,7 +382,6 @@ async fn rebuild_switch_between_api_keys_is_refused() {
     assert!(
         provider
             .advance_for_rebuild(&attempt, &error, model.name())
-            .await
             .is_none()
     );
 }

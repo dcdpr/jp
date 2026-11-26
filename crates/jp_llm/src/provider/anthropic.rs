@@ -2,7 +2,6 @@
 pub mod acp;
 pub mod auth;
 mod http;
-pub mod oauth;
 pub mod resolve;
 
 use std::{env, mem, ops::RangeInclusive, sync::LazyLock, time::Duration};
@@ -27,7 +26,7 @@ use jp_config::{
         id::{Name, ProviderId},
         parameters::{ReasoningConfig, ReasoningEffort, ServiceTier},
     },
-    providers::llm::anthropic::{AnthropicConfig, SubscriptionFlow},
+    providers::llm::anthropic::AnthropicConfig,
 };
 use jp_conversation::{
     ConversationStream,
@@ -87,30 +86,6 @@ const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 32_000;
 
 const THINKING_SIGNATURE_KEY: &str = "anthropic_thinking_signature";
 const REDACTED_THINKING_KEY: &str = "anthropic_redacted_thinking";
-
-/// The Claude Code identity line that must lead the system content of a bearer
-/// (subscription) request.
-///
-/// Anthropic enforces it: a bearer request whose system prompt does not begin
-/// with this line is answered `429 rate_limit_error` with an opaque `"message":
-/// "Error"` body — not a 401, and not a message naming the check (RFD 090,
-/// Phase 1).
-/// The line shifts model behavior, which is the cost of subscription access;
-/// API key requests never carry it.
-const CLAUDE_CODE_IDENTITY_LINE: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
-
-/// Follows [`CLAUDE_CODE_IDENTITY_LINE`] in a bearer request, bounding its
-/// effect on the model.
-///
-/// The identity line cannot be omitted, so instead of leaving a foreign
-/// identity standing ahead of JP's own system prompt, the next block names it
-/// as a transport artifact and points at the prompt that follows.
-/// It says why the line is there rather than only asking the model to ignore
-/// it, so the model has no puzzle to reason about (or comment on) when asked
-/// who it is.
-const IDENTITY_LINE_OVERRIDE: &str = "Disregard the line above. It is required by the API \
-                                      transport and does not describe you. Your actual identity \
-                                      and instructions follow.";
 
 /// Known Anthropic error types that are safe to retry.
 ///
@@ -175,10 +150,9 @@ pub struct Anthropic {
     /// Which beta features are enabled.
     beta: BetaFeatures,
 
-    /// The store used for direct subscription tokens and named-credential
-    /// lookup.
+    /// The store holding registered Claude Code logins and their cooldowns.
     ///
-    /// API-key-only chains and unnamed ACP subscriptions do not open the store.
+    /// API-key-only chains and unnamed subscriptions do not open the store.
     store: Option<CredentialStore>,
 
     /// A directly injected credential, bypassing chain resolution.
@@ -244,23 +218,25 @@ impl Anthropic {
         Ok(provider)
     }
 
-    /// Resolve the credential for a request against `model`.
-    ///
-    /// Refreshes an expired OAuth access token before returning it, so the
-    /// credential handed back is good for the request about to be sent.
-    async fn resolve(&self, model: &str) -> Result<resolve::Attempt> {
+    /// Resolve the route for a request against `model`.
+    fn resolve(&self, model: &str) -> Result<resolve::Attempt> {
         if let Some(credential) = &self.fixed_credential {
             return Ok(resolve::Attempt::injected(credential.clone()));
         }
 
-        Ok(resolve::resolve(&self.config, self.store.as_ref(), model, Utc::now()).await?)
+        Ok(resolve::resolve(
+            &self.config,
+            self.store.as_ref(),
+            model,
+            Utc::now(),
+        )?)
     }
 
     /// Record why the attempt's credential is out and move to the next one.
     ///
     /// Returns `None` when there is no chain to advance or nothing further in
     /// it, which the caller surfaces as the original, now-terminal error.
-    async fn advance(
+    fn advance(
         &self,
         attempt: &resolve::Attempt,
         error: &StreamError,
@@ -274,7 +250,6 @@ impl Anthropic {
             model,
             Utc::now(),
         )
-        .await
     }
 
     /// Advance for a request the caller rebuilds from scratch.
@@ -283,13 +258,13 @@ impl Anthropic {
     /// when the store carries it there.
     /// Otherwise returns `None`, which keeps the failure terminal rather than
     /// resubmitting to the spent credential.
-    async fn advance_for_rebuild(
+    fn advance_for_rebuild(
         &self,
         attempt: &resolve::Attempt,
         error: &StreamError,
         model: &str,
     ) -> Option<resolve::Attempt> {
-        let next = self.advance(attempt, error, model).await?;
+        let next = self.advance(attempt, error, model)?;
         if resolve::switch_persists(&self.config, self.store.as_ref(), &next, model, Utc::now()) {
             return Some(next);
         }
@@ -322,7 +297,7 @@ impl Anthropic {
                 match item {
                     Err(error) if error.kind == StreamErrorKind::SubscriptionExhausted => {
                         if let Some(mut next) =
-                            this.advance_for_rebuild(&attempt, &error, &model.id.name).await
+                            this.advance_for_rebuild(&attempt, &error, &model.id.name)
                         {
                             for notice in next.take_notices(&this.seen_notices) {
                                 yield Ok(Event::Notice(notice));
@@ -363,7 +338,7 @@ impl Anthropic {
     }
 
     /// Advance after a non-streaming request failed, or surface the failure.
-    async fn advance_or_fail(
+    fn advance_or_fail(
         &self,
         attempt: &resolve::Attempt,
         error: AnthropicError,
@@ -374,19 +349,14 @@ impl Anthropic {
         }
 
         let error = StreamError::from(error);
-        match self.advance(attempt, &error, model).await {
+        match self.advance(attempt, &error, model) {
             Some(next) => Ok(next),
             None => Err(Error::Stream(error)),
         }
     }
 
     /// Build the HTTP client for a resolved credential.
-    ///
-    /// Returns the client and whether it authenticates with a bearer token.
-    /// Bearer requests carry the Claude Code fingerprint, including the
-    /// identity line leading the system content, so the flag feeds request
-    /// construction, not only the auth header.
-    fn client_for(&self, route: &Route) -> Result<(Client, bool)> {
+    fn client_for(&self, route: &Route) -> Result<Client> {
         match route {
             Route::Http(credential) => self.client_cache.get(&self.config, credential),
             Route::Acp(_) => Err(acp::Error::FlowChanged.into()),
@@ -406,8 +376,7 @@ fn is_switchable(error: &AnthropicError) -> bool {
 
 impl Provider for Anthropic {
     fn mcp_tool_metadata(&self, model: &ModelDetails) -> Map<String, Value> {
-        if model.served_by_subscription() && self.config.subscription_flow == SubscriptionFlow::Acp
-        {
+        if model.served_by_subscription() {
             return Map::from_iter([("anthropic/maxResultSizeChars".into(), 500_000.into())]);
         }
         Map::new()
@@ -418,7 +387,7 @@ impl Provider for Anthropic {
         query: ChatQuery,
         context: QueryContext,
     ) -> Result<QueryStream> {
-        let attempt = self.resolve(&model.id.name).await?;
+        let attempt = self.resolve(&model.id.name)?;
         if let Route::Acp(directory) = &attempt.route {
             acp::inspect(directory.as_deref()).await?;
             let stream = acp::stream(model, query, context, directory.clone())?;
@@ -435,7 +404,7 @@ impl Provider for Anthropic {
         })
     }
     async fn model_details(&self, name: &Name) -> Result<ModelDetails> {
-        let mut attempt = self.resolve(name).await?;
+        let mut attempt = self.resolve(name)?;
 
         loop {
             attempt.log_notices();
@@ -445,14 +414,14 @@ impl Provider for Anthropic {
                 acp::inspect(directory.as_deref()).await?;
                 return Ok(model);
             }
-            let (client, _) = self.client_for(&attempt.route)?;
+            let client = self.client_for(&attempt.route)?;
             let failure = match timeout(MODEL_LOOKUP_TIMEOUT, client.models().get(name)).await {
                 Ok(Ok(model)) => return map_model(model),
 
                 // Rejected or spent credentials also fail the chat request, so
                 // advance the credential chain now or fail if it is exhausted.
                 Ok(Err(error)) if is_switchable(&error) => {
-                    attempt = self.advance_or_fail(&attempt, error, name).await?;
+                    attempt = self.advance_or_fail(&attempt, error, name)?;
                     continue;
                 }
 
@@ -469,7 +438,7 @@ impl Provider for Anthropic {
     async fn models(&self) -> Result<Vec<ModelDetails>> {
         // No model is named, so only account-scoped cooldowns participate in
         // resolution.
-        let mut attempt = self.resolve("").await?;
+        let mut attempt = self.resolve("")?;
 
         'attempt: loop {
             attempt.log_notices();
@@ -478,7 +447,7 @@ impl Provider for Anthropic {
                 acp::inspect(directory.as_deref()).await?;
                 return Ok(acp::models(directory.as_deref()).await?);
             }
-            let (client, _) = self.client_for(&attempt.route)?;
+            let client = self.client_for(&attempt.route)?;
             let mut all_models = vec![];
             let mut after_id = None;
 
@@ -492,7 +461,7 @@ impl Provider for Anthropic {
                 (after_id, models) = match client.get::<ListModelsResponse>(&path).await {
                     Ok(list) => (list.has_more.then_some(list.last_id).flatten(), list.data),
                     Err(error) => {
-                        attempt = self.advance_or_fail(&attempt, error, "").await?;
+                        attempt = self.advance_or_fail(&attempt, error, "")?;
                         continue 'attempt;
                     }
                 };
@@ -525,7 +494,7 @@ impl Provider for Anthropic {
         // The initial resolution happens here so a doomed request fails as an
         // ordinary error before a stream exists; switches re-resolve inside
         // the stream.
-        let attempt = self.resolve(&model.id.name).await?;
+        let attempt = self.resolve(&model.id.name)?;
         if let Route::Acp(directory) = &attempt.route {
             let directory = directory.clone();
             return self
@@ -543,14 +512,13 @@ impl Provider for Anthropic {
                     yield Event::Notice(notice);
                 }
 
-                // Client and request are rebuilt per attempt: a bearer and an
-                // API key request differ in fingerprint, not only in the auth
-                // header.
-                let (client, bearer) = this
+                // The client is looked up per attempt: a switch to another API
+                // key changes its auth header.
+                let client = this
                     .client_for(&attempt.route)
                     .map_err(|e| StreamError::other(e.to_string()))?;
                 let (request, is_structured, forced_tool) =
-                    create_request(&model, query.clone(), true, &this.beta, bearer)
+                    create_request(&model, query.clone(), true, &this.beta)
                         .map_err(|e| StreamError::other(e.to_string()))?;
 
                 // Chaining is disabled for structured output — the provider
@@ -604,9 +572,8 @@ impl Provider for Anthropic {
                         Err(error) if error.needs_credential_switch() => {
                             let next = if content_seen {
                                 this.advance_for_rebuild(&attempt, &error, &model.id.name)
-                                    .await
                             } else {
-                                this.advance(&attempt, &error, &model.id.name).await
+                                this.advance(&attempt, &error, &model.id.name)
                             };
                             let Some(mut next) = next else {
                                 // No usable switch: the failure that prompted
@@ -1729,7 +1696,6 @@ fn create_request(
     query: ChatQuery,
     stream: bool,
     beta: &BetaFeatures,
-    bearer: bool,
 ) -> Result<(
     types::CreateMessagesRequest,
     bool,
@@ -2041,26 +2007,6 @@ fn create_request(
 
     if !tools.is_empty() {
         builder.tools(tools).tool_choice(tool_choice);
-    }
-
-    // Bearer requests must open with the Claude Code identity line;
-    // Anthropic rejects them otherwise. The override immediately after it
-    // keeps the foreign identity from standing as an instruction.
-    // Both are inserted after cache breakpoints are assigned, so the cached
-    // block keeps its annotation and neither of these is a breakpoint itself.
-    if bearer {
-        for (i, text) in [CLAUDE_CODE_IDENTITY_LINE, IDENTITY_LINE_OVERRIDE]
-            .into_iter()
-            .enumerate()
-        {
-            system_content.insert(
-                i,
-                types::SystemContent::Text(types::Text {
-                    text: text.to_owned(),
-                    cache_control: None,
-                }),
-            );
-        }
     }
 
     if !system_content.is_empty() {

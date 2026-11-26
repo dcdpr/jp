@@ -19,13 +19,11 @@ situations, add model aliases, and start using newly released models without
 updating JP.
 No lock-in.
 
-## Anthropic subscription flows
+## Anthropic subscriptions
 
-`providers.llm.anthropic.subscription_flow` selects `acp` (the default) or
-`direct` for subscription entries in the authentication chain.
-API-key entries always use the existing HTTP implementation and require no
-external runtime.
-Model IDs and `--auth` syntax are unchanged.
+Subscription entries in the authentication chain send requests through Claude
+Code's ACP adapter, `claude-agent-acp`.
+API-key entries use Anthropic's HTTP API and require no external runtime.
 
 ACP compatibility checks require `claude-agent-acp` 0.102.0 with Claude Code
 2.1.321 and an active Pro, Max, or Ultra login:
@@ -92,7 +90,7 @@ Temperature, top-p, top-k, stop words, service tiers other than `off`, and
 custom model parameters have no ACP mapping.
 Non-default values are ignored with a warning in tracing output; they do not
 prevent the query.
-Compatibility failures do not switch to `direct` or to paid API access.
+Compatibility failures do not switch to paid API access.
 If Claude Code substitutes a `<persisted-output>` file reference for a tool
 result, JP reports the loss instead of accepting it silently.
 There is no automatic file read-back or reconstruction for that case in v0.1;
@@ -185,11 +183,9 @@ reports an exhausted subscription window:
 
 ```toml
 [providers.llm.anthropic]
-subscription_flow = "acp"
 auth = ["sub:personal", "sub:work", "api_key"]
 ```
 
-JP shares the direct flow's scoped cooldowns and chain advancement.
 A spent account is skipped until its reported reset, or for 30 minutes when no
 reset is available.
 Model-specific windows do not block other model families.
@@ -198,7 +194,6 @@ The cooldown is stored across invocations and appears in `auth list`.
 Including `api_key` authorizes paid API access after the subscriptions are
 spent.
 Omit it to stop when the subscription chain is exhausted.
-ACP never switches to direct subscription-token access.
 Runtime setup failures, model errors, and ordinary rate limits without
 subscription-quota evidence do not change accounts.
 Warnings and rejected extra-usage allowances are not themselves subscription
@@ -224,8 +219,8 @@ For ACP subscriptions, `assistant.request.cache = "off"` explicitly disables
 caching.
 Every other value leaves caching and retention to Claude Code; JP sends no TTL
 override.
-There is no `auto` value, and direct HTTP flows keep their own existing
-cache-policy behavior.
+There is no `auto` value.
+API-key requests keep their own cache-policy behavior.
 
 JP removes inherited cache environment overrides from the launched process.
 Claude Code's own defaults and managed policy decide retention when caching is
@@ -238,28 +233,6 @@ Runtime aggregate totals are separate from main-request usage and must not be
 added to it.
 SDK dollar estimates are not subscription charges or quota percentages.
 See the [qualification procedure] for the diagnostic format.
-
-### Direct subscription access
-
-Direct token login requires explicit opt-in:
-
-```sh
-jp provider llm auth login anthropic --name personal --direct --setup-token
-```
-
-Queries using those tokens must also opt in:
-
-```toml
-[providers.llm.anthropic]
-auth = ["subscription"]
-subscription_flow = "direct"
-```
-
-This keeps JP-stored credentials and the existing direct HTTP behavior.
-It carries Anthropic account-policy risk; explicit configuration does not make
-it a vendor-sanctioned route.
-Existing credentials are not deleted or imported into Claude Code.
-Named subscriptions remain available with this flow.
 
 [back to README]
 

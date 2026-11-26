@@ -217,12 +217,11 @@ fn a_changed_user_turn_is_caught() {
     );
 }
 
-/// `input` names a tool call's arguments in one dialect and the whole
-/// conversation in another, so no shared reading of it could be right.
+/// `input` holds OpenAI's whole conversation, while other dialects use the same
+/// key for a tool call's arguments, which the model chooses.
 #[test]
-fn input_is_read_as_each_dialect_means_it() {
+fn openai_input_is_read_as_the_conversation() {
     let openai = provider_test_support(ProviderId::Openai);
-    let anthropic = provider_test_support(ProviderId::Anthropic);
 
     let conversation = json!({
         "input": [{ "type": "message", "role": "user", "content": "hello" }]
@@ -235,75 +234,5 @@ fn input_is_read_as_each_dialect_means_it() {
             .map(Vec::len),
         Some(1),
         "OpenAI's conversation must not be mistaken for a tool call's arguments"
-    );
-
-    let call = |arguments| {
-        json!({
-            "messages": [{
-                "role": "assistant",
-                "content": [{
-                    "type": "tool_use", "id": "toolu_x", "name": "run_me", "input": arguments
-                }]
-            }]
-        })
-    };
-
-    assert_eq!(
-        anthropic.project_request(&call(json!({ "bar": "foo" }))),
-        anthropic.project_request(&call(json!({ "bar": "foo", "foo": "foo" }))),
-        "the arguments a model chose vary between runs"
-    );
-}
-
-/// Anthropic reaches one host both ways, so its dialects differ only by the
-/// identity line its subscription transport mandates.
-#[test]
-fn anthropics_identity_line_is_projected_away() {
-    let support = provider_test_support(ProviderId::Anthropic);
-
-    let api = json!({
-        "system": [{ "type": "text", "text": "You are JP." }],
-        "messages": [{ "role": "user", "content": "hello" }]
-    });
-    let subscription = json!({
-        "system": [
-            {
-                "type": "text",
-                "text": "You are Claude Code, Anthropic's official CLI for Claude."
-            },
-            { "type": "text", "text": "You are JP." }
-        ],
-        "messages": [{ "role": "user", "content": "hello" }]
-    });
-
-    assert_eq!(
-        support.project_request(&api),
-        support.project_request(&subscription)
-    );
-}
-
-/// The identity line is stripped; the prompt it precedes is not.
-#[test]
-fn anthropics_projection_keeps_the_real_system_prompt() {
-    let support = provider_test_support(ProviderId::Anthropic);
-
-    let api = json!({
-        "system": [{ "type": "text", "text": "You are JP." }],
-        "messages": [{ "role": "user", "content": "hello" }]
-    });
-    let subscription = json!({
-        "system": [
-            {
-                "type": "text",
-                "text": "You are Claude Code, Anthropic's official CLI for Claude."
-            },
-            { "type": "text", "text": "You are someone else." }
-        ],
-        "messages": [{ "role": "user", "content": "hello" }]
-    });
-
-    assert_ne!(
-        support.project_request(&api),
-        support.project_request(&subscription)
     );
 }

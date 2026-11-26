@@ -187,15 +187,6 @@ async fn tool_call_reasoning(
     run_test_mode(provider, test_name, requests, mode).await
 }
 
-/// Whether new cases are recorded for `provider` on `mode`.
-///
-/// Anthropic's subscription route records with a direct subscription token,
-/// which is not an authorized use of the subscription, so no new recordings are
-/// made against it.
-fn records_new_cases(provider: ProviderId, mode: ProviderTestMode) -> bool {
-    !(provider == ProviderId::Anthropic && mode == ProviderTestMode::Subscription)
-}
-
 fn tool_calls(history: &[ConversationEventWithConfig]) -> Vec<&ToolCallRequest> {
     history
         .iter()
@@ -270,7 +261,7 @@ async fn tool_call_parallel(
     test_name: &str,
     mode: ProviderTestMode,
 ) -> Result {
-    if !records_new_cases(provider, mode) || NO_PARALLEL_TOOL_CALLS.contains(&provider) {
+    if NO_PARALLEL_TOOL_CALLS.contains(&provider) {
         return Ok(());
     }
 
@@ -319,10 +310,6 @@ async fn tool_call_nested_arguments(
     test_name: &str,
     mode: ProviderTestMode,
 ) -> Result {
-    if !records_new_cases(provider, mode) {
-        return Ok(());
-    }
-
     let requests = vec![
         TestRequest::chat(provider)
             // The follow-up turn requires an answer, so the prompt asks for
@@ -390,10 +377,6 @@ async fn tool_call_nested_arguments(
 /// Verify that the provider accepts an error [`ToolCallResponse`] and returns a
 /// follow-up answer.
 async fn tool_call_error(provider: ProviderId, test_name: &str, mode: ProviderTestMode) -> Result {
-    if !records_new_cases(provider, mode) {
-        return Ok(());
-    }
-
     let requests = vec![
         // The follow-up turn requires an answer, so the prompt asks for one:
         // asked only to run the tool, Gemini answered the error with nothing.
@@ -413,10 +396,6 @@ async fn tool_call_without_parameters(
     test_name: &str,
     mode: ProviderTestMode,
 ) -> Result {
-    if !records_new_cases(provider, mode) {
-        return Ok(());
-    }
-
     let requests = vec![
         TestRequest::chat(provider)
             .chat_request("Call the `ping` tool.")
@@ -473,10 +452,6 @@ const SERVES_ANY_MODEL: &[ProviderId] = &[ProviderId::Llamacpp];
 /// Clones the route's valid [`ModelDetails`] and replaces only the model name
 /// so the request is not rejected for unrelated parameter mismatches.
 async fn unknown_model(provider: ProviderId, test_name: &str, mode: ProviderTestMode) -> Result {
-    if !records_new_cases(provider, mode) {
-        return Ok(());
-    }
-
     let support = provider_test_support(provider);
     let mut details = match mode {
         ProviderTestMode::Subscription => support.subscription().map(ProviderTestRoute::model),
@@ -665,16 +640,13 @@ fn preflight_passes_when_credentials_present() {
 /// supposed to exist are asserted here.
 #[test]
 fn providers_offer_the_routes_their_suites_record() {
-    for (id, plan) in [
-        (ProviderId::Anthropic, "Claude Pro/Max"),
-        (ProviderId::Openai, "a ChatGPT plan"),
-    ] {
-        let support = crate::provider::provider_test_support(id);
-        assert!(
-            support.subscription().is_some(),
-            "{id} sells {plan}, so its subscription suite must run"
-        );
-    }
+    // Anthropic's subscription goes through Claude Code's ACP adapter, which
+    // records through its own cassettes rather than this suite.
+    let support = crate::provider::provider_test_support(ProviderId::Openai);
+    assert!(
+        support.subscription().is_some(),
+        "openai sells a ChatGPT plan, so its subscription suite must run"
+    );
 }
 
 // Recording a subscription suite authenticates through the credential store,
