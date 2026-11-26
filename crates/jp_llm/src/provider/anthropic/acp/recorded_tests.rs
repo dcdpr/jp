@@ -41,7 +41,10 @@ use crate::{
     event::{Event, EventPart, FinishReason},
     provider::anthropic::acp::{
         Error,
-        cassette::{self, Framed, Recorded},
+        cassette::{
+            self, Framed,
+            tests::test_support::{self as replay, Recorded},
+        },
         inspect, model_details, options,
         schema::agent_method,
         served_models,
@@ -302,8 +305,8 @@ async fn cache_reconstruction() {
     let mut scripts = if recording {
         Vec::new()
     } else {
-        let read = cassette::read("live").unwrap_or_else(|error| panic!("{error}"));
-        let scripts = cassette::connections(read);
+        let read = replay::read("live").unwrap_or_else(|error| panic!("{error}"));
+        let scripts = replay::connections(read);
         assert_eq!(
             scripts.len(),
             3,

@@ -28,7 +28,7 @@ use crate::{
     event::{Event, FinishReason},
     event_builder::EventBuilder,
     model::ModelDetails,
-    provider::{ProviderTestRoute, number_ids, provider_test_support},
+    provider::tests::test_support::{ProviderTestRoute, number_ids, provider_test_support},
     query::{ChatQuery, Truncation},
 };
 

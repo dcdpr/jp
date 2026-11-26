@@ -1,10 +1,7 @@
 use std::{future, time::Duration};
 
 use async_stream::try_stream;
-use base64::Engine as _;
-use chrono::NaiveDate;
 use futures::{StreamExt as _, TryStreamExt as _, pin_mut, stream};
-use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::tool_choice::ToolChoice,
     model::{
@@ -13,22 +10,18 @@ use jp_config::{
     },
     providers::llm::openrouter::OpenrouterConfig,
 };
-use jp_conversation::{
-    ConversationStream,
-    event::{ChatResponse, ConversationEvent, EventKind},
-    thread::{Thread, ThreadParts, text_attachments_to_xml},
-};
+use jp_conversation::event::ConversationEvent;
 use jp_openrouter::{
     Client,
     types::{
         self,
-        chat::{CacheControl, Content, FilePayload, Message},
-        request::{self, JsonSchemaFormat, RequestMessage, ResponseFormat},
+        chat::Message,
+        request::{self, JsonSchemaFormat, ResponseFormat},
         response::{
             self, ChatCompletion as OpenRouterChunk, FinishReason, ReasoningDetails,
             ReasoningDetailsFormat, ReasoningDetailsKind,
         },
-        tool::{self, FunctionCall, Tool, ToolCall, ToolCallType, ToolFunction},
+        tool::{self, Tool, ToolFunction},
     },
 };
 use jp_tool::ToolDefinition;
@@ -43,7 +36,6 @@ use crate::{
     error::{Result, StreamErrorKind, looks_like_quota_error},
     event::{self, Event, EventPart, ToolCallPart},
     event_builder::EventBuilder,
-    model::ReasoningDetails as ModelReasoningDetails,
     provider::{
         Provider,
         openai::{fits_strict_subset, parameters_with_decoding},
@@ -52,6 +44,12 @@ use crate::{
     query::ChatQuery,
     stream::with_tool_call_keepalive,
 };
+
+mod messages;
+mod models;
+
+use messages::{RequestMessages, convert_conversation_events};
+use models::map_models;
 
 static PROVIDER: ProviderId = ProviderId::Openrouter;
 
@@ -665,26 +663,6 @@ fn map_event(
     events
 }
 
-#[cfg(test)]
-impl Openrouter {
-    /// Build the OpenRouter wire request for `query` and serialize it to JSON
-    /// without sending.
-    /// Test-only seam for snapshotting request construction (notably compaction
-    /// projection) across providers.
-    #[expect(
-        clippy::unused_self,
-        reason = "uniform per-provider seam; only some providers read instance state"
-    )]
-    pub(crate) fn request_value(
-        &self,
-        model: &ModelDetails,
-        query: ChatQuery,
-    ) -> Result<serde_json::Value> {
-        let (request, ..) = create_request(model, query)?;
-        Ok(serde_json::to_value(request)?)
-    }
-}
-
 fn convert_tool_choice(choice: ToolChoice) -> tool::ToolChoice {
     match choice {
         ToolChoice::Auto => tool::ToolChoice::Auto,
@@ -904,126 +882,6 @@ fn convert_service_tier(tier: ServiceTier) -> Option<request::ServiceTier> {
     }
 }
 
-/// Map catalog entries to [`ModelDetails`], skipping entries that cannot be
-/// parsed.
-///
-/// The catalog only enriches an already-validated model id with details, and
-/// `model_details` tolerates a model missing from the catalog entirely.
-/// An unparseable *unrelated* entry (e.g. Openrouter's `~`-prefixed rerouted
-/// listings, which violate the model id character set) must therefore not fail
-/// the whole fetch.
-fn map_models(models: Vec<response::Model>) -> Vec<ModelDetails> {
-    models
-        .into_iter()
-        .filter_map(|model| {
-            let id = model.id.clone();
-            map_model(model)
-                .inspect_err(
-                    |error| warn!(id, %error, "Skipping invalid model in Openrouter catalog."),
-                )
-                .ok()
-        })
-        .collect()
-}
-
-// TODO: Manually add a bunch of often-used models.
-fn map_model(model: response::Model) -> Result<ModelDetails> {
-    // An empty parameter list means the catalog reported nothing, which is not
-    // the same as the model supporting nothing.
-    let structured_output = (!model.supported_parameters.is_empty()).then(|| {
-        model
-            .supported_parameters
-            .iter()
-            .any(|p| p == "structured_outputs")
-    });
-    let reasoning = derive_reasoning(&model);
-
-    Ok(ModelDetails {
-        id: (PROVIDER, model.id).try_into()?,
-        display_name: Some(model.name),
-        // The serving provider's window, which may be smaller than the model's
-        // own, is what a request actually gets.
-        context_window: model
-            .top_provider
-            .context_length
-            .or(Some(model.context_length)),
-        max_output_tokens: model.top_provider.max_completion_tokens,
-        reasoning,
-        // Not `created`, which is when the model was listed on OpenRouter rather
-        // than a training cutoff.
-        knowledge_cutoff: model
-            .knowledge_cutoff
-            .as_deref()
-            .and_then(parse_knowledge_cutoff),
-        deprecated: None,
-        structured_output,
-        prefill: None,
-        subscription: None,
-        features: vec![],
-    })
-}
-
-/// Parse a catalog knowledge cutoff, reported as `YYYY-MM-DD`.
-///
-/// An unparseable value is treated as absent rather than failing the listing:
-/// the catalog is shared across many upstream providers and one malformed date
-/// must not drop the whole model.
-fn parse_knowledge_cutoff(raw: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(raw, "%Y-%m-%d")
-        .inspect_err(|error| debug!(%raw, %error, "Ignoring unparseable knowledge cutoff."))
-        .ok()
-}
-
-/// Derive reasoning support from a model's advertised capabilities.
-///
-/// Returns `None` when the model claims a reasoning parameter without
-/// describing it, leaving support unknown rather than guessing a ladder.
-fn derive_reasoning(model: &response::Model) -> Option<ModelReasoningDetails> {
-    let Some(reasoning) = &model.reasoning else {
-        // An empty parameter list means the catalog reported nothing, so support
-        // stays unknown. Without this guard `all` holds vacuously and an
-        // unreported model reads as "known: does not reason".
-        if model.supported_parameters.is_empty() {
-            return None;
-        }
-
-        // No reasoning block. A model that also advertises no reasoning
-        // parameter does not reason; anything else is unknown.
-        return model
-            .supported_parameters
-            .iter()
-            .all(|p| p != "reasoning" && p != "reasoning_effort")
-            .then(ModelReasoningDetails::unsupported);
-    };
-
-    // A reasoning block naming no efforts describes nothing, so support stays
-    // unknown rather than becoming a known ladder with no rungs. Building one
-    // would let `custom_reasoning_config` fall through to `xlow` and send a
-    // `minimal` effort the catalog never announced.
-    if reasoning.supported_efforts.is_empty() {
-        return None;
-    }
-
-    let supports = |effort: &str| reasoning.supported_efforts.iter().any(|e| e == effort);
-
-    let details = ModelReasoningDetails::leveled(
-        supports("minimal") || supports("xlow"),
-        supports("low"),
-        supports("medium"),
-        supports("high"),
-        supports("xhigh"),
-        supports("max"),
-    );
-
-    // `mandatory` is the one capability field any provider reports that maps
-    // directly onto reasoning being impossible to turn off.
-    Some(if reasoning.mandatory {
-        details.always_on()
-    } else {
-        details
-    })
-}
-
 impl From<types::response::ErrorResponse> for Error {
     fn from(error: types::response::ErrorResponse) -> Self {
         Self::OpenRouter(jp_openrouter::Error::Api {
@@ -1048,212 +906,6 @@ impl TryFrom<&OpenrouterConfig> for Openrouter {
         .with_base_url(config.base_url.clone());
 
         Ok(client)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize)]
-pub struct RequestMessages(pub Vec<RequestMessage>);
-
-impl TryFrom<(&ModelIdConfig, Thread)> for RequestMessages {
-    type Error = Error;
-
-    fn try_from((model_id, thread): (&ModelIdConfig, Thread)) -> Result<Self> {
-        let ThreadParts {
-            system_parts,
-            attachments,
-            events,
-        } = thread.into_parts();
-
-        let mut messages = vec![];
-
-        // Cache breakpoints on system parts:
-        // - Always cache the first part (index 0)
-        // - Cache the last part
-        let mut system_content = vec![];
-        let last_idx = system_parts.len().saturating_sub(1);
-
-        for (i, text) in system_parts.into_iter().enumerate() {
-            let cache = i == 0 || i == last_idx;
-            system_content.push(Content::Text {
-                text,
-                cache_control: cache.then_some(CacheControl::Ephemeral),
-            });
-        }
-
-        if !system_content.is_empty() {
-            messages.push(Message::default().with_content(system_content).system());
-        }
-
-        // All attachments go in a user message before conversation events.
-        let mut attachment_blocks = vec![];
-
-        // Text attachments as XML to preserve source metadata.
-        if let Some(xml) = text_attachments_to_xml(&attachments)? {
-            attachment_blocks.push(Content::Text {
-                text: xml,
-                cache_control: None,
-            });
-        }
-
-        // Binary attachments, each preceded by a label.
-        for attachment in &attachments {
-            if let AttachmentContent::Binary { data, media_type } = &attachment.content {
-                let b64 = base64::engine::general_purpose::STANDARD.encode(data);
-
-                attachment_blocks.push(Content::Text {
-                    text: format!("[Attached file: {}]", attachment.source),
-                    cache_control: None,
-                });
-
-                if media_type.starts_with("image/") {
-                    attachment_blocks.push(Content::image_data_uri(format!(
-                        "data:{media_type};base64,{b64}",
-                    )));
-                } else {
-                    // OpenRouter accepts arbitrary files via its file content
-                    // type. For models that don't support file input natively,
-                    // OpenRouter parses the file server-side.
-                    attachment_blocks.push(Content::File {
-                        file: FilePayload {
-                            filename: attachment.source.clone(),
-                            file_data: format!("data:{media_type};base64,{b64}"),
-                        },
-                    });
-                }
-            }
-        }
-
-        if !attachment_blocks.is_empty() {
-            messages.push(Message::default().with_content(attachment_blocks).user());
-        }
-
-        messages.extend(convert_events(events));
-
-        // Only Anthropic and Google models support explicit caching.
-        if !model_id.name.starts_with("anthropic") && !model_id.name.starts_with("google") {
-            trace!(
-                slug = %model_id.name,
-                "Model does not support caching directives, disabling cache."
-            );
-            for m in &mut messages {
-                m.content_mut().iter_mut().for_each(Content::disable_cache);
-            }
-        }
-
-        Ok(RequestMessages(messages))
-    }
-}
-
-/// Converts conversation events into OpenRouter request messages.
-///
-/// Expects a pre-filtered stream (internal events already removed by
-/// [`Thread::into_parts`]).
-fn convert_events(events: ConversationStream) -> Vec<RequestMessage> {
-    let messages = events
-        .into_iter()
-        .flat_map(|event| convert_event_kind(event.event.kind))
-        .collect();
-
-    coalesce_assistant_messages(messages)
-}
-
-fn convert_conversation_events(events: Vec<ConversationEvent>) -> Vec<RequestMessage> {
-    let messages = events
-        .into_iter()
-        .flat_map(|event| convert_event_kind(event.kind))
-        .collect();
-
-    coalesce_assistant_messages(messages)
-}
-
-/// Combine the separately stored parts of one assistant response.
-///
-/// Chat Completions requests require content and parallel tool calls from one
-/// model response to share one assistant message.
-/// Consecutive assistant messages can be interpreted as a trailing prefill by
-/// Anthropic-compatible endpoints.
-fn coalesce_assistant_messages(messages: Vec<RequestMessage>) -> Vec<RequestMessage> {
-    messages
-        .into_iter()
-        .fold(Vec::new(), |mut messages, message| {
-            match (messages.last_mut(), message) {
-                (
-                    Some(RequestMessage::Assistant(previous)),
-                    RequestMessage::Assistant(mut next),
-                ) => {
-                    previous.content.append(&mut next.content);
-
-                    if let Some(reasoning) = next.reasoning {
-                        previous
-                            .reasoning
-                            .get_or_insert_default()
-                            .push_str(&reasoning);
-                    }
-
-                    let first_index = previous.tool_calls.len();
-                    previous
-                        .tool_calls
-                        .extend(next.tool_calls.into_iter().enumerate().map(
-                            |(offset, mut tool_call)| {
-                                tool_call.index = first_index + offset;
-                                tool_call
-                            },
-                        ));
-                }
-                (_, message) => messages.push(message),
-            }
-
-            messages
-        })
-}
-
-fn convert_event_kind(kind: EventKind) -> Vec<RequestMessage> {
-    match kind {
-        EventKind::ChatRequest(request) => {
-            vec![Message::default().with_text(request.content).user()]
-        }
-        EventKind::ChatResponse(response) => match response {
-            ChatResponse::Message { message } => {
-                vec![Message::default().with_text(message).assistant()]
-            }
-            ChatResponse::Reasoning { reasoning, .. } => {
-                vec![Message::default().with_reasoning(reasoning).assistant()]
-            }
-            ChatResponse::Structured { data } => {
-                vec![Message::default().with_text(data.to_string()).assistant()]
-            }
-        },
-        EventKind::ToolCallRequest(request) => {
-            let message = Message {
-                tool_calls: vec![ToolCall {
-                    id: Some(request.id.clone()),
-                    index: 0,
-                    kind: ToolCallType::Function,
-                    function: FunctionCall {
-                        name: Some(request.name),
-                        arguments: serde_json::to_string(&request.arguments).ok(),
-                    },
-                }],
-                ..Default::default()
-            };
-
-            vec![message.assistant()]
-        }
-        EventKind::ToolCallResponse(response) => {
-            let content = match response.result {
-                Ok(content) => content,
-                Err(error) => error,
-            };
-
-            vec![RequestMessage::Tool(tool::Message {
-                tool_call_id: response.id,
-                content,
-                name: None,
-            })]
-        }
-        // Internal events are filtered by into_parts(), but we still need
-        // an exhaustive match.
-        _ => vec![],
     }
 }
 
@@ -1300,33 +952,5 @@ impl From<jp_openrouter::Error> for StreamError {
     }
 }
 
-/// OpenRouter's recorded-test route.
 #[cfg(test)]
-pub(crate) static TEST_SUPPORT: super::ApiOnlyTestSupport = super::ApiOnlyTestSupport(&API_ROUTE);
-
-#[cfg(test)]
-static API_ROUTE: super::ApiTestRoute = super::ApiTestRoute {
-    id: ProviderId::Openrouter,
-    base_url: |config| config.openrouter.base_url.clone(),
-    set_base_url: |config, url| config.openrouter.base_url = url,
-    use_replay_credentials: |config| {
-        config.openrouter.api_key_env = super::replay_credential_env().into();
-    },
-    model: || ModelDetails {
-        id: "openrouter/openai/gpt-5-mini".parse().unwrap(),
-        display_name: None,
-        context_window: Some(200_000),
-        max_output_tokens: None,
-        reasoning: None,
-        knowledge_cutoff: None,
-        deprecated: None,
-        structured_output: None,
-        prefill: None,
-        subscription: None,
-        features: vec![],
-    },
-};
-
-#[cfg(test)]
-#[path = "openrouter_tests.rs"]
-mod tests;
+pub(super) mod tests;

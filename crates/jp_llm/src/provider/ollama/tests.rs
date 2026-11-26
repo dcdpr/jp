@@ -4,6 +4,9 @@ use serde_json::json;
 use super::*;
 use crate::query::Truncation;
 
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
 #[test]
 fn an_unknown_model_body_yields_its_message() {
     assert_eq!(

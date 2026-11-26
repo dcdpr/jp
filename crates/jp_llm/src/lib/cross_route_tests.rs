@@ -16,7 +16,7 @@ use saphyr::{LoadableYamlNode as _, Yaml};
 use serde_json::Value;
 
 use super::test_support::{ProviderTestMode, fixture_dir, project_conversation, snapshot_body};
-use crate::provider::provider_test_support;
+use crate::provider::tests::test_support::provider_test_support;
 
 /// Every provider that records a second route, and where each route's fixtures
 /// live.

@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use serde_json::json;
+use test_support::{Recorded, connections, parse, read};
 use tokio::time::timeout;
 
 use super::*;
@@ -16,6 +17,9 @@ use crate::provider::anthropic::acp::{
     rpc::{Handler, Inbound, Request, RpcError, drive},
     transport::{Foreground, Transport as _},
 };
+
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
 
 /// A request with no parameters, standing in for whatever JP sends first.
 #[derive(Serialize)]

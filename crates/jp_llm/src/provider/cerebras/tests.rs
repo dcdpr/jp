@@ -13,6 +13,9 @@ use crate::{
     tests::test_support::{TestRequest, run_test},
 };
 
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
 /// Regression: a model absent from the table must still request the parsed
 /// reasoning format.
 /// Without it, Cerebras returns reasoning inline in `content` wrapped in

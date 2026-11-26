@@ -1841,7 +1841,7 @@ mod create_request {
     use serde_json::{Value, json};
 
     use super::super::{ModelResponse, map_model};
-    use crate::{provider::build_request_value, query::ChatQuery};
+    use crate::{provider::tests::test_support::build_request_value, query::ChatQuery};
 
     /// Build the request body for a one-question conversation on `model`,
     /// created at `created_at`, with the default cache policy.
@@ -2297,7 +2297,7 @@ mod unknown_model {
     };
     use crate::{
         model::{ModelDetails, ReasoningDetails},
-        provider::build_request_value,
+        provider::tests::test_support::build_request_value,
         query::ChatQuery,
     };
 

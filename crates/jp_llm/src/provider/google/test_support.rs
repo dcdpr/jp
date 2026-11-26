@@ -8,9 +8,8 @@ use crate::{
     error::Result,
     model::{ModelDetails, ReasoningDetails},
     provider::{
-        ApiOnlyTestSupport, ApiTestRoute,
         google::{Google, create_request},
-        replay_credential_env,
+        tests::test_support::{ApiOnlyTestSupport, ApiTestRoute, replay_credential_env},
     },
     query::ChatQuery,
 };

@@ -8,7 +8,7 @@
 use jp_config::model::id::ProviderId;
 use serde_json::{Value, json};
 
-use crate::provider::provider_test_support;
+use crate::provider::tests::test_support::provider_test_support;
 
 /// One request in two dialects.
 ///

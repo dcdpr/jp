@@ -824,7 +824,14 @@ async fn runtime_model_rejection_preserves_its_classification() {
             m if m == agent_method::SESSION_LOAD => Ok(json!({})),
             m if m == agent_method::SESSION_SET_CONFIG_OPTION => {
                 assert_eq!(params["configId"], "model");
-                Err(RpcError::invalid_params().data("Unknown model on this account."))
+                Err(RpcError {
+                    // JSON-RPC's "invalid params": the rejection the adapter sends for a
+                    // model the account cannot use.
+                    code: -32602,
+                    message: "Invalid params".into(),
+                    data: None,
+                }
+                .data("Unknown model on this account."))
             }
             other => panic!("unexpected request: {other}"),
         }

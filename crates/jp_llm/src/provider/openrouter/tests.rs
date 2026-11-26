@@ -1,14 +1,25 @@
 use jp_config::providers::llm::LlmProviderConfig;
-use jp_conversation::event::{ChatRequest, ToolCallRequest, ToolCallResponse};
+use jp_conversation::{
+    ConversationStream,
+    event::{ChatRequest, ChatResponse, ToolCallRequest, ToolCallResponse},
+    thread::Thread,
+};
 use jp_test::{Result, function_name};
 use serde_json::json;
 
-use super::*;
+use super::{
+    messages::convert_events,
+    models::{map_model, map_models},
+    *,
+};
 use crate::{
     model::ReasoningDetails,
     query::Truncation,
     tests::test_support::{TestRequest, run_chat_completion},
 };
+
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
 
 macro_rules! test_all_models {
         ($($fn:ident),* $(,)?) => {
@@ -687,7 +698,7 @@ fn test_map_model_derives_capabilities() {
     assert_eq!(details.structured_output, Some(true));
     assert_eq!(
         details.reasoning,
-        Some(ModelReasoningDetails::leveled(
+        Some(ReasoningDetails::leveled(
             false, true, true, true, true, true
         ))
     );
@@ -775,10 +786,7 @@ fn test_map_model_without_reasoning_is_unsupported() {
 
     let details = map_model(model).unwrap();
 
-    assert_eq!(
-        details.reasoning,
-        Some(ModelReasoningDetails::unsupported())
-    );
+    assert_eq!(details.reasoning, Some(ReasoningDetails::unsupported()));
     assert_eq!(details.structured_output, Some(false));
     assert_eq!(details.max_output_tokens, None);
 }

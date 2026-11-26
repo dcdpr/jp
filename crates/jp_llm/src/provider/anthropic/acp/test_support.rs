@@ -17,7 +17,7 @@ use tracing::{
 use tracing_subscriber::{Layer, layer::Context};
 
 use crate::{
-    provider::anthropic::acp::cassette::{self, Framed},
+    provider::anthropic::acp::cassette::{Framed, tests::test_support as replay},
     query::QueryContext,
 };
 
@@ -54,8 +54,8 @@ pub(crate) fn context() -> QueryContext {
 ///
 /// Panics if the cassette cannot be read or holds more than one connection.
 pub(crate) fn only_connection(name: &str) -> Vec<Framed> {
-    let read = cassette::read(name).unwrap_or_else(|error| panic!("{error}"));
-    let mut scripts = cassette::connections(read);
+    let read = replay::read(name).unwrap_or_else(|error| panic!("{error}"));
+    let mut scripts = replay::connections(read);
     assert_eq!(scripts.len(), 1, "`{name}` should hold one connection");
     scripts.remove(0)
 }

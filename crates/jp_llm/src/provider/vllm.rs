@@ -105,26 +105,6 @@ impl Vllm {
     }
 }
 
-#[cfg(test)]
-impl Vllm {
-    /// Build the vLLM wire request for `query` and serialize it to JSON without
-    /// sending.
-    /// Test-only seam for snapshotting request construction (notably compaction
-    /// projection) across providers.
-    #[expect(
-        clippy::unused_self,
-        reason = "uniform per-provider seam; only some providers read instance state"
-    )]
-    pub(crate) fn request_value(
-        &self,
-        model: &ModelDetails,
-        query: ChatQuery,
-    ) -> Result<serde_json::Value, Error> {
-        let (request, ..) = create_request(model, query)?;
-        Ok(request)
-    }
-}
-
 /// Build the JSON request body for the vLLM `/v1/chat/completions` endpoint.
 ///
 /// Returns the request, structured-output flag, and tool argument decoding
@@ -380,35 +360,5 @@ impl TryFrom<&VllmConfig> for Vllm {
     }
 }
 
-/// vLLM's recorded-test route.
 #[cfg(test)]
-pub(crate) static TEST_SUPPORT: super::ApiOnlyTestSupport = super::ApiOnlyTestSupport(&API_ROUTE);
-
-#[cfg(test)]
-static API_ROUTE: super::ApiTestRoute = super::ApiTestRoute {
-    id: ProviderId::Vllm,
-    base_url: |config| config.vllm.base_url.clone(),
-    set_base_url: |config, url| config.vllm.base_url = url,
-    use_replay_credentials: |config| {
-        config.vllm.api_key_env = super::replay_credential_env().into();
-    },
-    // Matches the recording deployment's model and its `max_model_len` context
-    // window.
-    model: || ModelDetails {
-        id: "vllm/Qwen/Qwen3.8-27B-FP8".parse().unwrap(),
-        display_name: None,
-        context_window: Some(1_000_000),
-        max_output_tokens: None,
-        reasoning: None,
-        knowledge_cutoff: None,
-        deprecated: None,
-        structured_output: None,
-        prefill: None,
-        subscription: None,
-        features: vec![],
-    },
-};
-
-#[cfg(test)]
-#[path = "vllm_tests.rs"]
-mod tests;
+pub(super) mod tests;

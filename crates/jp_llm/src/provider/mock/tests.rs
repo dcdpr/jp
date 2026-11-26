@@ -4,6 +4,9 @@ use jp_conversation::{ConversationStream, thread::Thread};
 use super::*;
 use crate::query::Truncation;
 
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
 fn empty_query() -> ChatQuery {
     ChatQuery {
         thread: Thread {

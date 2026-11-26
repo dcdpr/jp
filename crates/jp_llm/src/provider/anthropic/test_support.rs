@@ -19,14 +19,16 @@ use crate::{
     error::Result,
     model::{ModelDetails, ReasoningDetails},
     provider::{
-        ApiTestRoute, DynProvider, ProviderTestRoute, ProviderTestSupport,
+        DynProvider,
         anthropic::{
             Anthropic, BetaFeatures, CLAUDE_CODE_IDENTITY_LINE, IDENTITY_LINE_OVERRIDE,
             create_request, http,
         },
-        first_stored_profile,
         notices::SeenNotices,
-        number_ids, replay_credential_env,
+        tests::test_support::{
+            ApiTestRoute, ProviderTestRoute, ProviderTestSupport, first_stored_profile, number_ids,
+            replay_credential_env,
+        },
     },
     query::ChatQuery,
 };

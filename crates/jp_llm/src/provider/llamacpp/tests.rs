@@ -3,6 +3,9 @@ use jp_config::assistant::tool_choice::ToolChoice;
 use super::*;
 use crate::{provider::openai_compat::StreamChunk, query::Truncation};
 
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
 fn qwen_model() -> LlamacppModel {
     serde_json::from_value(serde_json::json!({
         "id": "unsloth/Qwen3.5-9B-GGUF",

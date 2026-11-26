@@ -25,14 +25,16 @@ use crate::{
     error::Result,
     model::ModelDetails,
     provider::{
-        ApiTestRoute, DynProvider, ProviderTestRoute, ProviderTestSupport, first_stored_profile,
+        DynProvider,
         notices::SeenNotices,
-        number_ids,
         openai::{
             ModelResponse, Openai, PROVIDER, RESET_PROPAGATION_BUDGET, RESET_RETRY_INTERVAL,
             create_request, map_model, prepare_subscription_request, resolve,
         },
-        replay_credential_env,
+        tests::test_support::{
+            ApiTestRoute, ProviderTestRoute, ProviderTestSupport, first_stored_profile, number_ids,
+            replay_credential_env,
+        },
     },
     query::ChatQuery,
 };

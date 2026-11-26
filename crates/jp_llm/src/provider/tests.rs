@@ -7,6 +7,7 @@ use jp_conversation::{
 };
 use jp_test::{Result, function_name};
 use serde_json::{Map, Value, json};
+use test_support::{ProviderTestRoute, provider_test_support};
 
 use super::*;
 use crate::{
@@ -19,6 +20,9 @@ use crate::{
 
 #[path = "compaction_request_tests.rs"]
 mod compaction_request_tests;
+
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
 
 #[path = "tool_decoding_tests.rs"]
 mod tool_decoding_tests;
@@ -675,7 +679,7 @@ fn providers_offer_the_routes_their_suites_record() {
         (ProviderId::Anthropic, "Claude Pro/Max"),
         (ProviderId::Openai, "a ChatGPT plan"),
     ] {
-        let support = crate::provider::provider_test_support(id);
+        let support = provider_test_support(id);
         assert!(
             support.subscription().is_some(),
             "{id} sells {plan}, so its subscription suite must run"

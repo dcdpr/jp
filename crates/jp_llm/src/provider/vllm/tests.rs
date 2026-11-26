@@ -13,6 +13,9 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::query::Truncation;
 
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
 fn qwen_model() -> VllmModel {
     serde_json::from_value(json!({
         "id": "Qwen/Qwen3-8B",

@@ -73,7 +73,7 @@ use crate::{
     event::{Event, EventPart, FinishReason, ToolCallPart},
     event_builder::EventBuilder,
     provider::anthropic::acp::{
-        cassette::{self, Recorded},
+        cassette::{self, tests::test_support::Recorded},
         inspect, model_details, options,
         protocol::SdkNotification,
         rpc::{Handler, Inbound, RpcError},
