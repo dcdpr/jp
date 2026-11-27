@@ -1709,6 +1709,7 @@ dependencies = [
 name = "grizzly"
 version = "0.1.0"
 dependencies = [
+ "assert_matches",
  "clap",
  "directories",
  "jp_tool",

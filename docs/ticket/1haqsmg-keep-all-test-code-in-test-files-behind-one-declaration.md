@@ -25,9 +25,9 @@ test-layout` lists where it stands.
 
 Code that has no test-only form to move is rewritten:
 
-- **Clock.** `jp_clock::Clock`, built on jiff, replaces `Ctx::stubbed_now`,
-  its `set_now`, and the twin `now()` functions, and `serve-chat`'s
-  `Box<dyn Fn() -> NaiveDate>`.
+- **Clock.** `jp_clock::Clock`, built on jiff, replaces `Ctx::stubbed_now`, its
+  `set_now`, and the twin `now()` functions, and `serve-chat`'s `Box<dyn Fn() ->
+  NaiveDate>`.
   Production uses `SystemClock`; tests install a `ManualClock`.
   The direct `Utc::now()` and `Local::now()` reads elsewhere move onto it with
   the chrono-to-jiff migration (T-1mf9dpb), which rewrites each of them anyway.
@@ -57,7 +57,7 @@ pinned, when `qual` reports it.
 - [x] Move trailing test modules into one declaration, and inline test modules
       into test files.
 - [ ] Move or remove the test-only items, crate by crate.
-- [ ] Inject the clock, the provider factory, and `grizzly`'s connection opener.
+- [x] Inject the clock, the provider factory, and `grizzly`'s connection opener.
 - [ ] Settle the `SRP-002` findings the full counts produce.
 - [ ] Run the check in `just lint-ci` and report it from `cargo_check`.
 - [ ] Point the `rust-development` skill and the Rust project conventions at
