@@ -7,7 +7,7 @@ use std::future;
 
 use jp_config::model::id::Name;
 use jp_conversation::{Conversation, ConversationId};
-use jp_llm::{Error as LlmError, EventStream, model::ModelDetails, query::ChatQuery};
+use jp_llm::{DynProvider, Error as LlmError, EventStream, model::ModelDetails, query::ChatQuery};
 use jp_mcp::{Startup, id::McpServerId};
 use jp_printer::OutputFormat;
 use jp_workspace::Workspace;
@@ -17,7 +17,10 @@ use tokio::{
 };
 
 use super::*;
-use crate::signals::tests::test_support::{detached_router, test_router};
+use crate::{
+    ctx::{ConfiguredProviders, tests::test_support::FixedProvider},
+    signals::tests::test_support::{detached_router, test_router},
+};
 
 /// A stop request that lands while MCP servers are starting ends the turn
 /// before it runs.
@@ -83,7 +86,7 @@ async fn an_interrupt_during_mcp_startup_stops_the_turn_before_it_runs() {
         // Ctrl-C is how this turn is interrupted, and this test drives that
         // through the router rather than over a channel.
         interrupts: TurnInterrupts::none(),
-        stubbed_provider: None,
+        providers: Arc::new(ConfiguredProviders),
     };
 
     // Registered where the lock is taken, so the press reaches it even though
@@ -171,7 +174,7 @@ async fn a_client_stop_during_mcp_startup_stops_the_turn_before_it_runs() {
         pending_trim: PendingStreamTrim::default(),
         mcp_servers,
         interrupts,
-        stubbed_provider: None,
+        providers: Arc::new(ConfiguredProviders),
     };
 
     let mut reply = client
@@ -235,7 +238,7 @@ async fn a_client_abort_during_mcp_startup_ends_the_turn_as_aborted() {
         &router,
         mcp_servers,
         interrupts,
-        None,
+        Arc::new(ConfiguredProviders),
     );
 
     let abort = client.try_send(InterruptAction::Abort).unwrap();
@@ -281,7 +284,7 @@ async fn an_interrupt_during_the_model_lookup_stops_the_turn_before_it_runs() {
         &router,
         no_mcp_servers(),
         TurnInterrupts::none(),
-        Some(provider),
+        Arc::new(FixedProvider(provider)),
     );
 
     let interrupt = router.turn_interrupt();
@@ -331,7 +334,7 @@ async fn a_client_abort_during_the_model_lookup_ends_the_turn_as_aborted() {
         &router,
         no_mcp_servers(),
         interrupts,
-        Some(provider),
+        Arc::new(FixedProvider(provider)),
     );
 
     let abort = tokio::spawn(async move {
@@ -401,7 +404,7 @@ fn turn_inputs(
     router: &SignalRouter,
     mcp_servers: StartupSet,
     interrupts: TurnInterrupts,
-    stubbed_provider: Option<Arc<dyn DynProvider>>,
+    providers: Arc<dyn ProviderFactory>,
 ) -> TurnInputs {
     TurnInputs {
         config,
@@ -418,6 +421,6 @@ fn turn_inputs(
         pending_trim: PendingStreamTrim::default(),
         mcp_servers,
         interrupts,
-        stubbed_provider,
+        providers,
     }
 }

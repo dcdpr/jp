@@ -1,8 +1,9 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use camino_tempfile::{Utf8TempDir, tempdir};
 use chrono::{DateTime, TimeZone as _, Utc};
 use indexmap::IndexMap;
+use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
     conversation::tool::{
@@ -113,6 +114,7 @@ fn setup_ctx_with_config(
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let id = make_id(1000);

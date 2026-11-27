@@ -20,6 +20,7 @@ jp_attachment_github = { path = "crates/jp_attachment_github" }
 jp_attachment_http_content = { path = "crates/jp_attachment_http_content" }
 jp_attachment_internal = { path = "crates/jp_attachment_internal" }
 jp_attachment_mcp_resources = { path = "crates/jp_attachment_mcp_resources" }
+jp_clock = { path = "crates/jp_clock" }
 jp_config = { path = "crates/jp_config" }
 jp_conversation = { path = "crates/jp_conversation" }
 jp_credentials = { path = "crates/jp_credentials" }
@@ -106,6 +107,10 @@ ignore = { version = "0.4", default-features = false }
 indexmap = { version = "2", default-features = false }
 indoc = { version = "2", default-features = false }
 infer = { version = "0.19", default-features = false }
+# `tz-system` finds the user's time zone; `tzdb-zoneinfo` resolves it against
+# the system database on macOS and Linux, and `tzdb-bundle-platform` bundles one
+# only where the platform has none (Windows, wasm).
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 inquire = { git = "https://github.com/JeanMertz/inquire", branch = "merged", default-features = false } # <https://github.com/mikaelmello/inquire/pull/321>
 insta = { version = "1", default-features = false }
 js-sys = { version = "0.3", default-features = false }

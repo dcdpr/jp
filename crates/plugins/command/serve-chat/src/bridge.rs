@@ -27,6 +27,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use jp_clock::Clock;
 use jp_plugin::{
     log::{Level, fields},
     message::{Compaction, StoredCompaction, SummarySource, ToolCallsMode},
@@ -150,15 +151,17 @@ pub(crate) struct Bridge<H: Host, C: Checkout> {
 }
 
 impl<H: Host, C: Checkout> Bridge<H, C> {
+    /// A bridge whose conversations roll over by `clock`'s date.
     pub(crate) fn new(
         host: H,
         outbox: Arc<dyn Outbox>,
         checkout: C,
         options: Options,
         state: State,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
-        let conversations = Conversations::new(state, options.rollover);
+        let conversations = Conversations::new(state, options.rollover, clock);
 
         Self {
             host,

@@ -7,10 +7,14 @@ use std::{
 
 use camino::Utf8Path;
 use chrono::{DateTime, Utc};
-use jp_config::{AppConfig, PartialAppConfig, conversation::tool::ToolSource};
+use jiff::Timestamp;
+use jp_clock::Clock;
+use jp_config::{
+    AppConfig, PartialAppConfig, conversation::tool::ToolSource, model::id::ProviderId,
+    providers::llm::LlmProviderConfig,
+};
 use jp_inquire::{release_terminal, terminal_held};
-#[cfg(test)]
-use jp_llm::DynProvider;
+use jp_llm::{DynProvider, provider};
 use jp_mcp::{StartupSet, id::McpServerId};
 use jp_printer::Printer;
 use jp_storage::backend::{DryRunRecovery, FsStorageBackend, NullRecoveryBackend, RecoveryBackend};
@@ -81,11 +85,30 @@ pub(crate) struct Ctx {
 
     runtime: Runtime,
 
-    #[cfg(test)]
-    pub(crate) stubbed_now: DateTime<Utc>,
+    /// Where [`Ctx::now`] reads the time.
+    clock: Arc<dyn Clock>,
 
-    #[cfg(test)]
-    pub(crate) stubbed_provider: Option<Arc<dyn DynProvider>>,
+    /// Builds the provider each turn's model is served by.
+    pub(crate) providers: Arc<dyn ProviderFactory>,
+}
+
+/// Builds the provider that serves a model.
+pub(crate) trait ProviderFactory: Send + Sync {
+    /// The provider `id`, configured from `config`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider's construction error, e.g. a missing API key.
+    fn provider(&self, id: ProviderId, config: &LlmProviderConfig) -> Result<Arc<dyn DynProvider>>;
+}
+
+/// The providers JP ships, built from the user's configuration.
+pub(crate) struct ConfiguredProviders;
+
+impl ProviderFactory for ConfiguredProviders {
+    fn provider(&self, id: ProviderId, config: &LlmProviderConfig) -> Result<Arc<dyn DynProvider>> {
+        Ok(Arc::from(provider::get_provider(id, config)?))
+    }
 }
 
 pub(crate) struct Term {
@@ -128,7 +151,11 @@ pub(crate) struct Term {
 }
 
 impl Ctx {
-    /// Create a new context with the given workspace
+    /// Create a new context with the given workspace.
+    ///
+    /// `clock` is what [`Ctx::now`] reads.
+    /// Providers are built with [`ConfiguredProviders`] until a caller replaces
+    /// [`Ctx::providers`].
     pub(crate) fn new(
         exec: ExecutionContext,
         workspace: Workspace,
@@ -138,6 +165,7 @@ impl Ctx {
         config: impl Into<Arc<AppConfig>>,
         session: Option<Session>,
         printer: Printer,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         let config = config.into();
         let escalation_cooldown =
@@ -177,28 +205,14 @@ impl Ctx {
             shutdown_budgets: ShutdownBudgets::default(),
             config_reset: None,
             runtime,
-
-            #[cfg(test)]
-            stubbed_now: DateTime::<Utc>::UNIX_EPOCH,
-            #[cfg(test)]
-            stubbed_provider: None,
+            clock,
+            providers: Arc::new(ConfiguredProviders),
         }
     }
 
-    #[cfg(not(test))]
-    #[expect(clippy::unused_self)]
+    /// The current time, read from the context's clock.
     pub(crate) fn now(&self) -> DateTime<Utc> {
-        Utc::now()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn now(&self) -> DateTime<Utc> {
-        self.stubbed_now
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_now(&mut self, now: DateTime<Utc>) {
-        self.stubbed_now = now;
+        to_chrono(self.clock.now())
     }
 
     /// Returns the storage path, if filesystem storage is configured.
@@ -350,6 +364,24 @@ pub(crate) fn recovery_backend(
     }
 }
 
+/// `now` as chrono, which the rest of `jp_cli` reads until it moves to jiff
+/// (T-1mf9dpb).
+fn to_chrono(now: Timestamp) -> DateTime<Utc> {
+    const NANOS_PER_SECOND: i32 = 1_000_000_000;
+
+    // jiff signs the sub-second part like the whole timestamp; chrono wants
+    // whole seconds rounded down and a non-negative remainder.
+    let nanos = now.subsec_nanosecond();
+    let (seconds, nanos) = if nanos < 0 {
+        (now.as_second() - 1, nanos + NANOS_PER_SECOND)
+    } else {
+        (now.as_second(), nanos)
+    };
+
+    // jiff's range, the years -9999 to 9999, lies inside chrono's, so every
+    // reading converts and the fallback is never taken.
+    DateTime::from_timestamp(seconds, nanos.unsigned_abs()).unwrap_or(DateTime::<Utc>::MAX_UTC)
+}
+
 #[cfg(test)]
-#[path = "ctx_tests.rs"]
-mod tests;
+pub(crate) mod tests;

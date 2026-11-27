@@ -1,7 +1,8 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use camino_tempfile::tempdir;
 use chrono::{TimeZone as _, Utc};
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{
     Conversation, ConversationEvent, ConversationId, EventKind, Labels,
@@ -41,6 +42,7 @@ fn setup_ctx_with_conversations(
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     for (id, conversation, evts) in entries {

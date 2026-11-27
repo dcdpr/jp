@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeZone as _, Utc};
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{Conversation, Labels};
 use jp_printer::{OutputFormat, Printer};
@@ -418,6 +419,7 @@ fn test_ctx(id: ConversationId, conversation: Conversation) -> Ctx {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     )
 }
 

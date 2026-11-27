@@ -6,6 +6,7 @@ use std::{
 
 use camino_tempfile::tempdir;
 use chrono::{DateTime, TimeZone as _, Utc};
+use jp_clock::ManualClock;
 use jp_config::{AppConfig, PartialAppConfig, conversation::DefaultConversationId};
 use jp_conversation::{
     Conversation, ConversationEvent, ConversationId, ConversationStream, Labels, OverlayAction,
@@ -988,6 +989,7 @@ fn test_conversation_fork() {
                 .unwrap(),
         );
         let workspace = Workspace::in_memory(tmp.path()).with_backend(fs);
+        let clock = Arc::new(ManualClock::default());
         let mut ctx = Ctx::new(
             crate::bootstrap::ExecutionContext::for_workspace(&workspace),
             workspace,
@@ -997,6 +999,7 @@ fn test_conversation_fork() {
             config,
             None,
             printer,
+            clock.clone(),
         );
 
         let source_id =
@@ -1005,7 +1008,7 @@ fn test_conversation_fork() {
                 resume_unwind(panic);
             });
 
-        ctx.set_now(DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(1));
+        clock.set("1970-01-01T00:00:01Z".parse().unwrap());
 
         let source_handle = ctx.workspace.acquire_conversation(&source_id).unwrap();
         tokio::runtime::Runtime::new()
@@ -1104,6 +1107,7 @@ fn fork_reresolves_apply_on_fork_rules() {
             .unwrap(),
     );
     let workspace = Workspace::in_memory(tmp.path()).with_backend(fs);
+    let clock = Arc::new(ManualClock::default());
     let mut ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
@@ -1113,6 +1117,7 @@ fn fork_reresolves_apply_on_fork_rules() {
         config,
         None,
         printer,
+        clock.clone(),
     );
 
     let source_id = ConversationId::try_from(ctx.now()).unwrap();
@@ -1132,7 +1137,7 @@ fn fork_reresolves_apply_on_fork_rules() {
     let lock = ctx.workspace.test_lock(handle);
     drop(lock);
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     let source_handle = ctx.workspace.acquire_conversation(&source_id).unwrap();
     let (fork_lock, fork_staged) = Runtime::new()
@@ -1209,6 +1214,7 @@ fn a_failing_fork_rule_creates_no_conversation() {
             .unwrap(),
     );
     let workspace = Workspace::in_memory(tmp.path()).with_backend(fs);
+    let clock = Arc::new(ManualClock::default());
     let mut ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
@@ -1218,6 +1224,7 @@ fn a_failing_fork_rule_creates_no_conversation() {
         config,
         None,
         printer,
+        clock.clone(),
     );
 
     let source_id = ConversationId::try_from(ctx.now()).unwrap();
@@ -1229,7 +1236,7 @@ fn a_failing_fork_rule_creates_no_conversation() {
     let handle = ctx.workspace.acquire_conversation(&source_id).unwrap();
     drop(ctx.workspace.test_lock(handle));
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     // Driven through `Fork::run` rather than `fork_conversation` directly, so
     // the assertion covers the whole command path from flags to persistence.
@@ -1272,6 +1279,7 @@ fn a_failure_still_reports_the_forks_already_created() {
             .unwrap(),
     );
     let workspace = Workspace::in_memory(tmp.path()).with_backend(fs);
+    let clock = Arc::new(ManualClock::default());
     let mut ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
@@ -1281,6 +1289,7 @@ fn a_failure_still_reports_the_forks_already_created() {
         AppConfig::new_test(),
         None,
         printer,
+        clock.clone(),
     );
 
     let first = ConversationId::try_from(ctx.now()).unwrap();
@@ -1290,7 +1299,7 @@ fn a_failure_still_reports_the_forks_already_created() {
         ctx.config(),
     );
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
     let second = ConversationId::try_from(ctx.now()).unwrap();
     ctx.workspace.create_conversation_with_id(
         second,
@@ -1310,7 +1319,7 @@ fn a_failure_still_reports_the_forks_already_created() {
     let lock = ctx.workspace.test_lock(doomed);
     ctx.workspace.remove_conversation_with_lock(lock.into_mut());
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     let fork = Fork {
         target: PositionalIds::default(),
@@ -1389,6 +1398,7 @@ fn fork_targets_correct_source() {
             .unwrap(),
     );
     let workspace = Workspace::in_memory(tmp.path()).with_backend(fs);
+    let clock = Arc::new(ManualClock::default());
     let mut ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
@@ -1398,6 +1408,7 @@ fn fork_targets_correct_source() {
         config,
         None,
         printer,
+        clock.clone(),
     );
 
     // Create conversation A with distinct content.
@@ -1423,7 +1434,7 @@ fn fork_targets_correct_source() {
     });
     drop(lock_a);
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     // Create conversation B with different content.
     let id_b = ConversationId::try_from(ctx.now()).unwrap();
@@ -1448,7 +1459,7 @@ fn fork_targets_correct_source() {
     });
     drop(lock_b);
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     // Fork conversation B only.
     let fork = Fork {
@@ -1523,6 +1534,7 @@ fn turn_out_of_range_on_a_later_source_forks_nothing() {
             .unwrap(),
     );
     let workspace = Workspace::in_memory(tmp.path()).with_backend(fs);
+    let clock = Arc::new(ManualClock::default());
     let mut ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
@@ -1532,6 +1544,7 @@ fn turn_out_of_range_on_a_later_source_forks_nothing() {
         config,
         None,
         printer,
+        clock.clone(),
     );
 
     // Source A has three turns, source B only one.
@@ -1546,7 +1559,7 @@ fn turn_out_of_range_on_a_later_source_forks_nothing() {
     lock_a.as_mut().update_events(|e| e.extend(turns(3)));
     drop(lock_a);
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     let id_b = ConversationId::try_from(ctx.now()).unwrap();
     ctx.workspace.create_conversation_with_id(
@@ -1559,7 +1572,7 @@ fn turn_out_of_range_on_a_later_source_forks_nothing() {
     lock_b.as_mut().update_events(|e| e.extend(turns(1)));
     drop(lock_b);
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     // Turn 3 exists in A but not in B.
     let fork = Fork {
@@ -1609,6 +1622,7 @@ fn fork_inherits_local_only_projection() {
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let id = ConversationId::try_from(ctx.now()).unwrap();
@@ -1644,6 +1658,7 @@ fn fork_inherits_patch_overlays() {
     let (printer, _, _) = Printer::memory(OutputFormat::TextPretty);
     let config = AppConfig::new_test();
     let workspace = Workspace::in_memory(tmp.path());
+    let clock = Arc::new(ManualClock::default());
     let mut ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
@@ -1653,6 +1668,7 @@ fn fork_inherits_patch_overlays() {
         config,
         None,
         printer,
+        clock.clone(),
     );
 
     let id = ConversationId::try_from(ctx.now()).unwrap();
@@ -1680,7 +1696,7 @@ fn fork_inherits_patch_overlays() {
     });
     drop(lock);
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     let source = ctx.workspace.acquire_conversation(&id).unwrap();
     let (fork_lock, staged) = Runtime::new()
@@ -1707,6 +1723,7 @@ fn fork_writes_the_new_conversation() {
     let storage = tmp.path().join(".jp");
     let fs = Arc::new(FsStorageBackend::new(&storage).unwrap());
     let workspace = Workspace::in_memory(tmp.path()).with_backend(Arc::clone(&fs));
+    let clock = Arc::new(ManualClock::default());
     let mut ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
@@ -1716,6 +1733,7 @@ fn fork_writes_the_new_conversation() {
         AppConfig::new_test(),
         None,
         printer,
+        clock.clone(),
     );
 
     let source_id = ConversationId::try_from(ctx.now()).unwrap();
@@ -1730,7 +1748,7 @@ fn fork_writes_the_new_conversation() {
         .update_events(|e| e.start_turn(ChatRequest::from("inherited")));
     drop(lock);
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     let fork = Fork {
         target: PositionalIds::default(),
@@ -1792,6 +1810,7 @@ fn fork_prints_a_json_array_of_ids() {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let source_id = ConversationId::try_from(ctx.now()).unwrap();

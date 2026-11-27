@@ -30,10 +30,26 @@ format is part of the contract too.
 The workspace may still pull `chrono` or `humantime` in transitively after the
 direct uses are gone; check `cargo tree -i` before dropping the ignores.
 
+`jp_clock` is jiff-based from the start (T-1haqsmg).
+`jp_cli`'s `Ctx::now()` and `serve-chat`'s conversation clock convert its
+`Timestamp` and `ZonedDateTime` to chrono at the edge; the migration deletes
+those conversions.
+
+Reading the current time directly (`Utc::now()`, `Local::now()`, and their jiff
+equivalents once migrated) is rewritten here too, since every such call changes
+type anyway: code under test reads the time from a `jp_clock::Clock` its caller
+injects.
+At filing time that was at least 65 production call sites across `jp_cli`,
+`jp_conversation`, `jp_llm`, `jp_workspace`, `jp_storage`, and five command
+plugins, some of them in constructors other crates depend on
+(`Conversation::default`, `ConversationEvent::now`, `ConversationStream::new`).
+
 - [ ] Replace `humantime` with `jiff` in `jp_cli`, `jp_config`, and
       `jp-serve-chat`, keeping the accepted duration syntax in config and CLI
       flags
 - [ ] Replace `chrono` with `jiff` across the workspace, with tests pinning the
       serialized timestamp format
+- [ ] Read the current time through `jp_clock` in code under test, and remove
+      the chrono conversions in `Ctx::now()` and `serve-chat`
 - [ ] Remove the RUSTSEC-2026-0542 and RUSTSEC-2026-0543 entries from
       `deny.toml`

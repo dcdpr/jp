@@ -3,6 +3,7 @@ use std::{fs, sync::Arc, time::Duration};
 use camino::Utf8PathBuf;
 use camino_tempfile::{Utf8TempDir, tempdir};
 use clap::error::ErrorKind;
+use jp_clock::ManualClock;
 use jp_config::{AppConfig, types::command::CommandConfigOrString};
 use jp_conversation::{Conversation, ConversationId};
 use jp_printer::{OutputFormat, Printer};
@@ -133,6 +134,7 @@ fn setup(id: ConversationId) -> (Ctx, Utf8TempDir) {
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     (ctx, tmp)

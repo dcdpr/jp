@@ -25,11 +25,12 @@ test-layout` lists where it stands.
 
 Code that has no test-only form to move is rewritten:
 
-- **Clock.** One clock abstraction for the workspace, replacing
-  `Ctx::stubbed_now`, its `set_now`, and the twin `now()` functions, and
-  `serve-chat`'s `Box<dyn Fn() -> NaiveDate>`.
-  Production uses the system clock; tests install a fixed one.
-  Direct `Utc::now()` and `Local::now()` calls in code under test move onto it.
+- **Clock.** `jp_clock::Clock`, built on jiff, replaces `Ctx::stubbed_now`,
+  its `set_now`, and the twin `now()` functions, and `serve-chat`'s
+  `Box<dyn Fn() -> NaiveDate>`.
+  Production uses `SystemClock`; tests install a `ManualClock`.
+  The direct `Utc::now()` and `Local::now()` reads elsewhere move onto it with
+  the chrono-to-jiff migration (T-1mf9dpb), which rewrites each of them anyway.
 - **Provider.** `Ctx` and `TurnInputs` carry a provider factory instead of
   `stubbed_provider`; production builds providers with `provider::get_provider`.
   `run_locked`'s `provider::preflight` keeps reading the config directly.

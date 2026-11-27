@@ -6,6 +6,7 @@ use camino_tempfile::Utf8TempDir;
 use chrono::{DateTime, Utc};
 use indexmap::IndexMap;
 use inquire::InquireError;
+use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
     assistant::tool_choice::ToolChoice,
@@ -451,6 +452,7 @@ fn run_missing_at_path_query_leaves_conversation_and_session_untouched() {
         AppConfig::new_test(),
         Some(session.clone()),
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let query = parse_query(&["--new", &format!("@{missing}")]).unwrap();
@@ -520,6 +522,7 @@ fn editor_ctx(
         config,
         Some(session.clone()),
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     // Opening the editor is the path these tests exercise, and the editor only
@@ -788,6 +791,7 @@ fn run_failing_no_persist_query_leaves_no_conversation_directory() {
         config,
         Some(session),
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let error = run_query(&mut ctx, &["--new", "Reply with: ok"]).unwrap_err();

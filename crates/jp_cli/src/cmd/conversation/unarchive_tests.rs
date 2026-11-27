@@ -5,6 +5,7 @@ use std::{
 };
 
 use camino_tempfile::{Utf8TempDir, tempdir};
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{Conversation, ConversationId};
 use jp_printer::{OutputFormat, Printer};
@@ -43,6 +44,7 @@ fn archived(interactive: bool) -> (Utf8TempDir, Ctx, Arc<FsStorageBackend>) {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
     ctx.term.interactive = interactive;
 
@@ -116,6 +118,7 @@ fn a_repeated_id_is_unarchived_once() {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let id = ConversationId::try_from(ctx.now()).unwrap();
