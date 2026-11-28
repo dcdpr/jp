@@ -6,6 +6,20 @@ use serde_json::Map;
 
 use super::*;
 
+impl PendingTools {
+    /// Number of entries currently held.
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+impl ExecutionPlan {
+    /// `true` when there's no work and no orphans.
+    fn is_empty(&self) -> bool {
+        self.items.is_empty() && self.orphaned.is_empty()
+    }
+}
+
 fn req(id: &str, name: &str) -> ToolCallRequest {
     ToolCallRequest {
         id: id.into(),

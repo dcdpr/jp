@@ -25,7 +25,7 @@ use tokio::runtime::Runtime;
 use super::*;
 use crate::{
     Globals,
-    cli::parse_args,
+    cli::tests::test_support::parse_args,
     cmd::{compact_flag::CompactFlag, conversation_id::PositionalIds, target::resolve_request},
 };
 

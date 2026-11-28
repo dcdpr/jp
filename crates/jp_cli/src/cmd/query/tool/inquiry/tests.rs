@@ -12,8 +12,12 @@ use jp_llm::{
     event::{Event, FinishReason},
     provider::mock::MockProvider,
 };
+use test_support::MockInquiryBackend;
 
 use super::*;
+
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
 
 /// Build a `MockProvider` that returns a structured JSON response.
 ///

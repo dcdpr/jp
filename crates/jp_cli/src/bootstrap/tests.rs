@@ -10,6 +10,9 @@ use jp_workspace::{
 
 use super::*;
 
+#[path = "test_support.rs"]
+mod test_support;
+
 /// Create a workspace root (a directory containing `.jp/`) under `base`.
 fn make_workspace(base: &Utf8Path, name: &str) -> Utf8PathBuf {
     let root = base.join(name);

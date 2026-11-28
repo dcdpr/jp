@@ -21,7 +21,7 @@ use super::*;
 use crate::{
     Globals,
     bootstrap::ExecutionContext,
-    cli::parse_args,
+    cli::tests::test_support::parse_args,
     cmd::{conversation_id::PositionalIds, target::ConversationTarget, time::CreationRange},
 };
 

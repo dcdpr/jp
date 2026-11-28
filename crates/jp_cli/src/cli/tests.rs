@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
 fn parse(args: &[&str]) -> Cli {
     Cli::try_parse_from(iter_argv(args)).unwrap()
 }

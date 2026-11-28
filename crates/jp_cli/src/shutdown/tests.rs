@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "test_support.rs"]
+mod test_support;
+
 async fn command_taking(after: Duration) -> cmd::Output {
     tokio::time::sleep(after).await;
     Ok(())

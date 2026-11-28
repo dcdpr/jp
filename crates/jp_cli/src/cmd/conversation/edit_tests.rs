@@ -13,7 +13,9 @@ use serde_json::Value;
 use tokio::runtime::Runtime;
 
 use super::{Edit, ExpirationDuration};
-use crate::{Globals, cli::parse_args, cmd::conversation_id::PositionalIds, ctx::Ctx};
+use crate::{
+    Globals, cli::tests::test_support::parse_args, cmd::conversation_id::PositionalIds, ctx::Ctx,
+};
 
 // An empty title or pin value, as an unset shell variable gives, must not read
 // as the flag written bare: that generates a title with the model, or toggles

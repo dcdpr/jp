@@ -13,7 +13,14 @@ use std::{
 use tokio::{runtime::Handle, sync::mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::signals::{OsSignal, SignalRouter};
+use crate::signals::{OsSignal, SignalRouter, TurnInterrupt};
+
+impl TurnInterrupt {
+    /// Whether a press has been routed here and not yet taken.
+    pub(crate) fn has_pending(&self) -> bool {
+        !self.rx.is_empty()
+    }
+}
 
 /// The injection half of a [`test_router`]: sends signals and observes exit
 /// decisions.

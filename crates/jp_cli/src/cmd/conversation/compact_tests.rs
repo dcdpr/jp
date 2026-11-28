@@ -36,7 +36,7 @@ use super::{
 };
 use crate::{
     Cli, Globals,
-    cli::parse_args,
+    cli::tests::test_support::parse_args,
     cmd::{
         self,
         compact_flag::CompactSpec,

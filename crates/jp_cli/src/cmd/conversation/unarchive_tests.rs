@@ -15,7 +15,8 @@ use tokio::runtime::Runtime;
 
 use super::*;
 use crate::{
-    Globals, bootstrap::ExecutionContext, cli::parse_args, cmd::target::ConversationTarget,
+    Globals, bootstrap::ExecutionContext, cli::tests::test_support::parse_args,
+    cmd::target::ConversationTarget,
 };
 
 fn id() -> ConversationId {

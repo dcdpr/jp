@@ -2,7 +2,17 @@ use chrono::{TimeZone as _, Utc};
 use jp_conversation::{ConversationEvent, ConversationStream, RangeBound, event::ChatRequest};
 
 use super::*;
-use crate::cli::parse_args;
+use crate::cli::tests::test_support::parse_args;
+
+#[path = "test_support.rs"]
+mod test_support;
+
+impl TurnSet {
+    /// The selected windows, in ascending turn order.
+    fn windows(&self) -> &[TurnWindow] {
+        &self.0
+    }
+}
 
 /// A stream with `count` turns, one minute apart, starting at 2020-01-01
 /// 00:00:00 UTC.

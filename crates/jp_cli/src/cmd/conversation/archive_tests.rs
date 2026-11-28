@@ -10,7 +10,7 @@ use jp_workspace::{
 
 use super::*;
 use crate::{
-    cli::parse_args,
+    cli::tests::test_support::parse_args,
     cmd::{conversation_id::PositionalIds, target::resolve_request, time::CreationRange},
 };
 

@@ -16,17 +16,26 @@ use jp_config::{
     conversation::tool::{PartialToolConfig, ToolConfig},
 };
 use jp_conversation::event::ToolCallResponse;
-use jp_mcp::server::{BuiltinTool, result::to_mcp};
+use jp_mcp::server::{BuiltinTool, result::to_mcp, service::HostReply};
 use jp_tool::{
-    ContentBlock, Outcome, ToolDocs, ToolResult,
+    ContentBlock, Outcome, Question, ToolDocs, ToolResult,
     content::{ErrorDetails, Resource, ToolStatus},
 };
-use rmcp::model::CallToolRequestParams;
+use rmcp::model::{CallToolRequestParams, Meta};
 use serde_json::json;
-use tokio::time::{Duration, timeout};
+use tokio::{
+    sync::oneshot,
+    time::{Duration, timeout},
+};
+use tokio_util::sync::CancellationToken;
 
-use super::*;
-use crate::cmd::query::tool::executor::{DynFanOutCall, tests::test_support::no_commands};
+use super::{
+    call::{Phase, Reply, approved},
+    *,
+};
+use crate::cmd::query::tool::executor::{
+    DynFanOutCall, ExecutorResult, response, tests::test_support::no_commands,
+};
 
 /// A tool that asks one question, then echoes the arguments and the answer.
 ///
@@ -171,6 +180,9 @@ fn recorded(result: Result<&str, &str>) -> Review {
 
 #[path = "shutdown_tests.rs"]
 mod shutdown;
+
+#[path = "test_support.rs"]
+mod test_support;
 
 /// Start a fixture whose `example` tool echoes its `name` and fans out.
 async fn fanning_out(run: &str) -> Fixture {

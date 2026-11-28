@@ -1,5 +1,5 @@
 use super::*;
-use crate::{cli::parse_args, cmd::target::PickerFilter};
+use crate::{cli::tests::test_support::parse_args, cmd::target::PickerFilter};
 
 #[path = "test_support.rs"]
 mod test_support;
