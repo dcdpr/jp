@@ -699,6 +699,40 @@ pub enum MessageContent {
     RedactedThinking {
         data: String,
     },
+
+    /// Marks where a declined request was handed to a fallback model.
+    ///
+    /// See:
+    /// <https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback>
+    Fallback(Fallback),
+}
+
+/// Content block emitted when a safety classifier declines a request and the
+/// API switches to a fallback model.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Fallback {
+    /// Model that declined the request.
+    pub from: FallbackModel,
+    /// Fallback model that continued the response.
+    pub to: FallbackModel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<FallbackTrigger>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FallbackModel {
+    pub model: String,
+}
+
+/// Reason the original model declined the request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FallbackTrigger {
+    /// Trigger type (for example, `"refusal"`).
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// `stop_details.category` for the refusal, or `None` when uncategorized.
+    #[serde(default)]
+    pub category: Option<String>,
 }
 
 impl MessageContent {
