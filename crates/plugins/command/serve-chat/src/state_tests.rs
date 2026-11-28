@@ -22,7 +22,8 @@ fn noon(day: u32) -> ZonedDateTime {
 
 #[test]
 fn a_conversation_holds_for_the_day_it_was_started() {
-    let mut state = State::in_memory();
+    let dir = Utf8TempDir::new().unwrap();
+    let mut state = State::open(dir.path()).unwrap();
     let chat = Chat::Direct("+31600000000".to_owned());
 
     state.set(&chat, day(7), "17624160000").unwrap();
@@ -75,9 +76,10 @@ fn a_forgotten_chat_has_no_conversation_after_a_restart() {
 
 #[test]
 fn the_current_conversation_ends_with_its_week() {
+    let dir = Utf8TempDir::new().unwrap();
     let clock = clock_on(7);
     let mut conversations = Conversations::new(
-        State::in_memory(),
+        State::open(dir.path()).unwrap(),
         Rollover::Weekly(Weekday::Sun),
         clock.clone(),
     );
@@ -97,9 +99,10 @@ fn the_current_conversation_ends_with_its_week() {
 /// is already the 8th two hours east.
 #[test]
 fn the_period_follows_the_date_in_the_clock_s_time_zone() {
+    let dir = Utf8TempDir::new().unwrap();
     let east: ZonedDateTime = "2026-11-08T01:30:00+02:00[+02:00]".parse().unwrap();
     let conversations = Conversations::new(
-        State::in_memory(),
+        State::open(dir.path()).unwrap(),
         Rollover::Daily,
         Arc::new(ManualClock::new(east)),
     );

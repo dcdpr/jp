@@ -3,6 +3,9 @@ use jp_tool::FsRule;
 
 use super::*;
 
+#[path = "test_support.rs"]
+mod test_support;
+
 #[test]
 fn a_command_the_user_runs_reaches_everything() {
     let access = Access::Unrestricted;

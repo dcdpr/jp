@@ -6,6 +6,7 @@ use std::{
 };
 
 use camino::Utf8PathBuf;
+use camino_tempfile::Utf8TempDir;
 use chrono::Weekday;
 use jiff::ZonedDateTime;
 use jp_clock::ManualClock;
@@ -376,6 +377,8 @@ struct Fixture {
     outbox: Arc<FakeOutbox>,
     checkout: FakeCheckout,
     clock: Arc<ManualClock>,
+    /// Holds the bridge's `state.json` for as long as the fixture lives.
+    state_dir: Utf8TempDir,
 }
 
 fn fixture() -> Fixture {
@@ -383,13 +386,14 @@ fn fixture() -> Fixture {
     let outbox = Arc::new(FakeOutbox::default());
     let checkout = FakeCheckout::default();
     let clock = Arc::new(ManualClock::new(november(7)));
+    let state_dir = Utf8TempDir::new().unwrap();
 
     let bridge = Bridge::new(
         host.clone(),
         Arc::clone(&outbox) as Arc<dyn Outbox>,
         checkout.clone(),
         options(),
-        State::in_memory(),
+        State::open(state_dir.path()).unwrap(),
         clock.clone(),
     );
 
@@ -399,6 +403,7 @@ fn fixture() -> Fixture {
         outbox,
         checkout,
         clock,
+        state_dir,
     }
 }
 
@@ -898,7 +903,7 @@ fn only_the_bare_silent_word_is_silent() {
 async fn a_weekly_rollover_keeps_the_conversation_for_the_week() {
     let mut f = fixture();
     f.bridge.conversations = Conversations::new(
-        State::in_memory(),
+        State::open(f.state_dir.path()).unwrap(),
         Rollover::Weekly(Weekday::Sun),
         f.clock.clone(),
     );

@@ -30,22 +30,14 @@ struct Chats {
     chats: BTreeMap<String, Entry>,
 }
 
-/// Persistent chat-to-conversation state (`path = None` keeps state in memory).
+/// Persistent chat-to-conversation state, kept in `state.json`.
 #[derive(Debug)]
 pub(crate) struct State {
-    path: Option<Utf8PathBuf>,
+    path: Utf8PathBuf,
     chats: Chats,
 }
 
 impl State {
-    #[cfg(test)]
-    pub(crate) fn in_memory() -> Self {
-        Self {
-            path: None,
-            chats: Chats::default(),
-        }
-    }
-
     /// Load `state.json` from `dir`, creating `dir` if needed.
     ///
     /// Returns an empty [`State`] if `state.json` does not exist yet.
@@ -60,10 +52,7 @@ impl State {
             Err(error) => return Err(format!("failed to read {path}: {error}")),
         };
 
-        Ok(Self {
-            path: Some(path),
-            chats,
-        })
+        Ok(Self { path, chats })
     }
 
     /// Return the conversation ID recorded for `chat` for the period starting
@@ -105,10 +94,7 @@ impl State {
 
     /// Write the mapping atomically, via a temporary file and a rename.
     fn save(&self) -> Result<(), String> {
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
-
+        let path = &self.path;
         let json = serde_json::to_string_pretty(&self.chats)
             .map_err(|error| format!("failed to serialize the bridge's state: {error}"))?;
         let temporary = path.with_extension("json.tmp");

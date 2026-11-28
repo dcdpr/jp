@@ -128,12 +128,6 @@ impl Line {
         });
     }
 
-    /// The row's text without its styling.
-    #[cfg(test)]
-    fn text(&self) -> String {
-        self.spans.iter().map(|span| span.text.as_str()).collect()
-    }
-
     /// Truncate the line to `width` terminal columns and right-pad it with
     /// spaces.
     fn fit(self, width: usize) -> Self {
