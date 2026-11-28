@@ -4,6 +4,9 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
 fn ctx() -> Context {
     Context {
         root: "/repo".into(),

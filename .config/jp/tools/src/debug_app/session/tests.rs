@@ -4,6 +4,9 @@ use camino::Utf8Path;
 
 use super::{Console, Session, Slot, pid_is_alive};
 
+#[path = "test_support.rs"]
+mod test_support;
+
 /// A slot every test in this file shares, so paths are predictable.
 fn slot() -> Slot {
     Slot::fixed("test")
