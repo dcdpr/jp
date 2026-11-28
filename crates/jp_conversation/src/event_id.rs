@@ -200,12 +200,6 @@ impl EventIds {
         self.draw(EventId::random)
     }
 
-    /// Whether this set has handed out `id`.
-    #[cfg(test)]
-    pub(crate) fn contains(&self, id: &EventId) -> bool {
-        self.0.contains(id)
-    }
-
     /// Reserve `ids`, so none of them is ever generated.
     ///
     /// Used to take in every ID a file carries before any entry is settled, so
@@ -236,5 +230,4 @@ impl FromIterator<EventId> for EventIds {
 }
 
 #[cfg(test)]
-#[path = "event_id_tests.rs"]
 mod tests;

@@ -8,7 +8,7 @@ use serde_json::{from_str, json, to_string};
 use crate::{
     ConversationEvent, EventId,
     event::{ChatRequest, ChatResponse, TurnStart},
-    stream::{ConversationStream, EventPayload, InternalEvent, StoredEvent},
+    stream::{ConversationStream, EventPayload, InternalEvent, entry::StoredEvent},
 };
 
 fn entry(id: &str, event: ConversationEvent) -> InternalEvent {

@@ -5,6 +5,9 @@ use serde_json::{from_str, to_string};
 use super::{EventIds, GENERATED_LEN};
 use crate::{Error, EventId};
 
+#[path = "test_support.rs"]
+mod test_support;
+
 #[test]
 fn new_accepts_a_non_empty_string() {
     assert_eq!(EventId::new("k3m9x2a").unwrap(), EventId::fixed("k3m9x2a"));

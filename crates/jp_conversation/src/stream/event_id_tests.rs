@@ -11,7 +11,7 @@ use crate::{
     event::{ChatRequest, ChatResponse, ToolCallRequest, TurnStart},
     stream::{
         ConversationEventWithConfig, ConversationStream, EventPayload, InternalEvent, ResetDelta,
-        StoredEvent,
+        entry::StoredEvent,
     },
 };
 

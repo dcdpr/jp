@@ -18,6 +18,7 @@ use crate::{
         ToolCallRequest,
     },
     resolve_range,
+    stream::entry::StoredEvent,
 };
 
 #[path = "event_id_repair_tests.rs"]
@@ -28,6 +29,9 @@ mod event_id_tests;
 
 #[path = "turn_summary_tests.rs"]
 mod turn_summary_tests;
+
+#[path = "test_support.rs"]
+mod test_support;
 
 /// Wrap a payload with a fixed ID for serialization assertions.
 fn fixed_entry(payload: EventPayload) -> InternalEvent {
