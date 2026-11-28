@@ -35,6 +35,7 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+assert_matches = { workspace = true }
 camino-tempfile = { workspace = true }
 test-log = { workspace = true }
 

@@ -3060,6 +3060,7 @@ dependencies = [
 name = "jp_storage"
 version = "0.1.0"
 dependencies = [
+ "assert_matches",
  "camino",
  "camino-tempfile",
  "chrono",
@@ -3143,6 +3144,7 @@ dependencies = [
 name = "jp_workspace"
 version = "0.1.0"
 dependencies = [
+ "assert_matches",
  "camino",
  "camino-tempfile",
  "chrono",

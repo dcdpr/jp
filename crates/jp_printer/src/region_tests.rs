@@ -5,6 +5,38 @@ use jp_pty::{Screen, Size, Terminal, Writer};
 use super::*;
 use crate::printer::OutputFormat;
 
+impl RegionStack {
+    /// Fill a claim's window the way a [`LineSink`] does, without repainting.
+    ///
+    /// The production path writes into the shared buffer and raises a coalesced
+    /// refresh separately; keeping the two apart lets a test stage a window and
+    /// then assert on exactly one frame.
+    fn push(&self, id: RegionId, label: Arc<str>, line: &str) {
+        if let Some(entry) = self.entries.iter().find(|entry| entry.id == id) {
+            entry.buffer.lock().push(label, line);
+        }
+    }
+
+    /// Claim with a buffer and refresh flag of its own, for tests that never
+    /// hand a sink out.
+    fn claim_test(
+        &mut self,
+        id: RegionId,
+        style: RegionStyle,
+        terminal: TerminalCapability,
+        writer: &mut dyn io::Write,
+    ) {
+        self.claim(
+            id,
+            style,
+            terminal,
+            Arc::new(Mutex::new(WindowBuffer::default())),
+            Arc::new(AtomicBool::new(false)),
+            writer,
+        );
+    }
+}
+
 /// A terminal of unknown size: rows are neither truncated nor windowed.
 fn unsized_terminal() -> TerminalCapability {
     TerminalCapability::interactive(None)
