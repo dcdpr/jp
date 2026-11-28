@@ -238,10 +238,10 @@ pub(super) struct State {
     index_base: usize,
     next_index: usize,
     pub final_events: Option<Vec<Event>>,
-    /// Whether the request ended before Claude Code finished the prompt.
+    /// Whether JP ended the request before the `session/prompt` RPC completed.
     ///
-    /// The adapter keeps working on a prompt JP has stopped reading, so the
-    /// connection has to be closed.
+    /// Because the adapter continues running the prompt after JP stops reading
+    /// events, the driver closes the connection when this is set.
     pub stopped: bool,
     /// Preserve notification failures across the JSON-RPC error boundary.
     pub failure: Option<StreamError>,

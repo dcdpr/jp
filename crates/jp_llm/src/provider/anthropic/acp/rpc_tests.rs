@@ -343,8 +343,8 @@ async fn nothing_the_handler_captured_outlives_the_connection() {
 #[tokio::test]
 async fn nothing_the_handler_captured_outlives_a_dropped_connection() {
     // A caller that stops reading a connection drops it mid-request. The agent
-    // stays connected and never answers, so only aborting the reader can let
-    // the handler go.
+    // stays connected and never answers, so only aborting the reader task
+    // releases the handler and its captured channel sender.
     let (events, mut watching) = mpsc::channel::<()>(1);
     let (mut agent, driver) = connect(
         Box::new(move |_| {

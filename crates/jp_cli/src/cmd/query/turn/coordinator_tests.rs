@@ -575,7 +575,7 @@ fn finish_notice_refused_uncategorized() {
 /// The provider's explanation is a complete sentence; the notice does not
 /// duplicate its trailing period.
 #[test]
-fn finish_notice_refused_explanation_with_a_full_stop() {
+fn finish_notice_refused_explanation_with_trailing_period() {
     let reason = FinishReason::Refused {
         category: Some("cyber".to_string()),
         explanation: Some("This request was declined.".to_string()),

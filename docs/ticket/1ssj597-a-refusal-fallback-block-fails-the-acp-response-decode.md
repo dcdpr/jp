@@ -35,7 +35,7 @@ notice tells the user to reword the request or pick another model.
 - [x] `MessageContent` decodes a `fallback` block.
 - [x] A `fallback` block ends the request as `FinishReason::Refused` on both
       routes, naming the suggested model, and the ACP connection closes before
-      the other model's output is read.
+      reading any output from the fallback model.
 - [x] The refusal notice tells the user to reword the request or retry with
       `--model`.
 - [x] Tests drive a `fallback` block through the ACP notification path and a

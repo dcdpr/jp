@@ -707,13 +707,13 @@ pub enum MessageContent {
     Fallback(Fallback),
 }
 
-/// The boundary between one model's output and the next in a response that fell
-/// back after a safety classifier declined the request.
+/// Content block emitted when a safety classifier declines a request and the
+/// API switches to a fallback model.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Fallback {
-    /// The model that declined.
+    /// Model that declined the request.
     pub from: FallbackModel,
-    /// The model that continues the response.
+    /// Fallback model that continued the response.
     pub to: FallbackModel,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger: Option<FallbackTrigger>,
@@ -724,14 +724,13 @@ pub struct FallbackModel {
     pub model: String,
 }
 
-/// Why the `from` model declined.
+/// Reason the original model declined the request.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FallbackTrigger {
-    /// `refusal` for a classifier decline.
+    /// Trigger type (for example, `"refusal"`).
     #[serde(rename = "type")]
     pub type_: String,
-    /// The refusal's `stop_details.category`, `null` when the refusal maps to
-    /// no named category.
+    /// `stop_details.category` for the refusal, or `None` when uncategorized.
     #[serde(default)]
     pub category: Option<String>,
 }

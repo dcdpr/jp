@@ -290,10 +290,11 @@ async fn run(
 ///
 /// An error here ends the connection, which is how a revoked subscription stops
 /// a prompt that is already streaming.
-/// A failure reported inside an SDK message, or a response that ends before the
-/// prompt does, also wakes `stop`: the adapter can keep the prompt request open
-/// after either, so the caller has to stop the attempt itself rather than wait
-/// for the prompt to answer.
+/// An error reported inside an SDK message, or a response that ends early (such
+/// as a model fallback refusal), notifies `stop`.
+/// Because the adapter can keep the `session/prompt` request open in both
+/// cases, `drive` closes the connection instead of waiting for `session/prompt`
+/// to return.
 fn inbound(
     state: Arc<Mutex<State>>,
     sender: mpsc::Sender<Result<Event, StreamError>>,
@@ -511,19 +512,20 @@ pub(super) async fn drive(
     let mut tick = tokio::time::interval(Duration::from_secs(5));
     loop {
         tokio::select! {
-            // The handler notifies `stop` before the prompt's answer is read,
-            // so a request that ended early is seen first even when the answer
-            // is already in.
+            // Poll `stop` before `result` so an early stop (such as a fallback
+            // refusal) takes precedence even if the `session/prompt` response
+            // is already ready.
             biased;
             () = stop.notified() => {
-                // Neither a notification handler error nor a response that
-                // ended early terminates the peer's prompt. Dropping the
-                // connection here also stops its process group.
+                // Neither a notification handler error nor an early stop
+                // terminates the adapter's `session/prompt` request. Returning
+                // here drops the connection and terminates the adapter's
+                // process group.
                 let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
                 debug!(usage = %state.usage_snapshot(), "Claude ACP usage snapshot");
                 state.live = false;
-                // Without a recorded failure, the request ended on its own
-                // terms, and its final events are already queued.
+                // When `failure` is `None`, the handler stopped the request
+                // intentionally after queuing its final events.
                 return match state.failure.take() {
                     Some(error) => Err(Error::Stream(Box::new(error))),
                     None => Ok(()),

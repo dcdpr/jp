@@ -608,9 +608,10 @@ async fn a_refusal_fallback_closes_the_connection_with_a_refusal() {
 
 #[tokio::test]
 async fn a_refusal_fallback_wins_over_a_prompt_answered_right_after_it() {
-    // A short fallback response can finish, and the prompt be answered, before
-    // the driver wakes for the refusal. The prompt's answer carries no SDK
-    // result for this request, so it must not turn the refusal into an error.
+    // A short fallback response can complete the `session/prompt` request
+    // before the driver processes the `stop` notification. Because JP ignores
+    // the fallback model's SDK result, `session/prompt` completing without
+    // `final_events` must not turn the refusal into a `MissingSdkResult` error.
     let (result, events) = refusal_fallback(true).await;
     result.unwrap();
     assert_eq!(events, vec![Event::Finished(FinishReason::Refused {

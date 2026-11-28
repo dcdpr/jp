@@ -2121,8 +2121,8 @@ fn test_map_message_delta_refusal_uncategorized() {
     ));
 }
 
-/// A `fallback` block ends the response as a refusal of the requested model,
-/// naming the model the provider would have continued with.
+/// A `fallback` block ends the response as a refusal from the requested model,
+/// naming the suggested fallback model.
 #[test]
 fn test_map_content_start_fallback_is_a_refusal() {
     let block: types::MessageContent = serde_json::from_value(serde_json::json!({

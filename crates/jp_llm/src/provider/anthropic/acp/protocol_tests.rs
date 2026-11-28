@@ -386,9 +386,8 @@ fn refusal_fallback_ends_the_request_as_a_refusal() {
     assert_eq!(state.final_events, None);
 }
 
-/// A refusal outside the named categories has a `null` category.
 #[test]
-fn refusal_fallback_without_a_category_has_none() {
+fn refusal_fallback_with_null_category_maps_to_none() {
     let mut state = state();
     let start = state.sdk(notification(json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"fallback","from":{"model":"claude-fable-5-2"},"to":{"model":"claude-opus-4-8"},"trigger":{"type":"refusal","category":null}}}}))).unwrap();
     assert_eq!(start, vec![Event::Finished(FinishReason::Refused {
