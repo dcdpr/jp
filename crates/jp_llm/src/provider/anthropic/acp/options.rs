@@ -199,6 +199,16 @@ pub(super) fn environment(
         // until then.
         ("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT".into(), "0".into()),
         ("MCP_TOOL_TIMEOUT".into(), NO_TIMEOUT.to_string()),
+        // Claude Code otherwise adds its commit and PR workflow instructions
+        // and a git status snapshot to the model's context, none of which JP
+        // asked for.
+        ("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS".into(), "1".into()),
+        // Claude Code otherwise expands an `@path` in the prompt into that
+        // file's contents, a read JP's tool access policy never sees, recorded
+        // where JP's transcript has nothing, so the next turn misses the cache.
+        // With attachments off the prompt is sent as written; the session's
+        // context records are still added.
+        ("CLAUDE_CODE_DISABLE_ATTACHMENTS".into(), "1".into()),
     ]);
     if let Some(max_tokens) = prepared.max_tokens {
         environment.insert(
