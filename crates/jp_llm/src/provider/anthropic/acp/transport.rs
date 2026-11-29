@@ -244,7 +244,6 @@ pub(super) fn launch(
         &context.root,
         login_directory,
         prepared.model.as_ref(),
-        prepared.started,
         shell.as_deref(),
     );
     let artifact = NativeArtifact::write(

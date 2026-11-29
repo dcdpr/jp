@@ -350,10 +350,11 @@ pub(super) fn profile_account(contents: &str) -> (Option<String>, Option<String>
 /// Read the session context for a request in `root` on `model`, run with
 /// `shell` (see [`claude_shell`]).
 ///
-/// The date is the local date of `started`, the conversation's first request,
-/// which is when Claude Code first wrote these records, so it stays the same on
-/// later days.
-/// Without it, today's date is used.
+/// The date is today's local date.
+/// When the session's `date` record names an earlier day, Claude Code adds a
+/// second `date` record after the newest prompt, announcing the change, and
+/// that record moves to a new place on every turn, so the turns before it stop
+/// reading from the cache.
 ///
 /// A named login (`login_directory`, registered or mapped) has its email
 /// blanked first.
@@ -366,7 +367,6 @@ pub(super) fn gather(
     root: &Utf8Path,
     login_directory: Option<&Utf8Path>,
     model: &str,
-    started: Option<DateTime<Utc>>,
     shell: Option<&Utf8Path>,
 ) -> Option<SessionContext> {
     let profile = profile_path(
@@ -401,7 +401,7 @@ pub(super) fn gather(
         environment,
         model: model_identity(model)?,
         user_email,
-        date: record_date(started.unwrap_or_else(Utc::now), &Local),
+        date: record_date(Utc::now(), &Local),
         organization_uuid,
     })
 }

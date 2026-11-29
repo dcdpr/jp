@@ -228,31 +228,6 @@ fn an_empty_thread_opens_a_new_session_with_the_continue_message() {
     let prepared = PreparedRequest::new(&model, query).unwrap();
     assert_eq!(prepared.prompt, vec![CONTINUE_MESSAGE]);
     assert_eq!(prepared.history, Vec::<Message>::new());
-    assert_eq!(prepared.started, None);
-}
-
-// The `date` context record keeps the conversation's first day, so it is
-// taken from the first request, not the latest.
-#[test]
-fn a_conversation_starts_at_its_first_request() {
-    let first = datetime!(2026-09-11 23:30:00 Z);
-    let later = datetime!(2026-09-14 09:00:00 Z);
-    let mut stream = ConversationStream::new(AppConfig::new_test().into()).with_created_at(first);
-    stream.extend([
-        ConversationEvent::new(ChatRequest::from("Hello."), first),
-        ConversationEvent::new(ChatResponse::message("Hi."), first),
-        ConversationEvent::new(ChatRequest::from("Again."), later),
-    ]);
-    let query: ChatQuery = ThreadBuilder::new()
-        .with_events(stream)
-        .build()
-        .unwrap()
-        .into();
-    let model = super::super::model_details(&"claude-opus-5".parse().unwrap());
-
-    let prepared = PreparedRequest::new(&model, query).unwrap();
-
-    assert_eq!(prepared.started, Some(first));
 }
 
 /// A conversation with notes attached, whose requests are `requests` in order

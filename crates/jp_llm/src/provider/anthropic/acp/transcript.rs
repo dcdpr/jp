@@ -37,8 +37,6 @@ pub(super) struct PreparedRequest {
     pub history: Vec<Message>,
     /// Text blocks of the `session/prompt` request, in order.
     pub prompt: Vec<String>,
-    /// When the conversation's first request was made, if it has one.
-    pub started: Option<DateTime<Utc>>,
     pub model: Name,
     /// Explicit JP limit.
     /// Absence leaves the runtime's output limit unchanged.
@@ -50,11 +48,6 @@ pub(super) struct PreparedRequest {
 
 impl PreparedRequest {
     pub(super) fn new(model: &ModelDetails, mut query: ChatQuery) -> Result<Self> {
-        let started = query
-            .thread
-            .events
-            .iter()
-            .find_map(|event| event.is_chat_request().then_some(event.timestamp));
         let config = query.thread.events.config()?;
         let parameters = &config.assistant.model.parameters;
         let max_tokens = parameters.max_tokens;
@@ -144,7 +137,6 @@ impl PreparedRequest {
             system_prompt,
             history: request.messages,
             prompt,
-            started,
             model: model.id.name.clone(),
             max_tokens,
             thinking: request.thinking,
