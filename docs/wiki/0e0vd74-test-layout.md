@@ -140,3 +140,7 @@ cargo run --quiet --package test-layout
 
 It exits 0 when the workspace follows the layout, 1 when it does not, and 2 when
 it cannot run.
+`just lint-ci` runs it, and CI fails on any breach.
+
+`clippy::mod_module_files` is denied in the workspace lints, so a `mod.rs`
+also fails `cargo clippy`.

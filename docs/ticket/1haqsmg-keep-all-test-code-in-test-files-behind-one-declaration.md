@@ -1,6 +1,6 @@
 # Keep all test code in test files behind one declaration
 
-- **Status**: In Progress
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-11-11
 - **Label**: domain=tooling
@@ -40,11 +40,15 @@ Code that has no test-only form to move is rewritten:
 
 ## The check
 
-`crates/internal/test-layout` is the check, and stays one: the rule is syntax
-and the module tree, which `syn` covers, so the dylint library proposed in
-T-1dhk8ac would add a pinned nightly and an extra type-check for nothing.
-`just lint-ci` runs it, and `cargo_check` reports its findings, so an assistant
-sees a breach as soon as it writes one.
+`crates/internal/test-layout` is the check for now, and `just lint-ci` runs it.
+`clippy::mod_module_files` is denied in the workspace lints as well.
+
+A dylint lint may replace it (T-1dhk8ac). rustc keeps `cfg(test)` visible to an
+early lint pass, so the rule ports, but a lint only sees the code the current
+compilation compiles, and costs a full extra check.
+A spike after this ticket measures that, and an RFD decides.
+Reporting breaches from `cargo_check` waits for that decision, since it depends
+on which checker stays.
 
 A file that ends up over 800 production lines once counted in full is split, or
 pinned, when `qual` reports it.
@@ -56,11 +60,11 @@ pinned, when `qual` reports it.
 - [x] Convert the `mod.rs` files.
 - [x] Move trailing test modules into one declaration, and inline test modules
       into test files.
-- [ ] Move or remove the test-only items, crate by crate.
+- [x] Move or remove the test-only items, crate by crate.
 - [x] Inject the clock, the provider factory, and `grizzly`'s connection opener.
-- [ ] Settle the `SRP-002` findings the full counts produce.
-- [ ] Run the check in `just lint-ci` and report it from `cargo_check`.
-- [ ] Point the `rust-development` skill and the Rust project conventions at
+- [x] Settle the `SRP-002` findings the full counts produce.
+- [x] Run the check in `just lint-ci`.
+- [x] Point the `rust-development` skill and the Rust project conventions at
       W-0e0vd74.
 
 ## Comments
