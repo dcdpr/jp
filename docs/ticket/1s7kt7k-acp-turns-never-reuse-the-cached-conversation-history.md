@@ -78,6 +78,9 @@ It also never sends a second turn, attachments, or a tool-result tail.
 - [ ] That scenario fails against the current transcript encoding.
 - [ ] The cross-turn read covers the history, whichever fix makes it pass.
 
+The tool round depends on T-1ngnv8p, which adds the test MCP tool host an ACP
+recording needs to answer tool calls.
+
 Candidate directions are open.
 Reusing Claude Code's own session files across turns is a last resort, and
 accepting the missing cache is preferable to it.
