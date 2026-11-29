@@ -7,7 +7,7 @@ use camino::Utf8Path;
 use proc_macro2::Span;
 use syn::{
     Arm, Attribute, Field, FieldValue, File, ForeignItem, ImplItem, Item, ItemMod, Lit, Local,
-    Meta, TraitItem, Variant,
+    Macro, Meta, TraitItem, Variant,
     visit::{self, Visit},
 };
 
@@ -37,10 +37,9 @@ pub(crate) struct Report {
 /// root, a `mod.rs`, or a file loaded through a `#[path]`.
 pub(crate) fn production(path: &Utf8Path, owns_dir: bool, file: &File) -> Report {
     let mut scan = Production::default();
-    if layout::is_mod_rs(path) {
-        scan.report.breaches.push((1, Breach::ModRs {
-            rename: layout::mod_rs_rename(path),
-        }));
+    check_mod_rs(path, &mut scan.report);
+    if layout::may_declare_from_tests(path) {
+        scan.report.breaches.push((1, Breach::TestFileInProduction));
     }
 
     let (trailing, rest) = split_trailing(&file.items);
@@ -62,6 +61,7 @@ pub(crate) fn production(path: &Utf8Path, owns_dir: bool, file: &File) -> Report
 /// Scan a test file at `path`, reached as `form`.
 pub(crate) fn tests(path: &Utf8Path, form: &TestForm, file: &File) -> Report {
     let mut scan = Tests::default();
+    check_mod_rs(path, &mut scan.report);
     scan.visit_file(file);
 
     if !layout::holds_test_functions(path) {
@@ -87,6 +87,16 @@ pub(crate) fn tests(path: &Utf8Path, form: &TestForm, file: &File) -> Report {
 
     scan.report.breaches.sort();
     scan.report
+}
+
+/// Report `path` if it is a `mod.rs`, which the layout replaces with a file
+/// named after the module.
+fn check_mod_rs(path: &Utf8Path, report: &mut Report) {
+    if layout::is_mod_rs(path) {
+        report.breaches.push((1, Breach::ModRs {
+            rename: layout::mod_rs_rename(path),
+        }));
+    }
 }
 
 /// The file's last item when it is a `cfg(test)` module declaration, and the
@@ -281,6 +291,15 @@ impl<'ast> Visit<'ast> for Production {
         if !self.test_only(&field.attrs, "field initializer") {
             visit::visit_field_value(self, field);
         }
+    }
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        if cfg::macro_mentions_test(mac) {
+            self.report
+                .breaches
+                .push((line(mac.bang_token.spans[0]), Breach::CfgMacro));
+        }
+        visit::visit_macro(self, mac);
     }
 
     // Every node the methods above do not intercept, such as an expression or a

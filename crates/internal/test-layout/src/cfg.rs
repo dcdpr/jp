@@ -1,6 +1,6 @@
 //! Classify `cfg` and test attributes.
 
-use syn::{Attribute, Meta, MetaList, Token, punctuated::Punctuated};
+use syn::{Attribute, Macro, Meta, MetaList, Token, punctuated::Punctuated};
 
 /// How a `cfg` attribute's predicate relates to `test`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +46,15 @@ pub(crate) fn requiring_test(attrs: &[Attribute]) -> Option<&Attribute> {
     attrs
         .iter()
         .find(|attr| classify(attr) == TestCfg::Requires)
+}
+
+/// Whether `mac` is a `cfg!` check whose predicate names `test` anywhere, as
+/// `cfg!(test)` and `cfg!(not(test))` both do.
+pub(crate) fn macro_mentions_test(mac: &Macro) -> bool {
+    mac.path.is_ident("cfg")
+        && mac
+            .parse_body::<Meta>()
+            .is_ok_and(|predicate| mentions_test(&predicate))
 }
 
 /// Whether `attr` marks a test function: `#[test]`, or any attribute whose path

@@ -93,9 +93,6 @@ impl Default for Client {
 }
 
 fn default_api_key() -> secrecy::SecretString {
-    if cfg!(test) {
-        return "test".into();
-    }
     std::env::var("ANTHROPIC_API_KEY")
         .unwrap_or_else(|_| {
             tracing::warn!("Default Anthropic client initialized without api key");

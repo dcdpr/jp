@@ -4,8 +4,9 @@
 //! `#[cfg(test)] #[path = "foo_tests.rs"] mod tests;` for a module with one
 //! test module, or `#[cfg(test)] mod tests;`, which loads `foo/tests.rs`, for a
 //! module with several.
-//! No other code in a production file depends on `cfg(test)`, and `#[test]`
-//! functions live only in files named `tests.rs` or `*_tests.rs`.
+//! No other code in a production file depends on `cfg(test)`, through an
+//! attribute or a `cfg!` check, and `#[test]` functions live only in files
+//! named `tests.rs` or `*_tests.rs`.
 //!
 //! [`check_workspace`] walks the library, binary, and proc-macro targets of
 //! every workspace member from their crate roots, following `mod` declarations
@@ -83,6 +84,18 @@ pub enum Breach {
         "`cfg(not(test))`: inject the dependency instead of compiling another version for tests"
     )]
     NotTest,
+
+    /// A `cfg!` check naming `test`, which branches production code on whether
+    /// tests are running.
+    #[error("`cfg!` naming `test`: inject the dependency instead of branching on it")]
+    CfgMacro,
+
+    /// A file named as a test file (`tests.rs`, `*_tests.rs`,
+    /// `test_support.rs`) reached through a declaration without `cfg(test)`.
+    #[error(
+        "test file compiled into production: gate the `mod` that declares it with `#[cfg(test)]`"
+    )]
+    TestFileInProduction,
 
     /// `#[test]` functions in a file not named `tests.rs` or `*_tests.rs`.
     #[error("`#[test]` functions outside a `tests.rs` or `*_tests.rs` file ({count} here)")]

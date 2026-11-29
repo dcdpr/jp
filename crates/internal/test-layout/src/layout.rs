@@ -42,6 +42,10 @@ pub(crate) struct Declaration {
 /// A file owns its directory when it is a crate root, a `mod.rs`, or loaded
 /// through a `#[path]`: its child modules then live beside it rather than in a
 /// directory named after it.
+///
+/// An inline module carrying its own `#[path]` (`#[path = "dir"] mod a { mod b;
+/// }`) is not supported: its children are looked for under the module's name,
+/// and reported missing.
 pub(crate) fn candidates(
     file: &Utf8Path,
     owns_dir: bool,

@@ -460,6 +460,65 @@ fn test_functions_stay_out_of_test_support() {
     )]);
 }
 
+/// Forgetting `#[cfg(test)]` on the declaration would otherwise pass: the walk
+/// reads both files as production, and neither holds a `#[test]` function.
+#[test]
+fn a_test_file_loaded_without_cfg_test_is_reported() {
+    let violations = check_files(&[
+        ("src/lib.rs", "mod foo;\n"),
+        ("src/foo.rs", "mod tests;\n"),
+        (
+            "src/foo/tests.rs",
+            "#[path = \"test_support.rs\"]\npub(crate) mod test_support;\n",
+        ),
+        ("src/foo/test_support.rs", "pub(crate) fn fixture() {}\n"),
+    ]);
+
+    assert_eq!(violations, [
+        at("src/foo/test_support.rs", 1, Breach::TestFileInProduction),
+        at("src/foo/tests.rs", 1, Breach::TestFileInProduction),
+    ]);
+}
+
+#[test]
+fn a_test_directory_in_mod_rs_form_is_reported() {
+    let violations = check_files(&[
+        ("src/lib.rs", "mod foo;\n"),
+        ("src/foo.rs", "#[cfg(test)]\nmod tests;\n"),
+        (
+            "src/foo/tests/mod.rs",
+            "#[path = \"parse_tests.rs\"]\nmod parse_tests;\n",
+        ),
+        ("src/foo/tests/parse_tests.rs", "#[test]\nfn parses() {}\n"),
+    ]);
+
+    assert_eq!(violations, [at("src/foo/tests/mod.rs", 1, Breach::ModRs {
+        rename: Utf8PathBuf::from("src/foo/tests.rs")
+    })]);
+}
+
+/// `cfg!` branches production code on test as surely as an attribute does, so
+/// any predicate naming `test` is reported, while one naming a platform is not.
+#[test]
+fn a_cfg_check_naming_test_is_reported() {
+    let violations = check_files(&[("src/lib.rs", indoc! {r#"
+        pub fn key() -> &'static str {
+            if cfg!(test) {
+                return "test";
+            }
+            if cfg!(all(unix, not(test))) {
+                return "unix";
+            }
+            if cfg!(windows) { "windows" } else { "other" }
+        }
+    "#})]);
+
+    assert_eq!(violations, [
+        at("src/lib.rs", 2, Breach::CfgMacro),
+        at("src/lib.rs", 5, Breach::CfgMacro),
+    ]);
+}
+
 #[test]
 fn a_module_without_a_file_is_reported() {
     let violations = check_files(&[("src/lib.rs", "mod gone;\n")]);

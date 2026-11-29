@@ -91,6 +91,11 @@ Rename the snapshot files when moving one, and keep their contents.
 
 In a production file, nothing else may require `test`: no `mod tests { … }`
 block, and no test-only item, field, variant, match arm, statement, or `use`.
+A `cfg!` check naming `test`, such as `if cfg!(test)`, is not allowed either.
+
+A file named `tests.rs`, `*_tests.rs` or `test_support.rs` is only ever
+reached through `#[cfg(test)]`, so a declaration that forgets the attribute is
+reported rather than compiled into production.
 
 `#[test]` functions, including `#[tokio::test]` and its kin, appear only in
 files named `tests.rs` or `*_tests.rs`.
