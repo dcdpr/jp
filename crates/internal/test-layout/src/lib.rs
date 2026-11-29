@@ -23,23 +23,23 @@ use camino::{Utf8Path, Utf8PathBuf};
 use cargo_metadata::{MetadataCommand, TargetKind};
 pub use tree::check;
 
-/// Where the walk reads source files from.
+/// Source file reader for the module tree walk.
 pub trait Sources {
-    /// The contents of the file at `path`.
+    /// Read the contents of the file at `path`.
     ///
     /// # Errors
     ///
-    /// Returns the error reading the file produced.
+    /// Returns an error if the file cannot be read.
     fn read(&self, path: &Utf8Path) -> io::Result<String>;
 
-    /// Whether a file exists at `path`.
+    /// Return whether a file exists at `path`.
     fn exists(&self, path: &Utf8Path) -> bool;
 }
 
-/// Source files on disk, under `root`.
+/// Source files on disk under `root`.
 ///
-/// A relative path is read relative to `root`, so the walk and the violations
-/// it reports can name files relative to it.
+/// Relative paths are resolved against `root`, so the walk and the violations
+/// it reports name files relative to `root`.
 pub struct Disk {
     pub root: Utf8PathBuf,
 }
@@ -99,7 +99,7 @@ pub enum Breach {
     /// A test module other than `tests`, declared from a production file.
     #[error(
         "test module `{name}`: a production file declares only `mod tests;`, so declare `{name}` \
-         from the file that loads"
+         inside the `tests` module file"
     )]
     ExtraTestModule { name: String },
 
@@ -129,8 +129,8 @@ pub enum Breach {
     #[error("`#[path = \"{path}\"]` in a test file must name a file in the same directory")]
     NotSibling { path: String },
 
-    /// A module a test file declares that is neither a test file nor the
-    /// module's `test_support.rs`.
+    /// A module declared by a test file that is neither a test file nor
+    /// `test_support.rs`.
     #[error(
         "`#[path = \"{path}\"]` in a test file names neither a test file (`tests.rs`, \
          `*_tests.rs`) nor `test_support.rs`: put helpers and test doubles in `test_support.rs`"
@@ -139,8 +139,8 @@ pub enum Breach {
 
     /// A `*_tests.rs` file declaring further test modules.
     #[error(
-        "a `*_tests.rs` file is a module's only test module, so it declares none: move this file \
-         to `{move_to}`"
+        "a `*_tests.rs` file is a module's only test module and cannot declare submodules: move \
+         this file to `{move_to}`"
     )]
     SingleFileDeclaresModules { move_to: Utf8PathBuf },
 

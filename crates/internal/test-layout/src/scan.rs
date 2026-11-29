@@ -1,6 +1,7 @@
-//! The breaches in one parsed file, and the modules it declares.
+//! Scan a parsed Rust file for test-layout breaches and child module
+//! declarations.
 //!
-//! [`production`] reads a file outside the test tree, [`tests`] one inside it.
+//! [`production`] scans a production source file; [`tests`] scans a test file.
 
 use camino::Utf8Path;
 use proc_macro2::Span;
@@ -23,8 +24,7 @@ pub(crate) enum Role {
     Tests(TestForm),
 }
 
-/// The breaches found in a file, each with its line, and the modules the file
-/// declares, each with the role its file plays.
+/// Layout breaches and child module declarations found in a single file.
 #[derive(Debug, Default)]
 pub(crate) struct Report {
     pub(crate) breaches: Vec<(usize, Breach)>,
@@ -145,10 +145,11 @@ impl Production {
         self.report.children.push((decl, Role::Tests(form)));
     }
 
-    /// Report `attrs` when they hold a `cfg` requiring `test`, naming the item
-    /// as `what`.
+    /// Record a [`Breach::TestOnly`] if `attrs` contains a `cfg` attribute that
+    /// requires `test`.
     ///
-    /// Returns whether it reported, so the caller skips what the item holds.
+    /// Returns `true` when a breach was recorded so the caller can skip
+    /// descending into the item.
     fn test_only(&mut self, attrs: &[Attribute], what: &'static str) -> bool {
         let Some(attr) = cfg::requiring_test(attrs) else {
             return false;

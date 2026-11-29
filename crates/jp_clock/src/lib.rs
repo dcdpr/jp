@@ -1,12 +1,13 @@
-//! Reading the current time through a seam.
+//! Injectable clock for reading the current time and time zone.
 //!
-//! [`Clock`] is how code that stamps or compares times asks what time it is.
+//! [`Clock`] provides the current instant ([`Clock::now`]) and the current
+//! local date-time ([`Clock::zoned_now`]).
 //! [`SystemClock`] reads the operating system's clock and time zone; with the
-//! `mock` feature, `ManualClock` holds a time that tests set and advance, so
-//! that code is tested without depending on when, or where, it runs.
+//! `mock` feature, `ManualClock` holds a fixed time that tests can set and
+//! advance.
 //!
-//! A caller holds an `Arc<dyn Clock>` and is handed the clock by whoever
-//! constructs it, rather than reading the time itself.
+//! Callers take an `Arc<dyn Clock>` at construction instead of reading the
+//! system clock directly.
 
 use std::fmt;
 

@@ -55,11 +55,13 @@ pub(crate) mod test_support;
 // The tests themselves may follow, or live only in `other_tests.rs`.
 ```
 
-A module a test file declares is another test file, or the module's one
-`test_support.rs`, which holds what the tests share and no tests of its own:
-helpers, fixtures, and test doubles.
-The fixed name lets a tool that tells test code from production by file name
-find it, as rustqual's DRY pass does (`.config/rustqual/dry.toml`).
+A test file may declare only other test files (`tests.rs`, `*_tests.rs`) and a
+single `test_support.rs` module.
+`test_support.rs` holds shared helpers, fixtures, and test doubles, and contains
+no `#[test]` functions.
+Using the fixed name `test_support.rs` allows tools that classify files by name,
+such as rustqual's DRY pass (`.config/rustqual/dry.toml`), to recognize it as
+test code.
 
 Every `mod` in a test file carries a `#[path]`. rustc treats a file loaded
 through a `#[path]` as owning its directory, and rustqual's resolver does not,
@@ -84,7 +86,7 @@ Rename the snapshot files when moving one, and keep their contents.
 - `cfg_attr(test, …)` adds attributes rather than code, and is allowed
   anywhere.
 - `cfg(not(test))` is not allowed.
-  Behaviour that differs under test is a dependency to inject, not a second
+  Behavior that differs under test is a dependency to inject, not a second
   version compiled for tests.
 
 In a production file, nothing else may require `test`: no `mod tests { … }`
@@ -105,8 +107,8 @@ The layout applies to every crate in the workspace, `crates/contrib` and
 In order of preference:
 
 1. Delete it, when tests can use the production API instead.
-2. Inject the dependency it stands in for, when it swaps one implementation for
-   another: a clock, a process runner, a provider.
+2. Inject the dependency when the item substitutes one implementation for
+   another (such as a clock, a process runner, or a provider).
 3. Move it into the module's own test file, when only that module's tests use
    it.
    The test module is a child module, so it still reaches the parent's private
@@ -116,9 +118,9 @@ In order of preference:
    They name it `foo::tests::test_support::…`, and it can still reach `foo`'s
    private items, as any descendant can.
 
-A `PartialEq` impl that only tests need, comparing `Debug` output, is replaced
-at its call sites with `assert_matches!` where that loses nothing, and moved
-into a test file otherwise.
+Replace test-only `PartialEq` impls that compare `Debug` output with
+`assert_matches!` at the call sites where possible, or move the impl into a test
+file.
 
 ## The check
 

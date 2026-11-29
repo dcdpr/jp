@@ -2,17 +2,19 @@
 
 use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
 
-/// How the tests a file reaches are laid out.
+/// Layout of a module's test files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TestForm {
     /// `foo_tests.rs`: the module's only test module.
     ///
-    /// `directory` is where it moves once the module has several.
+    /// `directory` is the multi-module path (`foo/tests.rs`) to move to when
+    /// adding submodules.
     Single { directory: Utf8PathBuf },
 
-    /// `foo/tests.rs`: the first of several test modules.
+    /// `foo/tests.rs`: the entry point for multiple test modules.
     ///
-    /// `single` is where it moves once the module has only one.
+    /// `single` is the single-file path (`foo_tests.rs`) to move to when no
+    /// submodules remain.
     Directory { single: Utf8PathBuf },
 
     /// Any other test file, declared from a test file or from a misplaced
@@ -71,13 +73,13 @@ pub(crate) fn candidates(
     }
 }
 
-/// The [`TestForm`] a `mod tests;` declaration in `file` sets up, given the
-/// `#[path]` it carries.
+/// Determine the [`TestForm`] for a `mod tests;` declaration in `file` with the
+/// given `#[path]` attribute.
 ///
 /// # Errors
 ///
-/// Returns the spellings the declaration may use instead, `None` standing for
-/// no `#[path]`, when it names any other file.
+/// Returns the allowed `#[path]` values (`None` for no `#[path]` attribute)
+/// when `path` does not match a valid test file location.
 pub(crate) fn test_form(
     file: &Utf8Path,
     owns_dir: bool,

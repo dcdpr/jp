@@ -7,13 +7,13 @@
 //!
 //! The surrounding modules hold the pieces it is built from:
 //!
-//! - [`entry`] — what one entry is, and how it is stored.
-//! - [`config_delta`] — the entries that change a conversation's config.
-//! - [`iter`] — walking the stream, resolving each event's config as it goes.
-//! - [`projection`] — the provider-facing view, with overlays applied.
-//! - [`sanitize`] — repairing the invariants filtering can break.
-//! - [`storage`] — turning a stream into stored JSON and back.
-//! - [`turn_iter`] and [`turn_mut`] — reading and writing a turn at a time.
+//! - [`entry`]: what one entry is, and how it is stored.
+//! - [`config_delta`]: the entries that change a conversation's config.
+//! - [`iter`]: walking the stream, resolving each event's config as it goes.
+//! - [`projection`]: the provider-facing view, with overlays applied.
+//! - [`sanitize`]: repairing the invariants filtering can break.
+//! - [`storage`]: turning a stream into stored JSON and back.
+//! - [`turn_iter`] and [`turn_mut`]: reading and writing a turn at a time.
 
 use std::{
     collections::{BTreeSet, HashSet},

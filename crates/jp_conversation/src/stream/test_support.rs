@@ -22,11 +22,12 @@ impl ConversationStream {
         }
     }
 
-    /// Whether `event_ids` still holds every ID the stream's entries carry.
+    /// Return whether `event_ids` contains the [`EventId`] of every entry in
+    /// the stream.
     ///
-    /// The invariant that field documents, checked directly.
-    /// Watching for a reused ID would not: two generated IDs practically never
-    /// collide, so the check would hold whether or not the set was in step.
+    /// Tests the `event_ids` invariant directly rather than checking for ID
+    /// collisions, since random IDs rarely collide even if `event_ids` falls
+    /// out of sync.
     pub(super) fn id_set_covers_entries(&self) -> bool {
         self.events
             .iter()
@@ -35,13 +36,11 @@ impl ConversationStream {
 }
 
 impl StoredEvent {
-    /// Settle this entry's identity on its own, outside a stream.
+    /// Convert a [`StoredEvent`] into an [`InternalEvent`], generating a random
+    /// [`EventId`] if none is set.
     ///
-    /// A test asserting on one entry's storage round-trip has no stream to take
-    /// an ID from, and reading a single entry cannot check uniqueness against
-    /// entries it never saw.
-    /// Loading a stream goes through `ConversationStream::from_parts`, which
-    /// settles every entry's ID together.
+    /// Used by single-entry storage round-trip tests where no
+    /// [`ConversationStream`] is present to assign or deduplicate IDs.
     pub(super) fn into_entry(self) -> InternalEvent {
         InternalEvent {
             event_id: self.event_id.unwrap_or_else(EventId::random),

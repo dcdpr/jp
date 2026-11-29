@@ -85,24 +85,26 @@ pub(crate) struct Ctx {
 
     runtime: Runtime,
 
-    /// Where [`Ctx::now`] reads the time.
+    /// Clock used by [`Ctx::now`].
     clock: Arc<dyn Clock>,
 
-    /// Builds the provider each turn's model is served by.
+    /// Factory that constructs the LLM provider for each turn's model.
     pub(crate) providers: Arc<dyn ProviderFactory>,
 }
 
-/// Builds the provider that serves a model.
+/// Constructs the LLM provider for a model.
 pub(crate) trait ProviderFactory: Send + Sync {
-    /// The provider `id`, configured from `config`.
+    /// Construct the provider `id` from `config`.
     ///
     /// # Errors
     ///
-    /// Returns the provider's construction error, e.g. a missing API key.
+    /// Returns an error if the provider cannot be constructed (for example,
+    /// when a required API key is missing).
     fn provider(&self, id: ProviderId, config: &LlmProviderConfig) -> Result<Arc<dyn DynProvider>>;
 }
 
-/// The providers JP ships, built from the user's configuration.
+/// Production [`ProviderFactory`] that builds providers from
+/// [`LlmProviderConfig`].
 pub(crate) struct ConfiguredProviders;
 
 impl ProviderFactory for ConfiguredProviders {

@@ -1,7 +1,11 @@
-//! The storage boundary: turning a stream into stored JSON and back.
+//! Serialization and deserialization between [`ConversationStream`] and stored
+//! JSON.
 //!
 //! [`ConversationStream::from_parts`] and [`ConversationStream::to_parts`] are
 //! the entry points.
+//! [`ConversationStream::from_parts`] normalizes legacy event layouts and
+//! assigns fresh [`EventId`]s to missing or duplicate entry IDs so the rest of
+//! the crate can rely on stream invariants without re-checking them.
 
 use std::{collections::HashSet, sync::Arc};
 
@@ -21,12 +25,6 @@ use crate::{
     },
 };
 
-/// The storage boundary: turning a stream into stored JSON and back.
-///
-/// This is where a file's shortcomings are dealt with — a legacy layout, an
-/// entry with no ID, two entries sharing one.
-/// A stream reaching the rest of JP has none of them, so the stream's other
-/// methods can assume its invariants instead of checking them.
 impl ConversationStream {
     /// Construct a stream from a base config and serialized events.
     ///

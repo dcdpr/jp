@@ -7,7 +7,8 @@ use jp_llm::DynProvider;
 
 use crate::{Result, ctx::ProviderFactory};
 
-/// Hands out one provider, whatever model a turn asks for.
+/// [`ProviderFactory`] that always returns the same provider regardless of
+/// model.
 pub(crate) struct FixedProvider(pub(crate) Arc<dyn DynProvider>);
 
 impl ProviderFactory for FixedProvider {

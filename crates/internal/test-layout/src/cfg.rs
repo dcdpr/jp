@@ -1,28 +1,29 @@
-//! What an attribute says about `test`.
+//! Classify `cfg` and test attributes.
 
 use syn::{Attribute, Meta, MetaList, Token, punctuated::Punctuated};
 
-/// What a `cfg` attribute's predicate says about `test`.
+/// How a `cfg` attribute's predicate relates to `test`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TestCfg {
-    /// The item exists only when compiling tests: the predicate is `test`, an
-    /// `all(…)` holding one that requires it, or an `any(…)` whose every
-    /// branch does.
+    /// The item is compiled only under `cfg(test)`: the predicate is `test`, an
+    /// `all(…)` containing a branch that requires `test`, or an `any(…)`
+    /// where every branch requires `test`.
     Requires,
 
-    /// The predicate negates `test`, so the item exists in production and not
-    /// under test.
+    /// The predicate negates `test`, so the item is compiled in production and
+    /// excluded under test.
     Excludes,
 
-    /// The predicate ties the item to neither, as `any(test, feature = "mock")`
-    /// does: a feature turns it on in production too.
+    /// The predicate neither requires nor excludes `test` (for example,
+    /// `any(test, feature = "mock")`, which a feature can enable in
+    /// production).
     Neither,
 }
 
-/// Read a `cfg` attribute's predicate.
+/// Classify a `cfg` attribute's predicate.
 ///
-/// Any other attribute, `cfg_attr` included, and a predicate that does not
-/// parse, is [`TestCfg::Neither`].
+/// Returns [`TestCfg::Neither`] for non-`cfg` attributes (including `cfg_attr`)
+/// and predicates that cannot be parsed.
 pub(crate) fn classify(attr: &Attribute) -> TestCfg {
     if !attr.path().is_ident("cfg") {
         return TestCfg::Neither;

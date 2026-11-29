@@ -134,8 +134,8 @@ impl Query {
             provider.mcp_tool_metadata(&model),
         )
         .await?;
-        // What the service advertises, which is what the provider is shown: a
-        // fan-out tool appears with its envelope.
+        // Use the definitions advertised by the service (which wrap fan-out
+        // tools in their batch envelope) for the provider request.
         let tools = executor_source.advertised();
         let tool_coordinator =
             ToolCoordinator::new(cfg.conversation.tools.clone(), Box::new(executor_source))
