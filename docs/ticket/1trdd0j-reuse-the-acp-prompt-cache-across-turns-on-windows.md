@@ -29,7 +29,7 @@ and a subscription token should not become a CI secret.
 Both values are computed by Claude Code locally, so a capture may not need a
 login.
 
-- [ ] Check on macOS whether an unauthenticated `claude -p` (empty
+- [x] Check on macOS whether an unauthenticated `claude -p` (empty
       `CLAUDE_CONFIG_DIR`) writes the `environment` attachment record to its
       session file before the request fails.
 - [ ] Read how the pinned Claude Code bundle builds `osVersion` and the shell
@@ -41,3 +41,44 @@ login.
       with unit tests pinning them.
 - [ ] Update the provider guide, which says the records are written on macOS and
       Linux only.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-29T18:00:04Z
+
+Checked on macOS with Claude Code 2.1.321:
+
+- Without a login, `claude -p` stops at startup ("Not logged in") and writes no
+  session file.
+- With a fake `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL=http://127.0.0.1:9`, and
+  `CLAUDE_CODE_MAX_RETRIES=0`, it builds the request, fails to connect, and
+  still writes the context records to its session file.
+  Nothing reaches Anthropic and no credential is involved.
+- That run's `osVersion` was `Darwin 27.0.0`, the same value JP's `uname -sr`
+  produces, so the capture gives the real OS string.
+- Its `shell` was the raw login shell path (`/run/current-system/sw/bin/fish`),
+  not the `zsh (login shell: fish)` description a real session writes, so the
+  shell value from this run cannot be used as is.
+  Whether pinning `CLAUDE_CODE_SHELL` makes it write the description is the next
+  check.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-29T18:01:48Z
+- **Re**: #1
+
+Pinning `CLAUDE_CODE_SHELL=/bin/zsh` does not change it: the fake-key run still
+records `shell` as the raw login shell path (`/run/current-system/sw/bin/fish`),
+while real sessions record `zsh (login shell: fish)`.
+The bundle logs "Snapshot file missing, falling back to login shell", so the
+description is probably written only once Claude Code's shell snapshot exists,
+which this run fails before reaching (unverified).
+
+So a credential-free CI capture gives `osVersion` and `platform` but not the
+shell description.
+The shell value on Windows has to come from reading the bundle's code, or from
+one real session on a Windows machine.
