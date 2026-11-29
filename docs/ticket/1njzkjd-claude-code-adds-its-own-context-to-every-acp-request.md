@@ -77,3 +77,72 @@ prompt when it writes the transcript, never storing it in the conversation
 (non-local conversations are committed).
 The recorded tests then pin its exact text with a placeholder address, and a
 Claude Code bump that changes the wording fails them.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-28T08:58:37Z
+
+Claude Code switches that keep its additions out of the model request, checked
+against the [environment variable reference] for 2.1.321.
+
+Already applied by JP's session options and launch environment:
+
+- `tools: []`, `setting_sources: []`, `strict_mcp_config: true`: no built-in
+  tools, no CLAUDE.md or settings files, no MCP servers beyond JP's.
+- `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `DISABLE_AUTO_COMPACT`,
+  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `ENABLE_TOOL_SEARCH=false`,
+  `DISABLE_TELEMETRY`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`.
+- The `userEmail` reminder: JP blanks `oauthAccount.emailAddress` in named
+  logins before each launch.
+
+Added on `sub-switching2`, pending a live check:
+
+- `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`: removes the commit and PR workflow
+  instructions and the git status snapshot.
+  Whether it also drops the worktree and `git stash` advice from `# Environment`
+  is unverified.
+- `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1`: stops Claude Code expanding `@path` in
+  a prompt into the file's contents, a read JP's tool access policy never sees.
+
+Not applied:
+
+- `CLAUDE_CODE_ATTRIBUTION_HEADER=0` removes the attribution block (client
+  version and prompt fingerprint) from the start of the system prompt.
+  The docs say direct-connection caching is unaffected; whether subscription
+  traffic without it is treated the same is unknown.
+- `CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS`,
+  `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS`, `CLAUDE_CODE_DISABLE_CFC_PROMPT`:
+  what they remove is already absent, since `setting_sources: []` and `tools:
+  []` leave no CLAUDE.md, skill, or agent listing records in the transcripts.
+  Add one if a transcript shows its content.
+- `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` skips Claude Code's session-title
+  request; JP's `custom-title` record already does.
+
+No switch exists for the rest of the `# Environment` block (working directory,
+platform, shell, OS version, the downloaded-files paragraph), the model identity
+line, or the date line.
+JP regenerates those records instead, so they cost tokens but not the cache.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-28T22:42:01Z
+- **Re**: #2
+
+Live check of the two switches, Claude Code 2.1.321:
+
+- `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1` leaves the worktree and `git stash`
+  lines in `# Environment`; no switch covers those.
+  The commit and PR instructions it removes never appeared under JP's custom
+  system prompt, so its effect is unconfirmed.
+  Kept, since it costs nothing.
+- `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` replaced by
+  `CLAUDE_CODE_DISABLE_ATTACHMENTS=1`.
+  With file mentions off, Claude Code still added an `at_mention_reference`
+  record telling the model to read the file with tools it does not have, and
+  JP's transcript has no such record, so the next turn misses the cache.
+  With attachments off, `@README.md` reached the model as plain text with no
+  extra record, and the five context records were still written.
+
+[environment variable reference]: https://code.claude.com/docs/en/env-vars

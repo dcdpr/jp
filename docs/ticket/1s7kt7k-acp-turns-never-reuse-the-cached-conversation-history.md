@@ -181,3 +181,72 @@ JP now prints a notice when a request within one connection reads less from the
 cache than the previous request read and wrote (`2531f2549`).
 It does not cover the cross-turn case, since edits, compaction, and forks
 legitimately change the history between connections.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-28T08:58:37Z
+
+The single-request first-turn miss is an API behaviour, not Claude Code's or
+JP's: anthropics/anthropic-sdk-python#2080 (open) reports that a
+mid-conversation system message ending a request right after a user text message
+is not read back on the next turn, with identical messages and
+`messages_changed` from cache diagnostics.
+Claude Code's `# Environment` message is that system message.
+
+Our runs isolate one of the four differences #2080 lists between failing and
+reading shapes, the message that follows the system message on the next request:
+
+- Followed by `assistant (tool_use)` (a tool round within turn 1): read back in
+  full (acp4: 8,008 = 6,910 + 1,098).
+- Followed by `assistant (text)` (the next turn): not read back (acp6: read
+  7,132 of 7,703; Sonnet 5.5).
+
+What precedes it (a user text prompt), the thinking settings, and the cache
+marks are the same in both.
+The array-versus-string rendering of the message between turns is not the cause:
+#2080 misses with byte-identical messages.
+JP cannot avoid it, since Claude Code places both the message and the
+breakpoint.
+
+The recorded test `a_follow_up_turn_reads_the_previous_turn_from_cache` on
+`sub-switching2` covers the cross-turn read for attachments and a follow-up
+turn, and its first turn has an exchange in its history so that its request ends
+on a user prompt rather than this message.
+It needs one `RECORD=1` run.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-28T22:42:01Z
+
+Two findings from recording
+`a_follow_up_turn_reads_the_previous_turn_from_cache`:
+
+- The date in JP's context records is today's local date, not the conversation's
+  first.
+  On a session whose `date` record names an earlier day, Claude Code adds
+  `{"type":"date","date":<today>,"changed":true}` after the newest prompt ("The
+  date has changed…"), and that record moves on every turn, so every turn after
+  a conversation's first day missed the cache from the previous turn's prompt
+  on.
+  The recording missed by exactly that message (757 of 799).
+  Today's date costs one miss when a session crosses local midnight within the
+  cache lifetime.
+- A cache entry ending on the `# Environment` message was read back across
+  connections once: a single-request first turn with attachments, Sonnet 5.5,
+  whose reply had a thinking block; the next turn read 7,713 of 7,713.
+  In acp6 the same shape read 7,132 of 7,703.
+  Whether the thinking block is the difference (one of the four #2080 lists) is
+  not isolated.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-29T10:17:02Z
+
+`a_follow_up_turn_reads_the_previous_turn_from_cache` is recorded on Claude Code
+2.1.321 and passes: turn 2 read all 759 tokens turn 1 cached.
+It covers attachments and a follow-up turn but not a tool round, so the first
+"Done when" item stays open, and it was never run against the encoding before
+this branch, so the second does too.
