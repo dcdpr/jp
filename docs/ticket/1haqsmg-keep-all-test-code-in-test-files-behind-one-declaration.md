@@ -41,7 +41,8 @@ Code that has no test-only form to move is rewritten:
 ## The check
 
 `crates/internal/test-layout` is the check for now, and `just lint-ci` runs it.
-`clippy::mod_module_files` is denied in the workspace lints as well.
+`clippy::mod_module_files` and `clippy::tests_outside_test_module` are denied in
+the workspace lints as well.
 
 A dylint lint may replace it (T-1dhk8ac). rustc keeps `cfg(test)` visible to an
 early lint pass, so the rule ports, but a lint only sees the code the current

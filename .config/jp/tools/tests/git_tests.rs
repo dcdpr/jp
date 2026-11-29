@@ -2,6 +2,10 @@
 //!
 //! Every test calls `tools::run()` with the same `Context` and `Tool` structs
 //! that production uses, ensuring we test the full public interface.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::{fs, process::Command};
 

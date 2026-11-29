@@ -13,7 +13,8 @@
 //! - `debug_jp_profile_heap` — dhat heap profile.
 //! - `debug_jp_trace` — `JP_DEBUG=1` trace log capture and render.
 //!
-//! The tests here are `#[cfg(all(test, unix))]`.
+//! The tests here are gated on `unix`, with `#[cfg(unix)]` beside each
+//! `#[cfg(test)]`.
 //! Their fixtures drive process groups and match on `/`-separated paths,
 //! neither of which means anything on Windows.
 //! Linux keeps them.

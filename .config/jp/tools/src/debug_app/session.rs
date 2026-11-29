@@ -477,5 +477,6 @@ pub(crate) fn pid_is_alive(_pid: u32) -> bool {
     true
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;

@@ -91,6 +91,7 @@ fn read<T: for<'de> Deserialize<'de>>(
     serde_json::from_str(&output.stdout).ok()
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "ambient_tests.rs"]
 mod tests;

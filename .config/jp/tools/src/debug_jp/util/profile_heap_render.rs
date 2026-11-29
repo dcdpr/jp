@@ -207,6 +207,7 @@ fn escape_pipes(s: &str) -> String {
     s.replace('|', "\\|")
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "profile_heap_render_tests.rs"]
 mod tests;

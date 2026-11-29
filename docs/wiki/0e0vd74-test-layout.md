@@ -79,8 +79,10 @@ Rename the snapshot files when moving one, and keep their contents.
 
 - A `cfg` requires `test` when it is `test`, an `all(…)` holding `test`, or an
   `any(…)` whose every branch requires `test`.
-  `#[cfg(all(test, unix))]` on the closing declaration is allowed, as
-  `#[cfg(test)]` is.
+  A platform gate on the closing declaration is a second attribute,
+  `#[cfg(test)] #[cfg(unix)]`, not `#[cfg(all(test, unix))]`: clippy's
+  `tests_outside_test_module` only recognises a bare `cfg(test)`, and reports
+  every test under the combined form.
 - `cfg(any(test, feature = "mock"))` is production code: a feature turns it on
   outside tests.
 - `cfg_attr(test, …)` adds attributes rather than code, and is allowed
@@ -144,3 +146,9 @@ it cannot run.
 
 `clippy::mod_module_files` is denied in the workspace lints, so a `mod.rs`
 also fails `cargo clippy`.
+
+`clippy::tests_outside_test_module` is denied too, so a `#[test]` outside a
+`#[cfg(test)]` module fails `cargo clippy`.
+The lint also fires on every test in an integration test under `tests/`
+([rust-clippy#11024](https://github.com/rust-lang/rust-clippy/issues/11024)),
+so each of those files carries an `#![expect]` for it.

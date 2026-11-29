@@ -82,6 +82,7 @@ pub(crate) fn build(
     Ok(binary)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "build_tests.rs"]
 mod tests;

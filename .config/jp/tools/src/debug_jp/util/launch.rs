@@ -453,5 +453,6 @@ fn join_reader(handle: Option<thread::JoinHandle<Vec<u8>>>) -> String {
         .map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 pub(crate) mod tests;

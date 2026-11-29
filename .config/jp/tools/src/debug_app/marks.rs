@@ -192,6 +192,7 @@ pub(crate) fn overlapping(marks: &[Mark], from_ms: u64, to_ms: u64) -> Vec<Mark>
         .collect()
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "marks_tests.rs"]
 mod tests;

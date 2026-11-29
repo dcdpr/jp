@@ -3,6 +3,10 @@
 //! An enum mixing unit and payload variants is described as a union, one
 //! variant at a time, and each variant has to be described in the shape serde
 //! writes it in rather than in the shape the Rust declaration suggests.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use schematic::{
     Schema, SchemaBuilder, SchemaType, Schematic,

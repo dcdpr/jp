@@ -260,6 +260,10 @@ result_large_err = "allow"
 similar_names = "allow"
 struct_excessive_bools = "allow"
 struct_field_names = "allow"
+# A `#[test]` sits in a `#[cfg(test)]` module, as the test layout (W-0e0vd74)
+# puts it. Integration tests under `tests/` expect the lint, which misreads them:
+# <https://github.com/rust-lang/rust-clippy/issues/11024>.
+tests_outside_test_module = "deny"
 
 [workspace.lints.rustdoc]
 private_intra_doc_links = "allow"

@@ -1,5 +1,9 @@
 //! Corpus test that renders JP's Markdown documents and asserts that no text is
 //! emitted as `unmapped`.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::{
     env, fs,
