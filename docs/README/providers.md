@@ -174,13 +174,16 @@ for an interactive login to complete.
 Claude Code reads the account's email address from `.claude.json` in its
 configuration directory and adds it to the context of every request it sends.
 Before each request on a named subscription, JP clears that address
-(`oauthAccount.emailAddress`) in the login's `.claude.json`, so the model never
-receives it.
+(`oauthAccount.emailAddress`) in the login's `.claude.json`, so the model does
+not receive it.
 This covers logins registered with `jp provider llm auth login`, including those
 registered with `--config-dir`, and `acp_config_dirs` mappings.
 Sign-in, plan detection, and `auth list` work without it.
 Claude Code writes the address back when it refreshes the account profile, which
 is why JP clears it on every request rather than once.
+If JP cannot rewrite the file, for example because it is read-only, the request
+still carries the address, and JP records the failure as an error in its trace
+log.
 
 The inherited login of an unnamed `subscription` belongs to your own Claude
 Code, so JP never edits its files, and those requests still carry the address.
@@ -254,10 +257,14 @@ JP writes that transcript the way Claude Code recorded the earlier requests,
 including the context Claude Code adds to a session's first prompt, so a
 follow-up turn reads the earlier turns from the prompt cache.
 That context is written for Fable 5.2, 5.1 and 5, Opus 5.5 and 5, Sonnet 5.5
-and 5, and Haiku 5.5; on other models each turn writes the history to the cache
-again.
-When the first turn makes no tool call, the second turn reads only the system
+and 5, and Haiku 5.5, on macOS and Linux with `SHELL` set.
+On other models and platforms, and when a subscription does not offer the
+requested model version and Claude Code answers with another one in its family,
+each turn writes the history to the cache again.
+When the first turn makes no tool call, the second turn can read only the system
 prompt and tools from the cache, once; later turns read the full history.
+An `@path` in a prompt reaches the model as written; Claude Code does not expand
+it into the file's contents.
 Editing, compacting, or forking a conversation changes its history, so the next
 turn writes it to the cache again.
 
