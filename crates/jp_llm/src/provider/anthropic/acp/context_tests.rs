@@ -178,6 +178,16 @@ fn another_login_shell_gets_zsh_then_bash() {
     assert_eq!(claude_shell("/usr/bin/fish", found(&[])), None);
 }
 
+/// Write an empty file at `path` that the owner may execute.
+fn executable(path: &Utf8Path) {
+    fs::write(path, "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 #[test]
 fn path_entries_are_searched_before_the_standard_directories() {
     let directory = camino_tempfile::tempdir().unwrap();
@@ -185,7 +195,7 @@ fn path_entries_are_searched_before_the_standard_directories() {
     let bin = directory.path().join("bin");
     fs::create_dir_all(&empty).unwrap();
     fs::create_dir_all(&bin).unwrap();
-    fs::write(bin.join("zsh"), "").unwrap();
+    executable(&bin.join("zsh"));
     let path = env::join_paths([&empty, &bin]).unwrap();
 
     assert_eq!(
@@ -195,6 +205,25 @@ fn path_entries_are_searched_before_the_standard_directories() {
     assert_eq!(
         find_shell("jp-no-such-shell", Some(OsString::new().as_os_str())),
         None
+    );
+}
+
+// Claude Code would not run a `zsh` it cannot execute, so JP must not pin it.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_executed_is_not_a_shell() {
+    let directory = camino_tempfile::tempdir().unwrap();
+    let stray = directory.path().join("stray");
+    let bin = directory.path().join("bin");
+    fs::create_dir_all(&stray).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(stray.join("zsh"), "").unwrap();
+    executable(&bin.join("zsh"));
+    let path = env::join_paths([&stray, &bin]).unwrap();
+
+    assert_eq!(
+        find_shell("zsh", Some(path.as_os_str())),
+        Some(bin.join("zsh"))
     );
 }
 
@@ -280,6 +309,36 @@ fn blanking_keeps_the_files_permissions() {
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600
     );
+}
+
+// Claude Code rewrites the profile without a lock; a write of its that lands
+// between JP's read and JP's rename must survive.
+#[test]
+fn a_profile_rewritten_since_it_was_read_is_not_replaced() {
+    let directory = camino_tempfile::tempdir().unwrap();
+    let path = directory.path().join(".claude.json");
+    fs::write(&path, r#"{"numStartups":4}"#).unwrap();
+
+    let replaced =
+        replace_if_unchanged(&path, r#"{"numStartups":3}"#, "{\"replaced\":true}\n").unwrap();
+
+    assert!(!replaced);
+    assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"numStartups":4}"#);
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn an_unchanged_profile_is_replaced() {
+    let directory = camino_tempfile::tempdir().unwrap();
+    let path = directory.path().join(".claude.json");
+    fs::write(&path, r#"{"numStartups":3}"#).unwrap();
+
+    let replaced =
+        replace_if_unchanged(&path, r#"{"numStartups":3}"#, "{\"replaced\":true}\n").unwrap();
+
+    assert!(replaced);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{\"replaced\":true}\n");
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
 }
 
 #[test]

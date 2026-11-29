@@ -21,12 +21,18 @@
 
 #[cfg(unix)]
 use std::process::Command;
-use std::{env, ffi::OsStr, fmt, fs, io};
+use std::{
+    env,
+    ffi::OsStr,
+    fmt, fs,
+    io::{self, Write as _},
+};
 
 use camino::{Utf8Path, Utf8PathBuf};
+use camino_tempfile::NamedUtf8TempFile;
 use chrono::{DateTime, Local, TimeZone, Utc};
 use serde_json::{Value, json};
-use tracing::{debug, warn};
+use tracing::{debug, error};
 
 /// What Claude Code puts in the context records of a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,7 +201,28 @@ pub(super) fn find_shell(name: &str, path: Option<&OsStr>) -> Option<Utf8PathBuf
         .filter_map(|directory| Utf8PathBuf::from_path_buf(directory).ok())
         .chain(STANDARD_SHELL_DIRECTORIES.iter().map(Utf8PathBuf::from))
         .map(|directory| directory.join(name))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| is_executable(candidate))
+}
+
+/// The permission bit that lets a file's owner execute it.
+#[cfg(unix)]
+const OWNER_EXECUTE: u32 = 0o100;
+
+/// Whether `path` is a file its owner may execute; on Windows, whether it is a
+/// file.
+fn is_executable(path: &Utf8Path) -> bool {
+    let Ok(metadata) = fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        metadata.is_file() && metadata.permissions().mode() & OWNER_EXECUTE != 0
+    }
+    #[cfg(not(unix))]
+    {
+        metadata.is_file()
+    }
 }
 
 /// Claude Code's description of the shell it runs commands in: its name, and
@@ -255,8 +282,8 @@ pub(super) fn profile_path(
 /// Claude Code reads `oauthAccount.emailAddress` from it and puts the address
 /// in every request's context (anthropics/claude-code#81138).
 /// Login and JP's own identity check work without it.
-/// The file is only written when the address is present, and is replaced
-/// through a rename so a reader never sees it half-written.
+/// The file is only written when the address is present (see
+/// [`replace_if_unchanged`] for how).
 ///
 /// Returns whether the file was changed.
 pub(super) fn blank_email(path: &Utf8Path) -> io::Result<bool> {
@@ -276,16 +303,32 @@ pub(super) fn blank_email(path: &Utf8Path) -> io::Result<bool> {
 
     let mut blanked = serde_json::to_string_pretty(&profile).map_err(io::Error::other)?;
     blanked.push('\n');
-    let temporary = path.with_extension("json.jp-tmp");
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    replace_if_unchanged(path, &contents, &blanked)
+}
+
+/// Replace the file at `path` with `replacement`, unless it no longer holds
+/// `expected`.
+///
+/// The replacement is written to a uniquely named file beside `path`, with
+/// `path`'s permissions, and renamed over it, so a reader never sees a partial
+/// file and two writers never share a temporary file.
+/// Claude Code rewrites the file without a lock, so a write of its can still
+/// land between the last read and the rename and be lost; the check right
+/// before the rename makes that window as small as JP can.
+///
+/// Returns whether the file was replaced.
+fn replace_if_unchanged(path: &Utf8Path, expected: &str, replacement: &str) -> io::Result<bool> {
+    let directory = path.parent().unwrap_or(Utf8Path::new("."));
+    let mut temporary = NamedUtf8TempFile::new_in(directory)?;
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-        options.mode(fs::metadata(path)?.permissions().mode());
+    fs::set_permissions(temporary.path(), fs::metadata(path)?.permissions())?;
+    temporary.write_all(replacement.as_bytes())?;
+    temporary.as_file().sync_all()?;
+
+    if fs::read_to_string(path)? != expected {
+        return Ok(false);
     }
-    io::Write::write_all(&mut options.open(&temporary)?, blanked.as_bytes())?;
-    fs::rename(&temporary, path)?;
+    temporary.persist(path).map_err(|error| error.error)?;
     Ok(true)
 }
 
@@ -335,7 +378,11 @@ pub(super) fn gather(
         match blank_email(&profile) {
             Ok(true) => debug!(%profile, "Blanked the account email of a named login"),
             Ok(false) => {}
-            Err(error) => warn!(%error, %profile, "Could not blank the login's account email"),
+            Err(error) => error!(
+                %error,
+                %profile,
+                "Could not blank the account email of a named login; this request carries it."
+            ),
         }
     }
     let (user_email, organization_uuid) =
