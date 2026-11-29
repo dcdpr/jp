@@ -27,6 +27,7 @@ use std::{
 
 use camino::{Utf8Path, Utf8PathBuf};
 use datetime_literal::datetime;
+use jp_attachment::Attachment;
 use jp_config::{AppConfig, assistant::request::CachePolicy, model::parameters::ReasoningConfig};
 use jp_conversation::{
     ConversationStream,
@@ -178,11 +179,21 @@ async fn conversation(
 ) -> Value {
     let model = model_details(&"claude-opus-5".parse().unwrap());
     let prepared = PreparedRequest::new(&model, query(policy, tag)).unwrap();
+    let connection = prepare(&prepared);
+
+    let (response, usage) = exchange(prepared, connection).await;
+    assert_eq!(response.trim(), "INV-1042");
+    usage
+}
+
+/// Send `prepared` over `connection`, and return the response text and the
+/// usage the runtime reported, once the request completes.
+async fn exchange(prepared: PreparedRequest, connection: Connection) -> (String, Value) {
     let Connection {
         artifact,
         environment,
         transport,
-    } = prepare(&prepared);
+    } = connection;
 
     let capture = UsageCapture::default();
     let subscriber = registry().with(capture.clone());
@@ -222,8 +233,10 @@ async fn conversation(
 
     result.unwrap();
     assert_eq!(finish, Some(FinishReason::Completed));
-    assert_eq!(response.trim(), "INV-1042");
-    capture.snapshot().expect("runtime did not report usage")
+    (
+        response,
+        capture.snapshot().expect("runtime did not report usage"),
+    )
 }
 
 /// Reach the installed adapter under `login`, writing the transcript it resumes
@@ -415,6 +428,125 @@ async fn cache_reconstruction() {
     );
     assert_eq!(tokens(&off, "cache_read_input_tokens"), 0);
     assert_eq!(tokens(&off, "cache_creation_input_tokens"), 0);
+}
+
+const READ_NOTES: &str = "Read the notes.";
+const ASK_INVOICE: &str = "What is the active invoice ID? Answer with the ID only.";
+const ASK_AGAIN: &str = "Repeat the ID.";
+
+/// A conversation on Sonnet 5.5 with notes attached, whose requests are
+/// `requests` in order, with `answers` after all but the last.
+fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
+    let mut config = AppConfig::new_test();
+    config.assistant.model.id = "anthropic/claude-sonnet-5-5".parse().unwrap();
+    config.assistant.model.parameters.max_tokens = Some(64);
+    config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
+    config.assistant.request.cache = CachePolicy::Short;
+    let timestamp = datetime!(2026-09-11 12:00:00 Z);
+    let mut events = ConversationStream::new(config.into()).with_created_at(timestamp);
+    for (index, request) in requests.iter().enumerate() {
+        events.extend([ConversationEvent::new(
+            ChatRequest::from(*request),
+            timestamp,
+        )]);
+        if let Some(answer) = answers.get(index) {
+            events.extend([ConversationEvent::new(
+                ChatResponse::message(*answer),
+                timestamp,
+            )]);
+        }
+    }
+    ThreadBuilder::new()
+        .with_system_prompt(format!(
+            "Qualification {tag}. Answer from the attached notes."
+        ))
+        .with_attachments(vec![Attachment::text(
+            "file:///notes.md",
+            "The active invoice is INV-1042.",
+        )])
+        .with_events(events)
+        .build()
+        .unwrap()
+        .into()
+}
+
+/// Two turns of one conversation, each in its own connection, as every ACP
+/// request is.
+///
+/// The second turn resumes from the transcript JP writes, so under `RECORD=1`
+/// its first request must read everything the first turn's request cached: the
+/// attached notes, the reply Claude Code inserted after them, and the context
+/// records JP writes after the first prompt.
+/// The first turn already has an exchange in its history, so its request ends
+/// on a user prompt rather than on Claude Code's `# Environment` system
+/// message, whose cache entry the API does not read back on the next turn
+/// (anthropics/anthropic-sdk-python#2080).
+///
+/// Replayed, it proves the recorded traffic still decodes; the cache comparison
+/// only means something live.
+#[tokio::test]
+async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
+    let recording = cassette::recording();
+    let login = recording.then(recording_login).flatten();
+    if recording {
+        inspect(login.as_deref())
+            .await
+            .expect("a qualified adapter and an active login");
+    }
+    let tag = tag(recording);
+
+    let mut scripts = if recording {
+        Vec::new()
+    } else {
+        let read = cassette::read("cross_turn").unwrap_or_else(|error| panic!("{error}"));
+        let scripts = cassette::connections(read);
+        assert_eq!(
+            scripts.len(),
+            2,
+            "the recording should hold one connection per turn"
+        );
+        scripts
+    }
+    .into_iter();
+    let connect = |prepared: &PreparedRequest, script: Option<Vec<Framed>>| match script {
+        Some(script) => replayed(script, CachePolicy::Short)(prepared),
+        None => live("cross_turn", CachePolicy::Short, login.clone())(prepared),
+    };
+    let model = model_details(&"claude-sonnet-5-5".parse().unwrap());
+
+    let first = PreparedRequest::new(
+        &model,
+        notes_query(&tag, &[READ_NOTES, ASK_INVOICE], &["Done."]),
+    )
+    .unwrap();
+    let connection = connect(&first, scripts.next());
+    let (answer, first_usage) = exchange(first, connection).await;
+    assert_eq!(answer.trim(), "INV-1042");
+
+    let second = PreparedRequest::new(
+        &model,
+        notes_query(&tag, &[READ_NOTES, ASK_INVOICE, ASK_AGAIN], &[
+            "Done.",
+            answer.trim(),
+        ]),
+    )
+    .unwrap();
+    let connection = connect(&second, scripts.next());
+    let (_, second_usage) = exchange(second, connection).await;
+
+    if !recording {
+        return;
+    }
+
+    println!("{}", json!({"turn": 1, "usage": first_usage}));
+    println!("{}", json!({"turn": 2, "usage": second_usage}));
+    let cached = tokens(&first_usage, "cache_read_input_tokens")
+        + tokens(&first_usage, "cache_creation_input_tokens");
+    let read = tokens(&second_usage, "cache_read_input_tokens");
+    assert!(
+        read >= cached,
+        "the follow-up turn read {read} cached tokens; the turn before it cached {cached}"
+    );
 }
 
 pub(super) fn only_connection(name: &str) -> Vec<Framed> {
