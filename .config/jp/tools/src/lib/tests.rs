@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
 #[test]
 fn test_to_xml_with_root() {
     #[derive(serde::Serialize)]

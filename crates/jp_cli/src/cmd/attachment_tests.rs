@@ -25,14 +25,8 @@ use crate::{
     ctx::Ctx,
     error::Error,
     parser::AttachmentUrlOrPath,
+    tests::test_support::make_id,
 };
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(
-        chrono::DateTime::<chrono::Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs),
-    )
-    .unwrap()
-}
 
 /// Build a `Ctx` whose workspace has no conversations indexed.
 /// All `jp://` resolutions against this Ctx therefore exercise the

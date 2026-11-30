@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use camino_tempfile::{Utf8TempDir, tempdir};
 use chrono::{DateTime, TimeZone as _, Utc};
@@ -27,6 +27,7 @@ use crate::{
     cli::tests::test_support::parse_args,
     cmd::{conversation_id::PositionalIds, target::ConversationTarget},
     ctx::Ctx,
+    tests::test_support::make_id,
 };
 
 /// Strip ANSI escape codes for readable assertions.
@@ -82,10 +83,6 @@ fn tool_with_style(style: DisplayStyleConfig) -> ToolConfig {
         access: None,
         fan_out: None,
     }
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(secs)).unwrap()
 }
 
 fn ts(h: u32, m: u32, s: u32) -> DateTime<Utc> {

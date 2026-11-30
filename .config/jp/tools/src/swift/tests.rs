@@ -1,5 +1,4 @@
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
-use jp_tool::{Action, Context};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -7,15 +6,7 @@ use super::*;
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
-fn ctx() -> Context {
-    Context {
-        root: "/repo".into(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    }
-}
+use test_support::ctx;
 
 /// Both generated inputs are built, in the order the Xcode build needs them:
 /// the header must exist before the project is asked to scan it.

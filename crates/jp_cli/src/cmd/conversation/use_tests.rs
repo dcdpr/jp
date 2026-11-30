@@ -24,6 +24,7 @@ use crate::{
         time::{CreationRange, TimeThreshold},
     },
     ctx::Ctx,
+    tests::test_support::make_id,
 };
 
 fn original_last_activated() -> DateTime<Utc> {
@@ -33,11 +34,6 @@ fn original_last_activated() -> DateTime<Utc> {
 /// The time the context's clock reads, so a bump to "now" is a known value.
 fn noon() -> ZonedDateTime {
     "2025-06-15T12:00:00+00:00[UTC]".parse().unwrap()
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs))
-        .unwrap()
 }
 
 fn test_session() -> Session {

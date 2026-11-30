@@ -1537,5 +1537,5 @@ fn run_dhat() -> dhat::Profiler {
 }
 
 #[cfg(test)]
-#[path = "lib_tests.rs"]
+#[path = "lib/tests.rs"]
 mod tests;

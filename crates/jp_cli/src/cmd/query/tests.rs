@@ -3,7 +3,6 @@ use std::{io, sync::Arc};
 use assert_matches::assert_matches;
 use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::Utf8TempDir;
-use chrono::{DateTime, Utc};
 use indexmap::IndexMap;
 use inquire::InquireError;
 use jp_clock::ManualClock;
@@ -36,7 +35,7 @@ use super::*;
 use crate::{
     Cli, Globals,
     bootstrap::ExecutionContext,
-    cli::flag::{ArgPrompts, Parsed, SettleError},
+    cli::flag::{ArgPrompts, SettleError},
     cmd::{
         Commands,
         compact_flag::CompactSpec,
@@ -44,7 +43,13 @@ use crate::{
     },
     ctx::IntoPartialAppConfig,
     editor, resolve_config,
+    tests::test_support::make_id,
 };
+
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
+use test_support::{parse_query, parsed_query, query_from};
 
 fn make_partial_with_tools() -> PartialAppConfig {
     let mut partial = PartialAppConfig::default();
@@ -87,11 +92,6 @@ fn effective(partial: &PartialAppConfig, name: &str) -> Enable {
         .clone()
         .unwrap_or_default()
         .effective(&defaults)
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs))
-        .unwrap()
 }
 
 fn config_with_model(provider: ProviderId, name: &str) -> AppConfig {
@@ -398,34 +398,6 @@ fn quote_with_an_attached_value_leaves_a_following_bool_in_the_query() {
 #[test]
 fn quote_rejects_an_attached_non_boolean_value() {
     assert!(parse_query(&["--quote=foo"]).is_err());
-}
-
-/// Read `jp query <args>` through the real command line, leaving undecided what
-/// needs the configuration.
-fn parsed_query(args: &[&str]) -> std::result::Result<Query<Parsed>, clap::Error> {
-    let argv = ["jp", "query"].into_iter().chain(args.iter().copied());
-    let Commands::Query(query) = Cli::try_parse_from(argv)?.command else {
-        panic!("`jp query` parses as a query");
-    };
-
-    Ok(query)
-}
-
-/// Read `jp query <args>` and settle it with no tools configured and nobody to
-/// ask, which only `-t` naming an unknown tool before the query could refuse.
-fn query_from(args: &[&str]) -> std::result::Result<Query, clap::Error> {
-    Ok(parsed_query(args)?
-        .settle(&PartialAppConfig::default(), &ArgPrompts::default())
-        .expect("settles without asking"))
-}
-
-/// [`query_from`], always with `--no-edit` so no editor opens.
-fn parse_query(args: &[&str]) -> std::result::Result<Query, clap::Error> {
-    let argv: Vec<&str> = ["--no-edit"]
-        .into_iter()
-        .chain(args.iter().copied())
-        .collect();
-    query_from(&argv)
 }
 
 // A query naming an unreadable file must fail before any conversation or

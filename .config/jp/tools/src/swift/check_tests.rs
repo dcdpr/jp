@@ -1,21 +1,8 @@
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
-use jp_tool::{Action, Context};
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::swift::tests::test_support::error_message;
-
-/// The tools pass `ctx.root` straight to the runner and never touch the
-/// filesystem, so a fixed path is enough.
-fn ctx() -> Context {
-    Context {
-        root: "/repo".into(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    }
-}
+use crate::swift::tests::test_support::ctx;
 
 /// Expect the two preparation steps every build runs first.
 fn prepared(profile: &str) -> MockProcessRunner {
@@ -117,7 +104,9 @@ fn reports_compiler_errors_from_stdout() {
             status: ExitCode::from_code(65),
         });
 
-    let message = error_message(swift_check_impl(&ctx(), None, &runner).unwrap());
+    let message = swift_check_impl(&ctx(), None, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert_eq!(
         message,
@@ -137,7 +126,9 @@ fn reports_a_bare_failure() {
             status: ExitCode::from_code(70),
         });
 
-    let message = error_message(swift_check_impl(&ctx(), None, &runner).unwrap());
+    let message = swift_check_impl(&ctx(), None, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert_eq!(
         message,
@@ -153,7 +144,9 @@ fn stops_when_the_library_fails_to_build() {
         .expect("just")
         .returns_error("error[E0425]: cannot find value `nope` in this scope");
 
-    let message = error_message(swift_check_impl(&ctx(), None, &runner).unwrap());
+    let message = swift_check_impl(&ctx(), None, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert_eq!(
         message,
@@ -177,7 +170,9 @@ fn points_at_homebrew_when_xcodegen_is_missing() {
         .expect("xcodegen")
         .fails_to_spawn();
 
-    let message = error_message(swift_check_impl(&ctx(), None, &runner).unwrap());
+    let message = swift_check_impl(&ctx(), None, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(message.contains("brew install xcodegen"), "got: {message}");
 }
@@ -192,7 +187,9 @@ fn reports_what_xcodegen_said_when_it_ran_and_failed() {
         .expect("xcodegen")
         .returns_error("Spec parsing error: unknown target JPUITests");
 
-    let message = error_message(swift_check_impl(&ctx(), None, &runner).unwrap());
+    let message = swift_check_impl(&ctx(), None, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(
         message.contains("unknown target JPUITests"),

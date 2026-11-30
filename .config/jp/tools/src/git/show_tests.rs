@@ -63,8 +63,7 @@ fn basic_show() {
 
     let content = git_show_impl(dir.path(), "abc123", &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert!(content.contains("  <short_hash>abc123</short_hash>"));
     assert!(content.contains("feat: add widget"));

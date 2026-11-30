@@ -157,35 +157,14 @@ fn tickets(dir: &Utf8TempDir) -> Tickets<'_> {
     }
 }
 
-fn content(outcome: Outcome) -> String {
-    match outcome {
-        Outcome::Success { content } => content,
-        other => panic!("expected success, got: {other:?}"),
-    }
-}
-
 /// A preview as a terminal shows it, with the ANSI styling removed.
 fn strip_ansi(rendered: String) -> String {
     let bytes = strip_ansi_escapes::strip(rendered);
     String::from_utf8(bytes).expect("valid utf-8 after stripping ANSI")
 }
 
-fn error_message(outcome: Outcome) -> String {
-    match outcome {
-        Outcome::Error { message, .. } => message,
-        other => panic!("expected error, got: {other:?}"),
-    }
-}
-
-fn question(outcome: Outcome) -> Question {
-    match outcome {
-        Outcome::NeedsInput { question } => question,
-        other => panic!("expected a question, got: {other:?}"),
-    }
-}
-
 fn create_ticket(dir: &Utf8TempDir, title: &str) -> String {
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         dir,
         "create",
         json!({
@@ -360,7 +339,7 @@ fn create_writes_where_the_options_say_and_as_whom() {
         ..Options::default()
     };
 
-    let out = content(run(&init(&dir), &call, &options));
+    let out = Outcome::unwrap_content(run(&init(&dir), &call, &options));
 
     let entries = store::list(&dir.path().join("work/items")).unwrap();
     let [entry] = entries.as_slice() else {
@@ -411,7 +390,7 @@ fn create_preview_renders_the_file_that_will_be_written() {
 fn create_preview_asks_before_drawing_a_title_that_will_change() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let question = question(preview_tool(
+    let question = Outcome::unwrap_question(preview_tool(
         &dir,
         "create",
         json!({
@@ -429,7 +408,7 @@ fn create_preview_asks_before_drawing_a_title_that_will_change() {
 fn create_preview_draws_the_answered_title() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let out = strip_ansi(content(dispatch(
+    let out = strip_ansi(Outcome::unwrap_content(dispatch(
         &dir,
         ToolAction::FormatArguments,
         "create",
@@ -454,7 +433,7 @@ fn create_preview_writes_nothing() {
     let dir = Utf8TempDir::new().unwrap();
     create_ticket(&dir, "Tool call header misaligned");
 
-    let out = strip_ansi(content(preview_tool(
+    let out = strip_ansi(Outcome::unwrap_content(preview_tool(
         &dir,
         "create",
         json!({
@@ -476,7 +455,7 @@ fn a_tool_without_a_preview_says_so() {
     let dir = Utf8TempDir::new().unwrap();
     let id = write_ticket(&dir, "Tool call header misaligned");
 
-    let message = error_message(preview_tool(
+    let message = Outcome::unwrap_error_message(preview_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "status": "done" }),
@@ -496,13 +475,13 @@ fn comment_preview_renders_the_block_under_the_ticket_it_lands_on() {
     let dir = Utf8TempDir::new().unwrap();
     let id = write_ticket(&dir, "Tool call header misaligned");
     // The reply target has to exist, or the preview rejects the call.
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &dir,
         "comment",
         json!({ "id": FIXED_ID, "body": "Reproduced at 72 columns." }),
     ));
 
-    let out = strip_ansi(content(
+    let out = strip_ansi(Outcome::unwrap_content(
         preview_comment(
             &tickets(&dir),
             id,
@@ -536,7 +515,7 @@ fn comment_preview_renders_the_block_under_the_ticket_it_lands_on() {
 fn comment_preview_rejects_a_missing_ticket() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let out = error_message(
+    let out = Outcome::unwrap_error_message(
         preview_comment(
             &tickets(&dir),
             FIXED_ID.parse().unwrap(),
@@ -557,7 +536,7 @@ fn comment_preview_rejects_a_missing_reply_target() {
     let dir = Utf8TempDir::new().unwrap();
     let id = write_ticket(&dir, "Tool call header misaligned");
 
-    let out = error_message(
+    let out = Outcome::unwrap_error_message(
         preview_comment(
             &tickets(&dir),
             id,
@@ -611,7 +590,7 @@ fn comment_preview_tolerates_a_malformed_header() {
     )
     .unwrap();
 
-    let out = strip_ansi(content(
+    let out = strip_ansi(Outcome::unwrap_content(
         preview_comment(&tickets(&dir), id, None, "Reproduced at 72 columns.", STAMP).unwrap(),
     ));
 
@@ -622,7 +601,7 @@ fn comment_preview_tolerates_a_malformed_header() {
 
     // The write the preview promised really does land.
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "comment",
             json!({ "id": FIXED_ID, "body": "Reproduced at 72 columns." })
@@ -638,11 +617,11 @@ fn preview_rejects_the_arguments_execution_would_reject() {
     let dir = Utf8TempDir::new().unwrap();
 
     assert_eq!(
-        error_message(preview_tool(&dir, "create", json!({ "title": "   " }))),
+        Outcome::unwrap_error_message(preview_tool(&dir, "create", json!({ "title": "   " }))),
         "`title` must not be empty."
     );
     assert_eq!(
-        error_message(preview_tool(
+        Outcome::unwrap_error_message(preview_tool(
             &dir,
             "comment",
             json!({ "id": FIXED_ID, "body": "  \n " })
@@ -656,7 +635,7 @@ fn preview_rejects_the_arguments_execution_would_reject() {
 #[test]
 fn create_reflows_the_body_with_comfort() {
     let dir = Utf8TempDir::new().unwrap();
-    content(run_tool_formatting(
+    Outcome::unwrap_content(run_tool_formatting(
         &dir,
         "create",
         json!({
@@ -685,7 +664,7 @@ fn create_reflows_the_body_with_comfort() {
 #[test]
 fn create_leaves_the_body_alone_when_the_workspace_does_not_format() {
     let dir = Utf8TempDir::new().unwrap();
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &dir,
         "create",
         json!({
@@ -732,12 +711,12 @@ fn create_needs_the_labels_the_board_requires() {
     };
 
     assert_eq!(
-        error_message(create(json!({ "title": "Bump the deny list" }))),
+        Outcome::unwrap_error_message(create(json!({ "title": "Bump the deny list" }))),
         "`type` label missing: add one of type=bug, type=task."
     );
     assert!(ids(&dir).is_empty(), "a refused ticket was filed");
 
-    content(create(
+    Outcome::unwrap_content(create(
         json!({ "title": "Bump the deny list", "labels": ["type=task"] }),
     ));
     assert_eq!(ids(&dir).len(), 1);
@@ -767,17 +746,20 @@ fn create_refuses_a_label_another_ticket_holds() {
         run(&init(&dir), &call, &options)
     };
 
-    content(call(ToolAction::Run, "Tracks 116"));
+    Outcome::unwrap_content(call(ToolAction::Run, "Tracks 116"));
     let holder = ids(&dir)[0];
     let refusal = format!(
         "`rfd=116` is already on {holder}, and the board lets one ticket carry each `rfd` value."
     );
 
     assert_eq!(
-        error_message(call(ToolAction::FormatArguments, "Also 116")),
+        Outcome::unwrap_error_message(call(ToolAction::FormatArguments, "Also 116")),
         refusal
     );
-    assert_eq!(error_message(call(ToolAction::Run, "Also 116")), refusal);
+    assert_eq!(
+        Outcome::unwrap_error_message(call(ToolAction::Run, "Also 116")),
+        refusal
+    );
     assert_eq!(ids(&dir).len(), 1);
 }
 
@@ -785,7 +767,7 @@ fn create_refuses_a_label_another_ticket_holds() {
 fn create_rejects_an_empty_title() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let out = error_message(run_tool(
+    let out = Outcome::unwrap_error_message(run_tool(
         &dir,
         "create",
         json!({
@@ -803,11 +785,11 @@ fn a_missing_argument_is_named() {
     let dir = Utf8TempDir::new().unwrap();
 
     assert_eq!(
-        error_message(run_tool(&dir, "create", json!({}))),
+        Outcome::unwrap_error_message(run_tool(&dir, "create", json!({}))),
         "Missing argument `title`."
     );
     assert_eq!(
-        error_message(run_tool(&dir, "show", json!({}))),
+        Outcome::unwrap_error_message(run_tool(&dir, "show", json!({}))),
         "Missing argument `id`."
     );
 }
@@ -818,7 +800,7 @@ fn a_missing_argument_is_named() {
 fn create_asks_for_a_shorter_title() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let question = question(run_tool(
+    let question = Outcome::unwrap_question(run_tool(
         &dir,
         "create",
         json!({
@@ -859,7 +841,7 @@ fn create_asks_for_a_shorter_title() {
 fn a_shorter_title_answer_files_the_ticket() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let out = content(run_tool_with_answers(
+    let out = Outcome::unwrap_content(run_tool_with_answers(
         &dir,
         "create",
         json!({
@@ -875,7 +857,7 @@ fn a_shorter_title_answer_files_the_ticket() {
     );
 
     let id = ids(&dir).pop().expect("one ticket");
-    let ticket = content(run_tool(
+    let ticket = Outcome::unwrap_content(run_tool(
         &dir,
         "show",
         json!({ "id": id.to_string(), "description": true }),
@@ -896,7 +878,7 @@ fn a_shorter_title_answer_files_the_ticket() {
 fn a_shorter_title_answer_that_still_does_not_fit_ends_the_call() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let out = error_message(run_tool_with_answers(
+    let out = Outcome::unwrap_error_message(run_tool_with_answers(
         &dir,
         "create",
         json!({ "title": "A title that does not fit" }),
@@ -918,7 +900,7 @@ fn a_shorter_title_answer_that_still_does_not_fit_ends_the_call() {
 fn a_shorter_title_answer_that_is_no_title_is_quoted_in_part() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let out = error_message(run_tool_with_answers(
+    let out = Outcome::unwrap_error_message(run_tool_with_answers(
         &dir,
         "create",
         json!({ "title": "A title that does not fit" }),
@@ -950,7 +932,7 @@ fn an_excerpt_is_the_first_line_cut_to_length() {
 fn an_empty_shorter_title_answer_ends_the_call() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let out = error_message(run_tool_with_answers(
+    let out = Outcome::unwrap_error_message(run_tool_with_answers(
         &dir,
         "create",
         json!({ "title": "A title that does not fit" }),
@@ -981,7 +963,7 @@ fn create_accepts_a_title_that_fills_the_slug() {
 fn the_title_limit_is_configurable() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let question = question(run_tool_with_options(
+    let question = Outcome::unwrap_question(run_tool_with_options(
         &dir,
         "create",
         json!({ "title": "Bump the deny list" }),
@@ -998,7 +980,7 @@ fn comments_are_attributed_to_the_assistant_and_numbered() {
 
     let id = ids(&dir)[0];
 
-    let first = content(run_tool(
+    let first = Outcome::unwrap_content(run_tool(
         &dir,
         "comment",
         json!({
@@ -1006,7 +988,7 @@ fn comments_are_attributed_to_the_assistant_and_numbered() {
             "body": "Reproduced at 72 columns."
         }),
     ));
-    let second = content(run_tool(
+    let second = Outcome::unwrap_content(run_tool(
         &dir,
         "comment",
         json!({
@@ -1019,7 +1001,7 @@ fn comments_are_attributed_to_the_assistant_and_numbered() {
     assert_eq!(first, format!("Added {id}#1"));
     assert_eq!(second, format!("Added {id}#2"));
 
-    let shown = content(run_tool(
+    let shown = Outcome::unwrap_content(run_tool(
         &dir,
         "show",
         json!({ "id": id.to_string(), "comments": true }),
@@ -1040,7 +1022,7 @@ fn comment_reflows_the_body_with_comfort() {
     create_ticket(&dir, "Wrapping is wrong");
     let id = ids(&dir)[0];
 
-    content(run_tool_formatting(
+    Outcome::unwrap_content(run_tool_formatting(
         &dir,
         "comment",
         json!({
@@ -1070,7 +1052,7 @@ fn a_reply_to_a_missing_comment_is_reported_to_the_model() {
 
     let id = ids(&dir)[0];
 
-    let out = error_message(run_tool(
+    let out = Outcome::unwrap_error_message(run_tool(
         &dir,
         "comment",
         json!({
@@ -1088,7 +1070,7 @@ fn an_unusable_id_is_reported_to_the_model() {
     let dir = Utf8TempDir::new().unwrap();
 
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "edit",
             json!({ "id": "nope", "status": "done" })
@@ -1096,11 +1078,11 @@ fn an_unusable_id_is_reported_to_the_model() {
         "`nope` is not a ticket id (try T-02wt0kx)."
     );
     assert_eq!(
-        error_message(run_tool(&dir, "edit", json!({ "id": 7, "status": "done" }))),
+        Outcome::unwrap_error_message(run_tool(&dir, "edit", json!({ "id": 7, "status": "done" }))),
         "`7` is not a ticket id."
     );
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "edit",
             json!({ "id": "T-zzzzzzz", "status": "done" })
@@ -1118,7 +1100,7 @@ fn edit_moves_a_ticket_between_columns() {
     let id = ids(&dir)[0];
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "edit",
             json!({ "id": id.to_string(), "status": "in progress" })
@@ -1126,7 +1108,7 @@ fn edit_moves_a_ticket_between_columns() {
         format!("Edited {id}:\n- status: Todo -> In Progress\n")
     );
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "edit",
             json!({ "id": id.to_string(), "status": "done" })
@@ -1134,7 +1116,7 @@ fn edit_moves_a_ticket_between_columns() {
         format!("Edited {id}:\n- status: In Progress -> Done\n")
     );
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "edit",
             json!({ "id": id.to_string(), "status": "done" })
@@ -1142,7 +1124,7 @@ fn edit_moves_a_ticket_between_columns() {
         format!("Edited {id}:\n- status: already Done\n")
     );
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "edit",
             json!({ "id": id.to_string(), "status": "blocked" })
@@ -1158,7 +1140,7 @@ fn edit_changes_several_things_at_once() {
     let id = write_ticket(&dir, "Wrapping is wrong");
     let prefix = id.file_prefix();
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({
@@ -1196,11 +1178,11 @@ fn edit_needs_something_to_change() {
                    `uncheck`, `add_labels`, or `remove_labels`.";
 
     assert_eq!(
-        error_message(run_tool(&dir, "edit", json!({ "id": FIXED_ID }))),
+        Outcome::unwrap_error_message(run_tool(&dir, "edit", json!({ "id": FIXED_ID }))),
         nothing
     );
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "edit",
             json!({ "id": FIXED_ID, "add_labels": [], "remove_labels": null })
@@ -1211,7 +1193,7 @@ fn edit_needs_something_to_change() {
 
 /// File a ticket carrying `labels` and hand back its id.
 fn labelled_ticket(dir: &Utf8TempDir, labels: &[&str]) -> TicketId {
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         dir,
         "create",
         json!({ "title": "Labelled", "labels": labels }),
@@ -1227,7 +1209,7 @@ fn edit_adds_and_removes_labels_and_keeps_the_rest() {
     let dir = Utf8TempDir::new().unwrap();
     let id = labelled_ticket(&dir, &["client=cli", "package=jp_cli"]);
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({
@@ -1280,13 +1262,13 @@ fn edit_swaps_what_a_bounded_key_holds_in_one_call() {
         };
         run(&init(&dir), &call, &options)
     };
-    content(call(
+    Outcome::unwrap_content(call(
         "create",
         json!({ "title": "Typed", "labels": ["type=task"] }),
     ));
     let id = ids(&dir)[0];
 
-    let out = content(call(
+    let out = Outcome::unwrap_content(call(
         "edit",
         json!({ "id": id.to_string(), "remove_labels": ["type"], "add_labels": ["type=bug"] }),
     ));
@@ -1302,7 +1284,7 @@ fn edit_refuses_a_label_to_remove_that_is_not_one() {
     let dir = Utf8TempDir::new().unwrap();
     write_ticket(&dir, "Wrapping is wrong");
 
-    let message = error_message(run_tool(
+    let message = Outcome::unwrap_error_message(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "remove_labels": ["1client"] }),
@@ -1322,7 +1304,7 @@ fn a_refused_label_changes_nothing() {
     let path = store::locate_ticket(&tickets(&dir).dir, id).unwrap();
     let before = fs::read_to_string(&path).unwrap();
 
-    let message = error_message(run_tool(
+    let message = Outcome::unwrap_error_message(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "status": "done", "add_labels": ["client=clii"] }),
@@ -1340,13 +1322,13 @@ fn edit_replaces_the_description_and_keeps_the_rest() {
     let dir = Utf8TempDir::new().unwrap();
     create_ticket(&dir, "Wrapping is wrong");
     let id = ids(&dir)[0];
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &dir,
         "comment",
         json!({ "id": id.to_string(), "body": "Reproduced at 72 columns." }),
     ));
 
-    let out = content(run_tool_formatting(
+    let out = Outcome::unwrap_content(run_tool_formatting(
         &dir,
         "edit",
         json!({
@@ -1375,7 +1357,7 @@ fn edit_refuses_an_empty_description() {
     let id = ids(&dir)[0];
 
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "edit",
             json!({ "id": id.to_string(), "description": "  " })
@@ -1393,7 +1375,7 @@ fn a_new_title_moves_the_file_and_reports_both_paths() {
     let id = ids(&dir)[0];
     let prefix = id.file_prefix();
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": id.to_string(), "title": "The wrap calculation is off" }),
@@ -1412,7 +1394,7 @@ fn a_new_title_moves_the_file_and_reports_both_paths() {
             .exists()
     );
 
-    let shown = content(run_tool(
+    let shown = Outcome::unwrap_content(run_tool(
         &dir,
         "show",
         json!({ "id": id.to_string(), "description": true }),
@@ -1432,7 +1414,7 @@ fn a_title_within_one_slug_reports_the_unchanged_path() {
     create_ticket(&dir, "Wrapping is wrong");
     let id = ids(&dir)[0];
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": id.to_string(), "title": "Wrapping is wrong!" }),
@@ -1454,7 +1436,7 @@ fn edit_rejects_an_empty_title() {
     let id = ids(&dir)[0];
 
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "edit",
             json!({ "id": id.to_string(), "title": "   " })
@@ -1474,7 +1456,7 @@ fn only_a_new_title_needs_to_move_files() {
         ..AccessPolicy::default()
     };
 
-    let message = error_message(run_with_access(
+    let message = Outcome::unwrap_error_message(run_with_access(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "title": "Something else" }),
@@ -1485,7 +1467,7 @@ fn only_a_new_title_needs_to_move_files() {
         "{message}"
     );
 
-    let out = content(run_with_access(
+    let out = Outcome::unwrap_content(run_with_access(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "status": "done" }),
@@ -1499,20 +1481,20 @@ fn list_shows_one_line_per_ticket_and_filters() {
     let dir = Utf8TempDir::new().unwrap();
     write_ticket_as(&dir, "T-02wt0k1", "Still open");
     write_ticket_as(&dir, "T-02wt0k2", "Finished");
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": "T-02wt0k2", "status": "done" }),
     ));
 
-    let all = content(run_tool(&dir, "list", json!({})));
+    let all = Outcome::unwrap_content(run_tool(&dir, "list", json!({})));
     assert_eq!(
         all,
         "T-02wt0k1 Todo         2026-08-05 Still open\nT-02wt0k2 Done         2026-08-05 \
          Finished\n"
     );
 
-    let todo = content(run_tool(&dir, "list", json!({ "status": "todo" })));
+    let todo = Outcome::unwrap_content(run_tool(&dir, "list", json!({ "status": "todo" })));
     assert_eq!(todo, "T-02wt0k1 Todo         2026-08-05 Still open\n");
 }
 
@@ -1534,7 +1516,7 @@ fn list_follows_the_board_order() {
     .unwrap();
     board::rank(&tickets, second, board::Place::Before, first).unwrap();
 
-    let out = content(run_tool(&dir, "list", json!({})));
+    let out = Outcome::unwrap_content(run_tool(&dir, "list", json!({})));
 
     assert_eq!(
         out,
@@ -1562,24 +1544,24 @@ fn list_orders_by_the_date_tickets_were_filed() {
     .unwrap();
 
     assert_eq!(
-        content(run_tool(&dir, "list", json!({ "order": "filed:desc" }))),
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({ "order": "filed:desc" }))),
         "T-02wt0k3 Todo         2026-05-10 Filed later in May\nT-02wt0k2 Done         2026-05-10 \
          Filed in May\nT-02wt0k1 Todo         2026-03-02 Filed in March\nT-02wt0k4 Todo         \
          2026-01-20 Filed in January\n"
     );
     assert_eq!(
-        content(run_tool(&dir, "list", json!({ "order": "filed" }))),
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({ "order": "filed" }))),
         "T-02wt0k4 Todo         2026-01-20 Filed in January\nT-02wt0k1 Todo         2026-03-02 \
          Filed in March\nT-02wt0k2 Done         2026-05-10 Filed in May\nT-02wt0k3 Todo         \
          2026-05-10 Filed later in May\n"
     );
     // The board's ranking still decides the default order.
     assert_eq!(
-        content(run_tool(&dir, "list", json!({ "order": "board" }))),
-        content(run_tool(&dir, "list", json!({}))),
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({ "order": "board" }))),
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({}))),
     );
     assert!(
-        content(run_tool(&dir, "list", json!({})))
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({})))
             .starts_with("T-02wt0k1 Todo         2026-03-02 Filed in March\nT-02wt0k3 Todo"),
     );
 }
@@ -1592,7 +1574,7 @@ fn a_date_order_is_filtered_and_paged() {
     write_ticket_filed(&dir, "T-02wt0k3", "Newest", "2026-03-01");
 
     assert_eq!(
-        content(run_tool_with_options(
+        Outcome::unwrap_content(run_tool_with_options(
             &dir,
             "list",
             json!({ "order": "filed:desc", "status": "todo", "page": 2 }),
@@ -1609,7 +1591,7 @@ fn a_date_order_ignores_an_unreadable_board_order() {
     fs::write(dir.path().join("docs/ticket/.board.json"), "not an order").unwrap();
 
     assert_eq!(
-        content(run_tool(&dir, "list", json!({ "order": "filed" }))),
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({ "order": "filed" }))),
         "T-02wt0k1 Todo         2026-08-05 Filed first\n"
     );
 }
@@ -1629,20 +1611,20 @@ fn list_orders_by_a_date_label_with_undated_tickets_last() {
     ]);
 
     assert_eq!(
-        content(list_sortable(&dir, json!({ "order": "due" }))),
+        Outcome::unwrap_content(list_sortable(&dir, json!({ "order": "due" }))),
         "T-02wt0k3 Todo         2026-08-05 November [due=2026-11-20]\nT-02wt0k4 Todo         \
          2026-08-05 Also November [due=2026-11-20]\nT-02wt0k2 Todo         2026-08-05 December \
          [due=2026-12-01]\nT-02wt0k1 Todo         2026-08-05 Whenever\n"
     );
     assert_eq!(
-        content(list_sortable(&dir, json!({ "order": "due:desc" }))),
+        Outcome::unwrap_content(list_sortable(&dir, json!({ "order": "due:desc" }))),
         "T-02wt0k2 Todo         2026-08-05 December [due=2026-12-01]\nT-02wt0k3 Todo         \
          2026-08-05 November [due=2026-11-20]\nT-02wt0k4 Todo         2026-08-05 Also November \
          [due=2026-11-20]\nT-02wt0k1 Todo         2026-08-05 Whenever\n"
     );
     assert_eq!(
-        content(list_sortable(&dir, json!({ "order": "due:asc" }))),
-        content(list_sortable(&dir, json!({ "order": "due" }))),
+        Outcome::unwrap_content(list_sortable(&dir, json!({ "order": "due:asc" }))),
+        Outcome::unwrap_content(list_sortable(&dir, json!({ "order": "due" }))),
     );
 }
 
@@ -1660,13 +1642,13 @@ fn tickets_with_the_same_label_value_follow_filing_order() {
     ]);
 
     assert_eq!(
-        content(list_sortable(&dir, json!({ "order": "due" }))),
+        Outcome::unwrap_content(list_sortable(&dir, json!({ "order": "due" }))),
         "T-02wt0k3 Todo         2026-08-05 Due sooner [due=2026-11-20]\nT-02wt0k2 Todo         \
          2026-01-20 Imported from January [due=2026-12-01]\nT-02wt0k1 Todo         2026-03-02 \
          Filed in March [due=2026-12-01]\n"
     );
     assert_eq!(
-        content(list_sortable(&dir, json!({ "order": "due:desc" }))),
+        Outcome::unwrap_content(list_sortable(&dir, json!({ "order": "due:desc" }))),
         "T-02wt0k2 Todo         2026-01-20 Imported from January [due=2026-12-01]\nT-02wt0k1 \
          Todo         2026-03-02 Filed in March [due=2026-12-01]\nT-02wt0k3 Todo         \
          2026-08-05 Due sooner [due=2026-11-20]\n"
@@ -1680,7 +1662,7 @@ fn list_orders_by_an_ordered_label() {
     write_labelled(&dir, "T-02wt0k2", "High", "2026-08-05", &["priority=high"]);
 
     assert_eq!(
-        content(list_sortable(&dir, json!({ "order": "priority" }))),
+        Outcome::unwrap_content(list_sortable(&dir, json!({ "order": "priority" }))),
         "T-02wt0k2 Todo         2026-08-05 High [priority=high]\nT-02wt0k1 Todo         \
          2026-08-05 Low [priority=low]\n"
     );
@@ -1691,13 +1673,13 @@ fn an_unknown_order_is_refused() {
     let dir = Utf8TempDir::new().unwrap();
 
     assert_eq!(
-        error_message(run_tool(&dir, "list", json!({ "order": "due" }))),
+        Outcome::unwrap_error_message(run_tool(&dir, "list", json!({ "order": "due" }))),
         "`order` must be one of: board, filed, filed:desc."
     );
     // `client` is defined in the vocabulary, but is neither `ordered` nor `max = 1`.
     for order in ["client", "due:sideways", "board:desc", "newest"] {
         assert_eq!(
-            error_message(list_sortable(&dir, json!({ "order": order }))),
+            Outcome::unwrap_error_message(list_sortable(&dir, json!({ "order": order }))),
             "`order` must be one of: board, filed, filed:desc, due, due:desc, priority, \
              priority:desc.",
             "{order}"
@@ -1714,18 +1696,18 @@ fn list_finds_a_query_in_the_title_description_and_comments() {
     write_ticket_as(&dir, "T-02wt0k2", "Header misaligned");
     write_ticket_as(&dir, "T-02wt0k3", "Colour is wrong");
     write_ticket_as(&dir, "T-02wt0k4", "Unrelated");
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": "T-02wt0k2", "description": "The wrap width ignores the gutter." }),
     ));
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &dir,
         "comment",
         json!({ "id": "T-02wt0k3", "body": "Same WRAP issue at 72 columns." }),
     ));
 
-    let out = content(run_tool(&dir, "list", json!({ "query": "Wrap" })));
+    let out = Outcome::unwrap_content(run_tool(&dir, "list", json!({ "query": "Wrap" })));
 
     assert_eq!(
         out,
@@ -1752,15 +1734,18 @@ fn list_pages_through_a_long_listing() {
     };
 
     assert_eq!(
-        content(page(1)),
+        Outcome::unwrap_content(page(1)),
         "T-02wt0k1 Todo         2026-08-05 First\nT-02wt0k2 Todo         2026-08-05 \
          Second\n\nPage 1 of 2 (3 tickets). Pass `page: 2` for more.\n"
     );
     assert_eq!(
-        content(page(2)),
+        Outcome::unwrap_content(page(2)),
         "T-02wt0k3 Todo         2026-08-05 Third\n\nPage 2 of 2 (3 tickets).\n"
     );
-    assert_eq!(error_message(page(3)), "Page 3 is past the last page, 2.");
+    assert_eq!(
+        Outcome::unwrap_error_message(page(3)),
+        "Page 3 is past the last page, 2."
+    );
 }
 
 #[test]
@@ -1768,7 +1753,7 @@ fn list_pages_count_from_one() {
     let dir = Utf8TempDir::new().unwrap();
 
     assert_eq!(
-        error_message(run_tool(&dir, "list", json!({ "page": 0 }))),
+        Outcome::unwrap_error_message(run_tool(&dir, "list", json!({ "page": 0 }))),
         "`page` counts from 1."
     );
 }
@@ -1781,7 +1766,7 @@ fn an_unreadable_board_order_lists_each_column_by_id() {
     write_ticket_as(&dir, "T-02wt0k2", "Filed second");
     fs::write(dir.path().join("docs/ticket/.board.json"), "not an order").unwrap();
 
-    let out = content(run_tool(&dir, "list", json!({})));
+    let out = Outcome::unwrap_content(run_tool(&dir, "list", json!({})));
 
     assert!(
         out.starts_with(
@@ -1805,7 +1790,7 @@ fn list_names_the_files_it_could_not_read() {
     )
     .unwrap();
 
-    let out = content(run_tool(&dir, "list", json!({})));
+    let out = Outcome::unwrap_content(run_tool(&dir, "list", json!({})));
 
     assert!(out.starts_with(&format!("{id} Todo")), "{out}");
     assert!(
@@ -1825,14 +1810,14 @@ fn show_prints_the_metadata_and_names_what_it_left_out() {
     let dir = Utf8TempDir::new().unwrap();
     write_ticket(&dir, "Tool call header misaligned");
     for body in ["Reproduced at 72 columns.", "Not at 80."] {
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "comment",
             json!({ "id": FIXED_ID, "body": body }),
         ));
     }
 
-    let out = content(run_tool(&dir, "show", json!({ "id": FIXED_ID })));
+    let out = Outcome::unwrap_content(run_tool(&dir, "show", json!({ "id": FIXED_ID })));
 
     assert_eq!(
         out,
@@ -1856,7 +1841,7 @@ fn show_prints_everything_asked_for() {
     let dir = Utf8TempDir::new().unwrap();
     write_ticket(&dir, "Tool call header misaligned");
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "show",
         json!({ "id": FIXED_ID, "description": true, "comments": true }),
@@ -1883,13 +1868,13 @@ No comments yet.
 fn show_adds_the_comments_when_asked() {
     let dir = Utf8TempDir::new().unwrap();
     write_ticket(&dir, "Tool call header misaligned");
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &dir,
         "comment",
         json!({ "id": FIXED_ID, "body": "Reproduced at 72 columns." }),
     ));
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "show",
         json!({ "id": FIXED_ID, "comments": true }),
@@ -1947,7 +1932,7 @@ fn create_files_a_ticket_under_its_parent() {
     create_ticket(&dir, "Investigate the harness");
     let parent = ids(&dir)[0];
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "create",
         json!({ "title": "Bound tool output", "parent": parent.to_string() }),
@@ -1972,7 +1957,7 @@ fn create_under_a_missing_parent_is_refused_and_files_nothing() {
     write_ticket(&dir, "Unrelated");
 
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "create",
             json!({ "title": "Bound tool output", "parent": "T-0zzzzzz" }),
@@ -1989,7 +1974,7 @@ fn edit_sets_and_clears_a_parent() {
     let child = write_ticket_as(&dir, "T-02wt0m0", "Bound tool output");
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "edit",
             json!({ "id": child.to_string(), "parent": FIXED_ID }),
@@ -1997,7 +1982,7 @@ fn edit_sets_and_clears_a_parent() {
         "Edited T-02wt0m0:\n- parent: none -> T-02wt0kx\n"
     );
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "edit",
             json!({ "id": child.to_string(), "parent": "none" }),
@@ -2014,7 +1999,7 @@ fn edit_closing_a_parent_with_open_children_is_refused_whole() {
     let (parent, ..) = family(&dir);
 
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "edit",
             json!({ "id": FIXED_ID, "status": "done", "add_labels": ["client=cli"] }),
@@ -2033,7 +2018,7 @@ fn show_lists_a_parents_children_with_how_many_are_done() {
     let dir = Utf8TempDir::new().unwrap();
     family(&dir);
 
-    let out = content(run_tool(&dir, "show", json!({ "id": FIXED_ID })));
+    let out = Outcome::unwrap_content(run_tool(&dir, "show", json!({ "id": FIXED_ID })));
 
     assert_eq!(
         out,
@@ -2060,7 +2045,7 @@ fn show_names_a_childs_parent_and_offers_its_description() {
     let dir = Utf8TempDir::new().unwrap();
     let (_, child, _) = family(&dir);
 
-    let out = content(run_tool(&dir, "show", json!({ "id": child.to_string() })));
+    let out = Outcome::unwrap_content(run_tool(&dir, "show", json!({ "id": child.to_string() })));
 
     assert_eq!(
         out,
@@ -2083,7 +2068,7 @@ fn show_adds_the_parents_description_when_asked() {
     let dir = Utf8TempDir::new().unwrap();
     let (_, child, _) = family(&dir);
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "show",
         json!({ "id": child.to_string(), "parent_description": true }),
@@ -2116,7 +2101,7 @@ fn list_under_a_parent_shows_only_its_children() {
     write_ticket_as(&dir, "T-02wt0m2", "Unrelated");
 
     assert_eq!(
-        content(run_tool(&dir, "list", json!({ "under": FIXED_ID }))),
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({ "under": FIXED_ID }))),
         "T-02wt0m0 Todo         2026-08-05 Bound tool output\nT-02wt0m1 Done         2026-08-05 \
          Record token usage\n"
     );
@@ -2127,7 +2112,7 @@ fn show_reports_a_missing_ticket() {
     let dir = Utf8TempDir::new().unwrap();
 
     assert_eq!(
-        error_message(run_tool(&dir, "show", json!({ "id": "T-zzzzzzz" }))),
+        Outcome::unwrap_error_message(run_tool(&dir, "show", json!({ "id": "T-zzzzzzz" }))),
         "No T-zzzzzzz."
     );
 }
@@ -2152,7 +2137,7 @@ fn an_unknown_tool_names_the_ones_served() {
     let dir = Utf8TempDir::new().unwrap();
 
     assert_eq!(
-        error_message(run_tool(&dir, "frobnicate", json!({}))),
+        Outcome::unwrap_error_message(run_tool(&dir, "frobnicate", json!({}))),
         "`jp ticket` serves no tool named `frobnicate`. It serves: comment, create, edit, list, \
          move, show."
     );
@@ -2189,7 +2174,7 @@ fn every_served_tool_is_dispatched() {
 fn create_writes_labels_and_list_shows_them() {
     let dir = Utf8TempDir::new().unwrap();
 
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &dir,
         "create",
         json!({
@@ -2200,7 +2185,7 @@ fn create_writes_labels_and_list_shows_them() {
 
     let id = ids(&dir)[0];
     let filed = filed_on(&dir, id);
-    let listed = content(run_tool(&dir, "list", json!({})));
+    let listed = Outcome::unwrap_content(run_tool(&dir, "list", json!({})));
 
     assert_eq!(
         listed,
@@ -2220,14 +2205,14 @@ fn list_narrows_to_tickets_carrying_every_label() {
         ("One", json!(["client=cli"])),
         ("None", json!([])),
     ] {
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "create",
             json!({ "title": title, "labels": labels }),
         ));
     }
 
-    let listed = content(run_tool(
+    let listed = Outcome::unwrap_content(run_tool(
         &dir,
         "list",
         json!({ "labels": ["package=jp_cli", "client=cli"] }),
@@ -2247,7 +2232,7 @@ fn adding_and_removing_labels_can_be_retried() {
     let dir = Utf8TempDir::new().unwrap();
     let id = write_ticket(&dir, "Tool call header misaligned");
     let add = || {
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "edit",
             json!({ "id": FIXED_ID, "add_labels": ["package=jp_config", "client=cli"] }),
@@ -2263,7 +2248,7 @@ fn adding_and_removing_labels_can_be_retried() {
         format!("Edited {id}:\n- labels: already carries package=jp_config, client=cli\n")
     );
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "remove_labels": ["client", "package"] }),
@@ -2273,7 +2258,7 @@ fn adding_and_removing_labels_can_be_retried() {
         format!("Edited {id}:\n- labels: removed client=cli, package=jp_config\n")
     );
 
-    let shown = content(run_tool(&dir, "show", json!({ "id": FIXED_ID })));
+    let shown = Outcome::unwrap_content(run_tool(&dir, "show", json!({ "id": FIXED_ID })));
     assert!(!shown.contains("Label"), "{shown}");
 }
 
@@ -2284,13 +2269,13 @@ fn a_null_label_list_leaves_the_labels_alone() {
     let dir = Utf8TempDir::new().unwrap();
     let id = write_ticket(&dir, "Tool call header misaligned");
 
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "add_labels": ["client=cli", "package=jp_config"] }),
     ));
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({
@@ -2319,7 +2304,7 @@ fn a_null_label_list_leaves_the_labels_alone() {
 fn an_unknown_label_is_refused_with_the_known_set() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let message = error_message(run_tool(
+    let message = Outcome::unwrap_error_message(run_tool(
         &dir,
         "create",
         json!({ "title": "Typo", "labels": ["client=clii"] }),
@@ -2351,7 +2336,7 @@ fn a_retired_label_already_on_a_ticket_can_be_kept() {
     )
     .unwrap();
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "add_labels": ["client=cli"] }),
@@ -2376,7 +2361,7 @@ fn a_retired_label_cannot_be_added_fresh() {
     let dir = Utf8TempDir::new().unwrap();
     write_ticket(&dir, "Fresh");
 
-    let message = error_message(run_tool(
+    let message = Outcome::unwrap_error_message(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "add_labels": ["package=jp_legacy"] }),
@@ -2396,7 +2381,7 @@ fn a_retired_label_cannot_be_added_fresh() {
 fn an_unknown_label_is_refused_before_the_preview() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let message = error_message(preview_tool(
+    let message = Outcome::unwrap_error_message(preview_tool(
         &dir,
         "create",
         json!({ "title": "Typo", "labels": ["client=clii"] }),
@@ -2413,7 +2398,7 @@ fn an_unknown_label_is_refused_before_the_preview() {
 fn labelling_a_missing_ticket_says_so() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let message = error_message(run_tool(
+    let message = Outcome::unwrap_error_message(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "add_labels": ["client=cli"] }),
@@ -2432,7 +2417,7 @@ fn a_write_the_access_policy_denies_is_refused() {
         ..AccessPolicy::default()
     };
 
-    let message = error_message(run_with_access(
+    let message = Outcome::unwrap_error_message(run_with_access(
         &dir,
         "create",
         json!({ "title": "Bump the deny list" }),
@@ -2447,7 +2432,7 @@ fn a_write_the_access_policy_denies_is_refused() {
 
     // Reading is what the policy grants, so a read goes through.
     assert_eq!(
-        content(run_with_access(&dir, "list", json!({}), &read_only)),
+        Outcome::unwrap_content(run_with_access(&dir, "list", json!({}), &read_only)),
         "No tickets match.\n"
     );
 }
@@ -2472,7 +2457,7 @@ fn a_ticket_directory_outside_the_workspace_is_refused() {
         ..Options::default()
     };
 
-    let message = error_message(run(&init(&dir), &call, &options));
+    let message = Outcome::unwrap_error_message(run(&init(&dir), &call, &options));
 
     assert_eq!(
         message,
@@ -2498,7 +2483,7 @@ fn an_unreadable_access_policy_refuses_the_call() {
         conversation: "test".to_owned(),
     };
 
-    let message = error_message(run(&init(&dir), &call, &options()));
+    let message = Outcome::unwrap_error_message(run(&init(&dir), &call, &options()));
 
     assert!(
         message.starts_with("The access policy for this call can't be read: "),
@@ -2513,7 +2498,7 @@ fn edit_checks_and_unchecks_checklist_items_by_their_text() {
     let dir = Utf8TempDir::new().unwrap();
     write_checklist_ticket(&dir);
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({
@@ -2541,7 +2526,7 @@ fn checking_a_checked_item_says_so() {
     let dir = Utf8TempDir::new().unwrap();
     write_checklist_ticket(&dir);
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "check": ["tools declared"] }),
@@ -2561,7 +2546,7 @@ fn an_unknown_checklist_item_is_refused_with_the_items() {
     let dir = Utf8TempDir::new().unwrap();
     write_checklist_ticket(&dir);
 
-    let message = error_message(run_tool(
+    let message = Outcome::unwrap_error_message(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "check": ["reasoning"] }),
@@ -2583,7 +2568,7 @@ fn a_refused_checklist_item_changes_nothing() {
     let path = store::locate_ticket(&tickets(&dir).dir, id).unwrap();
     let before = fs::read_to_string(&path).unwrap();
 
-    let message = error_message(run_tool(
+    let message = Outcome::unwrap_error_message(run_tool(
         &dir,
         "edit",
         json!({
@@ -2610,7 +2595,7 @@ fn edit_refuses_a_description_and_a_checklist_change_together() {
     write_checklist_ticket(&dir);
 
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "edit",
             json!({ "id": FIXED_ID, "description": "New.", "check": ["parallel"] })
@@ -2627,7 +2612,7 @@ fn closing_with_unchecked_items_warns() {
     let dir = Utf8TempDir::new().unwrap();
     write_checklist_ticket(&dir);
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "status": "done" }),
@@ -2648,7 +2633,7 @@ fn closing_while_checking_the_last_items_does_not_warn() {
     let dir = Utf8TempDir::new().unwrap();
     write_checklist_ticket(&dir);
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &dir,
         "edit",
         json!({ "id": FIXED_ID, "status": "done", "check": ["second", "parallel"] }),
@@ -2666,7 +2651,7 @@ fn show_counts_the_checklist() {
     let dir = Utf8TempDir::new().unwrap();
     write_checklist_ticket(&dir);
 
-    let out = content(run_tool(&dir, "show", json!({ "id": FIXED_ID })));
+    let out = Outcome::unwrap_content(run_tool(&dir, "show", json!({ "id": FIXED_ID })));
 
     assert_eq!(
         out,
@@ -2690,7 +2675,7 @@ fn list_counts_the_checklist() {
     write_checklist_ticket(&dir);
     write_ticket_as(&dir, "T-02wt0kz", "No checklist here");
 
-    let out = content(run_tool(&dir, "list", json!({})));
+    let out = Outcome::unwrap_content(run_tool(&dir, "list", json!({})));
 
     assert_eq!(
         out,
@@ -2717,7 +2702,7 @@ fn move_changes_the_column_and_says_where_the_ticket_landed() {
     three_in_todo(&dir);
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k2", "status": "in progress" })
@@ -2725,7 +2710,7 @@ fn move_changes_the_column_and_says_where_the_ticket_landed() {
         "Moved T-02wt0k2:\n- status: Todo -> In Progress\n- place: 1 of 1 in In Progress\n"
     );
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k2", "status": "in progress" })
@@ -2742,7 +2727,7 @@ fn move_places_a_ticket_before_or_after_another() {
     three_in_todo(&dir);
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k3", "before": "T-02wt0k1" })
@@ -2750,7 +2735,7 @@ fn move_places_a_ticket_before_or_after_another() {
         "Moved T-02wt0k3:\n- place: 1 of 3 in Todo, at the top\n"
     );
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k1", "after": "T-02wt0k2" })
@@ -2758,7 +2743,7 @@ fn move_places_a_ticket_before_or_after_another() {
         "Moved T-02wt0k1:\n- place: 3 of 3 in Todo, below T-02wt0k2\n"
     );
     assert_eq!(
-        content(run_tool(&dir, "list", json!({}))),
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({}))),
         "T-02wt0k3 Todo         2026-08-05 Third\nT-02wt0k2 Todo         2026-08-05 \
          Second\nT-02wt0k1 Todo         2026-08-05 First\n"
     );
@@ -2772,7 +2757,7 @@ fn move_to_the_top_and_the_bottom_of_a_column() {
     three_in_todo(&dir);
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k3", "position": "top" })
@@ -2785,7 +2770,7 @@ fn move_to_the_top_and_the_bottom_of_a_column() {
     );
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k3", "position": "bottom" })
@@ -2822,7 +2807,7 @@ fn move_out_of_a_column_and_back_forgets_the_rank() {
         json!({ "id": "T-02wt0k3", "status": "in progress" }),
     );
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k3", "status": "todo" })
@@ -2849,7 +2834,7 @@ fn move_to_another_column_and_a_place_in_it_at_once() {
     .unwrap();
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k3", "status": "in progress", "position": "top" })
@@ -2872,7 +2857,7 @@ fn move_next_to_a_ticket_in_another_column_changes_nothing() {
     .unwrap();
 
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k1", "after": "T-02wt0k2" })
@@ -2880,7 +2865,7 @@ fn move_next_to_a_ticket_in_another_column_changes_nothing() {
         "T-02wt0k2 is Done, not Todo; a ticket is placed next to one in the column it moves to."
     );
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "move",
             json!({ "id": "T-02wt0k1", "before": "T-02wt0k1" })
@@ -2896,7 +2881,7 @@ fn move_closing_a_parent_with_open_children_is_refused() {
     let (parent, ..) = family(&dir);
 
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &dir,
             "move",
             json!({ "id": FIXED_ID, "status": "done", "position": "top" }),
@@ -2916,7 +2901,7 @@ fn move_closing_a_ticket_warns_about_unchecked_items() {
     write_checklist_ticket(&dir);
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &dir,
             "move",
             json!({ "id": FIXED_ID, "status": "done" })
@@ -2931,7 +2916,8 @@ fn move_closing_a_ticket_warns_about_unchecked_items() {
 fn move_refuses_arguments_that_name_no_single_place() {
     let dir = Utf8TempDir::new().unwrap();
     three_in_todo(&dir);
-    let refused = |arguments: Value| error_message(run_tool(&dir, "move", arguments));
+    let refused =
+        |arguments: Value| Outcome::unwrap_error_message(run_tool(&dir, "move", arguments));
 
     assert_eq!(
         refused(json!({ "id": "T-02wt0k1" })),

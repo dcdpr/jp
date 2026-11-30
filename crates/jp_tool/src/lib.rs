@@ -8,6 +8,8 @@ mod access;
 pub mod content;
 pub mod definition;
 mod error;
+#[cfg(any(test, feature = "fixtures"))]
+mod fixtures;
 pub mod schema;
 
 pub use access::{
@@ -85,26 +87,6 @@ impl Outcome {
             trace,
             transient,
         }
-    }
-
-    /// Returns the content of the outcome if it is a success.
-    #[must_use]
-    pub fn into_content(self) -> Option<String> {
-        match self {
-            Outcome::Success { content } => Some(content),
-            Outcome::NeedsInput { .. } | Outcome::Error { .. } => None,
-        }
-    }
-
-    /// Returns the content of the outcome if it is a success, panicking if it
-    /// is not.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the outcome is not a success.
-    #[must_use]
-    pub fn unwrap_content(self) -> String {
-        self.into_content().unwrap()
     }
 
     /// Whether `text` claims to be a `needs_input` outcome, however badly.

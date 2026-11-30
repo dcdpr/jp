@@ -1,19 +1,8 @@
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
-use jp_tool::{Action, Context};
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::swift::tests::test_support::error_message;
-
-fn ctx() -> Context {
-    Context {
-        root: "/repo".into(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    }
-}
+use crate::swift::tests::test_support::ctx;
 
 /// A swift-testing summary line, verbatim from a real run.
 const PASSING_SUMMARY: &str =
@@ -73,7 +62,9 @@ fn refuses_to_run_without_names() {
             ]}]}"#,
     );
 
-    let message = error_message(swift_test_ui_impl(&ctx(), None, &runner).unwrap());
+    let message = swift_test_ui_impl(&ctx(), None, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(message.contains("`tests` is required"), "got: {message}");
     assert!(message.contains("just test-app-ui"), "got: {message}");
@@ -99,7 +90,9 @@ fn refuses_helpfully_when_enumeration_fails() {
         .expect("xcodebuild")
         .returns_error("unknown option -enumerate-tests");
 
-    let message = error_message(swift_test_ui_impl(&ctx(), None, &runner).unwrap());
+    let message = swift_test_ui_impl(&ctx(), None, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(message.contains("`tests` is required"), "got: {message}");
     assert!(message.contains("trailing `()`"), "got: {message}");
@@ -112,7 +105,9 @@ fn refuses_helpfully_when_enumeration_fails() {
 fn refuses_to_run_with_an_empty_list() {
     let runner = prepared().expect("xcodebuild").returns_success("");
 
-    let message = error_message(swift_test_ui_impl(&ctx(), Some(&[]), &runner).unwrap());
+    let message = swift_test_ui_impl(&ctx(), Some(&[]), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(message.contains("`tests` is required"), "got: {message}");
 }
@@ -167,7 +162,9 @@ fn reports_a_failure_with_its_summary() {
     });
 
     let tests = ["UISuite/ConversationListTests/clickSelects()".to_owned()];
-    let message = error_message(swift_test_ui_impl(&ctx(), Some(&tests), &runner).unwrap());
+    let message = swift_test_ui_impl(&ctx(), Some(&tests), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(
         message.contains("XCTAssertTrue failed") && !message.starts_with("Stopped the run"),
