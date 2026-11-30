@@ -520,6 +520,42 @@ Moving system content into `messages` shrinks the prelude, and the tools
 breakpoint must move to the non-deferred anchor tool.
 The breakpoint allocation comment in `anthropic.rs` needs updating to match.
 
+### A Text Directive That Ends a Request Is Not Read Back
+
+An open report ([anthropics/anthropic-sdk-python#2080]) shows a `role: system`
+message that ends a request right after a user text message is not read back
+from the cache on the next request, even with a breakpoint on its last block and
+identical messages; cache diagnostics report `messages_changed`.
+The same report shows the entry is reused when the system message follows a
+`tool_result`, and JP's ACP runs reused it when the next request continued with
+a `tool_use` rather than a text reply.
+A `Text` directive emitted before the newest `ChatRequest` is in that position
+on the turn it first appears, so the next turn writes that directive and the
+messages after it to the cache again.
+The miss covers one turn, not the prefix, so directives still beat rewriting the
+`system` field; Phase 2 measures how often it happens.
+
+### The Anthropic Subscription Route
+
+On the subscription route Claude Code builds the Messages API request from a
+transcript JP writes ([RFD 110]), so directives reach the model only through
+records Claude Code renders.
+Two questions are open:
+
+- Whether a transcript record can carry a `Text` directive that Claude Code
+  renders as a `role: system` message.
+  Claude Code renders its own session context that way, and its transcript
+  format has an `api_system` record type and an `mcp_instructions_delta`
+  attachment that carry arbitrary text.
+- Whether a changed JP tool set reaches the model as `tool_addition` and
+  `tool_removal` blocks rather than a rewritten `tools` array.
+
+JP launches Claude Code with `CLAUDE_CODE_MODEL_CAPABILITIES=-mid_conv_system`
+(T-1s7kt7k), which turns off Claude Code's mid-conversation system messages and
+its mid-conversation tool changes.
+This flag avoids the cache miss above on a single-request first turn, but blocks
+both mechanisms above; delivering directives on this route requires removing it.
+
 ## Implementation Plan
 
 1. **Phase 1: Directive derivation and provider boundary.** Add
@@ -596,15 +632,20 @@ The breakpoint allocation comment in `anthropic.rs` needs updating to match.
 - [RFD 076]: access grant revocation as a mid-conversation tool change
 - [RFD 078]: tool config mutation as a mid-conversation tool change
 - [RFD 081]: tool enablement state
+- [RFD 110]: Anthropic subscription queries via ACP
+- [anthropics/anthropic-sdk-python#2080]: a mid-conversation system message that
+  ends a request is not read back on the next turn
 
 [RFD 054]: 054-split-conversation-config-and-events.md
 [RFD 064]: 064-non-destructive-conversation-compaction.md
 [RFD 076]: 076-tool-access-grants.md
 [RFD 078]: 078-tool-config-mutation.md
 [RFD 081]: 081-decompose-tool-enable-into-state-and-allow_toggle.md
+[RFD 110]: 110-anthropic-subscription-queries-via-acp.md
 [anthropic-midconv]: https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
 [anthropic-tool-caching]: https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching
 [anthropic-tool-search]: https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool
+[anthropics/anthropic-sdk-python#2080]: https://github.com/anthropics/anthropic-sdk-python/issues/2080
 [openai-config-update]: https://developers.openai.com/api/docs/guides/reasoning#change-reasoning-mid-conversation
 [openai-prefix]: https://developers.openai.com/api/docs/guides/keep-prefix-unchanged
 [openai-removal]: https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests
