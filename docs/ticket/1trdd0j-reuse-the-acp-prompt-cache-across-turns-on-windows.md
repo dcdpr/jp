@@ -59,9 +59,9 @@ Checked on macOS with Claude Code 2.1.321:
   Nothing reaches Anthropic and no credential is involved.
 - That run's `osVersion` was `Darwin 27.0.0`, the same value JP's `uname -sr`
   produces, so the capture gives the real OS string.
-- Its `shell` was the raw login shell path (`/run/current-system/sw/bin/fish`),
-  not the `zsh (login shell: fish)` description a real session writes, so the
-  shell value from this run cannot be used as is.
+- Its `shell` was the full `$SHELL` path (such as `/usr/bin/fish`), not the
+  `zsh (login shell: fish)` description a real session writes, so the shell
+  value from this run cannot be used as is.
   Whether pinning `CLAUDE_CODE_SHELL` makes it write the description is the next
   check.
 
@@ -72,8 +72,8 @@ Checked on macOS with Claude Code 2.1.321:
 - **Re**: #1
 
 Pinning `CLAUDE_CODE_SHELL=/bin/zsh` does not change it: the fake-key run still
-records `shell` as the raw login shell path (`/run/current-system/sw/bin/fish`),
-while real sessions record `zsh (login shell: fish)`.
+records `shell` as the full `$SHELL` path, while real sessions record `zsh
+(login shell: fish)`.
 The bundle logs "Snapshot file missing, falling back to login shell", so the
 description is probably written only once Claude Code's shell snapshot exists,
 which this run fails before reaching (unverified).
