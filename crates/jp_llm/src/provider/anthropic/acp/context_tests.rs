@@ -310,6 +310,37 @@ fn blanking_keeps_the_files_permissions() {
     );
 }
 
+// A profile managed elsewhere (dotfiles, home-manager) is often a link; blanking
+// it must change the target and leave the login pointing at it.
+#[cfg(unix)]
+#[test]
+fn blanking_a_linked_profile_keeps_the_link() {
+    let directory = camino_tempfile::tempdir().unwrap();
+    let managed = directory.path().join("managed");
+    fs::create_dir_all(&managed).unwrap();
+    let target = managed.join("profile.json");
+    fs::write(
+        &target,
+        r#"{"oauthAccount":{"emailAddress":"someone@example.com","organizationUuid":"org-1"}}"#,
+    )
+    .unwrap();
+    let link = directory.path().join(".claude.json");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    assert!(blank_email(&link).unwrap());
+
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        profile_account(&fs::read_to_string(&target).unwrap()),
+        (None, Some("org-1".into()))
+    );
+}
+
 // Claude Code rewrites the profile without a lock; a concurrent write between
 // JP's read and rename must survive.
 #[test]
@@ -338,6 +369,46 @@ fn an_unchanged_profile_is_replaced() {
     assert!(replaced);
     assert_eq!(fs::read_to_string(&path).unwrap(), "{\"replaced\":true}\n");
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn a_named_login_is_read_back_without_its_email() {
+    let directory = camino_tempfile::tempdir().unwrap();
+    let path = directory.path().join(".claude.json");
+    fs::write(
+        &path,
+        r#"{"oauthAccount":{"emailAddress":"someone@example.com","organizationUuid":"org-1"}}"#,
+    )
+    .unwrap();
+
+    assert_eq!(blank_named_login(&path), (None, Some("org-1".into())));
+}
+
+// A login JP cannot rewrite still sends the address, so the record JP writes
+// carries it too, matching what Claude Code adds.
+#[cfg(unix)]
+#[test]
+fn a_login_that_cannot_be_rewritten_keeps_its_email() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let directory = camino_tempfile::tempdir().unwrap();
+    let login = directory.path().join("login");
+    fs::create_dir_all(&login).unwrap();
+    let path = login.join(".claude.json");
+    fs::write(
+        &path,
+        r#"{"oauthAccount":{"emailAddress":"someone@example.com","organizationUuid":"org-1"}}"#,
+    )
+    .unwrap();
+    fs::set_permissions(&login, fs::Permissions::from_mode(0o500)).unwrap();
+
+    let account = blank_named_login(&path);
+
+    fs::set_permissions(&login, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        account,
+        (Some("someone@example.com".into()), Some("org-1".into()))
+    );
 }
 
 #[test]

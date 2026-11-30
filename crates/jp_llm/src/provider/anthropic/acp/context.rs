@@ -286,14 +286,17 @@ pub(super) fn profile_path(
 /// work without it.
 /// Only rewrites the file if the address is non-empty, using
 /// [`replace_if_unchanged`].
+/// When `path` is a symlink, the file it points to is rewritten and the link is
+/// kept.
 ///
 /// Returns `true` if the file was modified.
 pub(super) fn blank_email(path: &Utf8Path) -> io::Result<bool> {
-    let contents = match fs::read_to_string(path) {
-        Ok(contents) => contents,
+    let path = match path.canonicalize_utf8() {
+        Ok(path) => path,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
     };
+    let contents = fs::read_to_string(&path)?;
     let mut profile: Value = serde_json::from_str(&contents).map_err(io::Error::other)?;
     let Some(email) = profile.pointer_mut("/oauthAccount/emailAddress") else {
         return Ok(false);
@@ -305,7 +308,7 @@ pub(super) fn blank_email(path: &Utf8Path) -> io::Result<bool> {
 
     let mut blanked = serde_json::to_string_pretty(&profile).map_err(io::Error::other)?;
     blanked.push('\n');
-    replace_if_unchanged(path, &contents, &blanked)
+    replace_if_unchanged(&path, &contents, &blanked)
 }
 
 /// Atomically replace `path` with `replacement` if its contents still match
@@ -333,6 +336,57 @@ fn replace_if_unchanged(path: &Utf8Path, expected: &str, replacement: &str) -> i
     Ok(true)
 }
 
+/// Blank a named login's account email and return the account its profile then
+/// names, as [`profile_account`] does.
+///
+/// Claude Code can write the address back between the blanking and the read
+/// (see [`replace_if_unchanged`]); the blanking is then tried once more.
+/// Every case in which the request still carries the address is logged as an
+/// error.
+pub(super) fn blank_named_login(profile: &Utf8Path) -> (Option<String>, Option<String>) {
+    if !try_blank(profile) {
+        return read_account(profile);
+    }
+    let account = read_account(profile);
+    if account.0.is_none() || !try_blank(profile) {
+        return account;
+    }
+    let account = read_account(profile);
+    if account.0.is_some() {
+        error!(
+            %profile,
+            "The account email of a named login came back while it was blanked; this request \
+             carries it."
+        );
+    }
+    account
+}
+
+/// Run [`blank_email`], logging the outcome; returns `false` if it failed.
+fn try_blank(profile: &Utf8Path) -> bool {
+    match blank_email(profile) {
+        Ok(changed) => {
+            if changed {
+                debug!(%profile, "Blanked the account email of a named login");
+            }
+            true
+        }
+        Err(error) => {
+            error!(
+                %error,
+                %profile,
+                "Could not blank the account email of a named login; this request carries it."
+            );
+            false
+        }
+    }
+}
+
+/// The account a login's profile names, or none if it cannot be read.
+fn read_account(profile: &Utf8Path) -> (Option<String>, Option<String>) {
+    fs::read_to_string(profile).map_or((None, None), |contents| profile_account(&contents))
+}
+
 /// Extract `(emailAddress, organizationUuid)` from `.claude.json` contents,
 /// treating empty strings as `None`.
 pub(super) fn profile_account(contents: &str) -> (Option<String>, Option<String>) {
@@ -358,7 +412,7 @@ pub(super) fn profile_account(contents: &str) -> (Option<String>, Option<String>
 /// the cache for all earlier turns.
 ///
 /// For named logins (`login_directory` is `Some`), clears the account email in
-/// `.claude.json` before reading it.
+/// `.claude.json` before reading it (see [`blank_named_login`]).
 /// For unnamed subscriptions, reads the user's own `.claude.json` without
 /// modifying it.
 ///
@@ -375,19 +429,11 @@ pub(super) fn gather(
         env::var("CLAUDE_CONFIG_DIR").ok().as_deref(),
         env::var("HOME").ok().as_deref(),
     )?;
-    if login_directory.is_some() {
-        match blank_email(&profile) {
-            Ok(true) => debug!(%profile, "Blanked the account email of a named login"),
-            Ok(false) => {}
-            Err(error) => error!(
-                %error,
-                %profile,
-                "Could not blank the account email of a named login; this request carries it."
-            ),
-        }
-    }
-    let (user_email, organization_uuid) =
-        fs::read_to_string(&profile).map_or((None, None), |contents| profile_account(&contents));
+    let (user_email, organization_uuid) = if login_directory.is_some() {
+        blank_named_login(&profile)
+    } else {
+        read_account(&profile)
+    };
 
     let (is_git_repo, is_worktree) = git_checkout(root);
     let environment = Environment {
