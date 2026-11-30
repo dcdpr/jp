@@ -44,6 +44,11 @@ At filing time that was at least 65 production call sites across `jp_cli`,
 plugins, some of them in constructors other crates depend on
 (`Conversation::default`, `ConversationEvent::now`, `ConversationStream::new`).
 
+`ConversationStream::new_test` exists mostly to pin `created_at`, because
+`ConversationStream::new` reads `Utc::now()`.
+Once the stream takes its time from an injected clock, a test can build one with
+`ConversationStream::new` and the test config, and the fixture goes.
+
 - [ ] Replace `humantime` with `jiff` in `jp_cli`, `jp_config`, and
       `jp-serve-chat`, keeping the accepted duration syntax in config and CLI
       flags
@@ -51,5 +56,7 @@ plugins, some of them in constructors other crates depend on
       serialized timestamp format
 - [ ] Read the current time through `jp_clock` in code under test, and remove
       the chrono conversions in `Ctx::now()` and `serve-chat`
+- [ ] Remove `ConversationStream::new_test` once the stream reads an injected
+      clock
 - [ ] Remove the RUSTSEC-2026-0542 and RUSTSEC-2026-0543 entries from
       `deny.toml`
