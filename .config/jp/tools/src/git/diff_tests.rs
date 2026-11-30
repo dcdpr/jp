@@ -169,8 +169,7 @@ fn unstaged_diff() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("Changed files:"));
     assert!(content.contains("test.rs"));
@@ -191,8 +190,7 @@ fn staged_diff() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("test.rs"));
 }
@@ -204,8 +202,7 @@ fn empty_diff_output() {
 
     let content = git_diff_impl(dir.path(), &[], DiffStatus::Unstaged, &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert_eq!(content, "No changes.");
 }

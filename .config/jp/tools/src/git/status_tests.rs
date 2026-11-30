@@ -84,8 +84,7 @@ fn basic_status() {
 
     let content = git_status_impl(dir.path(), &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert!(content.contains("- src/foo.rs (modified, unstaged)"));
     assert!(content.contains("- new.txt (untracked)"));
@@ -147,8 +146,7 @@ fn clean_tree_via_runner() {
 
     let content = git_status_impl(dir.path(), &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert_eq!(content, "Working tree clean.");
 }

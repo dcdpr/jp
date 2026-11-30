@@ -43,7 +43,7 @@ A starting point, not a decision: add `into_error_message` and
 `unwrap_error_message` to `Outcome`, make both `unwrap_*` methods panic with the
 outcome they got, and delete the copies.
 Whether panicking accessors belong in `jp_tool`'s public API, or behind a
-`test-support` feature, is for this ticket to settle.
+`fixtures` feature, is for this ticket to settle.
 
 ## Other candidates
 
@@ -61,7 +61,8 @@ W-0e0vd74 sets the homes.
 A helper the tests of one crate share goes in that module's `test_support.rs`.
 A helper other crates' tests need goes behind a crate feature: `mock` for
 substitute implementations of a trait (as in `jp_clock` and `jp_process`),
-`test-support` for constructors and fixtures.
+`fixtures` for constructors and fixtures (as in `jp_config`, `jp_conversation`
+and `jp_tool`).
 Merging two copies is only worth it when they do the same job; a shared helper
 with a flag to cover both is worse than the two copies.
 

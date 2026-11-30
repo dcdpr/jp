@@ -79,8 +79,7 @@ fn basic_diff_commit() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.starts_with("```diff\n"));
     assert!(content.ends_with("\n```"));
@@ -104,8 +103,7 @@ fn diff_commit_with_pattern() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("```diff\n"));
     assert!(content.contains("world"));
@@ -133,8 +131,7 @@ fn diff_commit_empty_diff() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert_eq!(
         content,
@@ -159,8 +156,7 @@ fn diff_commit_truncates_large_output() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("[Showing 500/604 lines."));
     assert!(content.contains("`pattern`"));
@@ -184,8 +180,7 @@ fn diff_commit_range_bypasses_cap() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("... (starting from line #400) ..."));
     assert!(content.contains("... (truncated after line #600) ..."));
@@ -212,8 +207,7 @@ fn diff_commit_range_with_pattern() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("line 595:"));
     assert!(content.contains("line 599:"));

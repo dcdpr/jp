@@ -51,8 +51,7 @@ fn multiple_hunks() {
     let content =
         git_list_patches_impl(root, Some(vec![filename.to_string()].into()), &runner, &[])
             .unwrap()
-            .into_content()
-            .unwrap();
+            .unwrap_content();
 
     let id_0 = id_for("@@ -1 +1 @@\n-fn main() {\n+fn main() -> () {");
     let id_1 = id_for("@@ -3 +3 @@\n-    println!(\"Hello\");\n+    println!(\"Hello World\");");
@@ -123,8 +122,7 @@ fn single_hunk() {
     let content =
         git_list_patches_impl(root, Some(vec![filename.to_string()].into()), &runner, &[])
             .unwrap()
-            .into_content()
-            .unwrap();
+            .unwrap_content();
 
     let id = id_for("@@ -2 +2 @@\n-    0\n+    42");
     let expected = format!(
@@ -169,8 +167,7 @@ fn no_changes() {
     let content =
         git_list_patches_impl(root, Some(vec![filename.to_string()].into()), &runner, &[])
             .unwrap()
-            .into_content()
-            .unwrap();
+            .unwrap_content();
 
     assert_eq!(content, "<patches>\n</patches>");
 }
@@ -188,8 +185,7 @@ fn git_command_fails_produces_warning() {
     let content =
         git_list_patches_impl(root, Some(vec![filename.to_string()].into()), &runner, &[])
             .unwrap()
-            .into_content()
-            .unwrap();
+            .unwrap_content();
 
     assert!(content.contains("Failed to list patches"));
     assert!(content.contains("fatal: not a git repository"));
@@ -231,8 +227,7 @@ fn context_lines_aligned_with_diff_lines() {
     let content =
         git_list_patches_impl(root, Some(vec![filename.to_string()].into()), &runner, &[])
             .unwrap()
-            .into_content()
-            .unwrap();
+            .unwrap_content();
 
     let id = id_for("@@ -5 +5 @@\n-line5\n+MODIFIED");
     // Context lines get `[N] ` (4 chars) + ` ` = 5 spaces of padding,
@@ -310,8 +305,7 @@ fn missing_file_produces_warning_not_error() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("File not found: missing.rs"));
     assert!(content.contains("<path>exists.rs</path>"));
@@ -353,8 +347,7 @@ fn pure_insertion_context_from_index() {
     let content =
         git_list_patches_impl(root, Some(vec![filename.to_string()].into()), &runner, &[])
             .unwrap()
-            .into_content()
-            .unwrap();
+            .unwrap_content();
 
     let id = id_for("@@ -2,0 +3 @@\n+NEW");
     // Pure insertion after line 2: context before includes lines 1-2,
@@ -419,8 +412,7 @@ fn ids_are_stable_across_unrelated_index_mutations() {
     let content =
         git_list_patches_impl(root, Some(vec![filename.to_string()].into()), &runner, &[])
             .unwrap()
-            .into_content()
-            .unwrap();
+            .unwrap_content();
 
     let expected_id_first = id_for("@@ -1 +1 @@\n-a\n+A");
     let expected_id_second = id_for("@@ -5 +5 @@\n-e\n+E");

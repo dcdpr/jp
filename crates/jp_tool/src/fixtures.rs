@@ -23,6 +23,7 @@ impl Outcome {
         clippy::must_use_candidate,
         reason = "a test may call it only to assert the variant"
     )]
+    #[track_caller]
     // qual:allow(complexity, error_handling) reason: "test fixture: panicking with the outcome it got is the assertion"
     pub fn unwrap_content(self) -> String {
         match self {
@@ -41,6 +42,7 @@ impl Outcome {
         clippy::must_use_candidate,
         reason = "a test may call it only to assert the variant"
     )]
+    #[track_caller]
     // qual:allow(complexity, error_handling) reason: "test fixture: panicking with the outcome it got is the assertion"
     pub fn unwrap_error_message(self) -> String {
         match self {
@@ -59,6 +61,7 @@ impl Outcome {
         clippy::must_use_candidate,
         reason = "a test may call it only to assert the variant"
     )]
+    #[track_caller]
     // qual:allow(complexity, error_handling) reason: "test fixture: panicking with the outcome it got is the assertion"
     pub fn unwrap_question(self) -> Question {
         match self {

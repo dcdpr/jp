@@ -46,7 +46,7 @@ fn test_cargo_check_with_warnings() {
     )
     .unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {r#"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {r#"
             ```
             warning: unused `std::result::Result` that must be used
              --> src/main.rs:2:5
@@ -85,7 +85,7 @@ fn test_cargo_check_no_warnings() {
     .unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
 }
@@ -117,7 +117,7 @@ fn clean_clippy_with_comfort_drift_appends_note() {
 
     // The header is clippy-scoped, not a blanket "Check succeeded", so it does
     // not contradict the drift note below it.
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             Doc comments in the following files are badly formatted. Run `cargo_fmt` to auto-fix them:
@@ -154,7 +154,7 @@ fn clippy_warnings_and_comfort_drift_are_both_reported() {
     )
     .unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             ```
             warning: something
             ```
@@ -301,7 +301,7 @@ fn package_scope_is_passed_through_to_both_tools() {
     )
     .unwrap();
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
 }
@@ -352,7 +352,7 @@ fn each_package_is_passed_through_to_both_tools() {
     .unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
     // The wiki check covers the whole wiki, so it runs once however many
@@ -396,7 +396,7 @@ fn profile_is_passed_through_to_clippy() {
     .unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
 }
@@ -432,7 +432,7 @@ fn clippy_gets_no_profile_flag_unless_configured() {
     .unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
 }
@@ -539,7 +539,7 @@ fn a_clean_wiki_adds_nothing() {
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], WIKI, &runner).unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
 }
@@ -566,7 +566,7 @@ fn wiki_findings_are_reported() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], WIKI, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             `jp wiki check` found problems:
@@ -596,7 +596,7 @@ fn a_wiki_that_cant_be_checked_is_a_note() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], WIKI, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             The wiki wasn't checked: `jp wiki check` failed: error: unknown command `wiki`"});
@@ -704,7 +704,7 @@ fn a_passing_gate_adds_nothing() {
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], QUAL, &runner).unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
 }
@@ -725,7 +725,7 @@ fn new_findings_are_listed_under_their_rule_with_its_guidance() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], QUAL, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {r#"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {r#"
             `cargo clippy` found no warnings or errors.
 
             The `qual` job on CI fails on these rustqual findings:
@@ -788,7 +788,7 @@ fn package_selects_the_findings_listed_and_counts_the_rest() {
     )
     .unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {r#"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {r#"
             `cargo clippy` found no warnings or errors.
 
             The `qual` job on CI fails on these rustqual findings:
@@ -840,7 +840,7 @@ fn findings_only_outside_the_package_are_counted() {
     )
     .unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             The `qual` job on CI fails on rustqual findings outside the checked packages (2). Run `cargo_check` without `package` to list them."});
@@ -877,7 +877,7 @@ fn the_local_main_is_the_base_without_a_remote_one() {
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], QUAL, &runner).unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
 }
@@ -955,7 +955,7 @@ fn a_gate_that_reaches_no_verdict_is_a_note() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], QUAL, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             ```
             warning: something
             ```
@@ -980,7 +980,7 @@ fn a_verdict_that_cant_be_read_is_a_note() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], QUAL, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             New rustqual findings weren't checked: `qual diff` printed a verdict that can't be read: missing field `enforced` at line 1 column 11"});
@@ -1071,7 +1071,7 @@ fn a_clean_browser_build_adds_nothing() {
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], WASM, &runner).unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
 }
@@ -1097,7 +1097,7 @@ fn what_only_the_browser_build_finds_is_reported() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], WASM, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             `cargo clippy --target wasm32-unknown-unknown` found, in the browser crates:
@@ -1127,7 +1127,7 @@ fn a_failed_browser_build_is_reported_as_failed() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], WASM, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             `cargo clippy --target wasm32-unknown-unknown` failed on the browser crates:
@@ -1151,7 +1151,7 @@ fn browser_crates_that_cant_be_found_are_noted_and_not_built() {
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], WASM, &runner).unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "`cargo clippy` found no warnings or errors.\n\nThe browser crates weren't checked for \
          wasm32-unknown-unknown: `cargo metadata` failed: could not find `Cargo.toml`"
     );
@@ -1183,7 +1183,7 @@ fn packages_without_a_browser_crate_build_nothing_for_it() {
     .unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
     assert_eq!(runner.calls().len(), 3);
@@ -1246,7 +1246,7 @@ fn a_synced_site_adds_nothing() {
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], SITE, &runner).unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
     assert_eq!(runner.calls().len(), 3);
@@ -1271,7 +1271,7 @@ fn an_unsynced_site_is_reported() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], SITE, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             JP's site isn't synced, which the `docs` job on CI fails on:
@@ -1306,7 +1306,7 @@ fn a_site_test_that_never_ran_is_a_note() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], SITE, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             JP's site wasn't checked: `jp-vite` has no test named `tests::jp_site_is_synced`."});
@@ -1331,7 +1331,7 @@ fn a_site_test_that_doesnt_build_is_a_note() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], SITE, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             JP's site wasn't checked: `cargo test -p jp-vite` failed: error: package ID specification `jp-vite` did not match any packages"});
@@ -1414,7 +1414,7 @@ fn clean_docs_add_nothing() {
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], DOCS, &runner).unwrap();
 
     assert_eq!(
-        result.into_content().unwrap(),
+        result.unwrap_content(),
         "Check succeeded. No warnings or errors found."
     );
     assert_eq!(runner.calls().len(), 3);
@@ -1450,7 +1450,7 @@ fn rustdoc_errors_are_reported() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], DOCS, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             `cargo doc`, run as the `docs` job on CI runs it, reported:
@@ -1488,7 +1488,7 @@ fn a_cargo_doc_that_fails_silently_is_a_note() {
 
     let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], DOCS, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
             `cargo clippy` found no warnings or errors.
 
             The docs weren't checked: `cargo doc` failed without saying why."});
