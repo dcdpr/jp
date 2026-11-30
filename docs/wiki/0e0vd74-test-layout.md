@@ -144,8 +144,8 @@ It exits 0 when the workspace follows the layout, 1 when it does not, and 2 when
 it cannot run.
 `just lint-ci` runs it, and CI fails on any breach.
 
-`clippy::mod_module_files` is denied in the workspace lints, so a `mod.rs`
-also fails `cargo clippy`.
+A `mod.rs` is reported by `clippy::mod_module_files`, which is denied in the
+workspace lints, rather than by `test-layout`.
 
 `clippy::tests_outside_test_module` is denied too, so a `#[test]` outside a
 `#[cfg(test)]` module fails `cargo clippy`.

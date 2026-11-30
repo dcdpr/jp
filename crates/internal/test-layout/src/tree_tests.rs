@@ -333,16 +333,22 @@ fn a_module_loads_its_test_directory_without_a_path() {
     })]);
 }
 
+/// `clippy::mod_module_files` reports a `mod.rs`, so `test-layout` reports
+/// nothing for it.
+/// Checked against the file name `mod`, its closing declaration would be told
+/// to load `mod_tests.rs`, which is wrong once the file moves to `foo.rs`.
 #[test]
-fn a_mod_rs_file_is_reported() {
+fn a_mod_rs_is_left_to_clippy() {
     let violations = check_files(&[
         ("src/lib.rs", "mod foo;\n"),
-        ("src/foo/mod.rs", "pub fn run() {}\n"),
+        (
+            "src/foo/mod.rs",
+            "pub fn run() {}\n\n#[cfg(test)]\nmod tests;\n",
+        ),
+        ("src/foo/tests.rs", "#[test]\nfn runs() {}\n"),
     ]);
 
-    assert_eq!(violations, [at("src/foo/mod.rs", 1, Breach::ModRs {
-        rename: Utf8PathBuf::from("src/foo.rs")
-    })]);
+    assert_eq!(violations, []);
 }
 
 #[test]
@@ -478,23 +484,6 @@ fn a_test_file_loaded_without_cfg_test_is_reported() {
         at("src/foo/test_support.rs", 1, Breach::TestFileInProduction),
         at("src/foo/tests.rs", 1, Breach::TestFileInProduction),
     ]);
-}
-
-#[test]
-fn a_test_directory_in_mod_rs_form_is_reported() {
-    let violations = check_files(&[
-        ("src/lib.rs", "mod foo;\n"),
-        ("src/foo.rs", "#[cfg(test)]\nmod tests;\n"),
-        (
-            "src/foo/tests/mod.rs",
-            "#[path = \"parse_tests.rs\"]\nmod parse_tests;\n",
-        ),
-        ("src/foo/tests/parse_tests.rs", "#[test]\nfn parses() {}\n"),
-    ]);
-
-    assert_eq!(violations, [at("src/foo/tests/mod.rs", 1, Breach::ModRs {
-        rename: Utf8PathBuf::from("src/foo/tests.rs")
-    })]);
 }
 
 /// `cfg!` branches production code on test as surely as an attribute does, so

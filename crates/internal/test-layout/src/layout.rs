@@ -121,12 +121,6 @@ pub(crate) fn is_mod_rs(file: &Utf8Path) -> bool {
     file.file_name() == Some("mod.rs")
 }
 
-/// Where a `mod.rs` file moves to: `foo/mod.rs` becomes `foo.rs`.
-pub(crate) fn mod_rs_rename(file: &Utf8Path) -> Utf8PathBuf {
-    file.parent()
-        .map_or_else(|| file.to_owned(), |dir| dir.with_extension("rs"))
-}
-
 /// Whether `file` may hold `#[test]` functions: it is named `tests.rs` or
 /// `*_tests.rs`.
 pub(crate) fn holds_test_functions(file: &Utf8Path) -> bool {

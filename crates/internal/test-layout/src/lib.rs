@@ -130,10 +130,6 @@ pub enum Breach {
         expected: Vec<Option<String>>,
     },
 
-    /// A `mod.rs` file.
-    #[error("`mod.rs` file: move it to `{rename}`")]
-    ModRs { rename: Utf8PathBuf },
-
     /// A `mod name;` declaration in a test file without a `#[path]`.
     #[error("`mod {name};` in a test file needs a `#[path]` naming a file in the same directory")]
     UnpathedTestModule { name: String },

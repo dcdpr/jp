@@ -111,11 +111,3 @@ fn a_keyword_module_drops_its_underscore_in_the_single_form() {
         })
     );
 }
-
-#[test]
-fn a_mod_rs_moves_up_a_directory() {
-    assert_eq!(
-        mod_rs_rename(Utf8Path::new("src/config/mod.rs")),
-        Utf8PathBuf::from("src/config.rs")
-    );
-}

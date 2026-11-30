@@ -37,7 +37,6 @@ pub(crate) struct Report {
 /// root, a `mod.rs`, or a file loaded through a `#[path]`.
 pub(crate) fn production(path: &Utf8Path, owns_dir: bool, file: &File) -> Report {
     let mut scan = Production::default();
-    check_mod_rs(path, &mut scan.report);
     if layout::may_declare_from_tests(path) {
         scan.report.breaches.push((1, Breach::TestFileInProduction));
     }
@@ -61,7 +60,6 @@ pub(crate) fn production(path: &Utf8Path, owns_dir: bool, file: &File) -> Report
 /// Scan a test file at `path`, reached as `form`.
 pub(crate) fn tests(path: &Utf8Path, form: &TestForm, file: &File) -> Report {
     let mut scan = Tests::default();
-    check_mod_rs(path, &mut scan.report);
     scan.visit_file(file);
 
     if !layout::holds_test_functions(path) {
@@ -87,16 +85,6 @@ pub(crate) fn tests(path: &Utf8Path, form: &TestForm, file: &File) -> Report {
 
     scan.report.breaches.sort();
     scan.report
-}
-
-/// Report `path` if it is a `mod.rs`, which the layout replaces with a file
-/// named after the module.
-fn check_mod_rs(path: &Utf8Path, report: &mut Report) {
-    if layout::is_mod_rs(path) {
-        report.breaches.push((1, Breach::ModRs {
-            rename: layout::mod_rs_rename(path),
-        }));
-    }
 }
 
 /// The file's last item when it is a `cfg(test)` module declaration, and the
@@ -136,7 +124,9 @@ impl Production {
         }
 
         let form = if layout::is_mod_rs(path) {
-            // Reported as a `mod.rs`; where its tests go follows the rename.
+            // `clippy::mod_module_files` reports the `mod.rs` itself. Its test
+            // files are named after the module, not after `mod`, so the
+            // declaration is not checked until the file moves.
             TestForm::Nested
         } else {
             match layout::test_form(path, owns_dir, decl.path.as_deref()) {
