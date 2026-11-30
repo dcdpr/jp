@@ -15,6 +15,7 @@ expression: "AppConfig::fields()"
     "style.tool_call.show",
     "style.tool_call.progress.delay_secs",
     "style.tool_call.progress.interval_ms",
+    "style.tool_call.progress.keep",
     "style.tool_call.progress.show",
     "style.tool_call.progress.stderr_rows",
     "style.tool_call.preparing.delay_secs",

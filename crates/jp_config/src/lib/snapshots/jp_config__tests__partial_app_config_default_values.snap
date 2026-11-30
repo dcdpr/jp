@@ -704,6 +704,9 @@ Ok(
                         stderr_rows: Some(
                             Auto,
                         ),
+                        keep: Some(
+                            false,
+                        ),
                     },
                     preparing: PartialPreparingConfig {
                         show: Some(
