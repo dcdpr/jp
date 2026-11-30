@@ -26,9 +26,14 @@ fn main() -> ExitCode {
     for violation in &violations {
         drop(writeln!(out, "{violation}"));
     }
+    let noun = if violations.len() == 1 {
+        "breach"
+    } else {
+        "breaches"
+    };
     drop(writeln!(
         io::stderr(),
-        "test-layout: {} breaches of the test layout",
+        "test-layout: {} {noun} of the test layout",
         violations.len()
     ));
 

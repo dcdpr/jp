@@ -17,7 +17,7 @@ use crate::{
     layout::{self, Declaration, TestForm},
 };
 
-/// What a file holds: production code, or tests laid out as [`TestForm`] says.
+/// Whether a file contains production code or tests (with their [`TestForm`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Role {
     Production,
@@ -33,8 +33,8 @@ pub(crate) struct Report {
 
 /// Scan a production file at `path`.
 ///
-/// `owns_dir` says whether its child modules live beside it, as for a crate
-/// root, a `mod.rs`, or a file loaded through a `#[path]`.
+/// `owns_dir` is `true` when child modules live beside the file (a crate root,
+/// a `mod.rs`, or a file loaded via `#[path]`).
 pub(crate) fn production(path: &Utf8Path, owns_dir: bool, file: &File) -> Report {
     let mut scan = Production::default();
     if layout::may_declare_from_tests(path) {
@@ -366,7 +366,7 @@ impl<'ast> Visit<'ast> for Tests {
     }
 }
 
-/// The `#[test]` functions a file holds: how many, and the line of the first.
+/// Count and first line number of `#[test]` functions found in a file.
 #[derive(Default)]
 struct TestFunctions {
     first: Option<usize>,
@@ -379,7 +379,8 @@ impl TestFunctions {
         self.count += 1;
     }
 
-    /// Add one breach for all of them to `report`, if there are any.
+    /// Record a single [`Breach::TestFunctions`] on `report` if any test
+    /// functions were found.
     fn report(&self, report: &mut Report) {
         if let Some(line) = self.first {
             report

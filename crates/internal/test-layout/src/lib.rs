@@ -119,7 +119,7 @@ pub enum Breach {
     /// A `mod tests;` declaration loading a file other than the module's test
     /// file.
     ///
-    /// `None` stands for a declaration without a `#[path]`.
+    /// `None` means a declaration without a `#[path]` attribute.
     #[error(
         "test module declared with {}; expected {}",
         spelling(found.as_deref()),
@@ -194,7 +194,7 @@ pub enum Error {
     Metadata(#[from] cargo_metadata::Error),
 }
 
-/// Check every workspace member of the workspace holding the current directory.
+/// Check every member of the workspace containing the current directory.
 ///
 /// Violations name files relative to the workspace root.
 ///

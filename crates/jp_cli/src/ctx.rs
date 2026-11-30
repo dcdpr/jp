@@ -155,7 +155,7 @@ pub(crate) struct Term {
 impl Ctx {
     /// Create a new context with the given workspace.
     ///
-    /// `clock` is what [`Ctx::now`] reads.
+    /// [`Ctx::now`] reads the current time from `clock`.
     /// Providers are built with [`ConfiguredProviders`] until a caller replaces
     /// [`Ctx::providers`].
     pub(crate) fn new(

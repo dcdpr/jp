@@ -48,8 +48,8 @@ pub(crate) fn requiring_test(attrs: &[Attribute]) -> Option<&Attribute> {
         .find(|attr| classify(attr) == TestCfg::Requires)
 }
 
-/// Whether `mac` is a `cfg!` check whose predicate names `test` anywhere, as
-/// `cfg!(test)` and `cfg!(not(test))` both do.
+/// Whether `mac` is a `cfg!` invocation whose predicate mentions `test` (such
+/// as `cfg!(test)` or `cfg!(not(test))`).
 pub(crate) fn macro_mentions_test(mac: &Macro) -> bool {
     mac.path.is_ident("cfg")
         && mac

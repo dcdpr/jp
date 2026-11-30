@@ -28,7 +28,7 @@ The fixture duplicates a seam that exists.
   `test_lock` uses `lock_projection`.
 - It returns `LockResult::AlreadyLocked` when the conversation is held.
   `test_lock` never contends, so a test holding two locks on one conversation
-  works today and would not.
+  passes with `test_lock` and fails under `lock_conversation`.
 
 A test that breaks on the switch is depending on one of these.
 Fix the test, or record why the production behavior is wrong, rather than

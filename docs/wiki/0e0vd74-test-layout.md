@@ -81,7 +81,7 @@ Rename the snapshot files when moving one, and keep their contents.
   `any(…)` whose every branch requires `test`.
   A platform gate on the closing declaration is a second attribute,
   `#[cfg(test)] #[cfg(unix)]`, not `#[cfg(all(test, unix))]`: clippy's
-  `tests_outside_test_module` only recognises a bare `cfg(test)`, and reports
+  `tests_outside_test_module` only recognizes a bare `cfg(test)`, and reports
   every test under the combined form.
 - `cfg(any(test, feature = "mock"))` is production code: a feature turns it on
   outside tests.
@@ -95,13 +95,13 @@ In a production file, nothing else may require `test`: no `mod tests { … }`
 block, and no test-only item, field, variant, match arm, statement, or `use`.
 A `cfg!` check naming `test`, such as `if cfg!(test)`, is not allowed either.
 
-A file named `tests.rs`, `*_tests.rs` or `test_support.rs` is only ever reached
+A file named `tests.rs`, `*_tests.rs`, or `test_support.rs` is only ever reached
 through `#[cfg(test)]`, so a declaration that forgets the attribute is reported
 rather than compiled into production.
 
-`#[test]` functions, including `#[tokio::test]` and its kin, appear only in
-files named `tests.rs` or `*_tests.rs`.
-A `test_support.rs` holds none.
+`#[test]` functions (including attributes whose path ends in `test`, such as
+`#[tokio::test]`) appear only in files named `tests.rs` or `*_tests.rs`.
+`test_support.rs` contains none.
 
 `mod.rs` files are not used: `foo/mod.rs` is `foo.rs`, so `foo_tests.rs` and
 `foo/tests.rs` each have one place.

@@ -1,5 +1,5 @@
-//! Fixtures for tests: this crate's own, and other crates' tests through the
-//! `fixtures` feature.
+//! Test fixtures for this crate and for downstream crates via the `fixtures`
+//! feature.
 
 use std::sync::Arc;
 
@@ -13,8 +13,7 @@ impl EventId {
     ///
     /// # Panics
     ///
-    /// Panics if `value` is empty, which in a fixture is a mistake in the test
-    /// rather than a condition to handle.
+    /// Panics if `value` is empty.
     #[doc(hidden)]
     #[must_use]
     pub fn fixed(value: &str) -> Self {
@@ -23,8 +22,8 @@ impl EventId {
 }
 
 impl ConversationStream {
-    /// An empty stream on [`AppConfig::new_test`], created at 2020-01-01
-    /// 00:00:00 UTC.
+    /// Build an empty stream using [`AppConfig::new_test`] with `created_at`
+    /// set to 2020-01-01 00:00:00 UTC.
     #[doc(hidden)]
     #[must_use]
     pub fn new_test() -> Self {

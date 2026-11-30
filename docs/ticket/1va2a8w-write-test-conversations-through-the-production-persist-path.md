@@ -11,7 +11,7 @@
 to `Storage`:
 
 - `write_test_conversation` (34 uses in 13 files): writes `metadata.json`,
-  `base_config.json` and `events.json` into the workspace root with plain `fs`
+  `base_config.json`, and `events.json` into the workspace root with plain `fs`
   calls.
 - `read_test_events_raw` (26 uses, all in `jp_cli`'s turn-loop and `lib` tests):
   reads a conversation's `events.json` as text, searching both roots.
@@ -25,8 +25,9 @@ With no user-local root it writes the workspace copy only, which is what
 exercise its atomic, idempotent write instead of a parallel one.
 
 With a user-local root the two differ: `persist_conversation` always writes the
-user-local copy, while the fixture leaves a workspace-only conversation, the
-state of one another contributor committed and this user has not written.
+user-local copy, while the fixture leaves a workspace-only conversation,
+matching one that another contributor committed and the local user has not
+modified.
 That is a real state no production write creates from nothing, so a fixture for
 it is legitimate, and should say so in its name (for example
 `write_external_conversation`).
@@ -35,7 +36,7 @@ it is legitimate, and should say so in its name (for example
 refuses to, and stays.
 `read_test_events_raw` asserts on the serialized format, so reading the file is
 its purpose; it stays unless a test only needs the decoded events, which
-`LoadBackend` gives.
+`LoadBackend` returns.
 
 Whichever stay remain behind `jp_storage`'s `fixtures` feature with the other
 cross-crate fixtures.

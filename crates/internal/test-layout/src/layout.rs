@@ -28,24 +28,23 @@ pub(crate) struct Declaration {
     pub(crate) name: String,
     pub(crate) line: usize,
 
-    /// The `#[path]` value, if it carries one.
+    /// Value of the `#[path]` attribute, if present.
     pub(crate) path: Option<String>,
 
-    /// The inline `mod name { … }` blocks around the declaration, outermost
-    /// first.
+    /// Enclosing inline `mod name { … }` names, outermost first.
     pub(crate) inline: Vec<String>,
 }
 
-/// The files `decl` in `file` may load, in the order rustc tries them, each
-/// with whether the loaded file owns its directory.
+/// Candidate file paths that `decl` in `file` can resolve to, in rustc's search
+/// order, paired with whether the loaded file owns its directory.
 ///
 /// A file owns its directory when it is a crate root, a `mod.rs`, or loaded
 /// through a `#[path]`: its child modules then live beside it rather than in a
 /// directory named after it.
 ///
-/// An inline module carrying its own `#[path]` (`#[path = "dir"] mod a { mod b;
-/// }`) is not supported: its children are looked for under the module's name,
-/// and reported missing.
+/// An inline module with its own `#[path]` (`#[path = "dir"] mod a { mod b; }`)
+/// is not supported; its children are resolved under the module's name and
+/// reported as missing.
 pub(crate) fn candidates(
     file: &Utf8Path,
     owns_dir: bool,
@@ -121,15 +120,14 @@ pub(crate) fn is_mod_rs(file: &Utf8Path) -> bool {
     file.file_name() == Some("mod.rs")
 }
 
-/// Whether `file` may hold `#[test]` functions: it is named `tests.rs` or
-/// `*_tests.rs`.
+/// Whether `file` may contain `#[test]` functions (`tests.rs` or `*_tests.rs`).
 pub(crate) fn holds_test_functions(file: &Utf8Path) -> bool {
     file.file_stem()
         .is_some_and(|stem| stem == "tests" || stem.ends_with("_tests"))
 }
 
-/// Whether a test file may declare a module loaded from `file`: another test
-/// file, or the module's one `test_support.rs`.
+/// Whether a test file may declare a module loaded from `file` (another test
+/// file or `test_support.rs`).
 pub(crate) fn may_declare_from_tests(file: &Utf8Path) -> bool {
     holds_test_functions(file) || file.file_name() == Some("test_support.rs")
 }

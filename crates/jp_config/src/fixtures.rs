@@ -1,5 +1,5 @@
-//! Configurations for tests: this crate's own, and other crates' tests through
-//! the `fixtures` feature.
+//! Test configuration fixtures for this crate and for downstream crates via the
+//! `fixtures` feature.
 
 use crate::{
     AppConfig, PartialAppConfig,
@@ -8,7 +8,8 @@ use crate::{
 };
 
 impl AppConfig {
-    /// [`PartialAppConfig::new_test`], resolved over every default.
+    /// Build a resolved [`AppConfig`] from [`PartialAppConfig::new_test`] and
+    /// schematic defaults.
     #[doc(hidden)]
     #[must_use]
     pub fn new_test() -> Self {
@@ -17,9 +18,9 @@ impl AppConfig {
 }
 
 impl PartialAppConfig {
-    /// A partial configuration with the required fields set, and with nothing
-    /// that would reach outside the test: title and turn summary generation are
-    /// off, tools ask before running, and the model is `anthropic/test`.
+    /// Build a partial configuration for tests with external side effects
+    /// disabled: auto title and turn summary generation are off, tools default
+    /// to `ask`, and the model is `anthropic/test`.
     #[doc(hidden)]
     #[must_use]
     pub fn new_test() -> Self {

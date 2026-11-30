@@ -489,8 +489,8 @@ fn a_test_file_loaded_without_cfg_test_is_reported() {
     ]);
 }
 
-/// `cfg!` branches production code on test as surely as an attribute does, so
-/// any predicate naming `test` is reported, while one naming a platform is not.
+/// Any `cfg!` predicate mentioning `test` is reported, while platform-only
+/// `cfg!` predicates are allowed.
 #[test]
 fn a_cfg_check_naming_test_is_reported() {
     let violations = check_files(&[("src/lib.rs", indoc! {r#"
