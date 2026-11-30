@@ -1,4 +1,4 @@
-use std::{fs, time::Duration};
+use std::fs;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::tempdir;
@@ -8,8 +8,8 @@ use pretty_assertions::assert_eq;
 use serde_json::{Map, Value, json};
 
 use super::{
-    Tool, browser_packages, cargo_scope, comfort_scope, ensure_workspace_root, format_duration,
-    note_duration, packages, required_capabilities, run, rustflags,
+    Tool, browser_packages, cargo_scope, comfort_scope, ensure_workspace_root, packages,
+    required_capabilities, run, rustflags,
 };
 use crate::util::{
     OneOrMany,
@@ -407,55 +407,6 @@ async fn a_non_string_rustflags_option_fails_the_invocation() {
         message.contains("must be a string or an array of strings"),
         "got: {message}"
     );
-}
-
-/// A tenth of a second is what separates a warm cache from a small rebuild, so
-/// sub-minute durations keep the fraction.
-#[test]
-fn short_durations_keep_a_fraction() {
-    assert_eq!(format_duration(Duration::from_millis(1_240)), "1.2s");
-    assert_eq!(format_duration(Duration::from_millis(230)), "0.2s");
-    assert_eq!(format_duration(Duration::from_secs(59)), "59.0s");
-}
-
-#[test]
-fn long_durations_are_minutes_and_seconds() {
-    assert_eq!(format_duration(Duration::from_mins(1)), "1m 0s");
-    assert_eq!(format_duration(Duration::from_secs(230)), "3m 50s");
-}
-
-/// "Check succeeded" reads the same after a warm cache and a full rebuild; the
-/// duration is the only thing that tells them apart.
-#[test]
-fn a_success_carries_its_duration() {
-    let outcome = Ok(Outcome::Success {
-        content: "Check succeeded. No warnings or errors found.".to_owned(),
-    });
-
-    let noted = note_duration(outcome, Duration::from_secs(230)).unwrap();
-
-    assert_eq!(noted, Outcome::Success {
-        content: "Check succeeded. No warnings or errors found.\n\n(took 3m 50s)".to_owned(),
-    });
-}
-
-/// A failure that took three minutes and one that took three seconds call for
-/// different responses.
-#[test]
-fn a_failure_carries_its_duration() {
-    let outcome = Ok(Outcome::Error {
-        message: "error: could not compile `bevy`".to_owned(),
-        trace: vec![],
-        transient: false,
-    });
-
-    let Outcome::Error { message, .. } = note_duration(outcome, Duration::from_secs(95)).unwrap()
-    else {
-        panic!("expected an error outcome");
-    };
-
-    assert!(message.contains("could not compile"), "got: {message}");
-    assert!(message.contains("(took 1m 35s)"), "got: {message}");
 }
 
 /// `Tool::option_or` reports a malformed value as an absent one, which would

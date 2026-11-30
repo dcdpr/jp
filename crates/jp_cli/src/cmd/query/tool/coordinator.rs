@@ -1721,7 +1721,6 @@ impl ToolCoordinator {
         }
 
         let call = &mut batch.calls[index];
-        let tool_id = call.tool_id.clone();
         match result {
             ExecutorResult::AwaitingAdmission => call.wait = Wait::Admission,
             ExecutorResult::AwaitingRelease => {
@@ -1737,28 +1736,82 @@ impl ToolCoordinator {
                 call.answers = accumulated_answers;
                 self.route(batch, index, question, source, host);
             }
-            ExecutorResult::Completed(response) if released => {
-                self.deliver(batch, index, response, host);
-            }
-            // Settled before it ran: skipped by configuration, refused by the
-            // service, or a formatter that failed.
             ExecutorResult::Completed(response) => {
-                self.settle(batch, index, Review::unchanged(response), host);
+                self.on_completed(batch, index, response, host);
             }
-            ExecutorResult::Failed(error) if released => {
-                self.record_lost_call(batch, index, &error, false, host);
-            }
-            ExecutorResult::OutcomeUnknown(error) if released => {
-                self.record_lost_call(batch, index, &error, true, host);
-            }
-            ExecutorResult::Failed(error) | ExecutorResult::OutcomeUnknown(error) => {
-                let response = ToolCallResponse {
-                    id: tool_id,
-                    result: Err(error.to_string()),
-                };
-                self.settle(batch, index, Review::unchanged(response), host);
+            ExecutorResult::Failed(error) => self.on_failed(batch, index, &error, false, host),
+            ExecutorResult::OutcomeUnknown(error) => {
+                self.on_failed(batch, index, &error, true, host);
             }
         }
+    }
+
+    /// Take the response a call completed with.
+    ///
+    /// A call that was never released settled before it ran: skipped by
+    /// configuration, refused by the service, or a formatter that failed.
+    fn on_completed(
+        &mut self,
+        batch: &mut Batch,
+        index: usize,
+        response: ToolCallResponse,
+        host: &mut Host<'_>,
+    ) {
+        if !batch.calls[index].released {
+            self.settle(batch, index, Review::unchanged(response), host);
+            return;
+        }
+
+        Self::end_progress(batch, index, host);
+        self.deliver(batch, index, response, host);
+    }
+
+    /// Take the error a call failed with.
+    ///
+    /// `outcome_unknown` is whether the tool may have run before the call
+    /// failed, which matters only for a released call.
+    fn on_failed(
+        &mut self,
+        batch: &mut Batch,
+        index: usize,
+        error: &ExecutorError,
+        outcome_unknown: bool,
+        host: &mut Host<'_>,
+    ) {
+        if !batch.calls[index].released {
+            let response = ToolCallResponse {
+                id: batch.calls[index].tool_id.clone(),
+                result: Err(error.to_string()),
+            };
+            self.settle(batch, index, Review::unchanged(response), host);
+            return;
+        }
+
+        Self::end_progress(batch, index, host);
+        self.record_lost_call(batch, index, error, outcome_unknown, host);
+    }
+
+    /// End the progress row once call `index` returns and no other released
+    /// call is still running, before `index`'s result is rendered.
+    ///
+    /// A call waiting on an answer to its question is still running.
+    /// A cancelled batch leaves the row to [`finish`], which erases it without
+    /// the line `style.tool_call.progress.keep` writes.
+    ///
+    /// [`finish`]: Self::finish
+    fn end_progress(batch: &Batch, index: usize, host: &mut Host<'_>) {
+        if !batch.progress || batch.cancellation.is_cancelled() {
+            return;
+        }
+
+        let running = batch.calls.iter().enumerate().any(|(other, call)| {
+            other != index && call.released && matches!(call.wait, Wait::Step | Wait::Answer)
+        });
+        if running {
+            return;
+        }
+
+        host.renderer.finish_progress();
     }
 
     /// Take the user's answer to the call's approval prompt.

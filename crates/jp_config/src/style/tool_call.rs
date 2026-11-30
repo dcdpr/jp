@@ -91,6 +91,25 @@ pub struct ToolProgressConfig {
     /// shrinking the window for everything.
     #[setting(default = "auto")]
     pub stderr_rows: WindowRows,
+
+    /// Whether to leave a line saying how long the tools ran once they finish.
+    ///
+    /// Defaults to `false`, which erases the progress indicator without a
+    /// trace.
+    /// When `true`, the indicator is replaced by a line such as `⏱ Ran for
+    /// 7.8s` once the last tool started with it returns, above that tool's
+    /// result.
+    ///
+    /// Tools the assistant calls together share one indicator, so the line
+    /// gives the time they ran for together, including any question a running
+    /// tool asked.
+    /// The line only appears where the indicator did: tools that finish within
+    /// `delay_secs` leave nothing behind, and neither do tools that are
+    /// interrupted.
+    /// The time is shown in the terminal only; the assistant does not receive
+    /// it.
+    #[setting(default = false)]
+    pub keep: bool,
 }
 
 /// Configuration for the "(receiving arguments…)" indicator shown while tool
@@ -141,6 +160,7 @@ impl AssignKeyValue for PartialToolProgressConfig {
             "delay_secs" => self.delay_secs = kv.try_some_u32()?,
             "interval_ms" => self.interval_ms = kv.try_some_u32()?,
             "stderr_rows" => self.stderr_rows = kv.try_some_bool_number_or_from_str()?,
+            "keep" => self.keep = kv.try_some_bool()?,
             _ => return missing_key(&kv),
         }
 
@@ -179,6 +199,7 @@ impl PartialConfigDelta for PartialToolProgressConfig {
             delay_secs: delta_opt(self.delay_secs.as_ref(), next.delay_secs),
             interval_ms: delta_opt(self.interval_ms.as_ref(), next.interval_ms),
             stderr_rows: delta_opt(self.stderr_rows.as_ref(), next.stderr_rows),
+            keep: delta_opt(self.keep.as_ref(), next.keep),
         }
     }
 }
@@ -210,6 +231,7 @@ impl FillDefaults for PartialToolProgressConfig {
             delay_secs: self.delay_secs.or(defaults.delay_secs),
             interval_ms: self.interval_ms.or(defaults.interval_ms),
             stderr_rows: self.stderr_rows.or(defaults.stderr_rows),
+            keep: self.keep.or(defaults.keep),
         }
     }
 }
@@ -245,6 +267,7 @@ impl ToPartial for ToolProgressConfig {
             delay_secs: partial_opt(&self.delay_secs, defaults.delay_secs),
             interval_ms: partial_opt(&self.interval_ms, defaults.interval_ms),
             stderr_rows: partial_opt(&self.stderr_rows, defaults.stderr_rows),
+            keep: partial_opt(&self.keep, defaults.keep),
         }
     }
 }

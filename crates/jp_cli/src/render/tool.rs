@@ -8,7 +8,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     time,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crossterm::style::Stylize as _;
@@ -52,6 +52,12 @@ struct PendingTool {
     name: String,
 }
 
+/// When the elapsed-time row was claimed, and the background it was drawn on.
+struct ProgressStart {
+    at: Instant,
+    region: Option<DefaultBackground>,
+}
+
 /// Renders tool-related output to the terminal and manages the streaming-phase
 /// display for tool calls whose arguments are still being received.
 ///
@@ -93,6 +99,12 @@ pub struct ToolRenderer {
 
     /// The elapsed-time row for tools that are taking a while to run.
     progress: StatusRegion,
+
+    /// Set from [`start_progress`] until the row is released, for the line
+    /// `style.tool_call.progress.keep` leaves behind.
+    ///
+    /// [`start_progress`]: Self::start_progress
+    progress_start: Option<ProgressStart>,
 
     /// Whether the last rendered tool output (custom arguments or a result)
     /// owes a blank-line separator before the next tool call header.
@@ -151,6 +163,7 @@ impl ToolRenderer {
             pending: Vec::new(),
             preparing: StatusRegion::inert(),
             progress: StatusRegion::inert(),
+            progress_start: None,
             separator: Arc::new(AtomicBool::new(false)),
             drawn: Arc::new(AtomicBool::new(false)),
             regions: HashMap::new(),
@@ -346,10 +359,11 @@ impl ToolRenderer {
     /// Claim the elapsed-time row for tools that are now executing.
     ///
     /// The row ticks itself and is erased around every persistent write until
-    /// [`clear_progress`] drops it; claiming twice without releasing replaces
-    /// the first claim.
+    /// [`finish_progress`] or [`clear_progress`] drops it; claiming twice
+    /// without releasing replaces the first claim.
     ///
     /// [`clear_progress`]: Self::clear_progress
+    /// [`finish_progress`]: Self::finish_progress
     pub fn start_progress(&mut self) {
         let config = &self.config.tool_call.progress;
         self.progress = if config.show {
@@ -366,11 +380,44 @@ impl ToolRenderer {
         };
 
         Self::apply_background(&self.progress, self.current_region.as_ref());
+        self.progress_start = Some(ProgressStart {
+            at: Instant::now(),
+            region: self.current_region.clone(),
+        });
     }
 
     /// Drop the elapsed-time row.
     pub fn clear_progress(&mut self) {
+        self.progress_start = None;
         self.progress.release();
+    }
+
+    /// Drop the elapsed-time row, and when `style.tool_call.progress.keep` is
+    /// set, write a line in its place saying how long it ran.
+    ///
+    /// The line is written only if the row could have been on screen: it was
+    /// claimed against a terminal, and its `delay_secs` have passed.
+    /// Does nothing once the row is released.
+    pub fn finish_progress(&mut self) {
+        let start = self.progress_start.take();
+        let rendered = self.progress.is_active();
+        self.progress.release();
+
+        let config = &self.config.tool_call.progress;
+        let Some(start) = start.filter(|_| config.keep && rendered) else {
+            return;
+        };
+
+        let elapsed = start.at.elapsed();
+        if elapsed < Duration::from_secs(u64::from(config.delay_secs)) {
+            return;
+        }
+
+        let line = format!("⏱ Ran for {:.1}s", elapsed.as_secs_f64()).dim();
+        self.write_chrome(start.region.as_ref(), |w| {
+            self.emit_separator_to(w)?;
+            writeln!(w, "{line}")
+        });
     }
 
     /// A sink feeding one tool's stderr into the progress window.

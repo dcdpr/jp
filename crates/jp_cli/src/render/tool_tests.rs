@@ -629,6 +629,101 @@ fn test_clear_progress() {
     assert!(raw.ends_with("\r\x1b[K"), "raw: {raw:?}");
 }
 
+/// A renderer whose progress row draws against a terminal, with `keep` and
+/// `delay_secs` as given.
+fn create_progress_renderer(keep: bool, delay_secs: u32) -> (ToolRenderer, SharedBuffer) {
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let mut config = AppConfig::new_test().style;
+    config.tool_call.progress.show = true;
+    config.tool_call.progress.delay_secs = delay_secs;
+    config.tool_call.progress.keep = keep;
+    let printer =
+        printer.with_terminal(TerminalCapability::interactive(Some(80)).with_rows(Some(24)));
+    let renderer = ToolRenderer::new(ErrChannel::new(Arc::new(printer)), config);
+    (renderer, err)
+}
+
+/// The non-empty rows a terminal shows, with the seconds on a kept progress
+/// line, which the clock decides, replaced by `N` once they are checked to be a
+/// number.
+fn shown_rows(err: &SharedBuffer) -> Vec<String> {
+    visible_lines(&err.lock())
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let Some(secs) = line
+                .strip_prefix("⏱ Ran for ")
+                .and_then(|rest| rest.strip_suffix('s'))
+            else {
+                return line;
+            };
+            secs.parse::<f64>()
+                .unwrap_or_else(|_| panic!("seconds in {line:?}"));
+            "⏱ Ran for Ns".to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn kept_progress_leaves_the_time_it_ran() {
+    let (mut renderer, err) = create_progress_renderer(true, 0);
+    renderer.start_progress();
+    renderer.finish_progress();
+    renderer.channel.flush();
+
+    assert_eq!(shown_rows(&err), ["⏱ Ran for Ns"]);
+}
+
+#[test]
+fn finished_progress_leaves_nothing_without_keep() {
+    let (mut renderer, err) = create_progress_renderer(false, 0);
+    renderer.start_progress();
+    renderer.finish_progress();
+    renderer.channel.flush();
+
+    assert_eq!(shown_rows(&err), Vec::<String>::new());
+}
+
+/// The row never appeared, so there is nothing for the line to replace.
+#[test]
+fn kept_progress_leaves_nothing_for_tools_faster_than_the_delay() {
+    let (mut renderer, err) = create_progress_renderer(true, 60);
+    renderer.start_progress();
+    renderer.finish_progress();
+    renderer.channel.flush();
+
+    assert_eq!(*err.lock(), "");
+}
+
+/// Interrupted tools release the row through `clear_progress`, which never
+/// keeps it.
+#[test]
+fn cleared_progress_leaves_nothing_even_when_kept() {
+    let (mut renderer, err) = create_progress_renderer(true, 0);
+    renderer.start_progress();
+    renderer.clear_progress();
+    renderer.finish_progress();
+    renderer.channel.flush();
+
+    assert_eq!(shown_rows(&err), Vec::<String>::new());
+}
+
+/// Without a terminal there is no row, piped stderr included.
+#[test]
+fn kept_progress_leaves_nothing_without_a_terminal() {
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let mut config = AppConfig::new_test().style;
+    config.tool_call.progress.delay_secs = 0;
+    config.tool_call.progress.keep = true;
+    let mut renderer = ToolRenderer::new(ErrChannel::new(Arc::new(printer)), config);
+
+    renderer.start_progress();
+    renderer.finish_progress();
+    renderer.channel.flush();
+
+    assert_eq!(*err.lock(), "");
+}
+
 #[test]
 fn test_register_single_tool() {
     let (mut renderer, out) = create_renderer_with_show(true);

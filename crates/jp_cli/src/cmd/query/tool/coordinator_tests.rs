@@ -20,10 +20,11 @@ use jp_inquire::{
     prompt::{MockPromptBackend, PromptBackend},
 };
 use jp_mcp::{Client, server::builtin::BuiltinExecutors};
-use jp_printer::{ErrChannel, OutputFormat, Printer};
+use jp_printer::{ErrChannel, OutputFormat, Printer, TerminalCapability};
 use jp_process::{
     Ended, ExitCode, Finished, MockProcessRunner, ProcessOutput, ProcessRunner, ProcessSpec, Watch,
 };
+use jp_pty::{Size, Terminal};
 use jp_tool::{InvocationContext, ToolDefinition, ToolDocs};
 use jp_workspace::{ConversationLock, Workspace};
 use schematic::Config as _;
@@ -464,6 +465,30 @@ async fn drive(
     printer: &Arc<Printer>,
 ) -> ExecutionResult {
     let style = jp_config::AppConfig::new_test().style;
+    drive_styled(
+        coordinator,
+        requests,
+        prompts,
+        inquiries,
+        turn_state,
+        conv,
+        printer,
+        style,
+    )
+    .await
+}
+
+/// [`drive`], rendering with `style`.
+async fn drive_styled(
+    coordinator: &mut ToolCoordinator,
+    requests: Vec<ToolCallRequest>,
+    prompts: Arc<dyn PromptBackend>,
+    inquiries: Arc<dyn DynInquiryBackend>,
+    turn_state: &mut TurnState,
+    conv: &mut ConversationMut,
+    printer: &Arc<Printer>,
+    style: jp_config::style::StyleConfig,
+) -> ExecutionResult {
     let mut renderer = ToolRenderer::new(ErrChannel::new(printer.clone()), style.clone());
     let prompter = Arc::new(ToolPrompter::with_backends(
         printer.clone(),
@@ -631,6 +656,160 @@ async fn an_edit_at_the_approval_prompt_draws_the_call_again() {
         "Calling tool fs_delete_file(path: \"src/foo.rs\")\nCalling tool fs_delete_file(path: \
          \"src/bar.rs\")\n"
     );
+}
+
+/// An executor that runs without asking, and returns `output` once `delay` has
+/// passed.
+struct DelayedExecutor {
+    tool_id: String,
+    tool_name: String,
+    delay: Duration,
+    output: &'static str,
+}
+
+impl Executor for DelayedExecutor {
+    fn tool_id(&self) -> &str {
+        &self.tool_id
+    }
+    fn tool_name(&self) -> &str {
+        &self.tool_name
+    }
+    fn arguments(&self) -> Map<String, Value> {
+        Map::new()
+    }
+    fn permission_info(&self) -> Option<PermissionInfo> {
+        None
+    }
+    fn set_arguments(&self, _args: Value) {}
+    async fn execute(
+        &self,
+        _answers: &IndexMap<String, Value>,
+        _cancellation_token: tokio_util::sync::CancellationToken,
+        _stderr: Option<jp_mcp::server::StderrSink>,
+    ) -> ExecutorResult {
+        tokio::time::sleep(self.delay).await;
+        ExecutorResult::Completed(ToolCallResponse {
+            id: self.tool_id.clone(),
+            result: Ok(self.output.to_owned()),
+        })
+    }
+}
+
+/// A tool that runs without asking and shows its whole result.
+fn shown_tool() -> ToolConfig {
+    ToolConfig::from_partial(
+        jp_config::conversation::tool::PartialToolConfig {
+            source: Some(ToolSource::Builtin { tool: None }),
+            run: Some(RunMode::Allow),
+            style: Some(PartialDisplayStyleConfig {
+                parameters: Some(ParametersStyle::FunctionCall),
+                inline_results: Some(jp_config::conversation::tool::style::InlineResults::Full),
+                results_file_link: Some(jp_config::conversation::tool::style::LinkStyle::Off),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        vec![],
+    )
+    .expect("valid tool config")
+}
+
+/// The seconds on a kept progress line, which the clock decides, replaced by
+/// `N` once they are checked to be a number.
+fn mask_elapsed(row: &str) -> String {
+    let Some(secs) = row
+        .strip_prefix("⏱ Ran for ")
+        .and_then(|rest| rest.strip_suffix('s'))
+    else {
+        return row.to_owned();
+    };
+    secs.parse::<f64>()
+        .unwrap_or_else(|_| panic!("seconds in {row:?}"));
+    "⏱ Ran for Ns".to_owned()
+}
+
+/// With `style.tool_call.progress.keep`, the progress row is replaced by how
+/// long the calls ran once the last of them returns: below the results of the
+/// calls that returned before it, and above its own.
+#[tokio::test]
+async fn kept_progress_sits_above_the_last_calls_result() {
+    let mut tools_config = jp_config::AppConfig::new_test().conversation.tools;
+    tools_config.insert("fast_tool".to_owned(), shown_tool());
+    tools_config.insert("slow_tool".to_owned(), shown_tool());
+
+    let delayed = |delay, output| {
+        move |request: ToolCallRequest| {
+            Box::new(DelayedExecutor {
+                tool_id: request.id,
+                tool_name: request.name,
+                delay,
+                output,
+            }) as Box<dyn DynExecutor>
+        }
+    };
+    // The slow call returns long after the fast one, so the fast call's result
+    // is rendered first.
+    let source = TestExecutorSource::new()
+        .with_executor("fast_tool", delayed(Duration::ZERO, "fast done"))
+        .with_executor(
+            "slow_tool",
+            delayed(Duration::from_millis(300), "slow done"),
+        );
+    let mut coordinator = ToolCoordinator::new(tools_config, Box::new(source));
+
+    let (printer, _stdout, stderr) = Printer::memory(OutputFormat::TextPretty);
+    let printer = Arc::new(
+        printer.with_terminal(TerminalCapability::interactive(Some(80)).with_rows(Some(24))),
+    );
+    let mut style = jp_config::AppConfig::new_test().style;
+    style.tool_call.progress.show = true;
+    style.tool_call.progress.delay_secs = 0;
+    style.tool_call.progress.keep = true;
+
+    let request = |id: &str, name: &str| ToolCallRequest {
+        id: id.into(),
+        name: name.into(),
+        arguments: Map::new(),
+    };
+    let mut turn_state = TurnState::default();
+    let (_workspace, lock) = test_lock();
+    drive_styled(
+        &mut coordinator,
+        vec![
+            request("call_1", "fast_tool"),
+            request("call_2", "slow_tool"),
+        ],
+        Arc::new(MockPromptBackend::new()),
+        Arc::new(MockInquiryBackend::new(HashMap::new())),
+        &mut turn_state,
+        &mut lock.as_mut(),
+        &printer,
+        style,
+    )
+    .await;
+    printer.flush();
+
+    let terminal = Terminal::modelled(Size::new(24, 80));
+    let mut writer = terminal.writer().expect("a modelled terminal is writable");
+    io::Write::write_all(&mut writer, stderr.lock().as_bytes())
+        .expect("the model takes every byte");
+    let rows: Vec<String> = terminal
+        .screen()
+        .used()
+        .iter()
+        .map(|row| mask_elapsed(row))
+        .collect();
+
+    assert_eq!(rows, [
+        "Calling tool fast_tool",
+        "Calling tool slow_tool",
+        "",
+        "fast done",
+        "",
+        "⏱ Ran for Ns",
+        "",
+        "slow done",
+    ]);
 }
 
 /// A call carrying two operations of `my_tool`, which asks before running.

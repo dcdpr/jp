@@ -199,6 +199,7 @@ PartialAppConfig {
                 delay_secs: None,
                 interval_ms: None,
                 stderr_rows: None,
+                keep: None,
             },
             preparing: PartialPreparingConfig {
                 show: None,
