@@ -29,7 +29,7 @@ Both RFDs are drafts.
   feature, reads `HeapStats::get()` when a span opens and when it closes.
 - The layer writes its records to a separate file next to the dhat JSON in
   `tmp/profiling/`: the span's name, its identifying fields (`number`, `tool`),
-  live bytes at open and at close, and the process peak so far at close.
+  live bytes at open and at close, and the cumulative process peak at close.
 - `debug_jp_profile_heap` reads that file and adds a section to its report, one
   row per span.
 
@@ -48,19 +48,19 @@ which [D32] leaves open.
 - `HeapStats::get()` panics when no `Profiler` is running, so the layer must not
   observe spans after the profiler in `jp_cli::run` is dropped.
 
-- `HeapStats` is process-wide, and spans overlap: nested spans, background
-  tasks such as turn summaries, and parallel tool calls all allocate while a
-  span is open.
+- `HeapStats` is process-wide, and spans overlap: nested spans, background tasks
+  such as turn summaries, and parallel tool calls all allocate while a span is
+  open.
   A row therefore reports the signed change in process-wide live bytes
-  (`curr_bytes` at close minus `curr_bytes` at open), not an amount the span
-  owns.
-  Any `max_bytes` value is labeled as the process peak so far, never as the
+  (`curr_bytes` at close minus `curr_bytes` at open), not allocations attributed
+  solely to that span.
+  Any `max_bytes` value is labeled as the cumulative process peak, never as the
   span's peak.
 
 - The span file is optional.
-  A run that exits before tracing is configured (`jp --help`) writes a heap
-  profile and no span file, so the report omits the per-span section and notes
-  that no span data was recorded.
+  A run that exits before tracing is configured (for example, `jp --help`)
+  writes a heap profile without a span file, so the report omits the per-span
+  section and notes that no span data was recorded.
 
 - [ ] `jp_trace::configure` accepts a layer supplied by `jp_cli`
 
