@@ -15,6 +15,7 @@ use chrono::Utc;
 #[cfg(unix)]
 use futures::{StreamExt as _, executor::block_on, stream};
 use inquire::InquireError;
+use jp_clock::ManualClock;
 #[cfg(unix)]
 use jp_config::model::id::{ModelIdConfig, Name, ProviderId};
 use jp_config::{
@@ -46,9 +47,9 @@ use serial_test::serial;
 use tokio::sync::{Notify, oneshot};
 
 use super::*;
+use crate::{Globals, editor::tests::CUT_MARKER, shutdown::until_shutdown};
 #[cfg(unix)]
-use crate::signals::testing::test_router;
-use crate::{Globals, editor::CUT_MARKER, shutdown::until_shutdown};
+use crate::{ctx::tests::test_support::FixedProvider, signals::tests::test_support::test_router};
 
 /// A workspace no request in these tests reaches into, so it needs no storage.
 fn bare_workspace() -> Workspace {
@@ -2313,6 +2314,7 @@ echo '{{"type":"describe","protocol":1,"name":"titles","version":"0.1.0","descri
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
     let args = ["titles".to_owned(), "-h".to_owned()];
 
@@ -2386,6 +2388,7 @@ echo '{{"type":"exit","code":0}}'
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     runtime
@@ -2450,6 +2453,7 @@ echo $! > {pid_file}
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     // Bounded: a host that never notices the plugin exiting reads for as long
@@ -2525,6 +2529,7 @@ fn a_worker_dies_with_a_plugin_that_never_reads_init() {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let args = ["x".repeat(1024 * 1024)];
@@ -2665,8 +2670,9 @@ echo '{{"type":"exit","code":0}}'
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
-    ctx.stubbed_provider = Some(provider);
+    ctx.providers = Arc::new(FixedProvider(provider));
 
     let (router, signals) = {
         let _runtime = runtime.enter();
@@ -2841,6 +2847,7 @@ Start-Sleep -Seconds 600
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     // Requested once the plugin is running, the way a SIGTERM would be.
@@ -2959,6 +2966,7 @@ Start-Sleep -Milliseconds 200
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let budgets = ctx.shutdown_budgets.clone();

@@ -5,6 +5,10 @@
 //! the editor's exit status maps to the right [`EditOutcome`], without a real
 //! editor or a tty.
 #![cfg(unix)]
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use camino_tempfile::NamedUtf8TempFile;
 use jp_editor::{EditOutcome, EditRequest, EditorBackend, TerminalEditorBackend};

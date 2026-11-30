@@ -2,7 +2,7 @@ use chrono::{DateTime, TimeZone as _, Utc};
 use jp_conversation::ConversationId;
 
 use super::*;
-use crate::{cli::parse_args, cmd::conversation_id::PositionalIds};
+use crate::{cli::tests::test_support::parse_args, cmd::conversation_id::PositionalIds};
 
 #[test]
 fn parse_relative_duration_weeks() {

@@ -69,24 +69,25 @@ use tokio::{
     sync::{Notify, broadcast, mpsc},
 };
 
-use super::{
-    cassette::{self, Recorded},
-    inspect, model_details, options,
-    protocol::SdkNotification,
-    recorded_tests::{context, only_connection, recording_login},
-    rpc::{Handler, Inbound, RpcError},
-    schema::{
-        ClientCapabilities, InitializeRequest, NewSessionRequest, PermissionOptionKind,
-        PromptRequest, ProtocolVersion, RequestPermissionOutcome, RequestPermissionRequest,
-        RequestPermissionResponse, SetSessionConfigOptionRequest, client_method, offered_models,
-    },
-    subscription_model,
-    transcript::{PreparedRequest, tool_name},
-    transport::{self, Foreground, NativeArtifact, Spawned, Transport},
-};
 use crate::{
     event::{Event, EventPart, FinishReason, ToolCallPart},
     event_builder::EventBuilder,
+    provider::anthropic::acp::{
+        cassette::{self, tests::test_support::Recorded},
+        inspect, model_details, options,
+        protocol::SdkNotification,
+        rpc::{Handler, Inbound, RpcError},
+        schema::{
+            ClientCapabilities, InitializeRequest, NewSessionRequest, PermissionOptionKind,
+            PromptRequest, ProtocolVersion, RequestPermissionOutcome, RequestPermissionRequest,
+            RequestPermissionResponse, SetSessionConfigOptionRequest, client_method,
+            offered_models,
+        },
+        subscription_model,
+        tests::test_support::{context, only_connection, recording_login},
+        transcript::{PreparedRequest, tool_name},
+        transport::{self, Foreground, NativeArtifact, Spawned, Transport},
+    },
     query::{ChatQuery, QueryContext},
 };
 

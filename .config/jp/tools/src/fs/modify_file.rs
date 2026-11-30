@@ -261,15 +261,6 @@ struct MatchTally {
     count: usize,
 }
 
-impl PatternOutcome {
-    /// An applied outcome that captured nothing, as a literal pattern always
-    /// does.
-    #[cfg(test)]
-    fn applied() -> Self {
-        Self::Applied { matches: vec![] }
-    }
-}
-
 /// A successful replacement: the new content, plus what the pattern matched.
 #[derive(Debug)]
 struct Replacement {

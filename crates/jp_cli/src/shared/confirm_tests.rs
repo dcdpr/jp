@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeZone as _, Utc};
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{Conversation, Labels};
 use jp_printer::{OutputFormat, Printer};
@@ -12,7 +13,7 @@ use jp_workspace::{ConversationLock, LockResult, Workspace};
 use tokio::runtime::Runtime;
 
 use super::*;
-use crate::{Globals, bootstrap::ExecutionContext, cli::parse_args};
+use crate::{Globals, bootstrap::ExecutionContext, cli::tests::test_support::parse_args};
 
 fn preference(args: &[&str]) -> Option<bool> {
     parse_args::<ConfirmFlag>(args).unwrap().preference()
@@ -418,6 +419,7 @@ fn test_ctx(id: ConversationId, conversation: Conversation) -> Ctx {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     )
 }
 

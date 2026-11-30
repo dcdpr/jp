@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use camino_tempfile::{Utf8TempDir, tempdir};
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{Conversation, ConversationId};
 use jp_printer::{OutputFormat, Printer, SharedBuffer};
@@ -41,6 +42,7 @@ fn setup(id: ConversationId) -> (Ctx, SharedBuffer, Utf8TempDir) {
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     (ctx, out, tmp)

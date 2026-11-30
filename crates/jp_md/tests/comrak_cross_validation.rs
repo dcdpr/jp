@@ -10,6 +10,10 @@
 //! Equivalence is checked by reassembling the emitted events into a document
 //! (reapplying each event's visual indent) and canonicalizing both the original
 //! and the reassembly through comrak's CommonMark formatter.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::fs;
 

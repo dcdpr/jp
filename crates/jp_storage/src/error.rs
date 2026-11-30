@@ -132,17 +132,5 @@ fn is_storage_full(error: &io::Error) -> bool {
 }
 
 #[cfg(test)]
-impl PartialEq for Error {
-    fn eq(&self, other: &Self) -> bool {
-        if std::mem::discriminant(self) != std::mem::discriminant(other) {
-            return false;
-        }
-
-        // Good enough for testing purposes
-        format!("{self:?}") == format!("{other:?}")
-    }
-}
-
-#[cfg(test)]
 #[path = "error_tests.rs"]
 mod tests;

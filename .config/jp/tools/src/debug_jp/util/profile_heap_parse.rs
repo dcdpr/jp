@@ -335,6 +335,7 @@ struct RawPP {
     fs: Vec<usize>,
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "profile_heap_parse_tests.rs"]
 mod tests;

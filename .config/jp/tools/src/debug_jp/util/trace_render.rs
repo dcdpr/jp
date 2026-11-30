@@ -322,6 +322,7 @@ fn format_duration(d: Duration) -> String {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "trace_render_tests.rs"]
 mod tests;

@@ -33,6 +33,8 @@ pub mod conversation;
 pub mod error;
 pub mod event;
 mod event_id;
+#[cfg(any(test, feature = "fixtures"))]
+mod fixtures;
 pub mod patch;
 pub mod position;
 pub(crate) mod storage;

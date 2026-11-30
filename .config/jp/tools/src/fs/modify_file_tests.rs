@@ -9,6 +9,14 @@ use serde_json::{Map, Value};
 
 use super::*;
 
+impl PatternOutcome {
+    /// An applied outcome that captured nothing, as a literal pattern always
+    /// does.
+    fn applied() -> Self {
+        Self::Applied { matches: vec![] }
+    }
+}
+
 fn ctx() -> (Utf8TempDir, Context) {
     let dir = tempdir().unwrap();
     let ctx = Context {

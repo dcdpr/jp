@@ -11,6 +11,10 @@ readme.workspace = true
 repository.workspace = true
 version.workspace = true
 
+[features]
+# `Workspace::test_lock`, for other crates' tests.
+fixtures = []
+
 [dependencies]
 jp_config = { workspace = true }
 jp_conversation = { workspace = true }
@@ -33,6 +37,11 @@ libc = { workspace = true }
 windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+jp_config = { workspace = true, features = ["fixtures"] }
+jp_conversation = { workspace = true, features = ["fixtures"] }
+jp_storage = { workspace = true, features = ["fixtures"] }
+
+assert_matches = { workspace = true }
 datetime_literal = { workspace = true }
 serial_test = { workspace = true }
 test-log = { workspace = true }

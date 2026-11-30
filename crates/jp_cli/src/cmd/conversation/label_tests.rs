@@ -4,7 +4,7 @@ use strip_ansi_escapes::strip_str;
 
 use super::*;
 use crate::{
-    cli::parse_args,
+    cli::tests::test_support::parse_args,
     cmd::{conversation_id::ConversationIds as _, label::Grouped, target::ConversationTarget},
 };
 

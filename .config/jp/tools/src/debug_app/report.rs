@@ -1553,6 +1553,7 @@ fn plural(count: usize, word: &str) -> String {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "report_tests.rs"]
 mod tests;

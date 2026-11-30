@@ -7,11 +7,14 @@
 //! The conversation is named with `--id`, which is accepted on either side of
 //! the verb.
 
+use std::sync::Arc;
+
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use crossterm::style::Stylize as _;
 use jp_conversation::ConversationId;
 use jp_inquire::prompt::TerminalPromptBackend;
 use jp_printer::Printer;
+use jp_process::SystemProcessRunner;
 use jp_workspace::ConversationHandle;
 use serde_json::{Value, json};
 
@@ -259,6 +262,7 @@ impl Label {
                 ctx.term.interactive,
                 &ctx.printer,
                 &prompts,
+                Arc::new(SystemProcessRunner),
             );
             let resolved = label::expand_aliases(&operands, &resolver).await?;
 

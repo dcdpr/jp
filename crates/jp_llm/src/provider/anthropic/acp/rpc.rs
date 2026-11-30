@@ -62,19 +62,6 @@ impl RpcError {
     /// The JSON-RPC code for a failure that is not the caller's fault.
     const INTERNAL: i64 = -32603;
 
-    /// A rejection of the caller's arguments.
-    ///
-    /// JP only ever receives one of these; it is constructed here so a scripted
-    /// adapter can send one.
-    #[cfg(test)]
-    pub(super) fn invalid_params() -> Self {
-        Self {
-            code: -32602,
-            message: "Invalid params".into(),
-            data: None,
-        }
-    }
-
     /// An internal error with no message beyond its code.
     pub(super) fn internal_error() -> Self {
         Self {

@@ -1,7 +1,9 @@
 //! Which failures are worth trying another credential for.
 
-use super::is_switchable;
-use crate::error::{StreamError, StreamErrorKind};
+use crate::{
+    error::{StreamError, StreamErrorKind},
+    provider::openai::is_switchable,
+};
 
 #[test]
 fn test_a_refused_or_spent_credential_is_switchable() {

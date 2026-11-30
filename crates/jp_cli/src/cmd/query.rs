@@ -66,7 +66,7 @@ mod turn_loop;
 mod turn_result;
 mod turn_start;
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 pub(crate) use args::ToolDirective;
 use args::{QueryText, ToolFlags, ToolUse};
@@ -93,6 +93,7 @@ use jp_conversation::{
 };
 use jp_inquire::prompt::{PromptBackend, TerminalPromptBackend};
 use jp_llm::{event::NoticeSink, provider};
+use jp_process::SystemProcessRunner;
 use jp_storage::backend::Projection;
 use jp_task::task::{TitleGeneratorTask, TurnSummaryTask};
 use jp_workspace::{ConversationHandle, ConversationLock, ConversationMut};
@@ -942,6 +943,7 @@ fn label_resolver<'a>(
         ctx.term.interactive,
         &ctx.printer,
         prompts,
+        Arc::new(SystemProcessRunner),
     )
 }
 

@@ -614,7 +614,7 @@ dependencies = [
  "num-traits",
  "serde",
  "wasm-bindgen",
- "windows-link 0.2.0",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -1709,6 +1709,7 @@ dependencies = [
 name = "grizzly"
 version = "0.1.0"
 dependencies = [
+ "assert_matches",
  "clap",
  "directories",
  "jp_tool",
@@ -2229,6 +2230,58 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47f142fe24a9c9944451e8349de0a56af5f3e7226dc46f3ed4d4ecc0b85af75e"
 
 [[package]]
+name = "jiff"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "jiff-tzdb-platform",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d44c923edf2bf456a982253f1a9ee1f6e89e421dffd0065d9b9a581da0def58f"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4996f71e569e3a3e32b925c28ef8f0027dc30bb1d594b33eeda409eea185f5c8"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.4",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb",
+]
+
+[[package]]
 name = "jp-gui"
 version = "0.1.0"
 dependencies = [
@@ -2335,6 +2388,8 @@ dependencies = [
  "camino-tempfile",
  "chrono",
  "humantime",
+ "jiff",
+ "jp_clock",
  "jp_config",
  "jp_plugin",
  "jp_test",
@@ -2599,6 +2654,7 @@ dependencies = [
  "indoc",
  "inquire",
  "insta",
+ "jiff",
  "jp_attachment",
  "jp_attachment_agentic_shepherd",
  "jp_attachment_bear_note",
@@ -2608,6 +2664,7 @@ dependencies = [
  "jp_attachment_http_content",
  "jp_attachment_internal",
  "jp_attachment_mcp_resources",
+ "jp_clock",
  "jp_config",
  "jp_conversation",
  "jp_credentials",
@@ -2661,6 +2718,13 @@ dependencies = [
  "url",
  "which",
  "windows-sys 0.61.0",
+]
+
+[[package]]
+name = "jp_clock"
+version = "0.1.0"
+dependencies = [
+ "jiff",
 ]
 
 [[package]]
@@ -2996,6 +3060,7 @@ dependencies = [
 name = "jp_storage"
 version = "0.1.0"
 dependencies = [
+ "assert_matches",
  "camino",
  "camino-tempfile",
  "chrono",
@@ -3079,6 +3144,7 @@ dependencies = [
 name = "jp_workspace"
 version = "0.1.0"
 dependencies = [
+ "assert_matches",
  "camino",
  "camino-tempfile",
  "chrono",
@@ -3804,6 +3870,21 @@ name = "pkg-config"
 version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7edddbd0b52d732b21ad9a5fab5c704c14cd949e5e9a1ec5929a24fded1b904c"
+
+[[package]]
+name = "portable-atomic"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "portable-pty"
@@ -5287,6 +5368,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "test-layout"
+version = "0.1.0"
+dependencies = [
+ "camino",
+ "cargo_metadata",
+ "indoc",
+ "pretty_assertions",
+ "proc-macro2",
+ "syn 2.0.114",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "test-log"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6258,9 +6352,9 @@ checksum = "5e6ad25900d524eaabdbbb96d20b4311e1e7ae1699af4fb28c17ae66c80d798a"
 
 [[package]]
 name = "windows-link"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45e46c0661abb7180e7b9c281db115305d49ca1709ab8242adf09666d2173c65"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
 name = "windows-numerics"
@@ -6323,7 +6417,7 @@ version = "0.61.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e201184e40b2ede64bc2ea34968b28e33622acdbbf37104f0e4a33f7abe657aa"
 dependencies = [
- "windows-link 0.2.0",
+ "windows-link 0.2.1",
 ]
 
 [[package]]

@@ -2,6 +2,8 @@ use std::{fs, sync::Arc};
 
 use camino_tempfile::tempdir;
 use chrono::{DateTime, TimeZone as _, Utc};
+use jiff::ZonedDateTime;
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{Conversation, ConversationEvent, ConversationId, event::ChatRequest};
 use jp_printer::{OutputFormat, Printer};
@@ -26,6 +28,11 @@ use crate::{
 
 fn original_last_activated() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap()
+}
+
+/// The time the context's clock reads, so a bump to "now" is a known value.
+fn noon() -> ZonedDateTime {
+    "2025-06-15T12:00:00+00:00[UTC]".parse().unwrap()
 }
 
 fn make_id(secs: u64) -> ConversationId {
@@ -55,7 +62,7 @@ fn setup(id: ConversationId) -> Ctx {
     );
 
     let (printer, _, _) = Printer::memory(OutputFormat::TextPretty);
-    let mut ctx = Ctx::new(
+    Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
         None,
@@ -64,10 +71,9 @@ fn setup(id: ConversationId) -> Ctx {
         AppConfig::new_test(),
         Some(test_session()),
         printer,
-    );
-    // Pin "now" to a specific point so we can assert on the bump.
-    ctx.set_now(Utc.with_ymd_and_hms(2025, 6, 15, 12, 0, 0).unwrap());
-    ctx
+        // "Now" is pinned to a specific point so we can assert on the bump.
+        Arc::new(ManualClock::new(noon())),
+    )
 }
 
 /// Without contention, `Use::run` bumps the conversation's `last_activated_at`
@@ -170,7 +176,7 @@ fn setup_multi(entries: Vec<(ConversationId, Conversation, Vec<ConversationEvent
     }
 
     let (printer, _, _) = Printer::memory(OutputFormat::TextPretty);
-    let mut ctx = Ctx::new(
+    let ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
         None,
@@ -179,8 +185,8 @@ fn setup_multi(entries: Vec<(ConversationId, Conversation, Vec<ConversationEvent
         AppConfig::new_test(),
         Some(test_session()),
         printer,
+        Arc::new(ManualClock::new(noon())),
     );
-    ctx.set_now(Utc.with_ymd_and_hms(2025, 6, 15, 12, 0, 0).unwrap());
 
     for (id, _, evts) in entries {
         let h = ctx.workspace.acquire_conversation(&id).unwrap();
@@ -374,8 +380,8 @@ fn filter_grep_drops_a_match_whose_stream_does_not_load() {
         AppConfig::new_test(),
         Some(test_session()),
         printer,
+        Arc::new(ManualClock::new(noon())),
     );
-    ctx.set_now(Utc.with_ymd_and_hms(2025, 6, 15, 12, 0, 0).unwrap());
 
     let cmd = Use {
         target: PositionalIds::from_targets(vec![]),

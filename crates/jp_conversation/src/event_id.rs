@@ -128,21 +128,6 @@ impl EventId {
 
         Ok(Self(value))
     }
-
-    /// Build a non-empty, readable ID for a test fixture.
-    ///
-    /// This CANNOT be used in release mode.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `value` is empty, which in a fixture is a mistake in the test
-    /// rather than a condition to handle.
-    #[cfg(debug_assertions)]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn fixed(value: &str) -> Self {
-        Self::new(value).expect("event ID must not be empty")
-    }
 }
 
 impl FromStr for EventId {
@@ -200,12 +185,6 @@ impl EventIds {
         self.draw(EventId::random)
     }
 
-    /// Whether this set has handed out `id`.
-    #[cfg(test)]
-    pub(crate) fn contains(&self, id: &EventId) -> bool {
-        self.0.contains(id)
-    }
-
     /// Reserve `ids`, so none of them is ever generated.
     ///
     /// Used to take in every ID a file carries before any entry is settled, so
@@ -236,5 +215,4 @@ impl FromIterator<EventId> for EventIds {
 }
 
 #[cfg(test)]
-#[path = "event_id_tests.rs"]
 mod tests;

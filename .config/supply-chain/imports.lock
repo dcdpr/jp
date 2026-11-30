@@ -418,6 +418,31 @@ user-id = 1060
 user-login = "shepmaster"
 user-name = "Jake Goulding"
 
+[[publisher.jiff]]
+version = "1.0.3"
+when = "2026-11-24"
+trusted-publisher = "github:BurntSushi/jiff"
+
+[[publisher.jiff-core]]
+version = "1.0.2"
+when = "2026-11-24"
+trusted-publisher = "github:BurntSushi/jiff"
+
+[[publisher.jiff-static]]
+version = "1.0.3"
+when = "2026-11-24"
+trusted-publisher = "github:BurntSushi/jiff"
+
+[[publisher.jiff-tzdb]]
+version = "1.0.0"
+when = "2026-11-15"
+trusted-publisher = "github:BurntSushi/jiff"
+
+[[publisher.jiff-tzdb-platform]]
+version = "1.0.0"
+when = "2026-11-15"
+trusted-publisher = "github:BurntSushi/jiff"
+
 [[publisher.js-sys]]
 version = "0.3.95"
 when = "2026-04-10"
@@ -1751,6 +1776,12 @@ change.
 who = "Chris Fallin <chris@cfallin.org>"
 criteria = "safe-to-deploy"
 delta = "0.3.29 -> 0.3.32"
+
+[[audits.bytecode-alliance.audits.portable-atomic-util]]
+who = "Alex Crichton <alex@alexcrichton.com>"
+criteria = "safe-to-deploy"
+version = "0.2.8"
+notes = "Lots of unsafe code, as to be expected, but mostly a copy of the standard library's `arc.rs` and otherwise nothing awry here."
 
 [[audits.bytecode-alliance.audits.rand]]
 who = "Alex Crichton <alex@alexcrichton.com>"
@@ -4612,4 +4643,11 @@ aggregated-from = "https://raw.githubusercontent.com/zcash/zcash/master/qa/suppl
 who = "Jack Grigg <jack@electriccoin.co>"
 criteria = "safe-to-deploy"
 delta = "0.1.1 -> 0.1.3"
+aggregated-from = "https://raw.githubusercontent.com/zcash/librustzcash/main/supply-chain/audits.toml"
+
+[[audits.zcash.audits.windows-link]]
+who = "Jack Grigg <jack@electriccoin.co>"
+criteria = "safe-to-deploy"
+delta = "0.2.0 -> 0.2.1"
+notes = "No code changes at all."
 aggregated-from = "https://raw.githubusercontent.com/zcash/librustzcash/main/supply-chain/audits.toml"

@@ -2,6 +2,7 @@ use std::{fs, sync::Arc, time::Duration};
 
 use camino_tempfile::tempdir;
 use chrono::{DateTime, Utc};
+use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig, assignment::KvAssignment, conversation::DefaultConversationId,
 };
@@ -65,6 +66,7 @@ fn setup(
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     (ctx, tmp)

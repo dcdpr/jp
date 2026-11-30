@@ -7,7 +7,8 @@ use jp_tool::{Action, Context};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
-use super::{super::error_message, *};
+use super::*;
+use crate::swift::tests::test_support::error_message;
 
 fn ctx() -> Context {
     Context {

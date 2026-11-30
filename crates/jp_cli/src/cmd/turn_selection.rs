@@ -280,12 +280,6 @@ impl TurnSet {
         self.0.is_empty()
     }
 
-    /// The selected windows, in ascending turn order.
-    #[cfg(test)]
-    pub(crate) fn windows(&self) -> &[TurnWindow] {
-        &self.0
-    }
-
     /// Whether the 0-based turn `index` falls in any window.
     pub(crate) fn contains(&self, index: usize) -> bool {
         self.0.iter().any(|w| w.from <= index && index <= w.to)
@@ -630,19 +624,6 @@ fn turn_count() -> impl TypedValueParser<Value = usize> {
 }
 
 impl TurnSelection {
-    /// Build a selection from explicit `--last`/`--turn` values.
-    #[cfg(test)]
-    pub(crate) fn from_last_turn(last: Option<usize>, turn: Option<usize>) -> Self {
-        Self {
-            last,
-            turn: turn
-                .map(|n| PositionSpec::Single(Position::Absolute(n)))
-                .into_iter()
-                .collect(),
-            ..Self::default()
-        }
-    }
-
     /// Whether any selector flag is set.
     ///
     /// Callers use this to tell "act on the whole conversation" apart from "the
@@ -853,5 +834,4 @@ impl TurnSelection {
 }
 
 #[cfg(test)]
-#[path = "turn_selection_tests.rs"]
 mod tests;

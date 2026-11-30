@@ -3514,12 +3514,4 @@ impl From<AnthropicError> for StreamError {
 }
 
 #[cfg(test)]
-pub(crate) mod test_support;
-
-#[cfg(test)]
-#[path = "anthropic/fallback_tests.rs"]
-mod fallback_tests;
-
-#[cfg(test)]
-#[path = "anthropic_tests.rs"]
-mod tests;
+pub(super) mod tests;

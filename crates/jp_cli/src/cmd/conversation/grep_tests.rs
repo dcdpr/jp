@@ -1,7 +1,8 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use camino_tempfile::tempdir;
 use chrono::{TimeZone as _, Utc};
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{
     Conversation, ConversationEvent, ConversationId, Labels,
@@ -15,7 +16,7 @@ use strip_ansi_escapes::strip_str;
 use super::*;
 use crate::{
     Globals,
-    cli::parse_args,
+    cli::tests::test_support::parse_args,
     cmd::{conversation_id::FlagIds, target::ConversationTarget},
 };
 
@@ -93,6 +94,7 @@ fn setup_conversations_with(
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     for (id, conversation, evts) in entries {

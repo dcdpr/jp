@@ -9,6 +9,10 @@
 //! The renderer's half — the accumulate/cut/emit-delta rule — is covered by
 //! the `ChatRenderer` byte-identity tests in `jp_cli`, which need no markdown
 //! corpus.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::fs;
 

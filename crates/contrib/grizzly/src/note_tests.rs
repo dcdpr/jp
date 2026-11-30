@@ -1,9 +1,9 @@
 use super::*;
-use crate::BearDb;
+use crate::db::tests::test_support::test_db;
 
 #[test]
 fn get_note_by_id() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let notes = db.get_notes(&["note-1"]).unwrap();
 
     assert_eq!(notes.len(), 1);
@@ -13,14 +13,14 @@ fn get_note_by_id() {
 
 #[test]
 fn trashed_notes_excluded() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let notes = db.get_notes(&["note-4"]).unwrap();
     assert_eq!(notes, [] as [Note; 0]);
 }
 
 #[test]
 fn missing_note_returns_empty() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let notes = db.get_notes(&["nonexistent"]).unwrap();
     assert_eq!(notes, [] as [Note; 0]);
 }

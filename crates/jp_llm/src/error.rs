@@ -662,18 +662,6 @@ pub enum Error {
     ApiKeyChain(crate::provider::api_key_chain::ChainError),
 }
 
-#[cfg(test)]
-impl PartialEq for Error {
-    fn eq(&self, other: &Self) -> bool {
-        if std::mem::discriminant(self) != std::mem::discriminant(other) {
-            return false;
-        }
-
-        // Good enough for testing purposes
-        format!("{self:?}") == format!("{other:?}")
-    }
-}
-
 impl From<jp_conversation::StreamError> for Error {
     fn from(error: jp_conversation::StreamError) -> Self {
         Self::Conversation(error.into())

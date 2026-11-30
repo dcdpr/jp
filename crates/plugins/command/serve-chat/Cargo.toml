@@ -16,6 +16,7 @@ version.workspace = true
 # published registry. `jp` finds it on `$PATH`.
 
 [dependencies]
+jp_clock = { workspace = true }
 jp_plugin = { workspace = true, features = ["client"] }
 
 camino = { workspace = true, features = ["serde1"] }
@@ -30,6 +31,9 @@ serde_json = { workspace = true, features = ["std"] }
 tokio = { workspace = true }
 
 [dev-dependencies]
+jp_clock = { workspace = true, features = ["mock"] }
+# Sets the time a `ManualClock` reads.
+jiff = { workspace = true }
 # Resolves the workspace's own planner persona under the bridge's per-turn
 # settings, the way the host layers them.
 jp_config = { workspace = true }

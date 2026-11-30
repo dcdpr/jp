@@ -562,6 +562,7 @@ pub(crate) fn swept_note(swept: &[String]) -> String {
     )
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "profile_tests.rs"]
 mod tests;
