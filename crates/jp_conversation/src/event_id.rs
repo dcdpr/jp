@@ -128,21 +128,6 @@ impl EventId {
 
         Ok(Self(value))
     }
-
-    /// Build a non-empty, readable ID for a test fixture.
-    ///
-    /// This CANNOT be used in release mode.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `value` is empty, which in a fixture is a mistake in the test
-    /// rather than a condition to handle.
-    #[cfg(debug_assertions)]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn fixed(value: &str) -> Self {
-        Self::new(value).expect("event ID must not be empty")
-    }
 }
 
 impl FromStr for EventId {

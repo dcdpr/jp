@@ -1188,7 +1188,7 @@ impl Workspace {
     }
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(test, feature = "fixtures"))]
 impl Workspace {
     /// Create a [`ConversationLock`] without a cross-process flock for tests.
     #[doc(hidden)]

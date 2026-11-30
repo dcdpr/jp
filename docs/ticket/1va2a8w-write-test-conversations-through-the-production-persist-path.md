@@ -37,7 +37,7 @@ refuses to, and stays.
 its purpose; it stays unless a test only needs the decoded events, which
 `LoadBackend` gives.
 
-Whichever stay move behind `jp_storage`'s `test-support` feature with the other
+Whichever stay remain behind `jp_storage`'s `fixtures` feature with the other
 cross-crate fixtures.
 
 - [ ] Switch `write_test_conversation` callers whose placement is incidental to

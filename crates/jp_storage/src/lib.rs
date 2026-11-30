@@ -1191,8 +1191,9 @@ pub(crate) fn load_conversation_id_from_entry(entry: &Utf8DirEntry) -> Option<Co
         .ok()
 }
 
-// Internal methods for testing.
-#[cfg(debug_assertions)]
+// Fixtures for tests: this crate's own, and other crates' tests through the
+// `fixtures` feature.
+#[cfg(any(test, feature = "fixtures"))]
 impl Storage {
     /// Write a minimal valid conversation to the workspace storage root.
     ///

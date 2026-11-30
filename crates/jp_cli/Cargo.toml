@@ -127,11 +127,15 @@ chrono = { workspace = true }
 
 [dev-dependencies]
 jp_clock = { workspace = true, features = ["mock"] }
+jp_config = { workspace = true, features = ["fixtures"] }
+jp_conversation = { workspace = true, features = ["fixtures"] }
 jp_process = { workspace = true, features = ["mock"] }
 # A terminal model, so the reasoning window is asserted against what a
 # terminal shows rather than the bytes it was sent.
 jp_pty = { workspace = true }
+jp_storage = { workspace = true, features = ["fixtures"] }
 jp_test = { workspace = true }
+jp_workspace = { workspace = true, features = ["fixtures"] }
 
 assert_matches = { workspace = true }
 camino-tempfile = { workspace = true }

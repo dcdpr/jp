@@ -11,6 +11,11 @@ readme.workspace = true
 repository.workspace = true
 version.workspace = true
 
+[features]
+# The fixtures on `Storage` and `FsStorageBackend` that write and read
+# conversation files directly, for other crates' tests.
+fixtures = ["jp_conversation/fixtures"]
+
 [dependencies]
 jp_config = { workspace = true }
 jp_conversation = { workspace = true }
@@ -35,6 +40,8 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+jp_conversation = { workspace = true, features = ["fixtures"] }
+
 assert_matches = { workspace = true }
 camino-tempfile = { workspace = true }
 test-log = { workspace = true }

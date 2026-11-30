@@ -39,6 +39,8 @@ mod delta;
 pub mod editor;
 pub mod error;
 pub(crate) mod fill;
+#[cfg(any(test, feature = "fixtures"))]
+mod fixtures;
 pub mod fs;
 pub(crate) mod internal;
 pub mod interrupt;
@@ -449,16 +451,6 @@ impl AppConfig {
         Ok(config)
     }
 
-    /// Return a default configuration for testing purposes.
-    ///
-    /// This CANNOT be used in release mode.
-    #[cfg(debug_assertions)]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn new_test() -> Self {
-        Self::from_partial_with_defaults(PartialAppConfig::new_test()).expect("valid config")
-    }
-
     /// Build the schema for the configuration.
     ///
     /// Returns a [`Schema`] tree describing what a config document may contain,
@@ -831,31 +823,6 @@ impl PartialAppConfig {
         if let Some(ref mut model) = self.conversation.turn_summary.generate.model {
             model.id.resolve_in_place(aliases);
         }
-    }
-
-    /// Return a partial configuration with required fields populated for
-    /// testing purposes.
-    ///
-    /// This CANNOT be used in release mode.
-    #[cfg(debug_assertions)]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn new_test() -> Self {
-        use crate::{
-            conversation::tool::RunMode,
-            model::id::{Name, PartialModelIdConfig, ProviderId},
-        };
-
-        let mut partial = Self::empty();
-        partial.conversation.title.generate.auto = Some(false);
-        partial.conversation.turn_summary.generate.auto = Some(false);
-        partial.conversation.tools.defaults.run = Some(RunMode::Ask);
-        partial.assistant.model.id = PartialModelIdConfig {
-            provider: Some(ProviderId::Anthropic),
-            name: Some(Name("test".to_owned())),
-        }
-        .into();
-        partial
     }
 }
 

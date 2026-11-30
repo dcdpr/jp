@@ -1196,24 +1196,6 @@ impl ConversationStream {
             back: self.events.len(),
         }
     }
-
-    /// Return a default conversation stream for testing purposes.
-    ///
-    /// This CANNOT be used in release mode.
-    #[cfg(debug_assertions)]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn new_test() -> Self {
-        use chrono::TimeZone as _;
-
-        Self {
-            base_config: AppConfig::new_test().into(),
-            events: vec![],
-            event_ids: EventIds::default(),
-            duplicated_event_ids: HashSet::new(),
-            created_at: Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
-        }
-    }
 }
 
 /// Error type for the [`ConversationStream`] type and its methods.
