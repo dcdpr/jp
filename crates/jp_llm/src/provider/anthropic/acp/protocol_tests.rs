@@ -386,8 +386,8 @@ fn a_request_that_misses_the_previous_requests_cache_emits_a_notice() {
     ]);
 }
 
-// Without partial messages, the full assistant message is the first a request
-// is seen.
+// Without partial stream events, the full assistant message is the first time a
+// request is observed.
 #[test]
 fn a_miss_seen_only_in_the_full_message_emits_a_notice() {
     let mut state = state();

@@ -186,8 +186,8 @@ async fn conversation(
     usage
 }
 
-/// Send `prepared` over `connection`, and return the response text and the
-/// usage the runtime reported, once the request completes.
+/// Send `prepared` over `connection` and return the completed response text and
+/// runtime usage.
 async fn exchange(prepared: PreparedRequest, connection: Connection) -> (String, Value) {
     let Connection {
         artifact,
@@ -433,8 +433,8 @@ async fn cache_reconstruction() {
 const ASK_INVOICE: &str = "What is the active invoice ID? Answer with the ID only.";
 const ASK_AGAIN: &str = "Repeat the ID.";
 
-/// A conversation on Sonnet 5.5 with notes attached, whose requests are
-/// `requests` in order, with `answers` after all but the last.
+/// Build a Sonnet 5.5 query with attached notes, interleaving `requests` and
+/// `answers`.
 fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
     let mut config = AppConfig::new_test();
     config.assistant.model.id = "anthropic/claude-sonnet-5-5".parse().unwrap();
@@ -477,11 +477,11 @@ fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
 /// attached notes, the reply Claude Code inserted after them, and the context
 /// records JP writes after the first prompt.
 /// The first turn is a single request, whose last cache breakpoint would sit on
-/// Claude Code's `# Environment` system message unless JP turns its
-/// mid-conversation system messages off (anthropics/anthropic-sdk-python#2080).
+/// Claude Code's `# Environment` system message unless JP disables
+/// mid-conversation system messages (anthropics/anthropic-sdk-python#2080).
 ///
-/// Replayed, it proves the recorded traffic still decodes; the cache comparison
-/// only means something live.
+/// Replayed, this test verifies that the recorded traffic still decodes; the
+/// cache comparison only runs in live `RECORD=1` mode.
 #[tokio::test]
 async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     let recording = cassette::recording();

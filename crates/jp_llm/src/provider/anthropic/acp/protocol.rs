@@ -658,8 +658,8 @@ impl State {
         }
     }
 
-    /// A notice when a request's cache read shows the previous request's cache
-    /// was not reused (see [`CacheContinuity`]).
+    /// Return a notice if this request's cache read dropped below what the
+    /// previous request cached (see [`CacheContinuity`]).
     fn check_cache(&mut self, model: &str, usage: &Usage) -> Vec<Event> {
         self.cache
             .check(model, usage, Instant::now())

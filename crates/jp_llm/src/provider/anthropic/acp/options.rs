@@ -167,26 +167,27 @@ pub(super) fn metadata(
 /// millisecond value (~24 days) so no user prompt exceeds it.
 const NO_TIMEOUT: i32 = i32::MAX;
 
-/// Claude Code switches that shape what it adds to the model's context.
+/// Environment variables controlling what Claude Code adds to the model's
+/// context.
 const CONTEXT_SWITCHES: &[(&str, &str)] = &[
-    // Claude Code otherwise adds its commit and PR workflow instructions and a
-    // git status snapshot to the model's context, none of which JP asked for.
+    // Disable Claude Code's built-in commit and PR workflow instructions and
+    // git status snapshot.
     ("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1"),
-    // Claude Code otherwise expands an `@path` in the prompt into that file's
-    // contents, a read JP's tool access policy never sees, recorded where JP's
-    // transcript has nothing, so the next turn misses the cache.
-    // With attachments off the prompt is sent as written; the session's context
-    // records are still added.
+    // Without this, Claude Code expands `@path` mentions into file contents,
+    // bypassing JP's tool access policy and writing records that JP's
+    // transcript does not reproduce (breaking the next turn's cache).
+    // Disabling attachments sends the prompt as written while keeping the
+    // session's context records.
     ("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1"),
-    // Claude Code otherwise sends a session's environment, model and date
+    // Without this, Claude Code sends a session's environment, model, and date
     // context as a mid-conversation system message. When a turn makes a single
-    // request, its last cache breakpoint lands on that message, and the API does
-    // not read such an entry back on the next turn
+    // request, its last cache breakpoint lands on that message, and the API
+    // does not reuse that cache entry on the next turn
     // (anthropics/anthropic-sdk-python#2080). With the capability off, the
     // context goes into the first prompt's user message as `<system-reminder>`
     // blocks, and the breakpoint lands on the prompt.
     // The variable is undocumented; the recorded cross-turn test fails if a
-    // Claude Code release stops honouring it.
+    // Claude Code release stops honoring it.
     ("CLAUDE_CODE_MODEL_CAPABILITIES", "-mid_conv_system"),
 ];
 

@@ -526,14 +526,14 @@ An open report ([anthropics/anthropic-sdk-python#2080]) shows a `role: system`
 message that ends a request right after a user text message is not read back
 from the cache on the next request, even with a breakpoint on its last block and
 identical messages; cache diagnostics report `messages_changed`.
-The same report has the entry read back when the system message follows a
-`tool_result`, and JP's own ACP runs had it read back when the next request
-continued with a `tool_use` but not with a text reply.
+The same report shows the entry is reused when the system message follows a
+`tool_result`, and JP's ACP runs reused it when the next request continued with
+a `tool_use` rather than a text reply.
 A `Text` directive emitted before the newest `ChatRequest` is in that position
 on the turn it first appears, so the next turn writes that directive and the
 messages after it to the cache again.
-The miss covers one turn, not the prefix, so directives still beat rewriting
-the `system` field; Phase 2 measures how often it happens.
+The miss covers one turn, not the prefix, so directives still beat rewriting the
+`system` field; Phase 2 measures how often it happens.
 
 ### The Anthropic Subscription Route
 
@@ -553,9 +553,8 @@ Two questions are open:
 JP launches Claude Code with `CLAUDE_CODE_MODEL_CAPABILITIES=-mid_conv_system`
 (T-1s7kt7k), which turns off Claude Code's mid-conversation system messages and
 its mid-conversation tool changes.
-It avoids the read-back miss above for a single-request first turn, and keeps
-both questions from being answered positively; directives on this route need it
-removed.
+This flag avoids the cache miss above on a single-request first turn, but blocks
+both mechanisms above; delivering directives on this route requires removing it.
 
 ## Implementation Plan
 
@@ -634,8 +633,8 @@ removed.
 - [RFD 078]: tool config mutation as a mid-conversation tool change
 - [RFD 081]: tool enablement state
 - [RFD 110]: Anthropic subscription queries via ACP
-- [anthropics/anthropic-sdk-python#2080]: a mid-conversation system message
-  that ends a request is not read back on the next turn
+- [anthropics/anthropic-sdk-python#2080]: a mid-conversation system message that
+  ends a request is not read back on the next turn
 
 [RFD 054]: 054-split-conversation-config-and-events.md
 [RFD 064]: 064-non-destructive-conversation-compaction.md
@@ -643,10 +642,10 @@ removed.
 [RFD 078]: 078-tool-config-mutation.md
 [RFD 081]: 081-decompose-tool-enable-into-state-and-allow_toggle.md
 [RFD 110]: 110-anthropic-subscription-queries-via-acp.md
-[anthropics/anthropic-sdk-python#2080]: https://github.com/anthropics/anthropic-sdk-python/issues/2080
 [anthropic-midconv]: https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
 [anthropic-tool-caching]: https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching
 [anthropic-tool-search]: https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool
+[anthropics/anthropic-sdk-python#2080]: https://github.com/anthropics/anthropic-sdk-python/issues/2080
 [openai-config-update]: https://developers.openai.com/api/docs/guides/reasoning#change-reasoning-mid-conversation
 [openai-prefix]: https://developers.openai.com/api/docs/guides/keep-prefix-unchanged
 [openai-removal]: https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests

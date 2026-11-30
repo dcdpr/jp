@@ -230,8 +230,7 @@ fn an_empty_thread_opens_a_new_session_with_the_continue_message() {
     assert_eq!(prepared.history, Vec::<Message>::new());
 }
 
-/// A conversation with notes attached, whose requests are `requests` in order
-/// with `answers` after all but the last.
+/// Build a request with attached notes, interleaving `requests` and `answers`.
 fn notes_conversation(requests: &[&str], answers: &[&str]) -> PreparedRequest {
     let timestamp = datetime!(2026-09-11 12:00:00 Z);
     let mut stream =

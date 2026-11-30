@@ -854,8 +854,8 @@ impl NativeArtifact {
 }
 
 impl NativeArtifact {
-    /// A connection with no transcript written for it, resuming `session` if
-    /// there is one.
+    /// Create an artifact without writing a transcript file, optionally
+    /// resuming `session`.
     pub(super) const fn resume(session: Option<Uuid>) -> Self {
         Self {
             session,
@@ -868,7 +868,8 @@ impl NativeArtifact {
 #[cfg(unix)]
 const PRIVATE_FILE_MODE: u32 = 0o600;
 
-/// Open `path` with `options`, creating it readable by its owner alone.
+/// Open `path` with `options`, creating it readable and writable only by its
+/// owner (`0o600` on Unix).
 fn open_private(path: &Utf8Path, options: &mut fs::OpenOptions) -> io::Result<fs::File> {
     #[cfg(unix)]
     {

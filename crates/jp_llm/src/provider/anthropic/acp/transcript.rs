@@ -145,23 +145,20 @@ impl PreparedRequest {
         })
     }
 
-    /// The transcript records for `history`, shaped as Claude Code shaped the
-    /// requests that sent it.
+    /// Build transcript records for `history` matching the structure Claude
+    /// Code originally sent, so subsequent turns reuse the prompt cache.
     ///
-    /// Claude Code received each run of user messages ending in text as a
-    /// prompt.
-    /// When the run held more than text (attachments on the first turn, tool
-    /// results before a new turn), the transcript it resumed ended in a user
-    /// message, so it inserted an assistant message reading "No response
-    /// requested." before the prompt (anthropics/claude-code#109781).
-    /// Such a run is written the same way: its other blocks, that reply, then
-    /// the prompt as a message of its own.
-    /// With a `context`, the first prompt is followed by the context records
-    /// Claude Code adds after a session's first prompt (see
-    /// [`super::context`]).
+    /// Each run of user messages ending in text represents a prompt.
+    /// When a run also contains non-text blocks (attachments on the first turn
+    /// or tool results before a new turn), Claude Code resumed a transcript
+    /// ending in a user message and inserted a synthetic `"No response
+    /// requested."` assistant reply before the prompt
+    /// (anthropics/claude-code#109781).
+    /// This emits the same sequence: non-text blocks, the synthetic reply, then
+    /// the prompt text as its own user message.
     ///
-    /// Claude Code then builds the request it built when it sent each prompt,
-    /// so the history is read from the prompt cache.
+    /// When `context` is `Some`, appends Claude Code's session context records
+    /// after the first prompt (see [`super::context`]).
     pub(super) fn records(
         &self,
         session: Uuid,
@@ -228,7 +225,6 @@ impl PreparedRequest {
 /// transcript that ends in a user message.
 const SYNTHETIC_REPLY: &str = "No response requested.";
 
-/// The outcome of serializing transcript content.
 type JsonResult<T> = std::result::Result<T, serde_json::Error>;
 
 /// Builds transcript records in chain order, each the parent of the next.
@@ -297,7 +293,8 @@ impl RecordWriter<'_> {
         Ok(())
     }
 
-    /// The assistant message Claude Code inserts, as Claude Code records it.
+    /// Append the synthetic `"No response requested."` assistant record in
+    /// Claude Code's format.
     fn synthetic_reply(&mut self) {
         let uuid = self.next_uuid();
         let record = json!({
@@ -344,8 +341,8 @@ pub(super) fn tool_name(name: &str) -> String {
     format!("mcp__jp__{name}")
 }
 
-/// Remove the trailing user text blocks from `messages` and return them, for
-/// the `session/prompt` request.
+/// Pop trailing text blocks across consecutive user messages and return them in
+/// order.
 ///
 /// Pops every trailing text block across consecutive user messages, so the
 /// transcript ends on an assistant message whenever the pending user messages

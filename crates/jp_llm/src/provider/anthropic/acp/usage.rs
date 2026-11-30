@@ -57,8 +57,9 @@ pub(super) struct ModelUsage {
 }
 
 impl UsageLedger {
-    /// Record `message`'s usage; returns whether it is the first seen for its
-    /// request.
+    /// Record usage for `message`.
+    ///
+    /// Returns `true` if this is the first observation for its request ID.
     pub(super) fn observe(&mut self, message: &CreateMessagesResponse) -> bool {
         let (Some(id), Some(model), Some(usage)) = (&message.id, &message.model, &message.usage)
         else {
@@ -67,8 +68,9 @@ impl UsageLedger {
         self.observe_usage(id, model, usage)
     }
 
-    /// Record a request's usage; returns whether it is the first seen for the
-    /// request.
+    /// Record usage for request `id`.
+    ///
+    /// Returns `true` if this is the first observation for `id`.
     pub(super) fn observe_usage(&mut self, id: &str, model: &str, usage: &Usage) -> bool {
         let new = !self.requests.contains_key(id);
         let entry = self
@@ -114,14 +116,14 @@ impl UsageLedger {
     }
 }
 
-/// The shortest cache lifetime Claude Code requests.
+/// Shortest prompt cache TTL requested by Claude Code.
 ///
-/// A request further than this from the one before it may find that request's
-/// cache entry expired, so a smaller read is no evidence of a bug.
+/// If the gap between two requests reaches this duration, the earlier cache
+/// entry may have expired, so a lower cache read does not indicate a bug.
 const SHORTEST_CACHE_LIFETIME: Duration = Duration::from_mins(5);
 
-/// Checks that each main request in a connection reads from the prompt cache at
-/// least what the request before it read and wrote.
+/// Verifies that each main request in a connection reads at least as many
+/// cached tokens as the previous request read and wrote.
 ///
 /// Within one connection the conversation only grows: the history is fixed when
 /// the connection opens, and compaction, edits, and forks happen between
@@ -136,17 +138,18 @@ pub(super) struct CacheContinuity {
 #[derive(Debug)]
 struct CachedRequest {
     model: String,
-    /// What the request read from the cache plus what it wrote to it.
+    /// Total tokens cached by this request (`cache_read_input_tokens +
+    /// cache_creation_input_tokens`).
     cached: u64,
     at: Instant,
 }
 
 impl CacheContinuity {
-    /// Record a new main request, sent at `at`, and describe the miss when it
-    /// read less than the previous request cached.
+    /// Record a main request sent at `at`, returning a notice if it read fewer
+    /// cached tokens than the previous request cached.
     ///
-    /// A request without cache counts is skipped, and leaves the previous
-    /// request as the one the next is compared with.
+    /// Requests without cache token counts are ignored and leave the previous
+    /// baseline unchanged.
     pub(super) fn check(&mut self, model: &str, usage: &Usage, at: Instant) -> Option<String> {
         let (Some(read), Some(written)) = (
             usage.cache_read_input_tokens,

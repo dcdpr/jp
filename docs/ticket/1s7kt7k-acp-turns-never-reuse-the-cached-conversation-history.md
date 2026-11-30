@@ -190,7 +190,7 @@ legitimately change the history between connections.
 - **From**: jp
 - **Date**: 2026-11-28T08:58:37Z
 
-The single-request first-turn miss is an API behaviour, not Claude Code's or
+The single-request first-turn miss is an API behavior, not Claude Code's or
 JP's: anthropics/anthropic-sdk-python#2080 (open) reports that a
 mid-conversation system message ending a request right after a user text message
 is not read back on the next turn, with identical messages and

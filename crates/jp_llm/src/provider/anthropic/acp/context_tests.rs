@@ -116,8 +116,8 @@ fn known_models_have_claude_codes_identity() {
     ]);
 }
 
-// Without the cutoff, JP would write a `model` record Claude Code does not
-// match, which costs more than writing none.
+// Without a known cutoff, JP would emit a mismatched `model` record that still
+// breaks the cache.
 #[test]
 fn a_model_without_a_known_cutoff_has_no_identity() {
     assert_eq!(model_identity("claude-opus-4-8"), None);
@@ -178,7 +178,6 @@ fn another_login_shell_gets_zsh_then_bash() {
     assert_eq!(claude_shell("/usr/bin/fish", found(&[])), None);
 }
 
-/// Write an empty file at `path` that the owner may execute.
 fn executable(path: &Utf8Path) {
     fs::write(path, "").unwrap();
     #[cfg(unix)]
@@ -311,8 +310,8 @@ fn blanking_keeps_the_files_permissions() {
     );
 }
 
-// Claude Code rewrites the profile without a lock; a write of its that lands
-// between JP's read and JP's rename must survive.
+// Claude Code rewrites the profile without a lock; a concurrent write between
+// JP's read and rename must survive.
 #[test]
 fn a_profile_rewritten_since_it_was_read_is_not_replaced() {
     let directory = camino_tempfile::tempdir().unwrap();

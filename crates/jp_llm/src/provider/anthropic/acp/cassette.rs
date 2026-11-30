@@ -242,17 +242,18 @@ pub(super) fn read(name: &str) -> Result<Vec<Framed>, String> {
     Ok(script)
 }
 
-/// Check that a recording was made against the pinned adapter and Claude Code.
+/// Check that a recording matches the pinned adapter and Claude Code versions.
 ///
-/// The adapter reports its version in every `initialize` answer, so a recording
-/// without one is rejected.
-/// Claude Code reports its version in the `system/init` SDK message, which only
-/// a connection that sent a prompt carries; a recording without one is checked
+/// The adapter reports its version in every `initialize` response, so a
+/// recording without one is rejected.
+/// Claude Code reports its version in the `system/init` SDK message, which is
+/// only sent after a prompt; recordings without that message are checked
 /// against the adapter version alone.
 ///
 /// # Errors
 ///
-/// Returns an error naming the recorded and pinned version on a mismatch.
+/// Returns an error if either version differs from the pinned release, or if
+/// the adapter version is missing.
 #[cfg(test)]
 fn check_versions(script: &[Framed]) -> Result<(), String> {
     let mut adapter_seen = false;

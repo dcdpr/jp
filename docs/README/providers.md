@@ -186,8 +186,8 @@ still carries the address, and JP records the failure as an error in its trace
 log.
 
 The inherited login of an unnamed `subscription` belongs to your own Claude
-Code, so JP never edits its files, and those requests still carry the address.
-Use a named subscription to keep it out.
+Code, so JP never edits its files.
+Those requests still carry the address; use a named subscription to omit it.
 
 Manual `providers.llm.anthropic.acp_config_dirs` mappings remain supported for
 unregistered directories.
@@ -256,7 +256,7 @@ the conversation.
 JP writes that transcript the way Claude Code recorded the earlier requests,
 including the context Claude Code adds to a session's first prompt, so a
 follow-up turn reads the earlier turns from the prompt cache.
-That context is written for Fable 5.2, 5.1 and 5, Opus 5.5 and 5, Sonnet 5.5
+That context is written for Fable 5.2, 5.1, and 5, Opus 5.5 and 5, Sonnet 5.5
 and 5, and Haiku 5.5, on macOS and Linux with `SHELL` set.
 On other models and platforms, and when a subscription does not offer the
 requested model version and Claude Code answers with another one in its family,

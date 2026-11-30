@@ -6,15 +6,15 @@
 //! prompt and the `# Environment` system message after it.
 //! Later prompts get none, because the records are already in the history.
 //!
-//! JP writes a fresh transcript for every request, so unless it writes these
-//! records after the first prompt itself, Claude Code appends them after the
-//! newest prompt instead, the request differs from the previous one from the
-//! first message on, and the conversation never reads its history from the
+//! JP writes a fresh transcript for every request.
+//! Unless JP writes these context records after the first prompt, Claude Code
+//! appends them after the newest prompt instead.
+//! That makes the request differ from the previous turn from the first message
+//! onward and prevents the conversation from reading its history from the
 //! prompt cache.
 //!
-//! [`SessionContext`] holds the values Claude Code would put in them and is
-//! pure; [`gather`] reads those values from the machine and the Claude Code
-//! login.
+//! [`SessionContext`] holds the values for those records and is pure;
+//! [`gather`] reads them from the machine and the Claude Code login.
 //! The record formats are those of Claude Code [`CLAUDE_VERSION`].
 //!
 //! [`CLAUDE_VERSION`]: super::CLAUDE_VERSION
@@ -34,19 +34,20 @@ use chrono::{DateTime, Local, TimeZone, Utc};
 use serde_json::{Value, json};
 use tracing::{debug, error};
 
-/// What Claude Code puts in the context records of a session.
+/// Values for the context records Claude Code appends after a session's first
+/// prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SessionContext {
     pub environment: Environment,
     pub model: ModelIdentity,
-    /// The login's email address, or `None` when the login has none.
+    /// Account email from `.claude.json`, if set.
     pub user_email: Option<String>,
     /// The local date, `YYYY-MM-DD`.
     pub date: String,
     pub organization_uuid: Option<String>,
 }
 
-/// The `environment` record's snapshot.
+/// Snapshot payload for the `environment` context record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Environment {
     pub working_directory: Utf8PathBuf,
@@ -61,7 +62,7 @@ pub(super) struct Environment {
     pub os_version: String,
 }
 
-/// The `model` record's identity.
+/// Identity payload for the `model` context record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ModelIdentity {
     pub model_id: String,
@@ -132,8 +133,8 @@ fn user_email_text(email: &str) -> String {
 
 /// The knowledge cutoff Claude Code's model table gives each model.
 ///
-/// A model missing here gets no context records: a `model` record Claude Code
-/// does not match costs more than none.
+/// Models absent from this table get no context records, because a mismatched
+/// `model` record still breaks the prompt cache.
 const KNOWLEDGE_CUTOFFS: &[(&str, &str)] = &[
     ("claude-fable-5-2", "June 2026"),
     ("claude-fable-5-1", "June 2026"),
@@ -145,11 +146,12 @@ const KNOWLEDGE_CUTOFFS: &[(&str, &str)] = &[
     ("claude-haiku-5-5", "June 2026"),
 ];
 
-/// The identity Claude Code reports for `model`, or `None` for a model whose
-/// knowledge cutoff JP does not know.
+/// Return the identity Claude Code reports for `model`, or `None` if its
+/// knowledge cutoff is not in [`KNOWLEDGE_CUTOFFS`].
 ///
-/// The marketing name follows from the ID (`claude-sonnet-5-5` is `Sonnet
-/// 5.5`); the cutoff only Claude Code's own model table has.
+/// Derives the marketing name from the model ID (for example,
+/// `claude-sonnet-5-5` becomes `Sonnet 5.5`) and looks up the knowledge cutoff
+/// in [`KNOWLEDGE_CUTOFFS`].
 pub(super) fn model_identity(model: &str) -> Option<ModelIdentity> {
     let (_, knowledge_cutoff) = KNOWLEDGE_CUTOFFS.iter().find(|(id, _)| *id == model)?;
     let mut parts = model.strip_prefix("claude-")?.split('-');
@@ -177,12 +179,12 @@ pub(super) fn platform(os: &str) -> Option<&'static str> {
 /// Where Claude Code looks for a shell after `PATH`.
 const STANDARD_SHELL_DIRECTORIES: &[&str] = &["/bin", "/usr/bin", "/usr/local/bin"];
 
-/// The shell JP tells Claude Code to use, through `CLAUDE_CODE_SHELL`.
+/// Select the shell to pass to Claude Code via `CLAUDE_CODE_SHELL`.
 ///
-/// This is the choice Claude Code documents making itself: the login shell when
-/// it is zsh or bash, otherwise the first zsh, then bash, that `find` locates.
-/// Pinning it means JP describes a shell it chose rather than one it predicts,
-/// and the two agree even if Claude Code ignores the variable.
+/// Follows Claude Code's own selection rule: use `login_shell` if it is `zsh`
+/// or `bash`; otherwise prefer `zsh`, then `bash`, via `find`.
+/// Pinning this path ensures the `environment` record matches the shell Claude
+/// Code runs, even if Claude Code ignores the environment variable.
 pub(super) fn claude_shell(
     login_shell: &str,
     find: impl Fn(&str) -> Option<Utf8PathBuf>,
@@ -204,12 +206,11 @@ pub(super) fn find_shell(name: &str, path: Option<&OsStr>) -> Option<Utf8PathBuf
         .find(|candidate| is_executable(candidate))
 }
 
-/// The permission bit that lets a file's owner execute it.
 #[cfg(unix)]
 const OWNER_EXECUTE: u32 = 0o100;
 
-/// Whether `path` is a file its owner may execute; on Windows, whether it is a
-/// file.
+/// Return whether `path` is an owner-executable file (or any regular file on
+/// Windows).
 fn is_executable(path: &Utf8Path) -> bool {
     let Ok(metadata) = fs::metadata(path) else {
         return false;
@@ -225,8 +226,8 @@ fn is_executable(path: &Utf8Path) -> bool {
     }
 }
 
-/// Claude Code's description of the shell it runs commands in: its name, and
-/// the login shell beside it when they differ.
+/// Format Claude Code's shell description, appending `(login shell: <name>)`
+/// when `shell` and `login_shell` differ.
 pub(super) fn shell_description(shell: &Utf8Path, login_shell: &str) -> String {
     let shell = file_name(shell.as_str());
     let login = file_name(login_shell);
@@ -236,7 +237,7 @@ pub(super) fn shell_description(shell: &Utf8Path, login_shell: &str) -> String {
     format!("{shell} (login shell: {login})")
 }
 
-/// The `date` record's value for `instant`: its date in `zone`, `YYYY-MM-DD`.
+/// Format `instant` as a `YYYY-MM-DD` date in `zone` for the `date` record.
 pub(super) fn record_date<Tz: TimeZone>(instant: DateTime<Utc>, zone: &Tz) -> String
 where
     Tz::Offset: fmt::Display,
@@ -248,8 +249,9 @@ fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-/// Whether `root` is in a git repository, and whether that checkout is a linked
-/// worktree (its `.git` is a file rather than a directory).
+/// Return `(is_git_repo, is_worktree)` for `root`.
+///
+/// A linked worktree has a `.git` file rather than a directory.
 pub(super) fn git_checkout(root: &Utf8Path) -> (bool, bool) {
     for directory in root.ancestors() {
         let git = directory.join(".git");
@@ -263,8 +265,8 @@ pub(super) fn git_checkout(root: &Utf8Path) -> (bool, bool) {
     (false, false)
 }
 
-/// The Claude Code login's settings file: `.claude.json` in a named login's
-/// directory or in `CLAUDE_CONFIG_DIR`, otherwise in the home directory.
+/// Locate Claude Code's `.claude.json` settings file, checking
+/// `login_directory`, `config_dir`, and `home` in order.
 pub(super) fn profile_path(
     login_directory: Option<&Utf8Path>,
     config_dir: Option<&str>,
@@ -277,15 +279,15 @@ pub(super) fn profile_path(
     Some(directory.join(".claude.json"))
 }
 
-/// Blank the account email in a login's settings file.
+/// Clear `oauthAccount.emailAddress` in a login's `.claude.json` file.
 ///
-/// Claude Code reads `oauthAccount.emailAddress` from it and puts the address
-/// in every request's context (anthropics/claude-code#81138).
-/// Login and JP's own identity check work without it.
-/// The file is only written when the address is present (see
-/// [`replace_if_unchanged`] for how).
+/// Claude Code injects this address into every request's context
+/// (anthropics/claude-code#81138), while authentication and JP's identity check
+/// work without it.
+/// Only rewrites the file if the address is non-empty, using
+/// [`replace_if_unchanged`].
 ///
-/// Returns whether the file was changed.
+/// Returns `true` if the file was modified.
 pub(super) fn blank_email(path: &Utf8Path) -> io::Result<bool> {
     let contents = match fs::read_to_string(path) {
         Ok(contents) => contents,
@@ -306,17 +308,16 @@ pub(super) fn blank_email(path: &Utf8Path) -> io::Result<bool> {
     replace_if_unchanged(path, &contents, &blanked)
 }
 
-/// Replace the file at `path` with `replacement`, unless it no longer holds
+/// Atomically replace `path` with `replacement` if its contents still match
 /// `expected`.
 ///
-/// The replacement is written to a uniquely named file beside `path`, with
-/// `path`'s permissions, and renamed over it, so a reader never sees a partial
-/// file and two writers never share a temporary file.
-/// Claude Code rewrites the file without a lock, so a write of its can still
-/// land between the last read and the rename and be lost; the check right
-/// before the rename makes that window as small as JP can.
+/// Writes `replacement` to a uniquely named temporary file in the same
+/// directory with `path`'s permissions, then renames it into place.
+/// Because Claude Code rewrites `.claude.json` without a lock, a concurrent
+/// write can still race between the final read and the rename; checking right
+/// before the rename minimizes that window.
 ///
-/// Returns whether the file was replaced.
+/// Returns `true` if the file was replaced.
 fn replace_if_unchanged(path: &Utf8Path, expected: &str, replacement: &str) -> io::Result<bool> {
     let directory = path.parent().unwrap_or(Utf8Path::new("."));
     let mut temporary = NamedUtf8TempFile::new_in(directory)?;
@@ -332,7 +333,8 @@ fn replace_if_unchanged(path: &Utf8Path, expected: &str, replacement: &str) -> i
     Ok(true)
 }
 
-/// The account email and organization a login's settings file names.
+/// Extract `(emailAddress, organizationUuid)` from `.claude.json` contents,
+/// treating empty strings as `None`.
 pub(super) fn profile_account(contents: &str) -> (Option<String>, Option<String>) {
     let Ok(profile) = serde_json::from_str::<Value>(contents) else {
         return (None, None);
@@ -347,22 +349,21 @@ pub(super) fn profile_account(contents: &str) -> (Option<String>, Option<String>
     (field("emailAddress"), field("organizationUuid"))
 }
 
-/// Read the session context for a request in `root` on `model`, run with
-/// `shell` (see [`claude_shell`]).
+/// Gather the session context for a request in `root` on `model` using `shell`
+/// (see [`claude_shell`]).
 ///
-/// The date is today's local date.
-/// When the session's `date` record names an earlier day, Claude Code adds a
-/// second `date` record after the newest prompt, announcing the change, and
-/// that record moves to a new place on every turn, so the turns before it stop
-/// reading from the cache.
+/// Uses today's local date.
+/// If the `date` record named an earlier day, Claude Code would append a second
+/// "date changed" record after the newest prompt on every turn, invalidating
+/// the cache for all earlier turns.
 ///
-/// A named login (`login_directory`, registered or mapped) has its email
-/// blanked first.
-/// The inherited login of an unnamed subscription belongs to the user's own
-/// Claude Code, so it is read as is.
+/// For named logins (`login_directory` is `Some`), clears the account email in
+/// `.claude.json` before reading it.
+/// For unnamed subscriptions, reads the user's own `.claude.json` without
+/// modifying it.
 ///
-/// Returns `None` when any value cannot be determined, so no context records
-/// are written and Claude Code appends its own.
+/// Returns `None` if any required value cannot be determined; the caller then
+/// omits context records and lets Claude Code append its own.
 pub(super) fn gather(
     root: &Utf8Path,
     login_directory: Option<&Utf8Path>,
