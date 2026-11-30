@@ -82,3 +82,22 @@ So a credential-free CI capture gives `osVersion` and `platform` but not the
 shell description.
 The shell value on Windows has to come from reading the bundle's code, or from
 one real session on a Windows machine.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-30T10:21:06Z
+
+The source of the shell description (`zsh (login shell: fish)`) is still not
+found: neither the Claude binary's strings nor the adapter's JavaScript contain
+`login shell: ` outside the shell snapshot code, and the fallback `U7t` only
+reduces `$SHELL` to `zsh`/`bash` or returns it as is (on `win32`: `PowerShell`,
+`PowerShell (primary); Bash tool also available for POSIX scripts — each takes
+its own syntax.`, or `$SHELL`).
+The Windows value needs one real session on a Windows machine.
+
+The OS string is settled from the bundle: `os` is imported as `{ release, type,
+version }`, and `osVersion` is `${os.version()} ${os.release()}` on `win32` and
+`${os.type()} ${os.release()}` elsewhere.
+A credential-free CI run on `windows-latest` can confirm the exact Windows
+value.

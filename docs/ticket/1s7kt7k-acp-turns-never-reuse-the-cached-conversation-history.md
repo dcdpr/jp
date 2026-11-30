@@ -253,3 +253,34 @@ Two findings from recording
 It covers attachments and a follow-up turn but not a tool round, so the first
 "Done when" item stays open, and it was never run against the encoding before
 this branch, so the second does too.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-30T10:21:05Z
+
+Three Claude Code switches tried against the single-request first-turn miss
+(Sonnet 5.5, Claude Code 2.1.321, attachments, two turns):
+
+- `CLAUDE_CODE_RESUME_TOLERATES_CONTEXT_APPENDS=1`: on resume Claude Code drops
+  the synthetic "No response requested." reply and the empty system message and
+  merges the documents with the prompt, so turn 2's messages differ from turn
+  1's from the first message on.
+  Turn 2 read 6,624 of 7,702.
+  Rejected.
+- `CLAUDE_CODE_SESSION_START_ANNOUNCEMENTS_BEFORE_PROMPT=1`: moves `#
+  Environment` before the prompt, but puts the date in its own system message at
+  the end, where the breakpoint lands.
+  Still the #2080 shape.
+  Rejected.
+- `CLAUDE_CODE_MODEL_CAPABILITIES=-mid_conv_system` (undocumented; `ww()` reads
+  it under the capability `mid_conv_system`): the environment, model and date
+  context goes into the first prompt's user message as `<system-reminder>`
+  blocks, the breakpoint lands on the prompt, and turn 2 read 7,744 = 6,624 +
+  1,120, all of turn 1. JP's regenerated records render to the same message hash
+  on both turns. Applied in the launch environment on `sub-switching2`, and
+  `a_follow_up_turn_reads_the_previous_turn_from_cache` now uses a
+  single-request first turn so it covers this case; it needs one `RECORD=1` run.
+
+Turning the capability off also turns off mid-conversation tool changes (`Pde`
+requires it), which JP does not use: a JP ACP connection's tool set is fixed.
