@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use camino_tempfile::tempdir;
 use chrono::{TimeZone as _, Utc};
@@ -18,16 +18,12 @@ use crate::{
     Globals,
     cli::tests::test_support::parse_args,
     cmd::{conversation_id::FlagIds, target::ConversationTarget},
+    tests::test_support::make_id,
 };
 
 /// A fixed timestamp for events whose time is irrelevant to the assertion.
 fn ts() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap()
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(chrono::DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(secs))
-        .unwrap()
 }
 
 /// Output lines with ANSI styling removed.

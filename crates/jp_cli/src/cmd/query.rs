@@ -1020,5 +1020,4 @@ fn set_terminal_title(id: ConversationId, title: Option<&str>) {
 }
 
 #[cfg(test)]
-#[path = "query_tests.rs"]
 mod tests;

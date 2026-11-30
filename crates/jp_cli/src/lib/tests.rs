@@ -23,6 +23,11 @@ use test_log::test;
 
 use super::*;
 
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
+use test_support::make_id;
+
 #[test]
 fn a_successful_run_keeps_its_trace_log_only_under_jp_debug() {
     assert!(should_persist_trace_log(RunOutcome::AsExpected, true));
@@ -78,13 +83,6 @@ fn partial_with_load_paths(paths: &[&str]) -> PartialAppConfig {
     let mut partial = PartialAppConfig::empty();
     partial.config_load_paths = Some(paths.iter().map(|p| RelativePathBuf::from(*p)).collect());
     partial
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(
-        chrono::DateTime::<chrono::Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs),
-    )
-    .unwrap()
 }
 
 fn config_with_model(provider: ProviderId, name: &str) -> AppConfig {

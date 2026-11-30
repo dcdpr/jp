@@ -30,11 +30,16 @@
 # as dead production code. The test layout (W-0e0vd74) makes `test_support.rs`
 # the one name a test file may give a module that is not a test file. Drop the
 # glob once excluded files stay in the module tree (T-0yh5j3r item 18).
+#
+# `fixtures.rs` is excluded for the same reason: it holds the fixtures other
+# crates' tests reach through a crate's `fixtures` feature, so every caller is
+# in a file this pass excludes, and its fixtures would read as dead code.
 exclude_files = [
     "**/*_tests.rs",
     "**/tests.rs",
     "**/tests/**",
     "**/test_support.rs",
+    "**/fixtures.rs",
 ]
 
 # `DRY-004` (wildcard imports) is covered by `clippy::wildcard_imports` (enabled

@@ -10,14 +10,7 @@ use jp_workspace::Workspace;
 use tokio::runtime::Runtime;
 
 use super::*;
-use crate::{Globals, cmd::conversation_id::PositionalIds, ctx::Ctx};
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(
-        chrono::DateTime::<chrono::Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs),
-    )
-    .unwrap()
-}
+use crate::{Globals, cmd::conversation_id::PositionalIds, ctx::Ctx, tests::test_support::make_id};
 
 /// Set up a workspace with a conversation persisted to disk.
 ///

@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use camino_tempfile::tempdir;
 use chrono::{TimeZone as _, Utc};
@@ -16,7 +16,7 @@ use jp_workspace::Workspace;
 use tokio::runtime::Runtime;
 
 use super::*;
-use crate::Globals;
+use crate::{Globals, tests::test_support::make_id};
 
 fn setup_ctx_with_events(events: Vec<(ConversationId, Vec<ConversationEvent>)>) -> Ctx {
     let entries = events
@@ -54,11 +54,6 @@ fn setup_ctx_with_conversations(
     }
 
     ctx
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(chrono::DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(secs))
-        .unwrap()
 }
 
 // --- event_lines / event_scope primitives -----------------------------------

@@ -1,5 +1,5 @@
 ---
-source: crates/jp_cli/src/lib_tests.rs
+source: crates/jp_cli/src/lib/tests.rs
 expression: out
 ---
 ## jp

@@ -85,26 +85,12 @@ fn run_tool(root: &Utf8TempDir, name: &str, arguments: Value) -> Outcome {
     )
 }
 
-fn content(outcome: Outcome) -> String {
-    match outcome {
-        Outcome::Success { content } => content,
-        other => panic!("expected success, got: {other:?}"),
-    }
-}
-
-fn error_message(outcome: Outcome) -> String {
-    match outcome {
-        Outcome::Error { message, .. } => message,
-        other => panic!("expected error, got: {other:?}"),
-    }
-}
-
 #[test]
 fn list_prints_the_planned_rfds() {
     let root = workspace();
 
     assert_eq!(
-        content(run_tool(&root, "list", json!({}))),
+        Outcome::unwrap_content(run_tool(&root, "list", json!({}))),
         concat!(
             "--planned (1), --backlog (1), --all (2), --full\n",
             "\n",
@@ -119,7 +105,7 @@ fn list_prints_the_planned_rfds() {
 fn list_takes_the_sections_and_category_the_command_does() {
     let root = workspace();
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &root,
         "list",
         json!({ "all": true, "full": true, "category": "guide" }),
@@ -145,7 +131,7 @@ fn list_says_when_it_could_not_read_the_board() {
     let board = root.path().join("docs/rfd").join(".priority.json");
     fs::write(&board, "<<<<<<< HEAD\n{}\n").unwrap();
 
-    let out = content(run_tool(&root, "list", json!({})));
+    let out = Outcome::unwrap_content(run_tool(&root, "list", json!({})));
 
     let unranked = format!("No matching RFDs.\n{board} is not valid JSON (");
     assert!(out.starts_with(&unranked), "{out}");
@@ -158,7 +144,7 @@ fn show_says_when_it_could_not_read_a_ticket() {
     let tickets = root.path().join("docs/ticket");
     fs::write(tickets.join("02wt0k9-broken.md"), "no heading\n").unwrap();
 
-    let out = content(run_tool(&root, "show", json!({ "id": "D05" })));
+    let out = Outcome::unwrap_content(run_tool(&root, "show", json!({ "id": "D05" })));
 
     let warning = format!(
         "```\n1 ticket file in {tickets} could not be read; an RFD whose tracking ticket is among \
@@ -171,7 +157,7 @@ fn show_says_when_it_could_not_read_a_ticket() {
 fn show_prints_one_rfd_as_markdown() {
     let root = workspace();
 
-    let out = content(run_tool(&root, "show", json!({ "id": "42" })));
+    let out = Outcome::unwrap_content(run_tool(&root, "show", json!({ "id": "42" })));
 
     assert_eq!(
         out,
@@ -196,7 +182,7 @@ fn show_prints_one_rfd_as_markdown() {
 fn show_names_the_labels_a_missing_tracking_ticket_takes() {
     let root = trackable();
 
-    let out = content(run_tool(&root, "show", json!({ "id": "43" })));
+    let out = Outcome::unwrap_content(run_tool(&root, "show", json!({ "id": "43" })));
 
     assert!(
         out.ends_with(
@@ -217,7 +203,7 @@ fn show_with_the_body_fences_it_past_its_own_code_blocks() {
     )
     .unwrap();
 
-    let out = content(run_tool(&root, "show", json!({ "id": "42", "body": true })));
+    let out = Outcome::unwrap_content(run_tool(&root, "show", json!({ "id": "42", "body": true })));
 
     assert!(
         out.starts_with("````markdown\n# RFD 042: Ordered Things\n"),
@@ -236,8 +222,14 @@ fn show_with_the_body_fences_it_past_its_own_code_blocks() {
 fn show_takes_an_id_as_a_number_or_a_draft_slot() {
     let root = workspace();
 
-    assert!(content(run_tool(&root, "show", json!({ "id": 42 }))).contains("# RFD 042:"));
-    assert!(content(run_tool(&root, "show", json!({ "id": "d5" }))).contains("# RFD D05:"));
+    assert!(
+        Outcome::unwrap_content(run_tool(&root, "show", json!({ "id": 42 })))
+            .contains("# RFD 042:")
+    );
+    assert!(
+        Outcome::unwrap_content(run_tool(&root, "show", json!({ "id": "d5" })))
+            .contains("# RFD D05:")
+    );
 }
 
 #[test]
@@ -245,19 +237,19 @@ fn show_names_what_is_wrong_with_an_id() {
     let root = workspace();
 
     assert_eq!(
-        error_message(run_tool(&root, "show", json!({}))),
+        Outcome::unwrap_error_message(run_tool(&root, "show", json!({}))),
         "Missing argument `id`."
     );
     assert_eq!(
-        error_message(run_tool(&root, "show", json!({ "id": "nope" }))),
+        Outcome::unwrap_error_message(run_tool(&root, "show", json!({ "id": "nope" }))),
         "Invalid RFD id 'nope'. Use a number (41) or draft ID (D01)."
     );
     assert_eq!(
-        error_message(run_tool(&root, "show", json!({ "id": true }))),
+        Outcome::unwrap_error_message(run_tool(&root, "show", json!({ "id": true }))),
         "`true` is not an RFD id."
     );
     assert_eq!(
-        error_message(run_tool(&root, "show", json!({ "id": "043" }))),
+        Outcome::unwrap_error_message(run_tool(&root, "show", json!({ "id": "043" }))),
         "No RFD found with number 043."
     );
 }
@@ -267,7 +259,7 @@ fn an_unknown_tool_names_the_ones_served() {
     let root = workspace();
 
     assert_eq!(
-        error_message(run_tool(&root, "frobnicate", json!({}))),
+        Outcome::unwrap_error_message(run_tool(&root, "frobnicate", json!({}))),
         "`jp rfd` serves no tool named `frobnicate`. It serves: abandon, draft, extend, list, \
          promote, rename, renumber, require, show, supersede."
     );
@@ -294,7 +286,7 @@ fn a_tool_without_a_preview_says_so() {
     call.action = ToolAction::FormatArguments;
 
     assert_eq!(
-        error_message(run(&init(&root, json!({})), &call, &Options::default())),
+        Outcome::unwrap_error_message(run(&init(&root, json!({})), &call, &Options::default())),
         "`list` has no preview of its own; style its parameters as `function_call` or `json` \
          rather than `tool`."
     );
@@ -317,12 +309,12 @@ fn the_access_policy_has_to_allow_reading() {
         run(&init(&root, json!({})), &call, &Options::default())
     };
 
-    let message = error_message(with_access(&rfds_only));
+    let message = Outcome::unwrap_error_message(with_access(&rfds_only));
     assert!(
         message.starts_with("`list` can't reach the ticket directory: access denied: read on"),
         "{message}"
     );
-    assert!(content(with_access(&everything)).contains("042"));
+    assert!(Outcome::unwrap_content(with_access(&everything)).contains("042"));
 }
 
 #[test]
@@ -338,7 +330,7 @@ fn a_missing_ticket_directory_needs_no_access() {
         .unwrap(),
     );
 
-    let out = content(run(&init(&root, json!({})), &call, &Options::default()));
+    let out = Outcome::unwrap_content(run(&init(&root, json!({})), &call, &Options::default()));
 
     // Nothing reads as in development without tickets.
     assert!(out.contains("  1     042"), "{out}");
@@ -350,7 +342,8 @@ fn an_unreadable_access_policy_refuses_the_call() {
     let mut call = call("list", json!({}));
     call.access = Some(json!({ "fs": "everything" }));
 
-    let message = error_message(run(&init(&root, json!({})), &call, &Options::default()));
+    let message =
+        Outcome::unwrap_error_message(run(&init(&root, json!({})), &call, &Options::default()));
 
     assert!(
         message.starts_with("The access policy for this call can't be read: "),
@@ -368,7 +361,7 @@ fn a_directory_outside_the_workspace_is_refused() {
         ..Options::default()
     };
     assert_eq!(
-        error_message(run(
+        Outcome::unwrap_error_message(run(
             &init(&root, json!({})),
             &call("list", json!({})),
             &outside_rfds
@@ -383,7 +376,7 @@ fn a_directory_outside_the_workspace_is_refused() {
         "plugins": { "command": { "ticket": { "options": { "dir": elsewhere.path() } } } }
     });
     assert_eq!(
-        error_message(run(
+        Outcome::unwrap_error_message(run(
             &init(&root, outside_tickets),
             &call("list", json!({})),
             &Options::default()
@@ -430,7 +423,7 @@ fn draft_writes_a_draft() {
         assistant: "jp".to_owned(),
         ..Options::default()
     };
-    let out = content(run(
+    let out = Outcome::unwrap_content(run(
         &init(&root, by_jane()),
         &call(
             "draft",
@@ -465,16 +458,16 @@ fn draft_needs_a_title_unless_it_has_a_ticket() {
     };
 
     assert_eq!(
-        error_message(draft(json!({ "category": "design" }))),
+        Outcome::unwrap_error_message(draft(json!({ "category": "design" }))),
         "Missing argument `title`."
     );
     assert_eq!(
-        content(draft(json!({ "category": "design", "ticket": "02wt0k1" }))),
+        Outcome::unwrap_content(draft(json!({ "category": "design", "ticket": "02wt0k1" }))),
         "Created docs/rfd/drafts/D01-ordered-things.md\ndocs/ticket/02wt0k1-track.md: promoted to \
          D01, closed as Done\n"
     );
     assert_eq!(
-        error_message(draft(json!({ "category": "design", "ticket": "nope" }))),
+        Outcome::unwrap_error_message(draft(json!({ "category": "design", "ticket": "nope" }))),
         "`nope` is not a ticket id (try T-02wt0kx)."
     );
 }
@@ -488,7 +481,7 @@ fn draft_has_to_be_allowed_to_read_the_tickets() {
     with_template(&root);
     let rules = vec![FsRule::new("docs/rfd").with_read(true).with_write(true)];
 
-    let message = error_message(run(
+    let message = Outcome::unwrap_error_message(run(
         &init(&root, by_jane()),
         &with_policy(
             "draft",
@@ -519,7 +512,7 @@ fn draft_from_a_ticket_has_to_be_allowed_to_write_it() {
         FsRule::new("docs/ticket").with_read(true),
     ];
 
-    let message = error_message(run(
+    let message = Outcome::unwrap_error_message(run(
         &init(&root, by_jane()),
         &with_policy(
             "draft",
@@ -551,7 +544,7 @@ fn promote_asks_for_what_the_step_does() {
         ]
     };
 
-    let message = error_message(run(
+    let message = Outcome::unwrap_error_message(run(
         &init(&root, json!({})),
         &with_policy("promote", json!({ "id": "D05" }), edit_only()),
         &Options::default(),
@@ -561,7 +554,7 @@ fn promote_asks_for_what_the_step_does() {
         "{message}"
     );
 
-    let out = content(run(
+    let out = Outcome::unwrap_content(run(
         &init(&root, json!({})),
         &with_policy("promote", json!({ "id": 42 }), edit_only()),
         &Options::default(),
@@ -576,7 +569,7 @@ fn promote_asks_for_what_the_step_does() {
 fn promote_publishes_a_draft() {
     let root = workspace();
 
-    let out = content(run_tool(&root, "promote", json!({ "id": "D05" })));
+    let out = Outcome::unwrap_content(run_tool(&root, "promote", json!({ "id": "D05" })));
 
     assert_eq!(
         out,
@@ -590,7 +583,7 @@ fn relationship_tools_take_the_holding_rfd_as_id() {
     let root = workspace();
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &root,
             "extend",
             json!({ "id": "D05", "target": "042" })
@@ -599,11 +592,11 @@ fn relationship_tools_take_the_holding_rfd_as_id() {
          Extended by: RFD D05 (suppressed: draft -> non-draft)\n"
     );
     assert_eq!(
-        error_message(run_tool(&root, "require", json!({ "id": "042" }))),
+        Outcome::unwrap_error_message(run_tool(&root, "require", json!({ "id": "042" }))),
         "Missing argument `target`."
     );
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &root,
             "supersede",
             json!({ "id": "042", "target": "043" })
@@ -622,7 +615,7 @@ fn warnings_follow_the_result() {
     )
     .unwrap();
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &root,
         "abandon",
         json!({ "id": "043", "reason": "Not needed." }),
@@ -640,7 +633,7 @@ fn warnings_follow_the_result() {
 fn rename_and_renumber_move_the_file() {
     let root = workspace();
 
-    let renamed = content(run_tool(
+    let renamed = Outcome::unwrap_content(run_tool(
         &root,
         "rename",
         json!({ "id": "042", "title": "Kept in Order" }),
@@ -650,7 +643,7 @@ fn rename_and_renumber_move_the_file() {
         "{renamed}"
     );
 
-    let renumbered = content(run_tool(
+    let renumbered = Outcome::unwrap_content(run_tool(
         &root,
         "renumber",
         json!({ "id": "042", "new": 97 }),
@@ -669,7 +662,7 @@ fn renumber_without_the_workspace_says_what_went_unchecked() {
         FsRule::new("docs/ticket").with_read(true).with_write(true),
     ];
 
-    let out = content(run(
+    let out = Outcome::unwrap_content(run(
         &init(&root, json!({})),
         &with_policy("renumber", json!({ "id": "D05", "new": "D07" }), rules),
         &Options::default(),
@@ -712,7 +705,7 @@ fn promoting_to_accepted_names_the_labels_of_the_tracking_ticket_it_skipped() {
         ..Options::default()
     };
 
-    let out = content(run(
+    let out = Outcome::unwrap_content(run(
         &init(&root, json!({})),
         &call("promote", json!({ "id": "044" })),
         &options,
@@ -735,7 +728,7 @@ fn promoting_to_accepted_names_the_tracking_ticket_it_skipped() {
     )
     .unwrap();
 
-    let out = content(run_tool(&root, "promote", json!({ "id": "044" })));
+    let out = Outcome::unwrap_content(run_tool(&root, "promote", json!({ "id": "044" })));
 
     assert_eq!(
         out,
@@ -753,7 +746,7 @@ fn the_ticket_directory_is_the_one_jp_ticket_uses() {
         "plugins": { "command": { "ticket": { "options": { "dir": "work" } } } }
     });
 
-    let out = content(run(
+    let out = Outcome::unwrap_content(run(
         &init(&root, config),
         &call("list", json!({})),
         &Options::default(),

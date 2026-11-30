@@ -12,12 +12,8 @@ use super::*;
 use crate::{
     cli::tests::test_support::parse_args,
     cmd::{conversation_id::PositionalIds, target::resolve_request, time::CreationRange},
+    tests::test_support::make_id,
 };
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs))
-        .unwrap()
-}
 
 fn test_session() -> Session {
     Session {

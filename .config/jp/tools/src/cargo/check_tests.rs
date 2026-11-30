@@ -1,28 +1,15 @@
 use std::{env, fs};
 
-use camino_tempfile::{Utf8TempDir, tempdir};
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput, ProcessSpec};
-use jp_tool::{Action, Context, Outcome};
+use jp_tool::Outcome;
 use pretty_assertions::assert_eq;
 
 use super::*;
-
-fn ctx() -> (Utf8TempDir, Context) {
-    let dir = tempdir().unwrap();
-    let ctx = Context {
-        root: dir.path().to_owned(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    };
-
-    (dir, ctx)
-}
+use crate::tests::test_support::temp_context;
 
 #[test]
 fn test_cargo_check_with_warnings() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let stderr = indoc::formatdoc! {r#"
             warning: unused `std::result::Result` that must be used
@@ -79,7 +66,7 @@ fn test_cargo_check_with_warnings() {
 
 #[test]
 fn test_cargo_check_no_warnings() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -105,7 +92,7 @@ fn test_cargo_check_no_warnings() {
 
 #[test]
 fn clean_clippy_with_comfort_drift_appends_note() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let comfort_stdout = format!("{root}/src/lib.rs\n{root}/src/main.rs", root = ctx.root);
 
     let runner = MockProcessRunner::builder()
@@ -140,7 +127,7 @@ fn clean_clippy_with_comfort_drift_appends_note() {
 
 #[test]
 fn clippy_warnings_and_comfort_drift_are_both_reported() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let comfort_stdout = format!("{root}/src/lib.rs", root = ctx.root);
 
     let runner = MockProcessRunner::builder()
@@ -178,7 +165,7 @@ fn clippy_warnings_and_comfort_drift_are_both_reported() {
 
 #[test]
 fn comfort_drift_listing_is_bounded() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let comfort_stdout = (0..4_000)
         .map(|i| format!("{root}/src/generated/file_{i}.rs", root = ctx.root))
         .collect::<Vec<_>>()
@@ -219,7 +206,7 @@ fn comfort_drift_listing_is_bounded() {
 
 #[test]
 fn comfort_real_failure_is_reported_as_error() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -250,7 +237,7 @@ fn comfort_real_failure_is_reported_as_error() {
 
 #[test]
 fn clippy_failure_short_circuits_before_running_comfort() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     // Single expectation: comfort should never be reached.
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -279,7 +266,7 @@ fn clippy_failure_short_circuits_before_running_comfort() {
 
 #[test]
 fn package_scope_is_passed_through_to_both_tools() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -323,7 +310,7 @@ fn package_scope_is_passed_through_to_both_tools() {
 /// shared dependencies compile once.
 #[test]
 fn each_package_is_passed_through_to_both_tools() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -380,7 +367,7 @@ fn each_package_is_passed_through_to_both_tools() {
 /// are relying on.
 #[test]
 fn profile_is_passed_through_to_clippy() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -417,7 +404,7 @@ fn profile_is_passed_through_to_clippy() {
 /// Unconfigured means no flag at all, leaving the profile to cargo.
 #[test]
 fn clippy_gets_no_profile_flag_unless_configured() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -459,7 +446,7 @@ fn clippy_gets_no_profile_flag_unless_configured() {
 /// what prevent that.
 #[test]
 fn checksum_freshness_reaches_cargo() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -495,7 +482,7 @@ fn checksum_freshness_reaches_cargo() {
 /// Off unless opted into, so the tools also work on stable cargo.
 #[test]
 fn checksum_freshness_is_absent_unless_opted_into() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -538,7 +525,7 @@ const WIKI: Checks = Checks {
 /// A clean wiki adds nothing: the run reads as it would without the check.
 #[test]
 fn a_clean_wiki_adds_nothing() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -561,7 +548,7 @@ fn a_clean_wiki_adds_nothing() {
 /// warnings included, which `jp wiki check` exits 0 on.
 #[test]
 fn wiki_findings_are_reported() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let found = "error: docs/wiki/a.md:9: `../../x.rs#L2-L9`: lines 2 to 9 are past the \
                  file.\n\nChecked 1 page: 1 error, 0 warnings.\n";
 
@@ -593,7 +580,7 @@ fn wiki_findings_are_reported() {
 /// A wiki `jp` can't check is a note, not a failed run: the code was checked.
 #[test]
 fn a_wiki_that_cant_be_checked_is_a_note() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -700,7 +687,7 @@ fn failing_verdict(stdout: &str) -> ProcessOutput {
 /// A passing gate adds nothing: the run reads as it would without the gate.
 #[test]
 fn a_passing_gate_adds_nothing() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -724,7 +711,7 @@ fn a_passing_gate_adds_nothing() {
 
 #[test]
 fn new_findings_are_listed_under_their_rule_with_its_guidance() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -775,7 +762,7 @@ fn new_findings_are_listed_under_their_rule_with_its_guidance() {
 /// that finding too.
 #[test]
 fn package_selects_the_findings_listed_and_counts_the_rest() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -823,7 +810,7 @@ fn package_selects_the_findings_listed_and_counts_the_rest() {
 
 #[test]
 fn findings_only_outside_the_package_are_counted() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let metadata = indoc::indoc! {r#"
         {
           "workspace_root": "/ws",
@@ -862,7 +849,7 @@ fn findings_only_outside_the_package_are_counted() {
 /// A checkout without the `origin` remote compares against its local `main`.
 #[test]
 fn the_local_main_is_the_base_without_a_remote_one() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -899,7 +886,7 @@ fn the_local_main_is_the_base_without_a_remote_one() {
 /// share a directory under `target/` and neither rebuilds what the other built.
 #[test]
 fn the_gate_is_built_with_the_profile_and_flags_of_the_clippy_run() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -945,7 +932,7 @@ fn the_gate_is_built_with_the_profile_and_flags_of_the_clippy_run() {
 /// stands, and an error outcome would drop it.
 #[test]
 fn a_gate_that_reaches_no_verdict_is_a_note() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -979,7 +966,7 @@ fn a_gate_that_reaches_no_verdict_is_a_note() {
 /// A verdict without a field the note is built from is not read as a pass.
 #[test]
 fn a_verdict_that_cant_be_read_is_a_note() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1003,7 +990,7 @@ fn a_verdict_that_cant_be_read_is_a_note() {
 /// clippy to succeed.
 #[test]
 fn clippy_failure_short_circuits_before_running_the_gate() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .returns(ProcessOutput {
@@ -1067,7 +1054,7 @@ const WASM_CLIPPY: &[&str] = &[
 /// The browser crates build clean for the browser too: nothing is added.
 #[test]
 fn a_clean_browser_build_adds_nothing() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1091,7 +1078,7 @@ fn a_clean_browser_build_adds_nothing() {
 
 #[test]
 fn what_only_the_browser_build_finds_is_reported() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1121,7 +1108,7 @@ fn what_only_the_browser_build_finds_is_reported() {
 
 #[test]
 fn a_failed_browser_build_is_reported_as_failed() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1151,7 +1138,7 @@ fn a_failed_browser_build_is_reported_as_failed() {
 
 #[test]
 fn browser_crates_that_cant_be_found_are_noted_and_not_built() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1175,7 +1162,7 @@ fn browser_crates_that_cant_be_found_are_noted_and_not_built() {
 /// browser.
 #[test]
 fn packages_without_a_browser_crate_build_nothing_for_it() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1245,7 +1232,7 @@ const SITE_FAILED: &str = indoc::indoc! {"
 
 #[test]
 fn a_synced_site_adds_nothing() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1267,7 +1254,7 @@ fn a_synced_site_adds_nothing() {
 
 #[test]
 fn an_unsynced_site_is_reported() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1300,7 +1287,7 @@ fn an_unsynced_site_is_reported() {
 /// which must not be treated as a synced site.
 #[test]
 fn a_site_test_that_never_ran_is_a_note() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let nothing_ran = indoc::indoc! {"
 
         running 0 tests
@@ -1327,7 +1314,7 @@ fn a_site_test_that_never_ran_is_a_note() {
 
 #[test]
 fn a_site_test_that_doesnt_build_is_a_note() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1352,7 +1339,7 @@ fn a_site_test_that_doesnt_build_is_a_note() {
 
 #[test]
 fn the_site_test_is_built_with_the_profile_and_flags_of_the_clippy_run() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1413,7 +1400,7 @@ const DOC_ARGS: &[&str] = &[
 
 #[test]
 fn clean_docs_add_nothing() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1435,7 +1422,7 @@ fn clean_docs_add_nothing() {
 
 #[test]
 fn rustdoc_errors_are_reported() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let stderr = indoc::indoc! {"
         error: unresolved link to `layout::site`
           --> crates/plugins/command/review/ui/src/compose.rs:13:7
@@ -1484,7 +1471,7 @@ fn rustdoc_errors_are_reported() {
 /// must not read as clean docs.
 #[test]
 fn a_cargo_doc_that_fails_silently_is_a_note() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1511,7 +1498,7 @@ fn a_cargo_doc_that_fails_silently_is_a_note() {
 /// that run's target directory instead of building one of its own.
 #[test]
 fn docs_are_built_with_the_scope_profile_and_flags_of_the_clippy_run() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -1552,7 +1539,7 @@ fn docs_are_built_with_the_scope_profile_and_flags_of_the_clippy_run() {
 
 #[test]
 fn mergeable_info_is_passed_to_the_doc_pass_when_enabled() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
 
     let runner = MockProcessRunner::builder()
         .expect("cargo")

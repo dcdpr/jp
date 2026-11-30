@@ -1,27 +1,14 @@
 use std::{fs, path};
 
-use camino_tempfile::{Utf8TempDir, tempdir};
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
-use jp_tool::{Action, Outcome};
+use jp_tool::Outcome;
 use pretty_assertions::assert_eq;
 
 use super::*;
+use crate::tests::test_support::temp_context;
 
 /// The flags every invocation carries, in the order the tool builds them.
 const BASE_ARGS: &[&str] = &["--list-changed", "--language", "markdown"];
-
-fn ctx() -> (Utf8TempDir, Context) {
-    let dir = tempdir().unwrap();
-    let ctx = Context {
-        root: dir.path().to_owned(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    };
-
-    (dir, ctx)
-}
 
 fn paths(paths: &[&str]) -> OneOrMany<String> {
     OneOrMany::Many(paths.iter().map(|p| (*p).to_owned()).collect())
@@ -39,7 +26,7 @@ fn native(spelling: &str) -> String {
 
 #[test]
 fn no_paths_formats_the_whole_workspace() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let expected_args = [BASE_ARGS, &["--workspace"]].concat();
     let runner = MockProcessRunner::builder()
         .expect("comfort")
@@ -52,7 +39,7 @@ fn no_paths_formats_the_whole_workspace() {
 
 #[test]
 fn explicit_paths_replace_the_workspace_scope() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let selected = native("docs/rfd/drafts/D01-knowledge-base.md");
     let expected_args = [BASE_ARGS, &[selected.as_str()]].concat();
     let runner = MockProcessRunner::builder()
@@ -73,7 +60,7 @@ fn explicit_paths_replace_the_workspace_scope() {
 // the whole workspace the way an omitted `paths` does.
 #[test]
 fn an_empty_path_list_is_refused_without_running_comfort() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result = markdown_format_impl(&ctx, Some(paths(&[])), &runner).unwrap();
@@ -89,7 +76,7 @@ fn an_empty_path_list_is_refused_without_running_comfort() {
 
 #[test]
 fn a_directory_is_passed_through_for_comfort_to_walk() {
-    let (dir, ctx) = ctx();
+    let (dir, ctx) = temp_context();
     fs::create_dir_all(dir.path().join("docs/rfd")).unwrap();
     let selected = native("docs/rfd");
     let expected_args = [BASE_ARGS, &[selected.as_str()]].concat();
@@ -104,7 +91,7 @@ fn a_directory_is_passed_through_for_comfort_to_walk() {
 
 #[test]
 fn changed_files_are_root_stripped_deduplicated_and_sorted() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let stdout = format!(
         "{root}/docs/usage.md\n{root}/README.md\n{root}/docs/usage.md\n",
         root = ctx.root
@@ -122,7 +109,7 @@ fn changed_files_are_root_stripped_deduplicated_and_sorted() {
 
 #[test]
 fn a_non_markdown_file_is_refused_without_running_comfort() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result =
@@ -139,7 +126,7 @@ fn a_non_markdown_file_is_refused_without_running_comfort() {
 
 #[test]
 fn a_path_outside_the_workspace_is_refused_without_running_comfort() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result =
@@ -154,7 +141,7 @@ fn a_path_outside_the_workspace_is_refused_without_running_comfort() {
 
 #[test]
 fn one_bad_path_refuses_the_whole_request() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result = markdown_format_impl(
@@ -174,7 +161,7 @@ fn one_bad_path_refuses_the_whole_request() {
 
 #[test]
 fn comfort_failure_is_reported() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("comfort")
         .returns(ProcessOutput {
@@ -197,7 +184,7 @@ fn comfort_failure_is_reported() {
 // as though nothing had changed.
 #[test]
 fn a_failure_names_the_files_already_reformatted() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let stdout = format!("{root}/docs/usage.md\n{root}/README.md\n", root = ctx.root);
     let runner = MockProcessRunner::builder()
         .expect("comfort")
@@ -220,7 +207,7 @@ fn a_failure_names_the_files_already_reformatted() {
 
 #[test]
 fn formatted_file_listing_is_bounded() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let stdout = (0..4_000)
         .map(|i| format!("{root}/docs/generated/file_{i}.md", root = ctx.root))
         .collect::<Vec<_>>()

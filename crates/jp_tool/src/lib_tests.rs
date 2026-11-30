@@ -165,3 +165,57 @@ fn question_secret_constructor() {
     assert_eq!(q.answer_type, AnswerType::Secret);
     assert!(Question::secret("a.b", "?").is_err());
 }
+
+fn error_outcome() -> Outcome {
+    Outcome::Error {
+        message: "boom".to_owned(),
+        trace: vec![],
+        transient: false,
+    }
+}
+
+fn question_outcome() -> Outcome {
+    Outcome::NeedsInput {
+        question: Question::boolean("proceed", "Proceed?").unwrap(),
+    }
+}
+
+#[test]
+fn outcome_accessors_return_their_own_variant() {
+    assert_eq!(
+        Outcome::from("done").into_content().as_deref(),
+        Some("done")
+    );
+    assert_eq!(Outcome::from("done").unwrap_content(), "done");
+    assert_eq!(error_outcome().unwrap_error_message(), "boom");
+    assert_eq!(
+        question_outcome().unwrap_question(),
+        Question::boolean("proceed", "Proceed?").unwrap()
+    );
+}
+
+#[test]
+fn into_content_is_none_for_other_variants() {
+    assert_eq!(error_outcome().into_content(), None);
+    assert_eq!(question_outcome().into_content(), None);
+}
+
+#[test]
+#[should_panic(
+    expected = r#"expected a success outcome, got Error { message: "boom", trace: [], transient: false }"#
+)]
+fn unwrap_content_panics_with_the_outcome_it_got() {
+    error_outcome().unwrap_content();
+}
+
+#[test]
+#[should_panic(expected = r#"expected an error outcome, got Success { content: "done" }"#)]
+fn unwrap_error_message_panics_with_the_outcome_it_got() {
+    Outcome::from("done").unwrap_error_message();
+}
+
+#[test]
+#[should_panic(expected = r#"expected a needs_input outcome, got Success { content: "done" }"#)]
+fn unwrap_question_panics_with_the_outcome_it_got() {
+    Outcome::from("done").unwrap_question();
+}

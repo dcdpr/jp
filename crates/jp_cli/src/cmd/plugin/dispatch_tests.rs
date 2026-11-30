@@ -47,7 +47,9 @@ use serial_test::serial;
 use tokio::sync::{Notify, oneshot};
 
 use super::*;
-use crate::{Globals, editor::tests::CUT_MARKER, shutdown::until_shutdown};
+use crate::{
+    Globals, editor::tests::CUT_MARKER, shutdown::until_shutdown, tests::test_support::make_id,
+};
 #[cfg(unix)]
 use crate::{ctx::tests::test_support::FixedProvider, signals::tests::test_support::test_router};
 
@@ -59,14 +61,6 @@ fn bare_workspace() -> Workspace {
 /// How a conversation is spelled on the wire, matching `list_conversations`.
 fn wire_id(id: ConversationId) -> String {
     id.to_string()
-}
-
-/// A fixed conversation id, distinct per `secs`.
-fn conversation_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(
-        chrono::DateTime::<chrono::Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs),
-    )
-    .unwrap()
 }
 
 /// A composer with `editor` configured, and a terminal behind it when
@@ -307,7 +301,7 @@ fn edit_files_reports_an_editor_that_fails_to_start() {
 fn an_interrupt_is_issued_without_a_tracing_subscriber() {
     let turns = RunningTurns::default();
 
-    let id = conversation_id(1_700_000_000);
+    let id = make_id(1_700_000_000);
     let mut interrupted = turns.register(id);
 
     // Fire-and-forget, so nothing waits on an answer: queueing it is all the
@@ -327,7 +321,7 @@ fn an_interrupt_is_issued_without_a_tracing_subscriber() {
 async fn an_unparseable_interrupt_reaches_no_handler() {
     let turns = RunningTurns::default();
 
-    let mut interrupted = turns.register(conversation_id(1_700_000_000));
+    let mut interrupted = turns.register(make_id(1_700_000_000));
 
     let answer = handle_interrupt(
         InterruptRequest::stop("not-an-id".to_owned()).with_id("req-1".to_owned()),
@@ -900,7 +894,7 @@ async fn a_conversation_written_after_startup_is_listed() {
 
     // Another process writes a second conversation. Same store, its own handle,
     // which is what a `jp query` in a terminal amounts to.
-    let second = conversation_id(1_700_000_001);
+    let second = make_id(1_700_000_001);
     fs.write_test_conversation(&second, &Conversation::default());
 
     let response = handle_request(
@@ -1532,8 +1526,8 @@ async fn a_plugin_needing_a_newer_protocol_is_refused() {
 #[test]
 fn an_interrupt_reaches_only_the_turn_it_names() {
     let turns = RunningTurns::default();
-    let wanted = conversation_id(1_700_000_000);
-    let other = conversation_id(1_700_000_001);
+    let wanted = make_id(1_700_000_000);
+    let other = make_id(1_700_000_001);
 
     let mut wanted_rx = turns.register(wanted);
     let mut other_rx = turns.register(other);
@@ -1552,7 +1546,7 @@ fn an_interrupt_reaches_only_the_turn_it_names() {
 #[test]
 fn interrupting_a_finished_turn_says_so() {
     let turns = RunningTurns::default();
-    let id = conversation_id(1_700_000_000);
+    let id = make_id(1_700_000_000);
 
     let _rx = turns.register(id);
     turns.interrupt(id, InterruptAction::Stop).unwrap();
@@ -1575,7 +1569,7 @@ fn interrupting_a_finished_turn_says_so() {
 #[test]
 fn interrupting_a_turn_that_stopped_reading_says_it_ended() {
     let turns = RunningTurns::default();
-    let id = conversation_id(1_700_000_000);
+    let id = make_id(1_700_000_000);
 
     drop(turns.register(id));
 
@@ -1648,7 +1642,7 @@ fn an_interrupt_without_an_action_stops_the_turn() {
 #[tokio::test]
 async fn only_an_interrupt_with_an_id_is_answered() {
     let turns = RunningTurns::default();
-    let id = conversation_id(1_700_000_000);
+    let id = make_id(1_700_000_000);
     let mut rx = turns.register(id);
 
     assert!(
@@ -1683,7 +1677,7 @@ async fn only_an_interrupt_with_an_id_is_answered() {
 #[tokio::test]
 async fn a_reply_the_turn_never_read_is_refused() {
     let turns = RunningTurns::default();
-    let id = conversation_id(1_700_000_000);
+    let id = make_id(1_700_000_000);
     let rx = turns.register(id);
 
     let answer = handle_interrupt(
@@ -3056,7 +3050,7 @@ impl Drop for DropFlag {
 #[tokio::test(start_paused = true)]
 async fn a_shutdown_request_stops_the_turns_still_running() {
     let running = RunningTurns::default();
-    let mut interrupts = running.register(conversation_id(1));
+    let mut interrupts = running.register(make_id(1));
     let (acted, action) = oneshot::channel();
 
     let mut turns = JoinSet::new();
@@ -3088,7 +3082,7 @@ async fn a_shutdown_request_stops_the_turns_still_running() {
 #[tokio::test(start_paused = true)]
 async fn a_turn_that_does_not_stop_is_aborted_after_its_grace() {
     let running = RunningTurns::default();
-    let interrupts = running.register(conversation_id(1));
+    let interrupts = running.register(make_id(1));
     let dropped = Arc::new(AtomicBool::new(false));
 
     let mut turns = JoinSet::new();
@@ -3119,7 +3113,7 @@ async fn a_turn_that_does_not_stop_is_aborted_after_its_grace() {
 #[tokio::test(start_paused = true)]
 async fn a_turn_is_waited_for_while_no_shutdown_is_requested() {
     let running = RunningTurns::default();
-    let mut interrupts = running.register(conversation_id(1));
+    let mut interrupts = running.register(make_id(1));
     let (ended, interrupted) = oneshot::channel();
 
     // Takes an hour, far past the grace a stopped turn gets.

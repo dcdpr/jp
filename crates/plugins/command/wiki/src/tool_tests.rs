@@ -129,20 +129,6 @@ fn run_tool(root: &Utf8TempDir, name: &str, arguments: Value) -> Outcome {
     run_call(root, &call(name, arguments))
 }
 
-fn content(outcome: Outcome) -> String {
-    match outcome {
-        Outcome::Success { content } => content,
-        other => panic!("expected success, got: {other:?}"),
-    }
-}
-
-fn error_message(outcome: Outcome) -> String {
-    match outcome {
-        Outcome::Error { message, .. } => message,
-        other => panic!("expected an error, got: {other:?}"),
-    }
-}
-
 fn read(root: &Utf8TempDir, path: &str) -> String {
     fs::read_to_string(root.path().join(path)).unwrap()
 }
@@ -169,7 +155,7 @@ fn list_prints_the_pages_in_reading_order() {
     let root = workspace();
 
     assert_eq!(
-        content(run_tool(&root, "list", json!({}))),
+        Outcome::unwrap_content(run_tool(&root, "list", json!({}))),
         concat!(
             "W-0000001  Reference  Glossary [domain=llm]\n",
             "  W-0000002  Reference  Child\n",
@@ -182,11 +168,11 @@ fn list_says_when_nothing_matches() {
     let root = workspace();
 
     assert_eq!(
-        content(run_tool(&root, "list", json!({ "query": "nowhere" }))),
+        Outcome::unwrap_content(run_tool(&root, "list", json!({ "query": "nowhere" }))),
         "No pages match.\n"
     );
     assert_eq!(
-        content(run_tool(&root, "list", json!({ "status": "archived" }))),
+        Outcome::unwrap_content(run_tool(&root, "list", json!({ "status": "archived" }))),
         "No pages match.\n"
     );
 }
@@ -198,15 +184,15 @@ fn list_under_a_page_lists_what_sits_below_it() {
     let root = workspace();
 
     assert_eq!(
-        content(run_tool(&root, "list", json!({ "under": "W-0000001" }))),
+        Outcome::unwrap_content(run_tool(&root, "list", json!({ "under": "W-0000001" }))),
         "W-0000002  Reference  Child\n"
     );
     assert_eq!(
-        content(run_tool(&root, "list", json!({ "under": "W-0000002" }))),
+        Outcome::unwrap_content(run_tool(&root, "list", json!({ "under": "W-0000002" }))),
         "No pages match.\n"
     );
     assert_eq!(
-        error_message(run_tool(&root, "list", json!({ "under": "W-0000009" }))),
+        Outcome::unwrap_error_message(run_tool(&root, "list", json!({ "under": "W-0000009" }))),
         "No wiki page W-0000009."
     );
 }
@@ -221,7 +207,7 @@ fn list_names_the_pages_the_policy_hides() {
     ]);
 
     assert_eq!(
-        content(run_call(&root, &call)),
+        Outcome::unwrap_content(run_call(&root, &call)),
         concat!(
             "W-0000001  Reference  Glossary [domain=llm]\n",
             "Warning: These pages can't be read, so they aren't listed: W-0000002.\n",
@@ -233,7 +219,7 @@ fn list_names_the_pages_the_policy_hides() {
 fn show_prints_the_page_fenced_as_markdown() {
     let root = workspace();
 
-    let out = content(run_tool(&root, "show", json!({ "id": "W-0000001" })));
+    let out = Outcome::unwrap_content(run_tool(&root, "show", json!({ "id": "W-0000001" })));
 
     assert_eq!(out, indoc! {"
         ```markdown
@@ -269,7 +255,7 @@ fn show_marks_an_embed_the_policy_hides() {
         FsRule::new("docs/wiki/0000001-glossary.md").with_read(false),
     ]);
 
-    let out = content(run_call(&root, &call));
+    let out = Outcome::unwrap_content(run_call(&root, &call));
 
     assert!(
         out.contains(
@@ -297,11 +283,11 @@ fn show_returns_the_text_as_written_unless_asked_to_expand() {
     let expanded = json!({ "id": "0000002", "section": "context", "expand_embeds": true });
 
     assert_eq!(
-        content(run_tool(&root, "show", section)),
+        Outcome::unwrap_content(run_tool(&root, "show", section)),
         "```markdown\n## Context\n\n![Turn](0000001-glossary.md#turn)\n```\n"
     );
     assert_eq!(
-        content(run_tool(&root, "show", expanded)),
+        Outcome::unwrap_content(run_tool(&root, "show", expanded)),
         "```markdown\n## Context\n\n<!-- embed W-0000001#turn -->\n### Turn\n\nOne cycle.\n<!-- \
          /embed -->\n```\n"
     );
@@ -312,7 +298,7 @@ fn show_takes_the_body_or_a_section_not_both() {
     let root = workspace();
 
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &root,
             "show",
             json!({ "id": "W-0000001", "body": true, "section": "turn" })
@@ -320,7 +306,7 @@ fn show_takes_the_body_or_a_section_not_both() {
         "Pass `body` or `section`, not both."
     );
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &root,
             "show",
             json!({ "id": "W-0000001", "section": "Turn" })
@@ -334,15 +320,15 @@ fn show_names_what_is_wrong_with_an_id() {
     let root = workspace();
 
     assert_eq!(
-        error_message(run_tool(&root, "show", json!({}))),
+        Outcome::unwrap_error_message(run_tool(&root, "show", json!({}))),
         "Missing argument `id`."
     );
     assert_eq!(
-        error_message(run_tool(&root, "show", json!({ "id": "nope" }))),
+        Outcome::unwrap_error_message(run_tool(&root, "show", json!({ "id": "nope" }))),
         "`nope` is not a wiki page id (try W-02wt0kx)."
     );
     assert_eq!(
-        error_message(run_tool(&root, "show", json!({ "id": "W-0000009" }))),
+        Outcome::unwrap_error_message(run_tool(&root, "show", json!({ "id": "W-0000009" }))),
         "No wiki page W-0000009."
     );
 }
@@ -351,7 +337,7 @@ fn show_names_what_is_wrong_with_an_id() {
 fn create_writes_a_page_attributed_to_the_assistant() {
     let root = workspace();
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &root,
         "create",
         json!({
@@ -384,7 +370,8 @@ fn create_writes_a_page_attributed_to_the_assistant() {
 #[test]
 fn create_needs_a_one_line_summary() {
     let root = workspace();
-    let create = |arguments: Value| error_message(run_tool(&root, "create", arguments));
+    let create =
+        |arguments: Value| Outcome::unwrap_error_message(run_tool(&root, "create", arguments));
 
     assert_eq!(
         create(json!({ "title": "Runbook", "body": "Tag it." })),
@@ -405,7 +392,7 @@ fn create_needs_a_one_line_summary() {
 fn create_without_a_body_writes_a_hub() {
     let root = workspace();
 
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &root,
         "create",
         json!({ "title": "Guides", "summary": "How to do things." }),
@@ -426,7 +413,7 @@ fn create_without_a_body_writes_a_hub() {
 #[test]
 fn edit_places_a_page_among_its_siblings() {
     let root = workspace();
-    content(run_tool(
+    Outcome::unwrap_content(run_tool(
         &root,
         "create",
         json!({ "title": "Guides", "summary": "How to do things." }),
@@ -438,7 +425,7 @@ fn edit_places_a_page_among_its_siblings() {
     let order = || read(&root, "docs/wiki/.order.json");
 
     assert_eq!(
-        content(run_tool(
+        Outcome::unwrap_content(run_tool(
             &root,
             "edit",
             json!({ "id": guides, "before": "W-0000001" })
@@ -452,7 +439,7 @@ fn edit_places_a_page_among_its_siblings() {
 
     let child = read(&root, "docs/wiki/0000002-child.md");
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &root,
             "edit",
             json!({ "id": "W-0000002", "summary": "Moved.", "after": guides })
@@ -465,7 +452,7 @@ fn edit_places_a_page_among_its_siblings() {
     assert_eq!(read(&root, "docs/wiki/0000002-child.md"), child);
 
     // Moved to the top, it is a sibling of the top pages.
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &root,
         "edit",
         json!({ "id": "W-0000002", "parent": "none", "after": guides }),
@@ -500,7 +487,7 @@ fn create_leaves_unpinned_a_source_file_the_policy_hides() {
         the_wiki(),
     );
 
-    let out = content(run_call(&root, &call));
+    let out = Outcome::unwrap_content(run_call(&root, &call));
 
     let file = page_file(&root, "notes");
     assert!(
@@ -546,7 +533,7 @@ fn a_unique_label_is_refused_while_a_page_is_hidden() {
     );
 
     assert_eq!(
-        error_message(run(&init(&root), &call, &options)),
+        Outcome::unwrap_error_message(run(&init(&root), &call, &options)),
         "The vocabulary lets one page carry `topic`, and these pages can't be read to see that \
          none does: W-0000002."
     );
@@ -562,7 +549,7 @@ fn create_has_to_be_allowed_to_create_in_the_wiki() {
     );
 
     assert_eq!(
-        error_message(run_call(&root, &call)),
+        Outcome::unwrap_error_message(run_call(&root, &call)),
         "A page can't be created in docs/wiki: access denied: create on docs/wiki."
     );
     assert_eq!(
@@ -575,7 +562,7 @@ fn create_has_to_be_allowed_to_create_in_the_wiki() {
 fn edit_changes_only_what_it_is_given() {
     let root = workspace();
 
-    let out = content(run_tool(
+    let out = Outcome::unwrap_content(run_tool(
         &root,
         "edit",
         json!({ "id": "W-0000001", "summary": "Every word." }),
@@ -593,12 +580,12 @@ fn edit_names_what_to_change_when_given_nothing() {
     let root = workspace();
 
     assert_eq!(
-        error_message(run_tool(&root, "edit", json!({ "id": "W-0000001" }))),
+        Outcome::unwrap_error_message(run_tool(&root, "edit", json!({ "id": "W-0000001" }))),
         "Name what to change: `title`, `summary`, `status`, `parent`, `before`, `after`, \
          `superseded_by`, `body`, `add_labels`, or `remove_labels`."
     );
     assert_eq!(
-        error_message(run_tool(
+        Outcome::unwrap_error_message(run_tool(
             &root,
             "edit",
             json!({ "id": "W-0000001", "section": "turn" })
@@ -618,7 +605,7 @@ fn edit_refuses_what_the_policy_doesnt_let_it_write() {
     );
 
     assert_eq!(
-        error_message(run_call(&root, &call)),
+        Outcome::unwrap_error_message(run_call(&root, &call)),
         "W-0000001 is unchanged: access denied: update on docs/wiki/0000001-glossary.md."
     );
     assert_eq!(read(&root, "docs/wiki/0000001-glossary.md"), GLOSSARY);
@@ -638,7 +625,7 @@ fn a_rename_names_the_links_it_could_not_rewrite() {
         rules,
     );
 
-    let out = content(run_call(&root, &call));
+    let out = Outcome::unwrap_content(run_call(&root, &call));
 
     assert_eq!(out, indoc! {"
         Edited docs/wiki/0000001-terms.md
@@ -656,7 +643,7 @@ fn an_unknown_tool_names_the_ones_served() {
     let root = workspace();
 
     assert_eq!(
-        error_message(run_tool(&root, "frobnicate", json!({}))),
+        Outcome::unwrap_error_message(run_tool(&root, "frobnicate", json!({}))),
         "`jp wiki` serves no tool named `frobnicate`. It serves: create, edit, list, show."
     );
 }
@@ -683,7 +670,7 @@ fn a_tool_without_a_preview_says_so() {
     call.action = ToolAction::FormatArguments;
 
     assert_eq!(
-        error_message(run_call(&root, &call)),
+        Outcome::unwrap_error_message(run_call(&root, &call)),
         "`list` has no preview of its own; style its parameters as `function_call` or `json` \
          rather than `tool`."
     );
@@ -695,7 +682,7 @@ fn an_unreadable_access_policy_refuses_the_call() {
     let mut call = call("list", json!({}));
     call.access = Some(json!({ "fs": "everything" }));
 
-    let message = error_message(run_call(&root, &call));
+    let message = Outcome::unwrap_error_message(run_call(&root, &call));
 
     assert!(
         message.starts_with("The access policy for this call can't be read: "),
@@ -714,7 +701,7 @@ fn a_wiki_outside_the_workspace_is_refused() {
     };
 
     assert_eq!(
-        error_message(run(&init(&root), &call("list", json!({})), &options)),
+        Outcome::unwrap_error_message(run(&init(&root), &call("list", json!({})), &options)),
         format!(
             "The wiki directory {} is outside the workspace, which is all a tool reaches.",
             elsewhere.path()
@@ -731,7 +718,7 @@ fn a_wiki_the_policy_hides_is_refused() {
     ]);
 
     assert_eq!(
-        error_message(run_call(&root, &call)),
+        Outcome::unwrap_error_message(run_call(&root, &call)),
         "The wiki directory can't be read: access denied: read on docs/wiki."
     );
 }

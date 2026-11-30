@@ -2,7 +2,10 @@ use chrono::{DateTime, TimeZone as _, Utc};
 use jp_conversation::ConversationId;
 
 use super::*;
-use crate::{cli::tests::test_support::parse_args, cmd::conversation_id::PositionalIds};
+use crate::{
+    cli::tests::test_support::parse_args, cmd::conversation_id::PositionalIds,
+    tests::test_support::make_id,
+};
 
 #[test]
 fn parse_relative_duration_weeks() {
@@ -101,11 +104,6 @@ fn from_datetime() {
 }
 
 // --- CreationRange ----------------------------------------------------------
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs))
-        .unwrap()
-}
 
 fn ts(secs: i64) -> DateTime<Utc> {
     DateTime::<Utc>::UNIX_EPOCH + chrono::Duration::seconds(secs)
