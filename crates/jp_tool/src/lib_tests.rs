@@ -204,18 +204,18 @@ fn into_content_is_none_for_other_variants() {
 #[should_panic(
     expected = r#"expected a success outcome, got Error { message: "boom", trace: [], transient: false }"#
 )]
-fn unwrap_content_panics_with_the_outcome_it_got() {
+fn unwrap_content_panics_with_actual_outcome() {
     error_outcome().unwrap_content();
 }
 
 #[test]
 #[should_panic(expected = r#"expected an error outcome, got Success { content: "done" }"#)]
-fn unwrap_error_message_panics_with_the_outcome_it_got() {
+fn unwrap_error_message_panics_with_actual_outcome() {
     Outcome::from("done").unwrap_error_message();
 }
 
 #[test]
 #[should_panic(expected = r#"expected a needs_input outcome, got Success { content: "done" }"#)]
-fn unwrap_question_panics_with_the_outcome_it_got() {
+fn unwrap_question_panics_with_actual_outcome() {
     Outcome::from("done").unwrap_question();
 }

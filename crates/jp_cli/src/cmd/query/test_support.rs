@@ -8,8 +8,8 @@ use crate::{
     cmd::{Commands, query::Query},
 };
 
-/// Read `jp query <args>` through the real command line, leaving undecided what
-/// needs the configuration.
+/// Parse `jp query <args>` via [`Cli::try_parse_from`] without settling
+/// config-dependent flags.
 pub(crate) fn parsed_query(args: &[&str]) -> Result<Query<Parsed>, clap::Error> {
     let argv = ["jp", "query"].into_iter().chain(args.iter().copied());
     let Commands::Query(query) = Cli::try_parse_from(argv)?.command else {
@@ -19,15 +19,19 @@ pub(crate) fn parsed_query(args: &[&str]) -> Result<Query<Parsed>, clap::Error> 
     Ok(query)
 }
 
-/// Read `jp query <args>` and settle it with no tools configured and nobody to
-/// ask, which only `-t` naming an unknown tool before the query could refuse.
+/// Parse and settle `jp query <args>` against an empty config and no
+/// interactive prompts.
+///
+/// # Panics
+///
+/// Panics if settling fails (for example, when `-t` names an unknown tool).
 pub(crate) fn query_from(args: &[&str]) -> Result<Query, clap::Error> {
     Ok(parsed_query(args)?
         .settle(&PartialAppConfig::default(), &ArgPrompts::default())
         .expect("settles without asking"))
 }
 
-/// [`query_from`], always with `--no-edit` so no editor opens.
+/// Parse and settle `jp query --no-edit <args>` so the editor is never opened.
 pub(crate) fn parse_query(args: &[&str]) -> Result<Query, clap::Error> {
     let argv: Vec<&str> = ["--no-edit"]
         .into_iter()

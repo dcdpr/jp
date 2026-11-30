@@ -1,10 +1,11 @@
-//! Accessors for asserting on an [`Outcome`] in tests: this crate's own, and
-//! other crates' tests through the `fixtures` feature.
+//! Test accessors for [`Outcome`], enabled in this crate's tests and in other
+//! crates via the `fixtures` feature.
 
 use crate::{Outcome, Question};
 
 impl Outcome {
-    /// The content of a success, or `None` for any other outcome.
+    /// Returns the content of [`Outcome::Success`], or `None` for any other
+    /// variant.
     #[must_use]
     pub fn into_content(self) -> Option<String> {
         match self {
@@ -13,18 +14,17 @@ impl Outcome {
         }
     }
 
-    /// The content of a success.
+    /// Returns the content of [`Outcome::Success`].
     ///
     /// # Panics
     ///
-    /// Panics if the outcome is not a success, with the outcome in the panic
-    /// message.
+    /// Panics with the actual outcome if `self` is not [`Outcome::Success`].
     #[expect(
         clippy::must_use_candidate,
         reason = "a test may call it only to assert the variant"
     )]
     #[track_caller]
-    // qual:allow(complexity, error_handling) reason: "test fixture: panicking with the outcome it got is the assertion"
+    // qual:allow(complexity, error_handling) reason: "test fixture: panicking with the actual outcome is the assertion"
     pub fn unwrap_content(self) -> String {
         match self {
             Outcome::Success { content } => content,
@@ -32,18 +32,17 @@ impl Outcome {
         }
     }
 
-    /// The message of an error.
+    /// Returns the error message of [`Outcome::Error`].
     ///
     /// # Panics
     ///
-    /// Panics if the outcome is not an error, with the outcome in the panic
-    /// message.
+    /// Panics with the actual outcome if `self` is not [`Outcome::Error`].
     #[expect(
         clippy::must_use_candidate,
         reason = "a test may call it only to assert the variant"
     )]
     #[track_caller]
-    // qual:allow(complexity, error_handling) reason: "test fixture: panicking with the outcome it got is the assertion"
+    // qual:allow(complexity, error_handling) reason: "test fixture: panicking with the actual outcome is the assertion"
     pub fn unwrap_error_message(self) -> String {
         match self {
             Outcome::Error { message, .. } => message,
@@ -51,18 +50,17 @@ impl Outcome {
         }
     }
 
-    /// The question of an outcome that needs input.
+    /// Returns the question of [`Outcome::NeedsInput`].
     ///
     /// # Panics
     ///
-    /// Panics if the outcome does not need input, with the outcome in the panic
-    /// message.
+    /// Panics with the actual outcome if `self` is not [`Outcome::NeedsInput`].
     #[expect(
         clippy::must_use_candidate,
         reason = "a test may call it only to assert the variant"
     )]
     #[track_caller]
-    // qual:allow(complexity, error_handling) reason: "test fixture: panicking with the outcome it got is the assertion"
+    // qual:allow(complexity, error_handling) reason: "test fixture: panicking with the actual outcome is the assertion"
     pub fn unwrap_question(self) -> Question {
         match self {
             Outcome::NeedsInput { question } => question,

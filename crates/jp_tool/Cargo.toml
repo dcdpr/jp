@@ -12,8 +12,8 @@ repository.workspace = true
 version.workspace = true
 
 [features]
-# Accessors on `Outcome` that panic on the wrong variant, for other crates'
-# tests to assert on a tool's outcome.
+# Test-only accessors on `Outcome` for asserting on tool outcomes from other
+# crates.
 fixtures = []
 
 [dependencies]

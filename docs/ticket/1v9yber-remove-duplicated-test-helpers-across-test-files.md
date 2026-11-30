@@ -8,8 +8,8 @@
 - **Label**: type=task
 
 Many test files define the same small helper for themselves.
-Find the helpers that recur, give each one home, and replace the copies in one
-pass.
+Find the helpers that recur, give each a single home, and replace the copies in
+one pass.
 
 ## The case that prompted this
 
@@ -31,9 +31,9 @@ its own `error_message`:
 - `crates/plugins/command/{rfd,ticket,wiki}/src/tool_tests.rs`: the same match,
   inline in a helper
 
-`unwrap_content` panics through a bare `unwrap()`, which does not say what came
-back instead, so several files also write their own `content` helper to print
-the outcome they got (`plan_tests.rs`, `pdf_tests.rs`,
+`unwrap_content` panics via a bare `unwrap()` without showing the actual
+outcome, so several files also define their own `content` helper to include it
+in the panic message (`plan_tests.rs`, `pdf_tests.rs`,
 `fs/create_file_tests.rs`, `fs/delete_file_tests.rs`).
 Some helpers return the text of either variant
 (`debug_app/{profile,quit,report,screenshot}_tests.rs`, `fs/read_file_tests.rs`,
@@ -41,7 +41,7 @@ Some helpers return the text of either variant
 
 A starting point, not a decision: add `into_error_message` and
 `unwrap_error_message` to `Outcome`, make both `unwrap_*` methods panic with the
-outcome they got, and delete the copies.
+actual outcome, and delete the copies.
 Whether panicking accessors belong in `jp_tool`'s public API, or behind a
 `fixtures` feature, is for this ticket to settle.
 
@@ -57,9 +57,9 @@ Seen while moving test code for T-1haqsmg, not counted:
 
 ## Where shared helpers go
 
-W-0e0vd74 sets the homes.
-A helper the tests of one crate share goes in that module's `test_support.rs`.
-A helper other crates' tests need goes behind a crate feature: `mock` for
+W-0e0vd74 defines where shared test helpers live.
+Helpers shared within a single crate go in that module's `test_support.rs`.
+Helpers needed by other crates' tests go behind a crate feature: `mock` for
 substitute implementations of a trait (as in `jp_clock` and `jp_process`),
 `fixtures` for constructors and fixtures (as in `jp_config`, `jp_conversation`
 and `jp_tool`).
@@ -69,8 +69,7 @@ with a flag to cover both is worse than the two copies.
 ## Survey and decisions
 
 Each crate-local helper lives in a `test_support.rs` declared from its module's
-`tests.rs`, as W-0e0vd74 lays out; a crate root's lives in
-`lib/test_support.rs`.
+`tests.rs` (see W-0e0vd74); crate-root helpers live in `lib/test_support.rs`.
 
 **`Outcome` accessors**, 20 copies: `error_message`, `message`, `content`,
 `unwrap_content`, `unwrap_success`, `unwrap_error`, `unwrap_needs_input`, and
@@ -82,11 +81,11 @@ Home: `jp_tool`'s `fixtures.rs`, compiled under `cfg(any(test, feature =
 "fixtures"))` like the fixtures in `jp_config` and `jp_conversation`, as
 inherent methods on `Outcome`: `unwrap_content`, `unwrap_error_message`,
 `unwrap_question`, and `into_content`.
-Each `unwrap_*` panics with the outcome it got, and carries a `qual:allow`
-marker for that panic, since rustqual counts feature-gated code as production.
+Each `unwrap_*` panics with the actual outcome and carries a `qual:allow` marker
+for that panic, since rustqual counts feature-gated code as production.
 rustqual's DRY pass (`.config/rustqual/dry.toml`) excludes `**/fixtures.rs`
-beside `**/test_support.rs`: every caller of a fixture is in a file that pass
-excludes, so it would report each fixture as dead code.
+alongside `**/test_support.rs`: because every caller lives in an excluded test
+file, the pass would otherwise report those fixtures as dead code.
 No production code calls any of them, so they stay out of the public API.
 `into_error_message` and `into_question` were not added; nothing needs them.
 The `debug_app/*` and `fs/read_file` helpers that return either variant's text
