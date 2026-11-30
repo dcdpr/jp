@@ -535,6 +535,10 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
         + tokens(&first_usage, "cache_creation_input_tokens");
     let read = tokens(&second_usage, "cache_read_input_tokens");
     assert!(
+        cached > 0,
+        "the first turn cached nothing, so the comparison proves no reuse"
+    );
+    assert!(
         read >= cached,
         "the follow-up turn read {read} cached tokens; the turn before it cached {cached}"
     );

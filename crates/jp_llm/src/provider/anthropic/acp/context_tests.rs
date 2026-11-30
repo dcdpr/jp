@@ -135,7 +135,7 @@ fn platforms_are_named_as_node_names_them() {
 #[test]
 fn the_shell_names_a_login_shell_claude_code_does_not_run() {
     assert_eq!(
-        shell_description(Utf8Path::new("/bin/zsh"), "/run/current-system/sw/bin/fish"),
+        shell_description(Utf8Path::new("/bin/zsh"), "/usr/local/bin/fish"),
         "zsh (login shell: fish)"
     );
     assert_eq!(
