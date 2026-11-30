@@ -430,7 +430,6 @@ async fn cache_reconstruction() {
     assert_eq!(tokens(&off, "cache_creation_input_tokens"), 0);
 }
 
-const READ_NOTES: &str = "Read the notes.";
 const ASK_INVOICE: &str = "What is the active invoice ID? Answer with the ID only.";
 const ASK_AGAIN: &str = "Repeat the ID.";
 
@@ -477,10 +476,9 @@ fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
 /// its first request must read everything the first turn's request cached: the
 /// attached notes, the reply Claude Code inserted after them, and the context
 /// records JP writes after the first prompt.
-/// The first turn already has an exchange in its history, so its request ends
-/// on a user prompt rather than on Claude Code's `# Environment` system
-/// message, whose cache entry the API does not read back on the next turn
-/// (anthropics/anthropic-sdk-python#2080).
+/// The first turn is a single request, whose last cache breakpoint would sit on
+/// Claude Code's `# Environment` system message unless JP turns its
+/// mid-conversation system messages off (anthropics/anthropic-sdk-python#2080).
 ///
 /// Replayed, it proves the recorded traffic still decodes; the cache comparison
 /// only means something live.
@@ -514,21 +512,14 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     };
     let model = model_details(&"claude-sonnet-5-5".parse().unwrap());
 
-    let first = PreparedRequest::new(
-        &model,
-        notes_query(&tag, &[READ_NOTES, ASK_INVOICE], &["Done."]),
-    )
-    .unwrap();
+    let first = PreparedRequest::new(&model, notes_query(&tag, &[ASK_INVOICE], &[])).unwrap();
     let connection = connect(&first, scripts.next());
     let (answer, first_usage) = exchange(first, connection).await;
     assert_eq!(answer.trim(), "INV-1042");
 
     let second = PreparedRequest::new(
         &model,
-        notes_query(&tag, &[READ_NOTES, ASK_INVOICE, ASK_AGAIN], &[
-            "Done.",
-            answer.trim(),
-        ]),
+        notes_query(&tag, &[ASK_INVOICE, ASK_AGAIN], &[answer.trim()]),
     )
     .unwrap();
     let connection = connect(&second, scripts.next());

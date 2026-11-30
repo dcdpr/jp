@@ -261,8 +261,6 @@ and 5, and Haiku 5.5, on macOS and Linux with `SHELL` set.
 On other models and platforms, and when a subscription does not offer the
 requested model version and Claude Code answers with another one in its family,
 each turn writes the history to the cache again.
-When the first turn makes no tool call, the second turn can read only the system
-prompt and tools from the cache, once; later turns read the full history.
 An `@path` in a prompt reaches the model as written; Claude Code does not expand
 it into the file's contents.
 Editing, compacting, or forking a conversation changes its history, so the next
