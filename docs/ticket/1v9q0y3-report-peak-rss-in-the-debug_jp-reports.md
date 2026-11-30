@@ -28,6 +28,12 @@ wall-clock duration.
   the `ExitStatus` with `ExitStatusExt::from_raw`.
   `Handle::wait` must not call `Child::wait` afterward: once `wait4` has reaped
   the child, `Child::wait` fails with `ECHILD`.
+  Every path reaps exactly once through `wait4`.
+  When the last poll after the force-kill times out (a `jp` still alive
+  `reap_grace` after `SIGKILL`, such as one blocked in uninterruptible I/O),
+  block in `wait4(pid, &mut status, 0, &mut rusage)`.
+  That is the reap `Child::wait` performs on this path today, so the exit
+  status and peak RSS are kept.
 - **Do not use `getrusage(RUSAGE_CHILDREN)`.** That avoids changing the reap
   path, but it reports the highest peak RSS across all waited-for children of
   the tool process, including `cargo build` and `git` run before `jp`.
@@ -45,7 +51,8 @@ Merging them is not part of this ticket.
 
 - [ ] Populate `LaunchResult::peak_rss` on Unix from the reaped child's rusage,
       in bytes
-- [ ] Keep the shutdown ladder's behavior and its tests unchanged
+- [ ] Keep the shutdown ladder's behavior and its tests unchanged, including
+      the blocking reap after a force-kill whose last poll timed out
 - [ ] Show peak RSS in the Run section of the heap, sampling, and trace reports
 - [ ] Verify on macOS whether `ru_maxrss` includes waited-for descendants, and
       label the report line accordingly
