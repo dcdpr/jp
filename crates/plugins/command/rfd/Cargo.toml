@@ -43,6 +43,7 @@ comfort = { workspace = true }
 # Checks that the configuration `track` asks its plan query to run under names
 # keys `jp` knows.
 jp_config = { workspace = true }
+jp_tool = { workspace = true, features = ["fixtures"] }
 
 camino-tempfile = { workspace = true }
 toml = { workspace = true, features = ["parse", "serde"] }

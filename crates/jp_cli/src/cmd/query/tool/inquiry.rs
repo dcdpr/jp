@@ -11,7 +11,6 @@
 //! - Schema generation and answer extraction
 //! - The [`InquiryBackend`] trait for testability
 //! - [`LlmInquiryBackend`] for real LLM calls
-//! - `MockInquiryBackend` for tests
 //!
 //! See `docs/architecture/stateful-tool-inquiries.md` for the full design.
 
@@ -405,40 +404,6 @@ impl InquiryBackend for LlmInquiryBackend {
     }
 }
 
-/// Test double that returns pre-configured answers keyed by inquiry ID.
-#[cfg(test)]
-pub struct MockInquiryBackend {
-    answers: std::collections::HashMap<String, Value>,
-}
-
-#[cfg(test)]
-impl MockInquiryBackend {
-    pub fn new(answers: std::collections::HashMap<String, Value>) -> Self {
-        Self { answers }
-    }
-}
-
-#[cfg(test)]
-#[expect(
-    clippy::unused_async_trait_impl,
-    reason = "a test double implements the async trait synchronously"
-)]
-impl InquiryBackend for MockInquiryBackend {
-    async fn inquire(
-        &self,
-        _events: ConversationStream,
-        inquiry_id: &str,
-        _tool_name: &str,
-        _question: &Question,
-        _cancellation_token: CancellationToken,
-    ) -> Result<Value, InquiryError> {
-        self.answers
-            .get(inquiry_id)
-            .cloned()
-            .ok_or_else(|| InquiryError::Other(format!("No mock answer for inquiry: {inquiry_id}")))
-    }
-}
-
 /// The request text that puts `question` to the assistant.
 ///
 /// The question's preamble comes first: it is the tool's supporting material,
@@ -480,5 +445,4 @@ fn second_last_visible_event_index(events: &ConversationStream) -> Option<usize>
 }
 
 #[cfg(test)]
-#[path = "inquiry_tests.rs"]
-mod tests;
+pub(crate) mod tests;

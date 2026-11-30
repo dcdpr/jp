@@ -1,7 +1,7 @@
 use jp_config::{PartialAppConfig, model::id::PartialModelIdOrAliasConfig};
 
 use super::{DEFAULT_COUNT, IntoPartialAppConfig as _, MANUAL, MORE, Title, picker_rows};
-use crate::cli::parse_args;
+use crate::cli::tests::test_support::parse_args;
 
 /// Parse a `Title` from `jp conversation title <args>` for flag tests.
 fn parse_title(args: &[&str]) -> Title {

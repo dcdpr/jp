@@ -22,7 +22,9 @@ as it is.
   every label under it. `add_labels` then puts labels on. The labels neither
   names stay, so there is no need to read the ticket first.
 
-To add to the discussion instead, use `ticket_comment`.
+Use `ticket_edit` (rather than `ticket_comment`) to revise or correct a ticket
+created on the current branch that has not been merged yet. To add to the
+discussion on an existing ticket, use `ticket_comment`.
 """
 
 examples = """

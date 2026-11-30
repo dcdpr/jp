@@ -3,6 +3,7 @@ use std::{
     str::FromStr as _,
 };
 
+use assert_matches::assert_matches;
 use camino_tempfile::tempdir;
 use jp_config::PartialAppConfig;
 use jp_conversation::{
@@ -1510,11 +1511,11 @@ fn archive_refuses_when_the_archive_holds_the_conversation() {
 
     let error = storage.archive_conversation(&id).unwrap_err();
 
-    assert_eq!(error, Error::ConversationExists {
-        id,
-        from: live.clone(),
-        existing: archived.clone(),
-    });
+    assert_matches!(
+        error,
+        Error::ConversationExists { id: moved, from, existing }
+            if moved == id && from == live && existing == archived
+    );
     assert_eq!(fs::read_to_string(live.join(EVENTS_FILE)).unwrap(), "live");
     assert_eq!(
         fs::read_to_string(archived.join(EVENTS_FILE)).unwrap(),
@@ -1536,11 +1537,11 @@ fn unarchive_refuses_when_the_conversation_is_live() {
 
     let error = storage.unarchive_conversation(&id).unwrap_err();
 
-    assert_eq!(error, Error::ConversationExists {
-        id,
-        from: archived.clone(),
-        existing: live.clone(),
-    });
+    assert_matches!(
+        error,
+        Error::ConversationExists { id: moved, from, existing }
+            if moved == id && from == archived && existing == live
+    );
     assert_eq!(fs::read_to_string(live.join(EVENTS_FILE)).unwrap(), "live");
     assert_eq!(
         fs::read_to_string(archived.join(EVENTS_FILE)).unwrap(),
@@ -1586,13 +1587,13 @@ fn archive_and_unarchive_match_the_conversation_exactly() {
     let other_live = conv_dir_with(&conversations.join("176362575260"), "[]");
     let other_archived = conv_dir_with(&conversations.join(ARCHIVE_DIR).join("176362575261"), "[]");
 
-    assert_eq!(
+    assert_matches!(
         storage.archive_conversation(&id).unwrap_err(),
-        Error::ConversationNotFound(id)
+        Error::ConversationNotFound(missing) if missing == id
     );
-    assert_eq!(
+    assert_matches!(
         storage.unarchive_conversation(&id).unwrap_err(),
-        Error::ConversationNotFound(id)
+        Error::ConversationNotFound(missing) if missing == id
     );
     assert!(other_live.is_dir());
     assert!(other_archived.is_dir());

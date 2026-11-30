@@ -41,6 +41,7 @@ use std::{
 };
 
 use camino::Utf8PathBuf;
+use jp_clock::SystemClock;
 use jp_plugin::{
     log::{Level, Log as _, fields},
     message::{HostToPlugin, InitMessage, PluginToHost},
@@ -219,7 +220,8 @@ fn serve(
         });
 
         if !options.checkout.enabled {
-            let bridge = Bridge::new(client.clone(), outbox, Unguarded, options, state);
+            let clock = Arc::new(SystemClock);
+            let bridge = Bridge::new(client.clone(), outbox, Unguarded, options, state, clock);
             return bridge
                 .with_decider(decider)
                 .with_injector(injector)
@@ -228,7 +230,8 @@ fn serve(
         }
 
         let checkout = GitCheckout::open(&init.workspace.root, options.checkout.writable.clone())?;
-        let bridge = Bridge::new(client.clone(), outbox, checkout, options, state);
+        let clock = Arc::new(SystemClock);
+        let bridge = Bridge::new(client.clone(), outbox, checkout, options, state, clock);
         bridge
             .with_decider(decider)
             .with_injector(injector)

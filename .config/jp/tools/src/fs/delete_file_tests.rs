@@ -19,13 +19,6 @@ fn no_answers() -> Map<String, serde_json::Value> {
     Map::new()
 }
 
-fn unwrap_success(o: Outcome) -> String {
-    match o {
-        Outcome::Success { content } => content,
-        other => panic!("expected Success, got {other:?}"),
-    }
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn external_mount_delete_respects_capability() {
@@ -76,7 +69,7 @@ async fn external_mount_delete_respects_capability() {
     )
     .await
     .unwrap();
-    unwrap_success(result);
+    result.unwrap_content();
     assert!(!external_canonical.join("f.txt").exists());
 }
 
@@ -95,7 +88,7 @@ async fn deleting_last_root_level_file_preserves_workspace() {
         .await
         .unwrap();
 
-    let msg = unwrap_success(result);
+    let msg = result.unwrap_content();
     assert!(
         msg.starts_with("File deleted."),
         "unexpected message: {msg}"
@@ -129,7 +122,7 @@ async fn deleting_nested_file_removes_empty_parent() {
     .await
     .unwrap();
 
-    let msg = unwrap_success(result);
+    let msg = result.unwrap_content();
     assert!(
         msg.contains("Removed empty parent"),
         "expected parent-cleanup note in: {msg}"
@@ -158,7 +151,7 @@ async fn deleting_symlink_removes_the_link_entry() {
         .await
         .unwrap();
 
-    unwrap_success(result);
+    result.unwrap_content();
     // Link entry is gone; target file is untouched.
     assert!(std::fs::symlink_metadata(root.join("link.txt")).is_err());
     assert_eq!(
@@ -185,7 +178,7 @@ async fn deleting_dangling_symlink_succeeds() {
         .await
         .unwrap();
 
-    unwrap_success(result);
+    result.unwrap_content();
     assert!(std::fs::symlink_metadata(root.join("broken")).is_err());
 }
 
@@ -248,7 +241,7 @@ async fn leaves_an_emptied_parent_directory_a_deny_rule_closes() {
     .await
     .unwrap();
 
-    assert_eq!(unwrap_success(result), "File deleted.");
+    assert_eq!(result.unwrap_content(), "File deleted.");
     assert!(!root.join("docs/ticket/only.md").exists());
     assert!(
         root.join("docs/ticket").exists(),

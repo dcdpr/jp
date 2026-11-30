@@ -1,34 +1,13 @@
 use std::io;
 
 use camino::Utf8PathBuf;
-use camino_tempfile::{Utf8TempDir, tempdir};
 use indoc::indoc;
 use jp_process::{Ended, ExitCode, Finished, MockProcessRunner, ProcessOutput, ProcessSpec, Watch};
-use jp_tool::{Action, Context, Outcome};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::*;
-
-fn ctx() -> (Utf8TempDir, Context) {
-    let dir = tempdir().unwrap();
-    let ctx = Context {
-        root: dir.path().to_owned(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    };
-
-    (dir, ctx)
-}
-
-fn error_message(outcome: &Outcome) -> &str {
-    match outcome {
-        Outcome::Error { message, .. } => message,
-        _ => panic!("Expected Outcome::Error, got: {outcome:?}"),
-    }
-}
+use crate::tests::test_support::temp_context;
 
 fn name(name: &str) -> PackageSpec {
     PackageSpec::Name(name.to_owned())
@@ -111,7 +90,7 @@ fn an_unknown_extra_key_is_rejected() {
 
 #[test]
 fn single_package_updates_only_that_package() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .args(&["update", "--color=never", "serde"])
@@ -128,7 +107,7 @@ fn single_package_updates_only_that_package() {
 /// updated on its own to keep one bad name from discarding the others.
 #[test]
 fn each_package_gets_its_own_invocation() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .args(&["update", "--color=never", "serde"])
@@ -148,7 +127,7 @@ fn each_package_gets_its_own_invocation() {
 
 #[test]
 fn pinned_package_is_updated_with_precise() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .args(&["update", "--color=never", "serde", "--precise", "1.0.210"])
@@ -163,7 +142,7 @@ fn pinned_package_is_updated_with_precise() {
 
 #[test]
 fn each_pinned_package_gets_its_own_version() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .args(&["update", "--color=never", "serde", "--precise", "1.0.210"])
@@ -187,7 +166,7 @@ fn each_pinned_package_gets_its_own_version() {
 /// bumps.
 #[test]
 fn packages_are_updated_in_request_order() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     fs::write(ctx.root.join("Cargo.lock"), "version = 4\n").unwrap();
 
     let runner = MockProcessRunner::builder()
@@ -211,7 +190,7 @@ fn packages_are_updated_in_request_order() {
 
 #[test]
 fn lockfile_changes_are_reported_as_a_diff() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let lockfile = ctx.root.join("Cargo.lock");
     fs::write(&lockfile, indoc! {r#"
             [[package]]
@@ -263,7 +242,7 @@ fn lockfile_changes_are_reported_as_a_diff() {
 
 #[test]
 fn an_unchanged_lockfile_produces_no_diff() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     fs::write(ctx.root.join("Cargo.lock"), "version = 4\n").unwrap();
 
     let runner = MockProcessRunner::builder()
@@ -279,7 +258,7 @@ fn an_unchanged_lockfile_produces_no_diff() {
 
 #[test]
 fn nothing_reported_and_nothing_changed_says_so() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     fs::write(ctx.root.join("Cargo.lock"), "version = 4\n").unwrap();
 
     let runner = MockProcessRunner::builder()
@@ -295,7 +274,7 @@ fn nothing_reported_and_nothing_changed_says_so() {
 
 #[test]
 fn a_failing_package_does_not_stop_the_others() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .args(&["update", "--color=never", "srde"])
@@ -320,7 +299,7 @@ fn a_failing_package_does_not_stop_the_others() {
 
 #[test]
 fn a_failed_pinned_package_is_reported_with_its_version() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .args(&["update", "--color=never", "serde"])
@@ -348,7 +327,7 @@ fn a_failed_pinned_package_is_reported_with_its_version() {
 
 #[test]
 fn every_package_failing_is_an_error() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .returns(ProcessOutput {
@@ -364,7 +343,7 @@ fn every_package_failing_is_an_error() {
         });
 
     let result = cargo_update_impl(&ctx.root, &[name("srde"), name("tokoi")], &runner).unwrap();
-    assert_eq!(error_message(&result), indoc! {"
+    assert_eq!(result.unwrap_error_message(), indoc! {"
             cargo update failed:
             * srde: error: package ID specification `srde` did not match any packages
             * tokoi: error: package ID specification `tokoi` did not match any packages"});
@@ -372,42 +351,45 @@ fn every_package_failing_is_an_error() {
 
 #[test]
 fn no_packages_is_rejected_without_running_cargo() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result = cargo_update_impl(&ctx.root, &[], &runner).unwrap();
-    assert_eq!(error_message(&result), "At least one package is required.");
+    assert_eq!(
+        result.unwrap_error_message(),
+        "At least one package is required."
+    );
 }
 
 #[test]
 fn package_name_looking_like_a_flag_is_rejected_without_running_cargo() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result = cargo_update_impl(&ctx.root, &[name("--workspace")], &runner).unwrap();
     assert_eq!(
-        error_message(&result),
+        result.unwrap_error_message(),
         "Invalid package name '--workspace': must not start with '-'."
     );
 }
 
 #[test]
 fn blank_package_name_is_rejected_without_running_cargo() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result = cargo_update_impl(&ctx.root, &[name("  ")], &runner).unwrap();
-    assert_eq!(error_message(&result), "Empty package name.");
+    assert_eq!(result.unwrap_error_message(), "Empty package name.");
 }
 
 #[test]
 fn version_looking_like_a_flag_is_rejected_without_running_cargo() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result = cargo_update_impl(&ctx.root, &[pinned("serde", "-Zfoo")], &runner).unwrap();
     assert_eq!(
-        error_message(&result),
+        result.unwrap_error_message(),
         "Invalid version '-Zfoo': must not start with '-'."
     );
 }
@@ -416,12 +398,12 @@ fn version_looking_like_a_flag_is_rejected_without_running_cargo() {
 /// invocation, so nothing is left half-applied.
 #[test]
 fn an_invalid_package_rejects_the_whole_call() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result = cargo_update_impl(&ctx.root, &[name("serde"), name("-x")], &runner).unwrap();
     assert_eq!(
-        error_message(&result),
+        result.unwrap_error_message(),
         "Invalid package name '-x': must not start with '-'."
     );
 }

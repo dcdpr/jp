@@ -1,7 +1,7 @@
-use std::{fs, sync::Arc, time::Duration};
+use std::{fs, sync::Arc};
 
 use camino_tempfile::tempdir;
-use chrono::{DateTime, Utc};
+use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig, assignment::KvAssignment, conversation::DefaultConversationId,
 };
@@ -17,11 +17,8 @@ use crate::{
     cmd::{conversation_id::FlagIds, target::ConversationTarget},
     config_pipeline::build_partial_from_cfg_args,
     ctx::Ctx,
+    tests::test_support::make_id,
 };
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(secs)).unwrap()
-}
 
 fn kv(s: &str) -> KeyValueOrPath {
     KeyValueOrPath::KeyValue(s.parse::<KvAssignment>().unwrap())
@@ -65,6 +62,7 @@ fn setup(
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     (ctx, tmp)

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{BearDb, schema};
+use crate::{BearDb, db::tests::test_support::test_db, schema};
 
 /// Notes for [`a_date_filter_is_applied_before_the_fts_limit`]: how many times
 /// each repeats the search term, and the day it was created.
@@ -136,7 +136,7 @@ fn a_cutoff_that_would_mean_another_day_is_refused() {
 
 #[test]
 fn search_by_content() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search(&db, vec!["productivity"]);
 
     assert_eq!(results.len(), 1);
@@ -146,7 +146,7 @@ fn search_by_content() {
 
 #[test]
 fn search_with_tag_filter() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["25-minute".into()],
         tags: vec!["productivity".into()],
@@ -159,7 +159,7 @@ fn search_with_tag_filter() {
 
 #[test]
 fn search_with_tag_filter_no_match() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["productivity".into()],
         tags: vec!["personal".into()],
@@ -171,7 +171,7 @@ fn search_with_tag_filter_no_match() {
 
 #[test]
 fn line_hits_reports_matching_line_numbers() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["capturing".into()],
         ..Default::default()
@@ -186,14 +186,14 @@ fn line_hits_reports_matching_line_numbers() {
 
 #[test]
 fn search_excludes_trashed() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search(&db, vec!["trashed"]);
     assert!(results.is_empty());
 }
 
 #[test]
 fn search_includes_archived_but_suppresses_content() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search(&db, vec!["archivedterm"]);
 
     assert_eq!(results.len(), 1);
@@ -234,7 +234,7 @@ fn archived_xml_marks_archived_and_omits_content() {
 
 #[test]
 fn title_exact_match_ranks_first() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     // "Shopping List" is both a title and appears nowhere else.
     // "Pomodoro Technique" is a title.
     // Search for a term that matches a title exactly vs content.
@@ -246,7 +246,7 @@ fn title_exact_match_ranks_first() {
 
 #[test]
 fn title_match_ranks_above_content_match() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     // "productivity" appears in note-1 title ("Getting Things Done" doesn't
     // contain it) but IS in the content. Actually, let's search for
     // something that matches one note's title and another's content.
@@ -266,7 +266,7 @@ fn title_match_ranks_above_content_match() {
 
 #[test]
 fn result_limit() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["e".into()], // broad query, matches multiple notes
         limit: 1,
@@ -346,7 +346,7 @@ fn xml_lists_all_line_hits() {
 
 #[test]
 fn fts_mode_word_search() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["productivity".into()],
         mode: SearchMode::Fts,
@@ -358,7 +358,7 @@ fn fts_mode_word_search() {
 
 #[test]
 fn like_mode_substring() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     // "prod" is a substring, not a full word — LIKE matches, FTS5 wouldn't
     let results = search_with(&db, &SearchParams {
         queries: vec!["prod".into()],
@@ -371,7 +371,7 @@ fn like_mode_substring() {
 
 #[test]
 fn fts_mode_with_tag_filter() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["intervals".into()],
         tags: vec!["productivity".into()],
@@ -384,7 +384,7 @@ fn fts_mode_with_tag_filter() {
 
 #[test]
 fn fts_mode_tag_filter_excludes() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     // "productivity" matches note-1 content, but note-1 isn't tagged "personal"
     let results = search_with(&db, &SearchParams {
         queries: vec!["productivity".into()],
@@ -397,7 +397,7 @@ fn fts_mode_tag_filter_excludes() {
 
 #[test]
 fn auto_falls_back_to_like_for_short_queries() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     // "pr" is too short for FTS5 word match (no standalone word "pr")
     // and too short for trigram (< 3 chars), so Auto falls back to LIKE
     let results = search_with(&db, &SearchParams {
@@ -410,7 +410,7 @@ fn auto_falls_back_to_like_for_short_queries() {
 
 #[test]
 fn auto_uses_fts_when_available() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     // "productivity" is a full word — FTS5 should handle it directly
     let results = search_with(&db, &SearchParams {
         queries: vec!["productivity".into()],
@@ -422,7 +422,7 @@ fn auto_uses_fts_when_available() {
 
 #[test]
 fn wildcard_query_with_tag_filter() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["*".into()],
         tags: vec!["productivity".into()],
@@ -437,7 +437,7 @@ fn wildcard_query_with_tag_filter() {
 
 #[test]
 fn wildcard_query_with_nested_tag_filter() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["*".into()],
         tags: vec!["projects/jp".into()],
@@ -449,7 +449,7 @@ fn wildcard_query_with_nested_tag_filter() {
 
 #[test]
 fn nested_tag_filter_with_content_query() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["capturing".into()],
         tags: vec!["projects/jp".into()],
@@ -461,7 +461,7 @@ fn nested_tag_filter_with_content_query() {
 
 #[test]
 fn nested_tag_filter_excludes_untagged() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     // note-2 has "intervals" but is NOT tagged projects/jp
     let results = search_with(&db, &SearchParams {
         queries: vec!["intervals".into()],
@@ -473,7 +473,7 @@ fn nested_tag_filter_excludes_untagged() {
 
 #[test]
 fn result_carries_tags_and_timestamps() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search(&db, vec!["productivity"]);
 
     assert_eq!(results.len(), 1);
@@ -489,7 +489,7 @@ fn result_carries_tags_and_timestamps() {
 /// note-1 and note-2 both carry `productivity`, a day apart.
 #[test]
 fn created_after_drops_notes_older_than_the_cutoff() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["*".into()],
         tags: vec!["productivity".into()],
@@ -507,7 +507,7 @@ fn created_after_drops_notes_older_than_the_cutoff() {
 /// prefix of every time on it and so cannot tell `>=` from `>`.
 #[test]
 fn created_after_keeps_a_note_created_exactly_on_the_cutoff() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["*".into()],
         created_after: Some("2001-01-03 00:00:00".parse().unwrap()),
@@ -526,7 +526,7 @@ fn created_after_keeps_a_note_created_exactly_on_the_cutoff() {
 
 #[test]
 fn created_after_beyond_every_note_matches_nothing() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["*".into()],
         created_after: Some("2026-01-01".parse().unwrap()),
@@ -576,7 +576,7 @@ fn a_date_filter_is_applied_before_the_fts_limit() {
 /// expected order is fully determined.
 #[test]
 fn queryless_results_come_back_newest_first() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search_with(&db, &SearchParams {
         queries: vec!["*".into()],
         created_after: Some("2001-01-02".parse().unwrap()),
@@ -593,7 +593,7 @@ fn title_only_match_previews_first_content_line() {
     // Bear notes typically embed the title in the first content line too,
     // so test data: query for "Shopping" which matches note-3 title; first
     // content line is "Eggs".
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let results = search(&db, vec!["Shopping"]);
 
     assert_eq!(results.len(), 1);

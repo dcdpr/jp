@@ -1,5 +1,9 @@
 //! Integration tests for filesystem access checks, including the external
 //! symlink resolution and nested-escape boundary introduced by RFD D43.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use camino::Utf8PathBuf;
 use jp_tool::{AccessPolicy, Action, Capability, Context, FsAccessError, FsRule};

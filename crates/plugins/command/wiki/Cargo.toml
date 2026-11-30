@@ -38,6 +38,7 @@ serde_json = { workspace = true, features = ["std"] }
 site-revision = { workspace = true }
 
 [dev-dependencies]
+jp_tool = { workspace = true, features = ["fixtures"] }
 # The style a test formats pages in.
 comfort = { workspace = true }
 

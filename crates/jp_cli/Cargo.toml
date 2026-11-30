@@ -22,6 +22,7 @@ jp_attachment_github = { workspace = true }
 jp_attachment_http_content = { workspace = true }
 jp_attachment_internal = { workspace = true }
 jp_attachment_mcp_resources = { workspace = true }
+jp_clock = { workspace = true }
 jp_config = { workspace = true }
 jp_conversation = { workspace = true }
 jp_credentials = { workspace = true }
@@ -70,6 +71,7 @@ humantime = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
 indoc = { workspace = true }
 inquire = { workspace = true, features = ["crossterm"] }
+jiff = { workspace = true }
 minijinja = { workspace = true }
 quick-xml = { workspace = true, features = ["serialize"] }
 rand = { workspace = true, features = ["thread_rng"] }
@@ -124,11 +126,16 @@ windows-sys = { workspace = true, features = [
 chrono = { workspace = true }
 
 [dev-dependencies]
+jp_clock = { workspace = true, features = ["mock"] }
+jp_config = { workspace = true, features = ["fixtures"] }
+jp_conversation = { workspace = true, features = ["fixtures"] }
 jp_process = { workspace = true, features = ["mock"] }
 # A terminal model, so the reasoning window is asserted against what a
 # terminal shows rather than the bytes it was sent.
 jp_pty = { workspace = true }
+jp_storage = { workspace = true, features = ["fixtures"] }
 jp_test = { workspace = true }
+jp_workspace = { workspace = true, features = ["fixtures"] }
 
 assert_matches = { workspace = true }
 camino-tempfile = { workspace = true }

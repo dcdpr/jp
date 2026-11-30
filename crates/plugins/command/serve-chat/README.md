@@ -328,6 +328,8 @@ Each unknown sender is printed at most once per run.
 
 `rollover` controls when each chat starts a new conversation: `daily` (default)
 or a weekday name such as `sunday` for weekly rollover.
+A day starts at midnight in the bridge's time zone: `TZ` when it is set, the
+system setting otherwise.
 `conversation_ttl` must be at least as long as the rollover period (`24h` for
 daily, `7d` for weekly).
 

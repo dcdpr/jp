@@ -44,8 +44,13 @@ items = [
     (`//`).\
     """,
     """\
-    Unit tests should be isolated into a separate file named with the `_tests` suffix, using the \
-    `path` attribute to specify the file path next to the under-test module.\
+    Test code lives in test files, never in production files (W-0e0vd74). A module `foo.rs` ends \
+    with a single `#[cfg(test)] #[path = "foo_tests.rs"] mod tests;` for one test module, or a \
+    bare `#[cfg(test)] mod tests;` loading `foo/tests.rs`, which declares the other test modules \
+    with `#[path]`. Helpers and test doubles other modules' tests share go in \
+    `foo/test_support.rs`, declared from `foo/tests.rs`. No other `#[cfg(test)]` or `cfg!(test)` \
+    appears in a production file: inject the dependency instead. `just lint-ci` runs \
+    `test-layout`, which reports every breach.\
     """,
     "Run `cargo_format` and `cargo_check` to format code and doc comments and verify lints.",
     """\

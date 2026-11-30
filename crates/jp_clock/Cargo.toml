@@ -1,0 +1,25 @@
+[package]
+name = "jp_clock"
+
+authors.workspace = true
+description.workspace = true
+documentation.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[features]
+# `ManualClock`, for other crates' tests to set and advance the time.
+mock = []
+
+[dependencies]
+jiff = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

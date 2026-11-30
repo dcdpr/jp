@@ -537,6 +537,7 @@ fn cap(text: &str) -> String {
     )
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "drive_tests.rs"]
 mod tests;

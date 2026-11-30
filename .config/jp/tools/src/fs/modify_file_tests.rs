@@ -1,24 +1,20 @@
 use std::fs;
 
 use assert_matches::assert_matches;
-use camino_tempfile::{Utf8TempDir, tempdir};
 use indoc::indoc;
 use jp_process::{Ended, ExitCode, Finished, ProcessOutput, ProcessSpec, Watch};
 use jp_tool::Action;
 use serde_json::{Map, Value};
 
 use super::*;
+use crate::tests::test_support::temp_context;
 
-fn ctx() -> (Utf8TempDir, Context) {
-    let dir = tempdir().unwrap();
-    let ctx = Context {
-        root: dir.path().to_path_buf(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    };
-    (dir, ctx)
+impl PatternOutcome {
+    /// An applied outcome that captured nothing, as a literal pattern always
+    /// does.
+    fn applied() -> Self {
+        Self::Applied { matches: vec![] }
+    }
 }
 
 fn pat(old: &str, new: &str) -> Vec<Pattern> {
@@ -70,7 +66,7 @@ fn run_modify_with(
     regex: bool,
     answers: &Map<String, Value>,
 ) -> (ToolResult, String) {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let file_path = ctx.root.join("test.txt");
     fs::write(&file_path, content).unwrap();
     let result = fs_modify_file_impl(
@@ -1153,7 +1149,7 @@ mod fs_modify_file {
 
     #[test]
     fn test_confirmation_flow() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         let file = "test.txt";
         fs::write(ctx.root.join(file), "Hello World").unwrap();
 
@@ -1266,7 +1262,7 @@ mod fs_modify_file {
 
     #[test]
     fn test_blocked_regex_flow() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         let file = "test.txt";
         fs::write(ctx.root.join(file), "hello\nworld\n").unwrap();
 
@@ -1361,7 +1357,7 @@ mod fs_modify_file {
 
     #[test]
     fn test_dirty_file_flow() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         let file = "test.txt";
         fs::write(ctx.root.join(file), "hello world").unwrap();
 
@@ -1459,7 +1455,7 @@ mod fs_modify_file {
 
     #[test]
     fn test_no_path_anywhere_is_error() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         fs::write(ctx.root.join("test.txt"), "hello").unwrap();
 
         let result = fs_modify_file_impl(
@@ -1486,7 +1482,7 @@ mod per_pattern_paths {
 
     #[test]
     fn test_pattern_with_own_paths() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         fs::write(ctx.root.join("a.txt"), "hello world").unwrap();
         fs::write(ctx.root.join("b.txt"), "hello world").unwrap();
 
@@ -1529,7 +1525,7 @@ mod per_pattern_paths {
 
     #[test]
     fn test_mixed_default_and_per_pattern_paths() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         fs::write(ctx.root.join("default.txt"), "aaa bbb").unwrap();
         fs::write(ctx.root.join("other.txt"), "ccc ddd").unwrap();
 
@@ -1576,7 +1572,7 @@ mod per_pattern_paths {
 
     #[test]
     fn test_sequential_patterns_same_file_via_paths() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         fs::write(ctx.root.join("f.txt"), "aaa bbb ccc").unwrap();
 
         let patterns = vec![
@@ -1617,7 +1613,7 @@ mod per_pattern_paths {
 
     #[test]
     fn test_pattern_not_found_in_any_target() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         fs::write(ctx.root.join("a.txt"), "hello").unwrap();
         fs::write(ctx.root.join("b.txt"), "world").unwrap();
 
@@ -1661,7 +1657,7 @@ mod per_pattern_paths {
 
     #[test]
     fn test_applied_if_found_in_at_least_one_file() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         fs::write(ctx.root.join("a.txt"), "hello").unwrap();
         fs::write(ctx.root.join("b.txt"), "world").unwrap();
 
@@ -1697,7 +1693,7 @@ mod per_pattern_paths {
 
     #[test]
     fn test_nonexistent_file_in_pattern_paths() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
 
         let patterns = vec![Pattern {
             old: "hello".to_owned(),
@@ -1795,7 +1791,7 @@ mod auto_approve {
     /// Small edit with heuristics enabled: auto-approved, no inquiry.
     #[test]
     fn test_small_edit_auto_approved() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         let file = "test.txt";
         fs::write(ctx.root.join(file), "hello world\n").unwrap();
 
@@ -1825,7 +1821,7 @@ mod auto_approve {
     /// triggers the inquiry.
     #[test]
     fn test_small_edit_without_heuristics_triggers_inquiry() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         let file = "test.txt";
         fs::write(ctx.root.join(file), "hello world\n").unwrap();
 
@@ -1851,7 +1847,7 @@ mod auto_approve {
     /// even with heuristics on.
     #[test]
     fn test_large_edit_still_triggers_inquiry() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         let file = "test.txt";
         let content = (0..50)
             .map(|i| format!("line {i} content"))
@@ -1880,7 +1876,7 @@ mod auto_approve {
     /// Custom thresholds via options.
     #[test]
     fn test_custom_thresholds() {
-        let (_dir, ctx) = ctx();
+        let (_dir, ctx) = temp_context();
         let file = "test.txt";
         // 20-line file, change 5 lines (25% ratio, 10 changed lines).
         let content = (0..20)

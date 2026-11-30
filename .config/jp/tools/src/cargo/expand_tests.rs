@@ -28,7 +28,7 @@ fn test_cargo_expand_success() {
     let result =
         cargo_expand_impl(&ctx.root, "-W warnings", None, "main", None, false, &runner).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), indoc::indoc! {r#"
+    assert_eq!(result.unwrap_content(), indoc::indoc! {r#"
             ```rust
             fn main() {
                 {

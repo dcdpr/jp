@@ -452,26 +452,6 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelDetails>> = LazyLock::new(|| {
     ])
 });
 
-#[cfg(test)]
-impl Cerebras {
-    /// Build the Cerebras wire request for `query` and serialize it to JSON
-    /// without sending.
-    /// Test-only seam for snapshotting request construction (notably compaction
-    /// projection) across providers.
-    #[expect(
-        clippy::unused_self,
-        reason = "uniform per-provider seam; only some providers read instance state"
-    )]
-    pub(crate) fn request_value(
-        &self,
-        model: &ModelDetails,
-        query: ChatQuery,
-    ) -> Result<serde_json::Value> {
-        let (request, _) = create_request(model, query)?;
-        Ok(request)
-    }
-}
-
 fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(Value, bool)> {
     let ChatQuery {
         thread,
@@ -1005,35 +985,5 @@ fn handle_sse_event_sync(
     }
 }
 
-/// Cerebras's recorded-test route.
 #[cfg(test)]
-pub(crate) static TEST_SUPPORT: super::ApiOnlyTestSupport = super::ApiOnlyTestSupport(&API_ROUTE);
-
-#[cfg(test)]
-static API_ROUTE: super::ApiTestRoute = super::ApiTestRoute {
-    id: ProviderId::Cerebras,
-    base_url: |config| config.cerebras.base_url.clone(),
-    set_base_url: |config, url| config.cerebras.base_url = url,
-    use_replay_credentials: |config| {
-        config.cerebras.api_key_env = super::replay_credential_env().into();
-    },
-    model: || ModelDetails {
-        id: "cerebras/gpt-oss-120b".parse().unwrap(),
-        display_name: Some("GPT-OSS 120B".to_owned()),
-        context_window: Some(131_072),
-        max_output_tokens: Some(40_960),
-        reasoning: Some(
-            ReasoningDetails::leveled(false, true, true, true, false, false).always_on(),
-        ),
-        knowledge_cutoff: None,
-        deprecated: None,
-        structured_output: Some(true),
-        prefill: None,
-        subscription: None,
-        features: vec![],
-    },
-};
-
-#[cfg(test)]
-#[path = "cerebras_tests.rs"]
-mod tests;
+pub(super) mod tests;

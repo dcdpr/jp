@@ -5,10 +5,14 @@ use jp_test::mock::{MockServer, POST};
 use jp_tool::{ToolDefinition, ToolDocs};
 use serde_json::{Value, json};
 
-use super::{get_provider, openai::parameters_with_decoding};
 use crate::{
-    EventStream, decoding::ArgumentDecoders, event::Event, event_builder::EventBuilder,
-    model::ModelDetails, query::ChatQuery,
+    EventStream,
+    decoding::ArgumentDecoders,
+    event::Event,
+    event_builder::EventBuilder,
+    model::ModelDetails,
+    provider::{get_provider, openai::parameters_with_decoding},
+    query::ChatQuery,
 };
 
 async fn assemble(schema: &Value, strict: bool, arguments: &str) -> Value {

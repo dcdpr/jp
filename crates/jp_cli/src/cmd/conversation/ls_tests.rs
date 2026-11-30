@@ -1,6 +1,7 @@
 use std::{fs, sync::Arc};
 
 use camino_tempfile::tempdir;
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_printer::{OutputFormat, OutputWidth, Printer, SharedBuffer};
 use jp_storage::backend::FsStorageBackend;
@@ -29,6 +30,7 @@ fn setup(
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     for (id, conversation) in conversations {
@@ -84,6 +86,7 @@ fn an_archived_conversation_that_fails_to_load_is_reported() {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     Ls {
@@ -128,6 +131,7 @@ fn the_live_listing_does_not_report_the_archive() {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     ls().run(&mut ctx, &[]).unwrap();

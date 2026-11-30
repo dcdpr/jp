@@ -185,6 +185,7 @@ pub(crate) fn describe_failure(
     message
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "driver_tests.rs"]
 mod tests;

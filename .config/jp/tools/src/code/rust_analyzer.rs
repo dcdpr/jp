@@ -199,7 +199,7 @@ pub fn is_test_module(name: &str) -> bool {
 
 /// Return whether a workspace-relative path is a test or benchmark file by
 /// naming convention (`tests/`, `benches/`, `test.rs`, `tests.rs`, `*_test.rs`,
-/// or `*_tests.rs`).
+/// `*_tests.rs`, or `test_support.rs`).
 #[must_use]
 pub fn is_test_path(path: &str) -> bool {
     let mut components = path.split('/').collect::<Vec<_>>();
@@ -210,6 +210,7 @@ pub fn is_test_path(path: &str) -> bool {
         .iter()
         .any(|dir| matches!(*dir, "tests" | "benches"))
         || is_test_module(stem)
+        || stem == "test_support"
         || stem.ends_with("_tests")
         || stem.ends_with("_test")
 }

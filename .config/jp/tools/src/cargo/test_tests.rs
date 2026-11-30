@@ -241,8 +241,7 @@ fn a_run_matching_only_browser_tests_succeeds() {
 
     let result = combine(host, Some(browser_passed()))
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert_eq!(
         result,
@@ -383,8 +382,7 @@ fn a_note_follows_what_the_run_says() {
 
     let noted = with_note(passed, Some("Browser tests: 3 passed, in a-ui.".to_owned()))
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert_eq!(
         noted,
@@ -418,8 +416,7 @@ fn test_cargo_test_success() {
         &runner,
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert_eq!(result, "Ran 1/1 tests, of which 0 failed.\n");
 }
@@ -450,8 +447,7 @@ fn test_cargo_test_with_failure() {
         &runner,
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert_eq!(result, indoc::indoc! {"
             Ran 1/1 tests, of which 1 failed.

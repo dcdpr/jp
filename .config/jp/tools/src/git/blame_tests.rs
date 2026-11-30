@@ -406,8 +406,7 @@ fn basic_blame_call() {
 
     let content = git_blame_impl(dir.path(), "src/foo.rs", 42, 44, None, false, &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert!(content.contains("<git_blame>"));
     assert!(content.contains(&format!("hash: {SHA_ALICE}")));
@@ -448,8 +447,7 @@ fn blame_with_revision_and_whitespace_flag() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("<revision>HEAD~3</revision>"));
 }
@@ -469,8 +467,7 @@ fn empty_blame_output() {
     let runner = MockProcessRunner::success("");
     let content = git_blame_impl(dir.path(), "src/foo.rs", 1, 10, None, false, &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
     assert_eq!(
         content,
         "No blame information returned for the specified range."

@@ -248,26 +248,6 @@ fn map_event(
     events
 }
 
-#[cfg(test)]
-impl Ollama {
-    /// Build the Ollama wire request for `query` and serialize it to JSON
-    /// without sending.
-    /// Test-only seam for snapshotting request construction (notably compaction
-    /// projection) across providers.
-    #[expect(
-        clippy::unused_self,
-        reason = "uniform per-provider seam; only some providers read instance state"
-    )]
-    pub(crate) fn request_value(
-        &self,
-        model: &ModelDetails,
-        query: ChatQuery,
-    ) -> Result<serde_json::Value> {
-        let (request, _) = create_request(model, query)?;
-        Ok(serde_json::to_value(request)?)
-    }
-}
-
 #[expect(clippy::too_many_lines)]
 fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessageRequest, bool)> {
     let ChatQuery {
@@ -567,21 +547,5 @@ impl From<OllamaError> for StreamError {
     }
 }
 
-/// Ollama's recorded-test route.
-///
-/// A local server needs no credential, so replay leaves configuration alone.
 #[cfg(test)]
-pub(crate) static TEST_SUPPORT: super::ApiOnlyTestSupport = super::ApiOnlyTestSupport(&API_ROUTE);
-
-#[cfg(test)]
-static API_ROUTE: super::ApiTestRoute = super::ApiTestRoute {
-    id: ProviderId::Ollama,
-    base_url: |config| config.ollama.base_url.clone(),
-    set_base_url: |config, url| config.ollama.base_url = url,
-    use_replay_credentials: |_| {},
-    model: || ModelDetails::empty("ollama/qwen3.5:9b".parse().unwrap()),
-};
-
-#[cfg(test)]
-#[path = "ollama_tests.rs"]
-mod tests;
+pub(super) mod tests;

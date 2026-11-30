@@ -40,6 +40,7 @@ pub(crate) fn with_termination_note(report: String, result: &launch::LaunchResul
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "util_tests.rs"]
 mod tests;

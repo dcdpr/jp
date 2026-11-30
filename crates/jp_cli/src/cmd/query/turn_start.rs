@@ -14,7 +14,7 @@ use jp_attachment::Attachment;
 use jp_config::{AppConfig, assistant::tool_choice::ToolChoice};
 use jp_conversation::{ConversationStream, EventId, event::ChatRequest};
 use jp_inquire::prompt::TerminalPromptBackend;
-use jp_llm::{DynProvider, provider};
+use jp_llm::DynProvider;
 use jp_mcp::{
     StartupSet,
     server::{
@@ -50,6 +50,7 @@ use crate::{
             tool::{admit_turn_plugins, without_unadmitted_plugins},
         },
     },
+    ctx::ProviderFactory,
     error::{Error, Result},
     signals::{SignalRouter, TurnInterrupt},
 };
@@ -133,8 +134,8 @@ impl Query {
             provider.mcp_tool_metadata(&model),
         )
         .await?;
-        // What the service advertises, which is what the provider is shown: a
-        // fan-out tool appears with its envelope.
+        // Use the definitions advertised by the service (which wrap fan-out
+        // tools in their batch envelope) for the provider request.
         let tools = executor_source.advertised();
         let tool_coordinator =
             ToolCoordinator::new(cfg.conversation.tools.clone(), Box::new(executor_source))
@@ -232,8 +233,8 @@ pub(crate) struct TurnInputs {
     /// reached through here.
     interrupts: TurnInterrupts,
 
-    #[cfg(test)]
-    stubbed_provider: Option<Arc<dyn DynProvider>>,
+    /// Builds the provider for the turn's model.
+    providers: Arc<dyn ProviderFactory>,
 }
 
 impl TurnInputs {
@@ -310,8 +311,7 @@ impl TurnInputs {
             pending_trim,
             config,
             interrupts,
-            #[cfg(test)]
-            stubbed_provider: ctx.stubbed_provider.clone(),
+            providers: ctx.providers.clone(),
         })
     }
 
@@ -392,16 +392,8 @@ impl TurnInputs {
         // messages, etc.) before sending the stream to the provider.
         lock.as_mut().update_events(ConversationStream::sanitize);
 
-        #[cfg(test)]
-        let stubbed = self.stubbed_provider;
-        #[cfg(not(test))]
-        let stubbed = None;
-        let provider = if let Some(provider) = stubbed {
-            provider
-        } else {
-            let provider_id = cfg.assistant.model.id.resolved().provider;
-            Arc::from(provider::get_provider(provider_id, &cfg.providers.llm)?)
-        };
+        let provider_id = cfg.assistant.model.id.resolved().provider;
+        let provider = self.providers.provider(provider_id, &cfg.providers.llm)?;
 
         Query::run_turn(
             cfg,

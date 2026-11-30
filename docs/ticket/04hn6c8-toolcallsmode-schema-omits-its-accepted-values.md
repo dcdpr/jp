@@ -25,14 +25,14 @@ whose whole vocabulary is four fixed strings.
 It is the only `string_default()` in `jp_config`.
 Its sibling on the same rule, `ReasoningMode`, derives `ConfigEnum`, which
 generates `schema.enumerable(EnumType::from_fields(...))`
-(`crates/contrib/schematic_macros/src/config_enum/mod.rs:270-280`) and does
-carry its variants.
+(`crates/contrib/schematic_macros/src/config_enum.rs:270-280`) and does carry
+its variants.
 The two keys sit next to each other in `CompactionRuleConfig` and describe their
 values to a schema consumer differently.
 
 ## Why it is hand-written
 
-Not an oversight to delete — `FromStr` accepts two or three spellings per
+Not an oversight to delete: `FromStr` accepts two or three spellings per
 variant:
 
 | Variant          | Accepted                                     |
@@ -87,7 +87,7 @@ of the schema.
 
 The gap is in what JP tells external tooling.
 There is no generated `AppConfig` schema checked into the repository today, so
-nothing is currently shipping the wrong thing — the cost is paid the first time
+nothing is currently shipping the wrong thing; the cost is paid the first time
 something consumes it.
 
 ## Why it is filed rather than fixed in place

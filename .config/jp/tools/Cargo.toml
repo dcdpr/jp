@@ -59,6 +59,7 @@ windows-sys = { workspace = true, features = [
 
 [dev-dependencies]
 jp_process = { workspace = true, features = ["mock"] }
+jp_tool = { workspace = true, features = ["fixtures"] }
 
 assert_matches = { workspace = true }
 camino-tempfile = { workspace = true }

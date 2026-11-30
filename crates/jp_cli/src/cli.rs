@@ -128,33 +128,6 @@ pub(crate) fn unread_subcommand(name: &str) -> clap::Error {
     )
 }
 
-/// Two sets of arguments declared on the same command.
-#[cfg(test)]
-impl<A: CommandArgs, B: CommandArgs> CommandArgs for (A, B) {
-    fn augment(cmd: Command) -> Command {
-        B::augment(A::augment(cmd))
-    }
-
-    fn from_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
-        Ok((A::from_matches(matches)?, B::from_matches(matches)?))
-    }
-}
-
-/// Parse `args` into `T`, on a command named `test` declaring nothing else.
-///
-/// # Errors
-///
-/// Returns clap's error for arguments that do not match, or the error `T`
-/// reports reading them back.
-#[cfg(test)]
-pub(crate) fn parse_args<T: CommandArgs>(args: &[&str]) -> Result<T, clap::Error> {
-    let argv = ["test"].iter().chain(args).map(OsString::from).collect();
-    let mut cmd = T::augment(Command::new("test"));
-    let (matches, spelling) = match_argv(&mut cmd, argv)?;
-
-    T::from_spelled_matches(&matches, &spelling).map_err(|error| error.format(&mut cmd))
-}
-
 /// Match `argv` against `cmd`, and record how each option's value was written.
 ///
 /// `argv` starts with the program name.
@@ -537,5 +510,4 @@ impl Globals {
 }
 
 #[cfg(test)]
-#[path = "cli_tests.rs"]
-mod tests;
+pub(crate) mod tests;

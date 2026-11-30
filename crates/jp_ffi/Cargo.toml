@@ -27,7 +27,8 @@ camino-tempfile = { workspace = true }
 chrono = { workspace = true }
 datetime_literal = { workspace = true }
 jp_config = { workspace = true }
-jp_storage = { workspace = true }
+jp_conversation = { workspace = true, features = ["fixtures"] }
+jp_storage = { workspace = true, features = ["fixtures"] }
 pretty_assertions = { workspace = true, features = ["std"] }
 serial_test = { workspace = true }
 
