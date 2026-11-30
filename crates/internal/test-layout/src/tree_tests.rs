@@ -102,13 +102,16 @@ fn a_keyword_module_keeps_its_tests_in_its_own_name() {
     assert_eq!(violations, []);
 }
 
-/// `all(test, unix)` requires `test` as much as `test` alone does, so it may
-/// sit on the trailing declaration.
+/// A platform gate on the trailing declaration is a second `cfg`, as W-0e0vd74
+/// writes it.
+/// The combined `cfg(all(test, unix))` is left to
+/// `clippy::tests_outside_test_module`, which reports every test under it.
 #[test]
 fn a_platform_gated_test_module_passes() {
     let violations = check_files(&[
         ("src/lib.rs", indoc! {r#"
-            #[cfg(all(test, unix))]
+            #[cfg(test)]
+            #[cfg(unix)]
             #[path = "lib_tests.rs"]
             mod tests;
         "#}),
