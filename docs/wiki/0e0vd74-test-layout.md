@@ -95,9 +95,9 @@ In a production file, nothing else may require `test`: no `mod tests { … }`
 block, and no test-only item, field, variant, match arm, statement, or `use`.
 A `cfg!` check naming `test`, such as `if cfg!(test)`, is not allowed either.
 
-A file named `tests.rs`, `*_tests.rs` or `test_support.rs` is only ever
-reached through `#[cfg(test)]`, so a declaration that forgets the attribute is
-reported rather than compiled into production.
+A file named `tests.rs`, `*_tests.rs` or `test_support.rs` is only ever reached
+through `#[cfg(test)]`, so a declaration that forgets the attribute is reported
+rather than compiled into production.
 
 `#[test]` functions, including `#[tokio::test]` and its kin, appear only in
 files named `tests.rs` or `*_tests.rs`.
@@ -150,5 +150,6 @@ workspace lints, rather than by `test-layout`.
 `clippy::tests_outside_test_module` is denied too, so a `#[test]` outside a
 `#[cfg(test)]` module fails `cargo clippy`.
 The lint also fires on every test in an integration test under `tests/`
-([rust-clippy#11024](https://github.com/rust-lang/rust-clippy/issues/11024)),
-so each of those files carries an `#![expect]` for it.
+([rust-clippy#11024]), so each of those files carries an `#![expect]` for it.
+
+[rust-clippy#11024]: https://github.com/rust-lang/rust-clippy/issues/11024

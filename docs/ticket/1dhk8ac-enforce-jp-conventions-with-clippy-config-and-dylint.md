@@ -141,13 +141,15 @@ Its numbers go into the RFD this ticket already calls for.
 If the RFD adopts dylint, the lint replaces `test-layout`; if not, `test-layout`
 stays and is reported from `cargo_check`.
 
-Two clippy restriction lints cover parts of the rule, and both are now denied
-in the workspace lints: `mod_module_files` and `tests_outside_test_module`.
+Two clippy restriction lints cover parts of the rule, and both are now denied in
+the workspace lints: `mod_module_files` and `tests_outside_test_module`.
 The second has two gaps `test-layout` does not.
 It fires on every `#[test]` in an integration test under `tests/`
-([rust-clippy#11024](https://github.com/rust-lang/rust-clippy/issues/11024),
-open since 2023), so the 26 such files carry an `#![expect]` for it.
+([rust-clippy#11024], open since 2023), so the 26 such files carry an
+`#![expect]` for it.
 And its `is_cfg_test` matches only a bare `test`, so a module declared
 `#[cfg(all(test, unix))]` reads as production; the 28 such declarations in
 `.config/jp/tools` carry `#[cfg(test)]` and `#[cfg(unix)]` as two attributes
 instead.
+
+[rust-clippy#11024]: https://github.com/rust-lang/rust-clippy/issues/11024
