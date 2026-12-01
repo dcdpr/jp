@@ -79,12 +79,27 @@ fn tools_append_the_tool_name_note_to_the_system_prompt() {
     query.tools = vec![lookup_tool()];
     let model = super::super::model_details(&"claude-opus-5".parse().unwrap());
     let prepared = PreparedRequest::new(&model, query).unwrap();
+    assert_eq!(prepared.tools, vec!["lookup"]);
     assert_eq!(
         prepared.system_prompt,
         "Use the supplied history.\n\nYour tools are served by an MCP server named `jp`, so a \
-         tool named `<name>` in these instructions is listed as `mcp__jp__<name>`. Both names \
-         refer to the same tool."
+         tool named `<name>` in these instructions is listed as `mcp__jp__<name>`. When calling a \
+         tool, use the name from your tool list, including the `mcp__jp__` prefix."
     );
+}
+
+// An inquiry keeps its turn's tool definitions with `ToolChoice::None`. The ACP
+// session then advertises no `jp` server, so the note would describe tools the
+// model does not have.
+#[test]
+fn tool_choice_none_advertises_no_tools_and_omits_the_note() {
+    let mut query = query();
+    query.tools = vec![lookup_tool()];
+    query.tool_choice = ToolChoice::None;
+    let model = super::super::model_details(&"claude-opus-5".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+    assert_eq!(prepared.tools, Vec::<String>::new());
+    assert_eq!(prepared.system_prompt, "Use the supplied history.");
 }
 
 #[test]
@@ -102,7 +117,8 @@ fn tools_without_a_system_prompt_send_only_the_tool_name_note() {
     assert_eq!(
         prepared.system_prompt,
         "Your tools are served by an MCP server named `jp`, so a tool named `<name>` in these \
-         instructions is listed as `mcp__jp__<name>`. Both names refer to the same tool."
+         instructions is listed as `mcp__jp__<name>`. When calling a tool, use the name from your \
+         tool list, including the `mcp__jp__` prefix."
     );
 }
 

@@ -13,6 +13,7 @@ use camino::Utf8Path;
 use chrono::{DateTime, Utc};
 use jp_config::{
     PartialAppConfig,
+    assistant::tool_choice::ToolChoice,
     model::{id::Name, parameters::ServiceTier},
 };
 use serde::Serialize;
@@ -42,11 +43,21 @@ pub(super) struct PreparedRequest {
     pub thinking: Option<ExtendedThinking>,
     pub effort: Option<Effort>,
     pub schema: Option<JsonOutputFormat>,
+    /// JP names of the tools the session advertises through the `jp` MCP
+    /// server.
+    ///
+    /// Empty for `ToolChoice::None`: Claude Code has no way to list a tool and
+    /// forbid calling it, so the session lists none.
+    pub tools: Vec<String>,
 }
 
 impl PreparedRequest {
     pub(super) fn new(model: &ModelDetails, mut query: ChatQuery) -> Result<Self> {
-        let has_tools = !query.tools.is_empty();
+        let tools = if query.tool_choice == ToolChoice::None {
+            vec![]
+        } else {
+            query.tools.iter().map(|tool| tool.name.clone()).collect()
+        };
         let config = query.thread.events.config()?;
         let parameters = &config.assistant.model.parameters;
         let max_tokens = parameters.max_tokens;
@@ -97,24 +108,7 @@ impl PreparedRequest {
                 .clone(),
         );
         let (mut request, _, _) = create_request(model, query, true, &beta, false)?;
-        let mut system_prompt = match request.system.take() {
-            Some(System::String(text)) => text,
-            Some(System::Content(blocks)) => blocks
-                .into_iter()
-                .map(|block| {
-                    let SystemContent::Text(text) = block;
-                    text.text
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n"),
-            None => String::new(),
-        };
-        if has_tools {
-            if !system_prompt.is_empty() {
-                system_prompt.push_str("\n\n");
-            }
-            system_prompt.push_str(TOOL_NAME_NOTE);
-        }
+        let system_prompt = system_prompt(request.system.take(), !tools.is_empty());
         let prompt = take_pending_prompt(&mut request.messages);
         for message in &mut request.messages {
             for block in &mut message.content.0 {
@@ -144,6 +138,7 @@ impl PreparedRequest {
             thinking: request.thinking,
             effort,
             schema,
+            tools,
         })
     }
 
@@ -201,6 +196,32 @@ impl PreparedRequest {
     }
 }
 
+/// Flatten the Anthropic system blocks into the one prompt Claude Code accepts.
+///
+/// Appends [`TOOL_NAME_NOTE`] when the session advertises tools.
+fn system_prompt(system: Option<System>, advertises_tools: bool) -> String {
+    let mut prompt = match system {
+        Some(System::String(text)) => text,
+        Some(System::Content(blocks)) => blocks
+            .into_iter()
+            .map(|block| {
+                let SystemContent::Text(text) = block;
+                text.text
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        None => String::new(),
+    };
+    if !advertises_tools {
+        return prompt;
+    }
+    if !prompt.is_empty() {
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str(TOOL_NAME_NOTE);
+    prompt
+}
+
 /// System prompt note explaining the MCP prefix on JP tool names.
 ///
 /// Instructions and attachments use unprefixed JP tool names (`fs_read_file`),
@@ -211,8 +232,9 @@ impl PreparedRequest {
 ///
 /// The text is static, so the system prompt stays cacheable across turns.
 const TOOL_NAME_NOTE: &str = "Your tools are served by an MCP server named `jp`, so a tool named \
-                              `<name>` in these instructions is listed as `mcp__jp__<name>`. Both \
-                              names refer to the same tool.";
+                              `<name>` in these instructions is listed as `mcp__jp__<name>`. When \
+                              calling a tool, use the name from your tool list, including the \
+                              `mcp__jp__` prefix.";
 
 /// MCP name assigned by Claude Code to a tool advertised by the `jp` server.
 pub(super) fn tool_name(name: &str) -> String {
