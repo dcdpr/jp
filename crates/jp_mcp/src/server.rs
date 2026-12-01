@@ -13,7 +13,6 @@ pub mod builtin;
 pub mod command;
 pub mod fan_out;
 pub mod http;
-mod http_client;
 pub mod json_schema;
 pub mod result;
 pub mod service;

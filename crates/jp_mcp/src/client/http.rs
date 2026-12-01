@@ -1,10 +1,14 @@
-//! Reqwest transport for the MCP Host's connection to its own HTTP endpoint.
+//! Streamable HTTP transport for MCP servers reached at a URL.
 //!
+//! [`HttpClient`] implements rmcp's [`StreamableHttpClient`].
 //! MCP session handling, cancellation, and SSE resumption belong to rmcp's
-//! transport worker.
-//! This adapter sends HTTP requests and decodes responses.
+//! transport worker; this adapter sends HTTP requests and decodes responses.
+//!
+//! A JSON response body and a single server-sent event are each limited to
+//! [`MAX_MESSAGE_BYTES`], so a server that never ends a response cannot exhaust
+//! memory.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, future, sync::Arc};
 
 use futures::{StreamExt as _, stream::BoxStream};
 use reqwest::{
@@ -13,28 +17,53 @@ use reqwest::{
     redirect::Policy,
 };
 use rmcp::{
-    model::ClientJsonRpcMessage,
+    model::{ClientJsonRpcMessage, ServerJsonRpcMessage},
     transport::streamable_http_client::{
         StreamableHttpClient, StreamableHttpError, StreamableHttpPostResponse,
     },
 };
 use sse_stream::{Error as SseError, Sse, SseStream};
+use tracing::warn;
 
-/// HTTP client for JP's private loopback connection, without proxies or
-/// redirects.
+/// Maximum size of a JSON response body, and of one server-sent event.
+pub(crate) const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
+/// HTTP client for one MCP server connection.
 #[derive(Clone)]
-pub(super) struct LoopbackClient(Client);
+pub(crate) struct HttpClient {
+    client: Client,
+    max_message_bytes: usize,
+}
 
-impl LoopbackClient {
-    /// Construct a client that cannot route the local connection through a
-    /// proxy.
-    pub(super) fn new() -> Result<Self, Error> {
-        Ok(Self(
-            Client::builder()
-                .no_proxy()
-                .redirect(Policy::none())
-                .build()?,
-        ))
+impl HttpClient {
+    /// Construct a client for JP's own loopback endpoint.
+    ///
+    /// The connection is never routed through an environment proxy and never
+    /// follows a redirect to another host.
+    pub(crate) fn loopback() -> Result<Self, Error> {
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .build()?;
+
+        Ok(Self::new(client, MAX_MESSAGE_BYTES))
+    }
+
+    /// Construct a client for a remote MCP server.
+    ///
+    /// Honors the `HTTPS_PROXY`, `HTTP_PROXY`, and `NO_PROXY` environment
+    /// variables, and follows redirects.
+    /// A redirect to another host does not carry the `Authorization` header
+    /// along.
+    pub(crate) fn remote() -> Result<Self, Error> {
+        Ok(Self::new(Client::builder().build()?, MAX_MESSAGE_BYTES))
+    }
+
+    const fn new(client: Client, max_message_bytes: usize) -> Self {
+        Self {
+            client,
+            max_message_bytes,
+        }
     }
 }
 
@@ -79,11 +108,103 @@ fn content_type(response: &Response) -> Result<&str, StreamableHttpError<Error>>
         .ok_or(StreamableHttpError::UnexpectedContentType(None))
 }
 
-fn event_stream(response: Response) -> BoxStream<'static, Result<Sse, SseError>> {
-    SseStream::from_bytes_stream(response.bytes_stream()).boxed()
+/// Read a JSON message from `response`, failing once the body exceeds `limit`
+/// bytes.
+///
+/// A declared `Content-Length` over the limit fails before any of the body is
+/// read.
+async fn json_message(
+    response: Response,
+    limit: usize,
+) -> Result<ServerJsonRpcMessage, StreamableHttpError<Error>> {
+    let too_large = || {
+        StreamableHttpError::UnexpectedServerResponse(
+            format!("response body exceeds {limit} bytes").into(),
+        )
+    };
+
+    if response
+        .content_length()
+        .is_some_and(|size| size > limit as u64)
+    {
+        return Err(too_large());
+    }
+
+    let mut body = Vec::new();
+    let mut chunks = response.bytes_stream();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk.map_err(StreamableHttpError::Client)?;
+        if body.len() + chunk.len() > limit {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+
+    serde_json::from_slice(&body).map_err(StreamableHttpError::Deserialize)
 }
 
-impl StreamableHttpClient for LoopbackClient {
+/// Decode `response` as server-sent events, ending the stream when one event
+/// exceeds `limit` bytes.
+///
+/// rmcp reports the ended stream like any other dropped connection.
+fn event_stream(response: Response, limit: usize) -> BoxStream<'static, Result<Sse, SseError>> {
+    let bytes = response
+        .bytes_stream()
+        .scan(EventSize::default(), move |size, chunk| {
+            let admitted = match &chunk {
+                Ok(bytes) => size.admit(bytes, limit),
+                Err(_) => true,
+            };
+            if !admitted {
+                warn!(
+                    limit,
+                    "MCP server sent an oversized event; closing the stream."
+                );
+            }
+
+            future::ready(admitted.then_some(chunk))
+        });
+
+    SseStream::from_bytes_stream(bytes).boxed()
+}
+
+/// Size of the server-sent event being received.
+///
+/// An event ends at a blank line.
+#[derive(Default)]
+struct EventSize {
+    bytes: usize,
+    after_newline: bool,
+}
+
+impl EventSize {
+    /// Count `chunk` against the current event, returning `false` once the
+    /// event exceeds `limit` bytes.
+    fn admit(&mut self, chunk: &[u8], limit: usize) -> bool {
+        for &byte in chunk {
+            match byte {
+                // `\r\n` line endings: the `\n` decides.
+                b'\r' => {}
+                b'\n' if self.after_newline => {
+                    self.bytes = 0;
+                    self.after_newline = false;
+                    continue;
+                }
+                b'\n' => self.after_newline = true,
+                _ => self.after_newline = false,
+            }
+
+            self.bytes += 1;
+            if self.bytes > limit {
+                return false;
+            }
+        }
+
+        true
+    }
+}
+
+impl StreamableHttpClient for HttpClient {
     type Error = Error;
 
     async fn post_message(
@@ -95,7 +216,7 @@ impl StreamableHttpClient for LoopbackClient {
         custom_headers: HashMap<HeaderName, HeaderValue>,
     ) -> Result<StreamableHttpPostResponse, StreamableHttpError<Error>> {
         let request = self
-            .0
+            .client
             .post(uri.as_ref())
             .header(ACCEPT, "application/json, text/event-stream")
             .json(&message);
@@ -126,11 +247,11 @@ impl StreamableHttpClient for LoopbackClient {
             })?;
         match content_type(&response)? {
             "application/json" => Ok(StreamableHttpPostResponse::Json(
-                response.json().await.map_err(StreamableHttpError::Client)?,
+                json_message(response, self.max_message_bytes).await?,
                 session,
             )),
             "text/event-stream" => Ok(StreamableHttpPostResponse::Sse(
-                event_stream(response),
+                event_stream(response, self.max_message_bytes),
                 session,
             )),
             other => Err(StreamableHttpError::UnexpectedContentType(Some(
@@ -146,7 +267,7 @@ impl StreamableHttpClient for LoopbackClient {
         auth_header: Option<String>,
         custom_headers: HashMap<HeaderName, HeaderValue>,
     ) -> Result<(), StreamableHttpError<Error>> {
-        let request = self.0.delete(uri.as_ref());
+        let request = self.client.delete(uri.as_ref());
         let response = request_headers(request, Some(&session_id), auth_header, custom_headers)?
             .send()
             .await
@@ -168,7 +289,10 @@ impl StreamableHttpClient for LoopbackClient {
         auth_header: Option<String>,
         custom_headers: HashMap<HeaderName, HeaderValue>,
     ) -> Result<BoxStream<'static, Result<Sse, SseError>>, StreamableHttpError<Error>> {
-        let mut request = self.0.get(uri.as_ref()).header(ACCEPT, "text/event-stream");
+        let mut request = self
+            .client
+            .get(uri.as_ref())
+            .header(ACCEPT, "text/event-stream");
         if let Some(id) = last_event_id {
             request = request.header("last-event-id", id);
         }
@@ -191,10 +315,10 @@ impl StreamableHttpClient for LoopbackClient {
                 content_type(&response)?.into(),
             )));
         }
-        Ok(event_stream(response))
+        Ok(event_stream(response, self.max_message_bytes))
     }
 }
 
 #[cfg(test)]
-#[path = "http_client_tests.rs"]
+#[path = "http_tests.rs"]
 mod tests;

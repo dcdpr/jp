@@ -800,7 +800,9 @@ fn a_dropped_mcp_argument_is_recorded() {
         .get("bookworm")
         .expect("the change is recorded");
 
-    let crate::providers::mcp::PartialMcpProviderConfig::Stdio(stdio) = entry;
+    let crate::providers::mcp::PartialMcpProviderConfig::Stdio(stdio) = entry else {
+        panic!("bookworm is a stdio server");
+    };
     assert_eq!(
         stdio.arguments.as_deref(),
         Some(&vec!["serve".to_owned()]),

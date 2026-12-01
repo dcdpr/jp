@@ -14,8 +14,17 @@ version.workspace = true
 [features]
 default = ["client"]
 
-# Connect to the MCP servers named in `providers.mcp`.
-client = ["rmcp/client", "rmcp/transport-child-process", "rmcp/transport-io"]
+# Connect to the MCP servers named in `providers.mcp`, over stdio or HTTP.
+client = [
+    "dep:futures",
+    "dep:reqwest",
+    "dep:sse-stream",
+    "dep:url",
+    "rmcp/client",
+    "rmcp/transport-child-process",
+    "rmcp/transport-io",
+    "rmcp/transport-streamable-http-client",
+]
 
 # Run JP's tools: local commands, built-ins, and the tools those MCP servers
 # declare. Implies `client`, because running an MCP tool means calling one.
@@ -24,18 +33,13 @@ server = [
     "dep:axum",
     "dep:base64",
     "dep:camino",
-    "dep:futures",
     "dep:jp_plugin",
     "dep:jp_process",
     "dep:jp_tool",
     "dep:minijinja",
-    "dep:reqwest",
-    "dep:sse-stream",
     "dep:tokio-util",
-    "dep:url",
     "rmcp/server",
     "rmcp/transport-streamable-http-server",
-    "rmcp/transport-streamable-http-client",
 ]
 
 [dependencies]
@@ -56,7 +60,7 @@ minijinja = { workspace = true, optional = true, features = [
     "serde",
     "unicode",
 ] }
-reqwest = { workspace = true, optional = true, features = ["json", "stream"] }
+reqwest = { workspace = true, optional = true, features = ["json", "rustls-tls", "stream"] }
 rmcp = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
@@ -75,6 +79,7 @@ jp_config = { workspace = true, features = ["fixtures"] }
 jp_process = { workspace = true, features = ["mock"] }
 
 assert_matches = { workspace = true }
+axum = { workspace = true, features = ["http1", "tokio"] }
 camino-tempfile = { workspace = true }
 # The conformance client speaks JSON-RPC and SSE over plain HTTP by hand, on
 # purpose: it must not share a transport with the endpoint it is checking.

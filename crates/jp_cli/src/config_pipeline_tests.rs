@@ -547,7 +547,9 @@ fn mcp_server(argument: &str) -> PartialMcpProviderConfig {
 
 /// The `arguments` of a server in a resolved partial.
 fn mcp_arguments(partial: &PartialAppConfig, server: &str) -> Option<Vec<String>> {
-    let PartialMcpProviderConfig::Stdio(config) = partial.providers.mcp.get(server)?;
+    let PartialMcpProviderConfig::Stdio(config) = partial.providers.mcp.get(server)? else {
+        return None;
+    };
     config.arguments.as_deref().cloned()
 }
 

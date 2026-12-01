@@ -30,6 +30,11 @@ type = "stdio"
 command = "server"
 startup_timeout_secs = "5m"
 
+[providers.mcp.remote]
+type = "http"
+url = "https://example.com/mcp"
+startup_timeout_secs = "2m"
+
 [style.lock_wait]
 delay_secs = "2s"
 interval_ms = "1s"
@@ -75,8 +80,14 @@ fn duration_settings_accept_duration_strings_in_a_config_file() {
         Some(600)
     );
 
-    let PartialMcpProviderConfig::Stdio(stdio) = &partial.providers.mcp["server"];
+    let PartialMcpProviderConfig::Stdio(stdio) = &partial.providers.mcp["server"] else {
+        panic!("server is a stdio server");
+    };
     assert_eq!(stdio.startup_timeout_secs, Some(300));
+    let PartialMcpProviderConfig::Http(http) = &partial.providers.mcp["remote"] else {
+        panic!("remote is an http server");
+    };
+    assert_eq!(http.startup_timeout_secs, Some(120));
 
     let style = &partial.style;
     assert_eq!(style.lock_wait.delay_secs, Some(2));
@@ -128,6 +139,10 @@ fn duration_settings_accept_duration_strings_in_an_assignment() {
         [server]
         type = "stdio"
         command = "server"
+
+        [remote]
+        type = "http"
+        url = "https://example.com/mcp"
         "#,
     )
     .unwrap();
@@ -141,6 +156,7 @@ fn duration_settings_accept_duration_strings_in_an_assignment() {
         ("plugins.command.serve-chat.shutdown_timeout_secs", "1m 30s"),
         ("providers.llm.google.silence_allowance_secs", "10m"),
         ("providers.mcp.server.startup_timeout_secs", "5m"),
+        ("providers.mcp.remote.startup_timeout_secs", "2m"),
         ("style.lock_wait.delay_secs", "2s"),
         ("style.lock_wait.interval_ms", "1s"),
         ("style.lock_wait.timeout_secs", "1m"),
