@@ -66,6 +66,22 @@ pub enum Error {
         error: Box<dyn std::error::Error + Send + Sync>,
     },
 
+    #[error(
+        "MCP server {server} needs a bearer token in the environment variable {variable}, which \
+         is unset or empty"
+    )]
+    MissingBearerToken {
+        server: McpServerId,
+        variable: String,
+    },
+
+    #[error("Invalid URL for MCP server {server}: {url}: {reason}")]
+    InvalidUrl {
+        server: McpServerId,
+        url: String,
+        reason: String,
+    },
+
     #[error("Cannot locate binary: {path}, error: {error}")]
     CannotLocateBinary {
         path: std::path::PathBuf,

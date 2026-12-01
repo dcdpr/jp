@@ -23,7 +23,9 @@ fn partial_with_server() -> PartialAppConfig {
 
 /// The `arguments` of the `bookworm` server, if the entry is present.
 fn arguments(partial: &PartialAppConfig) -> Option<&Vec<String>> {
-    let PartialMcpProviderConfig::Stdio(config) = partial.providers.mcp.get("bookworm")?;
+    let PartialMcpProviderConfig::Stdio(config) = partial.providers.mcp.get("bookworm")? else {
+        return None;
+    };
     config.arguments.as_deref()
 }
 

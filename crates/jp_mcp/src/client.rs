@@ -8,14 +8,17 @@ use std::{
 };
 
 use indexmap::IndexMap;
-use jp_config::providers::mcp::{AlgorithmConfig, McpProviderConfig};
+use jp_config::providers::mcp::{AlgorithmConfig, HttpConfig, McpProviderConfig};
 use rmcp::{
     model::{
         CallToolRequestParams, CallToolResult, Meta, ReadResourceRequestParams, Resource,
         ResourceContents, Tool,
     },
     service::{RoleClient, RunningService, ServiceExt},
-    transport::TokioChildProcess,
+    transport::{
+        StreamableHttpClientTransport, TokioChildProcess,
+        streamable_http_client::StreamableHttpClientTransportConfig,
+    },
 };
 use sha1::{Digest as _, Sha1};
 use sha2::Sha256;
@@ -27,12 +30,16 @@ use tokio::{
     task::JoinSet,
 };
 use tracing::{trace, warn};
+use url::{Host, Url};
 
+use self::http::HttpClient;
 use crate::{
     Error,
     error::Result,
     id::{McpServerId, McpToolId},
 };
+
+pub(crate) mod http;
 
 /// One line a starting MCP server wrote to stderr, tagged with its server.
 pub type StderrLine = (McpServerId, String);
@@ -207,6 +214,10 @@ impl Client {
     }
 
     /// Call a tool by name on a specific MCP server.
+    ///
+    /// `meta` is sent as the request's `_meta` to a stdio server only.
+    /// An HTTP server is usually run by a third party, and JP's metadata names
+    /// local paths and conversation IDs, so it gets none.
     pub async fn call_tool(
         &self,
         tool_name: &str,
@@ -215,6 +226,10 @@ impl Client {
         meta: Option<serde_json::Map<String, serde_json::Value>>,
     ) -> Result<CallToolResult> {
         let server_id = McpServerId::new(server_name);
+        let meta = match self.servers.read().await.get(&server_id) {
+            Some(McpProviderConfig::Http(_)) => None,
+            _ => meta,
+        };
         let services = self.services.read().await;
         let client = services
             .get(&server_id)
@@ -524,7 +539,110 @@ impl Client {
 
                 Ok(client)
             }
+            McpProviderConfig::Http(config) => {
+                let token = bearer_token(id, config)?;
+                connect_http(id, config, token).await
+            }
         }
+    }
+}
+
+/// Read the bearer token for an HTTP server from the variable its config names.
+///
+/// Returns `None` when the config names no variable, and an error when the
+/// variable it names is unset or empty: sending the request without the token
+/// would fail at the server with a less useful message.
+fn bearer_token(id: &McpServerId, config: &HttpConfig) -> Result<Option<String>> {
+    let Some(variable) = &config.bearer_token_env else {
+        return Ok(None);
+    };
+
+    match env::var(variable) {
+        Ok(token) if !token.is_empty() => Ok(Some(token)),
+        _ => Err(Error::MissingBearerToken {
+            server: id.clone(),
+            variable: variable.clone(),
+        }),
+    }
+}
+
+/// Connect to an MCP server over Streamable HTTP and complete the handshake.
+///
+/// `token`, when set, is sent as `Authorization: Bearer <token>` on every
+/// request.
+async fn connect_http(
+    id: &McpServerId,
+    config: &HttpConfig,
+    token: Option<String>,
+) -> Result<RunningService<RoleClient, ()>> {
+    let url = parse_url(id, &config.url)?;
+    let init_error = |error: String| Error::InitializeError {
+        cmd: url.to_string(),
+        error,
+        stderr: String::new(),
+    };
+
+    let client = HttpClient::remote().map_err(|error| init_error(error.to_string()))?;
+    let mut transport_config = StreamableHttpClientTransportConfig::with_uri(url.as_str());
+    // Sessions are optional in Streamable HTTP; a stateless server never sends
+    // an `Mcp-Session-Id`.
+    transport_config.allow_stateless = true;
+    if let Some(token) = token {
+        transport_config = transport_config.auth_header(token);
+    }
+
+    let serve = async {
+        ().serve(StreamableHttpClientTransport::with_client(
+            client,
+            transport_config,
+        ))
+        .await
+    };
+
+    if config.startup_timeout_secs == 0 {
+        return serve.await.map_err(|error| init_error(error.to_string()));
+    }
+
+    let timeout = Duration::from_secs(config.startup_timeout_secs.into());
+    match tokio::time::timeout(timeout, serve).await {
+        Ok(result) => result.map_err(|error| init_error(error.to_string())),
+        Err(_) => Err(Error::InitializeTimeout {
+            cmd: url.to_string(),
+            timeout_secs: config.startup_timeout_secs,
+            stderr: String::new(),
+        }),
+    }
+}
+
+/// Parse an HTTP server's URL, accepting `https`, and `http` only for a server
+/// on this machine.
+///
+/// A bearer token sent over plain HTTP to another host could be read on the
+/// way.
+fn parse_url(id: &McpServerId, raw: &str) -> Result<Url> {
+    let invalid = |reason: String| Error::InvalidUrl {
+        server: id.clone(),
+        url: raw.to_owned(),
+        reason,
+    };
+
+    let url = Url::parse(raw).map_err(|error| invalid(error.to_string()))?;
+    let loopback = match url.host() {
+        Some(Host::Domain(domain)) => domain == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+
+    match url.scheme() {
+        "https" => Ok(url),
+        "http" if loopback => Ok(url),
+        "http" => Err(invalid(
+            "plain `http` is only allowed for a server on this machine; use `https`".to_owned(),
+        )),
+        scheme => Err(invalid(format!(
+            "unsupported scheme `{scheme}`; use `https`"
+        ))),
     }
 }
 
