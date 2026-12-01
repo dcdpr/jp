@@ -46,6 +46,7 @@ pub(super) struct PreparedRequest {
 
 impl PreparedRequest {
     pub(super) fn new(model: &ModelDetails, mut query: ChatQuery) -> Result<Self> {
+        let has_tools = !query.tools.is_empty();
         let config = query.thread.events.config()?;
         let parameters = &config.assistant.model.parameters;
         let max_tokens = parameters.max_tokens;
@@ -96,7 +97,7 @@ impl PreparedRequest {
                 .clone(),
         );
         let (mut request, _, _) = create_request(model, query, true, &beta, false)?;
-        let system_prompt = match request.system.take() {
+        let mut system_prompt = match request.system.take() {
             Some(System::String(text)) => text,
             Some(System::Content(blocks)) => blocks
                 .into_iter()
@@ -108,6 +109,12 @@ impl PreparedRequest {
                 .join("\n\n"),
             None => String::new(),
         };
+        if has_tools {
+            if !system_prompt.is_empty() {
+                system_prompt.push_str("\n\n");
+            }
+            system_prompt.push_str(TOOL_NAME_NOTE);
+        }
         let prompt = take_pending_prompt(&mut request.messages);
         for message in &mut request.messages {
             for block in &mut message.content.0 {
@@ -193,6 +200,19 @@ impl PreparedRequest {
             .collect()
     }
 }
+
+/// System prompt note explaining the MCP names of JP's tools.
+///
+/// Instructions and attachments name tools as JP does (`fs_read_file`), while
+/// the model's tool list holds the names Claude Code assigns
+/// (`mcp__jp__fs_read_file`).
+/// Without the note, the model spends reasoning on mapping one to the other,
+/// and sometimes calls the unprefixed name.
+///
+/// The text is static, so the system prompt stays cacheable across turns.
+const TOOL_NAME_NOTE: &str = "Your tools are served by an MCP server named `jp`, so a tool named \
+                              `<name>` in these instructions is listed as `mcp__jp__<name>`. Both \
+                              names refer to the same tool.";
 
 /// MCP name assigned by Claude Code to a tool advertised by the `jp` server.
 pub(super) fn tool_name(name: &str) -> String {

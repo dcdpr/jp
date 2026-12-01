@@ -8,6 +8,7 @@ use jp_conversation::{
     event::{ChatRequest, ChatResponse, ConversationEvent, ToolCallRequest, ToolCallResponse},
     thread::ThreadBuilder,
 };
+use jp_tool::{ToolDefinition, ToolDocs};
 use serde_json::{Map, json};
 use uuid::Uuid;
 
@@ -59,6 +60,49 @@ fn thread_prefix_retains_roles_and_tool_pairing() {
             {"role":"user","content":[{"type":"tool_result","tool_use_id":"call_fixed","content":"DOGWOOD","is_error":false}]},
             {"role":"assistant","content":[{"type":"text","text":"Found it."}]}
         ])
+    );
+}
+
+fn lookup_tool() -> ToolDefinition {
+    ToolDefinition {
+        name: "lookup".into(),
+        docs: ToolDocs::default(),
+        parameters: json!({"type": "object", "properties": {}}),
+    }
+}
+
+// Instructions name tools as JP does, while Claude Code lists them with its
+// MCP prefix, so a request with tools explains the mapping.
+#[test]
+fn tools_append_the_tool_name_note_to_the_system_prompt() {
+    let mut query = query();
+    query.tools = vec![lookup_tool()];
+    let model = super::super::model_details(&"claude-opus-5".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+    assert_eq!(
+        prepared.system_prompt,
+        "Use the supplied history.\n\nYour tools are served by an MCP server named `jp`, so a \
+         tool named `<name>` in these instructions is listed as `mcp__jp__<name>`. Both names \
+         refer to the same tool."
+    );
+}
+
+#[test]
+fn tools_without_a_system_prompt_send_only_the_tool_name_note() {
+    let query = ChatQuery {
+        tools: vec![lookup_tool()],
+        ..ThreadBuilder::new()
+            .with_events(ConversationStream::new(AppConfig::new_test().into()))
+            .build()
+            .unwrap()
+            .into()
+    };
+    let model = super::super::model_details(&"claude-opus-5".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+    assert_eq!(
+        prepared.system_prompt,
+        "Your tools are served by an MCP server named `jp`, so a tool named `<name>` in these \
+         instructions is listed as `mcp__jp__<name>`. Both names refer to the same tool."
     );
 }
 
