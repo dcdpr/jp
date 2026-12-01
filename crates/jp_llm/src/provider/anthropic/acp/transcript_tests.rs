@@ -71,8 +71,8 @@ fn lookup_tool() -> ToolDefinition {
     }
 }
 
-// Instructions name tools as JP does, while Claude Code lists them with its
-// MCP prefix, so a request with tools explains the mapping.
+// Instructions use unprefixed JP tool names while Claude Code lists them with
+// the `mcp__jp__` prefix, so requests with tools explain the mapping.
 #[test]
 fn tools_append_the_tool_name_note_to_the_system_prompt() {
     let mut query = query();

@@ -201,13 +201,13 @@ impl PreparedRequest {
     }
 }
 
-/// System prompt note explaining the MCP names of JP's tools.
+/// System prompt note explaining the MCP prefix on JP tool names.
 ///
-/// Instructions and attachments name tools as JP does (`fs_read_file`), while
-/// the model's tool list holds the names Claude Code assigns
+/// Instructions and attachments use unprefixed JP tool names (`fs_read_file`),
+/// while Claude Code lists them with the `mcp__jp__` prefix
 /// (`mcp__jp__fs_read_file`).
-/// Without the note, the model spends reasoning on mapping one to the other,
-/// and sometimes calls the unprefixed name.
+/// Without this note, the model spends reasoning resolving the mismatch and
+/// sometimes calls the unprefixed name.
 ///
 /// The text is static, so the system prompt stays cacheable across turns.
 const TOOL_NAME_NOTE: &str = "Your tools are served by an MCP server named `jp`, so a tool named \
