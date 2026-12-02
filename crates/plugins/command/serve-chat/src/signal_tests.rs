@@ -1,3 +1,4 @@
+use camino_tempfile::Utf8TempDir;
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -12,12 +13,24 @@ fn own() -> Vec<String> {
 fn account() -> Account {
     Account {
         ids: own(),
-        attachments: "/data/signal-cli/attachments".into(),
+        attachments: Some("/data/signal-cli/attachments".into()),
     }
 }
 
+const SERVED_GROUP: &str = "Z3JvdXA=";
+
+/// Serves the group in [`SERVED_GROUP`], and the direct chats of the senders in
+/// the recorded lines below.
+fn served() -> ServedChats {
+    ServedChats::new([SERVED_GROUP.to_owned()], [
+        "11111111-1111-4111-8111-111111111111".to_owned(),
+        "33333333-3333-4333-8333-333333333333".to_owned(),
+        "u".to_owned(),
+    ])
+}
+
 fn read(line: &str) -> Line {
-    parse(line, &account())
+    parse(line, &account(), &served())
 }
 
 /// Direct message notification in `signal-cli jsonRpc` default receive mode
@@ -97,17 +110,51 @@ fn an_attachment_is_where_signal_cli_saved_it() {
     }]);
 }
 
+fn attachment_line(id: &str) -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "receive",
+        "params": { "envelope": {
+            "sourceUuid": "u",
+            "dataMessage": { "attachments": [{ "contentType": "image/png", "id": id }] }
+        } }
+    })
+    .to_string()
+}
+
+fn attachment_path_of(id: &str) -> Option<Utf8PathBuf> {
+    let line = attachment_line(id);
+    let Line::Message(message) = read(&line) else {
+        panic!("not a message: {:?}", read(&line));
+    };
+
+    message.attachments[0].path.clone()
+}
+
 #[test]
 fn an_attachment_id_that_is_not_a_file_name_gets_no_path() {
-    for id in ["../../.ssh/id_ed25519", ".hidden", "a/b.png"] {
-        let line = format!(
-            r#"{{"jsonrpc":"2.0","method":"receive","params":{{"envelope":{{"sourceUuid":"u","dataMessage":{{"attachments":[{{"contentType":"image/png","id":"{id}"}}]}}}}}}}}"#
-        );
+    for id in [
+        "../../.ssh/id_ed25519",
+        ".hidden",
+        "..",
+        "a/b.png",
+        "a\\b.png",
+        "a\0b.png",
+    ] {
+        assert_eq!(attachment_path_of(id), None, "{id:?}");
+    }
+}
 
-        let Line::Message(message) = read(&line) else {
-            panic!("not a message: {:?}", read(&line));
-        };
-        assert_eq!(message.attachments[0].path, None, "{id}");
+/// `signal-cli` appends the original file extension, so saved file names can
+/// contain spaces or non-ASCII characters.
+#[test]
+fn an_attachment_id_with_any_extension_gets_a_path() {
+    for id in ["Xd9f.Q3 salary", "Xd9f.写真", "Xd9f.résumé"] {
+        assert_eq!(
+            attachment_path_of(id),
+            Some(Utf8PathBuf::from("/data/signal-cli/attachments").join(id)),
+            "{id:?}"
+        );
     }
 }
 
@@ -196,13 +243,270 @@ fn everything_but_a_written_message_is_ignored() {
     for line in [
         r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","receiptMessage":{"isRead":true}}}}"#,
         r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","typingMessage":{"action":"STARTED"}}}}"#,
-        r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","syncMessage":{"sentMessage":{"message":"j"}}}}}"#,
+        r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","syncMessage":{"readMessages":[]}}}}"#,
         r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","dataMessage":{"message":null,"reaction":{"emoji":"👍"}}}}}"#,
         r#"{"jsonrpc":"2.0","result":{"timestamp":999},"id":"4"}"#,
         "not json",
     ] {
         assert_eq!(read(line), Line::Ignored, "{line}");
     }
+}
+
+/// A group message from someone outside the served set, with an attachment.
+const UNSERVED_GROUP: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","sourceNumber":"+31677777777","sourceName":"Eve Outsider","dataMessage":{"message":"Secret plans","attachments":[{"contentType":"application/pdf","filename":"plans.pdf","id":"Ab12-c.pdf"}],"groupInfo":{"groupId":"b3RoZXI=","type":"DELIVER"}}},"account":"+31600000000"}}"#;
+
+/// A direct message from a sender the bridge does not serve.
+const UNSERVED_DIRECT: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"source":"+31699999999","sourceNumber":"+31699999999","sourceUuid":"99999999-9999-4999-8999-999999999999","sourceName":"Mallory","dataMessage":{"message":"Private"}},"account":"+31600000000"}}"#;
+
+#[test]
+fn a_message_from_an_unserved_chat_is_dropped_with_its_files() {
+    assert_eq!(read(UNSERVED_GROUP), Line::Dropped {
+        kind: ChatKind::Group,
+        files: vec!["/data/signal-cli/attachments/Ab12-c.pdf".into()],
+    });
+    assert_eq!(read(UNSERVED_DIRECT), Line::Dropped {
+        kind: ChatKind::Direct,
+        files: vec![],
+    });
+}
+
+/// A link preview's image, a quoted attachment's thumbnail, and a shared
+/// contact's avatar are saved like attachments, and removed with them.
+#[test]
+fn a_dropped_message_names_every_file_saved_for_it() {
+    let line = json!({
+        "jsonrpc": "2.0",
+        "method": "receive",
+        "params": { "envelope": {
+            "sourceUuid": "77777777-7777-4777-8777-777777777777",
+            "dataMessage": {
+                "message": "See https://example.com",
+                "attachments": [{ "contentType": "image/png", "id": "A1.png" }],
+                "previews": [{ "url": "https://example.com", "image": { "id": "P1.jpg" } }],
+                "quote": {
+                    "id": 1,
+                    "attachments": [{ "contentType": "image/jpeg", "thumbnail": { "id": "T1.jpg" } }]
+                },
+                "contacts": [{ "name": {}, "avatar": { "attachment": { "id": "C1.jpg" } } }],
+                "groupInfo": { "groupId": "b3RoZXI=" }
+            }
+        } }
+    })
+    .to_string();
+
+    assert_eq!(read(&line), Line::Dropped {
+        kind: ChatKind::Group,
+        files: ["A1.png", "P1.jpg", "T1.jpg", "C1.jpg"]
+            .map(|id| Utf8PathBuf::from("/data/signal-cli/attachments").join(id))
+            .to_vec(),
+    });
+}
+
+/// Edits and messages sent from another linked device in unserved chats also
+/// have their saved files removed.
+#[test]
+fn an_edit_or_a_sent_message_in_an_unserved_chat_is_dropped_with_its_files() {
+    let edit = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","editMessage":{"targetSentTimestamp":1,"dataMessage":{"message":"Fixed","attachments":[{"contentType":"image/png","id":"E1.png"}],"groupInfo":{"groupId":"b3RoZXI="}}}}}}"#;
+    let sent = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"44444444-4444-4444-8444-444444444444","syncMessage":{"sentMessage":{"destinationNumber":"+31699999999","destinationUuid":"99999999-9999-4999-8999-999999999999","message":"Photo","attachments":[{"contentType":"image/jpeg","id":"S1.jpg"}]}}}}}"#;
+    let sent_edit = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"44444444-4444-4444-8444-444444444444","syncMessage":{"sentMessage":{"editMessage":{"targetSentTimestamp":1,"dataMessage":{"message":"Photo!","attachments":[{"contentType":"image/jpeg","id":"S2.jpg"}],"groupInfo":{"groupId":"b3RoZXI="}}}}}}}}"#;
+    let dir = Utf8PathBuf::from("/data/signal-cli/attachments");
+
+    assert_eq!(read(edit), Line::Dropped {
+        kind: ChatKind::Group,
+        files: vec![dir.join("E1.png")],
+    });
+    assert_eq!(read(sent), Line::Dropped {
+        kind: ChatKind::Direct,
+        files: vec![dir.join("S1.jpg")],
+    });
+    assert_eq!(read(sent_edit), Line::Dropped {
+        kind: ChatKind::Group,
+        files: vec![dir.join("S2.jpg")],
+    });
+}
+
+/// Only new messages become turns; edits and messages sent from another linked
+/// device are ignored in served chats.
+#[test]
+fn an_edit_or_a_sent_message_in_a_served_chat_is_ignored() {
+    for line in [
+        r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","editMessage":{"targetSentTimestamp":1,"dataMessage":{"message":"Fixed","groupInfo":{"groupId":"Z3JvdXA="}}}}}}"#,
+        r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"44444444-4444-4444-8444-444444444444","syncMessage":{"sentMessage":{"destinationUuid":"u","message":"j"}}}}}"#,
+    ] {
+        assert_eq!(read(line), Line::Ignored, "{line}");
+    }
+}
+
+#[test]
+fn a_direct_chat_served_by_number_is_read() {
+    let by_number = ServedChats::new([], ["+33123456789".to_owned()]);
+
+    let Line::Message(message) = parse(DIRECT, &account(), &by_number) else {
+        panic!("not a message: {:?}", parse(DIRECT, &account(), &by_number));
+    };
+    assert_eq!(message.text, "What is being worked on?");
+}
+
+#[test]
+fn an_ignored_attachment_has_no_path() {
+    let account = Account {
+        ids: own(),
+        attachments: None,
+    };
+    let line = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","dataMessage":{"attachments":[{"contentType":"image/png","id":"Xd9f.png"}]}}}}"#;
+
+    let Line::Message(message) = parse(line, &account, &served()) else {
+        panic!("not a message: {:?}", parse(line, &account, &served()));
+    };
+    assert_eq!(message.attachments[0].path, None);
+    assert_eq!(parse(UNSERVED_GROUP, &account, &served()), Line::Dropped {
+        kind: ChatKind::Group,
+        files: vec![],
+    });
+}
+
+/// The reader is where unserved messages stop: nothing reaches the bridge, the
+/// files `signal-cli` saved are removed, and the log names only the chat kind.
+#[test]
+fn the_reader_forwards_only_served_chats_and_logs_nothing_identifying() {
+    let dir = Utf8TempDir::new().unwrap();
+    for name in ["Ab12-c.pdf", "Ab12-c.pdf.preview", "Xd9f.png"] {
+        fs::write(dir.path().join(name), "saved").unwrap();
+    }
+    let account = Account {
+        ids: own(),
+        attachments: Some(dir.path().to_owned()),
+    };
+    let served_attachment = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","dataMessage":{"message":"Look","attachments":[{"contentType":"image/png","id":"Xd9f.png"}]}}}}"#;
+    let lines = [UNSERVED_GROUP, UNSERVED_DIRECT, served_attachment].join("\n");
+
+    let logged = Arc::new(Mutex::new(vec![]));
+    let log: Logger = {
+        let logged = Arc::clone(&logged);
+        Arc::new(move |level: Level, message: &'static str, data| {
+            logged
+                .lock()
+                .unwrap()
+                .push((level, message, Value::Object(data)));
+        })
+    };
+    let (tx, mut rx) = mpsc::channel(8);
+
+    read_messages(lines.as_bytes(), &account, &served(), &tx, &log);
+    drop(tx);
+
+    let message = rx.try_recv().unwrap();
+    assert_eq!(message.text, "Look");
+    assert!(
+        rx.try_recv().is_err(),
+        "only the served message is forwarded"
+    );
+    assert_eq!(*logged.lock().unwrap(), vec![
+        (
+            Level::INFO,
+            "Dropped message from unserved chat.",
+            json!({ "chat": "group" })
+        ),
+        (
+            Level::INFO,
+            "Dropped message from unserved chat.",
+            json!({ "chat": "direct" })
+        ),
+        (Level::ERROR, "signal-cli exited.", json!({})),
+    ]);
+    assert!(!dir.path().join("Ab12-c.pdf").exists());
+    assert!(!dir.path().join("Ab12-c.pdf.preview").exists());
+    assert!(dir.path().join("Xd9f.png").exists());
+}
+
+/// Warn once if none of a dropped message's expected files exist in
+/// `account.attachments`.
+#[test]
+fn missing_files_of_dropped_messages_are_warned_about_once() {
+    let dir = Utf8TempDir::new().unwrap();
+    let account = Account {
+        ids: own(),
+        attachments: Some(dir.path().to_owned()),
+    };
+    let lines = [UNSERVED_GROUP, UNSERVED_GROUP].join("\n");
+
+    let logged = Arc::new(Mutex::new(vec![]));
+    let log: Logger = {
+        let logged = Arc::clone(&logged);
+        Arc::new(move |level: Level, message: &'static str, data| {
+            logged
+                .lock()
+                .unwrap()
+                .push((level, message, Value::Object(data)));
+        })
+    };
+    let (tx, _rx) = mpsc::channel(8);
+
+    read_messages(lines.as_bytes(), &account, &served(), &tx, &log);
+
+    let dropped = (
+        Level::INFO,
+        "Dropped message from unserved chat.",
+        json!({ "chat": "group" }),
+    );
+    assert_eq!(*logged.lock().unwrap(), vec![
+        dropped.clone(),
+        (
+            Level::WARN,
+            "None of the dropped message's attachments were found in the configured attachments \
+             directory. If signal-cli saves them elsewhere, set `signal.attachments_dir`.",
+            json!({ "dir": dir.path().as_str() })
+        ),
+        dropped,
+        (Level::ERROR, "signal-cli exited.", json!({})),
+    ]);
+}
+
+/// `signal-cli` logs the path of an attachment it fails to save, and the file
+/// name carries the sent file's extension.
+#[test]
+fn an_attachment_path_is_truncated_in_signal_cli_stderr() {
+    assert_eq!(
+        scrub_attachment_paths(
+            "WARN  AttachmentHelper - Failed to download attachment preview, ignoring: \
+             /home/b/.local/share/signal-cli/attachments/Ab12.Q3 salary.preview.81.tmp (No space \
+             left on device)"
+        ),
+        "WARN  AttachmentHelper - Failed to download attachment preview, ignoring: \
+         /home/b/.local/share/signal-cli/attachments/…"
+    );
+    assert_eq!(
+        scrub_attachment_paths("WARN  Manager - User is not registered."),
+        "WARN  Manager - User is not registered."
+    );
+}
+
+#[test]
+fn signal_cli_runs_with_a_scrubbed_log_and_optionally_without_attachments() {
+    let mut options = SignalOptions {
+        account: "+31600000000".to_owned(),
+        account_id: None,
+        command: "signal-cli".to_owned(),
+        attachments_dir: None,
+        ignore_attachments: false,
+    };
+
+    assert_eq!(args(&options), [
+        "--scrub-log",
+        "-a",
+        "+31600000000",
+        "jsonRpc",
+        "--ignore-avatars",
+        "--ignore-stickers",
+        "--ignore-stories",
+        "--send-read-receipts",
+    ]);
+
+    options.ignore_attachments = true;
+    assert_eq!(
+        args(&options).last().map(String::as_str),
+        Some("--ignore-attachments")
+    );
 }
 
 #[test]

@@ -356,6 +356,11 @@ fn options() -> Options {
         "people": {
             "client": { "name": "Ada Client", "signal": CLIENT },
             "maintainer": { "name": "Max Maintainer", "signal": MAINTAINER }
+        },
+        "chats": {
+            "client": { "direct": "client" },
+            "maintainer": { "direct": "maintainer" },
+            "team": { "group": GROUP }
         }
     }) else {
         unreachable!("options are an object");

@@ -12,7 +12,18 @@
 //! [plugins.command.serve-chat.options.people.maintainer]
 //! name = "Max Maintainer"
 //! signal = "+31611111111"
+//!
+//! [plugins.command.serve-chat.options.chats.team]
+//! group = "Z3JvdXA="
+//!
+//! [plugins.command.serve-chat.options.chats.maintainer]
+//! direct = "maintainer"
 //! ```
+//!
+//! `chats` names the chats the bridge serves: a group by its ID, or a direct
+//! chat with someone in `people`.
+//! Messages from any other chat are dropped by the transport before the bridge
+//! sees them.
 //!
 //! `compact` configures the compaction rules sent to the host when a user
 //! requests compaction (for example, "@JP compact").
@@ -42,12 +53,16 @@
 //! command = ["jp", "ticket", "list", "--order", "filed"]
 //! ```
 //!
-//! Only messages from senders in `people` are answered; all other messages are
-//! dropped.
-//! Every option except `people` and `signal.account` is optional.
+//! Only messages from senders in `people`, in chats in `chats`, are answered;
+//! all other messages are dropped.
+//! Every option except `people`, `chats`, and `signal.account` is optional.
 //! Unknown keys are ignored.
 
-use std::{collections::BTreeMap, num::NonZeroI64, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroI64,
+    time::Duration,
+};
 
 use camino::Utf8PathBuf;
 use chrono::{Datelike as _, Days, NaiveDate, Weekday};
@@ -55,6 +70,8 @@ use jp_plugin::message::{Compaction, ReasoningCompaction, ToolCallsCompaction, T
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+
+use crate::served::ServedChats;
 
 const KEY: &str = "plugins.command.serve-chat.options";
 
@@ -117,6 +134,9 @@ pub(crate) struct Options {
 
     /// Allowed senders, keyed by their configuration identifier.
     pub people: BTreeMap<String, Person>,
+
+    /// The chats the bridge serves, resolved from `chats` and `people`.
+    pub served: ServedChats,
 
     pub checkout: CheckoutOptions,
 
@@ -237,6 +257,13 @@ pub(crate) struct SignalOptions {
 
     /// Where `signal-cli` saves received attachments; `None` for its default.
     pub attachments_dir: Option<Utf8PathBuf>,
+
+    /// Whether to pass `--ignore-attachments` to `signal-cli` so it skips
+    /// downloading attachments.
+    ///
+    /// Long message bodies (which Signal transmits as attachments) are still
+    /// fetched.
+    pub ignore_attachments: bool,
 }
 
 impl SignalOptions {
@@ -284,6 +311,7 @@ struct Raw {
     conversation_ttl: Option<String>,
     rollover: Option<String>,
     people: BTreeMap<String, RawPerson>,
+    chats: BTreeMap<String, RawChat>,
     checkout: RawCheckout,
     signal: RawSignal,
     decide: Option<RawDecide>,
@@ -335,6 +363,13 @@ struct RawPerson {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
+struct RawChat {
+    group: Option<String>,
+    direct: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct RawCheckout {
     enabled: Option<bool>,
     writable: Option<Vec<String>>,
@@ -348,6 +383,7 @@ struct RawSignal {
     account_id: Option<String>,
     command: Option<String>,
     attachments_dir: Option<Utf8PathBuf>,
+    ignore_attachments: Option<bool>,
 }
 
 impl Options {
@@ -373,6 +409,8 @@ impl Options {
                 "`{KEY}.admin` is `{admin}`, which isn't one of `{KEY}.people`."
             ));
         }
+        let signal = signal(raw.signal)?;
+        let served = chats(raw.chats, &people)?;
 
         let rollover = rollover(raw.rollover.as_deref())?;
         let conversation_ttl = conversation_ttl(raw.conversation_ttl, rollover)?;
@@ -394,8 +432,9 @@ impl Options {
             rollover,
             conversation_ttl,
             people,
+            served,
             checkout: checkout(raw.checkout)?,
-            signal: signal(raw.signal)?,
+            signal,
             decide: raw.decide.map(decide).transpose()?,
             compact: compact(raw.compact)?,
             inject: raw.inject.map(inject).transpose()?,
@@ -616,7 +655,66 @@ fn signal(raw: RawSignal) -> Result<SignalOptions, String> {
             .filter(|id| !id.is_empty()),
         command: raw.command.unwrap_or_else(|| "signal-cli".to_owned()),
         attachments_dir: raw.attachments_dir,
+        ignore_attachments: raw.ignore_attachments.unwrap_or(false),
     })
+}
+
+/// Resolve `chats` into the group IDs and `people` accounts the bridge serves.
+///
+/// Fails when `chats` is empty, when an entry does not set exactly one of
+/// `group` or `direct`, when `direct` names someone missing from `people` or
+/// without a `signal` identifier, or when two entries name the same chat.
+fn chats(
+    raw: BTreeMap<String, RawChat>,
+    people: &BTreeMap<String, Person>,
+) -> Result<ServedChats, String> {
+    if raw.is_empty() {
+        return Err(format!(
+            "`{KEY}.chats` is empty, so the bridge would serve no chats. List the chats to serve, \
+             each with `group = \"<group ID>\"` or `direct = \"<key in {KEY}.people>\"`."
+        ));
+    }
+
+    let non_empty = |value: Option<String>| {
+        value
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+    };
+
+    let mut groups = BTreeSet::new();
+    let mut accounts = BTreeSet::new();
+    for (key, chat) in raw {
+        let entry = format!("{KEY}.chats.{key}");
+        let added = match (non_empty(chat.group), non_empty(chat.direct)) {
+            (Some(group), None) => groups.insert(group),
+            (None, Some(person)) => {
+                let Some(found) = people.get(&person) else {
+                    return Err(format!(
+                        "`{entry}.direct` is `{person}`, which isn't one of `{KEY}.people`."
+                    ));
+                };
+                let Some(account) = found.signal.clone() else {
+                    return Err(format!(
+                        "`{entry}.direct` is `{person}`, which has no `signal` identifier in \
+                         `{KEY}.people.{person}`."
+                    ));
+                };
+                accounts.insert(account)
+            }
+            _ => {
+                return Err(format!(
+                    "`{entry}` must set exactly one of `group` or `direct`."
+                ));
+            }
+        };
+        if !added {
+            return Err(format!(
+                "`{entry}` duplicates a chat already listed in `{KEY}.chats`."
+            ));
+        }
+    }
+
+    Ok(ServedChats::new(groups, accounts))
 }
 
 fn people(raw: BTreeMap<String, RawPerson>) -> Result<BTreeMap<String, Person>, String> {
