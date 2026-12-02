@@ -258,7 +258,10 @@ pub(crate) struct SignalOptions {
     /// Where `signal-cli` saves received attachments; `None` for its default.
     pub attachments_dir: Option<Utf8PathBuf>,
 
-    /// Whether `signal-cli` skips downloading attachments.
+    /// Whether `signal-cli` saves no attachments.
+    ///
+    /// It still fetches the text of a long message, which Signal sends as an
+    /// attachment.
     pub ignore_attachments: bool,
 }
 

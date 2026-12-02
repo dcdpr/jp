@@ -1,9 +1,10 @@
 //! Which chats the bridge serves, and whether a received message is from one.
 //!
-//! [`Origin::of`] reads the chat a `signal-cli` `receive` envelope belongs to,
-//! and [`Served::serves`] says whether that chat is served.
-//! A group chat is served by its group ID, a direct chat by any of the sender's
-//! account identifiers (account UUID or phone number).
+//! [`Carried::of`] finds the data message a `signal-cli` `receive` envelope
+//! carries and the chat it belongs to, and [`Served::serves`] says whether that
+//! chat is served.
+//! A group chat is served by its group ID, a direct chat by any of the other
+//! person's account identifiers (account UUID or phone number).
 //!
 //! The module reads no configuration and logs nothing: the caller resolves the
 //! served set from its own configuration and decides what a verdict means.
@@ -51,30 +52,83 @@ impl Served {
     }
 }
 
+/// A data message a `receive` envelope carries, and the chat it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Carried<'a> {
+    /// The data message: its text, attachments, and group.
+    pub data: &'a Value,
+
+    pub origin: Origin,
+
+    pub via: Via,
+}
+
+/// Where in an envelope a data message sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Via {
+    /// `dataMessage`: a message someone sent to the account.
+    Message,
+
+    /// `editMessage.dataMessage`: a new version of an earlier message.
+    Edit,
+
+    /// `syncMessage.sentMessage`: a message the account sent from another of
+    /// its devices, or that message's edit.
+    Sent,
+}
+
+impl<'a> Carried<'a> {
+    /// The data message in `envelope` and its chat, or `None` when the envelope
+    /// carries none (receipts, typing notices, other sync messages) or its
+    /// group metadata names no group.
+    ///
+    /// The chat of a message sent from another device is its destination; any
+    /// other message's chat is its sender's.
+    pub(crate) fn of(envelope: &'a Value) -> Option<Self> {
+        let (data, via, direct) = if let Some(data) = envelope.get("dataMessage") {
+            (data, Via::Message, sender(envelope))
+        } else if let Some(data) = envelope.pointer("/editMessage/dataMessage") {
+            (data, Via::Edit, sender(envelope))
+        } else {
+            let sent = envelope.pointer("/syncMessage/sentMessage")?;
+            // The transcript holds the data message's fields, or its edit.
+            let data = sent.pointer("/editMessage/dataMessage").unwrap_or(sent);
+            (data, Via::Sent, destination(sent))
+        };
+
+        Some(Self {
+            data,
+            origin: Origin::of(data, direct)?,
+            via,
+        })
+    }
+}
+
 /// The chat a received message belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Origin {
     /// A group chat, by its group ID.
     Group(String),
 
-    /// A direct chat, by the sender's identifiers, as [`sender`] returns them.
+    /// A direct chat, by the other person's identifiers, account UUID first.
     Direct(Vec<String>),
 }
 
 impl Origin {
-    /// The chat of the `dataMessage` in `envelope`, or `None` when the envelope
-    /// holds none (receipts, typing notices, sync messages).
-    pub(crate) fn of(envelope: &Value) -> Option<Self> {
-        let data = envelope.get("dataMessage")?;
-        let group = data
-            .pointer("/groupInfo/groupId")
-            .and_then(Value::as_str)
-            .filter(|group| !group.is_empty());
-
-        Some(match group {
-            Some(group) => Self::Group(group.to_owned()),
-            None => Self::Direct(sender(envelope)),
-        })
+    /// The chat of `data`: its group, or the direct chat with the account
+    /// `direct` identifies when it has no group metadata.
+    ///
+    /// Returns `None` when `data` has group metadata without a group ID, so a
+    /// malformed group message is never taken for a direct one.
+    fn of(data: &Value, direct: Vec<String>) -> Option<Self> {
+        match data.get("groupInfo") {
+            None | Some(Value::Null) => Some(Self::Direct(direct)),
+            Some(group) => group
+                .get("groupId")
+                .and_then(Value::as_str)
+                .filter(|group| !group.is_empty())
+                .map(|group| Self::Group(group.to_owned())),
+        }
     }
 
     /// Whether this is a group or a direct chat.
@@ -106,9 +160,25 @@ impl Kind {
 /// Deduplicated, non-empty sender identifiers from `envelope`: account UUID
 /// first, then phone number.
 pub(crate) fn sender(envelope: &Value) -> Vec<String> {
+    identifiers(envelope, ["sourceUuid", "sourceNumber", "source"])
+}
+
+/// Deduplicated, non-empty destination identifiers from a `sentMessage`
+/// transcript: account UUID first, then phone number.
+fn destination(sent: &Value) -> Vec<String> {
+    identifiers(sent, [
+        "destinationUuid",
+        "destinationNumber",
+        "destination",
+    ])
+}
+
+/// The deduplicated, non-empty string values of the fields `names` in `value`,
+/// in that order.
+fn identifiers(value: &Value, names: [&str; 3]) -> Vec<String> {
     let mut ids: Vec<String> = vec![];
-    for name in ["sourceUuid", "sourceNumber", "source"] {
-        let Some(id) = envelope
+    for name in names {
+        let Some(id) = value
             .get(name)
             .and_then(Value::as_str)
             .filter(|id| !id.is_empty())

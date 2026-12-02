@@ -241,8 +241,11 @@ take.
 ## Attachments
 
 `signal-cli` saves the files people send (images, documents) in its attachments
-directory, `$XDG_DATA_HOME/signal-cli/attachments` by default, or wherever
-`signal.attachments_dir` says.
+directory, `attachments` in its data directory.
+The bridge looks for them in `$XDG_DATA_HOME/signal-cli/attachments`, or
+wherever `signal.attachments_dir` says; set it when `signal-cli`'s data
+directory isn't the default, for example through a `dataDir` in its
+`config.json`.
 The model can't open them, so the turn reads one line per file instead:
 
 ```text
@@ -254,11 +257,21 @@ The assistant can put that path into a ticket, and a maintainer copies the file
 off the bridge's machine (`scp`).
 Nothing removes old attachments from served chats; prune the directory yourself
 if it grows.
-`signal-cli` downloads attachments from every chat the account is in; the bridge
-removes those of messages from chats it doesn't serve as it drops them.
+`signal-cli` downloads attachments from every chat the account is in, along with
+link preview images, thumbnails of quoted attachments, and shared contacts'
+avatars.
+When the bridge drops a message from a chat it doesn't serve, including an edit
+or a message the account sent from another device, it removes the files
+`signal-cli` saved for it.
+That is best effort: a file the bridge doesn't know of, or one saved where it
+doesn't look, stays.
+The first time none of a dropped message's files is found, the bridge logs a
+warning naming the directory it looked in.
 
 A bridge that needs no attachments can set `signal.ignore_attachments = true`,
-and `signal-cli` downloads none.
+and `signal-cli` saves none.
+It still fetches the text of a long message, which Signal sends as an
+attachment, so the message arrives whole.
 An attachment then reaches the turn as `[Attached … (image/png), which the
 bridge couldn't save]`.
 
@@ -271,7 +284,8 @@ too.
 
 - `signal-cli` runs with `--scrub-log`, which masks phone numbers, account
   UUIDs, and group IDs in the lines it writes to stderr; the bridge logs those
-  lines at INFO.
+  lines at INFO, cutting each one short after an attachments path, which names
+  the file.
 - `signal-cli` still sends read receipts for messages in chats the bridge
   doesn't serve.
 - `signal-cli` still receives and decrypts every chat's messages on the bridge's

@@ -103,7 +103,7 @@ Configuration (`plugins.command.serve-chat.options`):
   signal.command          `signal-cli` executable. Default: signal-cli.
   signal.attachments_dir  Directory where `signal-cli` saves attachments.
   signal.ignore_attachments
-                          Don't download attachments. Default: false.
+                          Don't save attachments. Default: false.
   decide                  Pre-turn classifier (`url`, `model`, `api_key_env`
                           [default JEV_API_KEY; empty for no token], `threshold`
                           [default 0.5], `instructions`). Classifies each message
