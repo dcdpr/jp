@@ -71,7 +71,7 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::served::Served;
+use crate::served::ServedChats;
 
 const KEY: &str = "plugins.command.serve-chat.options";
 
@@ -136,7 +136,7 @@ pub(crate) struct Options {
     pub people: BTreeMap<String, Person>,
 
     /// The chats the bridge serves, resolved from `chats` and `people`.
-    pub served: Served,
+    pub served: ServedChats,
 
     pub checkout: CheckoutOptions,
 
@@ -258,10 +258,11 @@ pub(crate) struct SignalOptions {
     /// Where `signal-cli` saves received attachments; `None` for its default.
     pub attachments_dir: Option<Utf8PathBuf>,
 
-    /// Whether `signal-cli` saves no attachments.
+    /// Whether to pass `--ignore-attachments` to `signal-cli` so it skips
+    /// downloading attachments.
     ///
-    /// It still fetches the text of a long message, which Signal sends as an
-    /// attachment.
+    /// Long message bodies (which Signal transmits as attachments) are still
+    /// fetched.
     pub ignore_attachments: bool,
 }
 
@@ -409,7 +410,7 @@ impl Options {
             ));
         }
         let signal = signal(raw.signal)?;
-        let served = served(raw.chats, &people)?;
+        let served = chats(raw.chats, &people)?;
 
         let rollover = rollover(raw.rollover.as_deref())?;
         let conversation_ttl = conversation_ttl(raw.conversation_ttl, rollover)?;
@@ -658,18 +659,18 @@ fn signal(raw: RawSignal) -> Result<SignalOptions, String> {
     })
 }
 
-/// Resolve `chats` into the group IDs and the `people` accounts it serves.
+/// Resolve `chats` into the group IDs and `people` accounts the bridge serves.
 ///
-/// Fails when `chats` is empty, when an entry sets both or neither of `group`
-/// and `direct`, when `direct` names someone missing from `people` or without a
-/// `signal` identifier, or when two entries name the same chat.
-fn served(
+/// Fails when `chats` is empty, when an entry does not set exactly one of
+/// `group` or `direct`, when `direct` names someone missing from `people` or
+/// without a `signal` identifier, or when two entries name the same chat.
+fn chats(
     raw: BTreeMap<String, RawChat>,
     people: &BTreeMap<String, Person>,
-) -> Result<Served, String> {
+) -> Result<ServedChats, String> {
     if raw.is_empty() {
         return Err(format!(
-            "`{KEY}.chats` is empty, so the bridge would serve no chat. List the chats it serves, \
+            "`{KEY}.chats` is empty, so the bridge would serve no chats. List the chats to serve, \
              each with `group = \"<group ID>\"` or `direct = \"<key in {KEY}.people>\"`."
         ));
     }
@@ -694,26 +695,26 @@ fn served(
                 };
                 let Some(account) = found.signal.clone() else {
                     return Err(format!(
-                        "`{entry}.direct` is `{person}`, who has no `signal` identifier to \
-                         recognize their messages by."
+                        "`{entry}.direct` is `{person}`, which has no `signal` identifier in \
+                         `{KEY}.people.{person}`."
                     ));
                 };
                 accounts.insert(account)
             }
             _ => {
                 return Err(format!(
-                    "`{entry}` needs exactly one of `group` and `direct`."
+                    "`{entry}` must set exactly one of `group` or `direct`."
                 ));
             }
         };
         if !added {
             return Err(format!(
-                "`{entry}` names a chat another entry in `{KEY}.chats` already names."
+                "`{entry}` duplicates a chat already listed in `{KEY}.chats`."
             ));
         }
     }
 
-    Ok(Served::new(groups, accounts))
+    Ok(ServedChats::new(groups, accounts))
 }
 
 fn people(raw: BTreeMap<String, RawPerson>) -> Result<BTreeMap<String, Person>, String> {

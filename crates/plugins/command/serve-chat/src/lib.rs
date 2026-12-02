@@ -6,8 +6,8 @@
 //! query`.
 //!
 //! - `transport` defines the chat transport interface; `signal` implements it
-//!   over `signal-cli` in JSON-RPC mode, dropping messages from chats that
-//!   `served` says the bridge does not serve.
+//!   over `signal-cli` in JSON-RPC mode and filters incoming messages against
+//!   `served`.
 //! - `bridge` routes messages from allowed senders to conversations and
 //!   schedules turns, with `intake` (backed by `inbox`, `decide`, and `inject`)
 //!   classifying incoming messages and running pre-turn context lookups, and
@@ -103,7 +103,7 @@ Configuration (`plugins.command.serve-chat.options`):
   signal.command          `signal-cli` executable. Default: signal-cli.
   signal.attachments_dir  Directory where `signal-cli` saves attachments.
   signal.ignore_attachments
-                          Don't save attachments. Default: false.
+                          Skip downloading attachments. Default: false.
   decide                  Pre-turn classifier (`url`, `model`, `api_key_env`
                           [default JEV_API_KEY; empty for no token], `threshold`
                           [default 0.5], `instructions`). Classifies each message
@@ -113,7 +113,7 @@ Configuration (`plugins.command.serve-chat.options`):
                           reasoning and tool calls from turns 2 to -2.
   people.<key>            Allowed sender (`name` and `signal` number or UUID).
   chats.<key>             Served chat: `group = \"<group ID>\"`, or
-                          `direct = \"<key in people>\"`. At least one.
+                          `direct = \"<key in people>\"`. At least one required.
   checkout.enabled        Lock, pull, and check the git checkout. Default: true.
   checkout.writable       Directories a turn may modify.
                           Default: docs/ticket, docs/rfd, docs/wiki.

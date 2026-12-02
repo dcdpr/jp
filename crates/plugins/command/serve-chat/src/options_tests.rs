@@ -42,7 +42,7 @@ fn unset_options_take_their_defaults() {
                 name: "Ada Client".to_owned(),
                 signal: Some("+31611111111".to_owned()),
             })]),
-            served: Served::new([], ["+31611111111".to_owned()]),
+            served: ServedChats::new([], ["+31611111111".to_owned()]),
             checkout: CheckoutOptions {
                 enabled: true,
                 writable: vec![
@@ -441,14 +441,14 @@ fn chats_serve_groups_by_id_and_direct_chats_by_the_persons_account() {
 
     assert_eq!(
         options.served,
-        Served::new(["Z3JvdXA=".to_owned()], ["+31622222222".to_owned()])
+        ServedChats::new(["Z3JvdXA=".to_owned()], ["+31622222222".to_owned()])
     );
 }
 
 #[test]
 fn a_bridge_without_chats_is_refused() {
     let error = "`plugins.command.serve-chat.options.chats` is empty, so the bridge would serve \
-                 no chat. List the chats it serves, each with `group = \"<group ID>\"` or `direct \
+                 no chats. List the chats to serve, each with `group = \"<group ID>\"` or `direct \
                  = \"<key in plugins.command.serve-chat.options.people>\"`."
         .to_owned();
 
@@ -464,15 +464,15 @@ fn an_unusable_chat_is_refused() {
     let cases = [
         (
             json!({ "both": { "group": "Z3JvdXA=", "direct": "client" } }),
-            format!("`{key}.chats.both` needs exactly one of `group` and `direct`."),
+            format!("`{key}.chats.both` must set exactly one of `group` or `direct`."),
         ),
         (
             json!({ "neither": {} }),
-            format!("`{key}.chats.neither` needs exactly one of `group` and `direct`."),
+            format!("`{key}.chats.neither` must set exactly one of `group` or `direct`."),
         ),
         (
             json!({ "blank": { "group": " " } }),
-            format!("`{key}.chats.blank` needs exactly one of `group` and `direct`."),
+            format!("`{key}.chats.blank` must set exactly one of `group` or `direct`."),
         ),
         (
             json!({ "someone": { "direct": "stranger" } }),
@@ -483,17 +483,17 @@ fn an_unusable_chat_is_refused() {
         (
             json!({ "nameless": { "direct": "nameless" } }),
             format!(
-                "`{key}.chats.nameless.direct` is `nameless`, who has no `signal` identifier to \
-                 recognize their messages by."
+                "`{key}.chats.nameless.direct` is `nameless`, which has no `signal` identifier in \
+                 `{key}.people.nameless`."
             ),
         ),
         (
             json!({ "a": { "group": "Z3JvdXA=" }, "b": { "group": "Z3JvdXA=" } }),
-            format!("`{key}.chats.b` names a chat another entry in `{key}.chats` already names."),
+            format!("`{key}.chats.b` duplicates a chat already listed in `{key}.chats`."),
         ),
         (
             json!({ "a": { "direct": "client" }, "b": { "direct": "client" } }),
-            format!("`{key}.chats.b` names a chat another entry in `{key}.chats` already names."),
+            format!("`{key}.chats.b` duplicates a chat already listed in `{key}.chats`."),
         ),
     ];
 

@@ -21,8 +21,8 @@ const SERVED_GROUP: &str = "Z3JvdXA=";
 
 /// Serves the group in [`SERVED_GROUP`], and the direct chats of the senders in
 /// the recorded lines below.
-fn served() -> Served {
-    Served::new([SERVED_GROUP.to_owned()], [
+fn served() -> ServedChats {
+    ServedChats::new([SERVED_GROUP.to_owned()], [
         "11111111-1111-4111-8111-111111111111".to_owned(),
         "33333333-3333-4333-8333-333333333333".to_owned(),
         "u".to_owned(),
@@ -110,7 +110,6 @@ fn an_attachment_is_where_signal_cli_saved_it() {
     }]);
 }
 
-/// A received line from a served direct chat with one attachment saved as `id`.
 fn attachment_line(id: &str) -> String {
     json!({
         "jsonrpc": "2.0",
@@ -146,8 +145,8 @@ fn an_attachment_id_that_is_not_a_file_name_gets_no_path() {
     }
 }
 
-/// `signal-cli` appends the sent file's extension as it was sent, so a saved
-/// file name can hold spaces and any letters.
+/// `signal-cli` appends the original file extension, so saved file names can
+/// contain spaces or non-ASCII characters.
 #[test]
 fn an_attachment_id_with_any_extension_gets_a_path() {
     for id in ["Xd9f.Q3 salary", "Xd9f.写真", "Xd9f.résumé"] {
@@ -262,11 +261,11 @@ const UNSERVED_DIRECT: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"
 #[test]
 fn a_message_from_an_unserved_chat_is_dropped_with_its_files() {
     assert_eq!(read(UNSERVED_GROUP), Line::Dropped {
-        kind: Kind::Group,
+        kind: ChatKind::Group,
         files: vec!["/data/signal-cli/attachments/Ab12-c.pdf".into()],
     });
     assert_eq!(read(UNSERVED_DIRECT), Line::Dropped {
-        kind: Kind::Direct,
+        kind: ChatKind::Direct,
         files: vec![],
     });
 }
@@ -296,16 +295,15 @@ fn a_dropped_message_names_every_file_saved_for_it() {
     .to_string();
 
     assert_eq!(read(&line), Line::Dropped {
-        kind: Kind::Group,
+        kind: ChatKind::Group,
         files: ["A1.png", "P1.jpg", "T1.jpg", "C1.jpg"]
             .map(|id| Utf8PathBuf::from("/data/signal-cli/attachments").join(id))
             .to_vec(),
     });
 }
 
-/// An edit in an unserved chat carries its files again, and a message the
-/// account sent from another device to an unserved chat had its files saved
-/// here too.
+/// Edits and messages sent from another linked device in unserved chats also
+/// have their saved files removed.
 #[test]
 fn an_edit_or_a_sent_message_in_an_unserved_chat_is_dropped_with_its_files() {
     let edit = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","editMessage":{"targetSentTimestamp":1,"dataMessage":{"message":"Fixed","attachments":[{"contentType":"image/png","id":"E1.png"}],"groupInfo":{"groupId":"b3RoZXI="}}}}}}"#;
@@ -314,21 +312,21 @@ fn an_edit_or_a_sent_message_in_an_unserved_chat_is_dropped_with_its_files() {
     let dir = Utf8PathBuf::from("/data/signal-cli/attachments");
 
     assert_eq!(read(edit), Line::Dropped {
-        kind: Kind::Group,
+        kind: ChatKind::Group,
         files: vec![dir.join("E1.png")],
     });
     assert_eq!(read(sent), Line::Dropped {
-        kind: Kind::Direct,
+        kind: ChatKind::Direct,
         files: vec![dir.join("S1.jpg")],
     });
     assert_eq!(read(sent_edit), Line::Dropped {
-        kind: Kind::Group,
+        kind: ChatKind::Group,
         files: vec![dir.join("S2.jpg")],
     });
 }
 
-/// Only new messages become turns: an edit, or a message the account sent from
-/// another device, is ignored in a served chat as before.
+/// Only new messages become turns; edits and messages sent from another linked
+/// device are ignored in served chats.
 #[test]
 fn an_edit_or_a_sent_message_in_a_served_chat_is_ignored() {
     for line in [
@@ -341,7 +339,7 @@ fn an_edit_or_a_sent_message_in_a_served_chat_is_ignored() {
 
 #[test]
 fn a_direct_chat_served_by_number_is_read() {
-    let by_number = Served::new([], ["+33123456789".to_owned()]);
+    let by_number = ServedChats::new([], ["+33123456789".to_owned()]);
 
     let Line::Message(message) = parse(DIRECT, &account(), &by_number) else {
         panic!("not a message: {:?}", parse(DIRECT, &account(), &by_number));
@@ -362,7 +360,7 @@ fn an_ignored_attachment_has_no_path() {
     };
     assert_eq!(message.attachments[0].path, None);
     assert_eq!(parse(UNSERVED_GROUP, &account, &served()), Line::Dropped {
-        kind: Kind::Group,
+        kind: ChatKind::Group,
         files: vec![],
     });
 }
@@ -421,8 +419,8 @@ fn the_reader_forwards_only_served_chats_and_logs_nothing_identifying() {
     assert!(dir.path().join("Xd9f.png").exists());
 }
 
-/// When none of a dropped message's files is where they are looked for,
-/// `signal-cli` likely saves them elsewhere, and the reader says so once.
+/// Warn once if none of a dropped message's expected files exist in
+/// `account.attachments`.
 #[test]
 fn missing_files_of_dropped_messages_are_warned_about_once() {
     let dir = Utf8TempDir::new().unwrap();
@@ -455,8 +453,8 @@ fn missing_files_of_dropped_messages_are_warned_about_once() {
         dropped.clone(),
         (
             Level::WARN,
-            "Found none of a dropped message's files where signal-cli saves attachments. If \
-             signal-cli saves them elsewhere, set `signal.attachments_dir`.",
+            "None of the dropped message's attachments were found in the configured attachments \
+             directory. If signal-cli saves them elsewhere, set `signal.attachments_dir`.",
             json!({ "dir": dir.path().as_str() })
         ),
         dropped,
@@ -467,7 +465,7 @@ fn missing_files_of_dropped_messages_are_warned_about_once() {
 /// `signal-cli` logs the path of an attachment it fails to save, and the file
 /// name carries the sent file's extension.
 #[test]
-fn an_attachment_path_is_cut_from_signal_cli_stderr() {
+fn an_attachment_path_is_truncated_in_signal_cli_stderr() {
     assert_eq!(
         scrub_attachment_paths(
             "WARN  AttachmentHelper - Failed to download attachment preview, ignoring: \

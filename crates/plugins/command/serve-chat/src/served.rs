@@ -1,30 +1,30 @@
-//! Which chats the bridge serves, and whether a received message is from one.
+//! Chat allowlist matching for incoming `signal-cli` envelopes.
 //!
-//! [`Carried::of`] finds the data message a `signal-cli` `receive` envelope
-//! carries and the chat it belongs to, and [`Served::serves`] says whether that
-//! chat is served.
-//! A group chat is served by its group ID, a direct chat by any of the other
-//! person's account identifiers (account UUID or phone number).
+//! [`EnvelopeMessage::extract`] extracts the data message and its
+//! [`ChatOrigin`] from a `signal-cli` `receive` envelope.
+//! [`ServedChats::serves`] checks whether that chat is in the allowlist: group
+//! chats match by group ID, and direct chats match by any of the other party's
+//! account identifiers (account UUID or phone number).
 //!
-//! The module reads no configuration and logs nothing: the caller resolves the
-//! served set from its own configuration and decides what a verdict means.
+//! This module performs no configuration parsing or logging; callers construct
+//! [`ServedChats`] from configuration and handle dropped messages themselves.
 
 use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-/// The chats the bridge serves.
+/// Group IDs and account identifiers of the chats the bridge serves.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Served {
+pub(crate) struct ServedChats {
     groups: BTreeSet<String>,
 
     /// Account identifiers whose direct chats are served.
     accounts: BTreeSet<String>,
 }
 
-impl Served {
-    /// Serve the group chats in `groups` and the direct chats with the accounts
-    /// in `accounts`.
+impl ServedChats {
+    /// Create a [`ServedChats`] allowlist for the given `groups` and
+    /// direct-chat `accounts`.
     pub(crate) fn new(
         groups: impl IntoIterator<Item = String>,
         accounts: impl IntoIterator<Item = String>,
@@ -40,87 +40,93 @@ impl Served {
         self.groups.len() + self.accounts.len()
     }
 
-    /// Whether messages from `origin` are served.
+    /// Return whether `origin` is in the allowlist.
     ///
-    /// A direct chat is served when any of the sender's identifiers is; a
-    /// sender with no identifiers is never served.
-    pub(crate) fn serves(&self, origin: &Origin) -> bool {
+    /// A direct chat matches if any of its account identifiers is in
+    /// `accounts`; a direct chat with no identifiers never matches.
+    pub(crate) fn serves(&self, origin: &ChatOrigin) -> bool {
         match origin {
-            Origin::Group(group) => self.groups.contains(group),
-            Origin::Direct(sender) => sender.iter().any(|id| self.accounts.contains(id)),
+            ChatOrigin::Group(group) => self.groups.contains(group),
+            ChatOrigin::Direct(sender) => sender.iter().any(|id| self.accounts.contains(id)),
         }
     }
 }
 
-/// A data message a `receive` envelope carries, and the chat it belongs to.
+/// A data message extracted from a `signal-cli` `receive` envelope, along with
+/// its originating chat and envelope form.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Carried<'a> {
-    /// The data message: its text, attachments, and group.
+pub(crate) struct EnvelopeMessage<'a> {
+    /// The JSON `dataMessage` object containing text, attachments, and group
+    /// metadata.
     pub data: &'a Value,
 
-    pub origin: Origin,
+    pub origin: ChatOrigin,
 
-    pub via: Via,
+    pub kind: EnvelopeKind,
 }
 
-/// Where in an envelope a data message sits.
+/// Which envelope field carried the data message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Via {
-    /// `dataMessage`: a message someone sent to the account.
+pub(crate) enum EnvelopeKind {
+    /// `dataMessage`: a new message received by the account.
     Message,
 
-    /// `editMessage.dataMessage`: a new version of an earlier message.
+    /// `editMessage.dataMessage`: an edit to an earlier message.
     Edit,
 
-    /// `syncMessage.sentMessage`: a message the account sent from another of
-    /// its devices, or that message's edit.
+    /// `syncMessage.sentMessage`: a message (or edit) sent by this account from
+    /// another linked device.
     Sent,
 }
 
-impl<'a> Carried<'a> {
-    /// The data message in `envelope` and its chat, or `None` when the envelope
-    /// carries none (receipts, typing notices, other sync messages) or its
-    /// group metadata names no group.
+impl<'a> EnvelopeMessage<'a> {
+    /// Extract the data message and its originating chat from `envelope`.
     ///
-    /// The chat of a message sent from another device is its destination; any
-    /// other message's chat is its sender's.
-    pub(crate) fn of(envelope: &'a Value) -> Option<Self> {
+    /// Returns `None` if `envelope` carries no data message (such as receipts,
+    /// typing indicators, or non-sent sync messages) or if its `groupInfo` has
+    /// no valid `groupId`.
+    ///
+    /// For messages sent from another linked device, the direct-chat origin is
+    /// the destination account; for all other messages, it is the sender.
+    pub(crate) fn extract(envelope: &'a Value) -> Option<Self> {
         let (data, via, direct) = if let Some(data) = envelope.get("dataMessage") {
-            (data, Via::Message, sender(envelope))
+            (data, EnvelopeKind::Message, sender(envelope))
         } else if let Some(data) = envelope.pointer("/editMessage/dataMessage") {
-            (data, Via::Edit, sender(envelope))
+            (data, EnvelopeKind::Edit, sender(envelope))
         } else {
             let sent = envelope.pointer("/syncMessage/sentMessage")?;
-            // The transcript holds the data message's fields, or its edit.
+            // A `sentMessage` transcript either embeds the `dataMessage` fields
+            // directly or wraps an `editMessage`.
             let data = sent.pointer("/editMessage/dataMessage").unwrap_or(sent);
-            (data, Via::Sent, destination(sent))
+            (data, EnvelopeKind::Sent, destination(sent))
         };
 
         Some(Self {
             data,
-            origin: Origin::of(data, direct)?,
-            via,
+            origin: ChatOrigin::from_data(data, direct)?,
+            kind: via,
         })
     }
 }
 
 /// The chat a received message belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Origin {
-    /// A group chat, by its group ID.
+pub(crate) enum ChatOrigin {
+    /// A group chat, identified by its group ID.
     Group(String),
 
-    /// A direct chat, by the other person's identifiers, account UUID first.
+    /// A direct chat, identified by the other party's account identifiers
+    /// (account UUID first, then phone number).
     Direct(Vec<String>),
 }
 
-impl Origin {
-    /// The chat of `data`: its group, or the direct chat with the account
-    /// `direct` identifies when it has no group metadata.
+impl ChatOrigin {
+    /// Determine the chat origin from `data`'s `groupInfo`, falling back to a
+    /// direct chat with `direct` when `groupInfo` is absent or null.
     ///
-    /// Returns `None` when `data` has group metadata without a group ID, so a
-    /// malformed group message is never taken for a direct one.
-    fn of(data: &Value, direct: Vec<String>) -> Option<Self> {
+    /// Returns `None` if `groupInfo` is present without a non-empty `groupId`,
+    /// so a malformed group message is never misclassified as a direct message.
+    fn from_data(data: &Value, direct: Vec<String>) -> Option<Self> {
         match data.get("groupInfo") {
             None | Some(Value::Null) => Some(Self::Direct(direct)),
             Some(group) => group
@@ -131,25 +137,25 @@ impl Origin {
         }
     }
 
-    /// Whether this is a group or a direct chat.
-    pub(crate) fn kind(&self) -> Kind {
+    /// Return whether this is a group or a direct chat.
+    pub(crate) fn kind(&self) -> ChatKind {
         match self {
-            Self::Group(_) => Kind::Group,
-            Self::Direct(_) => Kind::Direct,
+            Self::Group(_) => ChatKind::Group,
+            Self::Direct(_) => ChatKind::Direct,
         }
     }
 }
 
-/// Whether a chat is a group or a direct chat, without identifying it.
+/// Whether a chat is a group or a direct chat, without identifying details.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub(crate) enum ChatKind {
     Group,
     Direct,
 }
 
-impl Kind {
-    /// `group` or `direct`.
-    pub(crate) fn key(self) -> &'static str {
+impl ChatKind {
+    /// Return `"group"` or `"direct"`.
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Group => "group",
             Self::Direct => "direct",

@@ -7,13 +7,12 @@ const GROUP: &str = "Z3JvdXA=";
 const UUID: &str = "11111111-1111-4111-8111-111111111111";
 const NUMBER: &str = "+31611111111";
 
-fn served() -> Served {
-    Served::new([GROUP.to_owned()], [UUID.to_owned(), NUMBER.to_owned()])
+fn served() -> ServedChats {
+    ServedChats::new([GROUP.to_owned()], [UUID.to_owned(), NUMBER.to_owned()])
 }
 
-/// The chat and wrapper of the data message in `envelope`.
-fn origin(envelope: &Value) -> Option<(Origin, Via)> {
-    Carried::of(envelope).map(|carried| (carried.origin, carried.via))
+fn origin(envelope: &Value) -> Option<(ChatOrigin, EnvelopeKind)> {
+    EnvelopeMessage::extract(envelope).map(|carried| (carried.origin, carried.kind))
 }
 
 #[test]
@@ -25,7 +24,7 @@ fn a_group_message_is_from_its_group() {
 
     assert_eq!(
         origin(&envelope),
-        Some((Origin::Group(GROUP.to_owned()), Via::Message))
+        Some((ChatOrigin::Group(GROUP.to_owned()), EnvelopeKind::Message))
     );
 }
 
@@ -41,8 +40,8 @@ fn a_direct_message_is_from_every_identifier_of_its_sender() {
     assert_eq!(
         origin(&envelope),
         Some((
-            Origin::Direct(vec![UUID.to_owned(), NUMBER.to_owned()]),
-            Via::Message
+            ChatOrigin::Direct(vec![UUID.to_owned(), NUMBER.to_owned()]),
+            EnvelopeKind::Message
         ))
     );
 }
@@ -63,16 +62,19 @@ fn an_edit_is_from_its_group_or_its_sender() {
 
     assert_eq!(
         origin(&in_group),
-        Some((Origin::Group(GROUP.to_owned()), Via::Edit))
+        Some((ChatOrigin::Group(GROUP.to_owned()), EnvelopeKind::Edit))
     );
     assert_eq!(
         origin(&direct),
-        Some((Origin::Direct(vec![UUID.to_owned()]), Via::Edit))
+        Some((
+            ChatOrigin::Direct(vec![UUID.to_owned()]),
+            EnvelopeKind::Edit
+        ))
     );
 }
 
-/// A message the account sent from another device belongs to the chat it went
-/// to: its group, or its destination, never the account that sent it.
+/// Messages sent from another linked device belong to their destination chat,
+/// never the sending account.
 #[test]
 fn a_message_sent_from_another_device_is_from_its_destination() {
     let in_group = json!({
@@ -102,22 +104,25 @@ fn a_message_sent_from_another_device_is_from_its_destination() {
 
     assert_eq!(
         origin(&in_group),
-        Some((Origin::Group(GROUP.to_owned()), Via::Sent))
+        Some((ChatOrigin::Group(GROUP.to_owned()), EnvelopeKind::Sent))
     );
     assert_eq!(
         origin(&direct),
         Some((
-            Origin::Direct(vec![UUID.to_owned(), NUMBER.to_owned()]),
-            Via::Sent
+            ChatOrigin::Direct(vec![UUID.to_owned(), NUMBER.to_owned()]),
+            EnvelopeKind::Sent
         ))
     );
     assert_eq!(
-        Carried::of(&edited).map(|carried| carried.data["message"].clone()),
+        EnvelopeMessage::extract(&edited).map(|carried| carried.data["message"].clone()),
         Some(json!("j!"))
     );
     assert_eq!(
         origin(&edited),
-        Some((Origin::Direct(vec![UUID.to_owned()]), Via::Sent))
+        Some((
+            ChatOrigin::Direct(vec![UUID.to_owned()]),
+            EnvelopeKind::Sent
+        ))
     );
 }
 
@@ -132,8 +137,8 @@ fn an_envelope_without_a_data_message_has_no_chat() {
     }
 }
 
-/// Group metadata without a group ID is not a group message, and is never taken
-/// for a direct message from its sender either.
+/// Malformed `groupInfo` without a valid `groupId` is rejected rather than
+/// falling back to a direct chat.
 #[test]
 fn group_metadata_without_a_group_id_has_no_chat() {
     for group in [json!({}), json!({ "groupId": "" }), json!({ "groupId": 7 })] {
@@ -148,32 +153,32 @@ fn group_metadata_without_a_group_id_has_no_chat() {
 
 #[test]
 fn a_listed_group_is_served_and_another_is_not() {
-    assert!(served().serves(&Origin::Group(GROUP.to_owned())));
-    assert!(!served().serves(&Origin::Group("b3RoZXI=".to_owned())));
+    assert!(served().serves(&ChatOrigin::Group(GROUP.to_owned())));
+    assert!(!served().serves(&ChatOrigin::Group("b3RoZXI=".to_owned())));
 }
 
 #[test]
 fn a_direct_chat_is_served_by_account_uuid_or_by_number() {
-    let by_uuid = Served::new([], [UUID.to_owned()]);
-    let by_number = Served::new([], [NUMBER.to_owned()]);
-    let sender = Origin::Direct(vec![UUID.to_owned(), NUMBER.to_owned()]);
+    let by_uuid = ServedChats::new([], [UUID.to_owned()]);
+    let by_number = ServedChats::new([], [NUMBER.to_owned()]);
+    let sender = ChatOrigin::Direct(vec![UUID.to_owned(), NUMBER.to_owned()]);
 
     assert!(by_uuid.serves(&sender));
     assert!(by_number.serves(&sender));
     // A sender hiding their number is known only by account UUID.
-    assert!(!by_number.serves(&Origin::Direct(vec![UUID.to_owned()])));
+    assert!(!by_number.serves(&ChatOrigin::Direct(vec![UUID.to_owned()])));
 }
 
 #[test]
 fn a_sender_with_no_identifier_is_not_served() {
-    assert!(!served().serves(&Origin::Direct(vec![])));
+    assert!(!served().serves(&ChatOrigin::Direct(vec![])));
 }
 
 #[test]
 fn a_group_id_is_not_an_account() {
-    let groups_only = Served::new([GROUP.to_owned()], []);
+    let groups_only = ServedChats::new([GROUP.to_owned()], []);
 
-    assert!(!groups_only.serves(&Origin::Direct(vec![GROUP.to_owned()])));
+    assert!(!groups_only.serves(&ChatOrigin::Direct(vec![GROUP.to_owned()])));
 }
 
 #[test]

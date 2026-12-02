@@ -8,15 +8,15 @@
 //! A message from a chat the bridge does not serve never reaches the bridge:
 //! the reader drops it, removes the files `signal-cli` saved for it, and logs
 //! only that a group or direct message was dropped.
-//! That covers new messages, edits, and messages the account sent from its
-//! other devices; the last two never reach the bridge from a served chat
-//! either.
+//! That covers new messages, edits, and messages sent from other linked
+//! devices; edits and messages sent from other linked devices are also ignored
+//! in served chats.
 //! `signal-cli` saves received attachments in its attachments directory, and a
 //! message carries their paths; avatars, stickers, and stories are not
 //! downloaded.
 //! `signal-cli` runs with `--scrub-log`, which masks phone numbers, account
 //! UUIDs, and group IDs in the log lines it writes to stderr, and the bridge
-//! cuts attachment paths from those lines before logging them.
+//! truncates attachment paths in those lines before logging them.
 //!
 //! Outbound JSON-RPC requests are fire-and-forget: if a send fails, the error
 //! response is logged when it arrives on stdout.
@@ -41,7 +41,7 @@ use tokio::sync::mpsc;
 use crate::{
     lock,
     options::SignalOptions,
-    served::{Carried, Kind, Origin, Served, Via, sender},
+    served::{ChatKind, ChatOrigin, EnvelopeKind, EnvelopeMessage, ServedChats, sender},
     text::{chunks, styled},
     transport::{Attachment, Chat, Inbound, Outbox},
 };
@@ -64,7 +64,7 @@ pub(crate) struct Account {
     pub ids: Vec<String>,
 
     /// Directory where `signal-cli` saves received attachments, or `None` when
-    /// it saves none (`signal.ignore_attachments`).
+    /// `signal.ignore_attachments` is enabled.
     pub attachments: Option<Utf8PathBuf>,
 }
 
@@ -124,11 +124,11 @@ impl Signal {
     /// Spawn `signal-cli` and background reader threads for its stdout and
     /// stderr.
     ///
-    /// Only messages from chats in `served` are sent on `inbound`, which closes
-    /// when `signal-cli` exits and so stops the bridge.
+    /// Only messages from chats in `served` are forwarded to `inbound`.
+    /// The channel closes when `signal-cli` exits, which stops the bridge.
     pub(crate) fn spawn(
         options: &SignalOptions,
-        served: Served,
+        served: ServedChats,
         log: Logger,
         inbound: mpsc::Sender<Inbound>,
     ) -> Result<(Arc<Self>, SignalProcess), String> {
@@ -216,8 +216,8 @@ impl Outbox for Signal {
     }
 }
 
-/// Arguments for `signal-cli`: the account in JSON-RPC mode, with sensitive
-/// identifiers scrubbed from its log.
+/// Build the CLI arguments for `signal-cli` in JSON-RPC mode with `--scrub-log`
+/// enabled.
 pub(crate) fn args(options: &SignalOptions) -> Vec<String> {
     let mut args: Vec<String> = [
         "--scrub-log",
@@ -284,10 +284,9 @@ pub(crate) enum Line {
 
     /// A message from a chat the bridge does not serve.
     Dropped {
-        kind: Kind,
+        kind: ChatKind,
 
-        /// Where `signal-cli` saved the message's files, as [`saved_files`]
-        /// finds them.
+        /// Saved attachment paths extracted by [`saved_files`].
         files: Vec<Utf8PathBuf>,
     },
 
@@ -299,9 +298,9 @@ pub(crate) enum Line {
     Ignored,
 }
 
-/// Parse one line of `signal-cli` stdout, received by `account` for the chats
-/// in `served`.
-pub(crate) fn parse(line: &str, account: &Account, served: &Served) -> Line {
+/// Parse one line of `signal-cli` stdout for `account`, filtering against
+/// `served`.
+pub(crate) fn parse(line: &str, account: &Account, served: &ServedChats) -> Line {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return Line::Ignored;
     };
@@ -325,7 +324,12 @@ pub(crate) fn parse(line: &str, account: &Account, served: &Served) -> Line {
     let Some(envelope) = envelope else {
         return Line::Ignored;
     };
-    let Some(Carried { data, origin, via }) = Carried::of(envelope) else {
+    let Some(EnvelopeMessage {
+        data,
+        origin,
+        kind: via,
+    }) = EnvelopeMessage::extract(envelope)
+    else {
         return Line::Ignored;
     };
     if !served.serves(&origin) {
@@ -337,16 +341,21 @@ pub(crate) fn parse(line: &str, account: &Account, served: &Served) -> Line {
                 .map_or_default(|dir| saved_files(data, dir)),
         };
     }
-    if via != Via::Message {
+    if via != EnvelopeKind::Message {
         return Line::Ignored;
     }
 
     message(envelope, data, origin, account).map_or(Line::Ignored, Line::Message)
 }
 
-/// Extract an [`Inbound`] message from `origin` out of the `data` message in a
-/// `signal-cli` `envelope`, if it has text or attachments.
-fn message(envelope: &Value, data: &Value, origin: Origin, account: &Account) -> Option<Inbound> {
+/// Extract an [`Inbound`] message from `data` and `envelope` if it contains
+/// text or attachments.
+fn message(
+    envelope: &Value,
+    data: &Value,
+    origin: ChatOrigin,
+    account: &Account,
+) -> Option<Inbound> {
     let own_ids = &account.ids;
     let raw = data
         .get("message")
@@ -367,8 +376,8 @@ fn message(envelope: &Value, data: &Value, origin: Origin, account: &Account) ->
 
     let sender = sender(envelope);
     let chat = match origin {
-        Origin::Group(group) => Chat::Group(group),
-        Origin::Direct(_) => Chat::Direct(sender.first()?.clone()),
+        ChatOrigin::Group(group) => Chat::Group(group),
+        ChatOrigin::Direct(_) => Chat::Direct(sender.first()?.clone()),
     };
 
     Some(Inbound {
@@ -382,8 +391,9 @@ fn message(envelope: &Value, data: &Value, origin: Origin, account: &Account) ->
 }
 
 /// Extract attachments from a `dataMessage`, resolving each local file path
-/// under `account.attachments` with [`attachment_path`].
-/// No attachment has a path when `signal-cli` saves none.
+/// under `account.attachments` via [`attachment_path`].
+///
+/// Attachment paths are `None` when `account.attachments` is `None`.
 fn attachments(data: &Value, account: &Account) -> Vec<Attachment> {
     let Some(attachments) = data.get("attachments").and_then(Value::as_array) else {
         return vec![];
@@ -403,22 +413,22 @@ fn attachments(data: &Value, account: &Account) -> Vec<Attachment> {
         .collect()
 }
 
-/// Where in a data message `signal-cli` names the files it saves: each list,
-/// and where in a list item the file's `id` sits.
-const SAVED: [(&str, &str); 4] = [
+/// JSON Pointer pairs `(array_path, id_path)` for every list in a `dataMessage`
+/// where `signal-cli` records saved attachment IDs.
+const ATTACHMENT_POINTERS: [(&str, &str); 4] = [
     ("/attachments", "/id"),
     ("/previews", "/image/id"),
     ("/quote/attachments", "/thumbnail/id"),
     ("/contacts", "/avatar/attachment/id"),
 ];
 
-/// Every file `signal-cli` saves in `dir` for the data message `data`: its
-/// attachments, link preview images, thumbnails of quoted attachments, and
-/// avatars of shared contacts.
+/// Collect every file `signal-cli` saved in `dir` for `data`: attachments, link
+/// preview images, thumbnails of quoted attachments, and avatars of shared
+/// contacts.
 ///
-/// An `id` that [`attachment_path`] refuses is left out.
+/// Entries whose `id` is rejected by [`attachment_path`] are skipped.
 fn saved_files(data: &Value, dir: &Utf8Path) -> Vec<Utf8PathBuf> {
-    SAVED
+    ATTACHMENT_POINTERS
         .iter()
         .flat_map(|(list, id)| {
             data.pointer(list)
@@ -431,14 +441,13 @@ fn saved_files(data: &Value, dir: &Utf8Path) -> Vec<Utf8PathBuf> {
         .collect()
 }
 
-/// The path of the file `signal-cli` saved as `id` in `dir`, or `None` when
-/// `id` is not a single file name.
+/// Resolve `id` as a single file name inside `dir`, returning `None` if `id` is
+/// not a safe relative file name.
 ///
-/// `signal-cli` names a file after the attachment's server ID, followed by the
-/// sent file's extension as it was sent, which can hold spaces and any other
-/// character.
-/// An `id` that is empty, starts with `.`, or holds a path separator or NUL is
-/// refused, so a path never leaves `dir`.
+/// `signal-cli` names saved files using the server attachment ID plus the
+/// original file extension, which may contain spaces or Unicode characters.
+/// Rejects empty names, leading dots, path separators, and NUL bytes so the
+/// resolved path cannot escape `dir`.
 fn attachment_path(dir: &Utf8Path, id: &str) -> Option<Utf8PathBuf> {
     let mut components = Utf8Path::new(id).components();
     let single = !id.starts_with('.')
@@ -451,19 +460,20 @@ fn attachment_path(dir: &Utf8Path, id: &str) -> Option<Utf8PathBuf> {
     single.then(|| dir.join(id))
 }
 
-/// `line` with everything after an attachments directory cut, since the rest
-/// names an attachment.
+/// Truncate `line` immediately after an `attachments/` directory segment so
+/// attachment file names are not logged.
 ///
-/// `signal-cli` saves attachments under `<data dir>/attachments`, and logs the
-/// path of a file it fails to save; matching that directory's name finds the
-/// path wherever the data directory is.
+/// `signal-cli` saves attachments under `<data dir>/attachments` and logs the
+/// full path when a download fails.
+/// Matching the `attachments/` segment catches the path regardless of where the
+/// data directory is located.
 fn scrub_attachment_paths(line: &str) -> Cow<'_, str> {
-    let cut = ["attachments/", "attachments\\"]
+    let truncate_at = ["attachments/", "attachments\\"]
         .iter()
         .filter_map(|dir| line.find(dir).map(|at| at + dir.len()))
         .min();
 
-    match cut {
+    match truncate_at {
         Some(end) => Cow::Owned(format!("{}…", &line[..end])),
         None => Cow::Borrowed(line),
     }
@@ -530,17 +540,18 @@ fn resolve_mentions(text: &str, mentions: &[Value], own_ids: &[String]) -> (Stri
     (String::from_utf16_lossy(&units), mentioned)
 }
 
-/// Read `signal-cli` stdout lines and forward messages from the chats in
-/// `served` to `inbound` until EOF.
+/// Read `signal-cli` stdout lines and forward messages from chats in `served`
+/// to `inbound` until EOF.
 ///
-/// A message from any other chat is logged by its kind alone, and its saved
-/// files are removed.
-/// The first time none of a dropped message's files is found, a warning says
-/// that `signal-cli` may save them elsewhere.
+/// Messages from unserved chats have their saved files removed and are logged
+/// only by [`ChatKind`].
+/// The first time none of a dropped message's files exist in
+/// `account.attachments`, a warning notes that `signal.attachments_dir` may
+/// need to be configured.
 fn read_messages(
     reader: impl BufRead,
     account: &Account,
-    served: &Served,
+    served: &ServedChats,
     inbound: &mpsc::Sender<Inbound>,
     log: &Logger,
 ) {
@@ -553,13 +564,13 @@ fn read_messages(
                 }
             }
             Line::Dropped { kind, files } => {
-                let found = remove(&files, log);
+                let found_count = remove_saved_files(&files, log);
                 log(
                     Level::INFO,
                     "Dropped message from unserved chat.",
-                    fields([("chat", kind.key().into())]),
+                    fields([("chat", kind.as_str().into())]),
                 );
-                if found == 0
+                if found_count == 0
                     && !files.is_empty()
                     && !warned
                     && let Some(dir) = &account.attachments
@@ -567,8 +578,8 @@ fn read_messages(
                     warned = true;
                     log(
                         Level::WARN,
-                        "Found none of a dropped message's files where signal-cli saves \
-                         attachments. If signal-cli saves them elsewhere, set \
+                        "None of the dropped message's attachments were found in the configured \
+                         attachments directory. If signal-cli saves them elsewhere, set \
                          `signal.attachments_dir`.",
                         fields([("dir", dir.as_str().into())]),
                     );
@@ -586,21 +597,21 @@ fn read_messages(
     log(Level::ERROR, "signal-cli exited.", Map::new());
 }
 
-/// Remove each saved file in `files`, and the preview `signal-cli` saves beside
-/// it as `<file>.preview`, returning how many of `files` existed.
-fn remove(files: &[Utf8PathBuf], log: &Logger) -> usize {
-    let mut found = 0;
+/// Remove each file in `files` and its `<file>.preview` sidecar, returning how
+/// many of `files` existed on disk.
+fn remove_saved_files(files: &[Utf8PathBuf], log: &Logger) -> usize {
+    let mut found_count = 0;
     for file in files {
-        found += usize::from(remove_file(file, log));
+        found_count += usize::from(remove_file(file, log));
         remove_file(&Utf8PathBuf::from(format!("{file}.preview")), log);
     }
 
-    found
+    found_count
 }
 
-/// Remove `path`, returning whether it existed.
+/// Remove `path` and return whether it existed.
 ///
-/// A failed removal is logged without the path, which names the attachment.
+/// Logs failures without `path` so attachment file names do not enter the log.
 fn remove_file(path: &Utf8Path, log: &Logger) -> bool {
     match fs::remove_file(path) {
         Ok(()) => true,
@@ -608,7 +619,7 @@ fn remove_file(path: &Utf8Path, log: &Logger) -> bool {
         Err(error) => {
             log(
                 Level::WARN,
-                "Failed to remove an attachment of a dropped message.",
+                "Failed to remove attachment from dropped message.",
                 fields([("error", error.kind().to_string().into())]),
             );
             true

@@ -240,12 +240,12 @@ take.
 
 ## Attachments
 
-`signal-cli` saves the files people send (images, documents) in its attachments
-directory, `attachments` in its data directory.
-The bridge looks for them in `$XDG_DATA_HOME/signal-cli/attachments`, or
-wherever `signal.attachments_dir` says; set it when `signal-cli`'s data
-directory isn't the default, for example through a `dataDir` in its
-`config.json`.
+`signal-cli` saves received files (images, documents) under
+`<data-dir>/attachments`.
+The bridge looks for them in `$XDG_DATA_HOME/signal-cli/attachments`, or in
+`signal.attachments_dir` if configured.
+Set `signal.attachments_dir` when `signal-cli` uses a custom data directory (for
+example, via `dataDir` in its `config.json`).
 The model can't open them, so the turn reads one line per file instead:
 
 ```text
@@ -260,32 +260,32 @@ if it grows.
 `signal-cli` downloads attachments from every chat the account is in, along with
 link preview images, thumbnails of quoted attachments, and shared contacts'
 avatars.
-When the bridge drops a message from a chat it doesn't serve, including an edit
-or a message the account sent from another device, it removes the files
-`signal-cli` saved for it.
-That is best effort: a file the bridge doesn't know of, or one saved where it
-doesn't look, stays.
-The first time none of a dropped message's files is found, the bridge logs a
-warning naming the directory it looked in.
+When the bridge drops a message from an unserved chat, including an edit or a
+message sent from another linked device, it removes the files `signal-cli` saved
+for it.
+Removal is best-effort: files outside the known attachment fields or in another
+directory remain on disk.
+The first time none of a dropped message's expected files are found, the bridge
+logs a warning with the directory it checked.
 
-A bridge that needs no attachments can set `signal.ignore_attachments = true`,
-and `signal-cli` saves none.
-It still fetches the text of a long message, which Signal sends as an
-attachment, so the message arrives whole.
+Set `signal.ignore_attachments = true` to stop `signal-cli` from downloading
+attachments.
+It still fetches long message bodies (which Signal transmits as attachments), so
+long messages arrive intact.
 An attachment then reaches the turn as `[Attached … (image/png), which the
 bridge couldn't save]`.
 
 ## Sharing a Signal account
 
 Signal delivers every message to each device linked to an account, so a bridge
-linked to an account another program also uses receives that program's chats
-too.
-`chats` is what keeps them apart: list only the chats this bridge serves.
+linked to an account that another program also uses receives that program's
+chats too.
+`chats` keeps them apart: list only the chats this bridge serves.
 
 - `signal-cli` runs with `--scrub-log`, which masks phone numbers, account
   UUIDs, and group IDs in the lines it writes to stderr; the bridge logs those
-  lines at INFO, cutting each one short after an attachments path, which names
-  the file.
+  lines at INFO, truncating each line after `attachments/` so attachment file
+  names are not logged.
 - `signal-cli` still sends read receipts for messages in chats the bridge
   doesn't serve.
 - `signal-cli` still receives and decrypts every chat's messages on the bridge's
@@ -422,8 +422,8 @@ turn even within an existing conversation.
 | `inject.references`         | none                                   |
 | `people.<key>.name`         | required                               |
 | `people.<key>.signal`       | none                                   |
-| `chats.<key>.group`         | one of `group` and `direct`, required  |
-| `chats.<key>.direct`        | one of `group` and `direct`, required  |
+| `chats.<key>.group`         | one of `group` or `direct`, required   |
+| `chats.<key>.direct`        | one of `group` or `direct`, required   |
 | `checkout.enabled`          | `true`                                 |
 | `checkout.writable`         | `docs/ticket`, `docs/rfd`, `docs/wiki` |
 | `checkout.pull_interval`    | `5m`                                   |
