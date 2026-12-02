@@ -52,7 +52,7 @@ impl ThinkingRejection {
     fn notice(self, count: usize) -> String {
         let cause = match self {
             Self::InvalidSignature => "its signature is invalid",
-            Self::UnmodifiableTurn => "the latest assistant turn was modified",
+            Self::UnmodifiableTurn => "it no longer matches the original response",
             Self::PrefixMismatch => "the conversation before it changed",
         };
         let blocks = if count == 1 { "block" } else { "blocks" };
@@ -288,6 +288,14 @@ fn build_thinking_patches(
 /// `api_position` indexes `request.messages[]` and that message's content.
 /// The API names the first invalid block, so the blocks before it keep their
 /// metadata.
+/// If the named block sits in a run of consecutive thinking blocks, the patches
+/// start at the first block of that run; see [`thinking_run_start`].
+///
+/// The position is read as a message index because `convert_events` merges
+/// consecutive messages of one role, so the request alternates roles.
+/// The API counts a second message of the same role, or a `role: "system"`
+/// message, as part of the one before it; a request holding either needs every
+/// thinking block stripped instead.
 ///
 /// If `api_position` does not name a thinking block, the patches cover every
 /// thinking block in the request.
@@ -303,7 +311,8 @@ fn prefix_mismatch_patches(
         .filter(|&(msg_idx, content_idx)| {
             identify_thinking_block(request, msg_idx, content_idx).is_some()
         })
-        .or_else(|| fallback_thinking_block(request, ThinkingRejection::PrefixMismatch))?;
+        .or_else(|| fallback_thinking_block(request, ThinkingRejection::PrefixMismatch))
+        .map(|position| thinking_run_start(request, position))?;
 
     let patches: Vec<EventPatch> = thinking_blocks_from(request, start)
         .into_iter()
@@ -436,6 +445,31 @@ fn turn_thinking_blocks(
                 .map(move |ci| (mi, ci))
         })
         .collect()
+}
+
+/// The position of the first block in the run of consecutive thinking blocks
+/// that contains the block at `(msg_idx, content_idx)`.
+///
+/// Anthropic checks thinking blocks with no other block between them together,
+/// so a run is kept or stripped as a whole.
+/// A run stays within one message: two assistant messages always have a user
+/// message between them.
+fn thinking_run_start(
+    request: &types::CreateMessagesRequest,
+    (msg_idx, content_idx): (usize, usize),
+) -> (usize, usize) {
+    let preceding = request
+        .messages
+        .get(msg_idx)
+        .and_then(|message| message.content.0.get(..content_idx))
+        .unwrap_or_default();
+
+    let start = preceding
+        .iter()
+        .rposition(|content| !is_thinking_block(content))
+        .map_or(0, |idx| idx + 1);
+
+    (msg_idx, start)
 }
 
 /// Every thinking and redacted-thinking block at or after `start`, as

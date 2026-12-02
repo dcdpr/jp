@@ -993,7 +993,7 @@ fn unmodifiable_turn_repair_tells_the_user_what_is_dropped() {
     assert_eq!(patches.len(), 2);
     assert_eq!(
         notice,
-        "Anthropic rejected earlier reasoning because the latest assistant turn was modified. \
+        "Anthropic rejected earlier reasoning because it no longer matches the original response. \
          Retrying without 2 reasoning blocks; later requests omit that reasoning too, and the \
          model may redo it."
     );
@@ -1069,5 +1069,41 @@ fn prefix_mismatch_naming_a_non_thinking_block_strips_every_thinking_block() {
         ("anthropic_thinking_signature", "s5"),
         ("anthropic_thinking_signature", "s6"),
         ("anthropic_thinking_signature", "s7"),
+    ]);
+}
+
+/// Thinking blocks with no other block between them are checked together, so a
+/// position inside such a run strips the whole run.
+///
+/// `messages.3.content.1` names `sig_a`, which follows `r0` with no other block
+/// between them.
+/// `r0` goes with it, and `sig_early` in the earlier turn stays.
+#[test]
+fn prefix_mismatch_inside_a_thinking_run_strips_the_whole_run() {
+    let request = request(vec![
+        msg(MessageRole::User, vec![make_text("first")]),
+        msg(MessageRole::Assistant, vec![
+            make_thinking("early", "sig_early"),
+            make_text("answer"),
+        ]),
+        msg(MessageRole::User, vec![make_text("second")]),
+        msg(MessageRole::Assistant, vec![
+            make_redacted("r0"),
+            make_thinking("t_a", "sig_a"),
+            make_tool_use("tu1"),
+        ]),
+        msg(MessageRole::User, vec![make_tool_result("tu1")]),
+    ]);
+
+    let error = StreamError::other(
+        "api error: invalid_request_error: messages.3.content.1: Invalid `signature` in \
+         `thinking` block. The block is bound to a different conversation.",
+    );
+
+    let patches = patches_for(&request, &error).unwrap();
+
+    assert_eq!(patch_targets(&patches), [
+        ("anthropic_redacted_thinking", "r0"),
+        ("anthropic_thinking_signature", "sig_a"),
     ]);
 }
