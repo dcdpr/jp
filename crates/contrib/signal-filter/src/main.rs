@@ -1,11 +1,12 @@
-//! `signal-filter`: run `signal-cli` in JSON-RPC mode for a program, passing it
-//! only the chats it serves.
+//! `signal-filter`: wraps `signal-cli` in JSON-RPC mode, forwarding only
+//! configured chats.
 //!
-//! The program speaks `signal-cli-jsonrpc(5)` on this process's stdin and
-//! stdout.
-//! Each request it writes is checked by [`request::check`] and either forwarded
-//! to the child or answered with an error; each line the child writes is sorted
-//! by [`relay::from_signal`] and either passed on or dropped.
+//! The parent program speaks `signal-cli-jsonrpc(5)` on this process's stdin
+//! and stdout.
+//! Each outbound request is validated by [`request::check`] and either
+//! forwarded to the child or answered with a JSON-RPC error; each inbound line
+//! from the child is classified by [`relay::from_signal`] and either forwarded
+//! or dropped.
 //! The child's stderr is inherited.
 
 use std::{
@@ -19,7 +20,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use clap::Parser;
 use signal_filter::{
     ServedChats, attachments,
-    relay::{self, FromSignal, dropped_note},
+    relay::{self, InboundAction, dropped_log_line},
     request,
 };
 use tokio::{
@@ -31,32 +32,31 @@ use tokio::{
     time::timeout,
 };
 
-/// How long the child gets to exit once its stdin is closed, before it is
-/// killed.
-const GRACE: Duration = Duration::from_secs(5);
+/// Grace period for the child process to exit after its stdin closes before
+/// sending SIGKILL.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
-/// How long the child's output is read, and what it read written to stdout,
+/// Maximum time to drain remaining child stdout and flush pending output lines
 /// after the child exits.
-const DRAIN: Duration = Duration::from_secs(1);
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// How many lines can wait for stdout before the relays wait in turn.
+/// Maximum number of outbound lines buffered for stdout before relays apply
+/// backpressure.
 ///
-/// A program that stops reading slows `signal-cli` down rather than growing
-/// this process's memory.
+/// Prevents a stalled reader from growing memory unboundedly.
 const OUTPUT_CAPACITY: usize = 64;
 
-/// What a shell adds to the number of the signal that ended a process to make
-/// its exit code.
+/// Exit code offset added to a terminating signal number on Unix.
 #[cfg(unix)]
 const SIGNAL_EXIT_BASE: i32 = 128;
 
-/// Run `signal-cli` in JSON-RPC mode, passing only the chats named here.
+/// Run `signal-cli` in JSON-RPC mode, forwarding only configured chats.
 ///
-/// Requests on stdin reach the command only when their method is `send` or
-/// `sendTyping`, every parameter is one signal-filter knows, and every target
-/// is a served chat; others are answered with a JSON-RPC error.
-/// Responses and messages from served chats reach stdout; every other line the
-/// command writes is dropped.
+/// Outbound requests on stdin are forwarded only when the method is `send` or
+/// `sendTyping`, every parameter is allowed, and every target is a served chat;
+/// all other requests receive a JSON-RPC error response.
+/// Inbound responses and messages from served chats are forwarded to stdout;
+/// every other line from the command is dropped.
 #[derive(Debug, Parser)]
 #[command(name = "signal-filter", version)]
 struct Args {
@@ -65,18 +65,19 @@ struct Args {
     #[arg(long = "group", value_name = "ID")]
     groups: Vec<String>,
 
-    /// Serve the direct chat with this account: a phone number or an account
-    /// UUID.
+    /// Serve the direct chat with this account (phone number or account UUID).
     /// Repeatable.
     #[arg(long = "direct", value_name = "ACCOUNT")]
     accounts: Vec<String>,
 
-    /// Where the command saves attachments.
-    /// Defaults to `signal-cli`'s: `$XDG_DATA_HOME/signal-cli/attachments`.
-    #[arg(long, value_name = "PATH")]
+    /// Directory where the command saves attachments.
+    ///
+    /// Defaults to `$XDG_DATA_HOME/signal-cli/attachments` (or
+    /// `$HOME/.local/share/signal-cli/attachments`).
+    #[arg(long, value_name = "DIR")]
     attachments_dir: Option<String>,
 
-    /// The command to run, such as `signal-cli -a +31600000000 jsonRpc`.
+    /// Command to run, such as `signal-cli -a +31600000000 jsonRpc`.
     #[arg(last = true, required = true, value_name = "COMMAND")]
     command: Vec<String>,
 }
@@ -85,27 +86,27 @@ fn main() -> ExitCode {
     match run(Args::parse()) {
         Ok(code) => code,
         Err((code, message)) => {
-            note(&format!("signal-filter: {message}"));
+            log_stderr(&format!("signal-filter: {message}"));
             ExitCode::from(code)
         }
     }
 }
 
-/// Run the command for `args`, returning its exit code, or the exit code and
-/// message to fail with.
+/// Validates `args`, runs the child command, and returns its exit code or an
+/// `(exit_code, error_message)` pair on startup or runtime failure.
 fn run(args: Args) -> Result<ExitCode, (u8, String)> {
-    let blank = |values: &[String]| values.iter().any(|value| value.trim().is_empty());
-    if blank(&args.groups) || blank(&args.accounts) {
+    let has_blank = |values: &[String]| values.iter().any(|value| value.trim().is_empty());
+    if has_blank(&args.groups) || has_blank(&args.accounts) {
         return Err((
             2,
-            "`--group` and `--direct` take a non-empty value".to_owned(),
+            "`--group` and `--direct` require non-empty values".to_owned(),
         ));
     }
     let served = ServedChats::new(args.groups, args.accounts);
     if served.count() == 0 {
         return Err((
             2,
-            "name at least one served chat with `--group` or `--direct`".to_owned(),
+            "specify at least one served chat with `--group` or `--direct`".to_owned(),
         ));
     }
     let attachments = args
@@ -114,8 +115,8 @@ fn run(args: Args) -> Result<ExitCode, (u8, String)> {
         .or_else(|| attachments::default_dir(|name| env::var(name).ok()))
         .ok_or((
             2,
-            "neither `XDG_DATA_HOME` nor `HOME` is set; name where the command saves attachments \
-             with `--attachments-dir`"
+            "neither `XDG_DATA_HOME` nor `HOME` is set; specify the attachments directory with \
+             `--attachments-dir`"
                 .to_owned(),
         ))?;
 
@@ -130,27 +131,27 @@ fn run(args: Args) -> Result<ExitCode, (u8, String)> {
     code
 }
 
-/// How the relay came to stop.
-enum Ended {
-    /// The child exited.
+/// Why the relay loop stopped.
+enum StopReason {
+    /// The child process exited.
     Exited(io::Result<ExitStatus>),
 
-    /// Stdin closed, or the child's stdin did, so no more requests reach it.
+    /// Process stdin or child stdin closed, ending outbound forwarding.
     InputClosed,
 
-    /// This process was asked to stop.
+    /// Received a termination signal (`SIGTERM` or `SIGINT`).
     Signalled,
 }
 
-/// Run `command`, relay between it and this process until it exits, and return
-/// its exit code.
+/// Spawns `command`, relays JSON-RPC traffic until it exits, and returns its
+/// exit code.
 async fn relay(
     command: &[String],
     served: ServedChats,
     attachments: Utf8PathBuf,
 ) -> Result<ExitCode, (u8, String)> {
     let Some((program, args)) = command.split_first() else {
-        return Err((2, "name the command to run after `--`".to_owned()));
+        return Err((2, "specify the command to run after `--`".to_owned()));
     };
     let mut child = Command::new(program)
         .args(args)
@@ -161,46 +162,46 @@ async fn relay(
         .spawn()
         .map_err(|error| (1, format!("failed to start `{program}`: {error}")))?;
 
-    // Piped above, so each is there; a `None` would be a bug in that setup.
-    let missing = |pipe: &str| (1, format!("`{program}` started without its {pipe}"));
+    // Both streams are configured as piped above.
+    let missing = |pipe: &str| (1, format!("failed to capture {pipe} of `{program}`"));
     let to_child = child.stdin.take().ok_or_else(|| missing("stdin"))?;
     let from_child = child.stdout.take().ok_or_else(|| missing("stdout"))?;
 
     let (out, lines) = mpsc::channel(OUTPUT_CAPACITY);
     let mut writer = tokio::spawn(write_stdout(lines));
-    let mut inbound = tokio::spawn(from_signal(
+    let mut inbound = tokio::spawn(relay_from_signal(
         from_child,
         served.clone(),
         attachments,
         out.clone(),
     ));
-    let mut outbound = tokio::spawn(to_signal(to_child, served, out));
+    let mut outbound = tokio::spawn(relay_requests(to_child, served, out));
 
     let ended = tokio::select! {
-        status = child.wait() => Ended::Exited(status),
-        _ = &mut outbound => Ended::InputClosed,
-        () = terminated() => Ended::Signalled,
+        status = child.wait() => StopReason::Exited(status),
+        _ = &mut outbound => StopReason::InputClosed,
+        () = wait_for_signal() => StopReason::Signalled,
     };
     let status = match ended {
-        Ended::Exited(status) => {
+        StopReason::Exited(status) => {
             cancel(outbound).await;
             status
         }
         // The outbound task has ended, and dropped the child's stdin with it.
-        Ended::InputClosed => stop(&mut child).await,
-        Ended::Signalled => {
+        StopReason::InputClosed => stop(&mut child).await,
+        StopReason::Signalled => {
             cancel(outbound).await;
             stop(&mut child).await
         }
     };
 
-    // Pass on what the child wrote before it exited. A grandchild still holding
-    // its stdout open would keep this going, and a program that stops reading
-    // would keep the writer waiting, so each is cut off after `DRAIN`.
-    if timeout(DRAIN, &mut inbound).await.is_err() {
+    // Drain remaining output after the child exits. Timeout bounds prevent a
+    // grandchild holding stdout open or a stalled reader from blocking exit
+    // indefinitely.
+    if timeout(DRAIN_TIMEOUT, &mut inbound).await.is_err() {
         inbound.abort();
     }
-    if timeout(DRAIN, &mut writer).await.is_err() {
+    if timeout(DRAIN_TIMEOUT, &mut writer).await.is_err() {
         writer.abort();
     }
 
@@ -208,27 +209,29 @@ async fn relay(
     Ok(exit_code(status))
 }
 
-/// Abort `task` and wait until it is dropped, along with what it owns.
+/// Aborts `task` and waits for it to drop its owned resources (such as child
+/// stdin).
 async fn cancel(task: JoinHandle<()>) {
     task.abort();
     drop(task.await);
 }
 
-/// Wait for `child`, whose stdin is closed, to exit, killing it after
-/// [`GRACE`].
+/// Waits for `child` to exit after its stdin closes, sending SIGKILL after
+/// [`SHUTDOWN_GRACE`].
 async fn stop(child: &mut Child) -> io::Result<ExitStatus> {
-    if let Ok(status) = timeout(GRACE, child.wait()).await {
+    if let Ok(status) = timeout(SHUTDOWN_GRACE, child.wait()).await {
         return status;
     }
-    // Fails only when the child has exited meanwhile, which `wait` reports.
+    // Fails only if the child already exited, which `wait` below reports.
     drop(child.start_kill());
     child.wait().await
 }
 
-/// Resolve when this process receives `SIGTERM` or `SIGINT` (Ctrl-C elsewhere).
+/// Resolves when this process receives `SIGTERM` or `SIGINT` (Ctrl-C on
+/// non-Unix).
 ///
-/// Never resolves when the signals cannot be listened for.
-async fn terminated() {
+/// Stays pending if signal handlers cannot be registered.
+async fn wait_for_signal() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
@@ -251,11 +254,11 @@ async fn terminated() {
     }
 }
 
-/// Forward the requests on stdin that [`request::check`] passes to `to_child`,
-/// and answer the others on `out`, until stdin or `to_child` closes.
+/// Forwards valid requests from stdin to `to_child` and sends JSON-RPC error
+/// responses for refused requests to `out`, until stdin or `to_child` closes.
 ///
 /// Blank lines are skipped.
-async fn to_signal(mut to_child: ChildStdin, served: ServedChats, out: mpsc::Sender<String>) {
+async fn relay_requests(mut to_child: ChildStdin, served: ServedChats, out: mpsc::Sender<String>) {
     let mut stdin = BufReader::new(tokio::io::stdin());
     loop {
         let line = match read_line(&mut stdin).await {
@@ -273,8 +276,8 @@ async fn to_signal(mut to_child: ChildStdin, served: ServedChats, out: mpsc::Sen
                 }
             }
             Err(refusal) => {
-                note(&refusal.note());
-                if out.send(refusal.reply()).await.is_err() {
+                log_stderr(&refusal.log_line());
+                if out.send(refusal.error_response()).await.is_err() {
                     return;
                 }
             }
@@ -282,12 +285,12 @@ async fn to_signal(mut to_child: ChildStdin, served: ServedChats, out: mpsc::Sen
     }
 }
 
-/// Pass the lines `from_child` writes that [`relay::from_signal`] passes to
-/// `out`, removing the files of dropped messages, until `from_child` closes.
+/// Forwards allowed lines from `from_child` to `out` and deletes attachments
+/// saved for dropped messages, until `from_child` closes.
 ///
-/// The first time none of a dropped message's files is found, a note says the
-/// command may save attachments elsewhere.
-async fn from_signal(
+/// The first time none of a dropped message's attachments is found in
+/// `attachments`, logs a hint about `--attachments-dir`.
+async fn relay_from_signal(
     from_child: ChildStdout,
     served: ServedChats,
     attachments: Utf8PathBuf,
@@ -303,20 +306,21 @@ async fn from_signal(
         };
 
         match relay::from_signal(&line, &served, &attachments) {
-            FromSignal::Pass => {
+            InboundAction::Pass => {
                 if out.send(line).await.is_err() {
                     return;
                 }
             }
-            FromSignal::Drop => {}
-            FromSignal::Unserved { kind, files } => {
-                let found = remove(&files).await;
-                note(&dropped_note(kind));
-                if found == 0 && !files.is_empty() && !warned {
+            InboundAction::Drop => {}
+            InboundAction::Unserved { kind, files } => {
+                let existing_count = remove_attachments(&files).await;
+                log_stderr(&dropped_log_line(kind));
+                if existing_count == 0 && !files.is_empty() && !warned {
                     warned = true;
-                    note(&format!(
-                        "signal-filter: found none of a dropped message's files in {attachments}; \
-                         if the command saves attachments elsewhere, pass `--attachments-dir`"
+                    log_stderr(&format!(
+                        "signal-filter: none of the dropped message's attachments were found in \
+                         {attachments}; if the command saves attachments elsewhere, pass \
+                         `--attachments-dir`"
                     ));
                 }
             }
@@ -324,7 +328,7 @@ async fn from_signal(
     }
 }
 
-/// Write each line from `lines` to stdout, until the channel or stdout closes.
+/// Writes each line from `lines` to stdout until the channel or stdout closes.
 async fn write_stdout(mut lines: mpsc::Receiver<String>) {
     let mut stdout = tokio::io::stdout();
     while let Some(line) = lines.recv().await {
@@ -335,28 +339,29 @@ async fn write_stdout(mut lines: mpsc::Receiver<String>) {
     }
 }
 
-/// Remove each of `files`, and the [`attachments::preview`] beside it,
-/// returning how many of `files` existed.
-async fn remove(files: &[Utf8PathBuf]) -> usize {
-    let mut found = 0;
+/// Removes each file in `files` and its paired [`attachments::preview`],
+/// returning how many files in `files` existed.
+async fn remove_attachments(files: &[Utf8PathBuf]) -> usize {
+    let mut existing_count = 0;
     for file in files {
-        found += usize::from(remove_file(file).await);
+        existing_count += usize::from(remove_file(file).await);
         remove_file(&attachments::preview(file)).await;
     }
 
-    found
+    existing_count
 }
 
-/// Remove `path`, returning whether it existed.
+/// Removes `path`, returning whether it existed.
 ///
-/// A failed removal is noted without the path, which names the attachment.
+/// Logs removal failures without the path so attachment filenames are not
+/// exposed.
 async fn remove_file(path: &Utf8Path) -> bool {
     match fs::remove_file(path).await {
         Ok(()) => true,
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
         Err(error) => {
-            note(&format!(
-                "signal-filter: failed to remove an attachment of a dropped message: {}",
+            log_stderr(&format!(
+                "signal-filter: failed to remove attachment for dropped message: {}",
                 error.kind()
             ));
             true
@@ -392,8 +397,8 @@ async fn read_line(reader: &mut (impl AsyncBufRead + Unpin)) -> Line {
     String::from_utf8(bytes).map_or(Line::NotText, Line::Text)
 }
 
-/// The exit code for a child that ended with `status`: its own code, or 128
-/// plus the signal that ended it.
+/// Returns the child's exit code, or `128 + signal` when terminated by a Unix
+/// signal.
 fn exit_code(status: ExitStatus) -> ExitCode {
     if let Some(code) = status.code() {
         return ExitCode::from(u8::try_from(code).unwrap_or(1));
@@ -411,7 +416,7 @@ fn exit_code(status: ExitStatus) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Write `text` as a line on stderr.
-fn note(text: &str) {
+/// Writes `text` as a line on stderr.
+fn log_stderr(text: &str) {
     drop(writeln!(io::stderr(), "{text}"));
 }

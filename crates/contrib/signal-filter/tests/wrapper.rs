@@ -1,5 +1,5 @@
-//! The `signal-filter` binary, run around `sh` scripts standing in for
-//! `signal-cli`.
+//! Integration tests for the `signal-filter` binary using `sh` scripts to
+//! simulate `signal-cli`.
 #![cfg(unix)]
 #![expect(
     clippy::tests_outside_test_module,
@@ -21,8 +21,8 @@ use serde_json::{Value, json};
 
 const FILTER: &str = env!("CARGO_BIN_EXE_signal-filter");
 
-/// Well over what any run here takes, short of hanging.
-const PROMPTLY: Duration = Duration::from_secs(10);
+/// Upper bound for any test run before treating it as hung.
+const TEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 const SERVED_GROUP: &str = "Z3JvdXA=";
 
@@ -40,7 +40,7 @@ const FROM_SIGNAL: [&str; 6] = [
 
 /// Run `signal-filter` serving [`SERVED_GROUP`] around `script`, with `stdin`
 /// written to it and then closed.
-fn filter(script: &str, attachments: &Utf8Path, stdin: &str) -> Output {
+fn run_filter(script: &str, attachments: &Utf8Path, stdin: &str) -> Output {
     let mut child = Command::new(FILTER)
         .args([
             "--group",
@@ -107,7 +107,7 @@ fn only_served_chats_pass_either_way() {
         "",
         "not json",
     ];
-    let output = filter(&script, dir.path(), &(requests.join("\n") + "\n"));
+    let output = run_filter(&script, dir.path(), &(requests.join("\n") + "\n"));
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
@@ -124,31 +124,34 @@ fn only_served_chats_pass_either_way() {
     let mut expected = vec![
         serde_json::from_str(FROM_SIGNAL[0]).unwrap(),
         serde_json::from_str(FROM_SIGNAL[1]).unwrap(),
-        refused(json!("2"), -32602, "a `groupId` is not a served chat"),
+        refused(json!("2"), -32602, "`groupId` contains an unserved chat"),
         refused(
             json!("3"),
             -32602,
-            "`send` takes no `groupIds` through signal-filter",
+            "unsupported parameter `groupIds` for `send`",
         ),
         refused(
             json!("4"),
             -32601,
-            "the method is not one signal-filter forwards: `send`, `sendTyping`",
+            "unsupported method; allowed methods are `send`, `sendTyping`",
         ),
-        refused(Value::Null, -32700, "the line is not JSON"),
+        refused(Value::Null, -32700, "invalid JSON"),
     ];
     expected.sort_by_key(Value::to_string);
     assert_eq!(sorted_json(&output.stdout), expected);
-    // The log says what was dropped and refused, and names no chat, sender, or
-    // text.
-    assert_eq!(sorted_lines(&output.stderr), sorted_lines(
-        b"signal-filter: dropped a message from an unserved group chat\n\
+    // Stderr logs dropped messages and refused requests without exposing chat
+    // IDs, senders, or message text.
+    assert_eq!(
+        sorted_lines(&output.stderr),
+        sorted_lines(
+            b"signal-filter: dropped a message from an unserved group chat\n\
           signal-filter: dropped a message from an unserved direct chat\n\
-          signal-filter: refused a `send` request: a target is not a served chat\n\
-          signal-filter: refused a `send` request: it has a parameter signal-filter does not forward\n\
-          signal-filter: refused a request: its method is not one signal-filter forwards\n\
-          signal-filter: refused a request: it is not JSON\n"
-    ));
+          signal-filter: refused `send` request: target is not a served chat\n\
+          signal-filter: refused `send` request: unsupported parameter\n\
+          signal-filter: refused request: unsupported method\n\
+          signal-filter: refused request: invalid JSON\n"
+        )
+    );
     assert!(!dir.path().join("Ab12-c.pdf").exists());
     assert!(!dir.path().join("Ab12-c.pdf.preview").exists());
 }
@@ -161,16 +164,16 @@ fn missing_files_of_dropped_messages_are_noted_once() {
     let lines = dir.path().join("lines.jsonl");
     fs::write(&lines, [FROM_SIGNAL[2], FROM_SIGNAL[2]].join("\n") + "\n").unwrap();
 
-    let output = filter(&format!("cat '{lines}'"), dir.path(), "");
+    let output = run_filter(&format!("cat '{lines}'"), dir.path(), "");
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
         format!(
-            "signal-filter: dropped a message from an unserved group chat\nsignal-filter: found \
-             none of a dropped message's files in {}; if the command saves attachments elsewhere, \
-             pass `--attachments-dir`\nsignal-filter: dropped a message from an unserved group \
-             chat\n",
+            "signal-filter: dropped a message from an unserved group chat\nsignal-filter: none of \
+             the dropped message's attachments were found in {}; if the command saves attachments \
+             elsewhere, pass `--attachments-dir`\nsignal-filter: dropped a message from an \
+             unserved group chat\n",
             dir.path()
         )
     );
@@ -208,7 +211,7 @@ fn a_program_that_stops_reading_does_not_keep_the_filter_running() {
         if let Some(status) = child.try_wait().unwrap() {
             break status;
         }
-        if started.elapsed() > PROMPTLY {
+        if started.elapsed() > TEST_TIMEOUT {
             drop(child.kill());
             panic!("the filter did not stop");
         }
@@ -221,7 +224,7 @@ fn a_program_that_stops_reading_does_not_keep_the_filter_running() {
 fn the_filter_exits_with_the_commands_status() {
     let dir = Utf8TempDir::new().unwrap();
 
-    let output = filter("exit 3", dir.path(), "");
+    let output = run_filter("exit 3", dir.path(), "");
 
     assert_eq!(output.status.code(), Some(3));
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
@@ -237,7 +240,7 @@ fn a_filter_serving_no_chat_does_not_start() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
-        "signal-filter: name at least one served chat with `--group` or `--direct`\n"
+        "signal-filter: specify at least one served chat with `--group` or `--direct`\n"
     );
 }
 
@@ -285,7 +288,7 @@ fn a_terminated_filter_stops_the_command_and_waits_for_it() {
         if let Some(status) = child.try_wait().unwrap() {
             break status;
         }
-        assert!(started.elapsed() < PROMPTLY, "the filter did not stop");
+        assert!(started.elapsed() < TEST_TIMEOUT, "the filter did not stop");
         thread::sleep(Duration::from_millis(10));
     };
     // Exit 4 is the stand-in's, reached only after its stdin closed; a filter

@@ -10,7 +10,7 @@ fn dir() -> &'static Utf8Path {
     Utf8Path::new("/data/signal-cli/attachments")
 }
 
-fn decide(line: &str, served: &ServedChats) -> FromSignal {
+fn decide(line: &str, served: &ServedChats) -> InboundAction {
     from_signal(line, served, dir())
 }
 
@@ -30,19 +30,19 @@ const OTHER_GROUP: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"enve
 fn a_message_from_a_served_group_passes_in_both_forms() {
     let served = ServedChats::new([SERVED_GROUP.to_owned()], []);
 
-    assert_eq!(decide(GROUP, &served), FromSignal::Pass);
-    assert_eq!(decide(GROUP_SUBSCRIBED, &served), FromSignal::Pass);
+    assert_eq!(decide(GROUP, &served), InboundAction::Pass);
+    assert_eq!(decide(GROUP_SUBSCRIBED, &served), InboundAction::Pass);
 }
 
 #[test]
 fn a_message_from_a_served_direct_chat_passes_by_number_or_account_uuid() {
     assert_eq!(
         decide(DIRECT, &ServedChats::new([], [NUMBER.to_owned()])),
-        FromSignal::Pass
+        InboundAction::Pass
     );
     assert_eq!(
         decide(DIRECT, &ServedChats::new([], [UUID.to_owned()])),
-        FromSignal::Pass
+        InboundAction::Pass
     );
 }
 
@@ -50,11 +50,11 @@ fn a_message_from_a_served_direct_chat_passes_by_number_or_account_uuid() {
 fn a_message_from_an_unserved_chat_is_dropped_with_its_files() {
     let served = ServedChats::new([SERVED_GROUP.to_owned()], []);
 
-    assert_eq!(decide(OTHER_GROUP, &served), FromSignal::Unserved {
+    assert_eq!(decide(OTHER_GROUP, &served), InboundAction::Unserved {
         kind: ChatKind::Group,
         files: vec!["/data/signal-cli/attachments/Ab12-c.pdf".into()],
     });
-    assert_eq!(decide(DIRECT, &served), FromSignal::Unserved {
+    assert_eq!(decide(DIRECT, &served), InboundAction::Unserved {
         kind: ChatKind::Direct,
         files: vec![],
     });
@@ -68,7 +68,7 @@ fn a_response_passes() {
         r#"{"jsonrpc":"2.0","result":{"timestamp":999},"id":"4"}"#,
         r#"{"jsonrpc":"2.0","error":{"code":-1,"message":"Unregistered user"},"id":"7"}"#,
     ] {
-        assert_eq!(decide(line, &served), FromSignal::Pass, "{line}");
+        assert_eq!(decide(line, &served), InboundAction::Pass, "{line}");
     }
 }
 
@@ -85,18 +85,18 @@ fn every_other_line_is_dropped_silently() {
         "not json",
         "",
     ] {
-        assert_eq!(decide(line, &served), FromSignal::Drop, "{line}");
+        assert_eq!(decide(line, &served), InboundAction::Drop, "{line}");
     }
 }
 
 #[test]
 fn a_dropped_message_is_noted_by_its_kind_alone() {
     assert_eq!(
-        dropped_note(ChatKind::Group),
+        dropped_log_line(ChatKind::Group),
         "signal-filter: dropped a message from an unserved group chat"
     );
     assert_eq!(
-        dropped_note(ChatKind::Direct),
+        dropped_log_line(ChatKind::Direct),
         "signal-filter: dropped a message from an unserved direct chat"
     );
 }
@@ -110,11 +110,11 @@ fn an_edit_or_a_sent_message_in_an_unserved_chat_is_dropped_with_its_files() {
     let edit = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","editMessage":{"targetSentTimestamp":1,"dataMessage":{"message":"Fixed","attachments":[{"contentType":"image/png","id":"E1.png"}],"groupInfo":{"groupId":"b3RoZXI="}}}}}}"#;
     let sent = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"44444444-4444-4444-8444-444444444444","syncMessage":{"sentMessage":{"destinationUuid":"99999999-9999-4999-8999-999999999999","message":"Photo","attachments":[{"contentType":"image/jpeg","id":"S1.jpg"}]}}}}}"#;
 
-    assert_eq!(decide(edit, &served), FromSignal::Unserved {
+    assert_eq!(decide(edit, &served), InboundAction::Unserved {
         kind: ChatKind::Group,
         files: vec![dir().join("E1.png")],
     });
-    assert_eq!(decide(sent, &served), FromSignal::Unserved {
+    assert_eq!(decide(sent, &served), InboundAction::Unserved {
         kind: ChatKind::Direct,
         files: vec![dir().join("S1.jpg")],
     });

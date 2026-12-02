@@ -276,8 +276,8 @@ pub(crate) enum Line {
     Dropped {
         kind: ChatKind,
 
-        /// Saved attachment paths extracted by [`attachments::saved_files`],
-        /// without their previews.
+        /// Saved attachment paths from [`attachments::saved_files`], excluding
+        /// paired preview files.
         files: Vec<Utf8PathBuf>,
     },
 
@@ -342,7 +342,7 @@ fn message(
     let replied = data
         .get("quote")
         .is_some_and(|quote| is_own(quote, "authorNumber", "authorUuid", own_ids));
-    let attachments = attached(data, account);
+    let attachments = extract_attachments(data, account);
     if text.trim().is_empty() && attachments.is_empty() {
         return None;
     }
@@ -363,11 +363,12 @@ fn message(
     })
 }
 
-/// Extract attachments from a `dataMessage`, resolving each local file path
-/// under `account.attachments` via [`attachments::path`].
+/// Extract attachments from a `dataMessage`, resolving local file paths under
+/// `account.attachments` via [`attachments::path`].
 ///
-/// Attachment paths are `None` when `account.attachments` is `None`.
-fn attached(data: &Value, account: &Account) -> Vec<Attachment> {
+/// Sets `path` to `None` when attachment saving is disabled or an attachment ID
+/// is not a single safe filename.
+fn extract_attachments(data: &Value, account: &Account) -> Vec<Attachment> {
     let Some(attachments) = data.get("attachments").and_then(Value::as_array) else {
         return vec![];
     };
@@ -523,8 +524,8 @@ fn read_messages(
     log(Level::ERROR, "signal-cli exited.", Map::new());
 }
 
-/// Remove each file in `files` and its [`attachments::preview`] sidecar,
-/// returning how many of `files` existed on disk.
+/// Remove each saved file in `files` and its paired [`attachments::preview`],
+/// returning how many files in `files` existed on disk.
 fn remove_saved_files(files: &[Utf8PathBuf], log: &Logger) -> usize {
     let mut found_count = 0;
     for file in files {

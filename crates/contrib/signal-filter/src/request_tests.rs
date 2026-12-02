@@ -147,54 +147,55 @@ fn a_refusal_answers_with_the_requests_id() {
         refused(r#"{"jsonrpc":"2.0","id":"9","method":"send","params":{"groupId":"b3RoZXI="}}"#);
 
     assert_eq!(
-        serde_json::from_str::<Value>(&refusal.reply()).unwrap(),
+        serde_json::from_str::<Value>(&refusal.error_response()).unwrap(),
         json!({
             "jsonrpc": "2.0",
             "id": "9",
             "error": {
                 "code": -32602,
-                "message": "signal-filter refused the request: a `groupId` is not a served chat"
+                "message": "signal-filter refused the request: `groupId` contains an unserved chat"
             }
         })
     );
     assert_eq!(
-        serde_json::from_str::<Value>(&refused("not json").reply()).unwrap(),
+        serde_json::from_str::<Value>(&refused("not json").error_response()).unwrap(),
         json!({
             "jsonrpc": "2.0",
             "id": null,
             "error": {
                 "code": -32700,
-                "message": "signal-filter refused the request: the line is not JSON"
+                "message": "signal-filter refused the request: invalid JSON"
             }
         })
     );
     assert_eq!(
-        serde_json::from_str::<Value>(&refused(r#"{"id":1,"method":"listGroups"}"#).reply())
-            .unwrap()["error"],
+        serde_json::from_str::<Value>(
+            &refused(r#"{"id":1,"method":"listGroups"}"#).error_response()
+        )
+        .unwrap()["error"],
         json!({
             "code": -32601,
-            "message": "signal-filter refused the request: the method is not one signal-filter \
-                        forwards: `send`, `sendTyping`"
+            "message": "signal-filter refused the request: unsupported method; allowed methods are \
+                        `send`, `sendTyping`"
         })
     );
 }
 
-/// The log line names a known method and the kind of problem, never a target or
-/// a parameter the request chose.
+/// The stderr log line includes only allowlisted method names and reason
+/// summaries, never request-supplied target IDs or parameter names.
 #[test]
-fn a_refusal_is_noted_without_what_the_request_carried() {
+fn refusal_log_omits_request_values() {
     assert_eq!(
         refused(r#"{"id":"1","method":"send","params":{"groupId":"b3RoZXI=","message":"Hi"}}"#)
-            .note(),
-        "signal-filter: refused a `send` request: a target is not a served chat"
+            .log_line(),
+        "signal-filter: refused `send` request: target is not a served chat"
     );
     assert_eq!(
-        refused(r#"{"id":"1","method":"send","params":{"+31699999999":"x"}}"#).note(),
-        "signal-filter: refused a `send` request: it has a parameter signal-filter does not \
-         forward"
+        refused(r#"{"id":"1","method":"send","params":{"+31699999999":"x"}}"#).log_line(),
+        "signal-filter: refused `send` request: unsupported parameter"
     );
     assert_eq!(
-        refused(r#"{"id":"1","method":"+31699999999"}"#).note(),
-        "signal-filter: refused a request: its method is not one signal-filter forwards"
+        refused(r#"{"id":"1","method":"+31699999999"}"#).log_line(),
+        "signal-filter: refused request: unsupported method"
     );
 }

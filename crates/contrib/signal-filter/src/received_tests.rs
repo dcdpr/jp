@@ -76,8 +76,8 @@ fn a_message_from_another_group_is_unserved() {
     });
 }
 
-/// An edit, or a message the account sent from another device, is unserved in a
-/// chat that is not served, and nothing else in one that is.
+/// Edits and sent-message syncs are classified as `Unserved` in unserved chats
+/// and `Other` in served chats.
 #[test]
 fn an_edit_or_a_sent_message_is_unserved_or_other() {
     let edit = |group: &str| {

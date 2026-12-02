@@ -1,6 +1,6 @@
-//! What the `signal-filter` binary does with each line `signal-cli` writes.
+//! Line-level filtering decisions for `signal-cli` stdout.
 //!
-//! Requests going the other way are checked by [`crate::request::check`].
+//! Outbound requests are validated by [`crate::request::check`].
 
 use camino::{Utf8Path, Utf8PathBuf};
 use serde_json::Value;
@@ -11,19 +11,19 @@ use crate::{
     served::{ChatKind, ServedChats},
 };
 
-/// What to do with a line `signal-cli` wrote on stdout.
+/// Action to take on a line received from `signal-cli`'s stdout.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FromSignal {
-    /// Pass the line on unchanged: a response, or a message from a served chat.
+pub enum InboundAction {
+    /// Forward the line unchanged (a JSON-RPC response or a message from a
+    /// served chat).
     Pass,
 
-    /// Drop the line and say nothing: anything that is neither a response nor a
-    /// message, including lines that are not JSON.
+    /// Drop the line silently (non-JSON lines and notifications other than
+    /// unserved messages).
     Drop,
 
-    /// Drop a message from a chat that is not served, and remove the files
-    /// `signal-cli` may have saved for it, each with the [`preview`] that may
-    /// sit beside it.
+    /// Drop a message from an unserved chat and remove its saved attachments
+    /// along with any paired [`preview`] files.
     ///
     /// [`preview`]: crate::attachments::preview
     Unserved {
@@ -32,28 +32,28 @@ pub enum FromSignal {
     },
 }
 
-/// Decide what to do with `line`, for a reader serving `served` whose
-/// `signal-cli` saves attachments in `attachments`.
+/// Decides how to handle a raw `line` from `signal-cli` given the `served`
+/// chats and `attachments` directory.
 #[must_use]
-pub fn from_signal(line: &str, served: &ServedChats, attachments: &Utf8Path) -> FromSignal {
+pub fn from_signal(line: &str, served: &ServedChats, attachments: &Utf8Path) -> InboundAction {
     let Ok(message) = serde_json::from_str::<Value>(line) else {
-        return FromSignal::Drop;
+        return InboundAction::Drop;
     };
 
     match classify(&message, served) {
-        Received::Response | Received::Served { .. } => FromSignal::Pass,
-        Received::Unserved { data, kind } => FromSignal::Unserved {
+        Received::Response | Received::Served { .. } => InboundAction::Pass,
+        Received::Unserved { data, kind } => InboundAction::Unserved {
             kind,
             files: saved_files(data, attachments),
         },
-        Received::Other => FromSignal::Drop,
+        Received::Other => InboundAction::Drop,
     }
 }
 
-/// A line for the log saying a message from an unserved chat of `kind` was
-/// dropped.
+/// Formats the stderr log line for a dropped message from an unserved chat of
+/// `kind`.
 #[must_use]
-pub fn dropped_note(kind: ChatKind) -> String {
+pub fn dropped_log_line(kind: ChatKind) -> String {
     format!(
         "signal-filter: dropped a message from an unserved {} chat",
         kind.as_str()

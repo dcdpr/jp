@@ -1,29 +1,29 @@
-//! Where `signal-cli` saves the files of a received message.
+//! Resolves local file paths for attachments saved by `signal-cli`.
 //!
 //! `signal-cli` saves each attachment in its attachments directory under the
-//! attachment's `id`, and a preview, when the message carries one, beside it as
+//! attachment's `id`, and optionally saves a preview alongside it as
 //! `<id>.preview`.
-//! Link preview images, thumbnails of quoted attachments, and shared contacts'
-//! avatars are saved the same way.
+//! Link preview images, quoted attachment thumbnails, and shared contact
+//! avatars follow the same layout.
 
 use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
 use serde_json::Value;
 
-/// Where in a data message `signal-cli` names the files it saves: each list,
-/// and where in a list item the file's `id` sits.
-const SAVED: [(&str, &str); 4] = [
+/// JSON Pointer pairs `(array_pointer, id_pointer)` locating saved attachment
+/// IDs within a `dataMessage`.
+const SAVED_FILE_POINTERS: [(&str, &str); 4] = [
     ("/attachments", "/id"),
     ("/previews", "/image/id"),
     ("/quote/attachments", "/thumbnail/id"),
     ("/contacts", "/avatar/attachment/id"),
 ];
 
-/// `signal-cli`'s default attachments directory, under its data directory:
-/// `$XDG_DATA_HOME/signal-cli/attachments`, or
+/// Returns `signal-cli`'s default attachments directory:
+/// `$XDG_DATA_HOME/signal-cli/attachments`, falling back to
 /// `$HOME/.local/share/signal-cli/attachments`.
 ///
-/// `var` looks up an environment variable; an empty value counts as unset.
-/// Returns `None` when neither variable is set.
+/// `var` looks up an environment variable; empty values are treated as unset.
+/// Returns `None` if neither variable is set.
 pub fn default_dir(var: impl Fn(&str) -> Option<String>) -> Option<Utf8PathBuf> {
     let non_empty = |name: &str| var(name).filter(|value| !value.is_empty());
     let data = non_empty("XDG_DATA_HOME")
@@ -33,14 +33,13 @@ pub fn default_dir(var: impl Fn(&str) -> Option<String>) -> Option<Utf8PathBuf> 
     Some(data.join("signal-cli/attachments"))
 }
 
-/// The path of the file `signal-cli` saved as `id` in `dir`, or `None` when
-/// `id` is not a single file name.
+/// Resolves `id` to a file path inside `dir`, returning `None` if `id` is not a
+/// single safe filename.
 ///
-/// `signal-cli` names a file after the attachment's server ID, followed by the
-/// sent file's extension as it was sent, which can hold spaces and any other
-/// character.
-/// An `id` that is empty, starts with `.`, or holds a path separator or NUL is
-/// refused, so a path never leaves `dir`.
+/// `signal-cli` names saved files using the server attachment ID followed by
+/// the original extension, which may contain spaces or non-ASCII characters.
+/// Rejects empty strings, leading dots, path separators, and NUL bytes so the
+/// resolved path cannot escape `dir`.
 #[must_use]
 pub fn path(dir: &Utf8Path, id: &str) -> Option<Utf8PathBuf> {
     let mut components = Utf8Path::new(id).components();
@@ -54,15 +53,15 @@ pub fn path(dir: &Utf8Path, id: &str) -> Option<Utf8PathBuf> {
     single.then(|| dir.join(id))
 }
 
-/// Every file `signal-cli` saves in `dir` for the data message `data`: its
-/// attachments, link preview images, thumbnails of quoted attachments, and
-/// avatars of shared contacts.
+/// Collects all local file paths that `signal-cli` saves in `dir` for `data`
+/// (attachments, link preview images, quoted attachment thumbnails, and shared
+/// contact avatars).
 ///
-/// Each may also have a [`preview`] beside it.
-/// An `id` that [`path`] refuses is left out.
+/// Each file may also have a paired [`preview`] file.
+/// Attachment IDs rejected by [`path`] are omitted.
 #[must_use]
 pub fn saved_files(data: &Value, dir: &Utf8Path) -> Vec<Utf8PathBuf> {
-    SAVED
+    SAVED_FILE_POINTERS
         .iter()
         .flat_map(|(list, id)| {
             data.pointer(list)
@@ -75,7 +74,7 @@ pub fn saved_files(data: &Value, dir: &Utf8Path) -> Vec<Utf8PathBuf> {
         .collect()
 }
 
-/// The preview `signal-cli` may save beside `file`: `<file>.preview`.
+/// Returns the preview path `<file>.preview` associated with `file`.
 #[must_use]
 pub fn preview(file: &Utf8Path) -> Utf8PathBuf {
     Utf8PathBuf::from(format!("{file}.preview"))

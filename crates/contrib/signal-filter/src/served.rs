@@ -128,7 +128,7 @@ impl<'a> EnvelopeMessage<'a> {
     }
 }
 
-/// The chat a received message belongs to.
+/// The chat that a received message belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatOrigin {
     /// A group chat, identified by its group ID.

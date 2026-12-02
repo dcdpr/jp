@@ -1,39 +1,36 @@
-//! What a line `signal-cli` writes on stdout is, to a reader serving some
-//! chats.
+//! Classifies JSON-RPC messages written to stdout by `signal-cli`.
 
 use serde_json::Value;
 
 use crate::served::{ChatKind, ChatOrigin, EnvelopeKind, EnvelopeMessage, ServedChats};
 
-/// What a JSON-RPC message from `signal-cli` is, given the served chats.
+/// Classification of a JSON-RPC message from `signal-cli` against a
+/// [`ServedChats`] set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Received<'a> {
-    /// The answer to a request: an `id` with a `result` or an `error`, and no
-    /// `method`.
+    /// A JSON-RPC response (`id` with `result` or `error`, and no `method`).
     Response,
 
-    /// A new message someone sent to the account, its envelope's `dataMessage`,
-    /// from a served chat.
+    /// An incoming `dataMessage` from a served chat.
     Served {
         envelope: &'a Value,
         data: &'a Value,
         origin: ChatOrigin,
     },
 
-    /// A message from a chat that is not served: a new message, an edit, or a
-    /// message the account sent from another of its devices.
+    /// A message, edit, or sent-message sync from an unserved chat.
     ///
-    /// `data` is the data message, which names the files `signal-cli` saved.
+    /// `data` is the data message object containing any saved attachment
+    /// references.
     Unserved { data: &'a Value, kind: ChatKind },
 
-    /// Any other notification: receipts, typing notices, sync messages, edits
-    /// and messages sent from another device in a served chat, and kinds this
-    /// crate does not know.
+    /// Any other notification: receipts, typing indicators, other sync
+    /// messages, edits or sent-message syncs in served chats, and unrecognized
+    /// notifications.
     Other,
 }
 
-/// Sort `message`, one parsed line of `signal-cli` stdout, by what it is and,
-/// for a message, whether `served` serves its chat.
+/// Classifies a parsed JSON-RPC message from `signal-cli` against `served`.
 #[must_use]
 pub fn classify<'a>(message: &'a Value, served: &ServedChats) -> Received<'a> {
     if is_response(message) {
@@ -63,11 +60,11 @@ pub fn classify<'a>(message: &'a Value, served: &ServedChats) -> Received<'a> {
     }
 }
 
-/// The envelope of a `receive` notification, or `None` when `message` is not
-/// one.
+/// Extracts the envelope object from a `receive` notification, or `None` if
+/// `message` is not a `receive` notification.
 ///
-/// `signal-cli` puts it at `params.envelope` when it receives on start, and at
-/// `params.result.envelope` for a `subscribeReceive` subscription.
+/// `signal-cli` places the envelope at `params.envelope` in automatic receive
+/// mode and at `params.result.envelope` for `subscribeReceive` subscriptions.
 #[must_use]
 pub fn envelope(message: &Value) -> Option<&Value> {
     if message.get("method").and_then(Value::as_str) != Some("receive") {

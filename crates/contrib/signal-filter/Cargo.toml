@@ -1,6 +1,6 @@
 [package]
 name = "signal-filter"
-description = "Run signal-cli in JSON-RPC mode, passing only the chats a program serves."
+description = "Run signal-cli in JSON-RPC mode, forwarding only configured chats."
 
 authors.workspace = true
 documentation.workspace = true
@@ -14,8 +14,8 @@ version.workspace = true
 [features]
 default = ["cli"]
 
-# The `signal-filter` binary: argument parsing, the `signal-cli` child process,
-# and the two relays. A crate that only needs the verdicts turns it off.
+# Builds the `signal-filter` binary. Library-only consumers can disable this
+# feature.
 cli = ["dep:clap", "dep:tokio"]
 
 [dependencies]
@@ -37,15 +37,15 @@ name = "signal_filter"
 path = "src/lib.rs"
 doctest = false
 
-# The binary is a shell around the library and carries no tests of its own; the
-# integration tests in `tests/` run it through `CARGO_BIN_EXE_signal-filter`.
+# The binary is tested via integration tests in `tests/` using
+# `CARGO_BIN_EXE_signal-filter`.
 [[bin]]
 name = "signal-filter"
 path = "src/main.rs"
 required-features = ["cli"]
 test = false
 
-# Runs the binary, so it builds only where the binary does.
+# Integration tests invoke the binary and therefore require the `cli` feature.
 [[test]]
 name = "wrapper"
 path = "tests/wrapper.rs"

@@ -1,24 +1,23 @@
-//! Whether a JSON-RPC request may reach `signal-cli`.
+//! Validates outbound JSON-RPC requests before forwarding them to `signal-cli`.
 //!
-//! [`check`] passes a request only when its method is one of [`METHODS`], every
-//! parameter is one that method lists, and every target (`recipient`,
-//! `groupId`) is a served chat.
-//! Parameters are listed rather than refused because `signal-cli` reads a
-//! parameter under several names: `groupId`, `group-id`, and their plurals
-//! `groupIds` and `group-ids` all name the same targets, and `send` also takes
-//! `username` and `noteToSelf` as targets.
-//! A refused request never reaches `signal-cli`; [`Refusal::reply`] is the
-//! JSON-RPC error to answer it with.
+//! [`check`] allows a request only when its method is in [`ALLOWED_METHODS`],
+//! every parameter is allowed for that method, and every target (`recipient` or
+//! `groupId`) belongs to a served chat.
+//! Parameters are allowlisted rather than denylisted because `signal-cli`
+//! accepts targets under multiple aliases (`groupId`, `group-id`, `groupIds`,
+//! `group-ids`, `username`, and `noteToSelf`).
+//! Refused requests never reach `signal-cli`; [`Refusal::error_response`]
+//! builds the JSON-RPC error response to return to the caller.
 
 use serde_json::{Map, Value, json};
 
 use crate::served::ServedChats;
 
-/// The methods a request may call, each with the parameters it may carry.
-pub const METHODS: &[(&str, &[&str])] = &[
+/// Allowed JSON-RPC methods and the parameters permitted for each method.
+pub const ALLOWED_METHODS: &[(&str, &[&str])] = &[
     ("send", &[
-        RECIPIENT,
-        GROUP,
+        RECIPIENT_PARAM,
+        GROUP_PARAM,
         "message",
         "textStyle",
         "mention",
@@ -26,67 +25,65 @@ pub const METHODS: &[(&str, &[&str])] = &[
         "quoteAuthor",
         "quoteMessage",
     ]),
-    ("sendTyping", &[RECIPIENT, GROUP, "stop"]),
+    ("sendTyping", &[RECIPIENT_PARAM, GROUP_PARAM, "stop"]),
 ];
 
-/// The parameter naming direct chats a request goes to.
-const RECIPIENT: &str = "recipient";
+/// Parameter name for direct chat recipients.
+const RECIPIENT_PARAM: &str = "recipient";
 
-/// The parameter naming group chats a request goes to.
-const GROUP: &str = "groupId";
+/// Parameter name for group chat targets.
+const GROUP_PARAM: &str = "groupId";
 
-/// The members a request object may have.
-const MEMBERS: [&str; 4] = ["jsonrpc", "id", "method", "params"];
+/// Top-level fields allowed on a JSON-RPC request object.
+const ALLOWED_MEMBERS: [&str; 4] = ["jsonrpc", "id", "method", "params"];
 
-/// JSON-RPC 2.0's error codes for a line that is not JSON, a value that is not
-/// a request, an unknown method, and parameters a method does not take.
+/// Standard JSON-RPC 2.0 error codes.
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
-/// A request that may not reach `signal-cli`, and why.
+/// A rejected JSON-RPC request and the reason it was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
-    /// The request's `id`, or `null` when it has none.
+    /// The request's `id`, or `null` when absent.
     pub id: Value,
 
-    /// The request's method, when it is one of [`METHODS`].
+    /// The request's method, if it is in [`ALLOWED_METHODS`].
     pub method: Option<&'static str>,
 
     pub reason: Reason,
 }
 
-/// Why a request was refused.
+/// Why a JSON-RPC request was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reason {
-    /// The line is not JSON.
+    /// The line is not valid JSON.
     NotJson,
 
-    /// The line is not one request object with only the JSON-RPC members.
+    /// The JSON value is not a request object with only [`ALLOWED_MEMBERS`].
     NotRequest,
 
-    /// The method is not one of [`METHODS`].
+    /// The method is not in [`ALLOWED_METHODS`].
     UnknownMethod,
 
-    /// `params` is not an object.
+    /// `params` is not a JSON object.
     ParamsNotObject,
 
-    /// A parameter the method does not list.
+    /// A parameter is not in the method's allowlist.
     UnknownParameter(String),
 
-    /// A target parameter that is not a string or a list of strings.
+    /// A target parameter is not a string or an array of strings.
     InvalidTarget(&'static str),
 
-    /// The request names no target.
+    /// The request specifies no target.
     NoTarget,
 
-    /// A target that is not a served chat.
+    /// At least one target is not a served chat.
     UnservedTarget(&'static str),
 }
 
 impl Reason {
-    /// The JSON-RPC error code.
     fn code(&self) -> i64 {
         match self {
             Self::NotJson => PARSE_ERROR,
@@ -100,50 +97,52 @@ impl Reason {
         }
     }
 
-    /// What was wrong, without naming a parameter the request chose.
+    /// Short description safe for stderr logs (omits request-supplied values).
     fn summary(&self) -> &'static str {
         match self {
-            Self::NotJson => "it is not JSON",
-            Self::NotRequest => "it is not a request object",
-            Self::UnknownMethod => "its method is not one signal-filter forwards",
-            Self::ParamsNotObject => "its params are not an object",
-            Self::UnknownParameter(_) => "it has a parameter signal-filter does not forward",
-            Self::InvalidTarget(_) => "a target is not a string or a list of strings",
-            Self::NoTarget => "it names no target",
-            Self::UnservedTarget(_) => "a target is not a served chat",
+            Self::NotJson => "invalid JSON",
+            Self::NotRequest => "not a JSON-RPC request object",
+            Self::UnknownMethod => "unsupported method",
+            Self::ParamsNotObject => "`params` is not a JSON object",
+            Self::UnknownParameter(_) => "unsupported parameter",
+            Self::InvalidTarget(_) => "target must be a string or array of strings",
+            Self::NoTarget => "missing target",
+            Self::UnservedTarget(_) => "target is not a served chat",
         }
     }
 }
 
 impl Refusal {
-    /// The JSON-RPC error response to the refused request, as one line.
+    /// Builds the single-line JSON-RPC error response for this refusal.
     #[must_use]
-    pub fn reply(&self) -> String {
+    pub fn error_response(&self) -> String {
         let detail = match &self.reason {
-            Reason::NotJson => "the line is not JSON".to_owned(),
+            Reason::NotJson => "invalid JSON".to_owned(),
             Reason::NotRequest => format!(
-                "the line is not one request object with only {}",
-                quoted(&MEMBERS)
+                "request must be a JSON object with only {}",
+                format_quoted_list(&ALLOWED_MEMBERS)
             ),
             Reason::UnknownMethod => format!(
-                "the method is not one signal-filter forwards: {}",
-                quoted(
-                    &METHODS
+                "unsupported method; allowed methods are {}",
+                format_quoted_list(
+                    &ALLOWED_METHODS
                         .iter()
                         .map(|(method, _)| *method)
                         .collect::<Vec<_>>()
                 )
             ),
-            Reason::ParamsNotObject => "`params` is not an object".to_owned(),
+            Reason::ParamsNotObject => "`params` must be a JSON object".to_owned(),
             Reason::UnknownParameter(name) => format!(
-                "`{}` takes no `{name}` through signal-filter",
+                "unsupported parameter `{name}` for `{}`",
                 self.method.unwrap_or_default()
             ),
             Reason::InvalidTarget(name) => {
-                format!("`{name}` is not a string or a list of strings")
+                format!("`{name}` must be a string or array of strings")
             }
-            Reason::NoTarget => format!("the request names no `{RECIPIENT}` or `{GROUP}`"),
-            Reason::UnservedTarget(name) => format!("a `{name}` is not a served chat"),
+            Reason::NoTarget => {
+                format!("request must specify at least one `{RECIPIENT_PARAM}` or `{GROUP_PARAM}`")
+            }
+            Reason::UnservedTarget(name) => format!("`{name}` contains an unserved chat"),
         };
 
         json!({
@@ -157,28 +156,30 @@ impl Refusal {
         .to_string()
     }
 
-    /// A line for the log saying a request was refused, naming its method when
-    /// it is a known one, and nothing the request carried.
+    /// Formats the stderr log line for this refusal, including the method name
+    /// only when it is in [`ALLOWED_METHODS`] and omitting all request values.
     #[must_use]
-    pub fn note(&self) -> String {
-        let what = match self.method {
-            Some(method) => format!("a `{method}` request"),
-            None => "a request".to_owned(),
+    pub fn log_line(&self) -> String {
+        let subject = match self.method {
+            Some(method) => format!("`{method}` request"),
+            None => "request".to_owned(),
         };
 
-        format!("signal-filter: refused {what}: {}", self.reason.summary())
+        format!(
+            "signal-filter: refused {subject}: {}",
+            self.reason.summary()
+        )
     }
 }
 
-/// Check that the request on `line` may reach `signal-cli` serving the chats in
-/// `served`.
+/// Validates that the JSON-RPC request on `line` may be forwarded to
+/// `signal-cli` for the chats in `served`.
 ///
 /// # Errors
 ///
-/// Returns the [`Refusal`] when the line is not one request object, names a
-/// method or parameter that is not listed in [`METHODS`], has a target that is
-/// not a string or list of strings, names no target, or names a target that is
-/// not served.
+/// Returns a [`Refusal`] if the line is not a valid request object, uses a
+/// method or parameter outside [`ALLOWED_METHODS`], has a malformed target
+/// parameter, specifies no target, or targets an unserved chat.
 pub fn check(line: &str, served: &ServedChats) -> Result<(), Refusal> {
     let refuse = |id: &Value, method, reason| Refusal {
         id: id.clone(),
@@ -195,13 +196,13 @@ pub fn check(line: &str, served: &ServedChats) -> Result<(), Refusal> {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     if request
         .keys()
-        .any(|member| !MEMBERS.contains(&member.as_str()))
+        .any(|member| !ALLOWED_MEMBERS.contains(&member.as_str()))
     {
         return Err(refuse(&id, None, Reason::NotRequest));
     }
 
     let method = request.get("method").and_then(Value::as_str);
-    let Some((method, allowed)) = METHODS
+    let Some((method, allowed)) = ALLOWED_METHODS
         .iter()
         .find(|(known, _)| Some(*known) == method)
         .copied()
@@ -213,8 +214,8 @@ pub fn check(line: &str, served: &ServedChats) -> Result<(), Refusal> {
         .map_err(|reason| refuse(&id, Some(method), reason))
 }
 
-/// Check that `params` is an object holding only the parameters in `allowed`,
-/// and naming at least one target, every one of them served.
+/// Validates that `params` is a JSON object containing only `allowed`
+/// parameters and at least one served chat target.
 fn check_params(
     params: Option<&Value>,
     allowed: &[&str],
@@ -230,32 +231,32 @@ fn check_params(
         return Err(Reason::UnknownParameter(name.clone()));
     }
 
-    let mut targets = 0;
+    let mut target_count = 0;
     for (name, served_by) in [
         (
-            RECIPIENT,
+            RECIPIENT_PARAM,
             ServedChats::serves_account as fn(&ServedChats, &str) -> bool,
         ),
-        (GROUP, ServedChats::serves_group),
+        (GROUP_PARAM, ServedChats::serves_group),
     ] {
         let Some(value) = params.get(name) else {
             continue;
         };
-        let named = strings(value).ok_or(Reason::InvalidTarget(name))?;
-        if !named.iter().all(|target| served_by(served, target)) {
+        let targets = parse_string_list(value).ok_or(Reason::InvalidTarget(name))?;
+        if !targets.iter().all(|target| served_by(served, target)) {
             return Err(Reason::UnservedTarget(name));
         }
-        targets += named.len();
+        target_count += targets.len();
     }
-    if targets == 0 {
+    if target_count == 0 {
         return Err(Reason::NoTarget);
     }
 
     Ok(())
 }
 
-/// `value` as a list of strings: a string alone, or an array of strings.
-fn strings(value: &Value) -> Option<Vec<&str>> {
+/// Extracts a single string or an array of strings from `value`.
+fn parse_string_list(value: &Value) -> Option<Vec<&str>> {
     match value {
         Value::String(one) => Some(vec![one.as_str()]),
         Value::Array(many) => many.iter().map(Value::as_str).collect(),
@@ -263,8 +264,8 @@ fn strings(value: &Value) -> Option<Vec<&str>> {
     }
 }
 
-/// `names`, each in backticks, joined by commas.
-fn quoted(names: &[&str]) -> String {
+/// Formats `names` in backticks, separated by commas.
+fn format_quoted_list(names: &[&str]) -> String {
     names
         .iter()
         .map(|name| format!("`{name}`"))
