@@ -15,8 +15,17 @@ fn read(options: Value) -> Result<Options, String> {
 fn minimal() -> Value {
     json!({
         "signal": { "account": "+31600000000" },
-        "people": { "client": { "name": "Ada Client", "signal": "+31611111111" } }
+        "people": { "client": { "name": "Ada Client", "signal": "+31611111111" } },
+        "chats": { "client": { "direct": "client" } }
     })
+}
+
+fn with_chats(chats: Value) -> Value {
+    let mut options = minimal();
+    options["people"]["maintainer"] = json!({ "name": "Max Maintainer", "signal": "+31622222222" });
+    options["people"]["nameless"] = json!({ "name": "No Number" });
+    options["chats"] = chats;
+    options
 }
 
 #[test]
@@ -33,6 +42,7 @@ fn unset_options_take_their_defaults() {
                 name: "Ada Client".to_owned(),
                 signal: Some("+31611111111".to_owned()),
             })]),
+            served: Served::new([], ["+31611111111".to_owned()]),
             checkout: CheckoutOptions {
                 enabled: true,
                 writable: vec![
@@ -47,6 +57,7 @@ fn unset_options_take_their_defaults() {
                 account_id: None,
                 command: "signal-cli".to_owned(),
                 attachments_dir: None,
+                ignore_attachments: false,
             },
             decide: None,
             compact: vec![Compaction {
@@ -418,6 +429,85 @@ fn an_unknown_transport_is_refused() {
                 .to_owned()
         )
     );
+}
+
+#[test]
+fn chats_serve_groups_by_id_and_direct_chats_by_the_persons_account() {
+    let options = read(with_chats(json!({
+        "team": { "group": " Z3JvdXA= " },
+        "maintainer": { "direct": "maintainer" }
+    })))
+    .unwrap();
+
+    assert_eq!(
+        options.served,
+        Served::new(["Z3JvdXA=".to_owned()], ["+31622222222".to_owned()])
+    );
+}
+
+#[test]
+fn a_bridge_without_chats_is_refused() {
+    let error = "`plugins.command.serve-chat.options.chats` is empty, so the bridge would serve \
+                 no chat. List the chats it serves, each with `group = \"<group ID>\"` or `direct \
+                 = \"<key in plugins.command.serve-chat.options.people>\"`."
+        .to_owned();
+
+    let mut missing = minimal();
+    missing.as_object_mut().unwrap().remove("chats");
+    assert_eq!(read(missing), Err(error.clone()));
+    assert_eq!(read(with_chats(json!({}))), Err(error));
+}
+
+#[test]
+fn an_unusable_chat_is_refused() {
+    let key = "plugins.command.serve-chat.options";
+    let cases = [
+        (
+            json!({ "both": { "group": "Z3JvdXA=", "direct": "client" } }),
+            format!("`{key}.chats.both` needs exactly one of `group` and `direct`."),
+        ),
+        (
+            json!({ "neither": {} }),
+            format!("`{key}.chats.neither` needs exactly one of `group` and `direct`."),
+        ),
+        (
+            json!({ "blank": { "group": " " } }),
+            format!("`{key}.chats.blank` needs exactly one of `group` and `direct`."),
+        ),
+        (
+            json!({ "someone": { "direct": "stranger" } }),
+            format!(
+                "`{key}.chats.someone.direct` is `stranger`, which isn't one of `{key}.people`."
+            ),
+        ),
+        (
+            json!({ "nameless": { "direct": "nameless" } }),
+            format!(
+                "`{key}.chats.nameless.direct` is `nameless`, who has no `signal` identifier to \
+                 recognize their messages by."
+            ),
+        ),
+        (
+            json!({ "a": { "group": "Z3JvdXA=" }, "b": { "group": "Z3JvdXA=" } }),
+            format!("`{key}.chats.b` names a chat another entry in `{key}.chats` already names."),
+        ),
+        (
+            json!({ "a": { "direct": "client" }, "b": { "direct": "client" } }),
+            format!("`{key}.chats.b` names a chat another entry in `{key}.chats` already names."),
+        ),
+    ];
+
+    for (chats, error) in cases {
+        assert_eq!(read(with_chats(chats.clone())), Err(error), "{chats}");
+    }
+}
+
+#[test]
+fn attachments_can_be_ignored() {
+    let mut options = minimal();
+    options["signal"]["ignore_attachments"] = json!(true);
+
+    assert!(read(options).unwrap().signal.ignore_attachments);
 }
 
 #[test]

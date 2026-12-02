@@ -1,3 +1,4 @@
+use camino_tempfile::Utf8TempDir;
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -12,12 +13,24 @@ fn own() -> Vec<String> {
 fn account() -> Account {
     Account {
         ids: own(),
-        attachments: "/data/signal-cli/attachments".into(),
+        attachments: Some("/data/signal-cli/attachments".into()),
     }
 }
 
+const SERVED_GROUP: &str = "Z3JvdXA=";
+
+/// Serves the group in [`SERVED_GROUP`], and the direct chats of the senders in
+/// the recorded lines below.
+fn served() -> Served {
+    Served::new([SERVED_GROUP.to_owned()], [
+        "11111111-1111-4111-8111-111111111111".to_owned(),
+        "33333333-3333-4333-8333-333333333333".to_owned(),
+        "u".to_owned(),
+    ])
+}
+
 fn read(line: &str) -> Line {
-    parse(line, &account())
+    parse(line, &account(), &served())
 }
 
 /// Direct message notification in `signal-cli jsonRpc` default receive mode
@@ -203,6 +216,134 @@ fn everything_but_a_written_message_is_ignored() {
     ] {
         assert_eq!(read(line), Line::Ignored, "{line}");
     }
+}
+
+/// A group message from someone outside the served set, with an attachment.
+const UNSERVED_GROUP: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","sourceNumber":"+31677777777","sourceName":"Eve Outsider","dataMessage":{"message":"Secret plans","attachments":[{"contentType":"application/pdf","filename":"plans.pdf","id":"Ab12-c.pdf"}],"groupInfo":{"groupId":"b3RoZXI=","type":"DELIVER"}}},"account":"+31600000000"}}"#;
+
+/// A direct message from a sender the bridge does not serve.
+const UNSERVED_DIRECT: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"source":"+31699999999","sourceNumber":"+31699999999","sourceUuid":"99999999-9999-4999-8999-999999999999","sourceName":"Mallory","dataMessage":{"message":"Private"}},"account":"+31600000000"}}"#;
+
+#[test]
+fn a_message_from_an_unserved_chat_is_dropped_with_its_files() {
+    assert_eq!(read(UNSERVED_GROUP), Line::Dropped {
+        kind: Kind::Group,
+        files: vec!["/data/signal-cli/attachments/Ab12-c.pdf".into()],
+    });
+    assert_eq!(read(UNSERVED_DIRECT), Line::Dropped {
+        kind: Kind::Direct,
+        files: vec![],
+    });
+}
+
+#[test]
+fn a_direct_chat_served_by_number_is_read() {
+    let by_number = Served::new([], ["+33123456789".to_owned()]);
+
+    let Line::Message(message) = parse(DIRECT, &account(), &by_number) else {
+        panic!("not a message: {:?}", parse(DIRECT, &account(), &by_number));
+    };
+    assert_eq!(message.text, "What is being worked on?");
+}
+
+#[test]
+fn an_ignored_attachment_has_no_path() {
+    let account = Account {
+        ids: own(),
+        attachments: None,
+    };
+    let line = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","dataMessage":{"attachments":[{"contentType":"image/png","id":"Xd9f.png"}]}}}}"#;
+
+    let Line::Message(message) = parse(line, &account, &served()) else {
+        panic!("not a message: {:?}", parse(line, &account, &served()));
+    };
+    assert_eq!(message.attachments[0].path, None);
+    assert_eq!(parse(UNSERVED_GROUP, &account, &served()), Line::Dropped {
+        kind: Kind::Group,
+        files: vec![],
+    });
+}
+
+/// The reader is where unserved messages stop: nothing reaches the bridge, the
+/// files `signal-cli` saved are removed, and the log names only the chat kind.
+#[test]
+fn the_reader_forwards_only_served_chats_and_logs_nothing_identifying() {
+    let dir = Utf8TempDir::new().unwrap();
+    for name in ["Ab12-c.pdf", "Ab12-c.pdf.preview", "Xd9f.png"] {
+        fs::write(dir.path().join(name), "saved").unwrap();
+    }
+    let account = Account {
+        ids: own(),
+        attachments: Some(dir.path().to_owned()),
+    };
+    let served_attachment = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"u","dataMessage":{"message":"Look","attachments":[{"contentType":"image/png","id":"Xd9f.png"}]}}}}"#;
+    let lines = [UNSERVED_GROUP, UNSERVED_DIRECT, served_attachment].join("\n");
+
+    let logged = Arc::new(Mutex::new(vec![]));
+    let log: Logger = {
+        let logged = Arc::clone(&logged);
+        Arc::new(move |level: Level, message: &'static str, data| {
+            logged
+                .lock()
+                .unwrap()
+                .push((level, message, Value::Object(data)));
+        })
+    };
+    let (tx, mut rx) = mpsc::channel(8);
+
+    read_messages(lines.as_bytes(), &account, &served(), &tx, &log);
+    drop(tx);
+
+    let message = rx.try_recv().unwrap();
+    assert_eq!(message.text, "Look");
+    assert!(
+        rx.try_recv().is_err(),
+        "only the served message is forwarded"
+    );
+    assert_eq!(*logged.lock().unwrap(), vec![
+        (
+            Level::INFO,
+            "Dropped message from unserved chat.",
+            json!({ "chat": "group" })
+        ),
+        (
+            Level::INFO,
+            "Dropped message from unserved chat.",
+            json!({ "chat": "direct" })
+        ),
+        (Level::ERROR, "signal-cli exited.", json!({})),
+    ]);
+    assert!(!dir.path().join("Ab12-c.pdf").exists());
+    assert!(!dir.path().join("Ab12-c.pdf.preview").exists());
+    assert!(dir.path().join("Xd9f.png").exists());
+}
+
+#[test]
+fn signal_cli_runs_with_a_scrubbed_log_and_optionally_without_attachments() {
+    let mut options = SignalOptions {
+        account: "+31600000000".to_owned(),
+        account_id: None,
+        command: "signal-cli".to_owned(),
+        attachments_dir: None,
+        ignore_attachments: false,
+    };
+
+    assert_eq!(args(&options), [
+        "--scrub-log",
+        "-a",
+        "+31600000000",
+        "jsonRpc",
+        "--ignore-avatars",
+        "--ignore-stickers",
+        "--ignore-stories",
+        "--send-read-receipts",
+    ]);
+
+    options.ignore_attachments = true;
+    assert_eq!(
+        args(&options).last().map(String::as_str),
+        Some("--ignore-attachments")
+    );
 }
 
 #[test]

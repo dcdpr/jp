@@ -5,16 +5,21 @@
 //! (`signal-cli-jsonrpc(5)`).
 //! The transport forwards incoming messages to the bridge and sends replies and
 //! typing indicators.
+//! A message from a chat the bridge does not serve never reaches the bridge:
+//! the reader drops it, removes its saved attachments, and logs only that a
+//! group or direct message was dropped.
 //! `signal-cli` saves received attachments in its attachments directory, and a
 //! message carries their paths; avatars, stickers, and stories are not
 //! downloaded.
+//! `signal-cli` runs with `--scrub-log`, which masks phone numbers, account
+//! UUIDs, and group IDs in the log lines it writes to stderr.
 //!
 //! Outbound JSON-RPC requests are fire-and-forget: if a send fails, the error
 //! response is logged when it arrives on stdout.
 
 use std::{
-    env,
-    io::{BufRead, BufReader, Write},
+    env, fs,
+    io::{self, BufRead, BufReader, Write},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
         Arc, Mutex,
@@ -31,6 +36,7 @@ use tokio::sync::mpsc;
 use crate::{
     lock,
     options::SignalOptions,
+    served::{Kind, Origin, Served, sender},
     text::{chunks, styled},
     transport::{Attachment, Chat, Inbound, Outbox},
 };
@@ -52,20 +58,26 @@ pub(crate) struct Account {
     /// the bridge.
     pub ids: Vec<String>,
 
-    /// Directory where `signal-cli` saves received attachments.
-    pub attachments: Utf8PathBuf,
+    /// Directory where `signal-cli` saves received attachments, or `None` when
+    /// it saves none (`signal.ignore_attachments`).
+    pub attachments: Option<Utf8PathBuf>,
 }
 
 impl Account {
     fn new(options: &SignalOptions) -> Result<Self, String> {
-        let attachments = options
-            .attachments_dir
-            .clone()
-            .or_else(default_attachments_dir)
-            .ok_or(
-                "Neither `XDG_DATA_HOME` nor `HOME` is set, so where `signal-cli` saves \
-                 attachments is unknown; set `signal.attachments_dir`.",
-            )?;
+        let attachments = if options.ignore_attachments {
+            None
+        } else {
+            let dir = options
+                .attachments_dir
+                .clone()
+                .or_else(default_attachments_dir)
+                .ok_or(
+                    "Neither `XDG_DATA_HOME` nor `HOME` is set, so where `signal-cli` saves \
+                     attachments is unknown; set `signal.attachments_dir`.",
+                )?;
+            Some(dir)
+        };
 
         Ok(Self {
             ids: options.own_ids(),
@@ -107,21 +119,17 @@ impl Signal {
     /// Spawn `signal-cli` and background reader threads for its stdout and
     /// stderr.
     ///
-    /// `inbound` closes when `signal-cli` exits, which stops the bridge.
+    /// Only messages from chats in `served` are sent on `inbound`, which closes
+    /// when `signal-cli` exits and so stops the bridge.
     pub(crate) fn spawn(
         options: &SignalOptions,
+        served: Served,
         log: Logger,
         inbound: mpsc::Sender<Inbound>,
     ) -> Result<(Arc<Self>, SignalProcess), String> {
         let account = Account::new(options)?;
         let mut child = Command::new(&options.command)
-            .args(["-a", &options.account, "jsonRpc"])
-            .args([
-                "--ignore-avatars",
-                "--ignore-stickers",
-                "--ignore-stories",
-                "--send-read-receipts",
-            ])
+            .args(args(options))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -138,7 +146,13 @@ impl Signal {
         thread::Builder::new()
             .name("signal-reader".into())
             .spawn(move || {
-                read_messages(BufReader::new(stdout), &account, &inbound, &reader_log);
+                read_messages(
+                    BufReader::new(stdout),
+                    &account,
+                    &served,
+                    &inbound,
+                    &reader_log,
+                );
             })
             .map_err(|error| format!("failed to start the Signal reader: {error}"))?;
 
@@ -196,6 +210,28 @@ impl Outbox for Signal {
     }
 }
 
+/// Arguments for `signal-cli`: the account in JSON-RPC mode, with sensitive
+/// identifiers scrubbed from its log.
+pub(crate) fn args(options: &SignalOptions) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "--scrub-log",
+        "-a",
+        &options.account,
+        "jsonRpc",
+        "--ignore-avatars",
+        "--ignore-stickers",
+        "--ignore-stories",
+        "--send-read-receipts",
+    ]
+    .map(ToOwned::to_owned)
+    .to_vec();
+    if options.ignore_attachments {
+        args.push("--ignore-attachments".to_owned());
+    }
+
+    args
+}
+
 /// Format a JSON-RPC 2.0 request line.
 pub(crate) fn request(id: u64, method: &str, params: &Map<String, Value>) -> String {
     json!({
@@ -240,6 +276,14 @@ pub(crate) fn send_params(chat: &Chat, markdown: &str) -> Map<String, Value> {
 pub(crate) enum Line {
     Message(Inbound),
 
+    /// A message from a chat the bridge does not serve.
+    Dropped {
+        kind: Kind,
+
+        /// Where `signal-cli` saved the message's attachments.
+        files: Vec<Utf8PathBuf>,
+    },
+
     Failed(String),
 
     /// Non-message notification (receipt, typing indicator, sync event) or a
@@ -247,8 +291,9 @@ pub(crate) enum Line {
     Ignored,
 }
 
-/// Parse one line of `signal-cli` stdout, received by `account`.
-pub(crate) fn parse(line: &str, account: &Account) -> Line {
+/// Parse one line of `signal-cli` stdout, received by `account` for the chats
+/// in `served`.
+pub(crate) fn parse(line: &str, account: &Account, served: &Served) -> Line {
     let Ok(value) = serde_json::from_str::<Value>(line) else {
         return Line::Ignored;
     };
@@ -269,14 +314,30 @@ pub(crate) fn parse(line: &str, account: &Account) -> Line {
         .and_then(|params| params.get("envelope"))
         .or_else(|| params.and_then(|params| params.pointer("/result/envelope")));
 
-    envelope
-        .and_then(|envelope| message(envelope, account))
-        .map_or(Line::Ignored, Line::Message)
+    let Some(envelope) = envelope else {
+        return Line::Ignored;
+    };
+    let Some(origin) = Origin::of(envelope) else {
+        return Line::Ignored;
+    };
+    if !served.serves(&origin) {
+        return Line::Dropped {
+            kind: origin.kind(),
+            files: envelope
+                .get("dataMessage")
+                .map_or_default(|data| attachments(data, account))
+                .into_iter()
+                .filter_map(|attachment| attachment.path)
+                .collect(),
+        };
+    }
+
+    message(envelope, origin, account).map_or(Line::Ignored, Line::Message)
 }
 
-/// Extract an [`Inbound`] message from a `signal-cli` `envelope`, if it
-/// contains a `dataMessage` with text or attachments.
-fn message(envelope: &Value, account: &Account) -> Option<Inbound> {
+/// Extract an [`Inbound`] message from `origin` out of a `signal-cli`
+/// `envelope`, if it contains a `dataMessage` with text or attachments.
+fn message(envelope: &Value, origin: Origin, account: &Account) -> Option<Inbound> {
     let own_ids = &account.ids;
     let data = envelope.get("dataMessage")?;
     let raw = data
@@ -297,13 +358,9 @@ fn message(envelope: &Value, account: &Account) -> Option<Inbound> {
     }
 
     let sender = sender(envelope);
-    let group = data
-        .pointer("/groupInfo/groupId")
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned);
-    let chat = match group {
-        Some(group) => Chat::Group(group),
-        None => Chat::Direct(sender.first()?.clone()),
+    let chat = match origin {
+        Origin::Group(group) => Chat::Group(group),
+        Origin::Direct(_) => Chat::Direct(sender.first()?.clone()),
     };
 
     Some(Inbound {
@@ -323,6 +380,7 @@ fn message(envelope: &Value, account: &Account) -> Option<Inbound> {
 /// alphanumerics, `_`, `.`, and `-`).
 /// Any `id` with other characters or a leading `.` is rejected so paths cannot
 /// escape the attachments directory.
+/// No attachment has a path when `signal-cli` saves none.
 fn attachments(data: &Value, account: &Account) -> Vec<Attachment> {
     let Some(attachments) = data.get("attachments").and_then(Value::as_array) else {
         return vec![];
@@ -334,9 +392,11 @@ fn attachments(data: &Value, account: &Account) -> Vec<Attachment> {
             content_type: field(attachment, "contentType")
                 .unwrap_or_else(|| "application/octet-stream".to_owned()),
             name: field(attachment, "filename"),
-            path: field(attachment, "id")
-                .filter(|id| is_file_name(id))
-                .map(|id| account.attachments.join(id)),
+            path: account.attachments.as_ref().and_then(|dir| {
+                field(attachment, "id")
+                    .filter(|id| is_file_name(id))
+                    .map(|id| dir.join(id))
+            }),
         })
         .collect()
 }
@@ -355,22 +415,6 @@ fn field(envelope: &Value, name: &str) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
-}
-
-/// Extract deduplicated sender identifiers from `envelope` (UUID first, then
-/// phone number).
-fn sender(envelope: &Value) -> Vec<String> {
-    let mut ids: Vec<String> = vec![];
-    for id in ["sourceUuid", "sourceNumber", "source"]
-        .into_iter()
-        .filter_map(|name| field(envelope, name))
-    {
-        if !ids.contains(&id) {
-            ids.push(id);
-        }
-    }
-
-    ids
 }
 
 /// Return whether the `number` or `uuid` field of `value` matches any ID in
@@ -426,19 +470,32 @@ fn resolve_mentions(text: &str, mentions: &[Value], own_ids: &[String]) -> (Stri
     (String::from_utf16_lossy(&units), mentioned)
 }
 
-/// Read `signal-cli` stdout lines and forward messages to `inbound` until EOF.
+/// Read `signal-cli` stdout lines and forward messages from the chats in
+/// `served` to `inbound` until EOF.
+///
+/// A message from any other chat is logged by its kind alone, and its saved
+/// attachments are removed.
 fn read_messages(
     reader: impl BufRead,
     account: &Account,
+    served: &Served,
     inbound: &mpsc::Sender<Inbound>,
     log: &Logger,
 ) {
     for line in reader.lines().map_while(Result::ok) {
-        match parse(&line, account) {
+        match parse(&line, account, served) {
             Line::Message(message) => {
                 if inbound.blocking_send(message).is_err() {
                     return;
                 }
+            }
+            Line::Dropped { kind, files } => {
+                remove(&files, log);
+                log(
+                    Level::INFO,
+                    "Dropped message from unserved chat.",
+                    fields([("chat", kind.key().into())]),
+                );
             }
             Line::Failed(error) => log(
                 Level::WARN,
@@ -450,6 +507,27 @@ fn read_messages(
     }
 
     log(Level::ERROR, "signal-cli exited.", Map::new());
+}
+
+/// Remove each saved attachment in `files`, and the preview `signal-cli` saves
+/// beside it as `<file>.preview`.
+///
+/// A file that is already gone is not an error.
+/// A failed removal is logged without the path, which names the attachment.
+fn remove(files: &[Utf8PathBuf], log: &Logger) {
+    for file in files {
+        for path in [file.clone(), Utf8PathBuf::from(format!("{file}.preview"))] {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => log(
+                    Level::WARN,
+                    "Failed to remove an attachment of a dropped message.",
+                    fields([("error", error.kind().to_string().into())]),
+                ),
+            }
+        }
+    }
 }
 
 #[cfg(test)]

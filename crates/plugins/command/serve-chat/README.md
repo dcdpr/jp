@@ -8,17 +8,23 @@ It does not call models, hold LLM credentials, or execute tools.
 Instead, the `jp` host runs each message as a turn under the configured persona,
 and the bridge sends the turn's final response back to the chat.
 
-| Concern                                   | Owner  |
-| ----------------------------------------- | ------ |
-| Receiving and sending chat messages       | Plugin |
-| Sender allowlist and conversation routing | Plugin |
-| Locking, pulling, and checking the clone  | Plugin |
-| Model calls, tools, conversation storage  | Host   |
+| Concern                                  | Owner  |
+| ---------------------------------------- | ------ |
+| Receiving and sending chat messages      | Plugin |
+| Chat and sender allowlists               | Plugin |
+| Conversation routing                     | Plugin |
+| Locking, pulling, and checking the clone | Plugin |
+| Model calls, tools, conversation storage | Host   |
 
 ## How a message becomes a turn
 
-- Only messages from configured senders are answered; messages from unknown
-  senders are dropped and logged without their text.
+- Only chats listed in `chats` are served.
+  A message from any other chat is dropped as it is read from `signal-cli`,
+  before anything else sees it: its saved attachments are removed, and the log
+  records only `Dropped message from unserved chat.` and whether the chat was a
+  group or direct.
+- In a served chat, only messages from configured senders are answered; messages
+  from unknown senders are dropped and logged without their text.
 - Each chat gets one conversation per day, or per week with `rollover` set to a
   weekday, local-only and expiring after `conversation_ttl`.
 - One turn runs at a time, as the person whose message started it.
@@ -246,9 +252,30 @@ Ada Client: Search crashes like this
 
 The assistant can put that path into a ticket, and a maintainer copies the file
 off the bridge's machine (`scp`).
-Nothing removes old attachments; prune the directory yourself if it grows.
-`signal-cli` downloads attachments from anyone who can message the account,
-configured or not.
+Nothing removes old attachments from served chats; prune the directory yourself
+if it grows.
+`signal-cli` downloads attachments from every chat the account is in; the bridge
+removes those of messages from chats it doesn't serve as it drops them.
+
+A bridge that needs no attachments can set `signal.ignore_attachments = true`,
+and `signal-cli` downloads none.
+An attachment then reaches the turn as `[Attached … (image/png), which the
+bridge couldn't save]`.
+
+## Sharing a Signal account
+
+Signal delivers every message to each device linked to an account, so a bridge
+linked to an account another program also uses receives that program's chats
+too.
+`chats` is what keeps them apart: list only the chats this bridge serves.
+
+- `signal-cli` runs with `--scrub-log`, which masks phone numbers, account
+  UUIDs, and group IDs in the lines it writes to stderr; the bridge logs those
+  lines at INFO.
+- `signal-cli` still sends read receipts for messages in chats the bridge
+  doesn't serve.
+- `signal-cli` still receives and decrypts every chat's messages on the bridge's
+  machine; `chats` keeps them out of the bridge, not off the machine.
 
 ## Setting it up
 
@@ -284,6 +311,14 @@ configured or not.
    [plugins.command.serve-chat.options.people.client]
    name = "Ada Client"
    signal = "+31622222222"
+   
+   # The chats the bridge serves: a group by its ID (`signal-cli -a <account>
+   # listGroups`), or a direct chat with someone in `people`.
+   [plugins.command.serve-chat.options.chats.team]
+   group = "Z3JvdXA="
+   
+   [plugins.command.serve-chat.options.chats.maintainer]
+   direct = "maintainer"
    ```
 
    If `persona` is omitted, turns run with the workspace defaults, which do not
@@ -306,9 +341,9 @@ configured or not.
 
 ## Adding someone
 
-The first time an unconfigured sender writes in a direct chat or group, the
-bridge prints their identity and a
-`[plugins.command.serve-chat.options.people.<key>]` snippet to allowlist them:
+The first time an unconfigured sender writes in a served group, the bridge
+prints their identity and a `[plugins.command.serve-chat.options.people.<key>]`
+snippet to allowlist them:
 
 ```text
 Ada Client (33333333-3333-4333-8333-333333333333) wrote in group:Z3JvdXA=, and isn't configured, …
@@ -320,6 +355,8 @@ signal = "33333333-3333-4333-8333-333333333333"
 
 Copy the snippet into `bridge.toml`, adjust `name` if needed, and restart the
 bridge.
+To answer them in a direct chat as well, add a `chats` entry with `direct` set
+to their key; a direct chat that isn't in `chats` is dropped without a snippet.
 The `signal` field uses the sender's account UUID when available so the
 allowlist still matches if the sender hides their phone number.
 Each unknown sender is printed at most once per run.
@@ -347,29 +384,32 @@ cfg = ["assistant.model.id=haiku", "assistant.model.parameters.reasoning=off"]
 Overrides in `cfg` are passed on every query, so they take effect on the next
 turn even within an existing conversation.
 
-| Option                   | Default                                |
-| ------------------------ | -------------------------------------- |
-| `persona`                | none                                   |
-| `cfg`                    | none                                   |
-| `admin`                  | none                                   |
-| `rollover`               | `daily`                                |
-| `conversation_ttl`       | `7d`, or `14d` with a weekly rollover  |
-| `signal.account`         | required                               |
-| `signal.account_id`      | none                                   |
-| `signal.command`         | `signal-cli`                           |
-| `signal.attachments_dir` | `signal-cli`'s attachments directory   |
-| `decide.url`             | `https://api.typesafe.ai/v1/systemone` |
-| `decide.model`           | `jev-latest`                           |
-| `decide.api_key_env`     | `JEV_API_KEY`; `""` sends no token     |
-| `decide.threshold`       | `0.5`                                  |
-| `decide.instructions`    | "What should the assistant do...?"     |
-| `inject.threshold`       | `0.5`                                  |
-| `inject.instructions`    | "Which of these would ... need...?"    |
-| `inject.max_chars`       | `8000`                                 |
-| `inject.packs`           | none                                   |
-| `inject.references`      | none                                   |
-| `people.<key>.name`      | required                               |
-| `people.<key>.signal`    | none                                   |
-| `checkout.enabled`       | `true`                                 |
-| `checkout.writable`      | `docs/ticket`, `docs/rfd`, `docs/wiki` |
-| `checkout.pull_interval` | `5m`                                   |
+| Option                      | Default                                |
+| --------------------------- | -------------------------------------- |
+| `persona`                   | none                                   |
+| `cfg`                       | none                                   |
+| `admin`                     | none                                   |
+| `rollover`                  | `daily`                                |
+| `conversation_ttl`          | `7d`, or `14d` with a weekly rollover  |
+| `signal.account`            | required                               |
+| `signal.account_id`         | none                                   |
+| `signal.command`            | `signal-cli`                           |
+| `signal.attachments_dir`    | `signal-cli`'s attachments directory   |
+| `signal.ignore_attachments` | `false`                                |
+| `decide.url`                | `https://api.typesafe.ai/v1/systemone` |
+| `decide.model`              | `jev-latest`                           |
+| `decide.api_key_env`        | `JEV_API_KEY`; `""` sends no token     |
+| `decide.threshold`          | `0.5`                                  |
+| `decide.instructions`       | "What should the assistant do...?"     |
+| `inject.threshold`          | `0.5`                                  |
+| `inject.instructions`       | "Which of these would ... need...?"    |
+| `inject.max_chars`          | `8000`                                 |
+| `inject.packs`              | none                                   |
+| `inject.references`         | none                                   |
+| `people.<key>.name`         | required                               |
+| `people.<key>.signal`       | none                                   |
+| `chats.<key>.group`         | one of `group` and `direct`, required  |
+| `chats.<key>.direct`        | one of `group` and `direct`, required  |
+| `checkout.enabled`          | `true`                                 |
+| `checkout.writable`         | `docs/ticket`, `docs/rfd`, `docs/wiki` |
+| `checkout.pull_interval`    | `5m`                                   |
