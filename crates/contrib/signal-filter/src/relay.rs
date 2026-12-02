@@ -6,7 +6,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use serde_json::Value;
 
 use crate::{
-    attachments::{preview, saved_files},
+    attachments::saved_files,
     received::{Received, classify},
     served::{ChatKind, ServedChats},
 };
@@ -22,7 +22,10 @@ pub enum FromSignal {
     Drop,
 
     /// Drop a message from a chat that is not served, and remove the files
-    /// `signal-cli` may have saved for it, previews included.
+    /// `signal-cli` may have saved for it, each with the [`preview`] that may
+    /// sit beside it.
+    ///
+    /// [`preview`]: crate::attachments::preview
     Unserved {
         kind: ChatKind,
         files: Vec<Utf8PathBuf>,
@@ -41,13 +44,7 @@ pub fn from_signal(line: &str, served: &ServedChats, attachments: &Utf8Path) -> 
         Received::Response | Received::Served { .. } => FromSignal::Pass,
         Received::Unserved { data, kind } => FromSignal::Unserved {
             kind,
-            files: saved_files(data, attachments)
-                .into_iter()
-                .flat_map(|file| {
-                    let preview = preview(&file);
-                    [file, preview]
-                })
-                .collect(),
+            files: saved_files(data, attachments),
         },
         Received::Other => FromSignal::Drop,
     }

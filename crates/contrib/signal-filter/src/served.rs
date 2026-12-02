@@ -97,22 +97,26 @@ pub(crate) enum EnvelopeKind {
 impl<'a> EnvelopeMessage<'a> {
     /// Extract the data message and its originating chat from `envelope`.
     ///
-    /// Returns `None` if `envelope` carries no data message (such as receipts,
-    /// typing indicators, or non-sent sync messages) or if its `groupInfo` has
-    /// no valid `groupId`.
+    /// Returns `None` if `envelope` carries no JSON-object data message (such
+    /// as receipts, typing indicators, non-sent sync messages, or malformed
+    /// non-object values) or if its `groupInfo` has no valid `groupId`.
     ///
     /// For messages sent from another linked device, the direct-chat origin is
     /// the destination account; for all other messages, it is the sender.
     pub(crate) fn extract(envelope: &'a Value) -> Option<Self> {
-        let (data, via, direct) = if let Some(data) = envelope.get("dataMessage") {
+        let object = |path: &str| envelope.pointer(path).filter(|data| data.is_object());
+        let (data, via, direct) = if let Some(data) = object("/dataMessage") {
             (data, EnvelopeKind::Message, sender(envelope))
-        } else if let Some(data) = envelope.pointer("/editMessage/dataMessage") {
+        } else if let Some(data) = object("/editMessage/dataMessage") {
             (data, EnvelopeKind::Edit, sender(envelope))
         } else {
-            let sent = envelope.pointer("/syncMessage/sentMessage")?;
+            let sent = object("/syncMessage/sentMessage")?;
             // A `sentMessage` transcript either embeds the `dataMessage` fields
             // directly or wraps an `editMessage`.
-            let data = sent.pointer("/editMessage/dataMessage").unwrap_or(sent);
+            let data = sent
+                .pointer("/editMessage/dataMessage")
+                .filter(|data| data.is_object())
+                .unwrap_or(sent);
             (data, EnvelopeKind::Sent, destination(sent))
         };
 

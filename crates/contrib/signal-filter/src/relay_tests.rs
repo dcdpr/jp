@@ -52,10 +52,7 @@ fn a_message_from_an_unserved_chat_is_dropped_with_its_files() {
 
     assert_eq!(decide(OTHER_GROUP, &served), FromSignal::Unserved {
         kind: ChatKind::Group,
-        files: vec![
-            "/data/signal-cli/attachments/Ab12-c.pdf".into(),
-            "/data/signal-cli/attachments/Ab12-c.pdf.preview".into(),
-        ],
+        files: vec!["/data/signal-cli/attachments/Ab12-c.pdf".into()],
     });
     assert_eq!(decide(DIRECT, &served), FromSignal::Unserved {
         kind: ChatKind::Direct,
@@ -102,4 +99,23 @@ fn a_dropped_message_is_noted_by_its_kind_alone() {
         dropped_note(ChatKind::Direct),
         "signal-filter: dropped a message from an unserved direct chat"
     );
+}
+
+/// An edit in an unserved chat carries its files again, and a message the
+/// account sent from another device to an unserved chat had its files saved
+/// here too.
+#[test]
+fn an_edit_or_a_sent_message_in_an_unserved_chat_is_dropped_with_its_files() {
+    let served = ServedChats::new([SERVED_GROUP.to_owned()], [UUID.to_owned()]);
+    let edit = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","editMessage":{"targetSentTimestamp":1,"dataMessage":{"message":"Fixed","attachments":[{"contentType":"image/png","id":"E1.png"}],"groupInfo":{"groupId":"b3RoZXI="}}}}}}"#;
+    let sent = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"44444444-4444-4444-8444-444444444444","syncMessage":{"sentMessage":{"destinationUuid":"99999999-9999-4999-8999-999999999999","message":"Photo","attachments":[{"contentType":"image/jpeg","id":"S1.jpg"}]}}}}}"#;
+
+    assert_eq!(decide(edit, &served), FromSignal::Unserved {
+        kind: ChatKind::Group,
+        files: vec![dir().join("E1.png")],
+    });
+    assert_eq!(decide(sent, &served), FromSignal::Unserved {
+        kind: ChatKind::Direct,
+        files: vec![dir().join("S1.jpg")],
+    });
 }

@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use clap::Parser;
 use signal_filter::{
     ServedChats, attachments,
@@ -35,9 +35,15 @@ use tokio::{
 /// killed.
 const GRACE: Duration = Duration::from_secs(5);
 
-/// How long the child's output is read after it exits, for lines still in the
-/// pipe.
+/// How long the child's output is read, and what it read written to stdout,
+/// after the child exits.
 const DRAIN: Duration = Duration::from_secs(1);
+
+/// How many lines can wait for stdout before the relays wait in turn.
+///
+/// A program that stops reading slows `signal-cli` down rather than growing
+/// this process's memory.
+const OUTPUT_CAPACITY: usize = 64;
 
 /// What a shell adds to the number of the signal that ended a process to make
 /// its exit code.
@@ -160,8 +166,8 @@ async fn relay(
     let to_child = child.stdin.take().ok_or_else(|| missing("stdin"))?;
     let from_child = child.stdout.take().ok_or_else(|| missing("stdout"))?;
 
-    let (out, lines) = mpsc::unbounded_channel();
-    let writer = tokio::spawn(write_stdout(lines));
+    let (out, lines) = mpsc::channel(OUTPUT_CAPACITY);
+    let mut writer = tokio::spawn(write_stdout(lines));
     let mut inbound = tokio::spawn(from_signal(
         from_child,
         served.clone(),
@@ -189,11 +195,14 @@ async fn relay(
     };
 
     // Pass on what the child wrote before it exited. A grandchild still holding
-    // its stdout open would keep this going, so it is cut off after `DRAIN`.
+    // its stdout open would keep this going, and a program that stops reading
+    // would keep the writer waiting, so each is cut off after `DRAIN`.
     if timeout(DRAIN, &mut inbound).await.is_err() {
         inbound.abort();
     }
-    drop(writer.await);
+    if timeout(DRAIN, &mut writer).await.is_err() {
+        writer.abort();
+    }
 
     let status = status.map_err(|error| (1, format!("failed to wait for `{program}`: {error}")))?;
     Ok(exit_code(status))
@@ -246,11 +255,7 @@ async fn terminated() {
 /// and answer the others on `out`, until stdin or `to_child` closes.
 ///
 /// Blank lines are skipped.
-async fn to_signal(
-    mut to_child: ChildStdin,
-    served: ServedChats,
-    out: mpsc::UnboundedSender<String>,
-) {
+async fn to_signal(mut to_child: ChildStdin, served: ServedChats, out: mpsc::Sender<String>) {
     let mut stdin = BufReader::new(tokio::io::stdin());
     loop {
         let line = match read_line(&mut stdin).await {
@@ -269,7 +274,7 @@ async fn to_signal(
             }
             Err(refusal) => {
                 note(&refusal.note());
-                if out.send(refusal.reply()).is_err() {
+                if out.send(refusal.reply()).await.is_err() {
                     return;
                 }
             }
@@ -279,13 +284,17 @@ async fn to_signal(
 
 /// Pass the lines `from_child` writes that [`relay::from_signal`] passes to
 /// `out`, removing the files of dropped messages, until `from_child` closes.
+///
+/// The first time none of a dropped message's files is found, a note says the
+/// command may save attachments elsewhere.
 async fn from_signal(
     from_child: ChildStdout,
     served: ServedChats,
     attachments: Utf8PathBuf,
-    out: mpsc::UnboundedSender<String>,
+    out: mpsc::Sender<String>,
 ) {
     let mut from_child = BufReader::new(from_child);
+    let mut warned = false;
     loop {
         let line = match read_line(&mut from_child).await {
             Line::End => return,
@@ -295,21 +304,28 @@ async fn from_signal(
 
         match relay::from_signal(&line, &served, &attachments) {
             FromSignal::Pass => {
-                if out.send(line).is_err() {
+                if out.send(line).await.is_err() {
                     return;
                 }
             }
             FromSignal::Drop => {}
             FromSignal::Unserved { kind, files } => {
-                remove(&files).await;
+                let found = remove(&files).await;
                 note(&dropped_note(kind));
+                if found == 0 && !files.is_empty() && !warned {
+                    warned = true;
+                    note(&format!(
+                        "signal-filter: found none of a dropped message's files in {attachments}; \
+                         if the command saves attachments elsewhere, pass `--attachments-dir`"
+                    ));
+                }
             }
         }
     }
 }
 
 /// Write each line from `lines` to stdout, until the channel or stdout closes.
-async fn write_stdout(mut lines: mpsc::UnboundedReceiver<String>) {
+async fn write_stdout(mut lines: mpsc::Receiver<String>) {
     let mut stdout = tokio::io::stdout();
     while let Some(line) = lines.recv().await {
         let written = stdout.write_all(format!("{line}\n").as_bytes()).await;
@@ -319,18 +335,31 @@ async fn write_stdout(mut lines: mpsc::UnboundedReceiver<String>) {
     }
 }
 
-/// Remove each of `files` that exists.
+/// Remove each of `files`, and the [`attachments::preview`] beside it,
+/// returning how many of `files` existed.
+async fn remove(files: &[Utf8PathBuf]) -> usize {
+    let mut found = 0;
+    for file in files {
+        found += usize::from(remove_file(file).await);
+        remove_file(&attachments::preview(file)).await;
+    }
+
+    found
+}
+
+/// Remove `path`, returning whether it existed.
 ///
 /// A failed removal is noted without the path, which names the attachment.
-async fn remove(files: &[Utf8PathBuf]) {
-    for file in files {
-        match fs::remove_file(file).await {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => note(&format!(
+async fn remove_file(path: &Utf8Path) -> bool {
+    match fs::remove_file(path).await {
+        Ok(()) => true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => {
+            note(&format!(
                 "signal-filter: failed to remove an attachment of a dropped message: {}",
                 error.kind()
-            )),
+            ));
+            true
         }
     }
 }

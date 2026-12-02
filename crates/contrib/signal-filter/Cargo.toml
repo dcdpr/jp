@@ -44,3 +44,9 @@ name = "signal-filter"
 path = "src/main.rs"
 required-features = ["cli"]
 test = false
+
+# Runs the binary, so it builds only where the binary does.
+[[test]]
+name = "wrapper"
+path = "tests/wrapper.rs"
+required-features = ["cli"]

@@ -77,6 +77,8 @@ error carrying its `id`.
 On stderr, `signal-filter` writes a line for each dropped message, saying
 whether its chat was a group or direct, and for each refused request, naming its
 method when it is `send` or `sendTyping`.
+The first time none of a dropped message's files is found, it writes one line
+naming the attachments directory it looked in.
 It never writes a chat ID, sender, name, message text, attachment name, or
 parameter value.
 
@@ -92,6 +94,8 @@ attachment it fails to save, which carries the sent file's extension.
 128 plus the signal that ended it.
 When its stdin closes, or it receives `SIGTERM` or `SIGINT`, it closes the
 command's stdin and waits for it to exit, killing it after five seconds.
+Once the command has exited, it spends at most a second passing on what the
+command wrote, so a program that has stopped reading cannot keep it running.
 
 ## Limits
 
@@ -99,10 +103,15 @@ command's stdin and waits for it to exit, killing it after five seconds.
   the same user can start `signal-cli` without it.
 - Each machine lists its own chats.
   Nothing checks across machines that a chat is served by one program only.
-- It does not read the command's flags.
+- It does not read the command's flags or `signal-cli`'s configuration.
   `--send-read-receipts` there still marks messages in unserved chats as read,
-  and a `--data-dir` there needs a matching `--attachments-dir`.
-- One account per process.
+  and a `--data-dir` flag, or a `dataDir` in `signal-cli`'s `config.json`, needs
+  a matching `--attachments-dir`.
+  Removing the files of dropped messages is best effort: a file saved where
+  `signal-filter` doesn't look stays.
+- One account per process, so the command must pass `-a`.
+  Without it, `signal-cli` receives for every account on the machine, and a
+  contact who writes to two of them reaches the program through either.
   A request in `signal-cli`'s multi-account mode carries an `account` parameter,
   which is refused.
 

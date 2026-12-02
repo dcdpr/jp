@@ -153,6 +153,70 @@ fn only_served_chats_pass_either_way() {
     assert!(!dir.path().join("Ab12-c.pdf.preview").exists());
 }
 
+/// When none of a dropped message's files is where the filter looks,
+/// `signal-cli` likely saves them elsewhere, and the filter says so once.
+#[test]
+fn missing_files_of_dropped_messages_are_noted_once() {
+    let dir = Utf8TempDir::new().unwrap();
+    let lines = dir.path().join("lines.jsonl");
+    fs::write(&lines, [FROM_SIGNAL[2], FROM_SIGNAL[2]].join("\n") + "\n").unwrap();
+
+    let output = filter(&format!("cat '{lines}'"), dir.path(), "");
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "signal-filter: dropped a message from an unserved group chat\nsignal-filter: found \
+             none of a dropped message's files in {}; if the command saves attachments elsewhere, \
+             pass `--attachments-dir`\nsignal-filter: dropped a message from an unserved group \
+             chat\n",
+            dir.path()
+        )
+    );
+}
+
+/// A program that stops reading cannot keep the filter alive after the command
+/// exits.
+///
+/// The stand-in exits at once, leaving a background `cat` to write more than
+/// the filter's stdout can hold; the test never reads that stdout and keeps the
+/// filter's stdin open, so only the filter giving up on its output ends it.
+#[test]
+fn a_program_that_stops_reading_does_not_keep_the_filter_running() {
+    let dir = Utf8TempDir::new().unwrap();
+    let lines = dir.path().join("lines.jsonl");
+    fs::write(&lines, format!("{}\n", FROM_SIGNAL[0]).repeat(20_000)).unwrap();
+    let mut child = Command::new(FILTER)
+        .args([
+            "--group",
+            SERVED_GROUP,
+            "--attachments-dir",
+            dir.path().as_str(),
+        ])
+        .args(["--", "sh", "-c", &format!("cat '{lines}' & exit 5")])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _stdin = child.stdin.take().unwrap();
+    let _stdout = child.stdout.take().unwrap();
+
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if started.elapsed() > PROMPTLY {
+            drop(child.kill());
+            panic!("the filter did not stop");
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(5));
+}
+
 #[test]
 fn the_filter_exits_with_the_commands_status() {
     let dir = Utf8TempDir::new().unwrap();
