@@ -281,6 +281,8 @@ Signal delivers every message to each device linked to an account, so a bridge
 linked to an account that another program also uses receives that program's
 chats too.
 `chats` keeps them apart: list only the chats this bridge serves.
+The other program can run its own `signal-cli` through `signal-filter`
+(`crates/contrib/signal-filter`), which applies the same checks.
 
 - `signal-cli` runs with `--scrub-log`, which masks phone numbers, account
   UUIDs, and group IDs in the lines it writes to stderr; the bridge logs those

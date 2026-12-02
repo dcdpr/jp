@@ -70,8 +70,7 @@ use jp_plugin::message::{Compaction, ReasoningCompaction, ToolCallsCompaction, T
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Map, Value};
-
-use crate::served::ServedChats;
+use signal_filter::ServedChats;
 
 const KEY: &str = "plugins.command.serve-chat.options";
 

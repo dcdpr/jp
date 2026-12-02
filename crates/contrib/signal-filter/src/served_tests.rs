@@ -137,6 +137,21 @@ fn an_envelope_without_a_data_message_has_no_chat() {
     }
 }
 
+/// A data message that is not an object names no chat, so it is never taken for
+/// a direct message from its sender.
+#[test]
+fn a_data_message_that_is_not_an_object_has_no_chat() {
+    for data in [json!("x"), json!([]), Value::Null] {
+        for envelope in [
+            json!({ "sourceUuid": UUID, "dataMessage": data }),
+            json!({ "sourceUuid": UUID, "editMessage": { "dataMessage": data } }),
+            json!({ "sourceUuid": UUID, "syncMessage": { "sentMessage": data } }),
+        ] {
+            assert_eq!(origin(&envelope), None, "{envelope}");
+        }
+    }
+}
+
 /// Malformed `groupInfo` without a valid `groupId` is rejected rather than
 /// falling back to a direct chat.
 #[test]
