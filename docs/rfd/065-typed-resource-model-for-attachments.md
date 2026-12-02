@@ -82,9 +82,9 @@ For resources with inherently dynamic content (command output with timestamps,
 every invocation.
 This invalidates the cache on every turn, even when the LLM does not need fresh
 data.
-On Claude Fable 5.2 each of those invocations is also rejected once and repaired
-by dropping the earlier turns' reasoning, so the model never sees reasoning from
-a previous invocation (T-1p4mce7).
+On Claude Fable 5.2, each of those invocations whose request replays earlier
+reasoning is also rejected once, and repaired by dropping that reasoning
+(T-1p4mce7).
 An attachment that changes as rarely as the current date has the same cost once
 a day, which is the example Anthropic's documentation uses.
 The current model gives JP no way to distinguish between content that changed
