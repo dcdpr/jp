@@ -637,33 +637,132 @@ async fn a_rejected_thinking_block_is_repaired_at_admission() {
 
 mod prefix_mismatch {
     use jp_config::providers::llm::LlmProviderConfig;
-    use jp_conversation::thread::ThreadBuilder;
     use jp_test::mock::Vcr;
+    use jp_tool::ToolDocs;
     use test_log::test;
 
     use super::*;
     use crate::{
-        event::{EventMatcher, record_patches},
+        event::{EventMatcher, EventPatch, record_patches},
         provider::{DynProvider, tests::test_support::provider_test_support},
         tests::test_support::{ProviderTestMode, fixture_dir},
     };
 
-    /// Send `stream` to `provider` and append the content of the response to
-    /// it.
+    // Claude Fable 5.2 decides per request whether to think, and answers a
+    // simple question without a thinking block. Every test here needs signed
+    // thinking in its first two answers, so those prompts are multi-step
+    // problems that end with the phrase Anthropic documents for encouraging
+    // thinking on a turn.
+    //
+    // See: <https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking>
+    const FIRST_PROMPT: &str = "A clock loses 7 minutes every 3 hours. It is set correctly at \
+                                08:00 on Monday. What time does it show at 17:30 on Wednesday? \
+                                Please think hard before responding.";
+    const SECOND_PROMPT: &str = "A second clock gains 4 minutes every 5 hours and is set \
+                                 correctly at the same moment. How many minutes apart do the two \
+                                 clocks read at 17:30 on Wednesday? Please think hard before \
+                                 responding.";
+    const THIRD_PROMPT: &str = "Which of the two clocks is closer to the real time at that moment?";
+
+    /// The part of a request that precedes its messages.
+    #[derive(Default)]
+    struct Prefix {
+        system_prompt: Option<&'static str>,
+        tools: Vec<ToolDefinition>,
+    }
+
+    /// A tool taking one `city` argument, which no prompt in this module gives
+    /// the model a reason to call.
+    fn city_tool(name: &str, summary: &str) -> ToolDefinition {
+        ToolDefinition {
+            name: name.to_owned(),
+            docs: ToolDocs {
+                summary: Some(summary.to_owned()),
+                ..ToolDocs::default()
+            },
+            parameters: json!({
+                "type": "object",
+                "properties": { "city": { "type": "string" } },
+                "required": ["city"],
+                "additionalProperties": false,
+            }),
+        }
+    }
+
+    /// Run `scenario` against Claude Fable 5.2 on the API route, recording the
+    /// cassette `name` or replaying it.
+    async fn recorded<F, Fut>(name: &str, scenario: F) -> Result
+    where
+        F: FnOnce(Box<dyn DynProvider>, ModelDetails) -> Fut,
+        Fut: Future<Output = ()>,
+    {
+        let model = table_details(&"claude-fable-5-2".parse().unwrap()).unwrap();
+
+        let route = provider_test_support(PROVIDER).api();
+        let mut config = LlmProviderConfig::default();
+        let vcr = Vcr::new(route.base_url(&config))
+            .with_fixture_suffix(&fixture_dir(PROVIDER, ProviderTestMode::Api));
+
+        vcr.cassette(
+            name,
+            |rule| {
+                rule.filter(|when| {
+                    when.any_request();
+                });
+            },
+            |recording, url| async move {
+                route.set_base_url(&mut config, url);
+                if !recording {
+                    route.use_replay_credentials(&mut config);
+                }
+                let provider = route
+                    .provider(&config, recording)
+                    .unwrap_or_else(|error| panic!("{error}"));
+
+                scenario(provider, model).await;
+
+                vec![]
+            },
+        )
+        .await
+    }
+
+    /// An empty conversation for `model`, at a reasoning effort at which Claude
+    /// Fable 5.2 thinks more readily than at its default.
+    fn thinking_stream(model: &ModelDetails) -> ConversationStream {
+        TestRequest::chat(PROVIDER)
+            .model(model.id.clone())
+            .reasoning(Some(PartialReasoningConfig::Custom(
+                PartialCustomReasoningConfig {
+                    effort: Some(ReasoningEffort::XHigh),
+                    exclude: Some(false),
+                },
+            )))
+            .as_thread()
+            .expect("a chat request carries a thread")
+            .events
+            .clone()
+    }
+
+    /// Send `stream` to `provider` under `prefix`, and append the content of
+    /// the response to `stream`.
     ///
     /// Returns every event of the response, including the ones that carry no
     /// content: notices, patches, and the finish reason.
     async fn send(
         provider: &dyn DynProvider,
         model: &ModelDetails,
+        prefix: &Prefix,
         stream: &mut ConversationStream,
     ) -> Vec<Event> {
         let query = ChatQuery {
-            thread: ThreadBuilder::new()
-                .with_events(stream.clone())
-                .build()
-                .unwrap(),
-            tools: vec![],
+            thread: Thread {
+                system_prompt: prefix.system_prompt.map(str::to_owned),
+                sections: vec![],
+                attachments: vec![],
+                events: stream.clone(),
+            },
+            tools: prefix.tools.clone(),
             tool_choice: ToolChoice::default(),
             truncation: Truncation::default(),
         };
@@ -687,7 +786,7 @@ mod prefix_mismatch {
                 Event::Flush { index, metadata } => {
                     let flushed = builder
                         .handle_flush(index, metadata)
-                        .expect("no tool is offered, so no tool call can fail to decode");
+                        .expect("tool call arguments are a JSON object");
                     stream.extend(flushed);
                 }
                 Event::Finished(_) => stream.extend(builder.drain()),
@@ -698,6 +797,45 @@ mod prefix_mismatch {
         events
     }
 
+    /// Ask `prompt` and return the thinking signatures of the answer.
+    ///
+    /// Panics unless the answer completes without a tool call and carries
+    /// signed thinking.
+    async fn ask(
+        provider: &dyn DynProvider,
+        model: &ModelDetails,
+        prefix: &Prefix,
+        stream: &mut ConversationStream,
+        prompt: &str,
+    ) -> Vec<String> {
+        let signed_before = thinking_signatures(stream).len();
+
+        stream.extend([ConversationEvent::from(ChatRequest::from(prompt))]);
+        let events = send(provider, model, prefix, stream).await;
+        assert_eq!(
+            events.last(),
+            Some(&Event::Finished(FinishReason::Completed)),
+            "the answer to {prompt:?} must complete, got: {events:?}"
+        );
+
+        // A tool call also finishes as completed, and would leave the
+        // conversation waiting for a tool result no test here supplies.
+        assert!(
+            stream
+                .iter()
+                .all(|event| !matches!(event.kind, EventKind::ToolCallRequest(_))),
+            "the answer to {prompt:?} must not call a tool, got: {events:?}"
+        );
+
+        let signatures = thinking_signatures(stream).split_off(signed_before);
+        assert!(
+            !signatures.is_empty(),
+            "the answer to {prompt:?} must carry signed thinking, got: {events:?}"
+        );
+
+        signatures
+    }
+
     /// The Anthropic thinking signatures on `stream`'s events, in order.
     fn thinking_signatures(stream: &ConversationStream) -> Vec<String> {
         stream
@@ -705,6 +843,33 @@ mod prefix_mismatch {
             .filter_map(|event| event.metadata.get(THINKING_SIGNATURE_KEY))
             .filter_map(Value::as_str)
             .map(str::to_owned)
+            .collect()
+    }
+
+    /// The patches of a repair.
+    ///
+    /// Panics unless `events` is a notice, one patch set, and a retry.
+    fn repair_patches(events: &[Event]) -> &[EventPatch] {
+        let [
+            Event::Notice(_),
+            Event::Patch(patches),
+            Event::Finished(FinishReason::Retry),
+        ] = events
+        else {
+            panic!("expected a notice, a patch and a retry, got: {events:?}");
+        };
+
+        patches
+    }
+
+    /// The thinking signatures `patches` strip, in order.
+    fn stripped_signatures(patches: &[EventPatch]) -> Vec<&str> {
+        patches
+            .iter()
+            .map(|patch| {
+                let EventMatcher::MetadataValue { value, .. } = &patch.matcher;
+                value.as_str()
+            })
             .collect()
     }
 
@@ -718,136 +883,144 @@ mod prefix_mismatch {
     /// must accept the retry that still carries the first answer's thinking.
     #[test(tokio::test)]
     async fn test_prefix_mismatch_keeps_thinking_before_the_named_block() -> Result {
-        let model = table_details(&"claude-fable-5-2".parse().unwrap()).unwrap();
+        recorded(function_name!(), |provider, model| async move {
+            let provider = provider.as_ref();
+            let prefix = Prefix::default();
+            let mut stream = thinking_stream(&model);
 
-        let route = provider_test_support(PROVIDER).api();
-        let mut config = LlmProviderConfig::default();
-        let vcr = Vcr::new(route.base_url(&config))
-            .with_fixture_suffix(&fixture_dir(PROVIDER, ProviderTestMode::Api));
+            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
 
-        vcr.cassette(
-            function_name!(),
-            |rule| {
-                rule.filter(|when| {
-                    when.any_request();
-                });
-            },
-            |recording, url| async move {
-                route.set_base_url(&mut config, url);
-                if !recording {
-                    route.use_replay_credentials(&mut config);
-                }
-                let provider = route
-                    .provider(&config, recording)
-                    .unwrap_or_else(|error| panic!("{error}"));
-                let provider = provider.as_ref();
+            // The second prompt sits between the two answers, so editing it
+            // changes what precedes the second answer's thinking and nothing
+            // that precedes the first answer's.
+            stream
+                .iter_mut()
+                .filter_map(ConversationEvent::as_chat_request_mut)
+                .nth(1)
+                .expect("the second prompt")
+                .content = "A second clock gains 6 minutes every 5 hours and is set correctly at \
+                            the same moment. How many minutes apart do the two clocks read at \
+                            17:30 on Wednesday? Please think hard before responding."
+                .to_owned();
 
-                // Fable 5.2 decides per request whether to think, and answers a
-                // simple question without a thinking block. The first two answers
-                // each need one, so their prompts are multi-step problems that end
-                // with the phrase Anthropic documents for encouraging thinking on a
-                // turn, sent at an effort that thinks more readily than the default.
-                //
-                // See: <https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking>
-                let mut stream = TestRequest::chat(PROVIDER)
-                    .model(model.id.clone())
-                    .reasoning(Some(PartialReasoningConfig::Custom(
-                        PartialCustomReasoningConfig {
-                            effort: Some(ReasoningEffort::XHigh),
-                            exclude: Some(false),
-                        },
-                    )))
-                    .as_thread()
-                    .expect("a chat request carries a thread")
-                    .events
-                    .clone();
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let rejected = send(provider, &model, &prefix, &mut stream).await;
+            let patches = repair_patches(&rejected);
+            assert_eq!(stripped_signatures(patches), second_answer);
+            assert_eq!(record_patches(&mut stream, patches), second_answer.len());
 
-                stream.extend([ConversationEvent::from(ChatRequest::from(
-                    "A clock loses 7 minutes every 3 hours. It is set correctly at 08:00 on \
-                     Monday. What time does it show at 17:30 on Wednesday? Please think hard \
-                     before responding.",
-                ))]);
-                let first = send(provider, &model, &mut stream).await;
-                assert_eq!(
-                    first.last(),
-                    Some(&Event::Finished(FinishReason::Completed))
-                );
-                let first_answer = thinking_signatures(&stream);
-                assert!(
-                    !first_answer.is_empty(),
-                    "the first answer must carry signed thinking, got: {first:?}"
-                );
+            // The request the retry sends is built from the projected stream,
+            // which must still carry the first answer's signature.
+            let mut projected = stream.clone();
+            projected.apply_projection();
+            assert_eq!(thinking_signatures(&projected), first_answer);
 
-                stream.extend([ConversationEvent::from(ChatRequest::from(
-                    "A second clock gains 4 minutes every 5 hours and is set correctly at the \
-                     same moment. How many minutes apart do the two clocks read at 17:30 on \
-                     Wednesday? Please think hard before responding.",
-                ))]);
-                let second = send(provider, &model, &mut stream).await;
-                assert_eq!(
-                    second.last(),
-                    Some(&Event::Finished(FinishReason::Completed))
-                );
-                let both_answers = thinking_signatures(&stream);
-                let second_answer = &both_answers[first_answer.len()..];
-                assert!(
-                    !second_answer.is_empty(),
-                    "the second answer must carry signed thinking, got: {second:?}"
-                );
+            let retried = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                retried.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the retry that keeps the first answer's thinking must be accepted, got: \
+                 {retried:?}"
+            );
+        })
+        .await
+    }
 
-                // The second prompt sits between the two answers, so editing it
-                // changes what precedes the second answer's thinking and nothing
-                // that precedes the first answer's.
-                stream
-                    .iter_mut()
-                    .filter_map(ConversationEvent::as_chat_request_mut)
-                    .nth(1)
-                    .expect("the second prompt")
-                    .content = "A second clock gains 6 minutes every 5 hours and is set correctly \
-                                at the same moment. How many minutes apart do the two clocks read \
-                                at 17:30 on Wednesday? Please think hard before responding."
-                    .to_owned();
+    /// Records what Claude Fable 5.2 does when the system prompt changes after
+    /// two answers were produced under it.
+    ///
+    /// `system` precedes every message, so the change invalidates both answers'
+    /// thinking.
+    /// The repair must strip all of it in one round, and the API must accept
+    /// the retry.
+    #[test(tokio::test)]
+    async fn test_prefix_mismatch_after_a_system_prompt_change() -> Result {
+        recorded(function_name!(), |provider, model| async move {
+            let provider = provider.as_ref();
+            let mut prefix = Prefix {
+                system_prompt: Some("You are a careful assistant. Show your working."),
+                tools: vec![],
+            };
+            let mut stream = thinking_stream(&model);
 
-                stream.extend([ConversationEvent::from(ChatRequest::from(
-                    "Which of the two clocks is closer to the real time at that moment?",
-                ))]);
-                let rejected = send(provider, &model, &mut stream).await;
-                let [
-                    Event::Notice(_),
-                    Event::Patch(patches),
-                    Event::Finished(FinishReason::Retry),
-                ] = rejected.as_slice()
-                else {
-                    panic!("expected a notice, a patch and a retry, got: {rejected:?}");
-                };
+            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+            let both_answers = [first_answer, second_answer].concat();
 
-                let targets: Vec<&str> = patches
-                    .iter()
-                    .map(|patch| {
-                        let EventMatcher::MetadataValue { value, .. } = &patch.matcher;
-                        value.as_str()
-                    })
-                    .collect();
-                assert_eq!(targets, second_answer);
-                assert_eq!(record_patches(&mut stream, patches), second_answer.len());
+            prefix.system_prompt = Some(
+                "You are a careful assistant. Show your working, and keep your answers short.",
+            );
 
-                // The request the retry sends is built from the projected stream,
-                // which must still carry the first answer's signature.
-                let mut projected = stream.clone();
-                projected.apply_projection();
-                assert_eq!(thinking_signatures(&projected), first_answer);
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let rejected = send(provider, &model, &prefix, &mut stream).await;
+            let patches = repair_patches(&rejected);
+            assert_eq!(stripped_signatures(patches), both_answers);
+            assert_eq!(record_patches(&mut stream, patches), both_answers.len());
 
-                let retried = send(provider, &model, &mut stream).await;
-                assert_eq!(
-                    retried.last(),
-                    Some(&Event::Finished(FinishReason::Completed)),
-                    "the retry that keeps the first answer's thinking must be accepted, got: \
-                     {retried:?}"
-                );
+            // The request the retry sends is built from the projected stream,
+            // which must carry no thinking.
+            let mut projected = stream.clone();
+            projected.apply_projection();
+            assert_eq!(thinking_signatures(&projected), Vec::<String>::new());
 
-                vec![]
-            },
-        )
+            let retried = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                retried.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the retry without thinking must be accepted, got: {retried:?}"
+            );
+        })
+        .await
+    }
+
+    /// Records what Claude Fable 5.2 does when a tool is added after two
+    /// answers were produced.
+    ///
+    /// `tools` precedes every message, so the added tool invalidates both
+    /// answers' thinking.
+    /// The repair must strip all of it in one round, and the API must accept
+    /// the retry.
+    #[test(tokio::test)]
+    async fn test_prefix_mismatch_after_a_tool_is_added() -> Result {
+        recorded(function_name!(), |provider, model| async move {
+            let provider = provider.as_ref();
+            let mut prefix = Prefix {
+                system_prompt: None,
+                tools: vec![city_tool(
+                    "get_weather",
+                    "Get the current weather in a city.",
+                )],
+            };
+            let mut stream = thinking_stream(&model);
+
+            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+            let both_answers = [first_answer, second_answer].concat();
+
+            prefix
+                .tools
+                .push(city_tool("get_population", "Get the population of a city."));
+
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let rejected = send(provider, &model, &prefix, &mut stream).await;
+            let patches = repair_patches(&rejected);
+            assert_eq!(stripped_signatures(patches), both_answers);
+            assert_eq!(record_patches(&mut stream, patches), both_answers.len());
+
+            // The request the retry sends is built from the projected stream,
+            // which must carry no thinking.
+            let mut projected = stream.clone();
+            projected.apply_projection();
+            assert_eq!(thinking_signatures(&projected), Vec::<String>::new());
+
+            let retried = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                retried.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the retry without thinking must be accepted, got: {retried:?}"
+            );
+        })
         .await
     }
 }
