@@ -13,9 +13,9 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-/// Group IDs and account identifiers of the chats the bridge serves.
+/// Group IDs and account identifiers of the served chats.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct ServedChats {
+pub struct ServedChats {
     groups: BTreeSet<String>,
 
     /// Account identifiers whose direct chats are served.
@@ -25,7 +25,7 @@ pub(crate) struct ServedChats {
 impl ServedChats {
     /// Create a [`ServedChats`] allowlist for the given `groups` and
     /// direct-chat `accounts`.
-    pub(crate) fn new(
+    pub fn new(
         groups: impl IntoIterator<Item = String>,
         accounts: impl IntoIterator<Item = String>,
     ) -> Self {
@@ -36,7 +36,8 @@ impl ServedChats {
     }
 
     /// Number of served chats.
-    pub(crate) fn count(&self) -> usize {
+    #[must_use]
+    pub fn count(&self) -> usize {
         self.groups.len() + self.accounts.len()
     }
 
@@ -44,11 +45,25 @@ impl ServedChats {
     ///
     /// A direct chat matches if any of its account identifiers is in
     /// `accounts`; a direct chat with no identifiers never matches.
-    pub(crate) fn serves(&self, origin: &ChatOrigin) -> bool {
+    #[must_use]
+    pub fn serves(&self, origin: &ChatOrigin) -> bool {
         match origin {
-            ChatOrigin::Group(group) => self.groups.contains(group),
-            ChatOrigin::Direct(sender) => sender.iter().any(|id| self.accounts.contains(id)),
+            ChatOrigin::Group(group) => self.serves_group(group),
+            ChatOrigin::Direct(ids) => ids.iter().any(|id| self.serves_account(id)),
         }
+    }
+
+    /// Whether the group chat with ID `group` is served.
+    #[must_use]
+    pub fn serves_group(&self, group: &str) -> bool {
+        self.groups.contains(group)
+    }
+
+    /// Whether the direct chat with the account identified by `account` is
+    /// served.
+    #[must_use]
+    pub fn serves_account(&self, account: &str) -> bool {
+        self.accounts.contains(account)
     }
 }
 
@@ -111,7 +126,7 @@ impl<'a> EnvelopeMessage<'a> {
 
 /// The chat a received message belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ChatOrigin {
+pub enum ChatOrigin {
     /// A group chat, identified by its group ID.
     Group(String),
 
@@ -138,7 +153,8 @@ impl ChatOrigin {
     }
 
     /// Return whether this is a group or a direct chat.
-    pub(crate) fn kind(&self) -> ChatKind {
+    #[must_use]
+    pub fn kind(&self) -> ChatKind {
         match self {
             Self::Group(_) => ChatKind::Group,
             Self::Direct(_) => ChatKind::Direct,
@@ -148,14 +164,15 @@ impl ChatOrigin {
 
 /// Whether a chat is a group or a direct chat, without identifying details.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ChatKind {
+pub enum ChatKind {
     Group,
     Direct,
 }
 
 impl ChatKind {
     /// Return `"group"` or `"direct"`.
-    pub(crate) fn as_str(self) -> &'static str {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Group => "group",
             Self::Direct => "direct",
@@ -165,7 +182,8 @@ impl ChatKind {
 
 /// Deduplicated, non-empty sender identifiers from `envelope`: account UUID
 /// first, then phone number.
-pub(crate) fn sender(envelope: &Value) -> Vec<String> {
+#[must_use]
+pub fn sender(envelope: &Value) -> Vec<String> {
     identifiers(envelope, ["sourceUuid", "sourceNumber", "source"])
 }
 

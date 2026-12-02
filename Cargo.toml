@@ -53,6 +53,7 @@ grizzly = { path = "crates/contrib/grizzly", default-features = false }
 md-html = { path = "crates/internal/md-html" }
 overwrite = { path = "crates/internal/overwrite" }
 schematic = { path = "crates/contrib/schematic", default-features = false }
+signal-filter = { path = "crates/contrib/signal-filter", default-features = false }
 site-revision = { path = "crates/internal/site-revision" }
 ticket = { path = "crates/internal/ticket" }
 tool-definitions = { path = "crates/internal/tool-definitions" }

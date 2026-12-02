@@ -1,0 +1,46 @@
+[package]
+name = "signal-filter"
+description = "Run signal-cli in JSON-RPC mode, passing only the chats a program serves."
+
+authors.workspace = true
+documentation.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[features]
+default = ["cli"]
+
+# The `signal-filter` binary: argument parsing, the `signal-cli` child process,
+# and the two relays. A crate that only needs the verdicts turns it off.
+cli = ["dep:clap", "dep:tokio"]
+
+[dependencies]
+camino = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
+
+clap = { workspace = true, optional = true, features = ["std", "derive", "help", "usage", "error-context"] }
+tokio = { workspace = true, optional = true }
+
+[dev-dependencies]
+camino-tempfile = { workspace = true }
+pretty_assertions = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true
+
+[lib]
+name = "signal_filter"
+path = "src/lib.rs"
+doctest = false
+
+# The binary is a shell around the library and carries no tests of its own; the
+# integration tests in `tests/` run it through `CARGO_BIN_EXE_signal-filter`.
+[[bin]]
+name = "signal-filter"
+path = "src/main.rs"
+required-features = ["cli"]
+test = false

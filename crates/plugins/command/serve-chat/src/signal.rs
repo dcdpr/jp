@@ -33,15 +33,15 @@ use std::{
     thread,
 };
 
-use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
+use camino::{Utf8Path, Utf8PathBuf};
 use jp_plugin::log::{Level, fields};
 use serde_json::{Map, Value, json};
+use signal_filter::{ChatKind, ChatOrigin, Received, ServedChats, attachments, classify, sender};
 use tokio::sync::mpsc;
 
 use crate::{
     lock,
     options::SignalOptions,
-    served::{ChatKind, ChatOrigin, EnvelopeKind, EnvelopeMessage, ServedChats, sender},
     text::{chunks, styled},
     transport::{Attachment, Chat, Inbound, Outbox},
 };
@@ -76,7 +76,7 @@ impl Account {
             let dir = options
                 .attachments_dir
                 .clone()
-                .or_else(default_attachments_dir)
+                .or_else(|| attachments::default_dir(|name| env::var(name).ok()))
                 .ok_or(
                     "Neither `XDG_DATA_HOME` nor `HOME` is set, so where `signal-cli` saves \
                      attachments is unknown; set `signal.attachments_dir`.",
@@ -89,16 +89,6 @@ impl Account {
             attachments,
         })
     }
-}
-
-/// `signal-cli`'s default attachments directory, under its data directory.
-fn default_attachments_dir() -> Option<Utf8PathBuf> {
-    let non_empty = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
-    let data = non_empty("XDG_DATA_HOME")
-        .map(Utf8PathBuf::from)
-        .or_else(|| non_empty("HOME").map(|home| Utf8PathBuf::from(home).join(".local/share")))?;
-
-    Some(data.join("signal-cli/attachments"))
 }
 
 /// Handle to the `signal-cli` child process; kills and reaps the child on drop.
@@ -286,7 +276,8 @@ pub(crate) enum Line {
     Dropped {
         kind: ChatKind,
 
-        /// Saved attachment paths extracted by [`saved_files`].
+        /// Saved attachment paths extracted by [`attachments::saved_files`],
+        /// without their previews.
         files: Vec<Utf8PathBuf>,
     },
 
@@ -313,39 +304,21 @@ pub(crate) fn parse(line: &str, account: &Account, served: &ServedChats) -> Line
         return Line::Failed(message.to_owned());
     }
 
-    if value.get("method").and_then(Value::as_str) != Some("receive") {
-        return Line::Ignored;
-    }
-    let params = value.get("params");
-    let envelope = params
-        .and_then(|params| params.get("envelope"))
-        .or_else(|| params.and_then(|params| params.pointer("/result/envelope")));
-
-    let Some(envelope) = envelope else {
-        return Line::Ignored;
-    };
-    let Some(EnvelopeMessage {
-        data,
-        origin,
-        kind: via,
-    }) = EnvelopeMessage::extract(envelope)
-    else {
-        return Line::Ignored;
-    };
-    if !served.serves(&origin) {
-        return Line::Dropped {
-            kind: origin.kind(),
+    match classify(&value, served) {
+        Received::Served {
+            envelope,
+            data,
+            origin,
+        } => message(envelope, data, origin, account).map_or(Line::Ignored, Line::Message),
+        Received::Unserved { data, kind } => Line::Dropped {
+            kind,
             files: account
                 .attachments
                 .as_deref()
-                .map_or_default(|dir| saved_files(data, dir)),
-        };
+                .map_or_default(|dir| attachments::saved_files(data, dir)),
+        },
+        Received::Response | Received::Other => Line::Ignored,
     }
-    if via != EnvelopeKind::Message {
-        return Line::Ignored;
-    }
-
-    message(envelope, data, origin, account).map_or(Line::Ignored, Line::Message)
 }
 
 /// Extract an [`Inbound`] message from `data` and `envelope` if it contains
@@ -369,7 +342,7 @@ fn message(
     let replied = data
         .get("quote")
         .is_some_and(|quote| is_own(quote, "authorNumber", "authorUuid", own_ids));
-    let attachments = attachments(data, account);
+    let attachments = attached(data, account);
     if text.trim().is_empty() && attachments.is_empty() {
         return None;
     }
@@ -391,10 +364,10 @@ fn message(
 }
 
 /// Extract attachments from a `dataMessage`, resolving each local file path
-/// under `account.attachments` via [`attachment_path`].
+/// under `account.attachments` via [`attachments::path`].
 ///
 /// Attachment paths are `None` when `account.attachments` is `None`.
-fn attachments(data: &Value, account: &Account) -> Vec<Attachment> {
+fn attached(data: &Value, account: &Account) -> Vec<Attachment> {
     let Some(attachments) = data.get("attachments").and_then(Value::as_array) else {
         return vec![];
     };
@@ -408,56 +381,9 @@ fn attachments(data: &Value, account: &Account) -> Vec<Attachment> {
             path: account
                 .attachments
                 .as_deref()
-                .and_then(|dir| field(attachment, "id").and_then(|id| attachment_path(dir, &id))),
+                .and_then(|dir| field(attachment, "id").and_then(|id| attachments::path(dir, &id))),
         })
         .collect()
-}
-
-/// JSON Pointer pairs `(array_path, id_path)` for every list in a `dataMessage`
-/// where `signal-cli` records saved attachment IDs.
-const ATTACHMENT_POINTERS: [(&str, &str); 4] = [
-    ("/attachments", "/id"),
-    ("/previews", "/image/id"),
-    ("/quote/attachments", "/thumbnail/id"),
-    ("/contacts", "/avatar/attachment/id"),
-];
-
-/// Collect every file `signal-cli` saved in `dir` for `data`: attachments, link
-/// preview images, thumbnails of quoted attachments, and avatars of shared
-/// contacts.
-///
-/// Entries whose `id` is rejected by [`attachment_path`] are skipped.
-fn saved_files(data: &Value, dir: &Utf8Path) -> Vec<Utf8PathBuf> {
-    ATTACHMENT_POINTERS
-        .iter()
-        .flat_map(|(list, id)| {
-            data.pointer(list)
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(move |item| item.pointer(id).and_then(Value::as_str))
-        })
-        .filter_map(|id| attachment_path(dir, id))
-        .collect()
-}
-
-/// Resolve `id` as a single file name inside `dir`, returning `None` if `id` is
-/// not a safe relative file name.
-///
-/// `signal-cli` names saved files using the server attachment ID plus the
-/// original file extension, which may contain spaces or Unicode characters.
-/// Rejects empty names, leading dots, path separators, and NUL bytes so the
-/// resolved path cannot escape `dir`.
-fn attachment_path(dir: &Utf8Path, id: &str) -> Option<Utf8PathBuf> {
-    let mut components = Utf8Path::new(id).components();
-    let single = !id.starts_with('.')
-        && !id.contains(['/', '\\', '\0'])
-        && matches!(
-            (components.next(), components.next()),
-            (Some(Utf8Component::Normal(_)), None)
-        );
-
-    single.then(|| dir.join(id))
 }
 
 /// Truncate `line` immediately after an `attachments/` directory segment so
@@ -597,13 +523,13 @@ fn read_messages(
     log(Level::ERROR, "signal-cli exited.", Map::new());
 }
 
-/// Remove each file in `files` and its `<file>.preview` sidecar, returning how
-/// many of `files` existed on disk.
+/// Remove each file in `files` and its [`attachments::preview`] sidecar,
+/// returning how many of `files` existed on disk.
 fn remove_saved_files(files: &[Utf8PathBuf], log: &Logger) -> usize {
     let mut found_count = 0;
     for file in files {
         found_count += usize::from(remove_file(file, log));
-        remove_file(&Utf8PathBuf::from(format!("{file}.preview")), log);
+        remove_file(&attachments::preview(file), log);
     }
 
     found_count

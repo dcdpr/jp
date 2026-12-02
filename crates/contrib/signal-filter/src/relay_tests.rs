@@ -1,0 +1,105 @@
+use pretty_assertions::assert_eq;
+
+use super::*;
+
+const SERVED_GROUP: &str = "Z3JvdXA=";
+const UUID: &str = "11111111-1111-4111-8111-111111111111";
+const NUMBER: &str = "+31611111111";
+
+fn dir() -> &'static Utf8Path {
+    Utf8Path::new("/data/signal-cli/attachments")
+}
+
+fn decide(line: &str, served: &ServedChats) -> FromSignal {
+    from_signal(line, served, dir())
+}
+
+/// A group message in `signal-cli`'s default receive mode.
+const GROUP: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","sourceName":"Ada","dataMessage":{"message":"Hi","groupInfo":{"groupId":"Z3JvdXA=","type":"DELIVER"}}},"account":"+31600000000"}}"#;
+
+/// The same group message, received through a `subscribeReceive` subscription.
+const GROUP_SUBSCRIBED: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"subscription":0,"result":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","dataMessage":{"message":"Hi","groupInfo":{"groupId":"Z3JvdXA=","type":"DELIVER"}}},"account":"+31600000000"}}}"#;
+
+/// A direct message from a sender known by number and account UUID.
+const DIRECT: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"source":"+31611111111","sourceNumber":"+31611111111","sourceUuid":"11111111-1111-4111-8111-111111111111","dataMessage":{"message":"Hi"}},"account":"+31600000000"}}"#;
+
+/// A group message with an attachment, from a group that is not served.
+const OTHER_GROUP: &str = r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","dataMessage":{"message":"Secret","attachments":[{"contentType":"application/pdf","filename":"plans.pdf","id":"Ab12-c.pdf"}],"groupInfo":{"groupId":"b3RoZXI=","type":"DELIVER"}}},"account":"+31600000000"}}"#;
+
+#[test]
+fn a_message_from_a_served_group_passes_in_both_forms() {
+    let served = ServedChats::new([SERVED_GROUP.to_owned()], []);
+
+    assert_eq!(decide(GROUP, &served), FromSignal::Pass);
+    assert_eq!(decide(GROUP_SUBSCRIBED, &served), FromSignal::Pass);
+}
+
+#[test]
+fn a_message_from_a_served_direct_chat_passes_by_number_or_account_uuid() {
+    assert_eq!(
+        decide(DIRECT, &ServedChats::new([], [NUMBER.to_owned()])),
+        FromSignal::Pass
+    );
+    assert_eq!(
+        decide(DIRECT, &ServedChats::new([], [UUID.to_owned()])),
+        FromSignal::Pass
+    );
+}
+
+#[test]
+fn a_message_from_an_unserved_chat_is_dropped_with_its_files() {
+    let served = ServedChats::new([SERVED_GROUP.to_owned()], []);
+
+    assert_eq!(decide(OTHER_GROUP, &served), FromSignal::Unserved {
+        kind: ChatKind::Group,
+        files: vec![
+            "/data/signal-cli/attachments/Ab12-c.pdf".into(),
+            "/data/signal-cli/attachments/Ab12-c.pdf.preview".into(),
+        ],
+    });
+    assert_eq!(decide(DIRECT, &served), FromSignal::Unserved {
+        kind: ChatKind::Direct,
+        files: vec![],
+    });
+}
+
+#[test]
+fn a_response_passes() {
+    let served = ServedChats::new([SERVED_GROUP.to_owned()], []);
+
+    for line in [
+        r#"{"jsonrpc":"2.0","result":{"timestamp":999},"id":"4"}"#,
+        r#"{"jsonrpc":"2.0","error":{"code":-1,"message":"Unregistered user"},"id":"7"}"#,
+    ] {
+        assert_eq!(decide(line, &served), FromSignal::Pass, "{line}");
+    }
+}
+
+#[test]
+fn every_other_line_is_dropped_silently() {
+    let served = ServedChats::new([SERVED_GROUP.to_owned()], [UUID.to_owned()]);
+
+    for line in [
+        r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"11111111-1111-4111-8111-111111111111","receiptMessage":{"isRead":true}}}}"#,
+        r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"11111111-1111-4111-8111-111111111111","typingMessage":{"action":"STARTED"}}}}"#,
+        r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"11111111-1111-4111-8111-111111111111","syncMessage":{"sentMessage":{"message":"j","groupInfo":{"groupId":"Z3JvdXA="}}}}}}"#,
+        r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"11111111-1111-4111-8111-111111111111","storyMessage":{}}}}"#,
+        r#"{"jsonrpc":"2.0","method":"somethingNew","params":{}}"#,
+        "not json",
+        "",
+    ] {
+        assert_eq!(decide(line, &served), FromSignal::Drop, "{line}");
+    }
+}
+
+#[test]
+fn a_dropped_message_is_noted_by_its_kind_alone() {
+    assert_eq!(
+        dropped_note(ChatKind::Group),
+        "signal-filter: dropped a message from an unserved group chat"
+    );
+    assert_eq!(
+        dropped_note(ChatKind::Direct),
+        "signal-filter: dropped a message from an unserved direct chat"
+    );
+}

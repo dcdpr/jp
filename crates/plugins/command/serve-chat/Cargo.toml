@@ -18,6 +18,9 @@ version.workspace = true
 [dependencies]
 jp_clock = { workspace = true }
 jp_plugin = { workspace = true, features = ["client"] }
+# Decides which chats' messages reach the bridge, as the `signal-filter` binary
+# does for other programs.
+signal-filter = { workspace = true }
 
 camino = { workspace = true, features = ["serde1"] }
 chrono = { workspace = true }

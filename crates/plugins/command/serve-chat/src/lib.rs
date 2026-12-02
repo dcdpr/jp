@@ -6,8 +6,8 @@
 //! query`.
 //!
 //! - `transport` defines the chat transport interface; `signal` implements it
-//!   over `signal-cli` in JSON-RPC mode and filters incoming messages against
-//!   `served`.
+//!   over `signal-cli` in JSON-RPC mode and filters incoming messages with
+//!   `signal_filter`.
 //! - `bridge` routes messages from allowed senders to conversations and
 //!   schedules turns, with `intake` (backed by `inbox`, `decide`, and `inject`)
 //!   classifying incoming messages and running pre-turn context lookups, and
@@ -29,7 +29,6 @@ mod inject;
 mod intake;
 mod options;
 mod queue;
-mod served;
 mod signal;
 mod state;
 mod text;
