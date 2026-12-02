@@ -716,8 +716,8 @@ impl ForcedToolFallback {
 /// window, since it would be billed as extra usage.
 ///
 /// If the API rejects a thinking block in the request, emits an
-/// [`Event::Notice`] saying which reasoning is dropped and [`Event::Patch`]
-/// instructions to fix the conversation stream, and finishes with
+/// [`Event::Notice`] describing the dropped reasoning and [`Event::Patch`]
+/// instructions to update the conversation stream, then finishes with
 /// [`FinishReason::Retry`] so the caller can rebuild and retry.
 #[expect(clippy::too_many_lines)]
 fn call(

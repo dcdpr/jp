@@ -689,8 +689,8 @@ mod prefix_mismatch {
         }
     }
 
-    /// Run `scenario` against Claude Fable 5.2 on the API route, recording the
-    /// cassette `name` or replaying it.
+    /// Run `scenario` against Claude Fable 5.2 on the API route, recording or
+    /// replaying cassette `name`.
     async fn recorded<F, Fut>(name: &str, scenario: F) -> Result
     where
         F: FnOnce(Box<dyn DynProvider>, ModelDetails) -> Fut,
@@ -727,8 +727,8 @@ mod prefix_mismatch {
         .await
     }
 
-    /// An empty conversation for `model`, at a reasoning effort at which Claude
-    /// Fable 5.2 thinks more readily than at its default.
+    /// Create an empty conversation for `model` configured with `XHigh`
+    /// reasoning effort so Claude Fable 5.2 emits thinking blocks reliably.
     fn thinking_stream(model: &ModelDetails) -> ConversationStream {
         TestRequest::chat(PROVIDER)
             .model(model.id.clone())
@@ -747,8 +747,8 @@ mod prefix_mismatch {
     /// Send `stream` to `provider` under `prefix`, and append the content of
     /// the response to `stream`.
     ///
-    /// Returns every event of the response, including the ones that carry no
-    /// content: notices, patches, and the finish reason.
+    /// Returns every event of the response, including non-content events:
+    /// notices, patches, and the finish reason.
     async fn send(
         provider: &dyn DynProvider,
         model: &ModelDetails,
@@ -846,7 +846,7 @@ mod prefix_mismatch {
             .collect()
     }
 
-    /// The patches of a repair.
+    /// Extract the patches from a repair response.
     ///
     /// Panics unless `events` is a notice, one patch set, and a retry.
     fn repair_patches(events: &[Event]) -> &[EventPatch] {
@@ -862,7 +862,7 @@ mod prefix_mismatch {
         patches
     }
 
-    /// The thinking signatures `patches` strip, in order.
+    /// Return the thinking signatures stripped by `patches`, in order.
     fn stripped_signatures(patches: &[EventPatch]) -> Vec<&str> {
         patches
             .iter()
@@ -891,9 +891,8 @@ mod prefix_mismatch {
             let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
             let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
 
-            // The second prompt sits between the two answers, so editing it
-            // changes what precedes the second answer's thinking and nothing
-            // that precedes the first answer's.
+            // Editing the second prompt alters the prefix before the second
+            // answer's thinking without affecting the first answer's prefix.
             stream
                 .iter_mut()
                 .filter_map(ConversationEvent::as_chat_request_mut)
@@ -910,8 +909,8 @@ mod prefix_mismatch {
             assert_eq!(stripped_signatures(patches), second_answer);
             assert_eq!(record_patches(&mut stream, patches), second_answer.len());
 
-            // The request the retry sends is built from the projected stream,
-            // which must still carry the first answer's signature.
+            // The retry request is built from the projected stream, which must
+            // still carry the first answer's signature.
             let mut projected = stream.clone();
             projected.apply_projection();
             assert_eq!(thinking_signatures(&projected), first_answer);
@@ -958,8 +957,8 @@ mod prefix_mismatch {
             assert_eq!(stripped_signatures(patches), both_answers);
             assert_eq!(record_patches(&mut stream, patches), both_answers.len());
 
-            // The request the retry sends is built from the projected stream,
-            // which must carry no thinking.
+            // The retry request is built from the projected stream, which must
+            // carry no thinking.
             let mut projected = stream.clone();
             projected.apply_projection();
             assert_eq!(thinking_signatures(&projected), Vec::<String>::new());
@@ -1008,8 +1007,8 @@ mod prefix_mismatch {
             assert_eq!(stripped_signatures(patches), both_answers);
             assert_eq!(record_patches(&mut stream, patches), both_answers.len());
 
-            // The request the retry sends is built from the projected stream,
-            // which must carry no thinking.
+            // The retry request is built from the projected stream, which must
+            // carry no thinking.
             let mut projected = stream.clone();
             projected.apply_projection();
             assert_eq!(thinking_signatures(&projected), Vec::<String>::new());

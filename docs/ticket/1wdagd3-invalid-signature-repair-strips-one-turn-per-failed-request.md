@@ -48,8 +48,8 @@ messages.
 A prefix-mismatch rejection names an index into the request's messages.
 Whether the two older errors still count logical turns is unverified.
 
-Anthropic's docs add that a position counts a `role: "system"` message, or a
-second message of the same role in a row, as part of the message before it.
+Anthropic's docs add that a position counts a `role: "system"` message or a
+consecutive same-role message as part of the preceding message.
 JP sends neither: `convert_events` merges consecutive messages of one role.
 RFD 105 adds `role: "system"` messages, and from then on a prefix-mismatch
 position can be lower than the index in the request.

@@ -44,7 +44,7 @@ in `thinking_repair_tests.rs`.
 `anthropic.rs` went from 2,411 to 2,137 production lines, and the pin is lowered
 from 2400 to 2250.
 
-`thinking_repair` is the module's only item `anthropic.rs` uses.
+`thinking_repair` is the only item in the module that `anthropic.rs` uses.
 `is_thinking_block` and the two metadata key constants stay in `anthropic.rs`,
 because request construction (`drop_trailing_thinking`, `convert_event`) and
 stream mapping use them too; the new module reads them through `super`.

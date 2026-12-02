@@ -1,10 +1,11 @@
-//! Repair of requests Anthropic refuses over a `thinking` block.
+//! Repairs Anthropic requests rejected over a `thinking` block.
 //!
 //! [`thinking_repair`] is the entry point.
-//! Given a request and the error the API answered it with, it classifies the
-//! rejection and returns a notice for the user and the patches that strip the
-//! provider metadata from the rejected reasoning events.
-//! A request rebuilt after those patches are recorded omits that reasoning.
+//! Given a request and an API error, it classifies the rejection and returns a
+//! user-facing notice along with patches that strip provider metadata from the
+//! rejected reasoning events.
+//! When rebuilt after those patches are recorded, the request omits that
+//! reasoning.
 
 use std::ops::RangeInclusive;
 
@@ -19,7 +20,7 @@ use crate::{
 
 /// Why the API refused a thinking block.
 ///
-/// Every kind is repaired the same way: removing a block's metadata so
+/// All variants are repaired the same way: removing a block's metadata so
 /// subsequent requests omit the reasoning instead of sending a native thinking
 /// block.
 /// They differ in which blocks the repair covers, and in where
@@ -48,7 +49,7 @@ enum ThinkingRejection {
 
 impl ThinkingRejection {
     /// The user-facing notice for a repair that omits `count` reasoning blocks
-    /// from the retried request and from every later one.
+    /// from the retried request and subsequent requests.
     fn notice(self, count: usize) -> String {
         let cause = match self {
             Self::InvalidSignature => "its signature is invalid",
@@ -65,18 +66,17 @@ impl ThinkingRejection {
     }
 }
 
-/// The repair for a request Anthropic refused over a `thinking` block: a notice
-/// for the user, and the patches to record.
+/// Build a repair (user-facing notice and event patches) for an Anthropic
+/// request rejected over a `thinking` block.
 ///
 /// Anthropic answers such a request with a 400 `invalid_request_error`, which
-/// reaches the caller either at admission or as a stream error depending on how
-/// far the request got.
+/// reaches the caller either at request admission or as a stream error.
 /// Both routes repair the same way: strip the offending metadata from the
 /// conversation and ask the caller to retry.
-/// The notice says how many reasoning blocks the patches omit, and why.
+/// The notice reports how many reasoning blocks the patches omit and why.
 ///
-/// Returns `None` when the error is about something else, or when no thinking
-/// block can be located to patch.
+/// Returns `None` if the error is unrelated or no thinking block can be
+/// located.
 pub(super) fn thinking_repair(
     request: &types::CreateMessagesRequest,
     error: &StreamError,
@@ -107,15 +107,16 @@ fn classify_thinking_rejection(error: &StreamError) -> Option<ThinkingRejection>
         return None;
     }
 
-    // Tested first: this message opens with the generic signature wording, and
-    // Anthropic documents this sentence as the only part of it to match on.
+    // Tested first: prefix-mismatch errors open with the generic signature
+    // wording, and Anthropic documents this phrase as the stable substring to
+    // match.
     if message.contains("bound to a different conversation") {
         return Some(ThinkingRejection::PrefixMismatch);
     }
 
     // Tested before the signature wording: the unmodifiable-blocks message names
-    // `thinking` blocks without mentioning a signature, and when a request draws
-    // both complaints the turn-scoped one is the more specific.
+    // `thinking` blocks without mentioning a signature, and if an error
+    // mentions both, `UnmodifiableTurn` is more specific.
     if message.contains("cannot be modified") {
         return Some(ThinkingRejection::UnmodifiableTurn);
     }
@@ -128,24 +129,25 @@ fn classify_thinking_rejection(error: &StreamError) -> Option<ThinkingRejection>
 /// Extract `(N, M)` from an Anthropic error message like
 /// `"messages.N.content.M: Invalid 'signature' ..."`.
 ///
-/// What the pair indexes depends on the rejection.
-/// For a [`ThinkingRejection::PrefixMismatch`] it is a position in
-/// `request.messages[]` and in that message's content.
-/// For the other rejections it is a **logical turn** and a flat content index
-/// within that turn, which [`resolve_turn_position`] maps to message and
-/// content-block indices in the request.
+/// The meaning of `(N, M)` depends on the rejection:
+///
+/// - For [`ThinkingRejection::PrefixMismatch`], it is a direct index into
+///   `request.messages[]` and that message's content.
+/// - For the other rejections, it is a **logical turn** and a flat content
+///   index within that turn, which [`resolve_turn_position`] maps to message
+///   and content-block indices in the request.
 fn parse_signature_error_position(msg: &str) -> Option<(usize, usize)> {
     let rest = msg.split("messages.").nth(1)?;
     let dot = rest.find('.')?;
 
-    let turn_idx = rest[..dot].parse().ok()?;
+    let message_index = rest[..dot].parse().ok()?;
     let rest = rest.get(dot + 1..)?.strip_prefix("content.")?;
     let end = rest
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(rest.len());
-    let flat_content_idx = rest[..end].parse().ok()?;
+    let content_index = rest[..end].parse().ok()?;
 
-    Some((turn_idx, flat_content_idx))
+    Some((message_index, content_index))
 }
 
 /// Map an Anthropic logical-turn position to a `(msg_idx, content_idx)` pair in
@@ -251,8 +253,8 @@ fn build_thinking_patches(
 ) -> Option<Vec<EventPatch>> {
     let api_position = parse_signature_error_position(error.message());
 
-    // A prefix mismatch reaches past one turn, and its position indexes the
-    // request directly rather than through logical turns.
+    // A prefix mismatch invalidates blocks across turns, and its position
+    // indexes `request.messages` directly rather than logical turns.
     if rejection == ThinkingRejection::PrefixMismatch {
         return prefix_mismatch_patches(request, api_position);
     }
@@ -293,9 +295,9 @@ fn build_thinking_patches(
 ///
 /// The position is read as a message index because `convert_events` merges
 /// consecutive messages of one role, so the request alternates roles.
-/// The API counts a second message of the same role, or a `role: "system"`
-/// message, as part of the one before it; a request holding either needs every
-/// thinking block stripped instead.
+/// The API counts a consecutive same-role message or a `role: "system"` message
+/// as part of the preceding message; if a request contains either, every
+/// thinking block must be stripped instead.
 ///
 /// If `api_position` does not name a thinking block, the patches cover every
 /// thinking block in the request.
@@ -450,10 +452,10 @@ fn turn_thinking_blocks(
 /// The position of the first block in the run of consecutive thinking blocks
 /// that contains the block at `(msg_idx, content_idx)`.
 ///
-/// Anthropic checks thinking blocks with no other block between them together,
-/// so a run is kept or stripped as a whole.
-/// A run stays within one message: two assistant messages always have a user
-/// message between them.
+/// Anthropic validates consecutive thinking blocks as a unit, so the entire run
+/// must be kept or stripped together.
+/// A run cannot span messages because consecutive assistant messages are always
+/// separated by a user message.
 fn thinking_run_start(
     request: &types::CreateMessagesRequest,
     (msg_idx, content_idx): (usize, usize),

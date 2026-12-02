@@ -953,8 +953,8 @@ fn prefix_mismatch_strips_the_named_block_and_every_later_one() {
     ]);
 }
 
-/// The notice counts the blocks the repair strips, which for a prefix mismatch
-/// can be more than the one block the API named.
+/// The notice reports the total number of stripped blocks, which for a prefix
+/// mismatch can exceed the single block named by the API.
 #[test]
 fn prefix_mismatch_repair_tells_the_user_what_is_dropped() {
     let request = request(prefix_mismatch_messages());
@@ -1072,12 +1072,12 @@ fn prefix_mismatch_naming_a_non_thinking_block_strips_every_thinking_block() {
     ]);
 }
 
-/// Thinking blocks with no other block between them are checked together, so a
-/// position inside such a run strips the whole run.
+/// Consecutive thinking blocks are validated as a unit, so a position inside a
+/// run strips the entire run.
 ///
-/// `messages.3.content.1` names `sig_a`, which follows `r0` with no other block
-/// between them.
-/// `r0` goes with it, and `sig_early` in the earlier turn stays.
+/// `messages.3.content.1` names `sig_a`, which immediately follows `r0`.
+/// Both `r0` and `sig_a` are stripped, while `sig_early` in the earlier turn is
+/// preserved.
 #[test]
 fn prefix_mismatch_inside_a_thinking_run_strips_the_whole_run() {
     let request = request(vec![

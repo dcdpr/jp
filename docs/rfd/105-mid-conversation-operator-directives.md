@@ -517,10 +517,10 @@ Attachments are sent in one user message ahead of the conversation, so an
 attachment whose content changes between requests has the same effect.
 
 Both edits fail Anthropic's prefix check as well.
-Claude Fable 5.2 rejected a request whose attachment had changed, and JP's
-repair dropped all of the conversation's earlier reasoning (T-1p4mce7).
-Anthropic documents that a kept turn's thinking fails the check after a
-home-grown summary or cut ([prefix checks][anthropic-prefix]).
+Claude Fable 5.2 rejects a request when an attachment changes, and JP's repair
+drops all earlier reasoning in the conversation (T-1p4mce7).
+Anthropic documents that replayed thinking fails the prefix check after custom
+summarization or truncation ([prefix checks][anthropic-prefix]).
 
 Both deserve their own design; T-1mnmqbx's reporting of `input_transformations`
 shows how often each one happens.
@@ -595,8 +595,8 @@ The breakpoint allocation comment in `anthropic.rs` needs updating to match.
 ## References
 
 - [Mid-conversation system messages and tool changes][anthropic-midconv]
-- [Prefix checks on thinking blocks][anthropic-prefix]: what Claude models with
-  preserved thinking compare, and what each does when the check fails
+- [Prefix checks on thinking blocks][anthropic-prefix]: how Claude models with
+  preserved thinking validate prefixes and handle mismatches
 - [Tool search tool][anthropic-tool-search]: `defer_loading` semantics and the
   `tool_reference` alternative
 - [Tool use with prompt caching][anthropic-tool-caching]: what invalidates the
