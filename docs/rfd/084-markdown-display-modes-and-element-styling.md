@@ -258,12 +258,12 @@ change, and the renderer reads only those:
 
 The rendered preset names its colors by the terminal's own palette entries, so
 headings and links follow the user's color scheme.
-Code is the exception, because it sits on a background: inline code, the code
-block label, and highlighted code take their foreground from the syntax theme
-along with the background, so the two stay readable together whatever the
-terminal's colors are.
-Code in a block without highlighting is the gap: it is written in the terminal's
-own foreground (T-1xfp2h7).
+Code is the exception, because it sits on a background: its foreground and
+background both come from the syntax theme, so the two stay readable together
+whatever the terminal's colors are.
+Code in a block that is not highlighted, for want of a language or of a grammar
+for it, takes the theme's plain foreground: the color highlighted code gives a
+token the theme has no rule for.
 The code background is the theme's background moved 15% of the way toward its
 foreground, since a terminal set to the theme's own colors shows the theme's
 background as no background at all.
@@ -499,11 +499,6 @@ markdown config needs only the syntax axis.
   A terminal set to draw ambiguous characters two columns wide puts the text
   after them one column further right than the renderer assumes; `text` replaces
   them.
-- **Code without highlighting on a light terminal.** A rendered code block
-  without a language, or with one the highlighter does not know, sets the code
-  background and no foreground.
-  Under a dark theme, a light terminal writes its dark text on a dark band
-  (T-1xfp2h7).
 
 ## Implementation Plan
 

@@ -34,9 +34,8 @@ Conflating these concerns causes two user-visible bugs:
 - Code is drawn for a dark terminal.
   `jp_md` takes the colors of code from a dark syntax theme whatever the
   terminal's background is.
-  On a light terminal, `rendered` display ([RFD 084]) draws inline code and
-  highlighted code as dark spans and bands, and writes code in a block without
-  highlighting in the terminal's dark text on a dark band (T-1xfp2h7).
+  On a light terminal, `rendered` display ([RFD 084]) draws code as dark spans
+  and bands.
   In `source` display, inline code sets a dark background while inheriting the
   terminal's black foreground, producing black text on a near-black background.
 - Syntax-highlighted output breaks in 256-color terminals.
@@ -405,9 +404,8 @@ This phase fixes truecolor output in 256-color terminals and can merge before
 - Pass the resolved `ColorScheme` to the CLI markdown renderer in `jp_md`.
 - Ensure default styles that set a background color also set a foreground color
   (or omit the background) when `ColorScheme` is unknown.
-  [RFD 084]'s rendered inline code already does.
-  Inline code in `source` display and code in a rendered block without
-  highlighting (T-1xfp2h7) do not.
+  [RFD 084]'s rendered code already does, inline and in a block.
+  Inline code in `source` display does not.
 - Add snapshot tests for inline code and code blocks under light and unknown
   color schemes.
 

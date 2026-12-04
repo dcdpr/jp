@@ -13,10 +13,8 @@ Rendered markdown takes the colors of code from `style.markdown.theme`, which
 defaults to `gruvbox-dark`.
 On a light terminal that draws code blocks as dark bands and inline code as dark
 spans.
-Inline code and highlighted code stay readable, since they set a foreground with
-the background, but they are the wrong way round for the terminal.
-Code in a block without highlighting sets no foreground, and is dark text on a
-dark band (T-1xfp2h7).
+They stay readable, since code sets a foreground with its background, but they
+are the wrong way round for the terminal.
 Quoted text takes the theme's gutter color, which is not chosen for a light
 background either.
 

@@ -44,7 +44,7 @@ use syntect::highlighting::Theme;
 
 use crate::{
     display::{DisplayMode, Markup, spaced},
-    format::{HrStyle, SYNTAXES, escape_tokens},
+    format::{HrStyle, SYNTAXES, escape_tokens, plain_code},
     style::{MarkdownStyleSheet, Style},
     table,
     writer::TerminalWriter,
@@ -535,7 +535,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
         match highlight_code_block(literal, info, self.options.theme) {
             Some(highlighted) => content.push_str(&highlighted),
-            None => content.push_str(literal),
+            None => content.push_str(&plain_code(literal, self.options.theme)),
         }
         if !literal.is_empty() && !literal.ends_with('\n') {
             content.push('\n');

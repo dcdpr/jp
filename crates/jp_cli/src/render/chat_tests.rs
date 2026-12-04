@@ -1423,10 +1423,12 @@ fn rendered_display_streams_a_code_block_on_a_background_with_a_line_for_each_fe
 
     // Three shaded lines, each closed before its line break: an empty one for
     // the opening fence, the code, and an empty one for the closing fence.
+    // The code has no language to highlight it by, so it is written in the
+    // theme's plain foreground.
     // The blank line after them separates the block from what follows.
     assert_eq!(
         *out.lock(),
-        "\x1b[48;2;66;66;65m\x1b[K\x1b[0m\n\x1b[48;2;66;66;65mecho \
+        "\x1b[48;2;66;66;65m\x1b[K\x1b[0m\n\x1b[48;2;66;66;65m\x1b[38;2;248;248;242mecho \
          hi\x1b[K\x1b[0m\n\x1b[48;2;66;66;65m\x1b[K\x1b[0m\n\n"
     );
 }

@@ -1,6 +1,6 @@
 # Unhighlighted code is dark on dark on a light terminal
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-04
 - **Label**: client=cli

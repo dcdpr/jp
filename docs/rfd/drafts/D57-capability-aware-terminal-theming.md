@@ -33,13 +33,10 @@ This causes two failures:
    what background the terminal has.
    What a light terminal shows depends on the display mode ([RFD 084]):
 
-   - In `rendered` display, inline code and highlighted code set a foreground
-     and a background from the theme, so they stay readable but are drawn as
-     dark spans and bands.
-     Code in a block without highlighting sets the background alone, so it is
-     written in the terminal's dark text on a dark band (T-1xfp2h7).
+   - In `rendered` display, code sets a foreground and a background from the
+     theme, so it stays readable but is drawn as dark spans and bands.
    - In `source` display, inline code sets the theme's background without a
-     foreground, with the same result.
+     foreground, so it is written in the terminal's dark text on a dark span.
      A test in `jp_md` pins that output: ``Hello
      \x1b[48;2;34;34;34m`World`\x1b[49m!``.
 
@@ -199,11 +196,10 @@ when the scheme is known.
 If a user explicitly configures `bg` without `fg` on a scope, JP respects that
 override and does not inject a fallback `fg`.
 
-Three places set a background as of [RFD 084].
-Rendered inline code sets a foreground with it, under any scheme, and so meets
-the rule already.
-Code in a rendered block without highlighting (T-1xfp2h7) and inline code in
-`source` display set the background alone.
+Two elements set a background as of [RFD 084].
+Rendered code, inline and in a block, sets a foreground with it under any
+scheme, and so meets the rule already.
+Inline code in `source` display sets the background alone.
 
 ### Configuration Surface
 

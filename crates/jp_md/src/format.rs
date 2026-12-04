@@ -13,9 +13,9 @@ use jp_term::{
     sanitize::{ContentClass, SanitizeMode},
 };
 use syntect::{
-    highlighting::{Style as TokenStyle, Theme},
+    highlighting::{Highlighter, Style as TokenStyle, Theme},
     parsing::SyntaxSet,
-    util::as_24_bit_terminal_escaped,
+    util::{LinesWithEndings, as_24_bit_terminal_escaped},
 };
 use two_face::syntax;
 
@@ -453,6 +453,9 @@ impl Formatter {
     /// Render a single code line with syntax highlighting and optional
     /// background.
     ///
+    /// Where the code block is shown on a background of its own, a line without
+    /// highlighting is written in the theme's plain foreground.
+    ///
     /// `start_column` is the visual column the line's first character sits at,
     /// so a background that fills to a fixed column stops in the right place.
     /// Pass `0` for a line rendered at the left margin.
@@ -463,16 +466,19 @@ impl Formatter {
         background: Option<&DefaultBackground>,
         start_column: usize,
     ) -> String {
-        let highlighted = if let Some(saved) = state.highlight.take() {
-            let mut hl = self.resume_code_highlighter(saved);
-            let result = hl.highlight(line).unwrap_or_else(|_| line.to_string());
-            state.highlight = Some(hl.save());
-            result
-        } else {
-            line.to_string()
+        let code_background = self.code_background();
+        let highlighted = match state.highlight.take() {
+            Some(saved) => {
+                let mut hl = self.resume_code_highlighter(saved);
+                let result = hl.highlight(line).unwrap_or_else(|_| line.to_string());
+                state.highlight = Some(hl.save());
+                result
+            }
+            None if code_background.is_some() => plain_code(line, &self.theme),
+            None => line.to_string(),
         };
 
-        self.code_background().map_or_else(
+        code_background.map_or_else(
             || apply_line_background(&highlighted, background, start_column),
             |code_background| shade_code(&highlighted, &code_background, start_column),
         )
@@ -756,6 +762,27 @@ fn background_survives(line: &str, param: &str) -> bool {
     }
 
     state.background.as_deref() == Some(param)
+}
+
+/// Write code that is not highlighted in the theme's plain foreground: the
+/// color highlighted code gives a token the theme has no rule for.
+///
+/// The code sits on a background taken from the theme, so the foreground comes
+/// from the theme as well, and the two are readable together whatever the
+/// terminal's own colors are.
+/// Every line opens with the color and none closes it: the background that
+/// shades a line closes every attribute at the end of it.
+/// A theme whose plain foreground is the terminal's own leaves the code as it
+/// is.
+pub(crate) fn plain_code(code: &str, theme: &Theme) -> String {
+    let style = Highlighter::new(theme).get_default();
+    if terminal_color(style.foreground).is_none() {
+        return code.to_owned();
+    }
+
+    LinesWithEndings::from(code)
+        .map(|line| escape_tokens(&[(style, line)]))
+        .collect()
 }
 
 /// Write highlighted tokens as text, each behind the escape for its foreground

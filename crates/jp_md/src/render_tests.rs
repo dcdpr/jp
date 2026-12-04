@@ -20,6 +20,10 @@ const CODE_FG: &str = "\x1b[38;2;236;53;51m";
 /// 15% of the way toward its foreground `#f8f8f2`.
 const CODE_BG: &str = "\x1b[48;2;66;66;65m";
 
+/// Foreground of code without highlighting under the default theme: its plain
+/// foreground `#f8f8f2`.
+const PLAIN_FG: &str = "\x1b[38;2;248;248;242m";
+
 fn rendered_formatter() -> Formatter {
     Formatter::new().display_mode(DisplayMode::Rendered)
 }
@@ -69,10 +73,11 @@ fn rendered_inline_code_without_a_background_is_not_padded() {
 
 #[test]
 fn rendered_code_block_takes_the_gutter_background_of_a_palette_theme() {
-    // `base16` has palette entry 10 as its gutter background.
+    // `base16` has palette entry 10 as its gutter background, and writes code
+    // without highlighting in its plain foreground, palette entry 7.
     assert_eq!(
         render_with_theme("base16", "```\nplain\n```\n"),
-        "\x1b[48;5;10m\x1b[0m\n\x1b[48;5;10mplain\x1b[0m\n\x1b[48;5;10m\x1b[0m\n"
+        "\x1b[48;5;10m\x1b[0m\n\x1b[48;5;10m\x1b[38;5;7mplain\x1b[0m\n\x1b[48;5;10m\x1b[0m\n"
     );
 }
 
@@ -417,7 +422,52 @@ fn rendered_thematic_break_is_dim() {
 fn rendered_code_block_has_an_empty_line_on_its_background_for_each_fence() {
     assert_eq!(
         render("```\nplain\n```\n"),
-        format!("{CODE_BG}\x1b[0m\n{CODE_BG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n")
+        format!("{CODE_BG}\x1b[0m\n{CODE_BG}{PLAIN_FG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n")
+    );
+}
+
+// Code on the code background takes its foreground from the theme as well, so
+// the two are readable together whatever the terminal's own colors are.
+
+#[test]
+fn every_line_of_rendered_code_without_a_language_takes_the_plain_foreground() {
+    let expected = [
+        format!("{CODE_BG}\x1b[0m\n"),
+        format!("{CODE_BG}{PLAIN_FG}one\x1b[0m\n"),
+        format!("{CODE_BG}{PLAIN_FG}two\x1b[0m\n"),
+        format!("{CODE_BG}\x1b[0m\n"),
+    ]
+    .concat();
+
+    assert_eq!(render("```\none\ntwo\n```\n"), expected);
+}
+
+#[test]
+fn rendered_code_in_an_unknown_language_takes_the_plain_foreground() {
+    let expected = [
+        format!("{CODE_BG}\x1b[2m{CODE_FG}nosuchlanguage\x1b[22m\x1b[39m\x1b[0m\n"),
+        format!("{CODE_BG}{PLAIN_FG}plain\x1b[0m\n"),
+        format!("{CODE_BG}\x1b[0m\n"),
+    ]
+    .concat();
+
+    assert_eq!(render("```nosuchlanguage\nplain\n```\n"), expected);
+}
+
+#[test]
+fn streamed_code_without_highlighting_takes_the_plain_foreground() {
+    let formatter = rendered_formatter();
+
+    let mut state = formatter.begin_code_block("");
+    assert_eq!(
+        formatter.render_code_line("plain\n", &mut state, None, 0),
+        format!("{CODE_BG}{PLAIN_FG}plain\x1b[0m\n")
+    );
+
+    let mut state = formatter.begin_code_block("nosuchlanguage");
+    assert_eq!(
+        formatter.render_code_line("plain\n", &mut state, None, 0),
+        format!("{CODE_BG}{PLAIN_FG}plain\x1b[0m\n")
     );
 }
 
@@ -438,7 +488,7 @@ fn rendered_indented_code_block_gets_the_lines_its_fences_take_as_source() {
     );
     assert_eq!(
         render("    plain\n"),
-        format!("{CODE_BG}\x1b[0m\n{CODE_BG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n")
+        format!("{CODE_BG}\x1b[0m\n{CODE_BG}{PLAIN_FG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n")
     );
 }
 
@@ -446,7 +496,7 @@ fn rendered_indented_code_block_gets_the_lines_its_fences_take_as_source() {
 fn rendered_code_block_background_is_closed_before_the_text_after_it() {
     assert_eq!(
         render("```\nplain\n```\n\nafter\n"),
-        format!("{CODE_BG}\x1b[0m\n{CODE_BG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n\nafter\n")
+        format!("{CODE_BG}\x1b[0m\n{CODE_BG}{PLAIN_FG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n\nafter\n")
     );
 }
 
@@ -460,7 +510,8 @@ fn rendered_code_block_fills_to_the_configured_column() {
     assert_eq!(
         rendered,
         format!(
-            "{CODE_BG}          \x1b[0m\n{CODE_BG}plain     \x1b[0m\n{CODE_BG}          \x1b[0m\n"
+            "{CODE_BG}          \x1b[0m\n{CODE_BG}{PLAIN_FG}plain     \x1b[0m\n{CODE_BG}          \
+             \x1b[0m\n"
         )
     );
 }
@@ -806,7 +857,7 @@ fn an_element_shown_rendered_in_source_markdown_looks_as_it_does_rendered() {
             },
             "```\nplain\n```\n"
         ),
-        format!("{CODE_BG}\x1b[0m\n{CODE_BG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n")
+        format!("{CODE_BG}\x1b[0m\n{CODE_BG}{PLAIN_FG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n")
     );
 }
 
@@ -841,7 +892,9 @@ fn a_code_block_background_override_replaces_the_one_from_the_theme() {
 
     assert_eq!(
         formatter.format_terminal("```\nplain\n```\n").unwrap(),
-        "\x1b[48;5;236m\x1b[0m\n\x1b[48;5;236mplain\x1b[0m\n\x1b[48;5;236m\x1b[0m\n"
+        format!(
+            "\x1b[48;5;236m\x1b[0m\n\x1b[48;5;236m{PLAIN_FG}plain\x1b[0m\n\x1b[48;5;236m\x1b[0m\n"
+        )
     );
 }
 
@@ -906,6 +959,6 @@ fn streamed_code_line_takes_the_code_background_over_the_region_background() {
 
     assert_eq!(
         formatter.render_code_line("plain\n", &mut state, Some(&region), 0),
-        format!("{CODE_BG}plain\x1b[K\x1b[0m\n")
+        format!("{CODE_BG}{PLAIN_FG}plain\x1b[K\x1b[0m\n")
     );
 }
