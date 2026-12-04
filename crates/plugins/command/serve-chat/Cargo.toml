@@ -18,6 +18,8 @@ version.workspace = true
 [dependencies]
 jp_clock = { workspace = true }
 jp_plugin = { workspace = true, features = ["client"] }
+# Filters incoming `signal-cli` messages to served chats.
+signal-filter = { workspace = true }
 
 camino = { workspace = true, features = ["serde1"] }
 chrono = { workspace = true }

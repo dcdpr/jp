@@ -356,6 +356,11 @@ fn options() -> Options {
         "people": {
             "client": { "name": "Ada Client", "signal": CLIENT },
             "maintainer": { "name": "Max Maintainer", "signal": MAINTAINER }
+        },
+        "chats": {
+            "client": { "direct": "client" },
+            "maintainer": { "direct": "maintainer" },
+            "team": { "group": GROUP }
         }
     }) else {
         unreachable!("options are an object");
@@ -1177,7 +1182,7 @@ async fn an_ignored_message_looks_nothing_up() {
     assert!(f.host.calls().is_empty(), "{:?}", f.host.calls());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_lookup_is_logged_and_left_out() {
     let (mut f, _) = injecting(
         vec![Ok(verdict(Action::Answer, 0.9))],
