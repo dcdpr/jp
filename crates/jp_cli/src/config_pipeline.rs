@@ -11,15 +11,18 @@
 //! caller after each build — they're not part of the pipeline because they
 //! depend on the specific command struct.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use jp_config::{
     FillDefaults as _, PartialAppConfig, PartialConfig as _, PartialConfigDelta as _,
     assignment::{AssignKeyValue as _, KvAssignment},
     fs::{load_partial, user_global_config_dir},
     loader::PartialLoaderConfig,
-    util::{build, find_file_in_load_path, load_loader_directives, load_partial_at_path},
+    util::{
+        build, expand_braces, find_files_in_load_path, glob_files, is_glob_pattern,
+        load_loader_directives, load_partial_at_path,
+    },
 };
 use jp_storage::backend::FsStorageBackend;
 use jp_workspace::Workspace;
@@ -244,6 +247,23 @@ fn load_cfg_entry<P: AsRef<Path>>(path: P) -> Result<Option<CfgEntry>> {
     Ok(Some(CfgEntry { reset, partial }))
 }
 
+/// Resolve a `--cfg` path relative to the current directory.
+///
+/// Returns the path itself when it exists on disk, or every file matching it as
+/// a glob pattern.
+/// Returns an empty list if the path does not exist and is not a glob pattern.
+fn resolve_direct_cfg_files(path: &Utf8Path) -> Result<Vec<PathBuf>> {
+    if path.exists() {
+        return Ok(vec![path.into()]);
+    }
+
+    if !is_glob_pattern(path.as_str()) {
+        return Ok(vec![]);
+    }
+
+    Ok(glob_files(path.as_str())?)
+}
+
 /// Config sources loaded once from disk, reusable for multiple builds.
 ///
 /// Owns the static config layers (files, env vars, `--cfg` args).
@@ -437,70 +457,10 @@ fn resolve_cfg_args(
 
     for field in &overrides[skip_until..] {
         match field {
-            KeyValueOrPath::Path(path) if path.exists() => {
-                let mut entries = Vec::new();
-                if let Some(entry) = load_cfg_entry(path.as_std_path())? {
-                    entries.push(entry);
-                }
-                if !entries.is_empty() {
-                    resolved.push(ResolvedCfgArg::Partials(entries));
-                }
-            }
             KeyValueOrPath::Path(path) => {
-                let roots = config_search_roots(workspace, fs);
-
-                let mut matches: Vec<CfgEntry> = Vec::new();
-                let mut searched: Vec<Utf8PathBuf> = Vec::new();
-
-                // Search each root independently. Within a single root, the
-                // first `config_load_paths` entry that produces a match wins.
-                // Across roots, all matches are collected for merging.
-                for root in &roots {
-                    let load_paths: Vec<Utf8PathBuf> = base
-                        .config_load_paths
-                        .iter()
-                        .flat_map(|paths| paths.iter())
-                        .filter_map(|p| {
-                            Utf8PathBuf::try_from(p.to_path(root))
-                                .inspect_err(|e| {
-                                    error!(
-                                        path = p.to_string(),
-                                        error = e.to_string(),
-                                        "Not a valid UTF-8 path"
-                                    );
-                                })
-                                .ok()
-                        })
-                        .collect();
-
-                    for load_path in &load_paths {
-                        searched.push(load_path.clone());
-
-                        debug!(
-                            path = path.as_str(),
-                            load_path = load_path.as_str(),
-                            root = root.as_str(),
-                            "Trying to load partial from config load path"
-                        );
-
-                        if let Some(file) = find_file_in_load_path(path, load_path) {
-                            if let Some(entry) = load_cfg_entry(&file)? {
-                                matches.push(entry);
-                            }
-
-                            break; // first match within this root
-                        }
-                    }
+                for path in expand_cfg_path_braces(path) {
+                    resolved.extend(resolve_cfg_path(&path, base, workspace, fs)?);
                 }
-
-                if matches.is_empty() {
-                    return Err(Error::MissingConfigFile {
-                        path: path.clone(),
-                        searched,
-                    });
-                }
-
-                resolved.push(ResolvedCfgArg::Partials(matches));
             }
             KeyValueOrPath::KeyValue(kv) => {
                 resolved.push(ResolvedCfgArg::KeyValue(kv.clone()));
@@ -520,6 +480,106 @@ fn resolve_cfg_args(
     }
 
     Ok(resolved)
+}
+
+/// Expand brace alternatives in a `--cfg` path in written order.
+///
+/// Returns the path literally when it already exists on disk.
+fn expand_cfg_path_braces(path: &Utf8Path) -> Vec<Utf8PathBuf> {
+    if path.exists() {
+        return vec![path.to_owned()];
+    }
+
+    expand_braces(path.as_str())
+        .into_iter()
+        .map(Utf8PathBuf::from)
+        .collect()
+}
+
+/// Load the config files matched by a single `--cfg` path.
+///
+/// Checks relative to the current directory first, then each
+/// `config_load_paths` entry in every search root.
+/// Within a single root, the first load path that produces a match wins; across
+/// roots, all matches are collected for merging.
+///
+/// Returns `None` when matched files yield no config entry.
+///
+/// # Errors
+///
+/// Returns [`Error::MissingConfigFile`] when no file matches, or propagates any
+/// error from loading a matched file.
+fn resolve_cfg_path(
+    path: &Utf8Path,
+    base: &PartialAppConfig,
+    workspace: Option<&Workspace>,
+    fs: Option<&FsStorageBackend>,
+) -> Result<Option<ResolvedCfgArg>> {
+    let direct = resolve_direct_cfg_files(path)?;
+    if !direct.is_empty() {
+        let mut entries = Vec::new();
+        for file in direct {
+            entries.extend(load_cfg_entry(file)?);
+        }
+        return Ok((!entries.is_empty()).then_some(ResolvedCfgArg::Partials(entries)));
+    }
+
+    let mut matches: Vec<CfgEntry> = Vec::new();
+    let mut searched: Vec<Utf8PathBuf> = Vec::new();
+
+    for root in &config_search_roots(workspace, fs) {
+        for load_path in &load_paths_in_root(base, root) {
+            searched.push(load_path.clone());
+
+            debug!(
+                path = path.as_str(),
+                load_path = load_path.as_str(),
+                root = root.as_str(),
+                "Trying to load partial from config load path"
+            );
+
+            let files = find_files_in_load_path(&path, load_path)?;
+            if files.is_empty() {
+                continue;
+            }
+
+            for file in files {
+                matches.extend(load_cfg_entry(file)?);
+            }
+
+            break; // first match within this root
+        }
+    }
+
+    if matches.is_empty() {
+        return Err(Error::MissingConfigFile {
+            path: path.to_owned(),
+            searched,
+        });
+    }
+
+    Ok(Some(ResolvedCfgArg::Partials(matches)))
+}
+
+/// The `config_load_paths` entries of `base`, resolved against `root`.
+///
+/// An entry that does not resolve to a UTF-8 path is logged and skipped.
+fn load_paths_in_root(base: &PartialAppConfig, root: &Utf8Path) -> Vec<Utf8PathBuf> {
+    base.config_load_paths
+        .iter()
+        .flat_map(|paths| paths.iter())
+        .filter_map(|p| {
+            Utf8PathBuf::try_from(p.to_path(root))
+                .inspect_err(|e| {
+                    error!(
+                        path = p.to_string(),
+                        error = e.to_string(),
+                        "Not a valid UTF-8 path"
+                    );
+                })
+                .ok()
+        })
+        .collect()
 }
 
 /// Apply pre-resolved `--cfg` args onto a partial config.
