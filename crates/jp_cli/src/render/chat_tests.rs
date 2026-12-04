@@ -1551,6 +1551,119 @@ fn rendered_display_is_the_default_for_styled_output() {
 }
 
 #[test]
+fn rendered_display_streams_task_items_with_checkboxes() {
+    let (mut renderer, out, _err) = create_renderer();
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "- [ ] todo\n- [x] done\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(*out.lock(), "☐ todo\n☑ done\n\n");
+}
+
+#[test]
+fn rendered_display_draws_a_table_with_lines() {
+    let (mut renderer, out, _err) = create_renderer();
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "| a | b |\n|---|---|\n| c | d |\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(strip_ansi(&out.lock()), "a   │ b\n────┼────\nc   │ d\n\n");
+}
+
+/// An element with a display of its own is shown that way inside rendered
+/// markdown, in the colors it has when everything is shown as source.
+#[test]
+fn an_element_shown_as_source_keeps_its_markdown_in_rendered_output() {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.elements.strong.display = Some(MarkdownDisplay::Source);
+    config.style.markdown.elements.inline_code.display = Some(MarkdownDisplay::Source);
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "A **b** and *c* and `d`.\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "A \x1b[1m**b**\x1b[22m and \x1b[3mc\x1b[23m and \x1b[48;2;40;40;40m`d`\x1b[49m.\n\n"
+    );
+}
+
+#[test]
+fn marker_text_from_the_config_replaces_the_markers() {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.elements.bullet_marker.text = Some("-".into());
+    config.style.markdown.elements.heading_marker.h2.text = Some(String::new());
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "## Title\n\n- item\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(strip_ansi(&out.lock()), "Title\n\n- item\n\n");
+}
+
+/// Output without styling is always source, so what the elements are set to is
+/// left out of it as well.
+#[test]
+fn unstyled_output_ignores_what_the_elements_are_set_to() {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.elements.bullet_marker.text = Some("•".into());
+    config.style.markdown.elements.heading_marker.h2.text = Some(String::new());
+    config.style.markdown.elements.inline_code.display = Some(MarkdownDisplay::Rendered);
+    let (printer, out, _err) = Printer::memory(OutputFormat::Text);
+    let mut renderer =
+        ChatRenderer::new(Arc::new(printer.clone()), config.style, RenderFlow::Replay);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "## Title\n\n- item `x`\n\n".into(),
+    });
+    renderer.flush();
+    printer.flush();
+
+    assert_eq!(*out.lock(), "## Title\n\n- item `x`\n\n");
+}
+
+/// `style.inline_code.background` and the inline code element both set the
+/// background of inline code.
+/// The element's own setting wins.
+#[test]
+fn the_inline_code_element_background_wins_over_the_older_setting() {
+    let rendered = |config: AppConfig| {
+        let (mut renderer, out, _err) = create_renderer_with_config(config);
+        renderer.render_response(&ChatResponse::Message {
+            message: "`x`\n\n".into(),
+        });
+        renderer.flush();
+        renderer.printer.flush();
+        out.lock().clone()
+    };
+
+    let mut config = AppConfig::new_test();
+    config.style.inline_code.background = Some(Color::Ansi256(240));
+    assert_eq!(
+        rendered(config.clone()),
+        "\x1b[38;2;250;189;47m\x1b[48;5;240m x \x1b[39m\x1b[49m\n\n"
+    );
+
+    config.style.markdown.elements.inline_code.bg = Some(Color::Ansi256(236));
+    assert_eq!(
+        rendered(config),
+        "\x1b[38;2;250;189;47m\x1b[48;5;236m x \x1b[39m\x1b[49m\n\n"
+    );
+}
+
+#[test]
 fn source_display_keeps_the_delimiters_in_styled_output() {
     let (mut renderer, out, _err) = create_renderer_with_source_display();
 

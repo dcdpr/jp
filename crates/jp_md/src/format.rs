@@ -20,7 +20,8 @@ use syntect::{
 use two_face::syntax;
 
 use crate::{
-    references,
+    display::{DisplayMode, DisplayOverrides, Markup},
+    preset, references,
     render::{self, HrOptions, RenderOptions},
     style::{Color, MarkdownStyleSheet},
     table::TableOptions,
@@ -53,25 +54,6 @@ pub enum HrStyle {
     /// line width (based on `wrap_width`).
     #[default]
     Line,
-}
-
-/// Controls how markdown is shown in terminal output.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum DisplayMode {
-    /// Write the markdown as source, styled: `**bold**` keeps its asterisks,
-    /// inline code its backticks, a code block its fences.
-    /// The output can be read back as markdown.
-    #[default]
-    Source,
-
-    /// Write the result of the markdown in place of the markdown: bold text
-    /// without asterisks, inline code as a colored span, a code block on a
-    /// shaded background.
-    /// A code block keeps the line of each fence: the first holds the language
-    /// and the last is empty.
-    /// List items open with `•` and quoted lines with `│`.
-    /// Headings below the first level keep their `#`s.
-    Rendered,
 }
 
 /// Per-call options for [`Formatter::format_terminal_with`].
@@ -150,12 +132,23 @@ pub struct Formatter {
     /// How markdown is shown.
     display_mode: DisplayMode,
 
+    /// Per-element changes to what the display mode chooses.
+    display_overrides: DisplayOverrides,
+
     /// How far the background of a code block shown without its fences extends
     /// on each line.
     code_fill: BackgroundFill,
 
     /// Per-element style overrides.
     style_sheet: MarkdownStyleSheet,
+
+    /// The characters every element is written with: what the display mode
+    /// chooses, with the display overrides on top.
+    markup: Markup,
+
+    /// The style of every element: what the display mode and theme choose, with
+    /// the style overrides on top.
+    sheet: MarkdownStyleSheet,
 }
 
 impl fmt::Debug for Formatter {
@@ -168,9 +161,10 @@ impl fmt::Debug for Formatter {
             .field("hr_style", &self.hr_style)
             .field("terminal_width", &self.terminal_width)
             .field("display_mode", &self.display_mode)
+            .field("display_overrides", &self.display_overrides)
             .field("code_fill", &self.code_fill)
             .field("style_sheet", &self.style_sheet)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -192,17 +186,35 @@ impl Formatter {
     /// A width of `0` disables wrapping entirely.
     #[must_use]
     pub fn with_width(width: usize) -> Self {
+        let theme = theme::resolve(None);
+        let display_mode = DisplayMode::default();
+        let display_overrides = DisplayOverrides::default();
+        let style_sheet = MarkdownStyleSheet::default();
+        let markup = Markup::resolve(display_mode, &display_overrides);
+        let sheet = preset::sheet(&markup, &theme, &style_sheet);
+
         Self {
             width,
             table_max_column_width: DEFAULT_TABLE_MAX_COL_WIDTH,
             table_continuation_edge: true,
-            theme: theme::resolve(None),
+            theme,
             hr_style: HrStyle::default(),
             terminal_width: None,
-            display_mode: DisplayMode::default(),
+            display_mode,
+            display_overrides,
             code_fill: BackgroundFill::Content,
-            style_sheet: MarkdownStyleSheet::default(),
+            style_sheet,
+            markup,
+            sheet,
         }
+    }
+
+    /// Work out again what the display mode, the theme, and the overrides add
+    /// up to, after one of them changed.
+    fn resolved(mut self) -> Self {
+        self.markup = Markup::resolve(self.display_mode, &self.display_overrides);
+        self.sheet = preset::sheet(&self.markup, &self.theme, &self.style_sheet);
+        self
     }
 
     /// Set the maximum table column width.
@@ -223,7 +235,7 @@ impl Formatter {
     #[must_use]
     pub fn theme(mut self, theme: Option<&str>) -> Self {
         self.theme = theme::resolve(theme);
-        self
+        self.resolved()
     }
 
     /// Set the HR style.
@@ -255,13 +267,23 @@ impl Formatter {
     ///
     /// [`format`]: Self::format
     #[must_use]
-    pub const fn display_mode(mut self, mode: DisplayMode) -> Self {
+    pub fn display_mode(mut self, mode: DisplayMode) -> Self {
         self.display_mode = mode;
-        self
+        self.resolved()
+    }
+
+    /// Set the per-element changes to what the display mode chooses.
+    ///
+    /// An element shown in a display mode of its own also takes that mode's
+    /// style.
+    #[must_use]
+    pub fn display_overrides(mut self, overrides: DisplayOverrides) -> Self {
+        self.display_overrides = overrides;
+        self.resolved()
     }
 
     /// Set how far the background of a code block extends on each line, for
-    /// code blocks shown without their fences under [`DisplayMode::Rendered`].
+    /// code blocks shown without their fences.
     ///
     /// Defaults to [`BackgroundFill::Content`], which shades the code itself
     /// and nothing past the end of each line.
@@ -273,9 +295,9 @@ impl Formatter {
 
     /// Set the markdown element override stylesheet.
     #[must_use]
-    pub const fn style_sheet(mut self, sheet: MarkdownStyleSheet) -> Self {
+    pub fn style_sheet(mut self, sheet: MarkdownStyleSheet) -> Self {
         self.style_sheet = sheet;
-        self
+        self.resolved()
     }
 
     /// Format the markdown into a consistent style.
@@ -348,9 +370,9 @@ impl Formatter {
             hr_options: &hr_options,
             theme: &self.theme,
             default_background: options.default_background.as_ref(),
-            display_mode: self.display_mode,
+            markup: &self.markup,
             code_background: code_background.as_ref(),
-            style_sheet: &self.style_sheet,
+            style_sheet: &self.sheet,
             indent: options.indent,
             content: options.content,
         };
@@ -482,10 +504,7 @@ impl Formatter {
             return shade_code("\n", &code_background, start_column);
         }
 
-        let (open, close) =
-            render::effective_sheet(self.display_mode, &self.theme, &self.style_sheet)
-                .code_fence
-                .escapes();
+        let (open, close) = self.sheet.code_block.label.escapes();
         shade_code(
             &format!("{open}{language}{close}\n"),
             &code_background,
@@ -516,14 +535,14 @@ impl Formatter {
 
     /// The background of a code block shown without its fences.
     ///
-    /// `None` when code blocks keep their fences: when markdown is shown as
-    /// source, and when the theme has no background to put in their place.
+    /// `None` when code blocks keep their fences: when they are shown as
+    /// source, and when there is no background to put in the fences' place.
     fn code_background(&self) -> Option<DefaultBackground> {
-        if self.display_mode != DisplayMode::Rendered {
+        if self.markup.code_block.is_source() {
             return None;
         }
 
-        let color = render::code_bg(&self.theme)?;
+        let color = self.sheet.code_block.background?;
         Some(DefaultBackground {
             param: color.bg_param(),
             fill: self.code_fill,

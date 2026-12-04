@@ -26,7 +26,6 @@ use std::{
     borrow::Cow,
     cmp::max,
     fmt::{self, Write},
-    str::FromStr as _,
 };
 
 use comrak::{
@@ -37,44 +36,19 @@ use comrak::{
     },
 };
 use jp_term::{
+    ansi,
     background::DefaultBackground,
     sanitize::{ContentClass, SanitizeMode, sanitize_decoded},
 };
-use syntect::{
-    highlighting::{Color as ThemeColor, Highlighter, Theme},
-    parsing::ScopeStack,
-};
+use syntect::highlighting::Theme;
 
 use crate::{
-    format::{DisplayMode, HrStyle, SYNTAXES, escape_tokens},
-    style::{
-        BlockquoteStyles, Color, HeadingStyles, Intensity, LinkStyles, MarkdownStyleSheet, Style,
-    },
+    display::{DisplayMode, Markup, spaced},
+    format::{HrStyle, SYNTAXES, escape_tokens},
+    style::{MarkdownStyleSheet, Style},
     table,
-    theme::terminal_color,
     writer::TerminalWriter,
 };
-
-/// Gray used where the theme names no color: the inline code background and the
-/// blockquote foreground.
-const FALLBACK_GRAY: Color = Color::Ansi256(248);
-
-/// Opens a quoted line in rendered markdown.
-const QUOTE_BAR: &str = "│ ";
-
-/// Opens a bullet list item in rendered markdown.
-const BULLET: &str = "• ";
-
-/// How far the background of code in rendered markdown is moved from the
-/// theme's background toward its foreground, in percent.
-const CODE_BG_SHIFT: u16 = 15;
-
-/// The scopes a theme is asked about for the color of code quoted in prose,
-/// first choice first: inline raw markup, then a string literal.
-const CODE_SCOPES: [&str; 2] = [
-    "text.html.markdown markup.raw.inline.markdown",
-    "source string.quoted.double",
-];
 
 /// Options controlling how horizontal rules are rendered.
 pub struct HrOptions {
@@ -113,8 +87,8 @@ pub struct RenderOptions<'a> {
     /// Default background color applied to all content.
     pub default_background: Option<&'a DefaultBackground>,
 
-    /// How markdown is shown.
-    pub display_mode: DisplayMode,
+    /// The characters every element is written with.
+    pub markup: &'a Markup,
 
     /// The background fenced code is shaded with when it is shown without its
     /// fences.
@@ -122,7 +96,7 @@ pub struct RenderOptions<'a> {
     /// `None` writes code blocks with their fences, on the default background.
     pub code_background: Option<&'a DefaultBackground>,
 
-    /// Per-element style overrides.
+    /// The style of every element.
     pub style_sheet: &'a MarkdownStyleSheet,
 
     /// Visual indent (in spaces) applied to wrap-routed content.
@@ -167,9 +141,14 @@ pub struct TerminalFormatter<'a, 'w> {
     /// Stack of ordered list start numbers.
     ol_stack: Vec<usize>,
 
-    /// The style of every element: the renderer's defaults for the display mode
-    /// and theme, with the caller's overrides on top.
-    sheet: MarkdownStyleSheet,
+    /// The columns each open list item indents its text by, innermost last.
+    item_indents: Vec<usize>,
+
+    /// The style of every element.
+    sheet: &'w MarkdownStyleSheet,
+
+    /// The characters every element is written with.
+    markup: &'w Markup,
 }
 
 impl<'a, 'w> TerminalFormatter<'a, 'w> {
@@ -185,13 +164,10 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             ),
             options,
             ol_stack: vec![],
-            sheet: effective_sheet(options.display_mode, options.theme, options.style_sheet),
+            item_indents: vec![],
+            sheet: options.style_sheet,
+            markup: options.markup,
         }
-    }
-
-    /// Whether markdown is shown rendered, in place of its source.
-    const fn rendered(&self) -> bool {
-        matches!(self.options.display_mode, DisplayMode::Rendered)
     }
 
     /// Format the entire document.
@@ -263,7 +239,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         match node.data().value {
             NodeValue::BlockQuote => self.format_block_quote(entering)?,
             NodeValue::List(..) => self.format_list(node, entering),
-            NodeValue::Item(..) => self.format_item(node, entering)?,
+            NodeValue::Item(..) => self.format_item(node, None, entering)?,
             NodeValue::Heading(nh) => self.format_heading(nh, entering)?,
             NodeValue::CodeBlock(ref ncb) => self.format_code_block(node, ncb, entering)?,
             NodeValue::HtmlBlock(ref nhb) => self.format_html_block(nhb, entering)?,
@@ -287,6 +263,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             NodeValue::Link(ref nl) => return self.format_link(node, nl, entering),
             NodeValue::Image(ref nl) => self.format_image(nl, entering)?,
             NodeValue::Table(..) => return self.format_table_aligned(node, entering),
+            NodeValue::TableCell => self.format_table_cell(node, entering)?,
             NodeValue::FrontMatter(ref literal) if entering => {
                 self.writer.output(literal, false)?;
             }
@@ -316,14 +293,14 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
     /// Format a blockquote node.
     fn format_block_quote(&mut self, entering: bool) -> fmt::Result {
-        let marker = if self.rendered() { QUOTE_BAR } else { "> " };
+        let marker = spaced(&self.markup.quote_marker);
         let style = self.sheet.blockquote;
 
         if entering {
             self.writer.push_style(&style.body)?;
-            self.writer.write_marker(marker, &style.marker)?;
+            self.writer.write_marker(&marker, &style.marker)?;
             self.writer.begin_content = true;
-            self.writer.push_prefix(marker, &style.marker);
+            self.writer.push_prefix(&marker, &style.marker);
 
             return Ok(());
         }
@@ -366,75 +343,100 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     }
 
     /// Format a list item node.
-    fn format_item(&mut self, node: Node<'a>, entering: bool) -> fmt::Result {
-        let parent = match node.parent().expect("item must have parent").data().value {
-            NodeValue::List(ref nl) => *nl,
-            _ => unreachable!(),
-        };
-
-        let marker_width = if parent.list_type == ListType::Bullet {
-            2
-        } else {
-            let mut listmarker = String::new();
-            let list_number = self.ol_stack.last_mut().map_or(parent.start, |last_stack| {
-                let n = *last_stack;
-                if entering {
-                    *last_stack += 1;
-                }
-                n
-            });
-            let delim = if parent.delimiter == ListDelimType::Paren {
-                ")"
-            } else {
-                "."
-            };
-            write!(listmarker, "{list_number}{delim} ")?;
-            listmarker.len()
-        };
-
-        if entering {
-            if parent.list_type == ListType::Bullet {
-                let marker = if self.rendered() { BULLET } else { "- " };
-                self.writer
-                    .write_marker(marker, &self.sheet.bullet_marker)?;
-            } else {
-                let list_number = self
-                    .ol_stack
-                    .last()
-                    .map_or(parent.start, |last| last.saturating_sub(1));
-                let delim = if parent.delimiter == ListDelimType::Paren {
-                    ")"
-                } else {
-                    "."
-                };
-                let marker = format!("{list_number}{delim} ");
-                self.writer
-                    .write_marker(&marker, &self.sheet.ordered_marker)?;
+    ///
+    /// `task` is the item's checkbox, for an item of a task list.
+    fn format_item(
+        &mut self,
+        node: Node<'a>,
+        task: Option<&NodeTaskItem>,
+        entering: bool,
+    ) -> fmt::Result {
+        if !entering {
+            if let Some(indent) = self.item_indents.pop() {
+                self.writer.pop_prefix(indent);
             }
-            self.writer.begin_content = true;
-            self.writer
-                .push_prefix(&" ".repeat(marker_width), &Style::default());
+            self.writer.cr();
 
             return Ok(());
         }
 
-        self.writer.pop_prefix(marker_width);
-        self.writer.cr();
+        let list = match node.parent().expect("item must have parent").data().value {
+            NodeValue::List(ref nl) => *nl,
+            _ => unreachable!(),
+        };
+
+        // The checkbox of a task item either opens the item, in place of its
+        // bullet, or follows the item's marker as the first of its text.
+        let checkbox = task.map(|task| self.checkbox(task));
+        let ((marker, style), checkbox) = match (list.list_type, checkbox) {
+            (ListType::Bullet, Some(checkbox)) if self.markup.checkbox_replaces_bullet => {
+                (checkbox, None)
+            }
+            (ListType::Bullet, checkbox) => {
+                let bullet = spaced(&self.markup.bullet_marker);
+                ((bullet, self.sheet.bullet_marker), checkbox)
+            }
+            (ListType::Ordered, checkbox) => {
+                let number = self.next_item_number(list);
+                ((number, self.sheet.ordered_marker), checkbox)
+            }
+        };
+
+        self.writer.write_marker(&marker, &style)?;
+        self.writer.begin_content = true;
+
+        // The indent is kept for the way out: the next item's marker can be
+        // wider than this one's, as `10.` is wider than `9.`.
+        let indent = ansi::visual_width(&marker);
+        self.writer
+            .push_prefix(&" ".repeat(indent), &Style::default());
+        self.item_indents.push(indent);
+
+        if let Some((checkbox, style)) = checkbox {
+            self.writer.write_marker(&checkbox, &style)?;
+        }
 
         Ok(())
+    }
+
+    /// The number that opens the next item of the ordered list `list`.
+    fn next_item_number(&mut self, list: NodeList) -> String {
+        let number = self.ol_stack.last_mut().map_or(list.start, |next| {
+            let number = *next;
+            *next += 1;
+            number
+        });
+        let delim = if list.delimiter == ListDelimType::Paren {
+            ")"
+        } else {
+            "."
+        };
+
+        format!("{number}{delim} ")
+    }
+
+    /// The checkbox of a task item, with the space that follows it, and its
+    /// style.
+    fn checkbox(&self, task: &NodeTaskItem) -> (String, Style) {
+        let (text, style) = if task.symbol.is_some() {
+            (&self.markup.checked, self.sheet.task_checkbox.checked)
+        } else {
+            (&self.markup.unchecked, self.sheet.task_checkbox.unchecked)
+        };
+
+        let text = text
+            .as_deref()
+            .map_or_else(|| format!("[{}] ", task.symbol.unwrap_or(' ')), spaced);
+
+        (text, style)
     }
 
     /// Format a heading node.
     fn format_heading(&mut self, nh: NodeHeading, entering: bool) -> fmt::Result {
         if entering {
-            // A top-level heading is told apart by its style alone. The levels
-            // below it keep their marker: their styles do not tell every one of
-            // them from the next.
-            if !(self.rendered() && nh.level == 1) {
-                let marker = format!("{} ", "#".repeat(usize::from(nh.level)));
-                let style = self.sheet.heading_marker.for_level(nh.level);
-                self.writer.write_marker(&marker, &style)?;
-            }
+            let marker = spaced(self.markup.heading_marker(nh.level));
+            let style = self.sheet.heading_marker.for_level(nh.level);
+            self.writer.write_marker(&marker, &style)?;
             self.writer.begin_content = true;
             self.writer.no_linebreaks = true;
             self.writer
@@ -526,7 +528,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     ) -> fmt::Result {
         let mut content = String::new();
         if !info.is_empty() {
-            let (open, close) = self.sheet.code_fence.escapes();
+            let (open, close) = self.sheet.code_block.label.escapes();
             write!(content, "{open}{}{close}", self.decoded(info))?;
         }
         content.push('\n');
@@ -630,7 +632,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             return Ok(());
         }
 
-        if !self.rendered() {
+        if self.markup.mode.is_source() {
             self.writer.output("\\", false)?;
         }
         self.writer.cr();
@@ -660,7 +662,9 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         }
 
         self.writer.push_style(&self.sheet.inline_code)?;
-        if self.rendered() {
+        if self.markup.inline_code.is_source() {
+            self.write_code_span(literal)?;
+        } else {
             // A span on a background of its own gets a column of it on either
             // side of its text. Without one, the padding would be read as
             // stray spaces.
@@ -672,8 +676,6 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             if padded {
                 self.writer.output(" ", false)?;
             }
-        } else {
-            self.write_code_span(literal)?;
         }
         self.writer.pop_style()
     }
@@ -784,19 +786,25 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
     /// Format strongly emphasized text.
     fn format_strong(&mut self, entering: bool) -> fmt::Result {
-        self.format_delimited("**", self.sheet.strong, entering)
+        self.format_delimited("**", self.sheet.strong, self.markup.strong, entering)
     }
 
     /// Format an inline element written between two copies of `delimiter`.
     ///
-    /// The delimiters sit inside the element's style, and are left out of
-    /// rendered markdown.
-    fn format_delimited(&mut self, delimiter: &str, style: Style, entering: bool) -> fmt::Result {
+    /// The delimiters sit inside the element's style, and are written only for
+    /// an element shown as source.
+    fn format_delimited(
+        &mut self,
+        delimiter: &str,
+        style: Style,
+        display: DisplayMode,
+        entering: bool,
+    ) -> fmt::Result {
         if entering {
             self.writer.push_style(&style)?;
         }
 
-        if !self.rendered() {
+        if display.is_source() {
             self.writer.output(delimiter, false)?;
         }
 
@@ -820,7 +828,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             "*"
         };
 
-        self.format_delimited(emph_delim, self.sheet.emph, entering)
+        self.format_delimited(emph_delim, self.sheet.emph, self.markup.emph, entering)
     }
 
     /// Format a task list item with checkbox.
@@ -834,12 +842,12 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             .parent()
             .is_some_and(|p| matches!(p.data().value, NodeValue::List(_)))
         {
-            self.format_item(node, entering)?;
+            return self.format_item(node, Some(nti), entering);
         }
 
         if entering {
-            let sym = nti.symbol.unwrap_or(' ');
-            self.writer.output(&format!("[{sym}] "), false)?;
+            let (checkbox, style) = self.checkbox(nti);
+            self.writer.write_marker(&checkbox, &style)?;
         }
 
         Ok(())
@@ -847,12 +855,17 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
     /// Format strikethrough text.
     fn format_strikethrough(&mut self, entering: bool) -> fmt::Result {
-        self.format_delimited("~~", self.sheet.strikethrough, entering)
+        self.format_delimited(
+            "~~",
+            self.sheet.strikethrough,
+            self.markup.strikethrough,
+            entering,
+        )
     }
 
     /// Format underlined text.
     fn format_underline(&mut self, entering: bool) -> fmt::Result {
-        self.format_delimited("__", self.sheet.underline, entering)
+        self.format_delimited("__", self.sheet.underline, self.markup.underline, entering)
     }
 
     /// Format a link (autolink or inline).
@@ -862,7 +875,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         nl: &NodeLink,
         entering: bool,
     ) -> Result<bool, fmt::Error> {
-        if self.rendered() {
+        if !self.markup.link.is_source() {
             return self.format_rendered_link(node, nl, entering);
         }
 
@@ -908,7 +921,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         let url = url.strip_prefix("mailto:").unwrap_or(&url);
 
         if entering {
-            self.writer.push_style(&self.sheet.link.text)?;
+            self.writer.push_style(&self.sheet.link.label)?;
             if !is_autolink(node, nl) {
                 return Ok(true);
             }
@@ -977,6 +990,25 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         }
 
         Ok(false)
+    }
+
+    /// Format a table cell: a cell of the header row takes the header style.
+    ///
+    /// A cell is only walked as the root of the formatter the table renders it
+    /// with, so the style lasts for the whole of that render.
+    fn format_table_cell(&mut self, node: Node<'a>, entering: bool) -> fmt::Result {
+        let in_header = node
+            .parent()
+            .is_some_and(|row| matches!(row.data().value, NodeValue::TableRow(true)));
+        if !in_header {
+            return Ok(());
+        }
+
+        if entering {
+            self.writer.push_style(&self.sheet.table.header)
+        } else {
+            self.writer.pop_style()
+        }
     }
 }
 
@@ -1083,199 +1115,6 @@ fn shortest_unused_sequence(buffer: &[u8], f: u8) -> usize {
     }
 
     i
-}
-
-/// The style of every element for `mode` and `theme`, with `overrides` on top.
-pub fn effective_sheet(
-    mode: DisplayMode,
-    theme: &Theme,
-    overrides: &MarkdownStyleSheet,
-) -> MarkdownStyleSheet {
-    let sheet = match mode {
-        DisplayMode::Source => source_sheet(theme),
-        DisplayMode::Rendered => source_sheet(theme).overlay(rendered_sheet(theme)),
-    };
-
-    sheet.overlay(*overrides)
-}
-
-/// The styles of markdown shown as source.
-fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
-    let bold = Style {
-        intensity: Some(Intensity::Bold),
-        ..Style::default()
-    };
-
-    MarkdownStyleSheet {
-        heading: HeadingStyles::all(bold),
-        inline_code: Style {
-            bg: theme_bg(theme),
-            ..Style::default()
-        },
-        blockquote: BlockquoteStyles {
-            body: Style {
-                fg: theme_blockquote_fg(theme),
-                ..Style::default()
-            },
-            ..BlockquoteStyles::default()
-        },
-        strong: bold,
-        emph: Style {
-            italic: Some(true),
-            ..Style::default()
-        },
-        underline: Style {
-            underline: Some(true),
-            ..Style::default()
-        },
-        strikethrough: Style {
-            strikethrough: Some(true),
-            ..Style::default()
-        },
-        ..MarkdownStyleSheet::default()
-    }
-}
-
-/// What rendered markdown adds to [`source_sheet`]: the styles that stand in
-/// for the syntax characters it leaves out.
-///
-/// Colors are the terminal's own palette entries, so they follow the user's
-/// color scheme.
-/// Code is the exception: it sits on a background taken from the theme, so its
-/// foreground comes from the theme too, and the two stay readable together
-/// whatever the terminal's own colors are.
-/// A theme with no background for code leaves inline code marked by its
-/// foreground alone.
-fn rendered_sheet(theme: &Theme) -> MarkdownStyleSheet {
-    /// Palette entry of the terminal's magenta.
-    const MAGENTA: Color = Color::Ansi256(5);
-    /// Palette entry of the terminal's cyan.
-    const CYAN: Color = Color::Ansi256(6);
-    /// Palette entry of the terminal's green.
-    const GREEN: Color = Color::Ansi256(2);
-    /// Palette entry of the terminal's blue.
-    const BLUE: Color = Color::Ansi256(4);
-
-    let dim = Style {
-        intensity: Some(Intensity::Dim),
-        ..Style::default()
-    };
-    let colored = |fg| Style {
-        fg: Some(fg),
-        ..Style::default()
-    };
-    let code_fg = theme_code_fg(theme);
-
-    MarkdownStyleSheet {
-        heading: HeadingStyles {
-            h1: colored(MAGENTA),
-            h2: colored(CYAN),
-            h3: colored(GREEN),
-            ..HeadingStyles::default()
-        },
-        heading_marker: HeadingStyles::all(dim),
-        bullet_marker: dim,
-        inline_code: Style {
-            fg: code_fg,
-            bg: code_bg(theme),
-            ..Style::default()
-        },
-        code_fence: Style {
-            fg: code_fg,
-            intensity: Some(Intensity::Dim),
-            ..Style::default()
-        },
-        blockquote: BlockquoteStyles {
-            marker: dim,
-            ..BlockquoteStyles::default()
-        },
-        link: LinkStyles {
-            text: Style {
-                fg: Some(BLUE),
-                underline: Some(true),
-                ..Style::default()
-            },
-            url: dim,
-        },
-        thematic_break: dim,
-        ..MarkdownStyleSheet::default()
-    }
-}
-
-/// The theme's background color: gray when the theme has no such setting, and
-/// `None` when the theme uses the terminal's own background.
-fn theme_bg(theme: &Theme) -> Option<Color> {
-    theme
-        .settings
-        .background
-        .map_or(Some(FALLBACK_GRAY), terminal_color)
-}
-
-/// The background of code in rendered markdown, or `None` when the theme has
-/// none to offer.
-///
-/// For a theme in RGB colors it is the theme's background, moved
-/// [`CODE_BG_SHIFT`] percent of the way toward its foreground.
-/// A terminal set to the theme's own colors shows the theme's background as no
-/// background at all, which is why it is not used as it is.
-///
-/// A theme that names those two colors through the terminal's palette leaves
-/// nothing to mix.
-/// Its gutter background is used in their place: in a base16 theme that is the
-/// palette's lighter background.
-pub fn code_bg(theme: &Theme) -> Option<Color> {
-    let settings = &theme.settings;
-    let rgb = |color: Option<ThemeColor>| match color.and_then(terminal_color) {
-        Some(Color::Rgb { r, g, b }) => Some((r, g, b)),
-        _ => None,
-    };
-
-    if let (Some(bg), Some(fg)) = (rgb(settings.background), rgb(settings.foreground)) {
-        return Some(Color::Rgb {
-            r: shift(bg.0, fg.0),
-            g: shift(bg.1, fg.1),
-            b: shift(bg.2, fg.2),
-        });
-    }
-
-    settings.gutter.and_then(terminal_color)
-}
-
-/// A color channel moved [`CODE_BG_SHIFT`] percent of the way from `from` to
-/// `to`.
-fn shift(from: u8, to: u8) -> u8 {
-    let mixed =
-        (u16::from(from) * (100 - CODE_BG_SHIFT) + u16::from(to) * CODE_BG_SHIFT + 50) / 100;
-
-    // A weighted average of two `u8` values is itself within `u8`.
-    u8::try_from(mixed).unwrap_or(u8::MAX)
-}
-
-/// The foreground of code quoted in prose: the first color the theme gives one
-/// of [`CODE_SCOPES`] that differs from its plain text.
-///
-/// Falls back to the theme's plain foreground when it colors none of them.
-fn theme_code_fg(theme: &Theme) -> Option<Color> {
-    let highlighter = Highlighter::new(theme);
-    let plain = highlighter.get_default().foreground;
-
-    CODE_SCOPES
-        .iter()
-        .filter_map(|scopes| ScopeStack::from_str(scopes).ok())
-        .map(|stack| highlighter.style_for_stack(stack.as_slice()).foreground)
-        .find(|fg| *fg != plain)
-        .or(theme.settings.foreground)
-        .and_then(terminal_color)
-}
-
-/// The foreground color of quoted text: the theme's gutter foreground, gray
-/// when the theme has no such setting, and `None` when the theme uses the
-/// terminal's own foreground for it.
-fn theme_blockquote_fg(theme: &Theme) -> Option<Color> {
-    theme
-        .settings
-        .gutter_foreground
-        .map_or(Some(FALLBACK_GRAY), terminal_color)
 }
 
 /// Syntax-highlight a code block using `syntect`.

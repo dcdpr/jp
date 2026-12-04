@@ -1,17 +1,21 @@
 //! ANSI-aware table formatting for terminal output.
 //!
-//! This module renders comrak `Table` AST nodes as aligned, padded tables with
-//! proper column alignment markers.
+//! This module renders comrak `Table` AST nodes as aligned, padded tables.
 //! It handles ANSI escape sequences in cell content correctly by computing
 //! visual width (ignoring invisible escape bytes) for padding calculations.
+//!
+//! A table is drawn on one of two [`Grid`]s: as a markdown table, with pipes
+//! and column alignment markers, or with box-drawing lines between its columns
+//! and under its header.
+//! Both take the same number of lines.
 //!
 //! Column widths are fitted to the width available on the output line: a table
 //! that fits keeps its natural widths, and one that does not has its widest
 //! columns narrowed until the whole table fits.
 //! Cell content that exceeds its fitted column width is word-wrapped across
 //! multiple visual lines, preserving ANSI formatting state across line breaks.
-//! A line that continues the row above opens with [`CONTINUATION_EDGE`] rather
-//! than `|`, so a wrapped row reads as one row instead of several.
+//! A line that continues the row above is marked with [`CONTINUATION_EDGE`], so
+//! a wrapped row reads as one row instead of several.
 //!
 //! # Usage
 //!
@@ -19,7 +23,7 @@
 //! The renderer passes the table node and the number of columns available, and
 //! receives a fully formatted string that it writes directly to output.
 
-use std::{cmp::min, fmt::Write as _};
+use std::cmp::min;
 
 use comrak::nodes::{NodeValue, TableAlignment};
 use jp_term::ansi::{self, AnsiState, RESET, Segment};
@@ -37,18 +41,104 @@ type Node<'a> = &'a comrak::nodes::AstNode<'a>;
 /// narrowest possible layout.
 const MIN_COLUMN_WIDTH: usize = 3;
 
-/// Visual width each column adds on top of its content: the leading `|` and the
-/// space on either side of the cell.
+/// Visual width a column delimiter takes with the space on either side of it.
 const COLUMN_CHROME: usize = 3;
 
-/// Opens a line that continues the row above rather than starting a new one.
-///
-/// Only the row's opening delimiter takes this glyph; the inner and trailing
-/// `|` stay put.
-/// GFM treats a row's leading `|` as optional, so a continuation line pasted
-/// into a markdown document still splits into the right columns on the pipes
-/// that remain.
+/// Marks a line that continues the row above rather than starting a new one.
 const CONTINUATION_EDGE: char = '┆';
+
+/// How a table's grid is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Grid {
+    /// As a markdown table: a `|` on either side of every cell, and a row of
+    /// dashes under the header that carries the column alignment markers.
+    ///
+    /// On a continuation line only the opening `|` becomes
+    /// [`CONTINUATION_EDGE`].
+    /// GFM treats a row's leading `|` as optional, so a continuation line
+    /// pasted into a markdown document still splits into the right columns on
+    /// the pipes that remain.
+    Pipes,
+
+    /// With a `│` between columns and a `─` line under the header, and
+    /// nothing around the outside.
+    ///
+    /// On a continuation line every `│` becomes [`CONTINUATION_EDGE`].
+    Lines,
+}
+
+impl Grid {
+    /// Visual width the grid adds to a row of `count` cells.
+    const fn chrome(self, count: usize) -> usize {
+        match self {
+            // One delimiter per column, and the `|` that closes the last one.
+            Self::Pipes => count * COLUMN_CHROME + 1,
+            Self::Lines => count.saturating_sub(1) * COLUMN_CHROME,
+        }
+    }
+
+    /// One line of a row, from the padded content of its cells.
+    ///
+    /// `continued` is whether the line continues the row above and is marked as
+    /// such.
+    /// `border` is the pair of escapes that opens and closes the style of the
+    /// grid's own characters.
+    fn row(self, cells: &[String], continued: bool, border: &(String, String)) -> String {
+        let (open, close) = border;
+        let bar = |glyph: char| format!("{open}{glyph}{close}");
+
+        match self {
+            Self::Pipes => {
+                let edge = bar(if continued { CONTINUATION_EDGE } else { '|' });
+                let inner = bar('|');
+                format!("{edge} {} {inner}", cells.join(&format!(" {inner} ")))
+            }
+            Self::Lines => {
+                let inner = bar(if continued { CONTINUATION_EDGE } else { '│' });
+                let line = cells.join(&format!(" {inner} "));
+
+                // Nothing closes the last column, so the padding of its cell
+                // would be left trailing.
+                line.trim_end_matches(' ').to_owned()
+            }
+        }
+    }
+
+    /// The line under the header row, for columns of `widths`.
+    fn rule(
+        self,
+        widths: &[usize],
+        alignments: &[TableAlignment],
+        border: &(String, String),
+    ) -> String {
+        let line = match self {
+            Self::Pipes => {
+                let columns: String = widths
+                    .iter()
+                    .enumerate()
+                    .map(|(col, &width)| {
+                        match alignments.get(col).copied().unwrap_or(TableAlignment::None) {
+                            TableAlignment::Left => format!(":{}|", "-".repeat(width + 1)),
+                            TableAlignment::Right => format!("{}:|", "-".repeat(width + 1)),
+                            TableAlignment::Center => format!(":{}:|", "-".repeat(width)),
+                            TableAlignment::None => format!("{}|", "-".repeat(width + 2)),
+                        }
+                    })
+                    .collect();
+
+                format!("|{columns}")
+            }
+            Self::Lines => widths
+                .iter()
+                .map(|&width| "─".repeat(width))
+                .collect::<Vec<_>>()
+                .join("─┼─"),
+        };
+
+        let (open, close) = border;
+        format!("{open}{line}{close}")
+    }
+}
 
 /// Marks a header cell cut short because it did not fit its column.
 const TRUNCATION_MARKER: char = '…';
@@ -73,8 +163,8 @@ pub struct TableOptions {
     /// otherwise not fit the available width.
     pub max_column_width: usize,
 
-    /// Whether a line continuing the row above opens with [`CONTINUATION_EDGE`]
-    /// instead of `|`.
+    /// Whether a line continuing the row above is marked with
+    /// [`CONTINUATION_EDGE`].
     pub continuation_edge: bool,
 }
 
@@ -112,7 +202,7 @@ impl TableOptions {
 ///    `width: 0` to disable wrapping inside cells).
 /// 3. Computes natural visual column widths (ignoring ANSI bytes) and fits them
 ///    to `budget`.
-/// 4. Word-wraps cells that exceed their fitted column width, opening each
+/// 4. Word-wraps cells that exceed their fitted column width, marking each
 ///    continuation line with [`CONTINUATION_EDGE`].
 /// 5. Pads and aligns cells according to the table's alignment markers.
 pub fn format_table(
@@ -121,6 +211,12 @@ pub fn format_table(
     budget: Option<usize>,
 ) -> Option<String> {
     let (alignments, rows) = extract_table(node, options)?;
+    let grid = if options.markup.table.is_source() {
+        Grid::Pipes
+    } else {
+        Grid::Lines
+    };
+    let border = options.style_sheet.table.border.escapes();
 
     // Compute the width each column would take if nothing constrained it.
     let num_cols = alignments.len();
@@ -135,7 +231,12 @@ pub fn format_table(
         }
     }
 
-    let col_widths = fit_columns(&natural, options.table_options.max_column_width, budget);
+    let col_widths = fit_columns(
+        &natural,
+        options.table_options.max_column_width,
+        budget,
+        grid,
+    );
 
     // Render the table.
     let mut out = String::new();
@@ -161,36 +262,24 @@ pub fn format_table(
         let max_lines = wrapped.iter().map(Vec::len).max().unwrap_or(1);
 
         for line_idx in 0..max_lines {
-            if line_idx == 0 || !options.table_options.continuation_edge {
-                out.push('|');
-            } else {
-                out.push(CONTINUATION_EDGE);
-            }
-            for (col, col_lines) in wrapped.iter().enumerate() {
-                if col >= num_cols {
-                    break;
-                }
-                let align = alignments.get(col).copied().unwrap_or(TableAlignment::None);
-                let content = col_lines.get(line_idx).map_or("", String::as_str);
-                let padded = pad_cell(content, col_widths[col], align);
-                let _ = write!(out, " {padded} |");
-            }
+            let cells: Vec<String> = wrapped
+                .iter()
+                .enumerate()
+                .map(|(col, col_lines)| {
+                    let align = alignments.get(col).copied().unwrap_or(TableAlignment::None);
+                    let content = col_lines.get(line_idx).map_or("", String::as_str);
+                    pad_cell(content, col_widths[col], align)
+                })
+                .collect();
+
+            let continued = line_idx > 0 && options.table_options.continuation_edge;
+            out.push_str(&grid.row(&cells, continued, &border));
             out.push('\n');
         }
 
         // Separator line after header row.
         if is_header {
-            out.push('|');
-            for (col, align) in alignments.iter().enumerate() {
-                let w = col_widths[col];
-                let sep = match align {
-                    TableAlignment::Left => format!(":{}|", "-".repeat(w + 1)),
-                    TableAlignment::Right => format!("{}:|", "-".repeat(w + 1)),
-                    TableAlignment::Center => format!(":{}:|", "-".repeat(w)),
-                    TableAlignment::None => format!("{}|", "-".repeat(w + 2)),
-                };
-                let _ = write!(out, "{sep}");
-            }
+            out.push_str(&grid.rule(&col_widths, &alignments, &border));
             out.push('\n');
         }
     }
@@ -198,7 +287,7 @@ pub fn format_table(
     Some(out)
 }
 
-/// Fit natural column widths into `budget` visual columns.
+/// Fit natural column widths into `budget` visual columns, on `grid`.
 ///
 /// Each width is first clamped to `max_column_width` (`0` = unbounded) and
 /// raised to [`MIN_COLUMN_WIDTH`]. If the result fits `budget` (`None` =
@@ -217,7 +306,12 @@ pub fn format_table(
 /// `Some(0)` — a known budget with nothing left over, such as a table nested
 /// so deeply that its prefix consumes the terminal — is that same minimum
 /// layout, not an unbounded one.
-fn fit_columns(natural: &[usize], max_column_width: usize, budget: Option<usize>) -> Vec<usize> {
+fn fit_columns(
+    natural: &[usize],
+    max_column_width: usize,
+    budget: Option<usize>,
+    grid: Grid,
+) -> Vec<usize> {
     let count = natural.len();
     let mut widths: Vec<usize> = natural
         .iter()
@@ -235,9 +329,7 @@ fn fit_columns(natural: &[usize], max_column_width: usize, budget: Option<usize>
         return widths;
     };
 
-    // The trailing `|` closes the last column; every column adds its own chrome.
-    let chrome = count * COLUMN_CHROME + 1;
-    let content_budget = budget.saturating_sub(chrome);
+    let content_budget = budget.saturating_sub(grid.chrome(count));
     if widths.iter().sum::<usize>() <= content_budget {
         return widths;
     }

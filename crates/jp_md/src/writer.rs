@@ -228,11 +228,15 @@ impl<'w> TerminalWriter<'w> {
 
     /// Write a block marker: a list bullet, a quote bar, a heading's `#`s.
     ///
+    /// An empty marker writes nothing, its style included.
     /// With an empty `style` the marker is drawn like the text around it.
     /// Any other style is all the marker is drawn with, apart from the
     /// background: the bold or the color of the text it sits in is set aside
     /// for the marker and back in effect after it.
     pub(crate) fn write_marker(&mut self, marker: &str, style: &Style) -> fmt::Result {
+        if marker.is_empty() {
+            return Ok(());
+        }
         if style.is_empty() {
             return self.output(marker, false);
         }
@@ -251,7 +255,7 @@ impl<'w> TerminalWriter<'w> {
     ///
     /// [`write_marker`]: Self::write_marker
     pub(crate) fn push_prefix(&mut self, text: &str, style: &Style) {
-        if !style.is_empty() {
+        if !style.is_empty() && !text.is_empty() {
             let start = self.prefix.len();
             self.prefix_spans.push(PrefixSpan {
                 start,

@@ -24,6 +24,8 @@ pub struct InlineCodeConfig {
     /// (e.g. `"#504945"`).
     ///
     /// When unset, the theme's background color is used (the default).
+    /// `style.markdown.elements.inline_code.bg` sets the same color, along with
+    /// the other attributes of inline code, and wins when both are set.
     pub background: Option<Color>,
 }
 

@@ -4,8 +4,9 @@ use jp_term::{
 };
 
 use crate::{
-    format::{DisplayMode, Formatter, TerminalOptions},
-    style::{Color, MarkdownStyleSheet, Style},
+    display::{DisplayMode, DisplayOverrides, HeadingMarkers},
+    format::{Formatter, TerminalOptions},
+    style::{CodeBlockStyles, Color, MarkdownStyleSheet, Style, TaskCheckboxStyles},
 };
 
 /// Foreground of quoted text under the default theme.
@@ -145,6 +146,20 @@ fn streamed_code_block_keeps_its_fences_without_a_background_to_replace_them() {
         "```rust\n"
     );
     assert_eq!(formatter.render_code_block_end("```", None, 0), "```\n");
+}
+
+#[test]
+fn an_ordered_item_gives_back_the_indent_it_took() {
+    // Item 9 indents its text by three columns and item 10 by four. Leaving
+    // item 9 has to take three off again, or the quote marker goes with it.
+    assert_eq!(
+        visible_text(
+            &Formatter::with_width(0)
+                .format_terminal("> 9. nine\n> 10. ten\n")
+                .unwrap()
+        ),
+        "> 9. nine\n> 10. ten\n"
+    );
 }
 
 #[test]
@@ -480,12 +495,353 @@ fn rendered_code_block_in_a_list_item_is_indented_under_it() {
 }
 
 #[test]
-fn rendered_table_cells_are_measured_without_their_delimiters() {
+fn rendered_table_is_drawn_with_dim_lines_under_a_bold_header() {
     let rendered = render("| a | b |\n|---|---|\n| **x** | `y` |\n");
 
+    assert_eq!(visible_text(&rendered), "a   │ b\n────┼────\nx   │  y \n");
     assert_eq!(
-        visible_text(&rendered),
-        "| a   | b   |\n|-----|-----|\n| x   |  y  |\n"
+        rendered,
+        format!(
+            "\x1b[1ma\x1b[22m   \x1b[2m│\x1b[22m \
+             \x1b[1mb\x1b[22m\n\x1b[2m────┼────\x1b[22m\n\x1b[1mx\x1b[22m   \x1b[2m│\x1b[22m \
+             {CODE_FG}{CODE_BG} y \x1b[39m\x1b[49m\n"
+        )
+    );
+}
+
+#[test]
+fn a_table_takes_the_same_lines_rendered_and_as_source() {
+    let input = "| a | b |\n|---|---|\n| c | d |\n| e | f |\n";
+
+    assert_eq!(
+        Formatter::new().format_terminal(input).unwrap(),
+        "| a   | b   |\n|-----|-----|\n| c   | d   |\n| e   | f   |\n"
+    );
+    assert_eq!(
+        visible_text(&render(input)),
+        "a   │ b\n────┼────\nc   │ d\ne   │ f\n"
+    );
+}
+
+#[test]
+fn source_task_items_keep_their_bullet_and_their_checkbox_as_written() {
+    assert_eq!(
+        Formatter::new()
+            .format_terminal("- [ ] todo\n- [x] done\n- [X] DONE\n")
+            .unwrap(),
+        "- [ ] todo\n- [x] done\n- [X] DONE\n"
+    );
+}
+
+#[test]
+fn rendered_task_items_open_with_a_checkbox_in_place_of_the_bullet() {
+    assert_eq!(
+        render("- [ ] todo\n- [x] done\n- plain\n"),
+        "☐ todo\n☑ done\n\x1b[2m• \x1b[22mplain\n"
+    );
+}
+
+#[test]
+fn rendered_task_items_of_an_ordered_list_keep_their_number() {
+    assert_eq!(
+        render("1. [ ] todo\n2. [x] done\n"),
+        "1. ☐ todo\n2. ☑ done\n"
+    );
+}
+
+#[test]
+fn a_task_item_wraps_under_its_text() {
+    let input = "- [ ] one two three four five six";
+
+    // Rendered, the checkbox is the marker the text hangs from.
+    assert_eq!(
+        Formatter::with_width(20)
+            .display_mode(DisplayMode::Rendered)
+            .format_terminal(input)
+            .unwrap(),
+        "☐ one two three four\n  five six\n"
+    );
+    // As source, the text hangs from the bullet.
+    assert_eq!(
+        Formatter::with_width(20).format_terminal(input).unwrap(),
+        "- [ ] one two three\n  four five six\n"
+    );
+}
+
+#[test]
+fn a_checkbox_takes_its_style() {
+    let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
+        task_checkbox: TaskCheckboxStyles {
+            checked: Style {
+                fg: Some(Color::Ansi256(2)),
+                ..Style::default()
+            },
+            ..TaskCheckboxStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    });
+
+    assert_eq!(
+        formatter
+            .format_terminal("- [ ] todo\n- [x] done\n")
+            .unwrap(),
+        "☐ todo\n\x1b[38;5;2m☑ \x1b[39mdone\n"
+    );
+}
+
+fn render_with(mode: DisplayMode, overrides: DisplayOverrides, input: &str) -> String {
+    Formatter::new()
+        .display_mode(mode)
+        .display_overrides(overrides)
+        .format_terminal(input)
+        .unwrap()
+}
+
+#[test]
+fn a_bullet_marker_override_replaces_the_marker_and_keeps_its_style() {
+    let overrides = DisplayOverrides {
+        bullet_marker: Some("-".into()),
+        ..DisplayOverrides::default()
+    };
+
+    assert_eq!(
+        render_with(DisplayMode::Rendered, overrides, "- one\n"),
+        "\x1b[2m- \x1b[22mone\n"
+    );
+}
+
+#[test]
+fn an_empty_bullet_marker_leaves_the_marker_and_its_indent_out() {
+    let overrides = DisplayOverrides {
+        bullet_marker: Some(String::new()),
+        ..DisplayOverrides::default()
+    };
+
+    assert_eq!(
+        render_with(DisplayMode::Rendered, overrides, "- one\n- two\n"),
+        "one\ntwo\n"
+    );
+}
+
+#[test]
+fn text_wraps_under_a_marker_by_the_columns_the_marker_takes() {
+    // The marker is two columns wide, so the text hangs three columns in.
+    let overrides = DisplayOverrides {
+        bullet_marker: Some("👉".into()),
+        ..DisplayOverrides::default()
+    };
+    let rendered = Formatter::with_width(10)
+        .display_overrides(overrides)
+        .format_terminal("- one two three")
+        .unwrap();
+
+    assert_eq!(rendered, "👉 one two\n   three\n");
+}
+
+#[test]
+fn a_quote_marker_override_opens_every_quoted_line() {
+    let overrides = DisplayOverrides {
+        quote_marker: Some("▌".into()),
+        ..DisplayOverrides::default()
+    };
+    let rendered = Formatter::with_width(0)
+        .display_mode(DisplayMode::Rendered)
+        .display_overrides(overrides)
+        .format_terminal("> one\n>\n> two\n")
+        .unwrap();
+
+    assert_eq!(visible_text(&rendered), "▌ one\n▌ \n▌ two\n");
+}
+
+#[test]
+fn an_empty_quote_marker_leaves_the_marker_and_its_style_out() {
+    let overrides = DisplayOverrides {
+        quote_marker: Some(String::new()),
+        ..DisplayOverrides::default()
+    };
+    let rendered = Formatter::with_width(0)
+        .display_mode(DisplayMode::Rendered)
+        .display_overrides(overrides)
+        .format_terminal("> one\n> two\n")
+        .unwrap();
+
+    // The quoted text keeps its color, with nothing in front of either line:
+    // no marker, and none of the escapes that would style one.
+    assert_eq!(rendered, format!("{QUOTE_FG}one\n{QUOTE_FG}two\x1b[39m\n"));
+}
+
+#[test]
+fn heading_marker_overrides_apply_per_level() {
+    let overrides = DisplayOverrides {
+        heading_marker: HeadingMarkers {
+            h1: Some("#".into()),
+            h2: Some(String::new()),
+            ..HeadingMarkers::default()
+        },
+        ..DisplayOverrides::default()
+    };
+
+    assert_eq!(
+        visible_text(&render_with(
+            DisplayMode::Rendered,
+            overrides,
+            "# One\n\n## Two\n\n### Three\n"
+        )),
+        "# One\n\nTwo\n\n### Three\n"
+    );
+}
+
+#[test]
+fn checkbox_overrides_replace_the_checkboxes() {
+    let overrides = DisplayOverrides {
+        checked: Some("✔".into()),
+        unchecked: Some("·".into()),
+        ..DisplayOverrides::default()
+    };
+
+    assert_eq!(
+        render_with(
+            DisplayMode::Rendered,
+            overrides.clone(),
+            "- [ ] todo\n- [x] done\n"
+        ),
+        "· todo\n✔ done\n"
+    );
+    // As source, the bullet stays ahead of the checkbox.
+    assert_eq!(
+        render_with(DisplayMode::Source, overrides, "- [ ] todo\n- [x] done\n"),
+        "- · todo\n- ✔ done\n"
+    );
+}
+
+#[test]
+fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() {
+    // Strong emphasis keeps its delimiters.
+    assert_eq!(
+        render_with(
+            DisplayMode::Rendered,
+            DisplayOverrides {
+                strong: Some(DisplayMode::Source),
+                ..DisplayOverrides::default()
+            },
+            "**x** and *y*"
+        ),
+        "\x1b[1m**x**\x1b[22m and \x1b[3my\x1b[23m\n"
+    );
+
+    // Inline code keeps its backticks, on the background of the theme and in
+    // the color of the text around it.
+    assert_eq!(
+        render_with(
+            DisplayMode::Rendered,
+            DisplayOverrides {
+                inline_code: Some(DisplayMode::Source),
+                ..DisplayOverrides::default()
+            },
+            "`x`"
+        ),
+        "\x1b[48;2;34;34;34m`x`\x1b[49m\n"
+    );
+
+    // A code block keeps its fences, and has no background.
+    assert_eq!(
+        render_with(
+            DisplayMode::Rendered,
+            DisplayOverrides {
+                code_block: Some(DisplayMode::Source),
+                ..DisplayOverrides::default()
+            },
+            "```\nplain\n```\n"
+        ),
+        "```\nplain\n```\n"
+    );
+
+    // A link is written out as markdown, unstyled.
+    assert_eq!(
+        render_with(
+            DisplayMode::Rendered,
+            DisplayOverrides {
+                link: Some(DisplayMode::Source),
+                ..DisplayOverrides::default()
+            },
+            "[a](https://b.example)"
+        ),
+        "[a](https://b.example)\n"
+    );
+
+    // A table is a markdown table, with plain pipes and a plain header.
+    assert_eq!(
+        render_with(
+            DisplayMode::Rendered,
+            DisplayOverrides {
+                table: Some(DisplayMode::Source),
+                ..DisplayOverrides::default()
+            },
+            "| a | b |\n|---|---|\n| c | d |\n"
+        ),
+        "| a   | b   |\n|-----|-----|\n| c   | d   |\n"
+    );
+}
+
+#[test]
+fn an_element_shown_rendered_in_source_markdown_looks_as_it_does_rendered() {
+    assert_eq!(
+        render_with(
+            DisplayMode::Source,
+            DisplayOverrides {
+                inline_code: Some(DisplayMode::Rendered),
+                ..DisplayOverrides::default()
+            },
+            "**a** `x`"
+        ),
+        format!("\x1b[1m**a**\x1b[22m {CODE_FG}{CODE_BG} x \x1b[39m\x1b[49m\n")
+    );
+
+    assert_eq!(
+        render_with(
+            DisplayMode::Source,
+            DisplayOverrides {
+                code_block: Some(DisplayMode::Rendered),
+                ..DisplayOverrides::default()
+            },
+            "```\nplain\n```\n"
+        ),
+        format!("{CODE_BG}\x1b[0m\n{CODE_BG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n")
+    );
+}
+
+#[test]
+fn a_streamed_code_block_follows_its_own_display_mode() {
+    let formatter = rendered_formatter().display_overrides(DisplayOverrides {
+        code_block: Some(DisplayMode::Source),
+        ..DisplayOverrides::default()
+    });
+    let mut state = formatter.begin_code_block("");
+
+    assert_eq!(
+        formatter.render_code_block_start("```", "", None, 0),
+        "```\n"
+    );
+    assert_eq!(
+        formatter.render_code_line("plain\n", &mut state, None, 0),
+        "plain\n"
+    );
+    assert_eq!(formatter.render_code_block_end("```", None, 0), "```\n");
+}
+
+#[test]
+fn a_code_block_background_override_replaces_the_one_from_the_theme() {
+    let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
+        code_block: CodeBlockStyles {
+            background: Some(Color::Ansi256(236)),
+            ..CodeBlockStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    });
+
+    assert_eq!(
+        formatter.format_terminal("```\nplain\n```\n").unwrap(),
+        "\x1b[48;5;236m\x1b[0m\n\x1b[48;5;236mplain\x1b[0m\n\x1b[48;5;236m\x1b[0m\n"
     );
 }
 

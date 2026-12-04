@@ -196,6 +196,49 @@ impl HeadingStyles {
     }
 }
 
+/// Styles for a task list item's checkbox.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TaskCheckboxStyles {
+    /// The checkbox of a checked item.
+    pub checked: Style,
+    /// The checkbox of an unchecked item.
+    pub unchecked: Style,
+}
+
+impl TaskCheckboxStyles {
+    /// These styles with each one overlaid by its counterpart in `over`.
+    #[must_use]
+    pub fn overlay(self, over: Self) -> Self {
+        Self {
+            checked: self.checked.overlay(over.checked),
+            unchecked: self.unchecked.overlay(over.unchecked),
+        }
+    }
+}
+
+/// Styles for a code block.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CodeBlockStyles {
+    /// The background a code block shown without its fences sits on.
+    ///
+    /// Without one, the code block keeps its fences.
+    pub background: Option<Color>,
+    /// The line that names the language of a code block shown without its
+    /// fences.
+    pub label: Style,
+}
+
+impl CodeBlockStyles {
+    /// These styles with each attribute `over` sets replaced by `over`'s value.
+    #[must_use]
+    pub fn overlay(self, over: Self) -> Self {
+        Self {
+            background: over.background.or(self.background),
+            label: self.label.overlay(over.label),
+        }
+    }
+}
+
 /// Styles for a blockquote.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BlockquoteStyles {
@@ -207,13 +250,55 @@ pub struct BlockquoteStyles {
     pub body: Style,
 }
 
+impl BlockquoteStyles {
+    /// These styles with each one overlaid by its counterpart in `over`.
+    #[must_use]
+    pub fn overlay(self, over: Self) -> Self {
+        Self {
+            marker: self.marker.overlay(over.marker),
+            body: self.body.overlay(over.body),
+        }
+    }
+}
+
 /// Styles for a link.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LinkStyles {
     /// The link's label.
-    pub text: Style,
+    pub label: Style,
     /// The link's destination, where it is shown apart from the label.
     pub url: Style,
+}
+
+impl LinkStyles {
+    /// These styles with each one overlaid by its counterpart in `over`.
+    #[must_use]
+    pub fn overlay(self, over: Self) -> Self {
+        Self {
+            label: self.label.overlay(over.label),
+            url: self.url.overlay(over.url),
+        }
+    }
+}
+
+/// Styles for a table.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TableStyles {
+    /// The lines between the columns and under the header.
+    pub border: Style,
+    /// The text of the header row.
+    pub header: Style,
+}
+
+impl TableStyles {
+    /// These styles with each one overlaid by its counterpart in `over`.
+    #[must_use]
+    pub fn overlay(self, over: Self) -> Self {
+        Self {
+            border: self.border.overlay(over.border),
+            header: self.header.overlay(over.header),
+        }
+    }
 }
 
 /// Override stylesheet for markdown elements emitted by the terminal renderer.
@@ -224,18 +309,20 @@ pub struct LinkStyles {
 pub struct MarkdownStyleSheet {
     /// Heading text, per level.
     pub heading: HeadingStyles,
-    /// The `#` characters that open a heading, per level.
+    /// The marker that opens a heading, per level.
     pub heading_marker: HeadingStyles,
     /// The marker that opens a bullet list item.
     pub bullet_marker: Style,
     /// The number that opens an ordered list item.
     pub ordered_marker: Style,
+    /// The checkbox of a task list item.
+    pub task_checkbox: TaskCheckboxStyles,
     /// Inline code spans.
     pub inline_code: Style,
     /// Inline and display math spans (`$..$`, `$$..$$`).
     pub math: Style,
-    /// The language label of a fenced code block shown without its fences.
-    pub code_fence: Style,
+    /// Code blocks.
+    pub code_block: CodeBlockStyles,
     /// Blockquotes.
     pub blockquote: BlockquoteStyles,
     /// Links.
@@ -250,6 +337,8 @@ pub struct MarkdownStyleSheet {
     pub underline: Style,
     /// Struck-through text (`~~text~~`).
     pub strikethrough: Style,
+    /// Tables.
+    pub table: TableStyles,
 }
 
 impl MarkdownStyleSheet {
@@ -261,22 +350,18 @@ impl MarkdownStyleSheet {
             heading_marker: self.heading_marker.overlay(over.heading_marker),
             bullet_marker: self.bullet_marker.overlay(over.bullet_marker),
             ordered_marker: self.ordered_marker.overlay(over.ordered_marker),
+            task_checkbox: self.task_checkbox.overlay(over.task_checkbox),
             inline_code: self.inline_code.overlay(over.inline_code),
             math: self.math.overlay(over.math),
-            code_fence: self.code_fence.overlay(over.code_fence),
-            blockquote: BlockquoteStyles {
-                marker: self.blockquote.marker.overlay(over.blockquote.marker),
-                body: self.blockquote.body.overlay(over.blockquote.body),
-            },
-            link: LinkStyles {
-                text: self.link.text.overlay(over.link.text),
-                url: self.link.url.overlay(over.link.url),
-            },
+            code_block: self.code_block.overlay(over.code_block),
+            blockquote: self.blockquote.overlay(over.blockquote),
+            link: self.link.overlay(over.link),
             thematic_break: self.thematic_break.overlay(over.thematic_break),
             strong: self.strong.overlay(over.strong),
             emph: self.emph.overlay(over.emph),
             underline: self.underline.overlay(over.underline),
             strikethrough: self.strikethrough.overlay(over.strikethrough),
+            table: self.table.overlay(over.table),
         }
     }
 }

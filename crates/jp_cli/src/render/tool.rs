@@ -79,7 +79,10 @@ pub struct ToolRenderer {
 
     /// Markdown formatter used for syntax highlighting code blocks in tool
     /// results.
-    formatter: Formatter,
+    ///
+    /// Boxed: a formatter holds a theme and a style for every markdown element,
+    /// and a renderer is part of the state of the turn it renders.
+    formatter: Box<Formatter>,
 
     /// Tools not yet permanently displayed, in registration order.
     pending: Vec<PendingTool>,
@@ -138,11 +141,13 @@ pub struct ToolRenderer {
 
 impl ToolRenderer {
     pub fn new(channel: ErrChannel, config: StyleConfig) -> Self {
-        let formatter = Formatter::new().theme(if channel.pretty_printing_enabled() {
-            config.markdown.theme.as_deref()
-        } else {
-            None
-        });
+        let formatter = Box::new(
+            Formatter::new().theme(if channel.pretty_printing_enabled() {
+                config.markdown.theme.as_deref()
+            } else {
+                None
+            }),
+        );
 
         Self {
             channel,

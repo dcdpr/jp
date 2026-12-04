@@ -53,13 +53,13 @@ use std::{
 use crossterm::style::Stylize as _;
 use jp_config::style::{
     StyleConfig,
-    markdown::MarkdownDisplay,
     reasoning::{ReasoningDisplayConfig, TruncateChars},
 };
 use jp_conversation::event::ChatResponse;
 use jp_md::{
     buffer::{Buffer, Event, Fixups},
-    format::{CodeBlockState, DisplayMode, Formatter, TerminalOptions, render_separator},
+    display::{DisplayMode, DisplayOverrides},
+    format::{CodeBlockState, Formatter, TerminalOptions, render_separator},
     theme,
 };
 use jp_printer::{
@@ -73,7 +73,7 @@ use jp_term::{
 use tracing::warn;
 
 use super::tool::output_lines;
-use crate::format::{markdown_style_sheet, sanitize_mode, to_md_color};
+use crate::format::{markdown, sanitize_mode};
 
 /// The kind of content last pushed into the renderer.
 ///
@@ -192,7 +192,11 @@ impl WindowBlock {
 /// text).
 pub struct ChatRenderer {
     buffer: Buffer,
-    formatter: Formatter,
+    /// Lays out content written to the transcript.
+    ///
+    /// Boxed: a formatter holds a theme and a style for every markdown element,
+    /// and a renderer is part of the state of the turn it renders.
+    formatter: Box<Formatter>,
     printer: Arc<Printer>,
     /// Which flow this renderer belongs to, deciding the channel its turn
     /// framing goes out on.
@@ -228,7 +232,7 @@ pub struct ChatRenderer {
     ///
     /// `None` when this renderer never opens a window: in a replay, or with
     /// `style.reasoning.window.rows` off.
-    window_formatter: Option<Formatter>,
+    window_formatter: Option<Box<Formatter>>,
     /// How long reasoning chrome stays off screen after it is claimed.
     region_delay: Duration,
     /// The blank-line separator owed before the next rendered content, if any.
@@ -1585,7 +1589,7 @@ fn region_fill(width: OutputWidth) -> BackgroundFill {
 }
 
 /// Build the formatter for content written to the transcript on stdout.
-fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Formatter {
+fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatter> {
     let width = printer.output_width();
 
     formatter_from_config(
@@ -1607,7 +1611,7 @@ fn formatter_from_config(
     pretty: bool,
     terminal_width: Option<u16>,
     code_fill: BackgroundFill,
-) -> Formatter {
+) -> Box<Formatter> {
     let theme_name = if pretty {
         config.markdown.theme.as_deref()
     } else {
@@ -1620,24 +1624,37 @@ fn formatter_from_config(
     }
 
     // Rendered markdown leaves styling to say what the syntax characters said.
-    // Output without styling has nothing to say it with, so it stays source.
-    let display_mode = match config.markdown.display {
-        MarkdownDisplay::Rendered if pretty => DisplayMode::Rendered,
-        MarkdownDisplay::Rendered | MarkdownDisplay::Source => DisplayMode::Source,
+    // Output without styling has nothing to say it with, so it stays source,
+    // whatever the display and the elements are set to.
+    let (display_mode, display_overrides) = if pretty {
+        (
+            markdown::display_mode(config.markdown.display),
+            markdown::display_overrides(&config.markdown),
+        )
+    } else {
+        (DisplayMode::Source, DisplayOverrides::default())
     };
 
-    let mut style_sheet = markdown_style_sheet(&config.markdown);
-    style_sheet.inline_code.bg = config.inline_code.background.map(to_md_color);
+    // `style.inline_code.background` is the older of the two settings for the
+    // background of inline code, so the element's own setting goes first.
+    let mut style_sheet = markdown::style_sheet(&config.markdown);
+    style_sheet.inline_code.bg = style_sheet
+        .inline_code
+        .bg
+        .or(config.inline_code.background.map(markdown::color));
 
-    Formatter::with_width(wrap_width(config, terminal_width))
+    let formatter = Formatter::with_width(wrap_width(config, terminal_width))
         .terminal_width(terminal_width.map_or(0, usize::from))
         .table_max_column_width(config.markdown.table_max_column_width)
         .table_continuation_edge(config.markdown.table_continuation_edge)
         .theme(theme_name)
         .pretty_hr(pretty && config.markdown.hr_style.is_line())
         .display_mode(display_mode)
+        .display_overrides(display_overrides)
         .code_fill(code_fill)
-        .style_sheet(style_sheet)
+        .style_sheet(style_sheet);
+
+    Box::new(formatter)
 }
 
 #[cfg(test)]

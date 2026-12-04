@@ -1,0 +1,151 @@
+//! The markdown style configuration, as the types `jp_md` renders with.
+//!
+//! [`style_sheet`] and [`display_overrides`] read `style.markdown.elements`:
+//! the first takes each element's colors and text attributes, the second the
+//! characters it is written with.
+
+use jp_config::{
+    style::markdown::{
+        MarkdownConfig, MarkdownDisplay,
+        elements::{ElementStyleConfig, HeadingMarkersConfig, HeadingStylesConfig, Intensity},
+    },
+    types::color::Color,
+};
+use jp_md::{
+    display::{DisplayMode, DisplayOverrides, HeadingMarkers},
+    style::{
+        BlockquoteStyles, CodeBlockStyles, Color as MdColor, HeadingStyles,
+        Intensity as MdIntensity, LinkStyles, MarkdownStyleSheet, Style, TableStyles,
+        TaskCheckboxStyles,
+    },
+};
+
+/// The display mode a `style.markdown.display` value names.
+pub(crate) const fn display_mode(display: MarkdownDisplay) -> DisplayMode {
+    match display {
+        MarkdownDisplay::Source => DisplayMode::Source,
+        MarkdownDisplay::Rendered => DisplayMode::Rendered,
+    }
+}
+
+/// A configured color, as a [`jp_md::style::Color`].
+pub(crate) const fn color(color: Color) -> MdColor {
+    match color {
+        Color::Ansi256(n) => MdColor::Ansi256(n),
+        Color::Rgb { r, g, b } => MdColor::Rgb { r, g, b },
+    }
+}
+
+/// The colors and text attributes set for each element under
+/// `style.markdown.elements`.
+pub(crate) fn style_sheet(markdown: &MarkdownConfig) -> MarkdownStyleSheet {
+    let elements = &markdown.elements;
+
+    MarkdownStyleSheet {
+        heading: heading_styles(&elements.heading),
+        heading_marker: heading_marker_styles(&elements.heading_marker),
+        bullet_marker: style(&elements.bullet_marker.style()),
+        ordered_marker: style(&elements.ordered_marker),
+        task_checkbox: TaskCheckboxStyles {
+            checked: style(&elements.task_checkbox.checked.style()),
+            unchecked: style(&elements.task_checkbox.unchecked.style()),
+        },
+        inline_code: style(&elements.inline_code.style()),
+        math: style(&elements.math),
+        code_block: CodeBlockStyles {
+            background: elements.code_block.bg.map(color),
+            label: style(&elements.code_block.label),
+        },
+        blockquote: BlockquoteStyles {
+            marker: style(&elements.blockquote.marker.style()),
+            body: style(&elements.blockquote.body),
+        },
+        link: LinkStyles {
+            label: style(&elements.link.label),
+            url: style(&elements.link.url),
+        },
+        thematic_break: style(&elements.thematic_break),
+        strong: style(&elements.strong.style()),
+        emph: style(&elements.emph.style()),
+        underline: style(&elements.underline.style()),
+        strikethrough: style(&elements.strikethrough.style()),
+        table: TableStyles {
+            border: style(&elements.table.border),
+            header: style(&elements.table.header),
+        },
+    }
+}
+
+/// The characters set for each element under `style.markdown.elements`: the
+/// text of its marker, or the display it is shown in.
+pub(crate) fn display_overrides(markdown: &MarkdownConfig) -> DisplayOverrides {
+    let elements = &markdown.elements;
+    let heading = &elements.heading_marker;
+
+    DisplayOverrides {
+        heading_marker: HeadingMarkers {
+            h1: heading.h1.text.clone(),
+            h2: heading.h2.text.clone(),
+            h3: heading.h3.text.clone(),
+            h4: heading.h4.text.clone(),
+            h5: heading.h5.text.clone(),
+            h6: heading.h6.text.clone(),
+        },
+        bullet_marker: elements.bullet_marker.text.clone(),
+        quote_marker: elements.blockquote.marker.text.clone(),
+        checked: elements.task_checkbox.checked.text.clone(),
+        unchecked: elements.task_checkbox.unchecked.text.clone(),
+        strong: elements.strong.display.map(display_mode),
+        emph: elements.emph.display.map(display_mode),
+        underline: elements.underline.display.map(display_mode),
+        strikethrough: elements.strikethrough.display.map(display_mode),
+        inline_code: elements.inline_code.display.map(display_mode),
+        code_block: elements.code_block.display.map(display_mode),
+        link: elements.link.display.map(display_mode),
+        table: elements.table.display.map(display_mode),
+    }
+}
+
+/// The colors and text attributes of one element.
+fn style(config: &ElementStyleConfig) -> Style {
+    Style {
+        fg: config.fg.map(color),
+        bg: config.bg.map(color),
+        intensity: config.intensity.map(|intensity| match intensity {
+            Intensity::Normal => MdIntensity::Normal,
+            Intensity::Bold => MdIntensity::Bold,
+            Intensity::Dim => MdIntensity::Dim,
+        }),
+        italic: config.italic,
+        underline: config.underline,
+        strikethrough: config.strikethrough,
+    }
+}
+
+/// The colors and text attributes of heading text, per level.
+fn heading_styles(config: &HeadingStylesConfig) -> HeadingStyles {
+    HeadingStyles {
+        h1: style(&config.h1),
+        h2: style(&config.h2),
+        h3: style(&config.h3),
+        h4: style(&config.h4),
+        h5: style(&config.h5),
+        h6: style(&config.h6),
+    }
+}
+
+/// The colors and text attributes of heading markers, per level.
+fn heading_marker_styles(config: &HeadingMarkersConfig) -> HeadingStyles {
+    HeadingStyles {
+        h1: style(&config.h1.style()),
+        h2: style(&config.h2.style()),
+        h3: style(&config.h3.style()),
+        h4: style(&config.h4.style()),
+        h5: style(&config.h5.style()),
+        h6: style(&config.h6.style()),
+    }
+}
+
+#[cfg(test)]
+#[path = "markdown_tests.rs"]
+mod tests;

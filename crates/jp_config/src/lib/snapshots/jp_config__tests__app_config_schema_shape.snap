@@ -1552,9 +1552,242 @@ style: StyleConfig
   markdown: MarkdownConfig
     display?: "source" | "rendered"
     elements: ElementsConfig
+      blockquote: BlockquoteStyleConfig
+        body: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+        marker: MarkerStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          text: string | null
+          underline: bool | null
+      bullet_marker: MarkerStyleConfig
+        bg: int | string | null
+        fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | null
+        italic: bool | null
+        strikethrough: bool | null
+        text: string | null
+        underline: bool | null
+      code_block: CodeBlockStyleConfig
+        bg: int | string | null
+        display: "source" | "rendered" | null
+        label: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+      emph: SpanStyleConfig
+        bg: int | string | null
+        display: "source" | "rendered" | null
+        fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | null
+        italic: bool | null
+        strikethrough: bool | null
+        underline: bool | null
+      heading: HeadingStylesConfig
+        h1: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+        h2: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+        h3: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+        h4: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+        h5: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+        h6: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+      heading_marker: HeadingMarkersConfig
+        h1: MarkerStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          text: string | null
+          underline: bool | null
+        h2: MarkerStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          text: string | null
+          underline: bool | null
+        h3: MarkerStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          text: string | null
+          underline: bool | null
+        h4: MarkerStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          text: string | null
+          underline: bool | null
+        h5: MarkerStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          text: string | null
+          underline: bool | null
+        h6: MarkerStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          text: string | null
+          underline: bool | null
+      inline_code: SpanStyleConfig
+        bg: int | string | null
+        display: "source" | "rendered" | null
+        fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | null
+        italic: bool | null
+        strikethrough: bool | null
+        underline: bool | null
+      link: LinkStyleConfig
+        display: "source" | "rendered" | null
+        label: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+        url: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
       math: ElementStyleConfig
         bg: int | string | null
         fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | null
+        italic: bool | null
+        strikethrough: bool | null
+        underline: bool | null
+      ordered_marker: ElementStyleConfig
+        bg: int | string | null
+        fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | null
+        italic: bool | null
+        strikethrough: bool | null
+        underline: bool | null
+      strikethrough: SpanStyleConfig
+        bg: int | string | null
+        display: "source" | "rendered" | null
+        fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | null
+        italic: bool | null
+        strikethrough: bool | null
+        underline: bool | null
+      strong: SpanStyleConfig
+        bg: int | string | null
+        display: "source" | "rendered" | null
+        fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | null
+        italic: bool | null
+        strikethrough: bool | null
+        underline: bool | null
+      table: TableStyleConfig
+        border: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+        display: "source" | "rendered" | null
+        header: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
+      task_checkbox: TaskCheckboxConfig
+        checked: MarkerStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          text: string | null
+          underline: bool | null
+        unchecked: MarkerStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | null
+          italic: bool | null
+          strikethrough: bool | null
+          text: string | null
+          underline: bool | null
+      thematic_break: ElementStyleConfig
+        bg: int | string | null
+        fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | null
+        italic: bool | null
+        strikethrough: bool | null
+        underline: bool | null
+      underline: SpanStyleConfig
+        bg: int | string | null
+        display: "source" | "rendered" | null
+        fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | null
+        italic: bool | null
+        strikethrough: bool | null
+        underline: bool | null
     hr_style?: "markdown" | "line"
     table_continuation_edge?: bool
     table_max_column_width?: int
