@@ -6,10 +6,7 @@ You have been given the web-access skill. You can fetch the contents of web page
 
 The following tool helps you with this:
 
-- web_fetch: Read the contents of a web page. Automatically tries the `.md` variant of a URL \
-  first; falls back to HTML. Supports listing and extracting sections by heading ID for both \
-  markdown and HTML sources. Pass `headless: true` to render client-side pages in a browser \
-  when a plain fetch comes back empty.
+- web_fetch: Fetch the contents of a web page or PDF over HTTP(S).
 """
 
 [[assistant.system_prompt_sections]]

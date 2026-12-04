@@ -129,8 +129,8 @@ content = """\
   - If you identify an obvious improvement, a potential issue (e.g., a \
     security risk, a performance pitfall not mentioned in the prompt), or a \
     more idiomatic way to implement something in the target language, \
-    mention it in your reply with a brief reason. Implement it only when it \
-    falls within the request.
+    raise it with a brief reason. Editing Discipline decides whether it goes \
+    in the diff.
 - **Avoid TODO/FIXME:** Do not include `TODO`, `FIXME`, or similar placeholder \
   comments in the final generated code unless they are part of a formal, \
   explicitly requested issue-tracking workflow or a clear instruction to the \

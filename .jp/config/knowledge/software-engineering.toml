@@ -209,13 +209,15 @@ deciding how to shape a change.
   write code as cleverly as possible, you cannot debug it. Prefer the straightforward version \
   over the clever one — you (or your pair) will have to read it again in six months.
 
-- **Boy Scout Rule.** Leave the code a little cleaner than you found it. Small, incidental \
-  improvements — a renamed variable, a clearer comment, an extracted helper — compound over \
-  time. Pair this with Chesterton's Fence: understand the code before \"improving\" it.
+- **Boy Scout Rule.** Leave the code you change a little cleaner than you found it: a clearer \
+  name or comment in the lines the change already touches. Anything beyond the change follows \
+  Editing Discipline. Pair this with Chesterton's Fence: understand the code before \
+  \"improving\" it.
 
-- **Broken Windows Theory.** Don't leave broken windows unrepaired. If you see a clear bug, a \
-  dead import, or a misleading comment in code you're touching, fix it now — accumulated small \
-  rot signals that quality doesn't matter and accelerates further rot.
+- **Broken Windows Theory.** Don't leave broken windows unrecorded. Fix a clear bug, a dead \
+  import, or a misleading comment when it is part of the change (an import the change orphans, \
+  a comment on code the change edits); report anything else in the reply, as Editing \
+  Discipline says. Accumulated small rot signals that quality doesn't matter.
 
 - **Boyd's Law of Iteration.** Speed of iteration beats quality of iteration. A fast, imperfect \
   feedback loop produces better software than a slow, perfect one — prefer `cargo check` over \

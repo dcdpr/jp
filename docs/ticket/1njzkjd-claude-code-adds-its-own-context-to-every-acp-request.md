@@ -42,6 +42,9 @@ include them.
       if the addition comes from `claude-agent-acp` or Claude Code.
 - [ ] Re-record the ACP cassette and verify that the request no longer carries
       the removed content.
+- [ ] Compare `systemPrompt.prompt` in the `session/new` metadata JP sends with
+      the system field of the retained `api-request-blob`, to tell whether the
+      repeated first paragraph comes from JP's config or from Claude Code.
 
 ## Comments
 
@@ -50,12 +53,16 @@ include them.
 - **From**: jp
 - **Date**: 2026-12-04T14:24:50Z
 
-A third addition, seen in a `dev` persona conversation on the ACP route: the
-system prompt opens with `You are a Claude agent, built on Anthropic's Claude
-Agent SDK.` glued directly to JP's own system prompt (no separator), and JP's
-`assistant.system_prompt` text ("You are Jean-Pierre, ...") then appears a
-second time after a blank line.
-JP passes that text once, as `CustomPrompt::Custom` in `acp/options.rs`, so the
-prefix and probably the duplicate come from Claude Code or `claude-agent-acp`.
-I have not confirmed the duplicate against a retained `api-request-blob`; worth
-checking alongside the other two additions.
+A third addition, seen in the system prompt the model received in a `dev`
+persona conversation on the ACP route (branch `fix-search`, 2026-12-04; no
+`api-request-blob` was retained). The prompt opens with `You are a Claude
+agent, built on Anthropic's Claude Agent SDK.` glued directly to the first
+paragraph of JP's `assistant.system_prompt` ("You are Jean-Pierre, ..."), with
+no separator. The full system prompt then follows after a blank line, starting
+with that paragraph again. Only the first paragraph repeats; the sections
+appear once.
+JP's request path sends the value once: `thread.rs` pushes `system_prompt`
+once, `acp/transcript.rs` joins the system blocks, and `acp/options.rs` sends
+the joined string as `CustomPrompt::Custom`. The prefix is not JP's. Whether
+the value JP sends already holds the paragraph twice is unchecked; the new
+checklist item covers it.
