@@ -437,4 +437,4 @@ tool B start    ─▶ capture region[B] = None  (followed a message)
 - `crates/jp_config/src/style/reasoning.rs`: reasoning style config.
 
 [RFD 048]: 048-four-channel-output-model.md
-[RFD 084]: 084-configurable-markdown-element-coloring.md
+[RFD 084]: 084-markdown-display-modes-and-element-styling.md
