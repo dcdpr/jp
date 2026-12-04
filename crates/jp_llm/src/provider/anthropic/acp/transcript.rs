@@ -43,11 +43,10 @@ pub(super) struct PreparedRequest {
     pub thinking: Option<ExtendedThinking>,
     pub effort: Option<Effort>,
     pub schema: Option<JsonOutputFormat>,
-    /// JP names of the tools the session advertises through the `jp` MCP
-    /// server.
+    /// Unprefixed JP names of the tools advertised through the `jp` MCP server.
     ///
-    /// Empty for `ToolChoice::None`: Claude Code has no way to list a tool and
-    /// forbid calling it, so the session lists none.
+    /// Empty when `ToolChoice::None` is set: Claude Code cannot list a tool
+    /// while forbidding calls to it, so the session advertises none.
     pub tools: Vec<String>,
 }
 
@@ -196,9 +195,9 @@ impl PreparedRequest {
     }
 }
 
-/// Flatten the Anthropic system blocks into the one prompt Claude Code accepts.
+/// Flatten Anthropic system blocks into a single system prompt string.
 ///
-/// Appends [`TOOL_NAME_NOTE`] when the session advertises tools.
+/// Appends [`TOOL_NAME_NOTE`] when `advertises_tools` is true.
 fn system_prompt(system: Option<System>, advertises_tools: bool) -> String {
     let mut prompt = match system {
         Some(System::String(text)) => text,

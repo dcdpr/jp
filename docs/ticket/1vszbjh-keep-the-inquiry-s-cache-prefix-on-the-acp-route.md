@@ -16,8 +16,8 @@ On the HTTP route that works: the API keeps the tools in the prefix and refuses
 to call them.
 
 On the ACP route it does not.
-Claude Code has no tool-choice option: a tool it lists can be called, and a call
-can only be denied after the model makes it.
+Claude Code has no tool-choice option: any listed tool can be called, and calls
+can only be denied after the model invokes them.
 So `PreparedRequest::new`
 (`crates/jp_llm/src/provider/anthropic/acp/transcript.rs`) advertises no tools
 for `ToolChoice::None`, and the session registers no `jp` MCP server.
@@ -26,19 +26,19 @@ shares nothing with its turn and reads the whole conversation history uncached.
 
 The alternative is to keep the `jp` server registered for inquiry sessions and
 have JP's permission callback (every `mcp__jp__*` call already goes through it)
-reject any call made in one.
-That gets the cache back but makes `None` best effort: a call the model makes
-anyway costs a denied call and one more model round-trip, and the inquiry path
-has to handle a tool call it never sees today.
-The inquiry prompt already says the model cannot call tools, so this is expected
-to be rare, which is untested.
+reject any tool call during an inquiry.
+That restores the cache hit but makes `ToolChoice::None` best effort: if the
+model still attempts a tool call, it costs a denied call and an extra
+round-trip, and the inquiry path must handle tool calls.
+The inquiry prompt already instructs the model not to call tools, so this should
+be rare, though it is not yet tested.
 
-- [ ] Record an ACP inquiry with tools under the current behaviour and note its
+- [ ] Record an ACP inquiry with tools under the current behavior and note its
       `cache_read` and `cache_creation` tokens
 - [ ] Record the same inquiry with the `jp` server kept and calls denied, and
       compare
-- [ ] If the cache hit is real, make `PreparedRequest::tools` carry the parent's
-      tools for inquiries and deny calls in the permission callback; the
-      tool-name note follows `PreparedRequest::tools` and needs no change
-- [ ] Cover a tool call made during an inquiry: it is denied and the inquiry
-      still produces its answer
+- [ ] If this yields a cache hit, make `PreparedRequest::tools` carry the
+      parent's tools for inquiries and deny calls in the permission callback;
+      the tool-name note follows `PreparedRequest::tools` and needs no change
+- [ ] Add a test for a tool call made during an inquiry: verify it is denied and
+      the inquiry still produces its answer
