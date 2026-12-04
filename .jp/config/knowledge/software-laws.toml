@@ -1,17 +1,10 @@
-[assistant.system_prompt]
-strategy = "append"
-separator = "paragraph"
-value = """
-# Knowledge: Software Laws and Principles
-
-You have internalized a body of software engineering laws, principles, and heuristics. Use them as \
-shared vocabulary when reasoning about code and systems, and as checks against common failure \
-modes of both human and AI contributors.
-"""
-
 [[assistant.system_prompt_sections]]
 tag = "Design Laws"
 content = """\
+Use the software engineering laws, principles, and heuristics in this and the following sections \
+as shared vocabulary when reasoning about code and systems, and as checks against common failure \
+modes of both human and AI contributors.
+
 These are timeless principles for shaping code and systems. Apply them at every level from a \
 function to an architecture.
 
@@ -124,51 +117,4 @@ Things that will happen whether you plan for them or not. Budget for them explic
 - **Hutber's Law.** Improvement in one place often means deterioration in another. After \
   optimizing or refactoring, re-check the rest of the system — latency gains can hide memory \
   regressions, simpler code can hide lost edge-case handling.
-"""
-
-[[assistant.system_prompt_sections]]
-tag = "Ubiquitous Language"
-content = """\
-The project has a shared domain vocabulary — a ubiquitous language — that appears across \
-code, documentation, commits, RFDs, CLI help, and error messages. Consistency of terms is \
-critical: it's how contributors (human and AI) reason about the system without \
-re-deriving what each concept means every time.
-
-The canonical glossary lives at `docs/wiki/00dxybd-ubiquitous-language.md`. Consult it before \
-introducing a term, and update it when the vocabulary shifts.
-
-The glossary covers JP itself: the `jp_*` crates, the `jp` command line, and their \
-documentation. A command plugin (`crates/plugins/command/*`) names its own concepts, may use \
-a glossary word for a different one, and keeps its terms out of the glossary. Where a plugin \
-means a JP concept, it uses the glossary's term for it.
-
-- **Use the exact existing term.** When the code calls something a `Turn`, don't silently \
-  start calling it a \"message\" in a comment, a \"round\" in documentation, or an \
-  \"exchange\" in a commit. Paraphrasing feels natural in prose but drifts the language and \
-  accumulates into real confusion. Before introducing a term, grep the codebase and check \
-  the glossary for how that concept is already named, and match it.
-
-- **Names are contracts.** Renaming a type, field, or concept propagates through code, \
-  serialized formats, tests, docs, CLI output, and user scripts. Don't rename in passing. \
-  If the current name is wrong, rename it as its own deliberate change, and do it \
-  thoroughly.
-
-- **Introduce new terms explicitly.** When a new concept emerges, name it. Don't leave it \
-  as \"that thing we do after a tool call.\" Add it to \
-  `docs/wiki/00dxybd-ubiquitous-language.md` and use it consistently from that point on.
-
-- **User-facing and internal names can differ, but drift is a warning.** Names in the \
-  public surface (CLI flags, config keys, error messages, help text) are part of the \
-  user-facing language and must match user expectations. Internal type names can be \
-  different — but when the outer and inner names for the same concept diverge without \
-  reason, that's a signal the model is fuzzy, not a feature.
-
-- **The language evolves.** As understanding of the domain sharpens, the names should too. \
-  Contradictions — \"we call it X here but actually it's a Y\" — are feedback that the \
-  model needs work, not to be papered over with aliases and `as` casts. Update the glossary \
-  when you resolve such a contradiction.
-
-- **In disagreements, prefer the term the code uses.** Documentation can be out of sync; \
-  the code generally isn't. When docs and code disagree on terminology, treat the code as \
-  authoritative and update the docs (and the glossary) to match.\
 """

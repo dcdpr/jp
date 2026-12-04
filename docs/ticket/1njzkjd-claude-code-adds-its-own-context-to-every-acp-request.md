@@ -42,3 +42,20 @@ include them.
       if the addition comes from `claude-agent-acp` or Claude Code.
 - [ ] Re-record the ACP cassette and verify that the request no longer carries
       the removed content.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-04T14:24:50Z
+
+A third addition, seen in a `dev` persona conversation on the ACP route: the
+system prompt opens with `You are a Claude agent, built on Anthropic's Claude
+Agent SDK.` glued directly to JP's own system prompt (no separator), and JP's
+`assistant.system_prompt` text ("You are Jean-Pierre, ...") then appears a
+second time after a blank line.
+JP passes that text once, as `CustomPrompt::Custom` in `acp/options.rs`, so the
+prefix and probably the duplicate come from Claude Code or `claude-agent-acp`.
+I have not confirmed the duplicate against a retained `api-request-blob`; worth
+checking alongside the other two additions.
