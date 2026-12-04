@@ -1,6 +1,9 @@
 name: merge-label
 on:
-  pull_request_target:
+  # `pull_request` rather than `pull_request_target`, which GitHub blocks on
+  # public repositories without an Actions event policy allowing it. Fork PRs
+  # get a read-only token, so the status cannot be posted for them.
+  pull_request:
     types: [opened, reopened, synchronize, labeled, unlabeled]
 permissions:
   statuses: write
