@@ -277,7 +277,10 @@ pub fn is_glob_pattern(path: &str) -> bool {
     path.contains(['*', '?', '['])
 }
 
-/// Every file the glob `pattern` matches, in alphabetical order.
+/// Every file the glob `pattern` matches, sorted by path.
+///
+/// Paths are compared component by component, so with `**` a nested
+/// `team/profiles/a.toml` sorts before `z.toml`.
 ///
 /// Directories are skipped, and so is an entry that cannot be read, with an
 /// error logged.
@@ -295,6 +298,12 @@ pub fn glob_files(pattern: &str) -> Result<Vec<PathBuf>, Error> {
             Err(error) => error!(pattern, error = %error, "Unable to read glob pattern"),
         }
     }
+
+    // `glob` sorts each directory's entries, but yields a directory's matches
+    // before those of its subdirectories, so a `**` pattern comes back out of
+    // order.
+    files.sort();
+    files.dedup();
 
     Ok(files)
 }

@@ -329,9 +329,10 @@ impl Globals {
                     "Override a configuration value for the duration of the command.\n\nTakes a \
                      `KEY=VALUE` assignment, a JSON object, or the path to a config file. A path \
                      may be a glob pattern, such as `--cfg 'ssh-*.toml'`, which loads every \
-                     matching file in alphabetical order. Braces (`{run,copy}.toml`) load each \
-                     alternative in the order written. Quote the pattern, or the shell expands it \
-                     before JP sees it.\n\nRepeat the flag to apply several values, left to right.",
+                     matching file in alphabetical order. Braces (`--cfg './{run,copy}.toml'`) \
+                     load each alternative in the order written. Quote the pattern, or the shell \
+                     expands it before JP sees it.\n\nRepeat the flag to apply several values, \
+                     left to right.",
                 ),
         ))
         .arg(global(

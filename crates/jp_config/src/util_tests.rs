@@ -779,6 +779,27 @@ fn test_glob_files_returns_files_in_alphabetical_order() {
     ]);
 }
 
+/// `glob` lists the matches in one directory before descending into its
+/// subdirectories, so a recursive pattern would yield `profiles/z.toml` before
+/// `profiles/team/profiles/a.toml`, and the nested file would win the merge.
+#[test]
+fn test_glob_files_sorts_recursive_matches() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    write_config(&root.join("profiles/z.toml"), "");
+    write_config(&root.join("profiles/team/profiles/a.toml"), "");
+
+    assert_eq!(
+        glob_files(root.join("**/profiles/*.toml").as_str()).unwrap(),
+        vec![
+            root.join("profiles/team/profiles/a.toml")
+                .into_std_path_buf(),
+            root.join("profiles/z.toml").into_std_path_buf(),
+        ]
+    );
+}
+
 #[test]
 fn test_glob_files_matching_nothing_is_empty() {
     let tmp = tempdir().unwrap();
