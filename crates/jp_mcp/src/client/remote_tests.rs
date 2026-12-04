@@ -1,0 +1,412 @@
+//! Connecting to MCP servers configured with `type = "http"`.
+
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+};
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    extract::Request,
+    http::{Method, Response, StatusCode},
+    routing::any,
+};
+use indexmap::IndexMap;
+use jp_config::providers::mcp::{HttpConfig, McpProviderConfig};
+use serde_json::{Value, json};
+use tokio::{net::TcpListener, runtime::Handle, task::JoinHandle};
+
+use crate::{
+    Client, Error,
+    client::{Startup, bearer_token, connect_http, parse_url},
+    id::{McpServerId, McpToolId},
+};
+
+fn http_config(url: &str, bearer_token_env: Option<&str>, optional: bool) -> HttpConfig {
+    HttpConfig {
+        url: url.to_owned(),
+        bearer_token_env: bearer_token_env.map(str::to_owned),
+        optional,
+        startup_timeout_secs: 10,
+    }
+}
+
+/// Requests a fake server received: the HTTP method, the JSON-RPC method of a
+/// POST, the `Authorization` header, and the JSON-RPC `params`.
+type Received = Arc<Mutex<Vec<(Method, Option<String>, Option<String>, Value)>>>;
+
+/// A minimal MCP server with one tool, `transactions`, that hands out the
+/// session id `session-1`.
+///
+/// When `token` is set, a request without `Authorization: Bearer <token>` is
+/// answered with `401`.
+async fn fake_server(token: Option<&'static str>) -> (String, Received, JoinHandle<()>) {
+    serve_fake(token, Some("session-1")).await
+}
+
+/// [`fake_server`], but stateless: no response carries an `Mcp-Session-Id`.
+async fn fake_stateless_server(token: Option<&'static str>) -> (String, Received, JoinHandle<()>) {
+    serve_fake(token, None).await
+}
+
+async fn serve_fake(
+    token: Option<&'static str>,
+    session: Option<&'static str>,
+) -> (String, Received, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let received = Received::default();
+
+    let router = Router::new().route(
+        "/mcp",
+        any({
+            let received = received.clone();
+            move |request: Request| answer(request, token, session, received.clone())
+        }),
+    );
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+
+    (url, received, task)
+}
+
+async fn answer(
+    request: Request,
+    token: Option<&str>,
+    session: Option<&str>,
+    received: Received,
+) -> Response<Body> {
+    let method = request.method().clone();
+    let auth = request
+        .headers()
+        .get("authorization")
+        .map(|value| value.to_str().unwrap().to_owned());
+    let body = to_bytes(request.into_body(), usize::MAX).await.unwrap();
+    let message: Option<Value> = serde_json::from_slice(&body).ok();
+    let rpc_method = message
+        .as_ref()
+        .and_then(|message| message["method"].as_str())
+        .map(str::to_owned);
+    let params = message
+        .as_ref()
+        .map_or(Value::Null, |message| message["params"].clone());
+    received
+        .lock()
+        .unwrap()
+        .push((method.clone(), rpc_method.clone(), auth.clone(), params));
+
+    let status = |status: StatusCode| Response::builder().status(status).body(Body::empty());
+    if let Some(token) = token
+        && auth != Some(format!("Bearer {token}"))
+    {
+        return status(StatusCode::UNAUTHORIZED).unwrap();
+    }
+    if method == Method::GET {
+        return status(StatusCode::METHOD_NOT_ALLOWED).unwrap();
+    }
+    if method == Method::DELETE {
+        return status(StatusCode::OK).unwrap();
+    }
+
+    let message = message.unwrap();
+    let result = match rpc_method.as_deref() {
+        Some("initialize") => json!({
+            "protocolVersion": message["params"]["protocolVersion"],
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "fake", "version": "0" },
+        }),
+        Some("tools/list") => json!({
+            "tools": [{
+                "name": "transactions",
+                "description": "List bank transactions.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": { "period": { "type": "string" } },
+                    "required": ["period"],
+                },
+            }],
+        }),
+        Some("tools/call") => json!({ "content": [{ "type": "text", "text": "ok" }] }),
+        // A notification gets no answer.
+        _ => return status(StatusCode::ACCEPTED).unwrap(),
+    };
+
+    let mut response = Response::builder().header("content-type", "application/json");
+    if let Some(session) = session {
+        response = response.header("mcp-session-id", session);
+    }
+    response
+        .body(Body::from(
+            json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }).to_string(),
+        ))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn every_request_carries_the_bearer_token() {
+    let (url, received, server) = fake_server(Some("secret")).await;
+
+    let service = connect_http(
+        &McpServerId::new("moneybird"),
+        &http_config(&url, Some("UNUSED"), false),
+        Some("secret".to_owned()),
+    )
+    .await
+    .unwrap();
+    let tools = service.peer().list_all_tools().await.unwrap();
+    service.cancel().await.unwrap();
+
+    assert_eq!(
+        tools
+            .iter()
+            .map(|tool| tool.name.as_ref())
+            .collect::<Vec<_>>(),
+        vec!["transactions"]
+    );
+    let received = received.lock().unwrap();
+    let posts: Vec<_> = received
+        .iter()
+        .filter(|(method, ..)| method == Method::POST)
+        .map(|(_, rpc, ..)| rpc.as_deref())
+        .collect();
+    assert_eq!(posts, vec![
+        Some("initialize"),
+        Some("notifications/initialized"),
+        Some("tools/list"),
+    ]);
+    assert!(
+        received
+            .iter()
+            .all(|(_, _, auth, _)| auth.as_deref() == Some("Bearer secret")),
+        "a request went out without the token: {received:?}"
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_stateless_server_needs_no_session() {
+    let (url, received, server) = fake_stateless_server(Some("secret")).await;
+    let service = connect_http(
+        &McpServerId::new("moneybird"),
+        &http_config(&url, None, false),
+        Some("secret".to_owned()),
+    )
+    .await
+    .unwrap();
+
+    let tools = service.peer().list_all_tools().await.unwrap();
+    service.cancel().await.unwrap();
+
+    assert_eq!(
+        tools
+            .iter()
+            .map(|tool| tool.name.as_ref())
+            .collect::<Vec<_>>(),
+        vec!["transactions"]
+    );
+    // Without a session there is no event stream to open (GET) and nothing to
+    // close (DELETE): every request is a POST.
+    let requests: Vec<_> = received
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(method, rpc, ..)| (method.to_string(), rpc.clone()))
+        .collect();
+    assert_eq!(requests, vec![
+        ("POST".to_owned(), Some("initialize".to_owned())),
+        (
+            "POST".to_owned(),
+            Some("notifications/initialized".to_owned())
+        ),
+        ("POST".to_owned(), Some("tools/list".to_owned())),
+    ]);
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_rejected_token_fails_the_handshake() {
+    let (url, _, server) = fake_server(Some("secret")).await;
+
+    let error = connect_http(
+        &McpServerId::new("moneybird"),
+        &http_config(&url, None, false),
+        Some("wrong".to_owned()),
+    )
+    .await
+    .expect_err("a 401 must fail the handshake");
+
+    let Error::InitializeError { cmd, error, stderr } = error else {
+        panic!("expected InitializeError, got: {error:?}");
+    };
+    assert_eq!(cmd, url);
+    assert_eq!(stderr, "");
+    // The text below comes from reqwest and rmcp; only the status is ours to
+    // pin.
+    assert!(error.contains("401"), "expected the status in: {error}");
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_tool_definition_comes_from_an_http_server() {
+    let (url, _, server) = fake_server(None).await;
+    let client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(http_config(&url, None, false)),
+    )]));
+
+    let tool = client
+        .get_tool(
+            &McpToolId::new("transactions"),
+            &McpServerId::new("moneybird"),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(tool.description.as_deref(), Some("List bank transactions."));
+    assert_eq!(
+        Value::Object(tool.input_schema.as_ref().clone()),
+        json!({
+            "type": "object",
+            "properties": { "period": { "type": "string" } },
+            "required": ["period"],
+        })
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_tool_call_sends_no_jp_metadata_to_an_http_server() {
+    let (url, received, server) = fake_server(None).await;
+    let server_id = McpServerId::new("moneybird");
+    let mut client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(http_config(&url, None, false)),
+    )]));
+    let mut startup = client
+        .run_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+    startup.joins.join_next().await.unwrap().unwrap().unwrap();
+
+    let meta = json!({ "computer.jp/context": { "root": "/Users/jean/work" } });
+    let result = client
+        .call_tool(
+            "transactions",
+            "moneybird",
+            &json!({ "period": "2026" }),
+            meta.as_object().cloned(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        serde_json::to_value(&result.content).unwrap(),
+        json!([{ "type": "text", "text": "ok" }])
+    );
+    let calls: Vec<_> = received
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, rpc, ..)| rpc.as_deref() == Some("tools/call"))
+        .map(|(.., params)| params.clone())
+        .collect();
+    // rmcp adds the progress token itself.
+    assert_eq!(calls, vec![json!({
+        "_meta": { "progressToken": 0 },
+        "name": "transactions",
+        "arguments": { "period": "2026" },
+    })]);
+    server.abort();
+}
+
+#[tokio::test]
+async fn an_unreachable_optional_http_server_is_skipped() {
+    // Port 1 is reserved and has no listener, so the connection is refused.
+    let server_id = McpServerId::new("moneybird");
+    let mut client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(http_config("http://127.0.0.1:1/mcp", None, true)),
+    )]));
+
+    let mut startup = client
+        .run_services(HashSet::from([server_id.clone()]), Handle::current())
+        .await
+        .unwrap();
+
+    let outcome = startup.joins.join_next().await.unwrap().unwrap().unwrap();
+    assert_eq!(outcome, Startup::Skipped(server_id.clone()));
+    assert!(!client.is_running(&server_id).await);
+}
+
+#[test]
+fn an_unset_token_variable_is_an_error() {
+    let config = http_config(
+        "https://example.com/mcp",
+        Some("JP_MCP_TESTS_NEVER_SET_BEARER_TOKEN"),
+        false,
+    );
+
+    let error = bearer_token(&McpServerId::new("moneybird"), &config).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "MCP server moneybird needs a bearer token in the environment variable \
+         JP_MCP_TESTS_NEVER_SET_BEARER_TOKEN, which is unset or empty"
+    );
+}
+
+#[test]
+fn no_token_variable_sends_no_token() {
+    let config = http_config("https://example.com/mcp", None, false);
+
+    let token = bearer_token(&McpServerId::new("moneybird"), &config).unwrap();
+
+    assert_eq!(token, None);
+}
+
+#[test]
+fn https_and_local_http_urls_are_accepted() {
+    let id = McpServerId::new("x");
+
+    for url in [
+        "https://moneybird.com/mcp/v1/read_only",
+        "http://localhost:8080/mcp",
+        "http://127.0.0.1:8080/mcp",
+        "http://[::1]:8080/mcp",
+    ] {
+        assert_eq!(parse_url(&id, url).unwrap().as_str(), url);
+    }
+}
+
+#[test]
+fn plain_http_to_another_host_is_rejected() {
+    let error = parse_url(&McpServerId::new("x"), "http://example.com/mcp").unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Invalid URL for MCP server x: http://example.com/mcp: plain `http` is only allowed for a \
+         server on this machine; use `https`"
+    );
+}
+
+#[test]
+fn other_schemes_are_rejected() {
+    let error = parse_url(&McpServerId::new("x"), "ws://example.com/mcp").unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Invalid URL for MCP server x: ws://example.com/mcp: unsupported scheme `ws`; use `https`"
+    );
+}
+
+#[test]
+fn an_unparseable_url_is_rejected() {
+    let error = parse_url(&McpServerId::new("x"), "moneybird.com/mcp").unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Invalid URL for MCP server x: moneybird.com/mcp: relative URL without a base"
+    );
+}
