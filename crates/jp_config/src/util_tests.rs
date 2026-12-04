@@ -740,8 +740,6 @@ fn test_expand_braces_literal_braces() {
     assert_eq!(expand_braces("{{a,b}}"), vec!["{a}", "{b}"]);
 }
 
-/// Each alternative of an `extends` entry is extended as if listed on its own,
-/// in the order written.
 #[test]
 fn test_load_partial_at_path_extends_brace_alternatives_in_written_order() {
     let tmp = tempdir().unwrap();
@@ -762,8 +760,6 @@ fn test_load_partial_at_path_extends_brace_alternatives_in_written_order() {
     assert_eq!(partial.conversation.start_local, Some(true));
 }
 
-/// A glob skips directories and returns its files in alphabetical order, the
-/// order the files are then merged in.
 #[test]
 fn test_glob_files_returns_files_in_alphabetical_order() {
     let tmp = tempdir().unwrap();
@@ -779,9 +775,9 @@ fn test_glob_files_returns_files_in_alphabetical_order() {
     ]);
 }
 
-/// `glob` lists the matches in one directory before descending into its
-/// subdirectories, so a recursive pattern would yield `profiles/z.toml` before
-/// `profiles/team/profiles/a.toml`, and the nested file would win the merge.
+/// `glob` yields a directory's matches before descending into subdirectories,
+/// so without sorting a recursive pattern would return `profiles/z.toml` before
+/// `profiles/team/profiles/a.toml`.
 #[test]
 fn test_glob_files_sorts_recursive_matches() {
     let tmp = tempdir().unwrap();
@@ -841,8 +837,6 @@ fn test_find_files_in_load_path_resolves_a_plain_segment() {
     ]);
 }
 
-/// Glob characters in the load path itself are matched literally: only the
-/// segment is a pattern.
 #[test]
 fn test_find_files_in_load_path_matches_the_load_path_literally() {
     let tmp = tempdir().unwrap();

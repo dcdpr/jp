@@ -247,9 +247,12 @@ fn load_cfg_entry<P: AsRef<Path>>(path: P) -> Result<Option<CfgEntry>> {
     Ok(Some(CfgEntry { reset, partial }))
 }
 
-/// The files a `--cfg` path names relative to the current directory: the path
-/// itself when it exists, or every file it matches as a glob pattern.
-fn direct_cfg_files(path: &Utf8Path) -> Result<Vec<PathBuf>> {
+/// Resolve a `--cfg` path relative to the current directory.
+///
+/// Returns the path itself when it exists on disk, or every file matching it as
+/// a glob pattern.
+/// Returns an empty list if the path does not exist and is not a glob pattern.
+fn resolve_direct_cfg_files(path: &Utf8Path) -> Result<Vec<PathBuf>> {
     if path.exists() {
         return Ok(vec![path.into()]);
     }
@@ -455,7 +458,7 @@ fn resolve_cfg_args(
     for field in &overrides[skip_until..] {
         match field {
             KeyValueOrPath::Path(path) => {
-                for path in cfg_path_alternatives(path) {
+                for path in expand_cfg_path_braces(path) {
                     resolved.extend(resolve_cfg_path(&path, base, workspace, fs)?);
                 }
             }
@@ -479,9 +482,10 @@ fn resolve_cfg_args(
     Ok(resolved)
 }
 
-/// The paths a `--cfg` path stands for: the path itself when it exists, or one
-/// per brace alternative (`{run,copy}.toml`), in the order written.
-fn cfg_path_alternatives(path: &Utf8Path) -> Vec<Utf8PathBuf> {
+/// Expand brace alternatives in a `--cfg` path in written order.
+///
+/// Returns the path literally when it already exists on disk.
+fn expand_cfg_path_braces(path: &Utf8Path) -> Vec<Utf8PathBuf> {
     if path.exists() {
         return vec![path.to_owned()];
     }
@@ -492,26 +496,26 @@ fn cfg_path_alternatives(path: &Utf8Path) -> Vec<Utf8PathBuf> {
         .collect()
 }
 
-/// Load the config files one `--cfg` path names.
+/// Load the config files matched by a single `--cfg` path.
 ///
-/// A path relative to the current directory is tried first, then each
+/// Checks relative to the current directory first, then each
 /// `config_load_paths` entry in every search root.
 /// Within a single root, the first load path that produces a match wins; across
 /// roots, all matches are collected for merging.
 ///
-/// Returns `None` when the files found yield no config entry.
+/// Returns `None` when matched files yield no config entry.
 ///
 /// # Errors
 ///
-/// Returns [`Error::MissingConfigFile`] when no file matches, or an error
-/// loading one that does.
+/// Returns [`Error::MissingConfigFile`] when no file matches, or propagates any
+/// error from loading a matched file.
 fn resolve_cfg_path(
     path: &Utf8Path,
     base: &PartialAppConfig,
     workspace: Option<&Workspace>,
     fs: Option<&FsStorageBackend>,
 ) -> Result<Option<ResolvedCfgArg>> {
-    let direct = direct_cfg_files(path)?;
+    let direct = resolve_direct_cfg_files(path)?;
     if !direct.is_empty() {
         let mut entries = Vec::new();
         for file in direct {

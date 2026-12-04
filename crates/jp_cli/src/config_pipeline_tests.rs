@@ -690,8 +690,6 @@ fn a_cfg_glob_loads_every_matching_file_in_alphabetical_order() {
     assert_eq!(partial.conversation.title.generate.auto, Some(false));
 }
 
-/// Braces load each alternative as its own `--cfg` value, in the order written
-/// rather than sorted.
 #[test]
 fn cfg_braces_load_each_alternative_in_written_order() {
     let tmp = camino_tempfile::tempdir().unwrap();

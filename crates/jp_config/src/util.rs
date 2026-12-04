@@ -136,14 +136,13 @@ pub fn find_file_in_load_path(
     Some(path)
 }
 
-/// Find every configuration file `segment` names in a load path.
+/// Find all configuration files matching `segment` within `load_path`.
 ///
-/// A segment holding a glob pattern (`ssh/*.toml`) names every file it matches,
-/// in alphabetical order, with no extension inferred.
-/// Only the segment is a pattern: glob characters in `load_path` match
-/// literally.
-/// Any other segment names at most the one file [`find_file_in_load_path`]
-/// resolves.
+/// When `segment` is a glob pattern (for example, `ssh/*.toml`), returns every
+/// matching file in alphabetical order without inferring file extensions.
+/// Only `segment` is treated as a pattern; glob characters in `load_path` are
+/// matched literally.
+/// Non-glob segments resolve at most one file via [`find_file_in_load_path`].
 ///
 /// # Errors
 ///
@@ -176,14 +175,14 @@ pub fn find_files_in_load_path(
     glob_files(pattern)
 }
 
-/// Expand the brace alternations in `pattern`, as a shell does.
+/// Expand shell-style brace alternations in `pattern`.
 ///
-/// `{a,b}` becomes one string per alternative, in the order written:
-/// `.foo/{run, copy}.toml` expands to `.foo/run.toml`, then `.foo/copy.toml`.
-/// Groups nest and repeat, and an alternative may be empty (`cfg{,.local}`).
+/// Each `{a,b}` group expands to one string per alternative in written order:
+/// `.foo/{run,copy}.toml` expands to `.foo/run.toml`, then `.foo/copy.toml`.
+/// Groups may nest or repeat, and an alternative may be empty (`cfg{,.local}`).
 /// Braces without a top-level comma, unbalanced braces, and braces inside a
-/// glob character class (`[{]`) are literal text.
-/// Glob patterns are left for the caller to match.
+/// glob character class (`[{]`) are treated as literal text.
+/// Glob characters are preserved unchanged for the caller to match.
 #[must_use]
 pub fn expand_braces(pattern: &str) -> Vec<String> {
     let Some((open, commas, close)) = find_alternation(pattern.as_bytes()) else {
@@ -204,15 +203,17 @@ pub fn expand_braces(pattern: &str) -> Vec<String> {
         .collect()
 }
 
-/// The first brace alternation in `bytes`: the offsets of its `{`, of its
-/// top-level commas, and of its `}`.
+/// Find the first brace alternation in `bytes`.
 ///
-/// All three are ASCII, so each offset is a `char` boundary.
+/// Returns the byte offsets of its opening `{`, top-level commas, and closing
+/// `}`.
+/// Because all three delimiters are ASCII, every returned offset is a valid
+/// UTF-8 `char` boundary.
 fn find_alternation(bytes: &[u8]) -> Option<(usize, Vec<usize>, usize)> {
     let mut idx = 0;
     while idx < bytes.len() {
         match bytes[idx] {
-            b'[' => idx = skip_class(bytes, idx),
+            b'[' => idx = skip_char_class(bytes, idx),
             b'{' => match alternation_at(bytes, idx) {
                 Some(found) => return Some(found),
                 None => idx += 1,
@@ -224,8 +225,8 @@ fn find_alternation(bytes: &[u8]) -> Option<(usize, Vec<usize>, usize)> {
     None
 }
 
-/// The alternation opened by the `{` at `open`, if it closes and has a
-/// top-level comma.
+/// Return the byte offsets `(open, commas, close)` for the brace alternation
+/// starting at `open`, or `None` if it is unclosed or has no top-level comma.
 fn alternation_at(bytes: &[u8], open: usize) -> Option<(usize, Vec<usize>, usize)> {
     let mut depth = 0_usize;
     let mut commas = vec![];
@@ -233,7 +234,7 @@ fn alternation_at(bytes: &[u8], open: usize) -> Option<(usize, Vec<usize>, usize
     while idx < bytes.len() {
         match bytes[idx] {
             b'[' => {
-                idx = skip_class(bytes, idx);
+                idx = skip_char_class(bytes, idx);
                 continue;
             }
             b'{' => depth += 1,
@@ -252,11 +253,13 @@ fn alternation_at(bytes: &[u8], open: usize) -> Option<(usize, Vec<usize>, usize
     None
 }
 
-/// The offset just past the glob character class opened at `open`, or the next
-/// offset when the class never closes and `[` is literal.
+/// Return the byte offset just past the glob character class starting at
+/// `open`.
 ///
-/// A `]` directly after `[` or `[!` belongs to the class, as `glob` reads it.
-fn skip_class(bytes: &[u8], open: usize) -> usize {
+/// If the class is unclosed, treats `[` as literal and returns `open + 1`.
+/// A `]` immediately after `[` or `[!` is part of the class, matching `glob`'s
+/// parsing rules.
+fn skip_char_class(bytes: &[u8], open: usize) -> usize {
     let mut idx = open + 1;
     if bytes.get(idx) == Some(&b'!') {
         idx += 1;
@@ -271,20 +274,20 @@ fn skip_class(bytes: &[u8], open: usize) -> usize {
         .map_or(open + 1, |end| idx + end + 1)
 }
 
-/// Whether `path` holds a glob pattern: a `*`, `?`, or `[`.
+/// Return `true` if `path` contains a glob metacharacter (`*`, `?`, or `[`).
 #[must_use]
 pub fn is_glob_pattern(path: &str) -> bool {
     path.contains(['*', '?', '['])
 }
 
-/// Every file the glob `pattern` matches, sorted by path.
+/// Return all files matching the glob `pattern`, sorted by path.
 ///
-/// Paths are compared component by component, so with `**` a nested
+/// Paths are compared component by component, so under `**` a nested
 /// `team/profiles/a.toml` sorts before `z.toml`.
 ///
-/// Directories are skipped, and so is an entry that cannot be read, with an
-/// error logged.
-/// A pattern that matches nothing returns an empty list.
+/// Directories are skipped.
+/// Unreadable entries are logged as errors and skipped.
+/// Returns an empty list if no files match.
 ///
 /// # Errors
 ///
@@ -728,8 +731,8 @@ fn resolve_extended_paths(
         return Ok(());
     };
 
-    // Braces are expanded before `root` is joined on, so a brace in the
-    // declaring file's directory stays literal.
+    // Expand braces before joining `root`, so braces in the declaring file's
+    // directory path stay literal.
     let alternatives = extends
         .into_iter()
         .flat_map(|path| expand_braces(path.as_str()));

@@ -313,45 +313,45 @@ file whose name would otherwise be read as a keyword:
 $ jp query --cfg @./NONE.toml "..."
 ```
 
-#### Glob Pattern
+#### Glob Patterns and Brace Expansion
 
 A path containing `*`, `?`, or `[` is a glob pattern.
-Every file it matches is loaded, in alphabetical order, so a later file
-overrides an earlier one:
+JP loads every matching file in alphabetical order, so later files override
+earlier ones:
 
 ```bash
 $ jp query --cfg '.jp/tools/ssh/*.toml' "..."
 ```
 
 Quote the pattern.
-Unquoted, the shell expands it into several arguments before `jp` runs, and
-only the first one is read as the `--cfg` value.
+If left unquoted, the shell expands the pattern into multiple arguments before
+`jp` runs, and `--cfg` reads only the first one.
 
-A pattern is matched against the current working directory first.
-If it matches nothing there, it is matched inside each `config_load_paths`
-directory, the same way a file name is (see below), except that no extension is
-added: `--cfg 'skill/*'` loads every file in `skill/`, whatever its extension.
-A pattern that matches no file anywhere is an error.
+JP matches the pattern against the current working directory first.
+If nothing matches there, it searches each `config_load_paths` directory without
+inferring file extensions: `--cfg 'skill/*'` loads every file in `skill/`,
+regardless of extension.
+A pattern that matches no files anywhere returns an error.
 
-Braces list alternatives, as in a shell.
-Each alternative is loaded as if it were its own `--cfg` value, in the order
-written, so the last one wins where they conflict:
+Braces expand shell-style alternatives.
+Each alternative is evaluated as its own `--cfg` value in the order written, so
+later alternatives override earlier ones:
 
 ```bash
 $ jp query --cfg '.jp/tools/ssh/{run,copy}.toml' "..."
 # same as: --cfg .jp/tools/ssh/run.toml --cfg .jp/tools/ssh/copy.toml
 ```
 
-An alternative that names no file is an error, just as a separate `--cfg` would
-be.
-Alternatives may themselves be names looked up in `config_load_paths`
-(`--cfg 'persona/{dev,review}'`) or glob patterns
-(`--cfg 'tools/{base,ssh/*}.toml'`).
-A value starting with `{` is read as a JSON object, so start a relative path
-with `./` or `@` when its first character is a brace.
+An alternative that matches no file returns an error, just like a separate
+`--cfg` flag.
+Alternatives can be `config_load_paths` names (`--cfg 'persona/{dev,review}'`)
+or glob patterns (`--cfg 'tools/{base,ssh/*}.toml'`).
+Because a value starting with `{` is parsed as a JSON object, prefix a relative
+path that starts with a brace using `./` or `@` (for example, `--cfg
+'./{run,copy}.toml'`).
 
-`extends` entries in a configuration file accept the same braces and glob
-patterns.
+`extends` entries in configuration files support the same glob patterns and
+brace expansion.
 
 #### Fuzzy Matching Configuration File Name
 
