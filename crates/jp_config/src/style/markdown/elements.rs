@@ -10,6 +10,10 @@
 //! [style.markdown.elements.heading.h1]
 //! fg = "red"
 //!
+//! # A second-level heading without the color it has by default.
+//! [style.markdown.elements.heading.h2]
+//! fg = "inherit"
+//!
 //! # `-` in front of list items.
 //! [style.markdown.elements.bullet_marker]
 //! text = "-"
@@ -28,7 +32,7 @@ use crate::{
     delta::{PartialConfigDelta, delta_opt, delta_opt_at, path},
     fill::FillDefaults,
     partial::ToPartial,
-    types::color::Color,
+    types::color::ElementColor,
 };
 
 /// Implement the config traits of an element config: assignment by key, the
@@ -130,6 +134,9 @@ pub enum Intensity {
 
     /// Dim.
     Dim,
+
+    /// As heavy as the surrounding text.
+    Inherit,
 }
 
 /// How each markdown element looks in the terminal.
@@ -274,6 +281,8 @@ element_config!(
 ///
 /// Every key is optional.
 /// One left unset keeps what `style.markdown.display` gives the element.
+/// A color or an intensity set to `inherit` drops what the display gives the
+/// element, and takes that of the surrounding text.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct ElementStyleConfig {
@@ -282,20 +291,25 @@ pub struct ElementStyleConfig {
     /// Accepts an ANSI 256-color index (e.g. `220`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#fabd2f"`).
-    pub fg: Option<Color>,
+    /// `"default"` is the terminal's own text color, and `"inherit"` the color
+    /// of the surrounding text.
+    pub fg: Option<ElementColor>,
 
     /// Background color.
     ///
     /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#3c3836"`).
-    pub bg: Option<Color>,
+    /// `"default"` is the terminal's own background, and `"inherit"` the
+    /// background of the surrounding text.
+    pub bg: Option<ElementColor>,
 
     /// How heavily the text is drawn.
     ///
     /// - `bold`: Bold.
     /// - `dim`: Dim.
     /// - `normal`: Neither, even inside text that is bold or dim.
+    /// - `inherit`: As heavy as the surrounding text.
     pub intensity: Option<Intensity>,
 
     /// Whether the text is italic.
@@ -325,6 +339,10 @@ element_config!(
 ///
 /// Every key is optional.
 /// One left unset keeps what `style.markdown.display` gives the marker.
+///
+/// A marker with a color or a text attribute of its own takes only the
+/// background of the text it sits in.
+/// Set `fg` or `intensity` to `inherit` to take those from that text too.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct MarkerStyleConfig {
@@ -340,20 +358,25 @@ pub struct MarkerStyleConfig {
     /// Accepts an ANSI 256-color index (e.g. `220`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#fabd2f"`).
-    pub fg: Option<Color>,
+    /// `"default"` is the terminal's own text color, and `"inherit"` the color
+    /// of the surrounding text.
+    pub fg: Option<ElementColor>,
 
     /// Background color.
     ///
     /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#3c3836"`).
-    pub bg: Option<Color>,
+    /// `"default"` is the terminal's own background, and `"inherit"` the
+    /// background of the surrounding text.
+    pub bg: Option<ElementColor>,
 
     /// How heavily the marker is drawn.
     ///
     /// - `bold`: Bold.
     /// - `dim`: Dim.
     /// - `normal`: Neither.
+    /// - `inherit`: As heavy as the surrounding text.
     pub intensity: Option<Intensity>,
 
     /// Whether the marker is italic.
@@ -399,6 +422,8 @@ element_config!(
 /// text attributes.
 ///
 /// Every key is optional.
+/// A color or an intensity set to `inherit` drops what the display gives the
+/// element, and takes that of the surrounding text.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct SpanStyleConfig {
@@ -414,20 +439,25 @@ pub struct SpanStyleConfig {
     /// Accepts an ANSI 256-color index (e.g. `220`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#fabd2f"`).
-    pub fg: Option<Color>,
+    /// `"default"` is the terminal's own text color, and `"inherit"` the color
+    /// of the surrounding text.
+    pub fg: Option<ElementColor>,
 
     /// Background color.
     ///
     /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#3c3836"`).
-    pub bg: Option<Color>,
+    /// `"default"` is the terminal's own background, and `"inherit"` the
+    /// background of the surrounding text.
+    pub bg: Option<ElementColor>,
 
     /// How heavily the text is drawn.
     ///
     /// - `bold`: Bold.
     /// - `dim`: Dim.
     /// - `normal`: Neither, even inside text that is bold or dim.
+    /// - `inherit`: As heavy as the surrounding text.
     pub intensity: Option<Intensity>,
 
     /// Whether the text is italic.
@@ -577,7 +607,9 @@ pub struct CodeBlockStyleConfig {
     /// darkened a little so that it shows on a terminal of the same color.
     /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     /// `"black"`), or a hex RGB string (e.g. `"#3c3836"`).
-    pub bg: Option<Color>,
+    /// With `"default"` or `"inherit"` the code block has no background of its
+    /// own, and sits between its fences as it does shown as `source`.
+    pub bg: Option<ElementColor>,
 
     /// The line that holds the language of a code block shown `rendered`.
     ///

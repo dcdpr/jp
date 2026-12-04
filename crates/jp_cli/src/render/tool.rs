@@ -693,7 +693,7 @@ impl ToolRenderer {
     /// Point a region's row background at `region`, or clear it.
     fn apply_background(status: &StatusRegion, region: Option<&DefaultBackground>) {
         match region {
-            Some(background) => status.background().set(&background.param),
+            Some(background) => status.background().set(background.param()),
             None => status.background().clear(),
         }
     }

@@ -9,14 +9,14 @@ use jp_config::{
         MarkdownConfig, MarkdownDisplay,
         elements::{ElementStyleConfig, HeadingMarkersConfig, HeadingStylesConfig, Intensity},
     },
-    types::color::Color,
+    types::color::{Color, ElementColor},
 };
 use jp_md::{
     display::{DisplayMode, DisplayOverrides, HeadingMarkers},
     style::{
-        BlockquoteStyles, CodeBlockStyles, Color as MdColor, HeadingStyles,
-        Intensity as MdIntensity, LinkStyles, MarkdownStyleSheet, Style, TableStyles,
-        TaskCheckboxStyles,
+        BlockquoteStyles, CodeBlockStyles, Color as MdColor, ElementColor as MdElementColor,
+        HeadingStyles, Intensity as MdIntensity, LinkStyles, MarkdownStyleSheet, Style,
+        TableStyles, TaskCheckboxStyles,
     },
 };
 
@@ -33,6 +33,15 @@ pub(crate) const fn color(color: Color) -> MdColor {
     match color {
         Color::Ansi256(n) => MdColor::Ansi256(n),
         Color::Rgb { r, g, b } => MdColor::Rgb { r, g, b },
+    }
+}
+
+/// A configured element color, as a [`jp_md::style::ElementColor`].
+const fn element_color(configured: ElementColor) -> MdElementColor {
+    match configured {
+        ElementColor::Inherit => MdElementColor::Inherit,
+        ElementColor::Default => MdElementColor::Default,
+        ElementColor::Color(configured) => MdElementColor::Color(color(configured)),
     }
 }
 
@@ -53,7 +62,7 @@ pub(crate) fn style_sheet(markdown: &MarkdownConfig) -> MarkdownStyleSheet {
         inline_code: style(&elements.inline_code.style()),
         math: style(&elements.math),
         code_block: CodeBlockStyles {
-            background: elements.code_block.bg.map(color),
+            background: elements.code_block.bg.map(element_color),
             label: style(&elements.code_block.label),
         },
         blockquote: BlockquoteStyles {
@@ -109,12 +118,13 @@ pub(crate) fn display_overrides(markdown: &MarkdownConfig) -> DisplayOverrides {
 /// The colors and text attributes of one element.
 fn style(config: &ElementStyleConfig) -> Style {
     Style {
-        fg: config.fg.map(color),
-        bg: config.bg.map(color),
+        fg: config.fg.map(element_color),
+        bg: config.bg.map(element_color),
         intensity: config.intensity.map(|intensity| match intensity {
             Intensity::Normal => MdIntensity::Normal,
             Intensity::Bold => MdIntensity::Bold,
             Intensity::Dim => MdIntensity::Dim,
+            Intensity::Inherit => MdIntensity::Inherit,
         }),
         italic: config.italic,
         underline: config.underline,

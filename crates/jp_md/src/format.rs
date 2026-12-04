@@ -23,7 +23,7 @@ use crate::{
     display::{DisplayMode, DisplayOverrides, Markup},
     preset, references,
     render::{self, HrOptions, RenderOptions},
-    style::{Color, MarkdownStyleSheet},
+    style::{Color, ElementColor, MarkdownStyleSheet},
     table::TableOptions,
     theme::{self, terminal_color},
 };
@@ -542,15 +542,20 @@ impl Formatter {
     /// The background of a code block shown without its fences.
     ///
     /// `None` when code blocks keep their fences: when they are shown as
-    /// source, and when there is no background to put in the fences' place.
+    /// source, and when there is no background color to put in the fences'
+    /// place.
     fn code_background(&self) -> Option<DefaultBackground> {
         if self.markup.code_block.is_source() {
             return None;
         }
 
-        let color = self.sheet.code_block.background?;
+        let color = self
+            .sheet
+            .code_block
+            .background
+            .and_then(ElementColor::color)?;
         Some(DefaultBackground {
-            param: color.bg_param(),
+            color,
             fill: self.code_fill,
         })
     }
@@ -645,7 +650,7 @@ pub fn render_separator(background: Option<&DefaultBackground>) -> String {
         return "\n".to_string();
     }
 
-    format!("\x1b[{}m{fill}\x1b[49m\n", bg.param)
+    format!("\x1b[{}m{fill}\x1b[49m\n", bg.param())
 }
 
 /// Apply an optional default background to content, injecting the background
@@ -663,7 +668,8 @@ pub fn apply_line_background(
     let Some(bg) = background else {
         return content.to_string();
     };
-    let bg_esc = format!("\x1b[{}m", bg.param);
+    let param = bg.param();
+    let bg_esc = format!("\x1b[{param}m");
 
     let lines: Vec<&str> = content.split('\n').collect();
     let mut out = String::new();
@@ -702,7 +708,7 @@ pub fn apply_line_background(
 
         // A line that dropped the background leaves the fill running under
         // whatever the line left active, so re-assert it first.
-        if !background_survives(line, &bg.param) {
+        if !background_survives(line, &param) {
             out.push_str(&bg_esc);
         }
         out.push_str(&fill);

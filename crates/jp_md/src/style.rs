@@ -6,51 +6,49 @@
 //! what it sets, and the renderer's own defaults supply the rest.
 
 use jp_term::ansi::AnsiState;
+pub use jp_term::color::Color;
 
-/// Logical terminal color: an ANSI 256-color palette index or 24-bit RGB.
+/// The color a [`Style`] gives the foreground or the background.
 ///
-/// Owned by `jp_md` so SGR escape construction stays inside the renderer crate.
+/// A color left at `None` in a style is one the style does not set: laid over
+/// another style, it keeps that style's color.
+/// Every value here replaces it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Color {
-    /// ANSI 256-color palette index (`0`–`255`).
-    Ansi256(u8),
-    /// 24-bit RGB color.
-    Rgb {
-        /// Red channel.
-        r: u8,
-        /// Green channel.
-        g: u8,
-        /// Blue channel.
-        b: u8,
-    },
+pub enum ElementColor {
+    /// The color of the surrounding text.
+    Inherit,
+    /// The terminal's own color.
+    Default,
+    /// A color.
+    Color(Color),
 }
 
-impl Color {
-    /// Return the SGR foreground parameter string (without `\x1b[` and `m`).
+impl ElementColor {
+    /// The color this names, or `None` when it names the surrounding text's
+    /// color or the terminal's own.
     #[must_use]
-    pub fn fg_param(self) -> String {
+    pub const fn color(self) -> Option<Color> {
         match self {
-            Self::Ansi256(n) => format!("38;5;{n}"),
-            Self::Rgb { r, g, b } => format!("38;2;{r};{g};{b}"),
+            Self::Color(color) => Some(color),
+            Self::Inherit | Self::Default => None,
         }
     }
+}
 
-    /// Return the SGR background parameter string (without `\x1b[` and `m`).
-    #[must_use]
-    pub fn bg_param(self) -> String {
-        match self {
-            Self::Ansi256(n) => format!("48;5;{n}"),
-            Self::Rgb { r, g, b } => format!("48;2;{r};{g};{b}"),
-        }
+impl From<Color> for ElementColor {
+    fn from(color: Color) -> Self {
+        Self::Color(color)
     }
 }
 
 /// How heavily text is drawn.
 ///
-/// Bold and dim are one setting with three values, since a terminal closes both
-/// with the same escape.
+/// Bold and dim are one setting, since a terminal closes both with the same
+/// escape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intensity {
+    /// As heavy as the surrounding text.
+    Inherit,
     /// Neither bold nor dim, whatever the surrounding text is.
     Normal,
     /// Bold.
@@ -61,13 +59,16 @@ pub enum Intensity {
 
 /// The attributes one markdown element is drawn with.
 ///
-/// An attribute left at `None` keeps the value of the surrounding text.
+/// An attribute left at `None` keeps the value of the surrounding text, and so
+/// does a color or an intensity set to inherit.
+/// The two differ when one style is laid over another: `None` keeps the other
+/// style's value, and inherit replaces it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Style {
     /// Foreground color.
-    pub fg: Option<Color>,
+    pub fg: Option<ElementColor>,
     /// Background color.
-    pub bg: Option<Color>,
+    pub bg: Option<ElementColor>,
     /// Bold, dim, or neither.
     pub intensity: Option<Intensity>,
     /// Italic on or off.
@@ -79,12 +80,12 @@ pub struct Style {
 }
 
 impl Style {
-    /// Whether the style sets no attribute at all.
+    /// Whether the style changes no attribute of the surrounding text.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.fg.is_none()
-            && self.bg.is_none()
-            && self.intensity.is_none()
+        matches!(self.fg, None | Some(ElementColor::Inherit))
+            && matches!(self.bg, None | Some(ElementColor::Inherit))
+            && matches!(self.intensity, None | Some(Intensity::Inherit))
             && self.italic.is_none()
             && self.underline.is_none()
             && self.strikethrough.is_none()
@@ -105,9 +106,11 @@ impl Style {
 
     /// Set the attributes this style names on `state`, leaving the rest.
     pub(crate) fn apply(&self, state: &mut AnsiState) {
-        if let Some(intensity) = self.intensity {
-            state.bold = intensity == Intensity::Bold;
-            state.dim = intensity == Intensity::Dim;
+        match self.intensity {
+            Some(Intensity::Normal) => (state.bold, state.dim) = (false, false),
+            Some(Intensity::Bold) => (state.bold, state.dim) = (true, false),
+            Some(Intensity::Dim) => (state.bold, state.dim) = (false, true),
+            Some(Intensity::Inherit) | None => {}
         }
         if let Some(italic) = self.italic {
             state.italic = italic;
@@ -118,11 +121,15 @@ impl Style {
         if let Some(strikethrough) = self.strikethrough {
             state.strikethrough = strikethrough;
         }
-        if let Some(fg) = self.fg {
-            state.foreground = Some(fg.fg_param());
+        match self.fg {
+            Some(ElementColor::Color(color)) => state.foreground = Some(color.fg_param()),
+            Some(ElementColor::Default) => state.foreground = None,
+            Some(ElementColor::Inherit) | None => {}
         }
-        if let Some(bg) = self.bg {
-            state.background = Some(bg.bg_param());
+        match self.bg {
+            Some(ElementColor::Color(color)) => state.background = Some(color.bg_param()),
+            Some(ElementColor::Default) => state.background = None,
+            Some(ElementColor::Inherit) | None => {}
         }
     }
 
@@ -221,8 +228,8 @@ impl TaskCheckboxStyles {
 pub struct CodeBlockStyles {
     /// The background a code block shown without its fences sits on.
     ///
-    /// Without one, the code block keeps its fences.
-    pub background: Option<Color>,
+    /// Without a color here, the code block keeps its fences.
+    pub background: Option<ElementColor>,
     /// The line that names the language of a code block shown without its
     /// fences.
     pub label: Style,

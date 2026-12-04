@@ -8,7 +8,7 @@ use jp_config::{
         typewriter::DelayDuration,
         window_rows::{RowCount, WindowRows},
     },
-    types::color::Color,
+    types::color::{Color, ElementColor},
 };
 use jp_printer::{OutputFormat, OutputWidth, SharedBuffer, TerminalCapability};
 use jp_pty::{Screen, Size, Terminal};
@@ -1095,7 +1095,7 @@ fn a_tool_calls_region_does_not_outlive_the_reasoning_it_came_from() {
     // Stands in for the tool coordinator, which names the region when a call's
     // prompt opens.
     printer.set_prompt_background(Some(DefaultBackground {
-        param: "48;5;236".into(),
+        color: markdown::color(Color::Ansi256(236)),
         fill: BackgroundFill::Terminal,
     }));
 
@@ -1636,6 +1636,29 @@ fn unstyled_output_ignores_what_the_elements_are_set_to() {
     assert_eq!(*out.lock(), "## Title\n\n- item `x`\n\n");
 }
 
+/// A color set to `inherit` drops the one rendered markdown gives the element,
+/// and `default` is the terminal's own.
+#[test]
+fn inherited_and_default_colors_from_the_config_reach_the_output() {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.elements.heading.h1.fg = Some(ElementColor::Inherit);
+    config.style.markdown.elements.inline_code.bg = Some(ElementColor::Default);
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "# Title\n\nRun `x`.\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    // The heading is bold without its magenta. The code keeps its color and
+    // has no background, nor the padding that comes with one.
+    assert_eq!(
+        *out.lock(),
+        "\x1b[1mTitle\x1b[22m\n\nRun \x1b[38;2;250;189;47mx\x1b[39m.\n\n"
+    );
+}
+
 /// `style.inline_code.background` and the inline code element both set the
 /// background of inline code.
 /// The element's own setting wins.
@@ -1658,7 +1681,7 @@ fn the_inline_code_element_background_wins_over_the_older_setting() {
         "\x1b[38;2;250;189;47m\x1b[48;5;240m x \x1b[39m\x1b[49m\n\n"
     );
 
-    config.style.markdown.elements.inline_code.bg = Some(Color::Ansi256(236));
+    config.style.markdown.elements.inline_code.bg = Some(Color::Ansi256(236).into());
     assert_eq!(
         rendered(config),
         "\x1b[38;2;250;189;47m\x1b[48;5;236m x \x1b[39m\x1b[49m\n\n"

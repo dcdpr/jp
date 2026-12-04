@@ -415,7 +415,7 @@ fn test_lines_grid_draws_a_single_column_without_delimiters() {
 #[test]
 fn test_border_and_header_styles_apply_to_a_markdown_table() {
     let colored = |index| Style {
-        fg: Some(Color::Ansi256(index)),
+        fg: Some(Color::Ansi256(index).into()),
         ..Style::default()
     };
     let formatter = Formatter::with_width(0).style_sheet(MarkdownStyleSheet {

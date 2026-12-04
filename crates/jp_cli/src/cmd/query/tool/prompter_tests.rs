@@ -6,7 +6,10 @@ use std::{
 use jp_editor::MockEditorBackend;
 use jp_inquire::{ReplyOutcome, prompt::MockPromptBackend};
 use jp_printer::{OutputFormat, SharedBuffer};
-use jp_term::background::{BackgroundFill, DefaultBackground};
+use jp_term::{
+    background::{BackgroundFill, DefaultBackground},
+    color::Color,
+};
 use serde_json::json;
 
 use super::*;
@@ -34,7 +37,7 @@ fn prompter_with_output(prompt: MockPromptBackend) -> (ToolPrompter, SharedBuffe
 /// A full-width reasoning-region background.
 fn terminal_region() -> DefaultBackground {
     DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Terminal,
     }
 }

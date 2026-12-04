@@ -14,7 +14,7 @@ fn markdown(elements: ElementsConfig) -> MarkdownConfig {
 
 fn fg(index: u8) -> Style {
     Style {
-        fg: Some(MdColor::Ansi256(index)),
+        fg: Some(MdColor::Ansi256(index).into()),
         ..Style::default()
     }
 }
@@ -31,8 +31,8 @@ fn nothing_configured_overrides_nothing() {
 fn every_attribute_of_an_element_reaches_its_style() {
     let mut elements = elements();
     elements.math = ElementStyleConfig {
-        fg: Some(Color::Ansi256(3)),
-        bg: Some(Color::Rgb { r: 1, g: 2, b: 3 }),
+        fg: Some(Color::Ansi256(3).into()),
+        bg: Some(Color::Rgb { r: 1, g: 2, b: 3 }.into()),
         intensity: Some(Intensity::Dim),
         italic: Some(true),
         underline: Some(false),
@@ -40,8 +40,8 @@ fn every_attribute_of_an_element_reaches_its_style() {
     };
 
     assert_eq!(style_sheet(&markdown(elements)).math, Style {
-        fg: Some(MdColor::Ansi256(3)),
-        bg: Some(MdColor::Rgb { r: 1, g: 2, b: 3 }),
+        fg: Some(MdColor::Ansi256(3).into()),
+        bg: Some(MdColor::Rgb { r: 1, g: 2, b: 3 }.into()),
         intensity: Some(MdIntensity::Dim),
         italic: Some(true),
         underline: Some(false),
@@ -50,9 +50,28 @@ fn every_attribute_of_an_element_reaches_its_style() {
 }
 
 #[test]
+fn inherited_and_default_colors_reach_the_style() {
+    let mut elements = elements();
+    elements.strong.fg = Some(ElementColor::Inherit);
+    elements.strong.bg = Some(ElementColor::Default);
+    elements.strong.intensity = Some(Intensity::Inherit);
+    elements.code_block.bg = Some(ElementColor::Inherit);
+
+    let sheet = style_sheet(&markdown(elements));
+
+    assert_eq!(sheet.strong, Style {
+        fg: Some(MdElementColor::Inherit),
+        bg: Some(MdElementColor::Default),
+        intensity: Some(MdIntensity::Inherit),
+        ..Style::default()
+    });
+    assert_eq!(sheet.code_block.background, Some(MdElementColor::Inherit));
+}
+
+#[test]
 fn each_element_reaches_its_own_style() {
     // A different color per element, so one landing on another's style shows.
-    let color = |index| Some(Color::Ansi256(index));
+    let color = |index| Some(Color::Ansi256(index).into());
     let mut elements = elements();
     elements.heading.h1.fg = color(1);
     elements.heading.h6.fg = color(2);
@@ -102,7 +121,7 @@ fn each_element_reaches_its_own_style() {
         inline_code: fg(13),
         math: fg(14),
         code_block: CodeBlockStyles {
-            background: Some(MdColor::Ansi256(15)),
+            background: Some(MdColor::Ansi256(15).into()),
             label: fg(16),
         },
         blockquote: BlockquoteStyles {

@@ -18,11 +18,14 @@ use std::{
 };
 
 use jp_term::{
-    ansi::{self, AnsiState, RESET, Segment},
+    ansi::{self, AnsiState, BG_END, RESET, Segment},
     background::{BackgroundFill, DefaultBackground, line_fill},
 };
 
-use crate::{format, style::Style};
+use crate::{
+    format,
+    style::{ElementColor, Intensity, Style},
+};
 
 /// A run of the line prefix that is drawn in a style of its own.
 struct PrefixSpan {
@@ -154,7 +157,7 @@ impl<'w> TerminalWriter<'w> {
         let attrs = default_background
             .as_ref()
             .map_or_else(AnsiState::default, |bg| AnsiState {
-                background: Some(bg.param.clone()),
+                background: Some(bg.param()),
                 ..Default::default()
             });
 
@@ -423,16 +426,17 @@ impl<'w> TerminalWriter<'w> {
 
         // Re-establish the styling that was active at break_pos for the new
         // line. Late escapes take it from there.
-        let has_temp_bg = attrs_at_break.is_active()
-            && self.default_background.is_some()
-            && attrs_at_break.background
-                != self.default_background.as_ref().map(|bg| bg.param.clone());
+        let default_param = self
+            .default_background
+            .as_ref()
+            .map(DefaultBackground::param);
+        let has_temp_bg = default_param.is_some() && attrs_at_break.background != default_param;
 
         // The prefix gets the default (reasoning) bg so a temporary bg (e.g.
         // inline code) doesn't bleed into the indentation.
         let mut prefix_attrs = attrs_at_break.clone();
         if has_temp_bg {
-            prefix_attrs.background = self.default_background.as_ref().map(|bg| bg.param.clone());
+            prefix_attrs.background = default_param;
         }
 
         if prefix_attrs.is_active() {
@@ -441,9 +445,13 @@ impl<'w> TerminalWriter<'w> {
         self.escapes.extend(self.prefix_escapes(&prefix_attrs));
         if has_temp_bg {
             // After the prefix, restore the actual attrs (including the
-            // temporary bg) for the content.
-            self.escapes
-                .push((self.prefix.len(), attrs_at_break.restore_sequence()));
+            // temporary bg) for the content. A span on the terminal's own
+            // background has none to restore, so the prefix's is closed.
+            let mut restore = attrs_at_break.restore_sequence();
+            if attrs_at_break.background.is_none() {
+                restore.push_str(BG_END);
+            }
+            self.escapes.push((self.prefix.len(), restore));
         }
 
         self.wrap_buffer.push_str(&self.prefix);
@@ -592,7 +600,7 @@ impl<'w> TerminalWriter<'w> {
             return Ok(());
         }
 
-        let bg_escape = format!("\x1b[{}m", bg.param);
+        let bg_escape = format!("\x1b[{}m", bg.param());
         // `\x1b[K` is an escape, not content: it advances no column. Padding
         // spaces do, and the column has to follow them so a later fill on the
         // same line doesn't pad twice.
@@ -843,12 +851,21 @@ impl Write for TerminalWriter<'_> {
 /// The attributes a marker in `style` is drawn with while `base` is active.
 ///
 /// The marker keeps the background, so it sits inside a shaded region like the
-/// text around it, and takes nothing else from `base`.
+/// text around it.
+/// It takes the foreground and the intensity of `base` where `style` inherits
+/// them, and nothing else.
 fn marker_state(base: &AnsiState, style: &Style) -> AnsiState {
     let mut state = AnsiState {
         background: base.background.clone(),
         ..AnsiState::default()
     };
+    if style.fg == Some(ElementColor::Inherit) {
+        state.foreground.clone_from(&base.foreground);
+    }
+    if style.intensity == Some(Intensity::Inherit) {
+        state.bold = base.bold;
+        state.dim = base.dim;
+    }
     style.apply(&mut state);
     state
 }

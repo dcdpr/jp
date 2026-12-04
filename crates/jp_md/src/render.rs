@@ -45,7 +45,7 @@ use syntect::highlighting::Theme;
 use crate::{
     display::{DisplayMode, Markup, spaced},
     format::{HrStyle, SYNTAXES, escape_tokens, plain_code},
-    style::{MarkdownStyleSheet, Style},
+    style::{ElementColor, MarkdownStyleSheet, Style},
     table,
     writer::TerminalWriter,
 };
@@ -182,7 +182,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
         // Emit the default background escape at the very start.
         if let Some(ref bg) = self.writer.default_background {
-            self.writer.write_escape(&format!("\x1b[{}m", bg.param))?;
+            self.writer.write_escape(&format!("\x1b[{}m", bg.param()))?;
         }
         let mut stack = vec![(root, Phase::Pre)];
 
@@ -665,10 +665,15 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         if self.markup.inline_code.is_source() {
             self.write_code_span(literal)?;
         } else {
-            // A span on a background of its own gets a column of it on either
-            // side of its text. Without one, the padding would be read as
-            // stray spaces.
-            let padded = self.sheet.inline_code.bg.is_some();
+            // A span on a background color of its own gets a column of it on
+            // either side of its text. Without one, the padding would be read
+            // as stray spaces.
+            let padded = self
+                .sheet
+                .inline_code
+                .bg
+                .and_then(ElementColor::color)
+                .is_some();
             if padded {
                 self.writer.output(" ", false)?;
             }

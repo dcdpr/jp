@@ -272,14 +272,14 @@ fn test_markdown_elements_math_assign_and_toml() {
     partial.assign(kv).unwrap();
     assert_eq!(
         partial.style.markdown.elements.math.fg,
-        Some(Color::Ansi256(3))
+        Some(Color::Ansi256(3).into())
     );
 
     let kv = KvAssignment::try_from_cli("style.markdown.elements.math.bg", "236").unwrap();
     partial.assign(kv).unwrap();
     assert_eq!(
         partial.style.markdown.elements.math.bg,
-        Some(Color::Ansi256(236))
+        Some(Color::Ansi256(236).into())
     );
 
     let parsed: PartialAppConfig = toml::from_str(
@@ -292,14 +292,17 @@ fn test_markdown_elements_math_assign_and_toml() {
     .unwrap();
     assert_eq!(
         parsed.style.markdown.elements.math.fg,
-        Some(Color::Ansi256(3))
+        Some(Color::Ansi256(3).into())
     );
     assert_eq!(
         parsed.style.markdown.elements.math.bg,
-        Some(Color::Rgb {
-            r: 0x3c,
-            g: 0x38,
-            b: 0x36,
-        })
+        Some(
+            Color::Rgb {
+                r: 0x3c,
+                g: 0x38,
+                b: 0x36,
+            }
+            .into()
+        )
     );
 }

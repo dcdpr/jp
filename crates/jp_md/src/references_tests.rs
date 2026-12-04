@@ -1,6 +1,9 @@
 use jp_term::background::{BackgroundFill, DefaultBackground};
 
-use crate::format::{Formatter, TerminalOptions};
+use crate::{
+    format::{Formatter, TerminalOptions},
+    style::Color,
+};
 
 #[test]
 fn reference_definitions_survive_beside_other_blocks() {
@@ -189,7 +192,7 @@ fn definitions_use_the_terminal_indent_wrap_width_and_background() {
         .format_terminal_with("[docs]: /docs \"A title with words\"\n", &TerminalOptions {
             indent: 2,
             default_background: Some(DefaultBackground {
-                param: "48;5;236".into(),
+                color: Color::Ansi256(236),
                 fill: BackgroundFill::Content,
             }),
             suppress_trailing_separator: true,

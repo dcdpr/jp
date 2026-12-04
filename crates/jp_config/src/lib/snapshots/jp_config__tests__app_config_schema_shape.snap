@@ -1556,14 +1556,14 @@ style: StyleConfig
         body: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
         marker: MarkerStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           text: string | null
@@ -1571,7 +1571,7 @@ style: StyleConfig
       bullet_marker: MarkerStyleConfig
         bg: int | string | null
         fg: int | string | null
-        intensity: "normal" | "bold" | "dim" | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
         italic: bool | null
         strikethrough: bool | null
         text: string | null
@@ -1582,7 +1582,7 @@ style: StyleConfig
         label: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
@@ -1590,7 +1590,7 @@ style: StyleConfig
         bg: int | string | null
         display: "source" | "rendered" | null
         fg: int | string | null
-        intensity: "normal" | "bold" | "dim" | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
         italic: bool | null
         strikethrough: bool | null
         underline: bool | null
@@ -1598,42 +1598,42 @@ style: StyleConfig
         h1: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
         h2: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
         h3: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
         h4: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
         h5: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
         h6: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
@@ -1641,7 +1641,7 @@ style: StyleConfig
         h1: MarkerStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           text: string | null
@@ -1649,7 +1649,7 @@ style: StyleConfig
         h2: MarkerStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           text: string | null
@@ -1657,7 +1657,7 @@ style: StyleConfig
         h3: MarkerStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           text: string | null
@@ -1665,7 +1665,7 @@ style: StyleConfig
         h4: MarkerStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           text: string | null
@@ -1673,7 +1673,7 @@ style: StyleConfig
         h5: MarkerStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           text: string | null
@@ -1681,7 +1681,7 @@ style: StyleConfig
         h6: MarkerStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           text: string | null
@@ -1690,7 +1690,7 @@ style: StyleConfig
         bg: int | string | null
         display: "source" | "rendered" | null
         fg: int | string | null
-        intensity: "normal" | "bold" | "dim" | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
         italic: bool | null
         strikethrough: bool | null
         underline: bool | null
@@ -1699,28 +1699,28 @@ style: StyleConfig
         label: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
         url: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
       math: ElementStyleConfig
         bg: int | string | null
         fg: int | string | null
-        intensity: "normal" | "bold" | "dim" | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
         italic: bool | null
         strikethrough: bool | null
         underline: bool | null
       ordered_marker: ElementStyleConfig
         bg: int | string | null
         fg: int | string | null
-        intensity: "normal" | "bold" | "dim" | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
         italic: bool | null
         strikethrough: bool | null
         underline: bool | null
@@ -1728,7 +1728,7 @@ style: StyleConfig
         bg: int | string | null
         display: "source" | "rendered" | null
         fg: int | string | null
-        intensity: "normal" | "bold" | "dim" | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
         italic: bool | null
         strikethrough: bool | null
         underline: bool | null
@@ -1736,7 +1736,7 @@ style: StyleConfig
         bg: int | string | null
         display: "source" | "rendered" | null
         fg: int | string | null
-        intensity: "normal" | "bold" | "dim" | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
         italic: bool | null
         strikethrough: bool | null
         underline: bool | null
@@ -1744,7 +1744,7 @@ style: StyleConfig
         border: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
@@ -1752,7 +1752,7 @@ style: StyleConfig
         header: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
@@ -1760,7 +1760,7 @@ style: StyleConfig
         checked: MarkerStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           text: string | null
@@ -1768,7 +1768,7 @@ style: StyleConfig
         unchecked: MarkerStyleConfig
           bg: int | string | null
           fg: int | string | null
-          intensity: "normal" | "bold" | "dim" | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
           italic: bool | null
           strikethrough: bool | null
           text: string | null
@@ -1776,7 +1776,7 @@ style: StyleConfig
       thematic_break: ElementStyleConfig
         bg: int | string | null
         fg: int | string | null
-        intensity: "normal" | "bold" | "dim" | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
         italic: bool | null
         strikethrough: bool | null
         underline: bool | null
@@ -1784,7 +1784,7 @@ style: StyleConfig
         bg: int | string | null
         display: "source" | "rendered" | null
         fg: int | string | null
-        intensity: "normal" | "bold" | "dim" | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
         italic: bool | null
         strikethrough: bool | null
         underline: bool | null

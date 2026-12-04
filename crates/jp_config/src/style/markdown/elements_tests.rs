@@ -1,5 +1,5 @@
 use super::*;
-use crate::{AppConfig, PartialAppConfig, assignment::KvAssignment};
+use crate::{AppConfig, PartialAppConfig, assignment::KvAssignment, types::color::Color};
 
 /// A partial config with each `(key, value)` assigned under
 /// `style.markdown.elements`, as `--cfg` does it.
@@ -45,21 +45,71 @@ fn colors_and_text_attributes_are_assigned_from_the_command_line() {
         ("task_checkbox.checked.fg", "2"),
     ]);
 
-    assert_eq!(elements.heading.h1.fg, Some(Color::Ansi256(1)));
+    assert_eq!(elements.heading.h1.fg, Some(Color::Ansi256(1).into()));
     assert_eq!(
         elements.heading.h1.bg,
-        Some(Color::Rgb {
+        Some(ElementColor::Color(Color::Rgb {
             r: 0x3c,
             g: 0x38,
             b: 0x36,
-        })
+        }))
     );
     assert_eq!(elements.heading.h1.intensity, Some(Intensity::Normal));
     assert_eq!(elements.strong.italic, Some(true));
     assert_eq!(elements.link.label.underline, Some(false));
     assert_eq!(elements.table.border.strikethrough, Some(true));
     assert_eq!(elements.blockquote.marker.intensity, Some(Intensity::Dim));
-    assert_eq!(elements.task_checkbox.checked.fg, Some(Color::Ansi256(2)));
+    assert_eq!(
+        elements.task_checkbox.checked.fg,
+        Some(Color::Ansi256(2).into())
+    );
+}
+
+#[test]
+fn a_color_or_an_intensity_can_be_that_of_the_surrounding_text() {
+    let elements = assigned(&[
+        ("heading.h1.fg", "inherit"),
+        ("heading.h1.intensity", "inherit"),
+        ("inline_code.bg", "inherit"),
+        ("code_block.bg", "inherit"),
+        ("blockquote.marker.fg", "inherit"),
+    ]);
+
+    assert_eq!(elements.heading.h1.fg, Some(ElementColor::Inherit));
+    assert_eq!(elements.heading.h1.intensity, Some(Intensity::Inherit));
+    assert_eq!(elements.inline_code.bg, Some(ElementColor::Inherit));
+    assert_eq!(elements.code_block.bg, Some(ElementColor::Inherit));
+    assert_eq!(elements.blockquote.marker.fg, Some(ElementColor::Inherit));
+}
+
+#[test]
+fn a_color_can_be_the_terminals_own() {
+    let elements = assigned(&[("strong.fg", "default"), ("inline_code.bg", "default")]);
+
+    assert_eq!(elements.strong.fg, Some(ElementColor::Default));
+    assert_eq!(elements.inline_code.bg, Some(ElementColor::Default));
+
+    // The terminal has no intensity of its own to return to.
+    assert!(!accepts("strong.intensity", "default"));
+}
+
+#[test]
+fn inherited_and_default_colors_are_read_from_toml_and_written_back() {
+    let toml = r#"[style.markdown.elements.heading.h1]
+fg = "inherit"
+bg = "default"
+intensity = "inherit"
+"#;
+    let parsed: PartialAppConfig = toml::from_str(toml).unwrap();
+    let heading = &parsed.style.markdown.elements.heading.h1;
+
+    assert_eq!(heading.fg, Some(ElementColor::Inherit));
+    assert_eq!(heading.bg, Some(ElementColor::Default));
+    assert_eq!(heading.intensity, Some(Intensity::Inherit));
+    assert_eq!(
+        toml::to_string(heading).unwrap(),
+        "fg = \"inherit\"\nbg = \"default\"\nintensity = \"inherit\"\n"
+    );
 }
 
 #[test]
@@ -135,20 +185,20 @@ fn elements_are_read_from_toml() {
     .unwrap();
     let elements = parsed.style.markdown.elements;
 
-    assert_eq!(elements.heading.h2.fg, Some(Color::Ansi256(6)));
+    assert_eq!(elements.heading.h2.fg, Some(Color::Ansi256(6).into()));
     assert_eq!(elements.heading.h2.intensity, Some(Intensity::Bold));
     assert_eq!(elements.bullet_marker.text.as_deref(), Some("-"));
-    assert_eq!(elements.bullet_marker.fg, Some(Color::Ansi256(244)));
+    assert_eq!(elements.bullet_marker.fg, Some(Color::Ansi256(244).into()));
     assert_eq!(elements.inline_code.display, Some(MarkdownDisplay::Source));
     assert_eq!(elements.inline_code.italic, Some(true));
     assert_eq!(elements.code_block.display, Some(MarkdownDisplay::Rendered));
     assert_eq!(
         elements.code_block.bg,
-        Some(Color::Rgb {
+        Some(ElementColor::Color(Color::Rgb {
             r: 0x33,
             g: 0x33,
             b: 0x33,
-        })
+        }))
     );
     assert_eq!(elements.code_block.label.intensity, Some(Intensity::Dim));
     assert_eq!(elements.table.display, Some(MarkdownDisplay::Source));
@@ -220,7 +270,7 @@ fn a_cleared_key_is_reported_by_the_delta() {
         "style.markdown.elements.bullet_marker.text",
         "style.markdown.elements.inline_code.display",
     ]);
-    assert_eq!(delta.heading.h1.fg, Some(Color::Ansi256(4)));
+    assert_eq!(delta.heading.h1.fg, Some(Color::Ansi256(4).into()));
     assert_eq!(delta.bullet_marker.text, None);
 }
 
@@ -230,15 +280,15 @@ fn an_unset_key_is_filled_from_the_defaults() {
     let filled = assigned(&[("bullet_marker.text", "*")]).fill_from(defaults);
 
     assert_eq!(filled.bullet_marker.text.as_deref(), Some("*"));
-    assert_eq!(filled.strong.fg, Some(Color::Ansi256(1)));
+    assert_eq!(filled.strong.fg, Some(Color::Ansi256(1).into()));
 }
 
 #[test]
 fn a_marker_and_a_span_hand_out_their_colors_and_text_attributes() {
     let marker = MarkerStyleConfig {
         text: Some("-".into()),
-        fg: Some(Color::Ansi256(1)),
-        bg: Some(Color::Ansi256(2)),
+        fg: Some(Color::Ansi256(1).into()),
+        bg: Some(Color::Ansi256(2).into()),
         intensity: Some(Intensity::Dim),
         italic: Some(true),
         underline: Some(false),
@@ -246,16 +296,16 @@ fn a_marker_and_a_span_hand_out_their_colors_and_text_attributes() {
     };
     let span = SpanStyleConfig {
         display: Some(MarkdownDisplay::Source),
-        fg: Some(Color::Ansi256(1)),
-        bg: Some(Color::Ansi256(2)),
+        fg: Some(Color::Ansi256(1).into()),
+        bg: Some(Color::Ansi256(2).into()),
         intensity: Some(Intensity::Dim),
         italic: Some(true),
         underline: Some(false),
         strikethrough: Some(true),
     };
     let style = ElementStyleConfig {
-        fg: Some(Color::Ansi256(1)),
-        bg: Some(Color::Ansi256(2)),
+        fg: Some(Color::Ansi256(1).into()),
+        bg: Some(Color::Ansi256(2).into()),
         intensity: Some(Intensity::Dim),
         italic: Some(true),
         underline: Some(false),

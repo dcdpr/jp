@@ -5,7 +5,7 @@ pub(crate) mod workspace;
 
 use crossterm::style::Stylize as _;
 use indexmap::IndexSet;
-use jp_config::{style::Sanitization, types::color::Color};
+use jp_config::style::Sanitization;
 use jp_conversation::{ByteSize, Compaction, Labels, ToolCallPolicy};
 use jp_term::{sanitize::SanitizeMode, table::DetailItem};
 use serde_json::json;
@@ -210,14 +210,6 @@ pub(crate) fn compaction_policy_label(compaction: &Compaction) -> Option<String>
         None
     } else {
         Some(parts.join(" + "))
-    }
-}
-
-/// Convert a [`Color`] to an SGR background parameter string.
-pub(crate) fn color_to_bg_param(color: Color) -> String {
-    match color {
-        Color::Ansi256(n) => format!("48;5;{n}"),
-        Color::Rgb { r, g, b } => format!("48;2;{r};{g};{b}"),
     }
 }
 

@@ -4,7 +4,7 @@ use jp_term::{
 };
 
 use super::*;
-use crate::style::{Color, MarkdownStyleSheet, Style};
+use crate::style::{Color, ElementColor, MarkdownStyleSheet, Style};
 
 struct TestCase {
     input: &'static str,
@@ -360,10 +360,9 @@ fn test_default_background_column_fill_with_indent() {
     // event emitted inside a nested list item, say) and the active
     // background uses `BackgroundFill::Column(target)`, the line fill
     // should pad to `target` columns counting the seeded prefix.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(20),
         }),
         indent: 4,
@@ -399,7 +398,7 @@ fn paragraph_column_fill_counts_a_tab_to_the_next_tab_stop() {
     // pad runs 7 columns past the target.
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: "48;5;236".into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(16),
         }),
         ..Default::default()
@@ -425,7 +424,7 @@ fn wrapped_paragraph_column_fill_counts_a_tab_to_the_next_tab_stop() {
     // cursor-aware measurement.
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: "48;5;236".into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(20),
         }),
         ..Default::default()
@@ -462,7 +461,7 @@ fn code_block_lines_are_padded_under_a_column_fill() {
     // through here. It used to honour only `Terminal`, leaving `Column` regions
     // unfilled — the case a host that drops `\x1b[K` depends on.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -485,7 +484,7 @@ fn code_block_column_fill_measures_visible_width_only() {
     // The content arrives syntax-highlighted, so its escapes must not be
     // counted against the fill column.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -503,7 +502,7 @@ fn code_block_column_fill_counts_a_tab_to_the_next_tab_stop() {
     // puts this line at 3 instead of 9, so the pad would be 13 and the line
     // would end 6 columns past the target, wrapping or clipping.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(16),
     };
 
@@ -521,7 +520,7 @@ fn code_block_column_fill_accounts_for_the_indent_the_caller_adds() {
     // line of `indent + target` columns, which wraps in a terminal and is
     // clipped in a fixed-width pane.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -538,7 +537,7 @@ fn code_block_column_fill_drops_a_crlf_carriage_return() {
     // puts the cursor back at column 0 and the pad overwrites the content,
     // rendering a blank shaded row. The newline terminates the line anyway.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -554,7 +553,7 @@ fn code_block_erase_fill_drops_a_crlf_carriage_return() {
     // Same hazard for the erase: after a `\r` the cursor is at column 0, so
     // `\x1b[K` would wipe the line it was meant to shade.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Terminal,
     };
 
@@ -571,7 +570,7 @@ fn code_block_fill_reasserts_a_background_the_line_reset() {
     // escapes it likes, so the pad would otherwise run under the terminal
     // default instead of the region background.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -587,7 +586,7 @@ fn code_block_erase_fill_reasserts_a_background_the_line_reset() {
     // Same hazard for the erase: `\x1b[K` fills with the active background, so
     // after a reset it would erase to the terminal default.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Terminal,
     };
 
@@ -603,7 +602,7 @@ fn code_block_fill_leaves_a_surviving_background_alone() {
     // A line that only changes its foreground still has the region background
     // active, so the fill needs no extra escape.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -620,7 +619,7 @@ fn code_block_trailing_segment_is_not_padded() {
     // It is not a line and must not be filled, or every block would gain a
     // stray shaded row.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -637,10 +636,9 @@ fn test_default_background_terminal_fill_with_indent() {
     // The erase escape should appear after content (so the bg fills to
     // the terminal edge from there). The seeded prefix doesn't affect
     // the erase position; it's just rendered with the bg.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         indent: 4,
@@ -667,10 +665,9 @@ fn test_default_background_terminal_fill_with_indent() {
 fn test_default_background_column_fill_wraps_three_times() {
     // Content long enough to wrap onto three lines should pad every
     // line to the target column.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(25),
         }),
         ..Default::default()
@@ -707,7 +704,7 @@ fn test_default_background_column_fill_with_inline_code_at_wrap() {
     let bg_escape = format!("\x1b[{bg_param}m");
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(30),
         }),
         ..Default::default()
@@ -745,10 +742,9 @@ fn test_default_background_column_fill_with_inline_code_at_wrap() {
 #[test]
 fn test_default_background_column_fill_exact_width() {
     // Content that fits exactly at target column - 0 pad spaces.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(5),
         }),
         ..Default::default()
@@ -766,10 +762,9 @@ fn test_default_background_column_fill_exact_width() {
 fn test_default_background_column_fill_content_exceeds_target() {
     // Content wider than the target column should not be truncated;
     // the pad calculation saturates at 0.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(5),
         }),
         ..Default::default()
@@ -792,10 +787,9 @@ fn test_default_background_column_fill_content_exceeds_target() {
 fn test_default_background_column_fill_no_indent_wrapped() {
     // Pre-existing-baseline: does `BackgroundFill::Column` already work
     // correctly with wrapped lines when there is no seeded indent?
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(30),
         }),
         ..Default::default()
@@ -824,10 +818,9 @@ fn test_default_background_column_fill_with_indent_wrapped() {
     // When width-wrapping is active and content wraps, the continuation
     // line should *also* start with the seeded prefix, and the column
     // fill should still pad to `target`.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(30),
         }),
         indent: 4,
@@ -861,7 +854,7 @@ fn test_default_background_column_fill_with_indent_wrapped() {
 fn test_default_background_terminal_fill() {
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: "48;5;236".into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -912,7 +905,7 @@ fn test_inline_code_wrap_uses_default_bg_for_fill() {
     let reasoning_esc = format!("\x1b[{reasoning_bg}m");
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: reasoning_bg.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -956,7 +949,7 @@ fn test_inline_code_wrap_prefix_uses_reasoning_bg() {
     let code_bg = "48;5;248"; // theme code bg
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: reasoning_bg.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -991,10 +984,9 @@ fn test_inline_code_wrap_preserves_code_bg_on_content() {
     // When inline code wraps across lines, the code CONTENT on the
     // continuation line must keep the inline code background. Only the
     // prefix and line-fill should use the reasoning (default) bg.
-    let reasoning_bg = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: reasoning_bg.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -1146,7 +1138,7 @@ fn test_code_block_inherits_default_background() {
     let bg_esc = format!("\x1b[{bg_param}m");
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -1177,7 +1169,7 @@ fn test_list_continuation_has_background_on_prefix() {
     let bg_escape = format!("\x1b[{bg_param}m");
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -1621,7 +1613,7 @@ fn test_terminal_math_default_unstyled_preserves_markdown_chars() {
 fn test_terminal_math_foreground_and_background() {
     let fg_only = Formatter::new().style_sheet(MarkdownStyleSheet {
         math: Style {
-            fg: Some(Color::Ansi256(3)),
+            fg: Some(Color::Ansi256(3).into()),
             bg: None,
             ..Style::default()
         },
@@ -1634,12 +1626,12 @@ fn test_terminal_math_foreground_and_background() {
 
     let fg_and_bg = Formatter::new().style_sheet(MarkdownStyleSheet {
         math: Style {
-            fg: Some(Color::Rgb {
+            fg: Some(ElementColor::Color(Color::Rgb {
                 r: 250,
                 g: 189,
                 b: 47,
-            }),
-            bg: Some(Color::Ansi256(236)),
+            })),
+            bg: Some(Color::Ansi256(236).into()),
             ..Style::default()
         },
         ..MarkdownStyleSheet::default()
@@ -1657,8 +1649,8 @@ fn test_terminal_math_foreground_and_background() {
 fn test_terminal_math_restores_blockquote_fg_and_reasoning_bg() {
     let formatter = Formatter::with_width(0).style_sheet(MarkdownStyleSheet {
         math: Style {
-            fg: Some(Color::Ansi256(3)),
-            bg: Some(Color::Ansi256(52)),
+            fg: Some(Color::Ansi256(3).into()),
+            bg: Some(Color::Ansi256(52).into()),
             ..Style::default()
         },
         ..MarkdownStyleSheet::default()
@@ -1677,7 +1669,7 @@ fn test_terminal_math_restores_blockquote_fg_and_reasoning_bg() {
     // (`48;5;236`), not reset to `49`.
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: "48;5;236".into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Content,
         }),
         suppress_trailing_separator: true,
@@ -1698,7 +1690,7 @@ fn test_terminal_math_in_wrapped_table_cells() {
         .table_max_column_width(18)
         .style_sheet(MarkdownStyleSheet {
             math: Style {
-                fg: Some(Color::Ansi256(3)),
+                fg: Some(Color::Ansi256(3).into()),
                 bg: None,
                 ..Style::default()
             },

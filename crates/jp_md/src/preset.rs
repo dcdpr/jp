@@ -13,8 +13,8 @@ use syntect::{
 use crate::{
     display::{DisplayMode, Markup},
     style::{
-        BlockquoteStyles, CodeBlockStyles, Color, HeadingStyles, Intensity, LinkStyles,
-        MarkdownStyleSheet, Style, TableStyles,
+        BlockquoteStyles, CodeBlockStyles, Color, ElementColor, HeadingStyles, Intensity,
+        LinkStyles, MarkdownStyleSheet, Style, TableStyles,
     },
     theme::terminal_color,
 };
@@ -70,12 +70,12 @@ fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
     MarkdownStyleSheet {
         heading: HeadingStyles::all(bold),
         inline_code: Style {
-            bg: theme_bg(theme),
+            bg: theme_bg(theme).map(ElementColor::Color),
             ..Style::default()
         },
         blockquote: BlockquoteStyles {
             body: Style {
-                fg: theme_blockquote_fg(theme),
+                fg: theme_blockquote_fg(theme).map(ElementColor::Color),
                 ..Style::default()
             },
             ..BlockquoteStyles::default()
@@ -126,11 +126,11 @@ fn rendered_sheet(theme: &Theme) -> MarkdownStyleSheet {
         ..Style::default()
     };
     let colored = |fg| Style {
-        fg: Some(fg),
+        fg: Some(ElementColor::Color(fg)),
         ..Style::default()
     };
-    let code_fg = theme_code_fg(theme);
-    let code_background = code_bg(theme);
+    let code_fg = theme_code_fg(theme).map(ElementColor::Color);
+    let code_background = code_bg(theme).map(ElementColor::Color);
 
     MarkdownStyleSheet {
         heading: HeadingStyles {
@@ -160,7 +160,7 @@ fn rendered_sheet(theme: &Theme) -> MarkdownStyleSheet {
         },
         link: LinkStyles {
             label: Style {
-                fg: Some(BLUE),
+                fg: Some(ElementColor::Color(BLUE)),
                 underline: Some(true),
                 ..Style::default()
             },

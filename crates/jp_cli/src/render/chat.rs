@@ -631,7 +631,7 @@ impl ChatRenderer {
         let window = &self.config.reasoning.window;
         let region = self.claim_reasoning_region(window.timer, output_lines(window.rows));
         if let Some(background) = self.reasoning_background() {
-            region.background().set(&background.param);
+            region.background().set(background.param());
         }
 
         self.reasoning_block = Some(ReasoningBlock::Window(WindowBlock {
@@ -1061,7 +1061,7 @@ impl ChatRenderer {
             .reasoning
             .background
             .map(|color| DefaultBackground {
-                param: crate::format::color_to_bg_param(color),
+                color: markdown::color(color),
                 fill: region_fill(self.printer.output_width()),
             })
     }
@@ -1638,10 +1638,10 @@ fn formatter_from_config(
     // `style.inline_code.background` is the older of the two settings for the
     // background of inline code, so the element's own setting goes first.
     let mut style_sheet = markdown::style_sheet(&config.markdown);
-    style_sheet.inline_code.bg = style_sheet
+    style_sheet.inline_code.bg = style_sheet.inline_code.bg.or(config
         .inline_code
-        .bg
-        .or(config.inline_code.background.map(markdown::color));
+        .background
+        .map(|color| markdown::color(color).into()));
 
     let formatter = Formatter::with_width(wrap_width(config, terminal_width))
         .terminal_width(terminal_width.map_or(0, usize::from))

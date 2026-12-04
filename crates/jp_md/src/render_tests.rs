@@ -6,7 +6,10 @@ use jp_term::{
 use crate::{
     display::{DisplayMode, DisplayOverrides, HeadingMarkers},
     format::{Formatter, TerminalOptions},
-    style::{CodeBlockStyles, Color, MarkdownStyleSheet, Style, TaskCheckboxStyles},
+    style::{
+        BlockquoteStyles, CodeBlockStyles, Color, ElementColor, HeadingStyles, Intensity,
+        MarkdownStyleSheet, Style, TaskCheckboxStyles,
+    },
 };
 
 /// Foreground of quoted text under the default theme.
@@ -223,7 +226,7 @@ fn source_inline_code_keeps_the_background_of_the_theme() {
 fn rendered_inline_code_takes_a_configured_background() {
     let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
         inline_code: Style {
-            bg: Some(Color::Ansi256(236)),
+            bg: Some(Color::Ansi256(236).into()),
             ..Style::default()
         },
         ..MarkdownStyleSheet::default()
@@ -239,7 +242,7 @@ fn rendered_inline_code_takes_a_configured_background() {
 fn rendered_inline_code_returns_to_the_default_background() {
     let options = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: "48;5;236".into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Content,
         }),
         suppress_trailing_separator: true,
@@ -624,7 +627,7 @@ fn a_checkbox_takes_its_style() {
     let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
         task_checkbox: TaskCheckboxStyles {
             checked: Style {
-                fg: Some(Color::Ansi256(2)),
+                fg: Some(Color::Ansi256(2).into()),
                 ..Style::default()
             },
             ..TaskCheckboxStyles::default()
@@ -884,7 +887,7 @@ fn a_streamed_code_block_follows_its_own_display_mode() {
 fn a_code_block_background_override_replaces_the_one_from_the_theme() {
     let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
         code_block: CodeBlockStyles {
-            background: Some(Color::Ansi256(236)),
+            background: Some(Color::Ansi256(236).into()),
             ..CodeBlockStyles::default()
         },
         ..MarkdownStyleSheet::default()
@@ -902,7 +905,7 @@ fn a_code_block_background_override_replaces_the_one_from_the_theme() {
 fn an_override_adds_to_the_style_of_the_display_mode() {
     let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
         strong: Style {
-            fg: Some(Color::Ansi256(1)),
+            fg: Some(Color::Ansi256(1).into()),
             ..Style::default()
         },
         ..MarkdownStyleSheet::default()
@@ -951,7 +954,7 @@ fn streamed_code_block_lines_match_the_display_mode() {
 #[test]
 fn streamed_code_line_takes_the_code_background_over_the_region_background() {
     let region = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Terminal,
     };
     let formatter = rendered_formatter().code_fill(BackgroundFill::Terminal);
@@ -960,5 +963,190 @@ fn streamed_code_line_takes_the_code_background_over_the_region_background() {
     assert_eq!(
         formatter.render_code_line("plain\n", &mut state, Some(&region), 0),
         format!("{CODE_BG}{PLAIN_FG}plain\x1b[K\x1b[0m\n")
+    );
+}
+
+// A color or an intensity set to inherit drops what the display mode gives the
+// element, so the text around it shows through. The default color is the
+// terminal's own, whatever the text around the element has.
+
+#[test]
+fn an_inherited_color_drops_the_color_of_the_display_mode() {
+    let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
+        heading: HeadingStyles {
+            h1: Style {
+                fg: Some(ElementColor::Inherit),
+                ..Style::default()
+            },
+            ..HeadingStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    });
+
+    assert_eq!(
+        formatter.format_terminal("# Title").unwrap(),
+        "\x1b[1mTitle\x1b[22m\n"
+    );
+}
+
+#[test]
+fn an_inherited_intensity_drops_the_intensity_of_the_display_mode() {
+    let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
+        strong: Style {
+            intensity: Some(Intensity::Inherit),
+            ..Style::default()
+        },
+        ..MarkdownStyleSheet::default()
+    });
+
+    assert_eq!(
+        formatter.format_terminal("Hello **World**!").unwrap(),
+        "Hello World!\n"
+    );
+}
+
+#[test]
+fn the_default_color_is_the_terminal_color_inside_colored_text() {
+    let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
+        strong: Style {
+            fg: Some(ElementColor::Default),
+            ..Style::default()
+        },
+        ..MarkdownStyleSheet::default()
+    });
+
+    // The heading is magenta. The strong text inside it is not, and the
+    // heading's color is back for the text after it.
+    assert_eq!(
+        formatter.format_terminal("# a **b** c").unwrap(),
+        "\x1b[1m\x1b[38;5;5ma \x1b[39mb\x1b[38;5;5m c\x1b[22m\x1b[39m\n"
+    );
+}
+
+/// A formatter that shows inline code on the terminal's own background.
+fn inline_code_on_the_terminal_background(width: usize) -> Formatter {
+    Formatter::with_width(width)
+        .display_mode(DisplayMode::Rendered)
+        .style_sheet(MarkdownStyleSheet {
+            inline_code: Style {
+                bg: Some(ElementColor::Default),
+                ..Style::default()
+            },
+            ..MarkdownStyleSheet::default()
+        })
+}
+
+fn shaded_region() -> TerminalOptions {
+    TerminalOptions {
+        default_background: Some(DefaultBackground {
+            color: Color::Ansi256(236),
+            fill: BackgroundFill::Content,
+        }),
+        suppress_trailing_separator: true,
+        ..TerminalOptions::default()
+    }
+}
+
+#[test]
+fn the_default_background_is_the_terminal_background_inside_a_shaded_region() {
+    // The span leaves the region's background and returns to it. It has no
+    // background color of its own, so it is not padded.
+    assert_eq!(
+        inline_code_on_the_terminal_background(0)
+            .format_terminal_with("a `b` c\n", &shaded_region())
+            .unwrap(),
+        format!("\x1b[48;5;236ma {CODE_FG}\x1b[49mb\x1b[39m\x1b[48;5;236m c\x1b[0m\n")
+    );
+}
+
+#[test]
+fn the_default_background_is_kept_on_a_wrapped_line() {
+    // The span wraps after `bbbb`. The line it continues on opens on the
+    // region's background, and the span's text leaves it again.
+    let expected = [
+        format!("\x1b[48;5;236maaaa {CODE_FG}\x1b[49mbbbb\x1b[0m\n"),
+        format!("{CODE_FG}\x1b[48;5;236m{CODE_FG}\x1b[49mcccc dddd\x1b[39m\x1b[48;5;236m\x1b[0m\n"),
+        "\x1b[48;5;236meeee\x1b[0m\n".to_owned(),
+    ]
+    .concat();
+
+    assert_eq!(
+        inline_code_on_the_terminal_background(12)
+            .format_terminal_with("aaaa `bbbb cccc dddd` eeee\n", &shaded_region())
+            .unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn rendered_inline_code_that_inherits_its_background_is_not_padded() {
+    let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
+        inline_code: Style {
+            bg: Some(ElementColor::Inherit),
+            ..Style::default()
+        },
+        ..MarkdownStyleSheet::default()
+    });
+
+    assert_eq!(
+        formatter.format_terminal("Run `x` now.").unwrap(),
+        format!("Run {CODE_FG}x\x1b[39m now.\n")
+    );
+}
+
+#[test]
+fn a_code_block_without_a_background_color_keeps_its_fences() {
+    let render = |background| {
+        rendered_formatter()
+            .style_sheet(MarkdownStyleSheet {
+                code_block: CodeBlockStyles {
+                    background: Some(background),
+                    ..CodeBlockStyles::default()
+                },
+                ..MarkdownStyleSheet::default()
+            })
+            .format_terminal("```\nplain\n```\n")
+            .unwrap()
+    };
+
+    assert_eq!(render(ElementColor::Inherit), "```\nplain\n```\n");
+    assert_eq!(render(ElementColor::Default), "```\nplain\n```\n");
+}
+
+fn render_quote_with_marker(marker: Style) -> String {
+    rendered_formatter()
+        .style_sheet(MarkdownStyleSheet {
+            blockquote: BlockquoteStyles {
+                marker,
+                ..BlockquoteStyles::default()
+            },
+            ..MarkdownStyleSheet::default()
+        })
+        .format_terminal("> Hello World!")
+        .unwrap()
+}
+
+#[test]
+fn a_quote_bar_that_inherits_its_intensity_is_drawn_like_the_quoted_text() {
+    // Dim is all the bar has when rendered, so without it the bar has no style
+    // left of its own.
+    let rendered = render_quote_with_marker(Style {
+        intensity: Some(Intensity::Inherit),
+        ..Style::default()
+    });
+
+    assert_eq!(rendered, format!("{QUOTE_FG}│ Hello World!\x1b[39m\n"));
+}
+
+#[test]
+fn a_quote_bar_that_inherits_its_color_is_dim_in_the_color_of_the_quoted_text() {
+    let rendered = render_quote_with_marker(Style {
+        fg: Some(ElementColor::Inherit),
+        ..Style::default()
+    });
+
+    assert_eq!(
+        rendered,
+        format!("{QUOTE_FG}\x1b[2m│ \x1b[22mHello World!\x1b[39m\n")
     );
 }
