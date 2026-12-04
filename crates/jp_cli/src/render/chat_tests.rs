@@ -4,6 +4,7 @@ use jp_config::{
     AppConfig,
     style::{
         Sanitization,
+        markdown::MarkdownDisplay,
         typewriter::DelayDuration,
         window_rows::{RowCount, WindowRows},
     },
@@ -28,6 +29,14 @@ fn create_renderer_with_config(config: AppConfig) -> (ChatRenderer, SharedBuffer
 
 fn create_renderer() -> (ChatRenderer, SharedBuffer, SharedBuffer) {
     create_renderer_with_config(AppConfig::new_test())
+}
+
+/// A renderer that shows markdown as source, for tests of how its syntax
+/// characters are written.
+fn create_renderer_with_source_display() -> (ChatRenderer, SharedBuffer, SharedBuffer) {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.display = MarkdownDisplay::Source;
+    create_renderer_with_config(config)
 }
 
 #[test]
@@ -666,7 +675,7 @@ fn reasoning_terminator_does_not_add_spacing_at_end_of_stream() {
         renderer.flush();
         renderer.printer.flush();
 
-        assert_eq!(strip_ansi(&out.lock()), "**Heading**\n\nBody.\n\n");
+        assert_eq!(strip_ansi(&out.lock()), "Heading\n\nBody.\n\n");
         assert_eq!(*err.lock(), "");
     }
 }
@@ -690,10 +699,7 @@ fn reasoning_terminator_does_not_add_spacing_before_message() {
         renderer.flush();
         renderer.printer.flush();
 
-        assert_eq!(
-            strip_ansi(&out.lock()),
-            "**Heading**\n\nBody.\n\nAnswer.\n\n"
-        );
+        assert_eq!(strip_ansi(&out.lock()), "Heading\n\nBody.\n\nAnswer.\n\n");
         assert_eq!(*err.lock(), "");
     }
 }
@@ -717,7 +723,7 @@ fn reasoning_terminator_does_not_add_spacing_at_tool_boundary() {
         renderer.flush();
         renderer.printer.flush();
 
-        assert_eq!(strip_ansi(&out.lock()), "**Heading**\n\nBody.\n\n");
+        assert_eq!(strip_ansi(&out.lock()), "Heading\n\nBody.\n\n");
         assert_eq!(*err.lock(), "");
     }
 }
@@ -779,7 +785,7 @@ fn test_provider_supplied_separator_splits_reasoning_blocks() {
 
     assert_eq!(
         strip_ansi(&out.lock()),
-        "First section.\n\n**Second section**\n\n"
+        "First section.\n\nSecond section\n\n"
     );
 }
 
@@ -1174,7 +1180,7 @@ fn test_reasoning_background_shades_gap_between_paragraphs() {
 
 #[test]
 fn test_fenced_code_block_streams_without_double_fence() {
-    let (mut renderer, out, _err) = create_renderer();
+    let (mut renderer, out, _err) = create_renderer_with_source_display();
 
     // Simulate a fenced code block arriving in chunks
     renderer.render_response(&ChatResponse::Message {
@@ -1205,7 +1211,7 @@ fn test_fenced_code_block_streams_without_double_fence() {
 
 #[test]
 fn test_fenced_code_block_with_language_tag() {
-    let (mut renderer, out, _err) = create_renderer();
+    let (mut renderer, out, _err) = create_renderer_with_source_display();
 
     renderer.render_response(&ChatResponse::Message {
         message: "```rust\nfn main() {}\n```\n".into(),
@@ -1227,7 +1233,7 @@ fn test_fenced_code_block_with_language_tag() {
 
 #[test]
 fn test_code_block_without_trailing_newline_is_balanced() {
-    let (mut renderer, out, _err) = create_renderer();
+    let (mut renderer, out, _err) = create_renderer_with_source_display();
 
     // The common LLM shape: a message ending on its closing fence with no
     // trailing newline. The close previously fell into the flush path, got
@@ -1294,6 +1300,7 @@ fn test_text_before_and_after_code_block() {
 fn test_fence_inside_list_item_indents_correctly_and_no_trailing_blank() {
     let mut config = AppConfig::new_test();
     config.style.markdown.theme = None;
+    config.style.markdown.display = MarkdownDisplay::Source;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Message {
@@ -1349,6 +1356,7 @@ fn test_fence_inside_list_item_indents_correctly_and_no_trailing_blank() {
 fn test_fenced_code_block_syntax_highlighting() {
     let mut config = AppConfig::new_test();
     config.style.markdown.theme = None;
+    config.style.markdown.display = MarkdownDisplay::Source;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Message {
@@ -1399,6 +1407,183 @@ fn test_fenced_code_block_syntax_highlighting() {
         "\n",
     );
     assert_eq!(output, expected);
+}
+
+#[test]
+fn rendered_display_streams_a_code_block_on_a_background_with_a_line_for_each_fence() {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.theme = None;
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "```\necho hi\n```\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    // Three shaded lines, each closed before its line break: an empty one for
+    // the opening fence, the code, and an empty one for the closing fence.
+    // The blank line after them separates the block from what follows.
+    assert_eq!(
+        *out.lock(),
+        "\x1b[48;2;66;66;65m\x1b[K\x1b[0m\n\x1b[48;2;66;66;65mecho \
+         hi\x1b[K\x1b[0m\n\x1b[48;2;66;66;65m\x1b[K\x1b[0m\n\n"
+    );
+}
+
+#[test]
+fn rendered_display_shows_the_language_of_a_streamed_code_block() {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.theme = None;
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "```sh\necho hi\n```\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    let output = out.lock().clone();
+    assert_eq!(strip_ansi(&output), "sh\necho hi\n\n\n");
+    assert!(
+        output.starts_with(
+            "\x1b[48;2;66;66;65m\x1b[2m\x1b[38;2;236;53;51msh\x1b[22m\x1b[39m\x1b[K\x1b[0m\n"
+        ),
+        "a dim, colored language line on the code background, got: {output:?}"
+    );
+}
+
+#[test]
+fn rendered_display_keeps_a_code_block_in_a_list_item_under_the_item() {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.theme = None;
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "1. Run:\n   ```\n   echo hi\n   ```\n2. Done.\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    // The empty lines of the code block hold nothing to indent.
+    assert_eq!(
+        strip_ansi(&out.lock()),
+        "1. Run:\n\n   echo hi\n\n2. Done.\n\n"
+    );
+}
+
+/// A code block takes the same lines in both display modes: a line on the code
+/// background stands in for each fence, whether or not it names a language.
+#[test]
+fn a_code_block_takes_the_same_lines_rendered_and_as_source() {
+    let message = "```sh\ncat foo.txt\n```\n\n```\nplain\n```\n";
+
+    let (mut renderer, out, _err) = create_renderer_with_source_display();
+    renderer.render_response(&ChatResponse::Message {
+        message: message.into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+    assert_eq!(
+        strip_ansi(&out.lock()),
+        "`````sh\ncat foo.txt\n`````\n\n`````\nplain\n`````\n\n"
+    );
+
+    let (mut renderer, out, _err) = create_renderer();
+    renderer.render_response(&ChatResponse::Message {
+        message: message.into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+    assert_eq!(
+        strip_ansi(&out.lock()),
+        "sh\ncat foo.txt\n\n\n\nplain\n\n\n"
+    );
+}
+
+/// The `ansi` theme uses the terminal's own background and has no other to
+/// offer, so a code block keeps its fences.
+#[test]
+fn rendered_display_keeps_the_fences_of_a_code_block_under_the_ansi_theme() {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.theme = Some("ansi".into());
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "```\necho hi\n```\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(*out.lock(), "`````\necho hi\n`````\n\n");
+}
+
+/// Under the default theme, gruvbox-dark, whose background is `#282828`.
+/// A terminal set to the same colors shows that background as none at all, so
+/// the span is drawn on a different one, in a color other than plain text's.
+#[test]
+fn rendered_display_marks_inline_code_under_the_default_theme() {
+    let (mut renderer, out, _err) = create_renderer();
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "Run `x`.\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "Run \x1b[38;2;250;189;47m\x1b[48;2;69;67;61m x \x1b[39m\x1b[49m.\n\n"
+    );
+}
+
+#[test]
+fn rendered_display_is_the_default_for_styled_output() {
+    let (mut renderer, out, _err) = create_renderer();
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "A **bold** word.\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(*out.lock(), "A \x1b[1mbold\x1b[22m word.\n\n");
+}
+
+#[test]
+fn source_display_keeps_the_delimiters_in_styled_output() {
+    let (mut renderer, out, _err) = create_renderer_with_source_display();
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "A **bold** word.\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(*out.lock(), "A \x1b[1m**bold**\x1b[22m word.\n\n");
+}
+
+/// Output without styling has nothing to show in place of the syntax
+/// characters, so it keeps them whatever the setting says.
+#[test]
+fn unstyled_output_is_shown_as_source_under_rendered() {
+    let (printer, out, _err) = Printer::memory(OutputFormat::Text);
+    let mut renderer = ChatRenderer::new(
+        Arc::new(printer.clone()),
+        AppConfig::new_test().style,
+        RenderFlow::Replay,
+    );
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "A **bold** word and `code`.\n\n```sh\necho hi\n```\n".into(),
+    });
+    renderer.flush();
+    printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "A **bold** word and `code`.\n\n`````sh\necho hi\n`````\n\n"
+    );
 }
 
 #[test]
@@ -2588,7 +2773,7 @@ fn the_window_keeps_the_reasoning_background_after_inline_code() {
 
     let drawn = err.lock().clone();
     assert!(
-        drawn.contains("\x1b[48;5;240m`cargo test`\x1b[48;5;236m first."),
+        drawn.contains("\x1b[48;5;240m cargo test \x1b[39m\x1b[48;5;236m first."),
         "the span closes back onto the reasoning background, got: {drawn:?}"
     );
 }

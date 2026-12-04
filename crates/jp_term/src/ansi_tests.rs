@@ -215,6 +215,75 @@ fn update_reports_background_events() {
 }
 
 #[test]
+fn dim_is_tracked_and_closed_with_bold() {
+    let mut s = AnsiState::default();
+    s.update(DIM_START);
+    assert!(s.dim);
+    assert!(s.is_active());
+    assert_eq!(s.restore_sequence(), "\x1b[2m");
+
+    // `22` is the one closer bold and dim share.
+    s.update(BOLD_START);
+    s.update(BOLD_END);
+    assert!(!s.bold);
+    assert!(!s.dim);
+    assert!(!s.is_active());
+}
+
+#[test]
+fn transition_between_equal_states_is_empty() {
+    let s = AnsiState {
+        bold: true,
+        foreground: Some("38;5;4".into()),
+        ..Default::default()
+    };
+
+    assert_eq!(s.transition_to(&s.clone()), "");
+}
+
+#[test]
+fn transition_writes_only_the_attributes_that_differ() {
+    let from = AnsiState {
+        italic: true,
+        foreground: Some("38;5;4".into()),
+        ..Default::default()
+    };
+    let to = AnsiState {
+        italic: true,
+        underline: true,
+        background: Some("48;5;236".into()),
+        ..Default::default()
+    };
+
+    assert_eq!(from.transition_to(&to), "\x1b[4m\x1b[39m\x1b[48;5;236m");
+    assert_eq!(to.transition_to(&from), "\x1b[24m\x1b[38;5;4m\x1b[49m");
+}
+
+#[test]
+fn transition_reopens_the_intensity_the_shared_closer_took() {
+    let bold = AnsiState {
+        bold: true,
+        ..Default::default()
+    };
+    let dim = AnsiState {
+        dim: true,
+        ..Default::default()
+    };
+    let both = AnsiState {
+        bold: true,
+        dim: true,
+        ..Default::default()
+    };
+
+    assert_eq!(bold.transition_to(&dim), "\x1b[22m\x1b[2m");
+    // Ending dim alone also ends bold, so bold is written again.
+    assert_eq!(both.transition_to(&bold), "\x1b[22m\x1b[1m");
+    // Nothing is closed, so only the new attribute is written.
+    assert_eq!(bold.transition_to(&both), "\x1b[2m");
+    assert_eq!(both.transition_to(&AnsiState::default()), "\x1b[22m");
+}
+
+#[test]
 fn segments_keeps_an_st_terminated_osc_sequence_whole() {
     // An OSC 8 hyperlink: the open/close sequences must each tokenize as one
     // escape rather than splitting at the first letter of the URL.

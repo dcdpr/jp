@@ -5,8 +5,10 @@
 //!
 //! [`Theme`]: syntect::highlighting::Theme
 
-use syntect::highlighting::Theme;
+use syntect::highlighting::{Color as ThemeColor, Theme};
 use two_face::theme::{self, EmbeddedLazyThemeSet, EmbeddedThemeName};
+
+use crate::style::Color;
 
 /// The default dark theme.
 const DEFAULT_DARK: EmbeddedThemeName = EmbeddedThemeName::MonokaiExtended;
@@ -36,6 +38,27 @@ pub fn resolve(name: Option<&str>) -> Theme {
         || themes[DEFAULT_DARK].clone(),
         |n| resolve_by_name(&themes, n),
     )
+}
+
+/// The color a theme color asks the terminal for, or `None` when it asks for
+/// the terminal's default foreground or background.
+///
+/// A theme color is `#RRGGBBAA`.
+/// The `ansi`, `base16` and `base16-256` themes use the alpha channel to name
+/// colors through the terminal's palette instead: an alpha of `00` makes the
+/// red channel a palette index, and an alpha of `01` stands for the terminal's
+/// default color.
+/// Any other alpha is an RGB color, returned without its alpha.
+pub(crate) const fn terminal_color(color: ThemeColor) -> Option<Color> {
+    match color.a {
+        0 => Some(Color::Ansi256(color.r)),
+        1 => None,
+        _ => Some(Color::Rgb {
+            r: color.r,
+            g: color.g,
+            b: color.b,
+        }),
+    }
 }
 
 /// Look up a theme by its display name in the embedded set.
@@ -110,3 +133,7 @@ pub const fn all_theme_names() -> &'static [EmbeddedThemeName] {
         Zenburn,
     ]
 }
+
+#[cfg(test)]
+#[path = "theme_tests.rs"]
+mod tests;

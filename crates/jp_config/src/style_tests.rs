@@ -1,7 +1,10 @@
 use serde_json::from_str;
 
 use super::*;
-use crate::{AppConfig, PartialAppConfig, assignment::KvAssignment, types::color::Color};
+use crate::{
+    AppConfig, PartialAppConfig, assignment::KvAssignment, style::markdown::MarkdownDisplay,
+    types::color::Color,
+};
 
 #[test]
 fn test_link_style_deserialization() {
@@ -217,6 +220,48 @@ fn an_unset_sanitize_is_filled_from_the_defaults() {
 
     assert_eq!(unset.sanitize, Some(Sanitization::Off));
     assert_eq!(set.sanitize, Some(Sanitization::Visualize));
+}
+
+#[test]
+fn markdown_display_is_rendered_unless_configured() {
+    assert_eq!(
+        AppConfig::new_test().style.markdown.display,
+        MarkdownDisplay::Rendered
+    );
+}
+
+#[test]
+fn markdown_display_is_assigned_from_the_command_line_and_from_toml() {
+    let mut partial = PartialAppConfig::default();
+
+    let kv = KvAssignment::try_from_cli("style.markdown.display", "source").unwrap();
+    partial.assign(kv).unwrap();
+    assert_eq!(
+        partial.style.markdown.display,
+        Some(MarkdownDisplay::Source)
+    );
+
+    let parsed: PartialAppConfig = toml::from_str(
+        r#"
+        [style.markdown]
+        display = "rendered"
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.style.markdown.display,
+        Some(MarkdownDisplay::Rendered)
+    );
+}
+
+#[test]
+fn markdown_display_rejects_an_unknown_value() {
+    let mut partial = PartialAppConfig::default();
+
+    let kv = KvAssignment::try_from_cli("style.markdown.display", "pretty").unwrap();
+
+    assert!(partial.assign(kv).is_err());
+    assert_eq!(partial.style.markdown.display, None);
 }
 
 #[test]

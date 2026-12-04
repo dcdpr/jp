@@ -156,6 +156,7 @@ PartialAppConfig {
             table_continuation_edge: None,
             theme: None,
             hr_style: None,
+            display: None,
             elements: PartialElementsConfig {
                 math: PartialElementStyleConfig {
                     fg: None,

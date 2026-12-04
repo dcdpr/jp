@@ -1550,6 +1550,7 @@ style: StyleConfig
     show?: bool
     timeout_secs?: int
   markdown: MarkdownConfig
+    display?: "source" | "rendered"
     elements: ElementsConfig
       math: ElementStyleConfig
         bg: int | string | null

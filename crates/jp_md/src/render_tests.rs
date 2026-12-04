@@ -1,0 +1,555 @@
+use jp_term::{
+    ansi::visible_text,
+    background::{BackgroundFill, DefaultBackground},
+};
+
+use crate::{
+    format::{DisplayMode, Formatter, TerminalOptions},
+    style::{Color, MarkdownStyleSheet, Style},
+};
+
+/// Foreground of quoted text under the default theme.
+const QUOTE_FG: &str = "\x1b[38;2;131;148;150m";
+
+/// Foreground of code quoted in prose under the default theme: its color for
+/// inline raw markup.
+const CODE_FG: &str = "\x1b[38;2;236;53;51m";
+
+/// Background of code under the default theme: its background `#222222`, moved
+/// 15% of the way toward its foreground `#f8f8f2`.
+const CODE_BG: &str = "\x1b[48;2;66;66;65m";
+
+fn rendered_formatter() -> Formatter {
+    Formatter::new().display_mode(DisplayMode::Rendered)
+}
+
+fn render(input: &str) -> String {
+    rendered_formatter().format_terminal(input).unwrap()
+}
+
+fn render_with_theme(theme: &str, input: &str) -> String {
+    Formatter::new()
+        .theme(Some(theme))
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal(input)
+        .unwrap()
+}
+
+fn source_with_theme(theme: &str, input: &str) -> String {
+    Formatter::new()
+        .theme(Some(theme))
+        .format_terminal(input)
+        .unwrap()
+}
+
+// The `ansi`, `base16` and `base16-256` themes name colors through the
+// terminal's palette: `ansi` uses the terminal's default foreground and
+// background, the other two palette entries 7 and 0. Their color for inline raw
+// markup is palette entry 2.
+
+#[test]
+fn rendered_inline_code_takes_palette_colors_from_a_palette_theme() {
+    // `base16-256` has palette entry 18 as its gutter background.
+    assert_eq!(
+        render_with_theme("base16-256", "`x`"),
+        "\x1b[38;5;2m\x1b[48;5;18m x \x1b[39m\x1b[49m\n"
+    );
+}
+
+#[test]
+fn rendered_inline_code_without_a_background_is_not_padded() {
+    // `ansi` has no background but the terminal's own, so the span is marked
+    // by its color alone, and padding it would leave stray spaces.
+    assert_eq!(
+        render_with_theme("ansi", "Run `x` now."),
+        "Run \x1b[38;5;2mx\x1b[39m now.\n"
+    );
+}
+
+#[test]
+fn rendered_code_block_takes_the_gutter_background_of_a_palette_theme() {
+    // `base16` has palette entry 10 as its gutter background.
+    assert_eq!(
+        render_with_theme("base16", "```\nplain\n```\n"),
+        "\x1b[48;5;10m\x1b[0m\n\x1b[48;5;10mplain\x1b[0m\n\x1b[48;5;10m\x1b[0m\n"
+    );
+}
+
+#[test]
+fn rendered_code_block_keeps_its_fences_without_a_background_to_replace_them() {
+    assert_eq!(
+        render_with_theme("ansi", "```\nplain\n```\n"),
+        "```\nplain\n```\n"
+    );
+}
+
+#[test]
+fn source_inline_code_takes_the_palette_background_of_a_palette_theme() {
+    assert_eq!(
+        source_with_theme("base16", "`x`"),
+        "\x1b[48;5;0m`x`\x1b[49m\n"
+    );
+}
+
+#[test]
+fn source_inline_code_has_no_background_under_a_theme_on_the_default_one() {
+    assert_eq!(source_with_theme("ansi", "`x`"), "`x`\n");
+}
+
+#[test]
+fn source_quote_takes_the_palette_foreground_of_a_palette_theme() {
+    // `base16` has palette entry 8 as its gutter foreground.
+    assert_eq!(
+        source_with_theme("base16", "> hi"),
+        "\x1b[38;5;8m> hi\x1b[39m\n"
+    );
+}
+
+#[test]
+fn source_quote_has_no_color_under_a_theme_on_the_default_foreground() {
+    assert_eq!(source_with_theme("ansi", "> hi"), "> hi\n");
+}
+
+// Under `ansi`, `let` and `=` are palette entry 5 and a number palette entry 3.
+// The other tokens are in the terminal's default color, which ends the color
+// of the token before them.
+
+#[test]
+fn highlighted_code_takes_palette_colors_from_a_palette_theme() {
+    assert_eq!(
+        source_with_theme("ansi", "```rust\nlet x = 1;\n```\n"),
+        "```rust\n\x1b[38;5;5mlet\x1b[39m x \x1b[38;5;5m=\x1b[39m \
+         \x1b[38;5;3m1\x1b[39m;\x1b[39m\n\x1b[0m```\n"
+    );
+}
+
+#[test]
+fn streamed_code_line_takes_palette_colors_from_a_palette_theme() {
+    let formatter = Formatter::new().theme(Some("ansi"));
+    let mut state = formatter.begin_code_block("rust");
+
+    assert_eq!(
+        formatter.render_code_line("let x = 1;\n", &mut state, None, 0),
+        "\x1b[38;5;5mlet\x1b[39m x \x1b[38;5;5m=\x1b[39m \x1b[38;5;3m1\x1b[39m;\x1b[39m\n\x1b[0m"
+    );
+}
+
+#[test]
+fn streamed_code_block_keeps_its_fences_without_a_background_to_replace_them() {
+    let formatter = Formatter::new()
+        .theme(Some("ansi"))
+        .display_mode(DisplayMode::Rendered);
+
+    assert_eq!(
+        formatter.render_code_block_start("```rust", "rust", None, 0),
+        "```rust\n"
+    );
+    assert_eq!(formatter.render_code_block_end("```", None, 0), "```\n");
+}
+
+#[test]
+fn rendered_emphasis_keeps_the_style_and_drops_the_delimiters() {
+    assert_eq!(render("Hello **World**!"), "Hello \x1b[1mWorld\x1b[22m!\n");
+    assert_eq!(render("Hello *World*!"), "Hello \x1b[3mWorld\x1b[23m!\n");
+    assert_eq!(render("Hello ~~World~~!"), "Hello \x1b[9mWorld\x1b[29m!\n");
+    assert_eq!(render("Hello __World__!"), "Hello \x1b[4mWorld\x1b[24m!\n");
+    assert_eq!(
+        render("***Hello***!"),
+        "\x1b[3m\x1b[1mHello\x1b[22m\x1b[23m!\n"
+    );
+}
+
+#[test]
+fn rendered_inline_code_is_a_padded_span_in_the_theme_colors() {
+    assert_eq!(
+        render("Run `cargo test` now."),
+        format!("Run {CODE_FG}{CODE_BG} cargo test \x1b[39m\x1b[49m now.\n")
+    );
+}
+
+#[test]
+fn rendered_inline_code_stands_out_inside_bold_text() {
+    assert_eq!(
+        render("**Run `x` now.**"),
+        format!("\x1b[1mRun {CODE_FG}{CODE_BG} x \x1b[39m\x1b[49m now.\x1b[22m\n")
+    );
+}
+
+#[test]
+fn rendered_inline_code_takes_the_string_color_of_a_theme_without_one_for_raw_markup() {
+    // Solarized colors strings `#2aa198` and has no rule for raw markup. Its
+    // background is `#002b36` and its foreground `#839496`.
+    let rendered = Formatter::new()
+        .theme(Some("Solarized (dark)"))
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal("`x`")
+        .unwrap();
+
+    assert_eq!(
+        rendered,
+        "\x1b[38;2;42;161;152m\x1b[48;2;20;59;68m x \x1b[39m\x1b[49m\n"
+    );
+}
+
+#[test]
+fn source_inline_code_keeps_the_background_of_the_theme() {
+    assert_eq!(
+        Formatter::new().format_terminal("`x`").unwrap(),
+        "\x1b[48;2;34;34;34m`x`\x1b[49m\n"
+    );
+}
+
+#[test]
+fn rendered_inline_code_takes_a_configured_background() {
+    let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
+        inline_code: Style {
+            bg: Some(Color::Ansi256(236)),
+            ..Style::default()
+        },
+        ..MarkdownStyleSheet::default()
+    });
+
+    assert_eq!(
+        formatter.format_terminal("Run `x`.").unwrap(),
+        format!("Run {CODE_FG}\x1b[48;5;236m x \x1b[39m\x1b[49m.\n")
+    );
+}
+
+#[test]
+fn rendered_inline_code_returns_to_the_default_background() {
+    let options = TerminalOptions {
+        default_background: Some(DefaultBackground {
+            param: "48;5;236".into(),
+            fill: BackgroundFill::Content,
+        }),
+        suppress_trailing_separator: true,
+        ..TerminalOptions::default()
+    };
+
+    assert_eq!(
+        Formatter::with_width(0)
+            .display_mode(DisplayMode::Rendered)
+            .format_terminal_with("a `b` c\n", &options)
+            .unwrap(),
+        format!("\x1b[48;5;236ma {CODE_FG}{CODE_BG} b \x1b[39m\x1b[48;5;236m c\x1b[0m\n")
+    );
+}
+
+#[test]
+fn rendered_top_level_heading_has_no_marker() {
+    assert_eq!(
+        render("# Title"),
+        "\x1b[1m\x1b[38;5;5mTitle\x1b[22m\x1b[39m\n"
+    );
+}
+
+#[test]
+fn rendered_lower_headings_keep_a_dim_marker() {
+    assert_eq!(
+        render("## Sub"),
+        "\x1b[2m## \x1b[22m\x1b[1m\x1b[38;5;6mSub\x1b[22m\x1b[39m\n"
+    );
+    assert_eq!(
+        render("### Third"),
+        "\x1b[2m### \x1b[22m\x1b[1m\x1b[38;5;2mThird\x1b[22m\x1b[39m\n"
+    );
+    // Levels four to six have no color of their own.
+    assert_eq!(
+        render("#### Deep"),
+        "\x1b[2m#### \x1b[22m\x1b[1mDeep\x1b[22m\n"
+    );
+}
+
+#[test]
+fn rendered_bullets_are_dim_dots() {
+    assert_eq!(
+        render("- one\n- two\n"),
+        "\x1b[2m• \x1b[22mone\n\x1b[2m• \x1b[22mtwo\n"
+    );
+}
+
+#[test]
+fn rendered_nested_bullets_indent_under_their_parent() {
+    assert_eq!(
+        render("- one\n  - two\n"),
+        "\x1b[2m• \x1b[22mone\n\x1b[2m  • \x1b[22mtwo\n"
+    );
+}
+
+#[test]
+fn rendered_ordered_items_keep_their_numbers() {
+    assert_eq!(render("1. one\n2. two\n"), "1. one\n2. two\n");
+}
+
+#[test]
+fn rendered_quote_opens_with_a_dim_bar() {
+    assert_eq!(
+        render("> Hello World!"),
+        format!("{QUOTE_FG}\x1b[2m\x1b[39m│ \x1b[22m{QUOTE_FG}Hello World!\x1b[39m\n")
+    );
+}
+
+#[test]
+fn rendered_quote_bar_repeats_on_wrapped_lines() {
+    let rendered = Formatter::with_width(20)
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal("> one two three four five six")
+        .unwrap();
+
+    assert_eq!(
+        rendered,
+        format!(
+            "{QUOTE_FG}\x1b[2m\x1b[39m│ \x1b[22m{QUOTE_FG}one two three \
+             four\x1b[0m\n{QUOTE_FG}\x1b[2m\x1b[39m│ \x1b[22m{QUOTE_FG}five six\x1b[39m\n"
+        )
+    );
+}
+
+#[test]
+fn rendered_quote_bar_does_not_take_the_style_of_the_text_it_precedes() {
+    // The second line opens inside bold text. Its bar is dim and nothing
+    // else, and the bold is back in effect for the text after it.
+    let rendered = Formatter::with_width(20)
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal("> **one two three four five six**")
+        .unwrap();
+    let second_line = rendered.lines().nth(1).unwrap();
+
+    assert_eq!(
+        second_line,
+        format!(
+            "\x1b[1m{QUOTE_FG}\x1b[22m\x1b[2m\x1b[39m│ \x1b[22m\x1b[1m{QUOTE_FG}five \
+             six\x1b[22m\x1b[39m"
+        )
+    );
+}
+
+#[test]
+fn rendered_quote_bar_repeats_on_the_blank_line_between_paragraphs() {
+    let rendered = Formatter::with_width(0)
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal("> one\n>\n> two\n")
+        .unwrap();
+
+    assert_eq!(visible_text(&rendered), "│ one\n│ \n│ two\n");
+}
+
+#[test]
+fn rendered_link_shows_its_label_and_then_its_destination() {
+    assert_eq!(
+        render("See [the docs](https://example.com/docs) now."),
+        "See \x1b[4m\x1b[38;5;4mthe docs\x1b[24m\x1b[39m \
+         \x1b[2m(https://example.com/docs)\x1b[22m now.\n"
+    );
+}
+
+#[test]
+fn rendered_link_shows_its_destination_once_when_the_label_is_the_destination() {
+    let expected = "\x1b[4m\x1b[38;5;4mhttps://example.com\x1b[24m\x1b[39m\n";
+
+    assert_eq!(render("<https://example.com>"), expected);
+    assert_eq!(
+        render("[https://example.com](https://example.com)"),
+        expected
+    );
+    assert_eq!(
+        render("[https://example.com](https://example.com \"title\")"),
+        expected
+    );
+}
+
+#[test]
+fn rendered_link_destination_stays_visible_for_a_misleading_label() {
+    // A label that reads like one address over a link to another.
+    assert_eq!(
+        visible_text(&render("[https://good.example](https://evil.example)")),
+        "https://good.example (https://evil.example)\n"
+    );
+}
+
+#[test]
+fn rendered_link_destination_wraps_onto_the_next_line_as_a_whole() {
+    let rendered = Formatter::with_width(20)
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal("[the docs](https://example.com/docs)")
+        .unwrap();
+
+    assert_eq!(
+        visible_text(&rendered),
+        "the docs\n(https://example.com/docs)\n"
+    );
+}
+
+#[test]
+fn rendered_hard_line_break_has_no_backslash() {
+    assert_eq!(render("one\\\ntwo"), "one\ntwo\n");
+}
+
+#[test]
+fn rendered_thematic_break_is_dim() {
+    let rendered = Formatter::with_width(10)
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal("---")
+        .unwrap();
+
+    assert_eq!(rendered, "\x1b[2m──────────\x1b[22m\n");
+}
+
+// A code block has as many lines rendered as it has as source: a line on the
+// code background stands in for each fence.
+
+#[test]
+fn rendered_code_block_has_an_empty_line_on_its_background_for_each_fence() {
+    assert_eq!(
+        render("```\nplain\n```\n"),
+        format!("{CODE_BG}\x1b[0m\n{CODE_BG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n")
+    );
+}
+
+#[test]
+fn rendered_code_block_without_code_is_the_two_lines_of_its_fences() {
+    assert_eq!(
+        render("```\n```\n"),
+        format!("{CODE_BG}\x1b[0m\n{CODE_BG}\x1b[0m\n")
+    );
+}
+
+#[test]
+fn rendered_indented_code_block_gets_the_lines_its_fences_take_as_source() {
+    // Shown as source, an indented code block is written between fences.
+    assert_eq!(
+        Formatter::new().format_terminal("    plain\n").unwrap(),
+        "```\nplain\n```\n"
+    );
+    assert_eq!(
+        render("    plain\n"),
+        format!("{CODE_BG}\x1b[0m\n{CODE_BG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n")
+    );
+}
+
+#[test]
+fn rendered_code_block_background_is_closed_before_the_text_after_it() {
+    assert_eq!(
+        render("```\nplain\n```\n\nafter\n"),
+        format!("{CODE_BG}\x1b[0m\n{CODE_BG}plain\x1b[0m\n{CODE_BG}\x1b[0m\n\nafter\n")
+    );
+}
+
+#[test]
+fn rendered_code_block_fills_to_the_configured_column() {
+    let rendered = rendered_formatter()
+        .code_fill(BackgroundFill::Column(10))
+        .format_terminal("```\nplain\n```\n")
+        .unwrap();
+
+    assert_eq!(
+        rendered,
+        format!(
+            "{CODE_BG}          \x1b[0m\n{CODE_BG}plain     \x1b[0m\n{CODE_BG}          \x1b[0m\n"
+        )
+    );
+}
+
+#[test]
+fn rendered_code_block_shows_its_language_on_a_dim_first_line() {
+    let rendered = render("```rust\nlet x = 1;\n```\n");
+
+    assert_eq!(visible_text(&rendered), "rust\nlet x = 1;\n\n");
+    assert!(
+        rendered.starts_with(&format!(
+            "{CODE_BG}\x1b[2m{CODE_FG}rust\x1b[22m\x1b[39m\x1b[0m\n{CODE_BG}"
+        )),
+        "language line, then code, both on the code background: {rendered:?}"
+    );
+    // The highlighter's own reset lands on the last line, ahead of the one
+    // that closes the background.
+    assert!(
+        rendered.ends_with(&format!("\x1b[0m\n{CODE_BG}\x1b[0m\x1b[0m\n")),
+        "an empty last line on the code background: {rendered:?}"
+    );
+}
+
+#[test]
+fn rendered_code_block_in_a_list_item_is_indented_under_it() {
+    let rendered = render("- item\n\n  ```\n  plain\n  ```\n");
+
+    // The blank line after the item's text carries the item's indent, like any
+    // blank line inside a list item. The two empty lines of the code block
+    // hold nothing to indent.
+    assert_eq!(visible_text(&rendered), "• item\n  \n\n  plain\n\n");
+}
+
+#[test]
+fn rendered_table_cells_are_measured_without_their_delimiters() {
+    let rendered = render("| a | b |\n|---|---|\n| **x** | `y` |\n");
+
+    assert_eq!(
+        visible_text(&rendered),
+        "| a   | b   |\n|-----|-----|\n| x   |  y  |\n"
+    );
+}
+
+#[test]
+fn an_override_adds_to_the_style_of_the_display_mode() {
+    let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
+        strong: Style {
+            fg: Some(Color::Ansi256(1)),
+            ..Style::default()
+        },
+        ..MarkdownStyleSheet::default()
+    });
+
+    assert_eq!(
+        formatter.format_terminal("Hello **World**!").unwrap(),
+        "Hello \x1b[1m\x1b[38;5;1mWorld\x1b[22m\x1b[39m!\n"
+    );
+}
+
+#[test]
+fn bold_inside_a_heading_leaves_the_rest_of_the_heading_bold() {
+    // The heading is already bold, so the span changes nothing, and closing it
+    // must not end the heading's own bold.
+    assert_eq!(
+        Formatter::new().format_terminal("# a **b** c").unwrap(),
+        "# \x1b[1ma **b** c\x1b[22m\n"
+    );
+}
+
+#[test]
+fn streamed_code_block_lines_match_the_display_mode() {
+    let source = Formatter::new();
+    assert_eq!(
+        source.render_code_block_start("```rust", "rust", None, 0),
+        "```rust\n"
+    );
+    assert_eq!(source.render_code_block_end("```", None, 0), "```\n");
+
+    let formatter = rendered_formatter();
+    assert_eq!(
+        formatter.render_code_block_start("```rust", "rust", None, 0),
+        format!("{CODE_BG}\x1b[2m{CODE_FG}rust\x1b[22m\x1b[39m\x1b[0m\n")
+    );
+    assert_eq!(
+        formatter.render_code_block_start("```", "", None, 0),
+        format!("{CODE_BG}\x1b[0m\n")
+    );
+    assert_eq!(
+        formatter.render_code_block_end("```", None, 0),
+        format!("{CODE_BG}\x1b[0m\n")
+    );
+}
+
+#[test]
+fn streamed_code_line_takes_the_code_background_over_the_region_background() {
+    let region = DefaultBackground {
+        param: "48;5;236".into(),
+        fill: BackgroundFill::Terminal,
+    };
+    let formatter = rendered_formatter().code_fill(BackgroundFill::Terminal);
+    let mut state = formatter.begin_code_block("");
+
+    assert_eq!(
+        formatter.render_code_line("plain\n", &mut state, Some(&region), 0),
+        format!("{CODE_BG}plain\x1b[K\x1b[0m\n")
+    );
+}

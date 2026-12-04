@@ -26,6 +26,7 @@ use std::{
     borrow::Cow,
     cmp::max,
     fmt::{self, Write},
+    str::FromStr as _,
 };
 
 use comrak::{
@@ -36,24 +37,44 @@ use comrak::{
     },
 };
 use jp_term::{
-    ansi::{
-        BG_END, BOLD_END, BOLD_START, FG_END, ITALIC_END, ITALIC_START, STRIKETHROUGH_END,
-        STRIKETHROUGH_START, UNDERLINE_END, UNDERLINE_START,
-    },
     background::DefaultBackground,
     sanitize::{ContentClass, SanitizeMode, sanitize_decoded},
 };
-use syntect::highlighting::Theme;
+use syntect::{
+    highlighting::{Color as ThemeColor, Highlighter, Theme},
+    parsing::ScopeStack,
+};
 
 use crate::{
-    format::{HrStyle, SYNTAXES},
-    style::MarkdownStyleSheet,
+    format::{DisplayMode, HrStyle, SYNTAXES, escape_tokens},
+    style::{
+        BlockquoteStyles, Color, HeadingStyles, Intensity, LinkStyles, MarkdownStyleSheet, Style,
+    },
     table,
+    theme::terminal_color,
     writer::TerminalWriter,
 };
 
-/// SGR: Inline code background (gray) — fallback when no theme is set.
-const CODE_BG: &str = "\x1b[48;5;248m";
+/// Gray used where the theme names no color: the inline code background and the
+/// blockquote foreground.
+const FALLBACK_GRAY: Color = Color::Ansi256(248);
+
+/// Opens a quoted line in rendered markdown.
+const QUOTE_BAR: &str = "│ ";
+
+/// Opens a bullet list item in rendered markdown.
+const BULLET: &str = "• ";
+
+/// How far the background of code in rendered markdown is moved from the
+/// theme's background toward its foreground, in percent.
+const CODE_BG_SHIFT: u16 = 15;
+
+/// The scopes a theme is asked about for the color of code quoted in prose,
+/// first choice first: inline raw markup, then a string literal.
+const CODE_SCOPES: [&str; 2] = [
+    "text.html.markdown markup.raw.inline.markdown",
+    "source string.quoted.double",
+];
 
 /// Options controlling how horizontal rules are rendered.
 pub struct HrOptions {
@@ -92,8 +113,14 @@ pub struct RenderOptions<'a> {
     /// Default background color applied to all content.
     pub default_background: Option<&'a DefaultBackground>,
 
-    /// Override background for inline code spans, if configured.
-    pub inline_code_bg: Option<&'a (String, String)>,
+    /// How markdown is shown.
+    pub display_mode: DisplayMode,
+
+    /// The background fenced code is shaded with when it is shown without its
+    /// fences.
+    ///
+    /// `None` writes code blocks with their fences, on the default background.
+    pub code_background: Option<&'a DefaultBackground>,
 
     /// Per-element style overrides.
     pub style_sheet: &'a MarkdownStyleSheet,
@@ -140,11 +167,9 @@ pub struct TerminalFormatter<'a, 'w> {
     /// Stack of ordered list start numbers.
     ol_stack: Vec<usize>,
 
-    /// Depth of blockquote nesting (for foreground color restore).
-    blockquote_depth: usize,
-
-    /// SGR parameter and escape for blockquote foreground color.
-    blockquote_fg: (String, String),
+    /// The style of every element: the renderer's defaults for the display mode
+    /// and theme, with the caller's overrides on top.
+    sheet: MarkdownStyleSheet,
 }
 
 impl<'a, 'w> TerminalFormatter<'a, 'w> {
@@ -160,9 +185,13 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             ),
             options,
             ol_stack: vec![],
-            blockquote_depth: 0,
-            blockquote_fg: theme_blockquote_fg(options.theme),
+            sheet: effective_sheet(options.display_mode, options.theme, options.style_sheet),
         }
+    }
+
+    /// Whether markdown is shown rendered, in place of its source.
+    const fn rendered(&self) -> bool {
+        matches!(self.options.display_mode, DisplayMode::Rendered)
     }
 
     /// Format the entire document.
@@ -287,29 +316,20 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
     /// Format a blockquote node.
     fn format_block_quote(&mut self, entering: bool) -> fmt::Result {
+        let marker = if self.rendered() { QUOTE_BAR } else { "> " };
+        let style = self.sheet.blockquote;
+
         if entering {
-            self.blockquote_depth += 1;
-            let (ref param, ref escape) = self.blockquote_fg;
-            self.writer.attrs.foreground = Some(param.clone());
-            self.writer.write_escape(escape)?;
-            self.writer.output("> ", false)?;
+            self.writer.push_style(&style.body)?;
+            self.writer.write_marker(marker, &style.marker)?;
             self.writer.begin_content = true;
-            write!(self.writer.prefix, "> ")?;
+            self.writer.push_prefix(marker, &style.marker);
 
             return Ok(());
         }
 
-        let new_len = self.writer.prefix.len().saturating_sub(2);
-        self.writer.prefix.truncate(new_len);
-        self.blockquote_depth -= 1;
-        if self.blockquote_depth > 0 {
-            let (ref param, ref escape) = self.blockquote_fg;
-            self.writer.attrs.foreground = Some(param.clone());
-            self.writer.write_escape(escape)?;
-        } else {
-            self.writer.attrs.foreground = None;
-            self.writer.write_escape(FG_END)?;
-        }
+        self.writer.pop_prefix(marker.len());
+        self.writer.pop_style()?;
         self.writer.blankline();
 
         Ok(())
@@ -374,7 +394,9 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
         if entering {
             if parent.list_type == ListType::Bullet {
-                self.writer.output("- ", false)?;
+                let marker = if self.rendered() { BULLET } else { "- " };
+                self.writer
+                    .write_marker(marker, &self.sheet.bullet_marker)?;
             } else {
                 let list_number = self
                     .ol_stack
@@ -386,18 +408,17 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
                     "."
                 };
                 let marker = format!("{list_number}{delim} ");
-                self.writer.output(&marker, false)?;
+                self.writer
+                    .write_marker(&marker, &self.sheet.ordered_marker)?;
             }
             self.writer.begin_content = true;
-            for _ in 0..marker_width {
-                write!(self.writer.prefix, " ")?;
-            }
+            self.writer
+                .push_prefix(&" ".repeat(marker_width), &Style::default());
 
             return Ok(());
         }
 
-        let new_len = self.writer.prefix.len().saturating_sub(marker_width);
-        self.writer.prefix.truncate(new_len);
+        self.writer.pop_prefix(marker_width);
         self.writer.cr();
 
         Ok(())
@@ -406,20 +427,23 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     /// Format a heading node.
     fn format_heading(&mut self, nh: NodeHeading, entering: bool) -> fmt::Result {
         if entering {
-            for _ in 0..nh.level {
-                self.writer.output("#", false)?;
+            // A top-level heading is told apart by its style alone. The levels
+            // below it keep their marker: their styles do not tell every one of
+            // them from the next.
+            if !(self.rendered() && nh.level == 1) {
+                let marker = format!("{} ", "#".repeat(usize::from(nh.level)));
+                let style = self.sheet.heading_marker.for_level(nh.level);
+                self.writer.write_marker(&marker, &style)?;
             }
-            self.writer.output(" ", false)?;
             self.writer.begin_content = true;
             self.writer.no_linebreaks = true;
-            self.writer.attrs.bold = true;
-            self.writer.write_escape(BOLD_START)?;
+            self.writer
+                .push_style(&self.sheet.heading.for_level(nh.level))?;
 
             return Ok(());
         }
 
-        self.writer.write_escape(BOLD_END)?;
-        self.writer.attrs.bold = false;
+        self.writer.pop_style()?;
         self.writer.no_linebreaks = false;
         self.writer.blankline();
 
@@ -451,6 +475,11 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
         let info = &ncb.info;
         let literal = &ncb.literal;
+
+        if let Some(background) = self.options.code_background {
+            return self.format_shaded_code_block(literal, info, background);
+        }
+
         let fence_byte = if info.contains('`') { '~' } else { '`' };
         let numticks = max(
             3,
@@ -469,7 +498,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
         // Content — try syntax highlighting, fall back to plain text.
         if let Some(highlighted) = highlight_code_block(literal, info, self.options.theme) {
-            self.writer.write_raw(&highlighted)?;
+            self.writer.write_raw(&highlighted, None)?;
         } else {
             self.writer.output(literal, false)?;
         }
@@ -479,6 +508,45 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         for _ in 0..numticks {
             self.writer.output(&fence_byte.to_string(), false)?;
         }
+        self.writer.blankline();
+
+        Ok(())
+    }
+
+    /// Format a code block shaded with `background`, with a shaded line in
+    /// place of each fence.
+    ///
+    /// The first line holds the info string, and is empty without one.
+    /// The last line is empty.
+    fn format_shaded_code_block(
+        &mut self,
+        literal: &str,
+        info: &str,
+        background: &DefaultBackground,
+    ) -> fmt::Result {
+        let mut content = String::new();
+        if !info.is_empty() {
+            let (open, close) = self.sheet.code_fence.escapes();
+            write!(content, "{open}{}{close}", self.decoded(info))?;
+        }
+        content.push('\n');
+
+        match highlight_code_block(literal, info, self.options.theme) {
+            Some(highlighted) => content.push_str(&highlighted),
+            None => content.push_str(literal),
+        }
+        if !literal.is_empty() && !literal.ends_with('\n') {
+            content.push('\n');
+        }
+        content.push('\n');
+
+        // The code starts on a line of its own, also when it is the first
+        // thing in a list item and would otherwise follow the item's marker.
+        // The line breaks go out through the writer's usual path, which knows
+        // how many of them the output already ends with.
+        self.writer.cr();
+        self.writer.flush_line_breaks()?;
+        self.writer.write_raw(&content, Some(background))?;
         self.writer.blankline();
 
         Ok(())
@@ -504,9 +572,10 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         }
 
         self.writer.blankline();
+        let style = self.sheet.thematic_break;
         match self.options.hr_options.style {
             HrStyle::Markdown => {
-                self.writer.output("-----", false)?;
+                self.writer.write_marker("-----", &style)?;
             }
             HrStyle::Line => {
                 // A rule spans the text column, not the terminal, so it lines up
@@ -515,7 +584,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
                 // prefix each line carries.
                 let width = self.writer.width.saturating_sub(self.writer.prefix_width());
                 let line: String = "─".repeat(width.max(1));
-                self.writer.output(&line, false)?;
+                self.writer.write_marker(&line, &style)?;
             }
         }
         self.writer.blankline();
@@ -561,7 +630,9 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             return Ok(());
         }
 
-        self.writer.output("\\", false)?;
+        if !self.rendered() {
+            self.writer.output("\\", false)?;
+        }
         self.writer.cr();
 
         Ok(())
@@ -582,20 +653,34 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         Ok(())
     }
 
-    /// Format an inline code span with background color.
+    /// Format an inline code span.
     fn format_code(&mut self, literal: &str, entering: bool) -> fmt::Result {
         if !entering {
             return Ok(());
         }
 
-        let numticks = shortest_unused_sequence(literal.as_bytes(), b'`');
+        self.writer.push_style(&self.sheet.inline_code)?;
+        if self.rendered() {
+            // A span on a background of its own gets a column of it on either
+            // side of its text. Without one, the padding would be read as
+            // stray spaces.
+            let padded = self.sheet.inline_code.bg.is_some();
+            if padded {
+                self.writer.output(" ", false)?;
+            }
+            self.write_code_literal(literal)?;
+            if padded {
+                self.writer.output(" ", false)?;
+            }
+        } else {
+            self.write_code_span(literal)?;
+        }
+        self.writer.pop_style()
+    }
 
-        let (bg_param, bg_escape) = self.options.inline_code_bg.map_or_else(
-            || theme_bg(self.options.theme),
-            |(p, e)| (p.clone(), e.clone()),
-        );
-        self.writer.attrs.background = Some(bg_param);
-        self.writer.write_escape(&bg_escape)?;
+    /// Write an inline code span between backticks, as markdown source.
+    fn write_code_span(&mut self, literal: &str) -> fmt::Result {
+        let numticks = shortest_unused_sequence(literal.as_bytes(), b'`');
 
         for _ in 0..numticks {
             self.writer.output("`", false)?;
@@ -620,17 +705,6 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         }
         for _ in 0..numticks {
             self.writer.output("`", false)?;
-        }
-
-        // Restore default background if one is set, otherwise clear.
-        if let Some(ref bg) = self.writer.default_background {
-            let param = bg.param.clone();
-            let esc = format!("\x1b[{param}m");
-            self.writer.attrs.background = Some(param);
-            self.writer.write_escape(&esc)?;
-        } else {
-            self.writer.write_escape(BG_END)?;
-            self.writer.attrs.background = None;
         }
 
         Ok(())
@@ -681,51 +755,11 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         };
         let end_delim = if delim == "$`" { "`$" } else { delim };
 
-        let style = self.options.style_sheet.math;
-        let saved_foreground = self.writer.attrs.foreground.clone();
-        let saved_background = self.writer.attrs.background.clone();
-
-        if let Some(fg) = style.fg {
-            let param = fg.fg_param();
-            let esc = format!("\x1b[{param}m");
-            self.writer.attrs.foreground = Some(param);
-            self.writer.write_escape(&esc)?;
-        }
-
-        if let Some(bg) = style.bg {
-            let param = bg.bg_param();
-            let esc = format!("\x1b[{param}m");
-            self.writer.attrs.background = Some(param);
-            self.writer.write_escape(&esc)?;
-        }
-
+        self.writer.push_style(&self.sheet.math)?;
         self.writer.output(delim, false)?;
         self.write_code_literal(&math.literal)?;
         self.writer.output(end_delim, false)?;
-
-        if style.fg.is_some() {
-            if let Some(param) = saved_foreground {
-                let esc = format!("\x1b[{param}m");
-                self.writer.attrs.foreground = Some(param);
-                self.writer.write_escape(&esc)?;
-            } else {
-                self.writer.attrs.foreground = None;
-                self.writer.write_escape(FG_END)?;
-            }
-        }
-
-        if style.bg.is_some() {
-            if let Some(param) = saved_background {
-                let esc = format!("\x1b[{param}m");
-                self.writer.attrs.background = Some(param);
-                self.writer.write_escape(&esc)?;
-            } else {
-                self.writer.attrs.background = None;
-                self.writer.write_escape(BG_END)?;
-            }
-        }
-
-        Ok(())
+        self.writer.pop_style()
     }
 
     /// Format inline HTML.
@@ -748,18 +782,26 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         Ok(())
     }
 
-    /// Format bold text with ANSI bold.
+    /// Format strongly emphasized text.
     fn format_strong(&mut self, entering: bool) -> fmt::Result {
+        self.format_delimited("**", self.sheet.strong, entering)
+    }
+
+    /// Format an inline element written between two copies of `delimiter`.
+    ///
+    /// The delimiters sit inside the element's style, and are left out of
+    /// rendered markdown.
+    fn format_delimited(&mut self, delimiter: &str, style: Style, entering: bool) -> fmt::Result {
         if entering {
-            self.writer.attrs.bold = true;
-            self.writer.write_escape(BOLD_START)?;
+            self.writer.push_style(&style)?;
         }
 
-        self.writer.output("**", false)?;
+        if !self.rendered() {
+            self.writer.output(delimiter, false)?;
+        }
 
         if !entering {
-            self.writer.write_escape(BOLD_END)?;
-            self.writer.attrs.bold = false;
+            self.writer.pop_style()?;
         }
 
         Ok(())
@@ -778,19 +820,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             "*"
         };
 
-        if entering {
-            self.writer.attrs.italic = true;
-            self.writer.write_escape(ITALIC_START)?;
-        }
-
-        self.writer.output(emph_delim, false)?;
-
-        if !entering {
-            self.writer.write_escape(ITALIC_END)?;
-            self.writer.attrs.italic = false;
-        }
-
-        Ok(())
+        self.format_delimited(emph_delim, self.sheet.emph, entering)
     }
 
     /// Format a task list item with checkbox.
@@ -817,36 +847,12 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
     /// Format strikethrough text.
     fn format_strikethrough(&mut self, entering: bool) -> fmt::Result {
-        if entering {
-            self.writer.attrs.strikethrough = true;
-            self.writer.write_escape(STRIKETHROUGH_START)?;
-        }
-
-        self.writer.output("~~", false)?;
-
-        if !entering {
-            self.writer.write_escape(STRIKETHROUGH_END)?;
-            self.writer.attrs.strikethrough = false;
-        }
-
-        Ok(())
+        self.format_delimited("~~", self.sheet.strikethrough, entering)
     }
 
     /// Format underlined text.
     fn format_underline(&mut self, entering: bool) -> fmt::Result {
-        if entering {
-            self.writer.attrs.underline = true;
-            self.writer.write_escape(UNDERLINE_START)?;
-        }
-
-        self.writer.output("__", false)?;
-
-        if !entering {
-            self.writer.write_escape(UNDERLINE_END)?;
-            self.writer.attrs.underline = false;
-        }
-
-        Ok(())
+        self.format_delimited("__", self.sheet.underline, entering)
     }
 
     /// Format a link (autolink or inline).
@@ -856,6 +862,10 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         nl: &NodeLink,
         entering: bool,
     ) -> Result<bool, fmt::Error> {
+        if self.rendered() {
+            return self.format_rendered_link(node, nl, entering);
+        }
+
         if is_autolink(node, nl) {
             if entering {
                 let url = self.decoded(&nl.url);
@@ -879,6 +889,46 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             }
             self.writer.output(")", false)?;
         }
+
+        Ok(true)
+    }
+
+    /// Format a link as its styled label, followed by its destination when the
+    /// label does not already show it.
+    ///
+    /// The destination stays on screen because the label is the author's choice
+    /// of words, and says nothing reliable about where the link leads.
+    fn format_rendered_link(
+        &mut self,
+        node: Node<'a>,
+        nl: &NodeLink,
+        entering: bool,
+    ) -> Result<bool, fmt::Error> {
+        let url = self.decoded(&nl.url);
+        let url = url.strip_prefix("mailto:").unwrap_or(&url);
+
+        if entering {
+            self.writer.push_style(&self.sheet.link.text)?;
+            if !is_autolink(node, nl) {
+                return Ok(true);
+            }
+
+            self.writer.output(url, false)?;
+            self.writer.pop_style()?;
+            return Ok(false);
+        }
+
+        self.writer.pop_style()?;
+        if url.is_empty() || plain_text(node) == url {
+            return Ok(true);
+        }
+
+        self.writer.output(" ", true)?;
+        self.writer.push_style(&self.sheet.link.url)?;
+        self.writer.output("(", false)?;
+        self.writer.output(url, false)?;
+        self.writer.output(")", false)?;
+        self.writer.pop_style()?;
 
         Ok(true)
     }
@@ -976,6 +1026,20 @@ fn is_autolink(node: Node<'_>, nl: &NodeLink) -> bool {
     url == link_text.as_ref()
 }
 
+/// The text of `node` as a reader sees it: its text and code spans, without the
+/// markup around them.
+fn plain_text(node: Node<'_>) -> String {
+    let mut text = String::new();
+    for descendant in node.descendants() {
+        match descendant.data().value {
+            NodeValue::Text(ref literal) => text.push_str(literal),
+            NodeValue::Code(ref code) => text.push_str(&code.literal),
+            _ => {}
+        }
+    }
+    text
+}
+
 /// Find the longest consecutive sequence of `ch` in `buffer`.
 fn longest_byte_sequence(buffer: &[u8], ch: u8) -> usize {
     let mut longest = 0;
@@ -1021,34 +1085,197 @@ fn shortest_unused_sequence(buffer: &[u8], f: u8) -> usize {
     i
 }
 
-/// Returns the SGR parameter string and the full ANSI escape for the theme's
-/// background color.
-///
-/// Falls back to 8-bit gray (color 248) when the theme has no background.
-pub fn theme_bg(theme: &Theme) -> (String, String) {
-    theme.settings.background.map_or_else(
-        || ("48;5;248".to_string(), CODE_BG.to_string()),
-        |color| {
-            let param = format!("48;2;{};{};{}", color.r, color.g, color.b);
-            let escape = format!("\x1b[{param}m");
-            (param, escape)
-        },
-    )
+/// The style of every element for `mode` and `theme`, with `overrides` on top.
+pub fn effective_sheet(
+    mode: DisplayMode,
+    theme: &Theme,
+    overrides: &MarkdownStyleSheet,
+) -> MarkdownStyleSheet {
+    let sheet = match mode {
+        DisplayMode::Source => source_sheet(theme),
+        DisplayMode::Rendered => source_sheet(theme).overlay(rendered_sheet(theme)),
+    };
+
+    sheet.overlay(*overrides)
 }
 
-/// Returns the SGR parameter and escape for blockquote foreground color.
-///
-/// Uses the theme's gutter foreground color if available, falling back to 8-bit
-/// gray (color 248).
-fn theme_blockquote_fg(theme: &Theme) -> (String, String) {
-    theme.settings.gutter_foreground.map_or_else(
-        || ("38;5;248".to_string(), "\x1b[38;5;248m".to_string()),
-        |color| {
-            let param = format!("38;2;{};{};{}", color.r, color.g, color.b);
-            let escape = format!("\x1b[{param}m");
-            (param, escape)
+/// The styles of markdown shown as source.
+fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
+    let bold = Style {
+        intensity: Some(Intensity::Bold),
+        ..Style::default()
+    };
+
+    MarkdownStyleSheet {
+        heading: HeadingStyles::all(bold),
+        inline_code: Style {
+            bg: theme_bg(theme),
+            ..Style::default()
         },
-    )
+        blockquote: BlockquoteStyles {
+            body: Style {
+                fg: theme_blockquote_fg(theme),
+                ..Style::default()
+            },
+            ..BlockquoteStyles::default()
+        },
+        strong: bold,
+        emph: Style {
+            italic: Some(true),
+            ..Style::default()
+        },
+        underline: Style {
+            underline: Some(true),
+            ..Style::default()
+        },
+        strikethrough: Style {
+            strikethrough: Some(true),
+            ..Style::default()
+        },
+        ..MarkdownStyleSheet::default()
+    }
+}
+
+/// What rendered markdown adds to [`source_sheet`]: the styles that stand in
+/// for the syntax characters it leaves out.
+///
+/// Colors are the terminal's own palette entries, so they follow the user's
+/// color scheme.
+/// Code is the exception: it sits on a background taken from the theme, so its
+/// foreground comes from the theme too, and the two stay readable together
+/// whatever the terminal's own colors are.
+/// A theme with no background for code leaves inline code marked by its
+/// foreground alone.
+fn rendered_sheet(theme: &Theme) -> MarkdownStyleSheet {
+    /// Palette entry of the terminal's magenta.
+    const MAGENTA: Color = Color::Ansi256(5);
+    /// Palette entry of the terminal's cyan.
+    const CYAN: Color = Color::Ansi256(6);
+    /// Palette entry of the terminal's green.
+    const GREEN: Color = Color::Ansi256(2);
+    /// Palette entry of the terminal's blue.
+    const BLUE: Color = Color::Ansi256(4);
+
+    let dim = Style {
+        intensity: Some(Intensity::Dim),
+        ..Style::default()
+    };
+    let colored = |fg| Style {
+        fg: Some(fg),
+        ..Style::default()
+    };
+    let code_fg = theme_code_fg(theme);
+
+    MarkdownStyleSheet {
+        heading: HeadingStyles {
+            h1: colored(MAGENTA),
+            h2: colored(CYAN),
+            h3: colored(GREEN),
+            ..HeadingStyles::default()
+        },
+        heading_marker: HeadingStyles::all(dim),
+        bullet_marker: dim,
+        inline_code: Style {
+            fg: code_fg,
+            bg: code_bg(theme),
+            ..Style::default()
+        },
+        code_fence: Style {
+            fg: code_fg,
+            intensity: Some(Intensity::Dim),
+            ..Style::default()
+        },
+        blockquote: BlockquoteStyles {
+            marker: dim,
+            ..BlockquoteStyles::default()
+        },
+        link: LinkStyles {
+            text: Style {
+                fg: Some(BLUE),
+                underline: Some(true),
+                ..Style::default()
+            },
+            url: dim,
+        },
+        thematic_break: dim,
+        ..MarkdownStyleSheet::default()
+    }
+}
+
+/// The theme's background color: gray when the theme has no such setting, and
+/// `None` when the theme uses the terminal's own background.
+fn theme_bg(theme: &Theme) -> Option<Color> {
+    theme
+        .settings
+        .background
+        .map_or(Some(FALLBACK_GRAY), terminal_color)
+}
+
+/// The background of code in rendered markdown, or `None` when the theme has
+/// none to offer.
+///
+/// For a theme in RGB colors it is the theme's background, moved
+/// [`CODE_BG_SHIFT`] percent of the way toward its foreground.
+/// A terminal set to the theme's own colors shows the theme's background as no
+/// background at all, which is why it is not used as it is.
+///
+/// A theme that names those two colors through the terminal's palette leaves
+/// nothing to mix.
+/// Its gutter background is used in their place: in a base16 theme that is the
+/// palette's lighter background.
+pub fn code_bg(theme: &Theme) -> Option<Color> {
+    let settings = &theme.settings;
+    let rgb = |color: Option<ThemeColor>| match color.and_then(terminal_color) {
+        Some(Color::Rgb { r, g, b }) => Some((r, g, b)),
+        _ => None,
+    };
+
+    if let (Some(bg), Some(fg)) = (rgb(settings.background), rgb(settings.foreground)) {
+        return Some(Color::Rgb {
+            r: shift(bg.0, fg.0),
+            g: shift(bg.1, fg.1),
+            b: shift(bg.2, fg.2),
+        });
+    }
+
+    settings.gutter.and_then(terminal_color)
+}
+
+/// A color channel moved [`CODE_BG_SHIFT`] percent of the way from `from` to
+/// `to`.
+fn shift(from: u8, to: u8) -> u8 {
+    let mixed =
+        (u16::from(from) * (100 - CODE_BG_SHIFT) + u16::from(to) * CODE_BG_SHIFT + 50) / 100;
+
+    // A weighted average of two `u8` values is itself within `u8`.
+    u8::try_from(mixed).unwrap_or(u8::MAX)
+}
+
+/// The foreground of code quoted in prose: the first color the theme gives one
+/// of [`CODE_SCOPES`] that differs from its plain text.
+///
+/// Falls back to the theme's plain foreground when it colors none of them.
+fn theme_code_fg(theme: &Theme) -> Option<Color> {
+    let highlighter = Highlighter::new(theme);
+    let plain = highlighter.get_default().foreground;
+
+    CODE_SCOPES
+        .iter()
+        .filter_map(|scopes| ScopeStack::from_str(scopes).ok())
+        .map(|stack| highlighter.style_for_stack(stack.as_slice()).foreground)
+        .find(|fg| *fg != plain)
+        .or(theme.settings.foreground)
+        .and_then(terminal_color)
+}
+
+/// The foreground color of quoted text: the theme's gutter foreground, gray
+/// when the theme has no such setting, and `None` when the theme uses the
+/// terminal's own foreground for it.
+fn theme_blockquote_fg(theme: &Theme) -> Option<Color> {
+    theme
+        .settings
+        .gutter_foreground
+        .map_or(Some(FALLBACK_GRAY), terminal_color)
 }
 
 /// Syntax-highlight a code block using `syntect`.
@@ -1068,11 +1295,14 @@ fn highlight_code_block(literal: &str, language: &str, theme: &Theme) -> Option<
 
     for line in syntect::util::LinesWithEndings::from(literal) {
         let ranges = h.highlight_line(line, &SYNTAXES).ok()?;
-        let escaped = syntect::util::as_24_bit_terminal_escaped(&ranges, false);
-        buf.push_str(&escaped);
+        buf.push_str(&escape_tokens(&ranges));
     }
 
     // Reset colors at the end of the block.
     buf.push_str("\x1b[0m");
     Some(buf)
 }
+
+#[cfg(test)]
+#[path = "render_tests.rs"]
+mod tests;

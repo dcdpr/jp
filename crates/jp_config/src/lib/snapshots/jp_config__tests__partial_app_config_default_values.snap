@@ -324,6 +324,7 @@ Ok(
                         "gruvbox-dark",
                     ),
                     hr_style: None,
+                    display: None,
                     elements: PartialElementsConfig {
                         math: PartialElementStyleConfig {
                             fg: None,

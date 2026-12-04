@@ -256,7 +256,9 @@ pub(crate) fn markdown_style_sheet(markdown: &MarkdownConfig) -> MarkdownStyleSh
         math: MdStyle {
             fg: math.fg.map(to_md_color),
             bg: math.bg.map(to_md_color),
+            ..MdStyle::default()
         },
+        ..MarkdownStyleSheet::default()
     }
 }
 

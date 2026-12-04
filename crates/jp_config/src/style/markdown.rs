@@ -32,6 +32,18 @@ impl HrStyle {
     }
 }
 
+/// Controls how markdown is shown in terminal output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ConfigEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum MarkdownDisplay {
+    /// Show the markdown as written, with styling added to it.
+    Source,
+
+    /// Show the result of the markdown, in place of the markdown.
+    #[default]
+    Rendered,
+}
+
 /// Markdown rendering configuration.
 #[derive(Debug, Clone, PartialEq, Config)]
 #[config(rename_all = "snake_case")]
@@ -98,6 +110,32 @@ pub struct MarkdownConfig {
     ///   `wrap_width`.
     #[setting(default)]
     pub hr_style: HrStyle,
+
+    /// How markdown is shown.
+    ///
+    /// Defaults to `rendered`.
+    ///
+    /// - `rendered`: show the result of the markdown, in place of the markdown.
+    ///   `**bold**` is shown as bold text, inline code as a colored span
+    ///   without backticks, and a link as its underlined label followed by its
+    ///   address.
+    ///   A code block is shown on a shaded background: its first line holds the
+    ///   language in place of the opening fence, and its last line is empty in
+    ///   place of the closing fence.
+    ///   List items open with `•` and quoted lines with `│`.
+    ///   A `#` heading is shown without its `#`; the levels below it keep a
+    ///   dimmed `##`, `###`, and so on, to tell them apart.
+    /// - `source`: show the markdown as written, with styling added to it.
+    ///   Text copied from the terminal is still valid markdown.
+    ///
+    /// Tables look the same in both.
+    /// Output without styling, such as piped or redirected output, is always
+    /// shown as `source`.
+    /// Under a `theme` that has no background to offer for code, such as
+    /// `ansi`, `rendered` keeps the fences of a code block and marks inline
+    /// code by its color alone.
+    #[setting(default)]
+    pub display: MarkdownDisplay,
 
     /// Per-element visual style overrides.
     ///
@@ -256,6 +294,7 @@ impl AssignKeyValue for PartialMarkdownConfig {
             }
             "theme" => self.theme = kv.try_some_from_str()?,
             "hr_style" => self.hr_style = kv.try_some_from_str()?,
+            "display" => self.display = kv.try_some_from_str()?,
             _ if kv.p("elements") => self.elements.assign(kv)?,
             _ => return missing_key(&kv),
         }
@@ -278,6 +317,7 @@ impl PartialConfigDelta for PartialMarkdownConfig {
             ),
             theme: delta_opt(self.theme.as_ref(), next.theme),
             hr_style: delta_opt(self.hr_style.as_ref(), next.hr_style),
+            display: delta_opt(self.display.as_ref(), next.display),
             elements: self.elements.delta(next.elements),
         }
     }
@@ -295,6 +335,7 @@ impl PartialConfigDelta for PartialMarkdownConfig {
             ),
             theme: delta_opt(self.theme.as_ref(), next.theme),
             hr_style: delta_opt(self.hr_style.as_ref(), next.hr_style),
+            display: delta_opt(self.display.as_ref(), next.display),
             elements: self.elements.delta_with_unsets(
                 next.elements,
                 &path(prefix, "elements"),
@@ -316,6 +357,7 @@ impl FillDefaults for PartialMarkdownConfig {
                 .or(defaults.table_continuation_edge),
             theme: self.theme.or(defaults.theme),
             hr_style: self.hr_style.or(defaults.hr_style),
+            display: self.display.or(defaults.display),
             elements: self.elements.fill_from(defaults.elements),
         }
     }
@@ -337,6 +379,7 @@ impl ToPartial for MarkdownConfig {
             ),
             theme: partial_opts(self.theme.as_ref(), defaults.theme),
             hr_style: partial_opt(&self.hr_style, defaults.hr_style),
+            display: partial_opt(&self.display, defaults.display),
             elements: self.elements.to_partial(),
         }
     }

@@ -1623,7 +1623,9 @@ fn test_terminal_math_foreground_and_background() {
         math: Style {
             fg: Some(Color::Ansi256(3)),
             bg: None,
+            ..Style::default()
         },
+        ..MarkdownStyleSheet::default()
     });
     assert_eq!(
         fg_only.format_terminal("Turn $N$'s request").unwrap(),
@@ -1638,7 +1640,9 @@ fn test_terminal_math_foreground_and_background() {
                 b: 47,
             }),
             bg: Some(Color::Ansi256(236)),
+            ..Style::default()
         },
+        ..MarkdownStyleSheet::default()
     });
     assert_eq!(
         fg_and_bg
@@ -1655,7 +1659,9 @@ fn test_terminal_math_restores_blockquote_fg_and_reasoning_bg() {
         math: Style {
             fg: Some(Color::Ansi256(3)),
             bg: Some(Color::Ansi256(52)),
+            ..Style::default()
         },
+        ..MarkdownStyleSheet::default()
     });
 
     // Inside a blockquote, closing `$` must restore the blockquote's gutter fg
@@ -1694,7 +1700,9 @@ fn test_terminal_math_in_wrapped_table_cells() {
             math: Style {
                 fg: Some(Color::Ansi256(3)),
                 bg: None,
+                ..Style::default()
             },
+            ..MarkdownStyleSheet::default()
         });
 
     let input = "| Option | Accuracy |\n| :--- | :--- |\n| Turn $\\le N-1$ during Turn $N$ | High \
