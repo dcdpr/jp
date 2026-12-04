@@ -1,6 +1,12 @@
 //! Inline code span styling configuration.
+//!
+//! Deprecated: inline code is styled under
+//! `style.markdown.elements.inline_code`.
+
+use std::sync::Once;
 
 use schematic::Config;
+use tracing::warn;
 
 use crate::{
     assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
@@ -12,21 +18,36 @@ use crate::{
 
 /// Inline code span style configuration.
 ///
-/// Controls the visual appearance of inline code (`` `like this` ``) in
-/// terminal output, independently from fenced code block styling.
+/// Deprecated: inline code (`` `like this` ``) is styled under
+/// `style.markdown.elements.inline_code`.
 #[derive(Debug, Clone, PartialEq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct InlineCodeConfig {
     /// Background color for inline code spans.
     ///
-    /// Overrides the background derived from the syntax highlighting theme.
+    /// Deprecated: set `style.markdown.elements.inline_code.bg` instead.
+    /// A color set here is read as a value for that key, which wins when both
+    /// are set.
+    ///
     /// Accepts either an ANSI 256-color index (e.g. `236`) or a hex RGB string
     /// (e.g. `"#504945"`).
-    ///
-    /// When unset, the theme's background color is used (the default).
-    /// `style.markdown.elements.inline_code.bg` sets the same color, along with
-    /// the other attributes of inline code, and wins when both are set.
     pub background: Option<Color>,
+}
+
+/// Log that `style.inline_code.background` is deprecated.
+///
+/// Logged once per process: one run can read the key from many stored
+/// conversations, and repeating the warning for each says nothing new.
+pub(crate) fn warn_background_deprecated() {
+    static WARNED: Once = Once::new();
+
+    WARNED.call_once(|| {
+        warn!(
+            key = "style.inline_code.background",
+            replacement = "style.markdown.elements.inline_code.bg",
+            "A deprecated config key is set. Use its replacement instead."
+        );
+    });
 }
 
 impl AssignKeyValue for PartialInlineCodeConfig {

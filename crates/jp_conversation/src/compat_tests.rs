@@ -3,7 +3,10 @@ use jp_config::{
     plugins::command::RunPolicy,
     schema::{BooleanType, StructType},
     style::window_rows::{RowCount, WindowRows},
-    types::map::{MergeableMap, MergedMapStrategy},
+    types::{
+        color::Color,
+        map::{MergeableMap, MergedMapStrategy},
+    },
 };
 use serde_json::json;
 
@@ -133,6 +136,23 @@ fn strip_groups_removed_fields_by_the_object_that_held_them() {
             "plugins.command.serve-web": ["install"],
             "plugins.command.ticket": ["install"],
         })
+    );
+}
+
+#[test]
+fn a_stored_inline_code_background_reads_as_the_inline_code_element() {
+    // `style.inline_code.background` is the deprecated name of the setting. A
+    // stored config is one layer, so the value moves before the layer is
+    // filled from the config files, which may name the setting by its current
+    // key.
+    let value = json!({ "style": { "inline_code": { "background": 240 } } });
+
+    let config = deserialize_partial_config(value);
+
+    assert_eq!(config.style.inline_code.background, None);
+    assert_eq!(
+        config.style.markdown.elements.inline_code.bg,
+        Some(Color::Ansi256(240).into())
     );
 }
 

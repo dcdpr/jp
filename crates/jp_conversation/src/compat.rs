@@ -41,7 +41,8 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(AppConfig::schema);
 /// 2. Repairs field values whose accepted spelling has changed.
 /// 3. Deserializes, dropping each field the failure names and retrying, until
 ///    the value parses or nothing is left to drop.
-/// 4. Falls back to [`PartialAppConfig::empty()`] only when a failure names
+/// 4. Moves values stored under deprecated keys to the keys that replaced them.
+/// 5. Falls back to [`PartialAppConfig::empty()`] only when a failure names
 ///    nothing droppable.
 ///
 /// Every dropped field is reported at warn level with its path.
@@ -68,7 +69,13 @@ pub fn deserialize_partial_config(mut value: Value) -> PartialAppConfig {
     // value shrinks until it parses or has nothing left to give.
     loop {
         let error = match serde_path_to_error::deserialize::<_, PartialAppConfig>(&value) {
-            Ok(config) => return config,
+            Ok(mut config) => {
+                // A stored config is one layer. Its deprecated keys move before
+                // it is filled from the config files, which may name the same
+                // settings by their current keys.
+                config.migrate_deprecated();
+                return config;
+            }
             Err(error) => error,
         };
 

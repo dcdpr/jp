@@ -12,7 +12,10 @@ use crate::{
     assistant::instructions::PartialInstructionsConfig,
     conversation::tool::RunMode,
     model::id::{PartialModelIdConfig, ProviderId},
-    types::vec::{MergedVec, MergedVecStrategy},
+    types::{
+        color::Color,
+        vec::{MergedVec, MergedVecStrategy},
+    },
 };
 
 // Helper to write config content to a file, creating parent dirs
@@ -1176,6 +1179,45 @@ fn test_shared_extends_file_across_config_layers_applies_once() {
     assert_eq!(
         merged.assistant.system_prompt.as_deref(),
         Some("You can browse the web.\nYou can write code.")
+    );
+}
+
+#[test]
+fn test_load_partial_at_path_migrates_a_deprecated_key_per_file() {
+    // `base` names the background of inline code by its current key, and the
+    // file extending it by the deprecated one. The extending file is the more
+    // specific of the two, so its value wins whichever key it is written with.
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    write_config(
+        &root.join("base.toml"),
+        indoc::indoc!(
+            r"
+                [style.markdown.elements.inline_code]
+                bg = 236
+            "
+        ),
+    );
+    write_config(
+        &root.join("main.toml"),
+        indoc::indoc!(
+            r#"
+                extends = ["base.toml"]
+
+                [style.inline_code]
+                background = 240
+            "#
+        ),
+    );
+
+    let partial = load_partial_at_path(root.join("main.toml"))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(partial.style.inline_code.background, None);
+    assert_eq!(
+        partial.style.markdown.elements.inline_code.bg,
+        Some(Color::Ansi256(240).into())
     );
 }
 

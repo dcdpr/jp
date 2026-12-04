@@ -23,7 +23,7 @@ use crate::{
     partial::{ToPartial, partial_opt},
     style::{
         code::{CodeConfig, PartialCodeConfig},
-        inline_code::{InlineCodeConfig, PartialInlineCodeConfig},
+        inline_code::{InlineCodeConfig, PartialInlineCodeConfig, warn_background_deprecated},
         lock_wait::{LockWaitConfig, PartialLockWaitConfig},
         markdown::{MarkdownConfig, PartialMarkdownConfig},
         mcp_startup::{McpStartupConfig, PartialMcpStartupConfig},
@@ -77,7 +77,8 @@ pub struct StyleConfig {
 
     /// Inline code span style.
     ///
-    /// Configures how inline code (`` `like this` ``) is rendered.
+    /// Deprecated: inline code (`` `like this` ``) is styled under
+    /// `style.markdown.elements.inline_code`.
     #[setting(nested)]
     pub inline_code: InlineCodeConfig,
 
@@ -133,7 +134,7 @@ impl AssignKeyValue for PartialStyleConfig {
             "" => kv.try_merge_object(self)?,
             "sanitize" => self.sanitize = kv.try_some_bool_or_from_str()?,
             _ if kv.p("code") => self.code.assign(kv)?,
-            _ if kv.p("inline_code") => self.inline_code.assign(kv)?,
+            _ if kv.p("inline_code") => self.assign_inline_code(kv)?,
             _ if kv.p("markdown") => self.markdown.assign(kv)?,
             _ if kv.p("mcp_startup") => self.mcp_startup.assign(kv)?,
             _ if kv.p("reasoning") => self.reasoning.assign(kv)?,
@@ -142,6 +143,49 @@ impl AssignKeyValue for PartialStyleConfig {
             _ if kv.p("tool_call") => self.tool_call.assign(kv)?,
             _ if kv.p("typewriter") => self.typewriter.assign(kv)?,
             _ => return missing_key(&kv),
+        }
+
+        Ok(())
+    }
+}
+
+impl PartialStyleConfig {
+    /// Move a value set under a deprecated key to the key that replaced it.
+    ///
+    /// `inline_code.background` is the deprecated name of
+    /// `markdown.elements.inline_code.bg`.
+    /// A value already set under the current key is kept.
+    pub(crate) fn migrate_deprecated(&mut self) {
+        let Some(background) = self.inline_code.background.take() else {
+            return;
+        };
+
+        warn_background_deprecated();
+
+        let bg = &mut self.markdown.elements.inline_code.bg;
+        if bg.is_none() {
+            *bg = Some(background.into());
+        }
+    }
+
+    /// Assign under `inline_code`, whose `background` is the deprecated name of
+    /// `markdown.elements.inline_code.bg`.
+    ///
+    /// An assignment to the deprecated key is an assignment to the setting: its
+    /// value replaces what the current key holds, and clearing it clears the
+    /// current key.
+    fn assign_inline_code(&mut self, kv: KvAssignment) -> AssignResult {
+        let clears = kv.is_json_null();
+        self.inline_code.assign(kv)?;
+
+        let bg = &mut self.markdown.elements.inline_code.bg;
+        match self.inline_code.background.take() {
+            Some(background) => {
+                warn_background_deprecated();
+                *bg = Some(background.into());
+            }
+            None if clears => *bg = None,
+            None => {}
         }
 
         Ok(())

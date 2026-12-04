@@ -1,7 +1,7 @@
 use std::io;
 
 use jp_config::{
-    AppConfig,
+    AppConfig, PartialAppConfig,
     style::{
         Sanitization,
         markdown::MarkdownDisplay,
@@ -9,6 +9,7 @@ use jp_config::{
         window_rows::{RowCount, WindowRows},
     },
     types::color::{Color, ElementColor},
+    util::build,
 };
 use jp_printer::{OutputFormat, OutputWidth, SharedBuffer, TerminalCapability};
 use jp_pty::{Screen, Size, Terminal};
@@ -1659,32 +1660,25 @@ fn inherited_and_default_colors_from_the_config_reach_the_output() {
     );
 }
 
-/// `style.inline_code.background` and the inline code element both set the
-/// background of inline code.
-/// The element's own setting wins.
+/// `style.inline_code.background` is the deprecated name of the inline code
+/// element's background.
+/// A config that sets it still colors inline code.
 #[test]
-fn the_inline_code_element_background_wins_over_the_older_setting() {
-    let rendered = |config: AppConfig| {
-        let (mut renderer, out, _err) = create_renderer_with_config(config);
-        renderer.render_response(&ChatResponse::Message {
-            message: "`x`\n\n".into(),
-        });
-        renderer.flush();
-        renderer.printer.flush();
-        out.lock().clone()
-    };
+fn a_deprecated_inline_code_background_still_colors_inline_code() {
+    let mut partial = PartialAppConfig::new_test();
+    partial.style.inline_code.background = Some(Color::Ansi256(240));
+    let config = build(partial).expect("the fixture config resolves");
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
 
-    let mut config = AppConfig::new_test();
-    config.style.inline_code.background = Some(Color::Ansi256(240));
+    renderer.render_response(&ChatResponse::Message {
+        message: "`x`\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
     assert_eq!(
-        rendered(config.clone()),
+        *out.lock(),
         "\x1b[38;2;250;189;47m\x1b[48;5;240m x \x1b[39m\x1b[49m\n\n"
-    );
-
-    config.style.markdown.elements.inline_code.bg = Some(Color::Ansi256(236).into());
-    assert_eq!(
-        rendered(config),
-        "\x1b[38;2;250;189;47m\x1b[48;5;236m x \x1b[39m\x1b[49m\n\n"
     );
 }
 
@@ -2903,7 +2897,7 @@ fn reasoning_resumed_after_a_stream_retry_opens_a_fresh_window() {
 fn the_window_keeps_the_reasoning_background_after_inline_code() {
     let mut config = window_config(4);
     config.style.reasoning.background = Some(Color::Ansi256(236));
-    config.style.inline_code.background = Some(Color::Ansi256(240));
+    config.style.markdown.elements.inline_code.bg = Some(Color::Ansi256(240).into());
     let (mut renderer, _out, err) = create_window_renderer(config, 24);
 
     renderer.render_response(&ChatResponse::reasoning("Run `cargo test` first.\n\n"));

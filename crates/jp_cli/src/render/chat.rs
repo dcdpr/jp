@@ -1635,14 +1635,6 @@ fn formatter_from_config(
         (DisplayMode::Source, DisplayOverrides::default())
     };
 
-    // `style.inline_code.background` is the older of the two settings for the
-    // background of inline code, so the element's own setting goes first.
-    let mut style_sheet = markdown::style_sheet(&config.markdown);
-    style_sheet.inline_code.bg = style_sheet.inline_code.bg.or(config
-        .inline_code
-        .background
-        .map(|color| markdown::color(color).into()));
-
     let formatter = Formatter::with_width(wrap_width(config, terminal_width))
         .terminal_width(terminal_width.map_or(0, usize::from))
         .table_max_column_width(config.markdown.table_max_column_width)
@@ -1652,7 +1644,7 @@ fn formatter_from_config(
         .display_mode(display_mode)
         .display_overrides(display_overrides)
         .code_fill(code_fill)
-        .style_sheet(style_sheet);
+        .style_sheet(markdown::style_sheet(&config.markdown));
 
     Box::new(formatter)
 }
