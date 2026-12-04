@@ -313,6 +313,46 @@ file whose name would otherwise be read as a keyword:
 $ jp query --cfg @./NONE.toml "..."
 ```
 
+#### Glob Pattern
+
+A path containing `*`, `?`, or `[` is a glob pattern.
+Every file it matches is loaded, in alphabetical order, so a later file
+overrides an earlier one:
+
+```bash
+$ jp query --cfg '.jp/tools/ssh/*.toml' "..."
+```
+
+Quote the pattern.
+Unquoted, the shell expands it into several arguments before `jp` runs, and
+only the first one is read as the `--cfg` value.
+
+A pattern is matched against the current working directory first.
+If it matches nothing there, it is matched inside each `config_load_paths`
+directory, the same way a file name is (see below), except that no extension is
+added: `--cfg 'skill/*'` loads every file in `skill/`, whatever its extension.
+A pattern that matches no file anywhere is an error.
+
+Braces list alternatives, as in a shell.
+Each alternative is loaded as if it were its own `--cfg` value, in the order
+written, so the last one wins where they conflict:
+
+```bash
+$ jp query --cfg '.jp/tools/ssh/{run,copy}.toml' "..."
+# same as: --cfg .jp/tools/ssh/run.toml --cfg .jp/tools/ssh/copy.toml
+```
+
+An alternative that names no file is an error, just as a separate `--cfg` would
+be.
+Alternatives may themselves be names looked up in `config_load_paths`
+(`--cfg 'persona/{dev,review}'`) or glob patterns
+(`--cfg 'tools/{base,ssh/*}.toml'`).
+A value starting with `{` is read as a JSON object, so start a relative path
+with `./` or `@` when its first character is a brace.
+
+`extends` entries in a configuration file accept the same braces and glob
+patterns.
+
 #### Fuzzy Matching Configuration File Name
 
 If the provided value is not an existing file, it will be searched for in any
