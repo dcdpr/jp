@@ -528,24 +528,7 @@ fn resolve_cfg_path(
     let mut searched: Vec<Utf8PathBuf> = Vec::new();
 
     for root in &config_search_roots(workspace, fs) {
-        let load_paths: Vec<Utf8PathBuf> = base
-            .config_load_paths
-            .iter()
-            .flat_map(|paths| paths.iter())
-            .filter_map(|p| {
-                Utf8PathBuf::try_from(p.to_path(root))
-                    .inspect_err(|e| {
-                        error!(
-                            path = p.to_string(),
-                            error = e.to_string(),
-                            "Not a valid UTF-8 path"
-                        );
-                    })
-                    .ok()
-            })
-            .collect();
-
-        for load_path in &load_paths {
+        for load_path in &load_paths_in_root(base, root) {
             searched.push(load_path.clone());
 
             debug!(
@@ -576,6 +559,27 @@ fn resolve_cfg_path(
     }
 
     Ok(Some(ResolvedCfgArg::Partials(matches)))
+}
+
+/// The `config_load_paths` entries of `base`, resolved against `root`.
+///
+/// An entry that does not resolve to a UTF-8 path is logged and skipped.
+fn load_paths_in_root(base: &PartialAppConfig, root: &Utf8Path) -> Vec<Utf8PathBuf> {
+    base.config_load_paths
+        .iter()
+        .flat_map(|paths| paths.iter())
+        .filter_map(|p| {
+            Utf8PathBuf::try_from(p.to_path(root))
+                .inspect_err(|e| {
+                    error!(
+                        path = p.to_string(),
+                        error = e.to_string(),
+                        "Not a valid UTF-8 path"
+                    );
+                })
+                .ok()
+        })
+        .collect()
 }
 
 /// Apply pre-resolved `--cfg` args onto a partial config.
