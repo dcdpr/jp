@@ -267,10 +267,11 @@ through the normal path, it simply loses the redraw.
 ### Relationship to RFD 084
 
 [RFD 084] defines the display modes of terminal markdown and the styling of its
-elements inside `jp_md`, and its first two phases are implemented.
+elements inside `jp_md`, and it is implemented.
 `jp_md::style` holds `Style` and `MarkdownStyleSheet`, `jp_md` resolves one
 preset per display mode with the user's `style.markdown.elements.*` on top, and
-`fg` and `bg` take an ANSI-256 index, a named ANSI color, or a hex RGB value.
+`fg` and `bg` take an ANSI-256 index, a named ANSI color, a hex RGB value, the
+terminal default, or inherit.
 This RFD preserves that model while adjusting the crate boundaries:
 
 - `jp_md` resolves markdown element scopes, where the markdown AST context is
@@ -279,11 +280,10 @@ This RFD preserves that model while adjusting the crate boundaries:
   palette-indexed, while `jp_printer` adapts color depth to the target terminal.
 - `jp_style` owns the shared style types, which move out of `jp_md::style`, and
   palettes, whereas `syntect::Theme` stays in `jp_md`.
-- Palette roles, the terminal default, and inherit join the values `fg` and `bg`
-  accept.
-  RFD 084 plans the last two as its Phase 3.
+- Palette roles join the values `fg` and `bg` accept.
 - Config loading maps the deprecated `style.inline_code.background` key to
-  `style.markdown.elements.inline_code.bg`, which RFD 084 plans as its Phase 4.
+  `style.markdown.elements.inline_code.bg`, as RFD 084 does already, one
+  configuration layer at a time.
 - RFD 084's presets color headings and links by the terminal's own palette
   entries and derive the colors of code from the syntax theme.
   How palette roles replace or feed those colors is open (see Risks and Open
@@ -369,6 +369,9 @@ JP.
   conversation deltas.
   Both keys must remain supported as aliases before being removed from the
   schema.
+  [RFD 084] made the first a deprecated name of
+  `style.markdown.elements.inline_code.bg`; `style.markdown.theme` has no alias
+  yet.
 - **Scope naming**: Markdown scopes follow [RFD 084], whereas CLI chrome scopes
   should start with a minimal set covering elements JP already renders.
 - **Bootstrap output**: Errors emitted before configuration loads remain
@@ -414,14 +417,14 @@ This phase fixes black-on-dark code on light terminals.
 ### Phase 3: Shared style model and markdown elements
 
 - Add `jp_style` with `Palette`, `Scope`, and stylesheet resolution, and move
-  `Style` and `Color` into it from `jp_md::style`, where [RFD 084] added them.
+  `Style` into it from `jp_md::style` and `Color` from `jp_term::color`, where
+  [RFD 084] put them.
 - Align [RFD 084]'s markdown element tree and its two presets with `jp_style`.
 - Keep `syntect::Theme` selection in `jp_md` or CLI formatter construction
   rather than `jp_style`.
-- Replace the standalone inline-code background setting with
-  `style.markdown.elements.inline_code.bg`, which [RFD 084] added.
-- Add config aliases for `style.inline_code.background` and
-  `style.markdown.theme`.
+- Add a config alias for `style.markdown.theme`, the way [RFD 084] made
+  `style.inline_code.background` a deprecated name of
+  `style.markdown.elements.inline_code.bg`.
 
 This phase depends on Phase 2.
 

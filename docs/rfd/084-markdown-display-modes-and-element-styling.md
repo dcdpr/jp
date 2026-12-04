@@ -1,6 +1,6 @@
 # RFD 084: Markdown Display Modes and Element Styling
 
-- **Status**: Accepted
+- **Status**: Implemented
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-05-12
@@ -106,6 +106,10 @@ display = "rendered" # rendered | source
 fg = "#fb4934"
 intensity = "bold"
 
+# A third-level heading without the color it has when rendered.
+[style.markdown.elements.heading.h3]
+fg = "inherit"
+
 # No marker in front of a second-level heading.
 [style.markdown.elements.heading_marker.h2]
 text = ""
@@ -131,9 +135,13 @@ element.
 There are three kinds of key:
 
 - **Style keys**, on every element: `fg`, `bg`, `intensity` (`normal`, `bold`,
-  or `dim`), `italic`, `underline`, and `strikethrough`.
+  `dim`, or `inherit`), `italic`, `underline`, and `strikethrough`.
   `fg` and `bg` accept an ANSI 256-color index (`244`), a named ANSI color
   (`"yellow"`, `"bright_yellow"`), or a hex RGB string (`"#3c3836"`).
+  They also accept `"default"`, the terminal's own color, and `"inherit"`, the
+  color of the surrounding text.
+  `inherit` is how a default is dropped: a color or an intensity set to it loses
+  what the display mode gives the element.
 - **`text`**, on markers: the characters the marker is written as.
   The renderer adds the space between a marker and the text it opens and drops
   control characters, and an empty string leaves the marker out.
@@ -152,8 +160,8 @@ There are three kinds of key:
 
 A key an element has no use for, such as `strong.text`, is rejected.
 
-`style.inline_code.background` still sets the background of inline code.
-`style.markdown.elements.inline_code.bg` wins when both are set (see Phase 4).
+`style.inline_code.background` is a deprecated name of
+`style.markdown.elements.inline_code.bg` (see "Deprecated keys").
 
 ### `jp_md` API
 
@@ -161,22 +169,30 @@ A key an element has no use for, such as `strong.text`, is rejected.
 characters:
 
 ```rust
-// jp_md::style
+// jp_term::color, re-exported from jp_md::style
 pub enum Color {
     Ansi256(u8),
     Rgb { r: u8, g: u8, b: u8 },
 }
 
+// jp_md::style
+pub enum ElementColor {
+    Inherit,      // the color of the surrounding text
+    Default,      // the terminal's own color
+    Color(Color),
+}
+
 /// Bold and dim are one setting: a terminal closes both with SGR 22.
 pub enum Intensity {
+    Inherit,      // as heavy as the surrounding text
     Normal,
     Bold,
     Dim,
 }
 
 pub struct Style {
-    pub fg: Option<Color>,
-    pub bg: Option<Color>,
+    pub fg: Option<ElementColor>,
+    pub bg: Option<ElementColor>,
     pub intensity: Option<Intensity>,
     pub italic: Option<bool>,
     pub underline: Option<bool>,
@@ -255,6 +271,8 @@ change, and the renderer reads only those:
      which is the formatter's mode unless the element has a `display` of its
      own.
   4. The caller's stylesheet is laid on top, attribute by attribute.
+     An attribute set to inherit replaces the preset's value like any other,
+     which is what drops it.
 
 The rendered preset names its colors by the terminal's own palette entries, so
 headings and links follow the user's color scheme.
@@ -275,6 +293,8 @@ palette, which `jp_md::theme::terminal_color` decodes for element colors and for
 highlighted code alike.
 A theme with no background to offer, such as `ansi`, leaves a rendered code
 block with its fences and marks inline code by its foreground alone.
+A `bg` of `default` or `inherit` does the same: inline code is padded only on a
+background color of its own, and a code block without one keeps its fences.
 
 Steps 1 to 3 run inside `jp_md`.
 `jp_cli` builds only the sparse overrides from user config and never inspects
@@ -284,7 +304,8 @@ the theme or the presets.
 
 An element's style is applied on top of the attributes already active:
 
-- **An attribute at `None`** keeps the surrounding context's value.
+- **An attribute at `None`** keeps the surrounding context's value, and so does
+  a color or an intensity at inherit.
 - **`italic`, `underline`, and `strikethrough`** are independent: `Some(true)`
   turns the attribute on, and `Some(false)` turns it off inside text that has
   it.
@@ -293,12 +314,18 @@ An element's style is applied on top of the attributes already active:
   `Bold` and `Dim` set the slot, and `Normal` clears it inside text that is bold
   or dim.
 - **`fg` and `bg`** are innermost-wins.
+  The default color is the terminal's own, whatever the surrounding text has: a
+  span with `bg = "default"` inside a shaded region shows the terminal's
+  background, on wrapped lines too.
 - **Leaving an element** restores the attributes that were active when it was
   entered, opening bold or dim again after an SGR 22 where needed.
 - **A marker** is drawn in its own style and takes only the background from the
   text around it, so a dim quote marker stays dim in front of colored quoted
   text.
-  A marker without a style is drawn like the text around it.
+  It takes the foreground or the intensity of that text where its style inherits
+  them.
+  A marker without a style, or with one that only inherits, is drawn like the
+  text around it.
 
 For example:
 
@@ -348,6 +375,8 @@ Fixed fields (`h1` to `h6`) stand in for runtime range checks: `heading.h7` is
 rejected as an unknown key.
 One macro implements the four config traits (`AssignKeyValue`,
 `PartialConfigDelta`, `FillDefaults`, `ToPartial`) for each type.
+`fg` and `bg` are an `ElementColor` (`jp_config::types::color`), which reads a
+color, `default`, or `inherit`.
 
 `style.markdown.display` has a default, so a new conversation stores it like any
 other resolved setting.
@@ -369,12 +398,35 @@ jp query --cfg style.markdown.elements.inline_code.display=source
 types: `display_mode`, `display_overrides`, and `style_sheet`.
 `formatter_from_config` in `jp_cli::render::chat` builds the chat renderer's
 formatter from them.
-It passes the display mode and the overrides only when the output is styled, and
-bridges `style.inline_code.background` into the stylesheet.
+It passes the display mode and the overrides only when the output is styled.
 Plugin output takes the stylesheet and stays in source mode.
 `ToolRenderer` builds its own formatter from the theme alone, and terminal
 chrome owned by `jp_cli` (role headers, the reasoning timer, tool-call labels,
 progress indicators) keeps its existing styling path.
+
+### Deprecated keys
+
+`style.inline_code.background` is the deprecated name of
+`style.markdown.elements.inline_code.bg`.
+It is still read, and its value moves to the current key one configuration layer
+at a time (`PartialAppConfig::migrate_deprecated`):
+
+- each config file, before it is merged with the files it extends and the files
+  that extend it;
+- each `--cfg KEY=VALUE` and `JP_CFG_*` assignment, where assigning or clearing
+  the deprecated key assigns or clears the current one;
+- each config a conversation stored, when it is read.
+
+Migrating a layer on its own keeps precedence independent of the key the layer
+was written with.
+`--cfg style.inline_code.background=240` overrides a workspace config that sets
+the current key, and a conversation that stored the deprecated key keeps its
+color after the config files move to the current one.
+Within one layer that sets both, the current key wins.
+
+`jp_config::util::build` migrates once more, for a partial assembled some other
+way, so a resolved `AppConfig` never holds a value under the deprecated key.
+A warning naming the replacement is logged once per process.
 
 ## Drawbacks
 
@@ -395,8 +447,8 @@ progress indicators) keeps its existing styling path.
   `pop_style` across comrak's pre-order and post-order traversal, which is
   harder to audit visually than symmetric `START`/`END` constant pairs.
   The debug assertion in `finish` catches a mismatch.
-- **Two keys set the inline code background** until
-  `style.inline_code.background` is retired (see Phase 4).
+- **A deprecated key stays in the schema.** `style.inline_code.background` is
+  read until it is removed, and every configuration layer is checked for it.
 - **A large config schema.** `style.markdown.elements.*` adds about 200 leaf
   keys.
 
@@ -489,9 +541,6 @@ markdown config needs only the syntax axis.
   `pop_style` leaks styling into subsequent output.
   Mitigated by the debug assertion in `TerminalWriter::finish` that the stack is
   empty, plus per-element tests comparing exact ANSI byte sequences.
-- **A default color cannot be cleared.** `fg` and `bg` take a color, so a user
-  can replace the color of a rendered `h1` but not remove it.
-  Phase 3 adds the values for that.
 - **Nested lists under a custom marker.** The streaming buffer indents a nested
   list item by the columns of the source, so a `bullet_marker.text` that is not
   one column wide misaligns streamed nested items (T-1xfj97z).
@@ -502,8 +551,7 @@ markdown config needs only the syntax axis.
 
 ## Implementation Plan
 
-Phases 1 and 2 are implemented together with this revision of the RFD.
-Phases 3 and 4 remain.
+All four phases are implemented.
 
 ### Phase 1: `Style` and the writer stack
 
@@ -542,10 +590,13 @@ Depends on Phase 1.
   the surrounding context shows through.
   `intensity` accepts `"inherit"`, which drops a preset's bold or dim the same
   way.
-- `jp_md::style` models both as variants next to a color, so `None` keeps
-  meaning "no override".
-- `DefaultBackground` (used for `style.reasoning.background`) carries a logical
-  color in place of a prebuilt SGR parameter, and
+- `jp_md::style` models both as variants next to a color (`ElementColor`), so
+  `None` keeps meaning "no override".
+- A marker takes the foreground or the intensity of the text around it where its
+  style inherits them.
+- `Color` moves to `jp_term::color`, and `DefaultBackground` (used for
+  `style.reasoning.background`) carries one in place of a prebuilt SGR
+  parameter.
   `jp_cli::format::color_to_bg_param` is removed.
 
 Depends on Phase 2.
@@ -559,25 +610,30 @@ Hard removal is out of scope for this RFD: stored conversation
 schema before deserializing, which would silently drop the override on load.
 Instead, this phase replaces the Phase-1 CLI bridge with a config-layer alias:
 
-- Keep `style.inline_code.background` as a deprecated schema field on
-  `InlineCodeConfig` so `strip_unknown_fields` preserves it when loading stored
-  conversations.
-- During the config load / `FillDefaults` pass, copy the alias value into
-  `style.markdown.elements.inline_code.bg` if the new key is unset, then clear
-  the alias.
-  This applies uniformly to TOML files, `--cfg
-  style.inline_code.background=...`, `JP_CFG_STYLE_INLINE_CODE_BACKGROUND`, and
-  stored conversation base configs and config delta events.
+- Keep `style.inline_code.background` as a schema field on `InlineCodeConfig`,
+  documented as deprecated, so config files and stored conversations that set it
+  still load.
+- Move its value to `style.markdown.elements.inline_code.bg` one configuration
+  layer at a time (see "Deprecated keys").
+  This covers config files, `--cfg style.inline_code.background=...`,
+  `JP_CFG_STYLE_INLINE_CODE_BACKGROUND`, and stored conversation base configs
+  and config delta events.
+- Add `ConfigLoader::load_layers` to `schematic`, which returns the parsed files
+  without merging them, so each can be migrated first.
 - Retire the Phase-1 `formatter_from_config` bridge for
   `style.inline_code.background`, since the value already lives at the new key
   when the formatter helper runs.
-- Emit a `tracing::warn!` deprecation message naming the replacement key when
-  the old key is observed in any source.
-- Document the mapping in the change log (`style.inline_code.background` ->
+- Log a warning naming the replacement key, once per process.
+- Record the mapping (`style.inline_code.background` ->
   `style.markdown.elements.inline_code.bg` and
   `JP_CFG_STYLE_INLINE_CODE_BACKGROUND` ->
-  `JP_CFG_STYLE_MARKDOWN_ELEMENTS_INLINE_CODE_BG`), update the schema snapshot,
-  and update user documentation to reference the new key.
+  `JP_CFG_STYLE_MARKDOWN_ELEMENTS_INLINE_CODE_BG`) in the commit that deprecates
+  the key, which is where the change log is generated from.
+
+The field carries no `#[deprecated]` attribute.
+The attribute would mark the key in the schema, but nothing in JP's schema
+export reads that mark, and it turns every use of the field into a compiler
+warning.
 
 Hard removal of `InlineCodeConfig::background` is deferred to a follow-up RFD or
 release once the alias has been in place long enough to migrate, with

@@ -240,15 +240,14 @@ fg = "base0D"
 intensity = "bold"
 ```
 
-- **`fg` and `bg` value grammar:** Color fields accept what [RFD 084] accepts
-  (an ANSI-256 index such as `244`, a named ANSI color such as `"yellow"`, or a
-  hex literal such as `"#fb4934"`), and this RFD adds palette roles
-  (`"base0D"`).
-  `"default"` (reset the channel to the terminal default via SGR 39/49) and
-  `"inherit"` (omit the SGR code so the surrounding context shows through) are
-  Phase 3 of [RFD 084].
-  The default stylesheet depends on that phase: it uses `"inherit"` to preserve
-  the user's terminal foreground when the scheme is known.
+- **`fg` and `bg` value grammar:** Color fields accept what [RFD 084] accepts:
+  an ANSI-256 index such as `244`, a named ANSI color such as `"yellow"`, a hex
+  literal such as `"#fb4934"`, `"default"` (reset the channel to the terminal
+  default via SGR 39/49), or `"inherit"` (omit the SGR code so the surrounding
+  context shows through).
+  This RFD adds palette roles (`"base0D"`).
+  The default stylesheet uses `"inherit"` to preserve the user's terminal
+  foreground when the scheme is known.
 - **Per-node `elements` tables:** Visual styling for every node lives under
   `style.<node>.elements.*`, generalizing `style.markdown.elements.*` from [RFD
   084].
@@ -262,8 +261,9 @@ intensity = "bold"
   Setting `default = "auto"` selects the `dark` or `light` theme based on the
   detected terminal scheme; both keys accept a built-in theme name or a custom
   palette defined under `style.theme.palettes`.
-  `style.inline_code.background` gives way to
-  `style.markdown.elements.inline_code.bg`, which [RFD 084] added.
+  `style.inline_code.background` has given way to
+  `style.markdown.elements.inline_code.bg`: [RFD 084] added the element and
+  reads the older key as a deprecated name for it.
 - **Terminal capability overrides:** `style.terminal` holds only
   rendering-target capability overrides (`color_depth` and `background`), so it
   sits as a sibling to future frontend target sections rather than acting as a
@@ -272,9 +272,9 @@ intensity = "bold"
 Restructuring `style` is an intentional breaking change.
 Because config structs reject unknown fields, the loader explicitly maps the
 previous keys instead of ignoring them.
-This replaces Phase 4 of [RFD 084], the deprecation alias for
-`style.inline_code.background`, so D57 and [RFD 084] target a single
-configuration layout.
+[RFD 084] maps `style.inline_code.background` this way already, one
+configuration layer at a time (`PartialAppConfig::migrate_deprecated`), and the
+keys this RFD moves follow the same mechanism.
 
 ### Data Flow
 
@@ -333,8 +333,8 @@ Most of the required crates are already in `Cargo.lock` through `clap`'s
 
 - **`anstyle`:** Provides the core color model wrapped by `jp_style`, allowing
   the rest of the `anstyle` crates to compose without adapter code.
-  This amends [RFD 084] by replacing its custom `Color` enum with `anstyle`'s
-  1:1 equivalent.
+  This amends [RFD 084] by replacing the custom `Color` enum it renders with,
+  `jp_term::color::Color`, with `anstyle`'s 1:1 equivalent.
 - **`anstyle-query`:** Implements the `COLORTERM`, `TERM`, `NO_COLOR`, and
   `CLICOLOR` detection heuristics.
 - **`anstyle-parse` and `vte`:** Parse SGR and escape sequences in the per-sink
@@ -357,13 +357,10 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
   16 colors requires parsing the byte stream on every write.
   A memoized RGB-to-index lookup cache keyed on the active `ColorProfile` keeps
   quantization cost negligible.
-- **Cross-RFD coordination with [RFD 084] and [RFD 048].** The first two phases
-  of [RFD 084] are implemented, and this RFD changes what is left of it.
-  The SGR that `jp_md` emits is no longer final, since the terminal sink adapts
-  its colors to the terminal's depth.
-  RFD 084's Phase 3 (`default` and `inherit`) becomes a prerequisite of the
-  default stylesheet, and its Phase 4 (the deprecation alias) is dropped in
-  favor of the `style` rename.
+- **Cross-RFD coordination with [RFD 084] and [RFD 048].** [RFD 084] is
+  implemented, and this RFD changes one thing about it: the SGR that `jp_md`
+  emits is no longer final, since the terminal sink adapts its colors to the
+  terminal's depth.
   In [RFD 048], color emission changes from a global decision to a per-target
   decision.
   These changes must land together coherently.
@@ -493,9 +490,9 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
 - Create the `jp_style` crate (`Style`, `Palette`, `Scope`, stylesheet
   resolution, wrapping `anstyle::Color`), an in-house base16 loader, and curated
   light and dark default themes.
-  `Style` and `Intensity` move into it from `jp_md::style`, where [RFD 084]
-  added them, and `jp_md`'s logical `Color` type is aligned with `anstyle`
-  (amending [RFD 084]).
+  `Style`, `ElementColor`, and `Intensity` move into it from `jp_md::style`,
+  where [RFD 084] added them, and the `Color` type in `jp_term::color` is
+  aligned with `anstyle` (amending [RFD 084]).
 - Add scheme detection (`termbg` and `COLORFGBG`) producing `Option<Scheme>`,
   scheme-driven default theme selection, and the readability rule.
 - Move `theme` to the global `style.theme` section with `default = "auto"`.
@@ -507,9 +504,8 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
 - Implement the node-major `style` layout: global `style.theme` and
   `style.terminal` sections, and per-node `style.<node>.elements.*` tables.
   Move `style.markdown.elements.*`, which [RFD 084] implemented, onto this
-  engine (without RFD 084's Phase 4, the deprecation alias), and build
-  `tool_call.*` scopes on it, along with palette roles in the `fg`/`bg` value
-  grammar and `name -> { palette, syntect }` theme resolution.
+  engine, and build `tool_call.*` scopes on it, along with palette roles in the
+  `fg`/`bg` value grammar and `name -> { palette, syntect }` theme resolution.
 - Map the previous `style` configuration keys during loading and document the
   new schema.
   Scopes beyond `markdown.*` and `tool_call.*` are deferred to follow-up RFDs.
@@ -526,9 +522,8 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
   future RFD 075 revision may define a broader trust-boundary policy.
 - [RFD 084]: Markdown display modes and element styling.
   D57 extends it by reusing its `Style` and stylesheet design, adapting the SGR
-  it emits to the terminal's depth in the terminal sink, dropping its Phase 4
-  (the deprecation alias), and sharing the node-major `style` configuration
-  layout.
+  it emits to the terminal's depth in the terminal sink, reusing its migration
+  of deprecated keys, and sharing the node-major `style` configuration layout.
   Promoting this draft adds the `Extended by` back-link to RFD 084.
 - [RFD 096]: Terminal output sanitization for untrusted content.
   RFD 096 neutralizes untrusted content where it enters the render pipeline,

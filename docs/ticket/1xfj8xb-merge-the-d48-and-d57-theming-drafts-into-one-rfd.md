@@ -18,9 +18,8 @@ Promoting either leaves a draft behind that contradicts it.
 
 - **Theme selection.** D48 has `style.theme.mode`, `dark`, and `light`.
   D57 has `style.theme.default`, `dark`, `light`, and custom `palettes`.
-- **`style.inline_code.background`.** D48 keeps it as an alias.
-  D57 maps it to the new key while loading and drops Phase 4 of [RFD 084], the
-  deprecation alias.
+- **`style.markdown.theme`.** D48 keeps it as an alias.
+  D57 moves it to `style.theme` and maps the previous key while loading.
 - **Phases.** Both start with the profile and the sink adapter.
   D48 then fixes code readability on light terminals before adding `jp_style`.
   D57 adds `jp_style`, themes, and scheme detection in one phase and the config
@@ -34,8 +33,8 @@ Per RFD 001, a draft replaced before Discussion is deleted.
 ## Open questions
 
 Both drafts read against [RFD 084] as built: its key names, the values `fg` and
-`bg` accept, its phase numbers, and what a light terminal shows in each display
-mode.
+`bg` accept, its migration of `style.inline_code.background`, and what a light
+terminal shows in each display mode.
 That leaves two questions, which the drafts list and the merged draft has to
 answer:
 
