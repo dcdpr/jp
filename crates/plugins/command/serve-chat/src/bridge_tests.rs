@@ -1182,7 +1182,7 @@ async fn an_ignored_message_looks_nothing_up() {
     assert!(f.host.calls().is_empty(), "{:?}", f.host.calls());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_lookup_is_logged_and_left_out() {
     let (mut f, _) = injecting(
         vec![Ok(verdict(Action::Answer, 0.9))],
