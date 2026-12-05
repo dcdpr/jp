@@ -84,6 +84,30 @@ impl LinePrefix {
         ansi::visual_width(&self.text)
     }
 
+    /// The prefix as a self-contained run of output, drawn in `base` and closed
+    /// after it.
+    ///
+    /// With `marked` false, every character of the prefix is drawn as a space,
+    /// so only its columns and background remain.
+    fn render(&self, base: &AnsiState, marked: bool) -> String {
+        if self.text.is_empty() {
+            return String::new();
+        }
+
+        let plain = AnsiState::default();
+        let body = if marked {
+            splice_escapes(&self.text, &self.escapes(base))
+        } else {
+            " ".repeat(self.width())
+        };
+
+        format!(
+            "{}{body}{}",
+            plain.transition_to(base),
+            base.transition_to(&plain)
+        )
+    }
+
     /// The escapes that draw the styled runs of the prefix, as byte offsets
     /// into the prefix, for a prefix written while `base` is active.
     fn escapes(&self, base: &AnsiState) -> Vec<(usize, String)> {
@@ -686,9 +710,12 @@ impl<'w> TerminalWriter<'w> {
             }
 
             // A line break the output already ends with counts as one of the
-            // requested ones.
+            // requested ones. The blank line after it still takes the prefix.
             if last_crs_consume > 0 {
                 last_crs_consume -= 1;
+                if more_follow {
+                    self.open_line()?;
+                }
                 continue;
             }
 
@@ -724,14 +751,15 @@ impl<'w> TerminalWriter<'w> {
     /// When a default background is active, the background escape is injected
     /// at the start of each line and line-fill is applied before each newline,
     /// so syntax-highlighted code blocks inherit the reasoning background.
-    /// A `background` given here shades the content in place of the default
-    /// one, and is closed again at the end of the content.
+    ///
+    /// With `shading`, `s` is a code block shown on that background in place of
+    /// its fences: see [`shaded_block`].
     ///
     /// [`new`]: Self::new
     pub(crate) fn write_raw(
         &mut self,
         s: &str,
-        background: Option<&DefaultBackground>,
+        shading: Option<&DefaultBackground>,
     ) -> fmt::Result {
         if !self.wrap_buffer.is_empty() {
             self.flush_wrap_buffer()?;
@@ -749,23 +777,16 @@ impl<'w> TerminalWriter<'w> {
             self.need_cr -= 1;
         }
 
-        // The body is indented below, after the background is applied, so the
-        // fill is told which column each line will end up starting at.
-        let prefix_width = self.prefix.width();
-        let body = match (background, self.default_background.as_ref()) {
-            (Some(bg), _) => format::shade_code(s, bg, prefix_width),
-            (None, Some(bg)) => format::apply_line_background(s, Some(bg), prefix_width),
-            (None, None) => s.to_string(),
+        let default_background = self.default_background.as_ref();
+        let body = match shading {
+            Some(background) => shaded_block(
+                s,
+                background,
+                &self.prefix,
+                &prefix_attrs(&self.attrs, default_background),
+            ),
+            None => indented_block(s, self.prefix.width(), default_background),
         };
-
-        // Indent each line to the current prefix column. Code content is
-        // preformatted, so visible prefix characters (e.g. a blockquote's
-        // `> `) are reproduced as plain spaces rather than quote markers —
-        // only the column is preserved. List indentation, already spaces,
-        // passes through unchanged. With a default background active, the
-        // spaces sit after the per-line background escape so the indentation
-        // inherits the fill.
-        let body = indent_to_column(&body, prefix_width);
         self.output.write_str(&body)?;
 
         self.column = 0;
@@ -832,6 +853,57 @@ fn prefix_attrs(attrs: &AnsiState, default_background: Option<&DefaultBackground
         background: default_background.map(DefaultBackground::param),
         ..attrs.clone()
     }
+}
+
+/// Pre-formatted lines indented to `prefix_width`, on `default_background`.
+///
+/// Visible prefix characters, such as a blockquote's `> `, are reproduced as
+/// spaces: only the column is kept.
+/// With a default background, the spaces sit after each line's background
+/// escape, so the indentation is shaded too.
+fn indented_block(
+    s: &str,
+    prefix_width: usize,
+    default_background: Option<&DefaultBackground>,
+) -> String {
+    // The fill is told which column each line starts at, before the indent is
+    // added.
+    let body = default_background.map_or_else(
+        || s.to_owned(),
+        |background| format::apply_line_background(s, Some(background), prefix_width),
+    );
+
+    indent_to_column(&body, prefix_width)
+}
+
+/// The lines of a code block shown on `background`, each closed before its line
+/// break.
+///
+/// The first and last line stand in for the block's fences, and open with
+/// `prefix` drawn in `base`, quote markers included.
+/// The lines between hold the code and open with as many spaces as the prefix
+/// is wide, so code copied out of the terminal has no markers.
+/// On every line, `background` starts after the prefix.
+fn shaded_block(
+    s: &str,
+    background: &DefaultBackground,
+    prefix: &LinePrefix,
+    base: &AnsiState,
+) -> String {
+    let shaded = format::shade_code(s, background, prefix.width());
+    let lines: Vec<&str> = shaded.split_inclusive('\n').collect();
+    let last = lines.len().saturating_sub(1);
+
+    let marked = prefix.render(base, true);
+    let blank = prefix.render(base, false);
+
+    let mut out = String::with_capacity(shaded.len());
+    for (index, line) in lines.iter().enumerate() {
+        let fence = index == 0 || index == last;
+        out.push_str(if fence { &marked } else { &blank });
+        out.push_str(line);
+    }
+    out
 }
 
 /// The style a marker styled with `style` is drawn in, applied on top of the

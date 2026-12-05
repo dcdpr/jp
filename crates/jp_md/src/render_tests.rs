@@ -564,10 +564,43 @@ fn rendered_code_block_shows_its_language_on_a_dim_first_line() {
 fn rendered_code_block_in_a_list_item_is_indented_under_it() {
     let rendered = render("- item\n\n  ```\n  plain\n  ```\n");
 
-    // The blank line after the item's text carries the item's indent, like any
-    // blank line inside a list item. The two empty lines of the code block
-    // hold nothing to indent.
-    assert_eq!(visible_text(&rendered), "• item\n  \n\n  plain\n\n");
+    // Every line of the block, the empty ones standing in for its fences too,
+    // opens with the item's indent, and the band starts after it.
+    assert_eq!(
+        rendered,
+        format!(
+            "{DIM}• {UNDIM}item\n  \n  {CODE_BG}\x1b[0m\n  {CODE_BG}{PLAIN_FG}plain\x1b[0m\n  \
+             {CODE_BG}\x1b[0m\n"
+        )
+    );
+}
+
+/// The rows standing in for the fences of a quoted code block keep the quote's
+/// bar, as the fences do in source.
+/// The code rows keep only its columns, so copied code has no bar, and the band
+/// starts after the bar on every row.
+#[test]
+fn rendered_code_block_in_a_quote_keeps_the_bar_on_its_fence_rows() {
+    let rendered = Formatter::with_width(0)
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal("> Some text\n>\n> ```rust\n> fn main() {}\n> ```\n>\n> More text\n")
+        .unwrap();
+
+    assert_eq!(
+        visible_text(&rendered),
+        "│ Some text\n│ \n│ rust\n  fn main() {}\n│ \n│ \n│ More text\n"
+    );
+
+    // The band opens after the prefix on each row of the block.
+    let block: Vec<&str> = rendered.lines().skip(2).take(3).collect();
+    for row in block {
+        let band = row.find(CODE_BG).expect("each row of the block is shaded");
+        assert_eq!(
+            visual_width(&row[..band]),
+            2,
+            "the band starts after the prefix: {row:?}"
+        );
+    }
 }
 
 #[test]
