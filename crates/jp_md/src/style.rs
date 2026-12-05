@@ -132,14 +132,22 @@ impl Style {
         apply_color(&mut state.background, self.bg, Color::bg_param);
     }
 
-    /// The escapes that open this style on unstyled text, and the ones that
-    /// close it again.
-    pub(crate) fn escapes(&self) -> (String, String) {
-        let plain = AnsiState::default();
-        let mut styled = AnsiState::default();
+    /// The escapes that open this style on text drawn with `base`, and the ones
+    /// that return to `base` again.
+    ///
+    /// A color the style sets to `default` is the terminal's own, so it is
+    /// opened by leaving the color `base` has.
+    pub(crate) fn escapes_from(&self, base: &AnsiState) -> (String, String) {
+        let mut styled = base.clone();
         self.apply(&mut styled);
 
-        (plain.transition_to(&styled), styled.transition_to(&plain))
+        (base.transition_to(&styled), styled.transition_to(base))
+    }
+
+    /// `text` drawn in this style, on text drawn with `base`.
+    pub(crate) fn wrap(&self, text: &str, base: &AnsiState) -> String {
+        let (open, close) = self.escapes_from(base);
+        format!("{open}{text}{close}")
     }
 }
 
@@ -351,6 +359,9 @@ pub struct MarkdownStyleSheet {
     pub link: LinkStyles,
     /// Horizontal rules.
     pub thematic_break: Style,
+    /// The syntax characters written around an element shown as source: `**`,
+    /// `*`, `~~`, `__`, backticks, code fences, and the brackets of a link.
+    pub delimiter: Style,
     /// Strong emphasis (`**text**`).
     pub strong: Style,
     /// Emphasis (`*text*`).
@@ -379,6 +390,7 @@ impl MarkdownStyleSheet {
             blockquote: self.blockquote.overlay(over.blockquote),
             link: self.link.overlay(over.link),
             thematic_break: self.thematic_break.overlay(over.thematic_break),
+            delimiter: self.delimiter.overlay(over.delimiter),
             strong: self.strong.overlay(over.strong),
             emph: self.emph.overlay(over.emph),
             underline: self.underline.overlay(over.underline),

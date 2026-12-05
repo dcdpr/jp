@@ -426,14 +426,20 @@ fn test_border_and_header_styles_apply_to_a_markdown_table() {
         ..MarkdownStyleSheet::default()
     });
 
+    // The colors are laid over the default dim border and bold header.
     assert_eq!(
         formatter
             .format_terminal("| a | b |\n|---|---|\n| c | d |\n")
             .unwrap(),
-        "\x1b[38;5;8m|\x1b[39m \x1b[38;5;3ma\x1b[39m   \x1b[38;5;8m|\x1b[39m \
-         \x1b[38;5;3mb\x1b[39m   \
-         \x1b[38;5;8m|\x1b[39m\n\x1b[38;5;8m|-----|-----|\x1b[39m\n\x1b[38;5;8m|\x1b[39m c   \
-         \x1b[38;5;8m|\x1b[39m d   \x1b[38;5;8m|\x1b[39m\n"
+        concat!(
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m \x1b[1m\x1b[38;5;3ma\x1b[22m\x1b[39m   ",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m \x1b[1m\x1b[38;5;3mb\x1b[22m\x1b[39m   ",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m\n",
+            "\x1b[2m\x1b[38;5;8m|-----|-----|\x1b[22m\x1b[39m\n",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m c   ",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m d   ",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m\n",
+        )
     );
 }
 

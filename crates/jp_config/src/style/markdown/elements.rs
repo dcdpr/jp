@@ -17,9 +17,9 @@
 //! [style.markdown.elements.bullet_marker]
 //! text = "-"
 //!
-//! # Inline code between backticks.
-//! [style.markdown.elements.inline_code]
-//! display = "source"
+//! # Syntax characters in the color of the text around them, not dim.
+//! [style.markdown.elements.delimiter]
+//! intensity = "inherit"
 //! ```
 
 use schematic::{Config, ConfigEnum};
@@ -147,31 +147,31 @@ pub enum Intensity {
 /// [style.markdown.elements.bullet_marker]
 /// text = "-"
 ///
-/// [style.markdown.elements.inline_code]
-/// display = "source"
+/// [style.markdown.elements.code_block]
+/// display = "rendered"
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct ElementsConfig {
     /// Heading text styles, per level (`h1` to `h6`).
     ///
-    /// Headings are bold by default.
-    /// In `rendered` mode, `h1` through `h3` are also magenta, cyan, and green.
+    /// Headings are bold by default, and `h1` through `h3` are also magenta,
+    /// cyan, and green.
     #[setting(nested)]
     pub heading: HeadingStylesConfig,
 
     /// Marker prefixes before headings, per level (`h1` to `h6`).
     ///
+    /// Dim by default.
     /// `text` defaults to the `#` characters for each level.
-    /// In `rendered` mode, markers are dim and `h1.text` defaults to `""`
-    /// (omitted).
+    /// In `rendered` mode, `h1.text` defaults to `""` (omitted).
     #[setting(nested)]
     pub heading_marker: HeadingMarkersConfig,
 
     /// Marker prefix before bullet list items.
     ///
-    /// `text` defaults to `•` (dim) in `rendered` mode, and `-` in `source`
-    /// mode.
+    /// Dim by default.
+    /// `text` defaults to `-` in `source` mode, and `•` in `rendered` mode.
     #[setting(nested)]
     pub bullet_marker: MarkerStyleConfig,
 
@@ -213,9 +213,10 @@ pub struct ElementsConfig {
 
     /// Inline code spans (`` `code` ``).
     ///
-    /// In `rendered` mode, rendered on a shaded background using the
-    /// inline-code color from `style.markdown.theme`.
-    /// In `source` mode, keeps its backticks and uses the theme's background.
+    /// Drawn on a shaded background, in the inline-code color of
+    /// `style.markdown.theme`.
+    /// Keeps its backticks in `source` mode, and is padded with a space on
+    /// either side in `rendered` mode.
     #[setting(nested)]
     pub inline_code: SpanStyleConfig,
 
@@ -231,8 +232,9 @@ pub struct ElementsConfig {
     /// Blockquotes: the `marker` prefix on each line and the quoted `body`
     /// text.
     ///
-    /// `marker.text` defaults to `│` (dim) in `rendered` mode, and `>` in
-    /// `source` mode.
+    /// The marker is dim by default.
+    /// `marker.text` defaults to `>` in `source` mode, and `│` in `rendered`
+    /// mode.
     #[setting(nested)]
     pub blockquote: BlockquoteStyleConfig,
 
@@ -240,11 +242,18 @@ pub struct ElementsConfig {
     #[setting(nested)]
     pub link: LinkStyleConfig,
 
-    /// Horizontal rules (`---`), dim by default in `rendered` mode.
+    /// Horizontal rules (`---`), dim by default.
     ///
     /// Rule characters are configured by `style.markdown.hr_style`.
     #[setting(nested)]
     pub thematic_break: ElementStyleConfig,
+
+    /// The syntax characters around an element shown as `source`: `**`, `*`,
+    /// `~~`, `__`, backticks, code fences, and the brackets of a link.
+    ///
+    /// Dim by default, on top of the style of the text around them.
+    #[setting(nested)]
+    pub delimiter: ElementStyleConfig,
 
     /// Tables.
     #[setting(nested)]
@@ -270,6 +279,7 @@ element_config!(
         blockquote,
         link,
         thematic_break,
+        delimiter,
         table,
     ],
 );
@@ -608,9 +618,11 @@ pub struct CodeBlockStyleConfig {
     /// back to fenced `source` display.
     pub bg: Option<ElementColor>,
 
-    /// Style for the language label on the top line of a `rendered` code block.
+    /// Style for the language of a code block: after the opening fence in
+    /// `source` mode, and on the top line in `rendered` mode.
     ///
-    /// Dim by default, using the inline-code color from `style.markdown.theme`.
+    /// Uses the inline-code color from `style.markdown.theme`, dim in
+    /// `rendered` mode.
     #[setting(nested)]
     pub label: ElementStyleConfig,
 }
@@ -658,12 +670,11 @@ pub struct LinkStyleConfig {
     /// - `source`: Show the raw markdown link (`[label](url)`).
     pub display: Option<MarkdownDisplay>,
 
-    /// Style for the link label in `rendered` mode (blue and underlined by
-    /// default).
+    /// Style for the link label (blue and underlined by default).
     #[setting(nested)]
     pub label: ElementStyleConfig,
 
-    /// Style for the link URL in `rendered` mode (dim by default).
+    /// Style for the link URL (dim by default).
     #[setting(nested)]
     pub url: ElementStyleConfig,
 }
@@ -689,11 +700,11 @@ pub struct TableStyleConfig {
     /// Both modes occupy the same number of lines.
     pub display: Option<MarkdownDisplay>,
 
-    /// Table border characters, dim by default in `rendered` mode.
+    /// Table border characters, dim by default.
     #[setting(nested)]
     pub border: ElementStyleConfig,
 
-    /// Table header text, bold by default in `rendered` mode.
+    /// Table header text, bold by default.
     #[setting(nested)]
     pub header: ElementStyleConfig,
 }

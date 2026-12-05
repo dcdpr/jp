@@ -223,10 +223,10 @@ fn an_unset_sanitize_is_filled_from_the_defaults() {
 }
 
 #[test]
-fn markdown_display_is_rendered_unless_configured() {
+fn markdown_display_is_source_unless_configured() {
     assert_eq!(
         AppConfig::new_test().style.markdown.display,
-        MarkdownDisplay::Rendered
+        MarkdownDisplay::Source
     );
 }
 

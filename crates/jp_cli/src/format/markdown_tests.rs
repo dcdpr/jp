@@ -96,6 +96,7 @@ fn each_element_reaches_its_own_style() {
     elements.thematic_break.fg = color(21);
     elements.table.border.fg = color(22);
     elements.table.header.fg = color(23);
+    elements.delimiter.fg = color(24);
 
     assert_eq!(style_sheet(&markdown(elements)), MarkdownStyleSheet {
         heading: HeadingStyles {
@@ -133,6 +134,7 @@ fn each_element_reaches_its_own_style() {
             url: fg(20),
         },
         thematic_break: fg(21),
+        delimiter: fg(24),
         table: TableStyles {
             border: fg(22),
             header: fg(23),

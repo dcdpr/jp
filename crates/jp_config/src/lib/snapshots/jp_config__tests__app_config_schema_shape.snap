@@ -1584,6 +1584,13 @@ style: StyleConfig
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
+      delimiter: ElementStyleConfig
+        bg: int | string | null
+        fg: int | string | null
+        intensity: "normal" | "bold" | "dim" | "inherit" | null
+        italic: bool | null
+        strikethrough: bool | null
+        underline: bool | null
       emph: SpanStyleConfig
         bg: int | string | null
         display: "source" | "rendered" | null

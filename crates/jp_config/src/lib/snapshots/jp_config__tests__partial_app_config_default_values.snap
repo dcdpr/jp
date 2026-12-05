@@ -577,6 +577,14 @@ Ok(
                             underline: None,
                             strikethrough: None,
                         },
+                        delimiter: PartialElementStyleConfig {
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
                         table: PartialTableStyleConfig {
                             display: None,
                             border: PartialElementStyleConfig {

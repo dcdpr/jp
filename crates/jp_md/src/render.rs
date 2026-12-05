@@ -534,7 +534,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         }
 
         if self.markup.mode.is_source() {
-            self.writer.output("\\", false)?;
+            self.write_delimiter("\\")?;
         }
         self.writer.cr();
 
@@ -583,8 +583,8 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
     /// Format an inline element written between two copies of `delimiter`.
     ///
-    /// The delimiters sit inside the element's style, and are written only for
-    /// an element shown as source.
+    /// The delimiters are written only for an element shown as source, outside
+    /// the element's style: `**` is dim, not bold.
     fn format_delimited(
         &mut self,
         delimiter: &str,
@@ -592,19 +592,34 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         display: DisplayMode,
         entering: bool,
     ) -> fmt::Result {
-        if entering {
-            self.writer.push_style(&style)?;
-        }
-
-        if display.is_source() {
-            self.writer.output(delimiter, false)?;
-        }
-
         if !entering {
             self.writer.pop_style()?;
         }
 
+        if display.is_source() {
+            self.write_delimiter(delimiter)?;
+        }
+
+        if entering {
+            self.writer.push_style(&style)?;
+        }
+
         Ok(())
+    }
+
+    /// Write syntax characters of an element shown as source, in the delimiter
+    /// style laid over the style around them.
+    fn write_delimiter(&mut self, delimiter: &str) -> fmt::Result {
+        self.writer.push_style(&self.sheet.delimiter)?;
+        self.writer.output(delimiter, false)?;
+        self.writer.pop_style()
+    }
+
+    /// Write `text` in `style`, laid over the style around it.
+    fn write_styled(&mut self, text: &str, style: &Style) -> fmt::Result {
+        self.writer.push_style(style)?;
+        self.writer.output(text, false)?;
+        self.writer.pop_style()
     }
 
     /// Format emphasized text with ANSI italic.
@@ -671,28 +686,33 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             return self.format_rendered_link(node, nl, entering);
         }
 
+        let label = self.sheet.link.label;
+        let destination = self.sheet.link.url;
+
         if is_autolink(node, nl) {
             if entering {
                 let url = self.decoded(&nl.url);
                 let url = url.strip_prefix("mailto:").unwrap_or(&url);
-                self.writer.output("<", false)?;
-                self.writer.output(url, false)?;
-                self.writer.output(">", false)?;
+                self.write_delimiter("<")?;
+                self.write_styled(url, &label)?;
+                self.write_delimiter(">")?;
                 return Ok(false);
             }
         } else if entering {
-            self.writer.output("[", false)?;
+            self.write_delimiter("[")?;
+            self.writer.push_style(&label)?;
         } else {
-            self.writer.output("](", false)?;
+            self.writer.pop_style()?;
+            self.write_delimiter("](")?;
             let url = self.decoded(&nl.url);
-            self.writer.output(&url, false)?;
+            self.write_styled(&url, &destination)?;
             if !nl.title.is_empty() {
                 let title = self.decoded(&nl.title);
-                self.writer.output(" \"", false)?;
-                self.writer.output(&title, false)?;
-                self.writer.output("\"", false)?;
+                self.write_delimiter(" \"")?;
+                self.write_styled(&title, &destination)?;
+                self.write_delimiter("\"")?;
             }
-            self.writer.output(")", false)?;
+            self.write_delimiter(")")?;
         }
 
         Ok(true)

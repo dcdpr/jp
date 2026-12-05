@@ -19,8 +19,8 @@ use crate::{
     theme::terminal_color,
 };
 
-/// Gray used where the theme names no color: the inline code background and the
-/// blockquote foreground.
+/// Gray used for the color of quoted text when the theme names no gutter
+/// foreground.
 const FALLBACK_GRAY: Color = Color::Ansi256(248);
 
 /// Palette entry of the terminal's green.
@@ -56,7 +56,7 @@ const CODE_SCOPES: [&str; 2] = [
 /// style; remaining elements use `markup.mode`.
 pub fn sheet(markup: &Markup, theme: &Theme, overrides: &MarkdownStyleSheet) -> MarkdownStyleSheet {
     let source = source_sheet(theme);
-    let rendered = source.overlay(rendered_sheet(theme));
+    let rendered = source.overlay(rendered_sheet());
     let of = |mode: DisplayMode| if mode.is_source() { &source } else { &rendered };
 
     MarkdownStyleSheet {
@@ -74,22 +74,46 @@ pub fn sheet(markup: &Markup, theme: &Theme, overrides: &MarkdownStyleSheet) -> 
 }
 
 /// The styles of markdown shown as source.
+///
+/// Prose takes colors from the terminal's own palette, so it follows the
+/// terminal's color scheme.
+/// Code takes its foreground and background from the syntax theme, so the two
+/// stay readable together.
+/// If the theme has no background to offer, inline code is marked by its
+/// foreground alone.
+/// Syntax characters are dim, so the text they mark stands out from them.
 fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
     let bold = with_intensity(Intensity::Bold);
+    let dim = with_intensity(Intensity::Dim);
+    let code_fg = theme_code_fg(theme).map(ElementColor::Color);
+    let code_background = code_bg(theme).map(ElementColor::Color);
 
     MarkdownStyleSheet {
-        heading: HeadingStyles::all(bold),
+        heading: heading_styles(),
+        heading_marker: HeadingStyles::all(dim),
+        bullet_marker: dim,
         inline_code: Style {
-            bg: theme_bg(theme).map(ElementColor::Color),
+            fg: code_fg,
+            bg: code_background,
             ..Style::default()
         },
-        blockquote: BlockquoteStyles {
-            body: Style {
-                fg: theme_blockquote_fg(theme).map(ElementColor::Color),
-                ..Style::default()
-            },
-            ..BlockquoteStyles::default()
+        code_block: CodeBlockStyles {
+            background: code_background,
+            label: colored(code_fg),
         },
+        blockquote: BlockquoteStyles {
+            marker: dim,
+            body: colored(theme_blockquote_fg(theme).map(ElementColor::Color)),
+        },
+        link: LinkStyles {
+            label: Style {
+                underline: Some(true),
+                ..colored(Some(ElementColor::Color(BLUE)))
+            },
+            url: dim,
+        },
+        thematic_break: dim,
+        delimiter: dim,
         strong: bold,
         emph: Style {
             italic: Some(true),
@@ -103,68 +127,48 @@ fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
             strikethrough: Some(true),
             ..Style::default()
         },
-        ..MarkdownStyleSheet::default()
-    }
-}
-
-/// Additional styles that `rendered` mode overlays on [`source_sheet`] to
-/// replace omitted markdown syntax.
-///
-/// Uses terminal palette colors so prose follows the user's terminal theme.
-/// Code elements are the exception: both foreground and background come from
-/// the syntax theme so they maintain contrast together.
-/// If the theme defines no code background, inline code is styled with
-/// foreground color only.
-fn rendered_sheet(theme: &Theme) -> MarkdownStyleSheet {
-    let bold = with_intensity(Intensity::Bold);
-    let dim = with_intensity(Intensity::Dim);
-    let colored = |fg| Style {
-        fg: Some(ElementColor::Color(fg)),
-        ..Style::default()
-    };
-    let code_fg = theme_code_fg(theme).map(ElementColor::Color);
-    let code_background = code_bg(theme).map(ElementColor::Color);
-
-    MarkdownStyleSheet {
-        heading: HeadingStyles {
-            h1: colored(MAGENTA),
-            h2: colored(CYAN),
-            h3: colored(GREEN),
-            ..HeadingStyles::default()
-        },
-        heading_marker: HeadingStyles::all(dim),
-        bullet_marker: dim,
-        inline_code: Style {
-            fg: code_fg,
-            bg: code_background,
-            ..Style::default()
-        },
-        code_block: CodeBlockStyles {
-            background: code_background,
-            label: Style {
-                fg: code_fg,
-                intensity: Some(Intensity::Dim),
-                ..Style::default()
-            },
-        },
-        blockquote: BlockquoteStyles {
-            marker: dim,
-            ..BlockquoteStyles::default()
-        },
-        link: LinkStyles {
-            label: Style {
-                fg: Some(ElementColor::Color(BLUE)),
-                underline: Some(true),
-                ..Style::default()
-            },
-            url: dim,
-        },
-        thematic_break: dim,
         table: TableStyles {
             border: dim,
             header: bold,
         },
         ..MarkdownStyleSheet::default()
+    }
+}
+
+/// Styles that `rendered` mode lays over [`source_sheet`].
+///
+/// The language line of a code block stands in for its opening fence, which
+/// source shows dim, so the language is dim as well.
+fn rendered_sheet() -> MarkdownStyleSheet {
+    MarkdownStyleSheet {
+        code_block: CodeBlockStyles {
+            label: with_intensity(Intensity::Dim),
+            ..CodeBlockStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    }
+}
+
+/// Bold headings, with the top three levels colored by the terminal's palette.
+fn heading_styles() -> HeadingStyles {
+    let bold = |fg: Option<Color>| Style {
+        intensity: Some(Intensity::Bold),
+        ..colored(fg.map(ElementColor::Color))
+    };
+
+    HeadingStyles {
+        h1: bold(Some(MAGENTA)),
+        h2: bold(Some(CYAN)),
+        h3: bold(Some(GREEN)),
+        ..HeadingStyles::all(bold(None))
+    }
+}
+
+/// A style that sets the foreground to `fg` and nothing else.
+fn colored(fg: Option<ElementColor>) -> Style {
+    Style {
+        fg,
+        ..Style::default()
     }
 }
 
@@ -176,17 +180,7 @@ fn with_intensity(intensity: Intensity) -> Style {
     }
 }
 
-/// The theme's background color: gray when the theme has no such setting, and
-/// `None` when the theme uses the terminal's own background.
-fn theme_bg(theme: &Theme) -> Option<Color> {
-    theme
-        .settings
-        .background
-        .map_or(Some(FALLBACK_GRAY), terminal_color)
-}
-
-/// Compute the background color for rendered code blocks, or `None` if the
-/// theme provides none.
+/// Compute the background color of code, or `None` if the theme provides none.
 ///
 /// For RGB themes, blends the theme background [`CODE_BG_SHIFT`]% toward the
 /// foreground so the block stands out on matching terminals.

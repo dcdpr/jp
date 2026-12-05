@@ -39,10 +39,10 @@ impl HrStyle {
 #[serde(rename_all = "lowercase")]
 pub enum MarkdownDisplay {
     /// Show the raw markdown syntax with terminal styling applied.
+    #[default]
     Source,
 
     /// Render markdown syntax into formatted terminal output.
-    #[default]
     Rendered,
 }
 
@@ -120,9 +120,13 @@ pub struct MarkdownConfig {
 
     /// How markdown is displayed in terminal output.
     ///
-    /// Defaults to `rendered`.
+    /// Defaults to `source`.
     ///
-    /// - `rendered`: Render markdown syntax into formatted terminal output.
+    /// - `source`: Show the markdown as written, with terminal styling applied,
+    ///   so text copied out of the terminal is still valid markdown.
+    ///   Headings are colored, and syntax characters such as `**`, backticks,
+    ///   and fences are dim.
+    /// - `rendered`: Show the formatted result in place of the syntax.
     ///   `**bold**` renders as bold text, inline code as a shaded span without
     ///   backticks, and links as an underlined label followed by the URL.
     ///   Code blocks render on a shaded background, with the language name in
@@ -130,14 +134,11 @@ pub struct MarkdownConfig {
     ///   fence.
     ///   List items use `•`, blockquotes use `│`, and task items use `☐` or
     ///   `☑` in place of the list bullet.
-    ///   Tables separate columns with `│` and draw a horizontal rule under the
-    ///   header.
+    ///   Tables are drawn as a grid of boxes.
     ///   Level-1 headings omit `#`; lower levels keep dimmed `##`, `###`, and
     ///   so on to distinguish heading depth.
-    /// - `source`: Show the raw markdown syntax with terminal styling applied,
-    ///   so copied terminal output remains valid markdown.
     ///
-    /// Code blocks and tables occupy the same number of lines in both modes.
+    /// Code blocks occupy the same number of lines in both modes.
     /// Use `style.markdown.elements` to override individual elements, including
     /// their `display` mode.
     ///
@@ -163,9 +164,9 @@ pub struct MarkdownConfig {
     /// [style.markdown.elements.bullet_marker]
     /// text = "-"
     ///
-    /// # Inline code between backticks.
-    /// [style.markdown.elements.inline_code]
-    /// display = "source"
+    /// # Code blocks on a shaded background, without their fences.
+    /// [style.markdown.elements.code_block]
+    /// display = "rendered"
     /// ```
     #[setting(nested)]
     pub elements: ElementsConfig,

@@ -19,7 +19,7 @@ use std::{
 };
 
 use jp_term::{
-    ansi::{self, AnsiState, BG_END, RESET, Segment},
+    ansi::{self, AnsiState, RESET, Segment},
     background::{BackgroundFill, DefaultBackground, line_fill},
 };
 
@@ -399,33 +399,16 @@ impl<'w> TerminalWriter<'w> {
         self.wrap_buffer.clear();
 
         // Re-establish the styling that was active at break_pos for the new
-        // line. Late escapes take it from there.
-        let default_param = self
-            .default_background
-            .as_ref()
-            .map(DefaultBackground::param);
-        let has_temp_bg = default_param.is_some() && attrs_at_break.background != default_param;
-
-        // The prefix gets the default (reasoning) bg so a temporary bg (e.g.
-        // inline code) doesn't bleed into the indentation.
-        let mut prefix_attrs = attrs_at_break.clone();
-        if has_temp_bg {
-            prefix_attrs.background = default_param;
-        }
-
+        // line, the prefix on the block's background. Late escapes take it
+        // from there.
+        let prefix_attrs = prefix_attrs(&attrs_at_break, self.default_background.as_ref());
         if prefix_attrs.is_active() {
             self.escapes.push((0, prefix_attrs.restore_sequence()));
         }
         self.escapes.extend(self.prefix.escapes(&prefix_attrs));
-        if has_temp_bg {
-            // After the prefix, restore the actual attrs (including the
-            // temporary bg) for the content. A span on the terminal's own
-            // background has none to restore, so the prefix's is closed.
-            let mut restore = attrs_at_break.restore_sequence();
-            if attrs_at_break.background.is_none() {
-                restore.push_str(BG_END);
-            }
-            self.escapes.push((self.prefix.text.len(), restore));
+        let resume = prefix_attrs.transition_to(&attrs_at_break);
+        if !resume.is_empty() {
+            self.escapes.push((self.prefix.text.len(), resume));
         }
 
         self.wrap_buffer.push_str(&self.prefix.text);
@@ -524,14 +507,22 @@ impl<'w> TerminalWriter<'w> {
     }
 
     /// Write the accumulated prefix (blockquote `> `, list indent, etc.).
+    ///
+    /// The prefix is drawn on the block's background, so an inline element that
+    /// opens the line, such as inline code, does not shade it.
     fn write_prefix(&mut self) -> fmt::Result {
         if self.prefix.text.is_empty() {
             return Ok(());
         }
 
         // `open_line` re-opens `attrs` before the prefix, so that is the state
-        // a styled run departs from and returns to.
-        let escapes = self.prefix.escapes(&self.attrs);
+        // the prefix departs from and returns to.
+        let base = prefix_attrs(&self.attrs, self.default_background.as_ref());
+        let mut escapes = vec![(0, self.attrs.transition_to(&base))];
+        escapes.extend(self.prefix.escapes(&base));
+        escapes.push((self.prefix.text.len(), base.transition_to(&self.attrs)));
+        escapes.retain(|(_, code)| !code.is_empty());
+
         if self.width == 0 {
             self.output
                 .write_str(&splice_escapes(&self.prefix.text, &escapes))?;
@@ -827,6 +818,19 @@ impl<'w> TerminalWriter<'w> {
 impl Write for TerminalWriter<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         self.output(s, false)
+    }
+}
+
+/// The attributes the line prefix is drawn with on a line that opens with
+/// `attrs` active.
+///
+/// The prefix belongs to the block around the text, so it takes the block's
+/// background, `default_background`, not one an inline element such as inline
+/// code sets.
+fn prefix_attrs(attrs: &AnsiState, default_background: Option<&DefaultBackground>) -> AnsiState {
+    AnsiState {
+        background: default_background.map(DefaultBackground::param),
+        ..attrs.clone()
     }
 }
 

@@ -27,6 +27,15 @@ const CODE_BG: &str = "\x1b[48;2;66;66;65m";
 /// foreground `#f8f8f2`.
 const PLAIN_FG: &str = "\x1b[38;2;248;248;242m";
 
+/// Opens the dim style syntax characters are drawn in.
+const DIM: &str = "\x1b[2m";
+
+/// Closes it again.
+const UNDIM: &str = "\x1b[22m";
+
+/// A code fence of three backticks, dim.
+const FENCE: &str = "\x1b[2m```\x1b[22m";
+
 fn rendered_formatter() -> Formatter {
     Formatter::new().display_mode(DisplayMode::Rendered)
 }
@@ -88,35 +97,43 @@ fn rendered_code_block_takes_the_gutter_background_of_a_palette_theme() {
 fn rendered_code_block_keeps_its_fences_without_a_background_to_replace_them() {
     assert_eq!(
         render_with_theme("ansi", "```\nplain\n```\n"),
-        "```\nplain\n```\n"
+        format!("{FENCE}\nplain\n{FENCE}\n")
     );
 }
 
 #[test]
-fn source_inline_code_takes_the_palette_background_of_a_palette_theme() {
+fn source_inline_code_takes_palette_colors_from_a_palette_theme() {
+    // `base16` has palette entry 10 as its gutter background.
     assert_eq!(
         source_with_theme("base16", "`x`"),
-        "\x1b[48;5;0m`x`\x1b[49m\n"
+        format!("\x1b[38;5;2m\x1b[48;5;10m{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
     );
 }
 
 #[test]
-fn source_inline_code_has_no_background_under_a_theme_on_the_default_one() {
-    assert_eq!(source_with_theme("ansi", "`x`"), "`x`\n");
+fn source_inline_code_is_marked_by_its_color_under_a_theme_on_the_default_background() {
+    assert_eq!(
+        source_with_theme("ansi", "`x`"),
+        format!("\x1b[38;5;2m{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\n")
+    );
 }
 
 #[test]
 fn source_quote_takes_the_palette_foreground_of_a_palette_theme() {
-    // `base16` has palette entry 8 as its gutter foreground.
+    // `base16` has palette entry 8 as its gutter foreground. The marker is dim
+    // in the terminal's own color.
     assert_eq!(
         source_with_theme("base16", "> hi"),
-        "\x1b[38;5;8m> hi\x1b[39m\n"
+        format!("\x1b[38;5;8m{DIM}\x1b[39m> {UNDIM}\x1b[38;5;8mhi\x1b[39m\n")
     );
 }
 
 #[test]
 fn source_quote_has_no_color_under_a_theme_on_the_default_foreground() {
-    assert_eq!(source_with_theme("ansi", "> hi"), "> hi\n");
+    assert_eq!(
+        source_with_theme("ansi", "> hi"),
+        format!("{DIM}> {UNDIM}hi\n")
+    );
 }
 
 // Under `ansi`, `let` and `=` are palette entry 5 and a number palette entry 3.
@@ -127,8 +144,10 @@ fn source_quote_has_no_color_under_a_theme_on_the_default_foreground() {
 fn highlighted_code_takes_palette_colors_from_a_palette_theme() {
     assert_eq!(
         source_with_theme("ansi", "```rust\nlet x = 1;\n```\n"),
-        "```rust\n\x1b[38;5;5mlet\x1b[39m x \x1b[38;5;5m=\x1b[39m \
-         \x1b[38;5;3m1\x1b[39m;\x1b[39m\n\x1b[0m```\n"
+        format!(
+            "{FENCE}\x1b[38;5;2mrust\x1b[39m\n\x1b[38;5;5mlet\x1b[39m x \x1b[38;5;5m=\x1b[39m \
+             \x1b[38;5;3m1\x1b[39m;\x1b[39m\n\x1b[0m{FENCE}\n"
+        )
     );
 }
 
@@ -151,9 +170,12 @@ fn streamed_code_block_keeps_its_fences_without_a_background_to_replace_them() {
 
     assert_eq!(
         formatter.render_code_block_start("```rust", "rust", None, 0),
-        "```rust\n"
+        format!("{FENCE}{DIM}\x1b[38;5;2mrust{UNDIM}\x1b[39m\n")
     );
-    assert_eq!(formatter.render_code_block_end("```", None, 0), "```\n");
+    assert_eq!(
+        formatter.render_code_block_end("```", None, 0),
+        format!("{FENCE}\n")
+    );
 }
 
 #[test]
@@ -215,10 +237,10 @@ fn rendered_inline_code_takes_the_string_color_of_a_theme_without_one_for_raw_ma
 }
 
 #[test]
-fn source_inline_code_keeps_the_background_of_the_theme() {
+fn source_inline_code_is_in_the_code_colors_with_dim_backticks() {
     assert_eq!(
         Formatter::new().format_terminal("`x`").unwrap(),
-        "\x1b[48;2;34;34;34m`x`\x1b[49m\n"
+        format!("{CODE_FG}{CODE_BG}{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
     );
 }
 
@@ -487,7 +509,7 @@ fn rendered_indented_code_block_gets_the_lines_its_fences_take_as_source() {
     // Shown as source, an indented code block is written between fences.
     assert_eq!(
         Formatter::new().format_terminal("    plain\n").unwrap(),
-        "```\nplain\n```\n"
+        format!("{FENCE}\nplain\n{FENCE}\n")
     );
     assert_eq!(
         render("    plain\n"),
@@ -568,7 +590,7 @@ fn a_table_takes_the_same_lines_rendered_and_as_source() {
     let input = "| a | b |\n|---|---|\n| c | d |\n| e | f |\n";
 
     assert_eq!(
-        Formatter::new().format_terminal(input).unwrap(),
+        visible_text(&Formatter::new().format_terminal(input).unwrap()),
         "| a   | b   |\n|-----|-----|\n| c   | d   |\n| e   | f   |\n"
     );
     assert_eq!(
@@ -583,7 +605,7 @@ fn source_task_items_keep_their_bullet_and_their_checkbox_as_written() {
         Formatter::new()
             .format_terminal("- [ ] todo\n- [x] done\n- [X] DONE\n")
             .unwrap(),
-        "- [ ] todo\n- [x] done\n- [X] DONE\n"
+        format!("{DIM}- {UNDIM}[ ] todo\n{DIM}- {UNDIM}[x] done\n{DIM}- {UNDIM}[X] DONE\n")
     );
 }
 
@@ -618,7 +640,7 @@ fn a_task_item_wraps_under_its_text() {
     // As source, the text hangs from the bullet.
     assert_eq!(
         Formatter::with_width(20).format_terminal(input).unwrap(),
-        "- [ ] one two three\n  four five six\n"
+        format!("{DIM}- {UNDIM}[ ] one two three\n  four five six\n")
     );
 }
 
@@ -689,7 +711,7 @@ fn text_wraps_under_a_marker_by_the_columns_the_marker_takes() {
         .format_terminal("- one two three")
         .unwrap();
 
-    assert_eq!(rendered, "👉 one two\n   three\n");
+    assert_eq!(rendered, format!("{DIM}👉 {UNDIM}one two\n   three\n"));
 }
 
 #[test]
@@ -764,7 +786,7 @@ fn checkbox_overrides_replace_the_checkboxes() {
     // As source, the bullet stays ahead of the checkbox.
     assert_eq!(
         render_with(DisplayMode::Source, overrides, "- [ ] todo\n- [x] done\n"),
-        "- · todo\n- ✔ done\n"
+        format!("{DIM}- {UNDIM}· todo\n{DIM}- {UNDIM}✔ done\n")
     );
 }
 
@@ -780,11 +802,11 @@ fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() 
             },
             "**x** and *y*"
         ),
-        "\x1b[1m**x**\x1b[22m and \x1b[3my\x1b[23m\n"
+        format!("{DIM}**{UNDIM}\x1b[1mx\x1b[22m{DIM}**{UNDIM} and \x1b[3my\x1b[23m\n")
     );
 
-    // Inline code keeps its backticks, on the background of the theme and in
-    // the color of the text around it.
+    // Inline code keeps its backticks, dim, without the padding rendered code
+    // gets.
     assert_eq!(
         render_with(
             DisplayMode::Rendered,
@@ -794,10 +816,10 @@ fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() 
             },
             "`x`"
         ),
-        "\x1b[48;2;34;34;34m`x`\x1b[49m\n"
+        format!("{CODE_FG}{CODE_BG}{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
     );
 
-    // A code block keeps its fences, and has no background.
+    // A code block keeps its fences, dim, and has no background.
     assert_eq!(
         render_with(
             DisplayMode::Rendered,
@@ -807,10 +829,11 @@ fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() 
             },
             "```\nplain\n```\n"
         ),
-        "```\nplain\n```\n"
+        format!("{FENCE}\nplain\n{FENCE}\n")
     );
 
-    // A link is written out as markdown, unstyled.
+    // A link is written out as markdown: its label blue and underlined, the
+    // rest dim.
     assert_eq!(
         render_with(
             DisplayMode::Rendered,
@@ -820,10 +843,13 @@ fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() 
             },
             "[a](https://b.example)"
         ),
-        "[a](https://b.example)\n"
+        format!(
+            "{DIM}[{UNDIM}\x1b[4m\x1b[38;5;4ma\x1b[24m\x1b[39m{DIM}]({UNDIM}{DIM}https://b.example{UNDIM}\
+             {DIM}){UNDIM}\n"
+        )
     );
 
-    // A table is a markdown table, with plain pipes and a plain header.
+    // A table is a markdown table, with dim pipes and a bold header.
     assert_eq!(
         render_with(
             DisplayMode::Rendered,
@@ -833,7 +859,11 @@ fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() 
             },
             "| a | b |\n|---|---|\n| c | d |\n"
         ),
-        "| a   | b   |\n|-----|-----|\n| c   | d   |\n"
+        format!(
+            "{DIM}|{UNDIM} \x1b[1ma\x1b[22m   {DIM}|{UNDIM} \x1b[1mb\x1b[22m   \
+             {DIM}|{UNDIM}\n{DIM}|-----|-----|{UNDIM}\n{DIM}|{UNDIM} c   {DIM}|{UNDIM} d   \
+             {DIM}|{UNDIM}\n"
+        )
     );
 }
 
@@ -848,7 +878,9 @@ fn an_element_shown_rendered_in_source_markdown_looks_as_it_does_rendered() {
             },
             "**a** `x`"
         ),
-        format!("\x1b[1m**a**\x1b[22m {CODE_FG}{CODE_BG} x \x1b[39m\x1b[49m\n")
+        format!(
+            "{DIM}**{UNDIM}\x1b[1ma\x1b[22m{DIM}**{UNDIM} {CODE_FG}{CODE_BG} x \x1b[39m\x1b[49m\n"
+        )
     );
 
     assert_eq!(
@@ -874,13 +906,16 @@ fn a_streamed_code_block_follows_its_own_display_mode() {
 
     assert_eq!(
         formatter.render_code_block_start("```", "", None, 0),
-        "```\n"
+        format!("{FENCE}\n")
     );
     assert_eq!(
         formatter.render_code_line("plain\n", &mut state, None, 0),
         "plain\n"
     );
-    assert_eq!(formatter.render_code_block_end("```", None, 0), "```\n");
+    assert_eq!(
+        formatter.render_code_block_end("```", None, 0),
+        format!("{FENCE}\n")
+    );
 }
 
 #[test]
@@ -919,11 +954,14 @@ fn an_override_adds_to_the_style_of_the_display_mode() {
 
 #[test]
 fn bold_inside_a_heading_leaves_the_rest_of_the_heading_bold() {
-    // The heading is already bold, so the span changes nothing, and closing it
-    // must not end the heading's own bold.
+    // The heading is already bold, so the span changes nothing. Its dim `**`
+    // set the heading's bold aside, which is back for the text after them.
     assert_eq!(
         Formatter::new().format_terminal("# a **b** c").unwrap(),
-        "# \x1b[1ma **b** c\x1b[22m\n"
+        format!(
+            "{DIM}# {UNDIM}\x1b[1m\x1b[38;5;5ma \
+             {UNDIM}{DIM}**{UNDIM}\x1b[1mb{UNDIM}{DIM}**{UNDIM}\x1b[1m c\x1b[22m\x1b[39m\n"
+        )
     );
 }
 
@@ -932,9 +970,12 @@ fn streamed_code_block_lines_match_the_display_mode() {
     let source = Formatter::new();
     assert_eq!(
         source.render_code_block_start("```rust", "rust", None, 0),
-        "```rust\n"
+        format!("{FENCE}{CODE_FG}rust\x1b[39m\n")
     );
-    assert_eq!(source.render_code_block_end("```", None, 0), "```\n");
+    assert_eq!(
+        source.render_code_block_end("```", None, 0),
+        format!("{FENCE}\n")
+    );
 
     let formatter = rendered_formatter();
     assert_eq!(
@@ -948,6 +989,55 @@ fn streamed_code_block_lines_match_the_display_mode() {
     assert_eq!(
         formatter.render_code_block_end("```", None, 0),
         format!("{CODE_BG}\x1b[0m\n")
+    );
+}
+
+/// A code block's language with `bg` set to `default` or `inherit`, rendered in
+/// one call and streamed.
+fn label_on_the_code_band(bg: ElementColor) -> (String, String) {
+    let formatter = rendered_formatter().style_sheet(MarkdownStyleSheet {
+        code_block: CodeBlockStyles {
+            label: Style {
+                bg: Some(bg),
+                ..Style::default()
+            },
+            ..CodeBlockStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    });
+    let whole = formatter.format_terminal("```sh\nx\n```\n").unwrap();
+    let streamed = formatter.render_code_block_start("```sh", "sh", None, 0);
+
+    (whole.lines().next().unwrap().to_owned(), streamed)
+}
+
+#[test]
+fn a_label_on_the_default_background_leaves_the_code_band() {
+    // The label is written on the terminal's own background and returns to
+    // the band after it.
+    let (whole, streamed) = label_on_the_code_band(ElementColor::Default);
+
+    assert_eq!(
+        whole,
+        format!("{CODE_BG}{DIM}{CODE_FG}\x1b[49msh{UNDIM}\x1b[39m{CODE_BG}\x1b[0m")
+    );
+    assert_eq!(
+        streamed,
+        format!("{CODE_BG}{DIM}{CODE_FG}\x1b[49msh{UNDIM}\x1b[39m{CODE_BG}\x1b[0m\n")
+    );
+}
+
+#[test]
+fn a_label_that_inherits_its_background_stays_on_the_code_band() {
+    let (whole, streamed) = label_on_the_code_band(ElementColor::Inherit);
+
+    assert_eq!(
+        whole,
+        format!("{CODE_BG}{DIM}{CODE_FG}sh{UNDIM}\x1b[39m\x1b[0m")
+    );
+    assert_eq!(
+        streamed,
+        format!("{CODE_BG}{DIM}{CODE_FG}sh{UNDIM}\x1b[39m\x1b[0m\n")
     );
 }
 
@@ -1065,7 +1155,7 @@ fn the_default_background_is_kept_on_a_wrapped_line() {
     // region's background, and the span's text leaves it again.
     let expected = [
         format!("\x1b[48;5;236maaaa {CODE_FG}\x1b[49mbbbb\x1b[0m\n"),
-        format!("{CODE_FG}\x1b[48;5;236m{CODE_FG}\x1b[49mcccc dddd\x1b[39m\x1b[48;5;236m\x1b[0m\n"),
+        format!("{CODE_FG}\x1b[48;5;236m\x1b[49mcccc dddd\x1b[39m\x1b[48;5;236m\x1b[0m\n"),
         "\x1b[48;5;236meeee\x1b[0m\n".to_owned(),
     ]
     .concat();
@@ -1109,8 +1199,9 @@ fn a_code_block_without_a_background_color_keeps_its_fences() {
             .unwrap()
     };
 
-    assert_eq!(render(ElementColor::Inherit), "```\nplain\n```\n");
-    assert_eq!(render(ElementColor::Default), "```\nplain\n```\n");
+    let fenced = format!("{FENCE}\nplain\n{FENCE}\n");
+    assert_eq!(render(ElementColor::Inherit), fenced);
+    assert_eq!(render(ElementColor::Default), fenced);
 }
 
 fn render_quote_with_marker(marker: Style) -> String {

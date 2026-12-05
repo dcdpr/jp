@@ -1,17 +1,13 @@
 //! Code in the terminal renderer: fenced and indented code blocks, inline code
 //! spans, and math spans.
 
-use std::{
-    cmp::max,
-    collections::HashSet,
-    fmt::{self, Write as _},
-};
+use std::{cmp::max, collections::HashSet, fmt};
 
 use comrak::{
     Node,
     nodes::{NodeCodeBlock, NodeMath, NodeValue},
 };
-use jp_term::background::DefaultBackground;
+use jp_term::{ansi::AnsiState, background::DefaultBackground};
 use syntect::highlighting::Theme;
 
 use super::TerminalFormatter;
@@ -56,14 +52,14 @@ impl<'a> TerminalFormatter<'a, '_> {
             3,
             longest_byte_sequence(literal.as_bytes(), fence_byte as u8) + 1,
         );
+        let fence = fence_byte.to_string().repeat(numticks);
 
         // Opening fence + language tag.
-        for _ in 0..numticks {
-            self.writer.output(&fence_byte.to_string(), false)?;
-        }
+        self.write_delimiter(&fence)?;
         if !info.is_empty() {
             let shown = self.decoded(info);
-            self.writer.output(&shown, false)?;
+            let label = self.sheet.code_block.label;
+            self.write_styled(&shown, &label)?;
         }
         self.writer.cr();
 
@@ -76,9 +72,7 @@ impl<'a> TerminalFormatter<'a, '_> {
 
         // Closing fence.
         self.writer.cr();
-        for _ in 0..numticks {
-            self.writer.output(&fence_byte.to_string(), false)?;
-        }
+        self.write_delimiter(&fence)?;
         self.writer.blankline();
 
         Ok(())
@@ -97,8 +91,14 @@ impl<'a> TerminalFormatter<'a, '_> {
     ) -> fmt::Result {
         let mut content = String::new();
         if !info.is_empty() {
-            let (open, close) = self.sheet.code_block.label.escapes();
-            write!(content, "{open}{}{close}", self.decoded(info))?;
+            // The label sits on the code background, so a color it sets to
+            // `default` or `inherit` is measured against that background.
+            let on_code = AnsiState {
+                background: Some(background.param()),
+                ..AnsiState::default()
+            };
+            let label = self.sheet.code_block.label;
+            content.push_str(&label.wrap(&self.decoded(info), &on_code));
         }
         content.push('\n');
 
@@ -157,7 +157,7 @@ impl<'a> TerminalFormatter<'a, '_> {
         let ticks = "`".repeat(shortest_unused_sequence(literal.as_bytes(), b'`'));
         let pad = code_span_needs_padding(literal);
 
-        self.writer.output(&ticks, false)?;
+        self.write_delimiter(&ticks)?;
         if pad {
             self.writer.output(" ", false)?;
         }
@@ -165,7 +165,7 @@ impl<'a> TerminalFormatter<'a, '_> {
         if pad {
             self.writer.output(" ", false)?;
         }
-        self.writer.output(&ticks, false)
+        self.write_delimiter(&ticks)
     }
 
     /// Write the literal of an inline code span, keeping runs of spaces intact.

@@ -73,6 +73,7 @@ pub(crate) fn style_sheet(markdown: &MarkdownConfig) -> MarkdownStyleSheet {
             url: style(&elements.link.url),
         },
         thematic_break: style(&elements.thematic_break),
+        delimiter: style(&elements.delimiter),
         strong: style(&elements.strong.style()),
         emph: style(&elements.emph.style()),
         underline: style(&elements.underline.style()),

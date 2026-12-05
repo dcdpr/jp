@@ -71,14 +71,47 @@ fn escapes_open_and_close_the_style() {
         ..Style::default()
     };
 
+    let plain = AnsiState::default();
+
     assert_eq!(
-        style.escapes(),
+        style.escapes_from(&plain),
         (
             "\x1b[4m\x1b[38;5;6m".to_owned(),
             "\x1b[24m\x1b[39m".to_owned()
         )
     );
-    assert_eq!(Style::default().escapes(), (String::new(), String::new()));
+    assert_eq!(
+        Style::default().escapes_from(&plain),
+        (String::new(), String::new())
+    );
+}
+
+#[test]
+fn escapes_return_to_the_background_they_start_from() {
+    let shaded = AnsiState {
+        background: Some("48;5;236".into()),
+        ..AnsiState::default()
+    };
+
+    // A background of its own returns to the one around it, not to none.
+    let colored = Style {
+        bg: Some(Color::Ansi256(1).into()),
+        ..Style::default()
+    };
+    assert_eq!(
+        colored.escapes_from(&shaded),
+        ("\x1b[48;5;1m".to_owned(), "\x1b[48;5;236m".to_owned())
+    );
+
+    // The terminal's own background leaves the shade and comes back to it.
+    let terminal = Style {
+        bg: Some(ElementColor::Default),
+        ..Style::default()
+    };
+    assert_eq!(
+        terminal.escapes_from(&shaded),
+        ("\x1b[49m".to_owned(), "\x1b[48;5;236m".to_owned())
+    );
 }
 
 #[test]

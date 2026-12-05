@@ -26,7 +26,10 @@
 use std::cmp::min;
 
 use comrak::nodes::{NodeValue, TableAlignment};
-use jp_term::ansi::{self, AnsiState, RESET, Segment};
+use jp_term::{
+    ansi::{self, AnsiState, RESET, Segment},
+    background::DefaultBackground,
+};
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
@@ -216,7 +219,13 @@ pub fn format_table(
     } else {
         Grid::Lines
     };
-    let border = options.style_sheet.table.border.escapes();
+    // The border sits on the default background, so returning from its style
+    // returns to that background rather than to none.
+    let on_default = AnsiState {
+        background: options.default_background.map(DefaultBackground::param),
+        ..AnsiState::default()
+    };
+    let border = options.style_sheet.table.border.escapes_from(&on_default);
 
     // Compute the width each column would take if nothing constrained it.
     let num_cols = alignments.len();

@@ -500,18 +500,22 @@ impl Formatter {
         start_column: usize,
     ) -> String {
         let Some(code_background) = self.code_background() else {
-            return self.render_code_fence(&format!("{opening}\n"), background, start_column);
+            return self.render_code_fence(
+                &self.styled_fence(opening, background),
+                background,
+                start_column,
+            );
         };
         if language.is_empty() {
             return shade_code("\n", &code_background, start_column);
         }
 
-        let (open, close) = self.sheet.code_block.label.escapes();
-        shade_code(
-            &format!("{open}{language}{close}\n"),
-            &code_background,
-            start_column,
-        )
+        let label = self
+            .sheet
+            .code_block
+            .label
+            .wrap(language, &on(Some(&code_background)));
+        shade_code(&format!("{label}\n"), &code_background, start_column)
     }
 
     /// Render the line that closes a streamed code block.
@@ -530,9 +534,32 @@ impl Formatter {
         start_column: usize,
     ) -> String {
         self.code_background().map_or_else(
-            || self.render_code_fence(&format!("{fence}\n"), background, start_column),
+            || {
+                self.render_code_fence(
+                    &self.styled_fence(fence, background),
+                    background,
+                    start_column,
+                )
+            },
             |code_background| shade_code("\n", &code_background, start_column),
         )
+    }
+
+    /// A fence line of a code block shown as source, ending in a line break.
+    ///
+    /// The fence characters take the delimiter style, and the info string after
+    /// them the style of the code block's label.
+    fn styled_fence(&self, line: &str, background: Option<&DefaultBackground>) -> String {
+        let info = line.trim_start_matches(['`', '~']);
+        let fence = &line[..line.len() - info.len()];
+        let base = on(background);
+
+        let mut out = self.sheet.delimiter.wrap(fence, &base);
+        if !info.is_empty() {
+            out.push_str(&self.sheet.code_block.label.wrap(info, &base));
+        }
+        out.push('\n');
+        out
     }
 
     /// Return the code block background when blocks are rendered without
@@ -625,6 +652,14 @@ fn ends_with_tight_list<'a>(root: &'a comrak::nodes::AstNode<'a>) -> bool {
         last.data().value,
         NodeValue::List(NodeList { tight: true, .. })
     )
+}
+
+/// The attributes text has on `background`: none but the background itself.
+fn on(background: Option<&DefaultBackground>) -> AnsiState {
+    AnsiState {
+        background: background.map(DefaultBackground::param),
+        ..AnsiState::default()
+    }
 }
 
 /// Render an inter-block separator (blank line) with optional background fill.

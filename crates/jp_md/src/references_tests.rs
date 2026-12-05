@@ -1,4 +1,7 @@
-use jp_term::background::{BackgroundFill, DefaultBackground};
+use jp_term::{
+    ansi::visible_text,
+    background::{BackgroundFill, DefaultBackground},
+};
 
 use crate::{
     format::{Formatter, TerminalOptions},
@@ -18,7 +21,7 @@ fn reference_definitions_survive_at_the_start_of_a_paragraph() {
     let output = Formatter::with_width(0)
         .format_terminal("[docs]: /docs\nRead **this**.\n")
         .unwrap();
-    assert_eq!(output, "[docs]: /docs\n\nRead \x1b[1m**this**\x1b[22m.\n");
+    assert_eq!(visible_text(&output), "[docs]: /docs\n\nRead **this**.\n");
 }
 
 #[test]
@@ -27,12 +30,15 @@ fn reference_definitions_survive_inside_containers() {
         .format_terminal("- First.\n\n  [docs]: /docs\n\n  Last.\n")
         .unwrap();
     // The terminal writer retains the list prefix on blank lines.
-    assert_eq!(output, "- First.\n  \n  [docs]: /docs\n  \n  Last.\n");
+    assert_eq!(
+        visible_text(&output),
+        "- First.\n  \n  [docs]: /docs\n  \n  Last.\n"
+    );
 
     let output = Formatter::with_width(0)
         .format_terminal("> [docs]: /docs\n")
         .unwrap();
-    assert_eq!(output, "\x1b[38;2;131;148;150m> [docs]: /docs\x1b[39m\n");
+    assert_eq!(visible_text(&output), "> [docs]: /docs\n");
 }
 
 #[test]
@@ -63,7 +69,7 @@ fn resolved_links_and_unused_definitions_remain_visible() {
         .format_terminal("See [docs][id].\n\n[id]: /docs\n[unused]: /unused\n")
         .unwrap();
     assert_eq!(
-        output,
+        visible_text(&output),
         "See [docs](/docs).\n\n[id]: /docs\n[unused]: /unused\n"
     );
 }
@@ -76,9 +82,8 @@ fn definitions_in_nested_containers_keep_their_prefixes() {
     // Comrak classifies this as a tight list, so TerminalWriter suppresses
     // blank lines.
     assert_eq!(
-        output,
-        "- \x1b[38;2;131;148;150m> [docs]: /docs\n\x1b[38;2;131;148;150m  > Read \
-         \x1b[1m**this**\x1b[22m.\x1b[39m\n"
+        visible_text(&output),
+        "- > [docs]: /docs\n  > Read **this**.\n"
     );
 }
 
@@ -99,7 +104,7 @@ fn definitions_inside_a_task_item_remain_visible() {
         .format_terminal("- [x] Done.\n\n  [docs]: /docs\n")
         .unwrap();
     // Definitions do not make the parsed task list loose.
-    assert_eq!(output, "- [x] Done.\n  [docs]: /docs\n");
+    assert_eq!(visible_text(&output), "- [x] Done.\n  [docs]: /docs\n");
 }
 
 #[test]
@@ -107,7 +112,7 @@ fn task_items_whose_checkbox_starts_on_a_later_line_remain_visible() {
     let output = Formatter::with_width(0)
         .format_terminal("-\n  [x] Done.\n\n  [docs]: /docs\n")
         .unwrap();
-    assert_eq!(output, "- [x] Done.\n  [docs]: /docs\n");
+    assert_eq!(visible_text(&output), "- [x] Done.\n  [docs]: /docs\n");
 }
 
 #[test]
@@ -126,20 +131,22 @@ fn definitions_before_a_setext_heading_remain_visible() {
     let output = Formatter::with_width(0)
         .format_terminal("[docs]: /docs\nTitle\n=====\n")
         .unwrap();
-    assert_eq!(output, "[docs]: /docs\n\n# \x1b[1mTitle\x1b[22m\n");
+    assert_eq!(visible_text(&output), "[docs]: /docs\n\n# Title\n");
 }
 
 #[test]
 fn definition_lookalikes_inside_code_and_html_are_not_duplicated() {
     let formatter = Formatter::with_width(0);
     assert_eq!(
-        formatter
-            .format_terminal("```\n[docs]: /docs\n```\n")
-            .unwrap(),
+        visible_text(
+            &formatter
+                .format_terminal("```\n[docs]: /docs\n```\n")
+                .unwrap()
+        ),
         "```\n[docs]: /docs\n```\n"
     );
     assert_eq!(
-        formatter.format_terminal("    [docs]: /docs\n").unwrap(),
+        visible_text(&formatter.format_terminal("    [docs]: /docs\n").unwrap()),
         "```\n[docs]: /docs\n```\n"
     );
     assert_eq!(
@@ -154,10 +161,12 @@ fn definition_lookalikes_inside_code_and_html_are_not_duplicated() {
 fn invalid_definitions_and_definitions_after_prose_remain_ordinary_markdown() {
     let formatter = Formatter::with_width(0);
     assert_eq!(
-        formatter
-            .format_terminal("[docs]: /docs trailing **text**\n")
-            .unwrap(),
-        "[docs]: /docs trailing \x1b[1m**text**\x1b[22m\n"
+        visible_text(
+            &formatter
+                .format_terminal("[docs]: /docs trailing **text**\n")
+                .unwrap()
+        ),
+        "[docs]: /docs trailing **text**\n"
     );
     assert_eq!(
         formatter.format_terminal("Read.\n[docs]: /docs\n").unwrap(),
@@ -209,15 +218,19 @@ fn definitions_use_the_terminal_indent_wrap_width_and_background() {
 fn definitions_in_nested_lists_and_tab_indented_items_keep_their_destinations() {
     let formatter = Formatter::with_width(0);
     assert_eq!(
-        formatter
-            .format_terminal(" - [outer]: /outer\n   - [inner]: /inner\n")
-            .unwrap(),
+        visible_text(
+            &formatter
+                .format_terminal(" - [outer]: /outer\n   - [inner]: /inner\n")
+                .unwrap()
+        ),
         "- [outer]: /outer\n  - [inner]: /inner\n"
     );
     assert_eq!(
-        formatter
-            .format_terminal("-\t[docs]: /docs\n\t[other]: /other\n")
-            .unwrap(),
+        visible_text(
+            &formatter
+                .format_terminal("-\t[docs]: /docs\n\t[other]: /other\n")
+                .unwrap()
+        ),
         "- [docs]: /docs\n  [other]: /other\n"
     );
 }
@@ -228,7 +241,7 @@ fn nested_list_tabs_are_measured_from_their_source_column() {
         .format_terminal("- - [docs]: /docs\n  \t   [other]: /other\n    Read.\n")
         .unwrap();
     assert_eq!(
-        output,
+        visible_text(&output),
         "- - [docs]: /docs\n       [other]: /other\n    Read.\n"
     );
 }
