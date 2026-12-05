@@ -58,8 +58,8 @@ characters to read without adding information.
 with the syntax characters omitted.
 But prose copied out of the terminal into a markdown document is a common use of
 JP's output, and it only stays markdown while the characters are there.
-So the characters stay by default, dimmed so the text they mark stands out, and
-the glamour look is a setting away.
+Keeping the syntax characters by default (dimmed so the styled text stands out)
+preserves copyable markdown while keeping the rendered view one setting away.
 
 ## Design
 

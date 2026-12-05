@@ -248,10 +248,10 @@ pub struct ElementsConfig {
     #[setting(nested)]
     pub thematic_break: ElementStyleConfig,
 
-    /// The syntax characters around an element shown as `source`: `**`, `*`,
-    /// `~~`, `__`, backticks, code fences, and the brackets of a link.
+    /// Syntax delimiter characters in `source` mode: `**`, `*`, `~~`, `__`,
+    /// backticks, code fences, and link brackets.
     ///
-    /// Dim by default, on top of the style of the text around them.
+    /// Dim by default, applied on top of the surrounding text style.
     #[setting(nested)]
     pub delimiter: ElementStyleConfig,
 
@@ -693,7 +693,7 @@ pub struct TableStyleConfig {
     ///
     /// If unset, follows `style.markdown.display`.
     ///
-    /// - `rendered`: Draw a box with a line around every cell, rows included.
+    /// - `rendered`: Draw a bordered box around every cell and row.
     /// - `source`: Render a markdown table with `|` around every cell.
     ///
     /// A cell wraps at the same width in both modes.

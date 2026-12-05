@@ -47,7 +47,7 @@ const MIN_COLUMN_WIDTH: usize = 3;
 /// Visual width a column delimiter takes with the space on either side of it.
 const COLUMN_CHROME: usize = 3;
 
-/// Where a horizontal line of a box sits.
+/// Position of a horizontal border line in a boxed table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Edge {
     /// Above the first row.
@@ -59,8 +59,7 @@ enum Edge {
 }
 
 impl Edge {
-    /// The corner or junction at the start of the line, between two columns,
-    /// and at its end.
+    /// Return the `(left, middle, right)` box-drawing characters for this edge.
     const fn joints(self) -> (char, char, char) {
         match self {
             Self::Top => ('┌', '┬', '┐'),
@@ -96,9 +95,9 @@ enum Grid {
 
 impl Grid {
     /// Visual width the grid adds to a row of `count` cells: one delimiter per
-    /// column, and the one that closes the last.
+    /// column plus the closing delimiter.
     ///
-    /// The same for both grids, so a cell wraps at the same width in each.
+    /// Identical for both grids so cells wrap at the same width in each.
     const fn chrome(count: usize) -> usize {
         count * COLUMN_CHROME + 1
     }
@@ -126,7 +125,7 @@ impl Grid {
         }
     }
 
-    /// A horizontal line of a box at `edge`, for columns of `widths`.
+    /// Format a horizontal box-drawing border for `edge` and `widths`.
     fn edge(widths: &[usize], edge: Edge, border: &(String, String)) -> String {
         let (start, junction, end) = edge.joints();
         let columns: Vec<String> = widths.iter().map(|&width| "─".repeat(width + 2)).collect();
@@ -452,9 +451,9 @@ fn extract_table(
 ///
 /// Uses `width: 0` to disable line wrapping inside cells.
 ///
-/// The cell is written inside the table's own line, on the table's default
-/// background, so it neither opens that background nor resets it at its end,
-/// and does not fill to the end of the line.
+/// The cell renders inline within a table row on the table's default
+/// background, so it strips any leading background open, trailing reset, and
+/// line fill.
 fn render_cell_content(cell_node: Node<'_>, options: RenderOptions<'_>) -> String {
     // The cell knows the default background, so an inline element in it
     // returns to that background rather than to none.

@@ -132,11 +132,11 @@ impl Style {
         apply_color(&mut state.background, self.bg, Color::bg_param);
     }
 
-    /// The escapes that open this style on text drawn with `base`, and the ones
-    /// that return to `base` again.
+    /// Return `(open, close)` SGR escape sequences to apply this style on top
+    /// of `base` and restore `base` afterward.
     ///
-    /// A color the style sets to `default` is the terminal's own, so it is
-    /// opened by leaving the color `base` has.
+    /// Setting a color to [`ElementColor::Default`] resets that channel from
+    /// whatever color `base` has.
     pub(crate) fn escapes_from(&self, base: &AnsiState) -> (String, String) {
         let mut styled = base.clone();
         self.apply(&mut styled);
@@ -144,7 +144,7 @@ impl Style {
         (base.transition_to(&styled), styled.transition_to(base))
     }
 
-    /// `text` drawn in this style, on text drawn with `base`.
+    /// Wrap `text` in the SGR escapes for this style relative to `base`.
     pub(crate) fn wrap(&self, text: &str, base: &AnsiState) -> String {
         let (open, close) = self.escapes_from(base);
         format!("{open}{text}{close}")
@@ -359,8 +359,8 @@ pub struct MarkdownStyleSheet {
     pub link: LinkStyles,
     /// Horizontal rules.
     pub thematic_break: Style,
-    /// The syntax characters written around an element shown as source: `**`,
-    /// `*`, `~~`, `__`, backticks, code fences, and the brackets of a link.
+    /// Syntax delimiter characters in `source` mode (`**`, `*`, `~~`, `__`,
+    /// backticks, code fences, and link brackets).
     pub delimiter: Style,
     /// Strong emphasis (`**text**`).
     pub strong: Style,

@@ -514,7 +514,7 @@ impl Formatter {
             .sheet
             .code_block
             .label
-            .wrap(language, &on(Some(&code_background)));
+            .wrap(language, &state_with_background(Some(&code_background)));
         shade_code(&format!("{label}\n"), &code_background, start_column)
     }
 
@@ -545,14 +545,12 @@ impl Formatter {
         )
     }
 
-    /// A fence line of a code block shown as source, ending in a line break.
-    ///
-    /// The fence characters take the delimiter style, and the info string after
-    /// them the style of the code block's label.
+    /// Format a `source`-mode code fence line (with trailing newline), styling
+    /// the fence with `delimiter` and any info string with `code_block.label`.
     fn styled_fence(&self, line: &str, background: Option<&DefaultBackground>) -> String {
         let info = line.trim_start_matches(['`', '~']);
         let fence = &line[..line.len() - info.len()];
-        let base = on(background);
+        let base = state_with_background(background);
 
         let mut out = self.sheet.delimiter.wrap(fence, &base);
         if !info.is_empty() {
@@ -654,8 +652,8 @@ fn ends_with_tight_list<'a>(root: &'a comrak::nodes::AstNode<'a>) -> bool {
     )
 }
 
-/// The attributes text has on `background`: none but the background itself.
-fn on(background: Option<&DefaultBackground>) -> AnsiState {
+/// Build an [`AnsiState`] with only `background` active.
+fn state_with_background(background: Option<&DefaultBackground>) -> AnsiState {
     AnsiState {
         background: background.map(DefaultBackground::param),
         ..AnsiState::default()

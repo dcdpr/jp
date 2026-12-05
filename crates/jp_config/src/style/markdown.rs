@@ -83,8 +83,8 @@ pub struct MarkdownConfig {
     #[setting(default = 40)]
     pub table_max_column_width: usize,
 
-    /// Whether a table shown as `source` opens the continuation lines of a
-    /// wrapped row with `┆` in place of `|`.
+    /// Whether wrapped rows in `source` tables mark continuation lines with
+    /// `┆` instead of `|`.
     ///
     /// Defaults to `true`.
     /// Set to `false` to draw every line of a row alike.
@@ -94,7 +94,8 @@ pub struct MarkdownConfig {
     /// one.
     /// Only the opening `|` changes, so a table copied out of the terminal into
     /// a markdown document still splits into the right columns.
-    /// A `rendered` table draws a line between rows, and needs no mark.
+    /// Rendered tables draw horizontal borders between rows and do not use
+    /// continuation markers.
     #[setting(default = true)]
     pub table_continuation_edge: bool,
 

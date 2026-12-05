@@ -607,15 +607,15 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         Ok(())
     }
 
-    /// Write syntax characters of an element shown as source, in the delimiter
-    /// style laid over the style around them.
+    /// Write syntax delimiters in `source` mode using the `delimiter` style
+    /// over the active style.
     fn write_delimiter(&mut self, delimiter: &str) -> fmt::Result {
         self.writer.push_style(&self.sheet.delimiter)?;
         self.writer.output(delimiter, false)?;
         self.writer.pop_style()
     }
 
-    /// Write `text` in `style`, laid over the style around it.
+    /// Write `text` with `style` pushed over the active style.
     fn write_styled(&mut self, text: &str, style: &Style) -> fmt::Result {
         self.writer.push_style(style)?;
         self.writer.output(text, false)?;

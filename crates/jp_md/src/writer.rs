@@ -84,11 +84,11 @@ impl LinePrefix {
         ansi::visual_width(&self.text)
     }
 
-    /// The prefix as a self-contained run of output, drawn in `base` and closed
-    /// after it.
+    /// Render the prefix as a self-contained ANSI string using `base` and
+    /// resetting afterward.
     ///
-    /// With `marked` false, every character of the prefix is drawn as a space,
-    /// so only its columns and background remain.
+    /// When `marked` is `false`, replaces prefix characters with spaces so only
+    /// the column width and background remain.
     fn render(&self, base: &AnsiState, marked: bool) -> String {
         if self.text.is_empty() {
             return String::new();
@@ -876,14 +876,13 @@ fn indented_block(
     indent_to_column(&body, prefix_width)
 }
 
-/// The lines of a code block shown on `background`, each closed before its line
-/// break.
+/// Format a rendered code block on `background` with each line's attributes
+/// closed before its newline.
 ///
-/// The first and last line stand in for the block's fences, and open with
-/// `prefix` drawn in `base`, quote markers included.
-/// The lines between hold the code and open with as many spaces as the prefix
-/// is wide, so code copied out of the terminal has no markers.
-/// On every line, `background` starts after the prefix.
+/// The opening and closing lines (which replace the fences) include `prefix`
+/// with its markers (such as quote bars); interior code lines replace the
+/// prefix with spaces of the same width so copied code contains no markers.
+/// `background` begins after the prefix on every line.
 fn shaded_block(
     s: &str,
     background: &DefaultBackground,

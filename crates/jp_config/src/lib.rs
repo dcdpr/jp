@@ -755,11 +755,11 @@ impl PartialAppConfig {
 
     /// Create a new partial configuration from environment variables.
     ///
-    /// Variables apply in the order of their names, whatever order the
-    /// environment lists them in.
-    /// A name sorts before every longer name it is the start of, so a variable
-    /// that sets a whole table applies before one that sets a key inside it,
-    /// and the key wins.
+    /// Variables are applied in lexicographical order by name, regardless of
+    /// environment iteration order.
+    /// Shorter prefixes sort before longer keys (e.g. `JP_CFG_STYLE` before
+    /// `JP_CFG_STYLE_MARKDOWN_THEME`), so more specific keys override broader
+    /// table assignments.
     ///
     /// # Errors
     ///
