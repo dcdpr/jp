@@ -26,8 +26,8 @@ pub struct InlineCodeConfig {
     /// Background color for inline code spans.
     ///
     /// Deprecated: set `style.markdown.elements.inline_code.bg` instead.
-    /// A color set here is read as a value for that key, which wins when both
-    /// are set.
+    /// Values set here map to `style.markdown.elements.inline_code.bg`; when
+    /// both keys are set, the new key takes precedence.
     ///
     /// Accepts either an ANSI 256-color index (e.g. `236`) or a hex RGB string
     /// (e.g. `"#504945"`).

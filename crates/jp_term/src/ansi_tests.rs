@@ -222,7 +222,7 @@ fn dim_is_tracked_and_closed_with_bold() {
     assert!(s.is_active());
     assert_eq!(s.restore_sequence(), "\x1b[2m");
 
-    // `22` is the one closer bold and dim share.
+    // SGR 22 disables both bold and dim.
     s.update(BOLD_START);
     s.update(BOLD_END);
     assert!(!s.bold);
@@ -260,7 +260,7 @@ fn transition_writes_only_the_attributes_that_differ() {
 }
 
 #[test]
-fn transition_reopens_the_intensity_the_shared_closer_took() {
+fn transition_reopens_intensity_cleared_by_sgr_22() {
     let bold = AnsiState {
         bold: true,
         ..Default::default()

@@ -442,9 +442,8 @@ pub fn log_load_diagnostics(partial: &PartialAppConfig) {
 ///
 /// Can error if partial validation fails.
 pub fn build(mut partial: PartialAppConfig) -> Result<AppConfig, Error> {
-    // A partial merged from layers that were each migrated holds nothing under
-    // a deprecated key. One assembled some other way may, and its values count
-    // as well.
+    // Partials built directly (rather than merged from per-file layers) may
+    // still hold deprecated keys; migrate them before finalizing.
     partial.migrate_deprecated();
 
     let mut config = AppConfig::from_partial_with_defaults(partial)?;

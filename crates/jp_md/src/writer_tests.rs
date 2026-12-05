@@ -8,7 +8,7 @@ fn write_prefix_single_byte_no_panic() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 80, None, 0);
 
-    write!(w.prefix, ">").unwrap();
+    w.prefix.push(">", &Style::default());
 
     // Force a newline so the next output triggers write_prefix.
     w.output("a\nb", true).unwrap();
@@ -244,7 +244,7 @@ fn a_styled_prefix_run_is_drawn_on_every_line() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 0, None, 0);
 
-    w.push_prefix("| ", &dim());
+    w.prefix.push("| ", &dim());
     w.output("a\nb", false).unwrap();
     w.finish().unwrap();
 
@@ -257,7 +257,7 @@ fn a_styled_prefix_run_is_drawn_on_a_wrapped_line() {
     // Nine columns hold the prefix and two of the three words.
     let mut w = TerminalWriter::new(&mut buf, 9, None, 0);
 
-    w.push_prefix("| ", &dim());
+    w.prefix.push("| ", &dim());
     w.output("aaa bbb ccc", true).unwrap();
     w.finish().unwrap();
 
@@ -269,9 +269,9 @@ fn popping_a_prefix_drops_its_styled_run() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 0, None, 0);
 
-    w.push_prefix("  ", &Style::default());
-    w.push_prefix("| ", &dim());
-    w.pop_prefix(2);
+    w.prefix.push("  ", &Style::default());
+    w.prefix.push("| ", &dim());
+    w.prefix.pop(2);
     w.output("a", false).unwrap();
     w.finish().unwrap();
 

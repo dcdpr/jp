@@ -19,20 +19,22 @@
 //!
 //! - [`TerminalFormatter`] (this module) walks the comrak AST and drives the
 //!   writer, emitting CommonMark syntax and ANSI escapes for each node.
+//!   Its methods for code blocks, inline code and math spans are in [`code`].
 //!
 //! [`writer`]: crate::writer
 
+mod code;
+
 use std::{
     borrow::Cow,
-    cmp::max,
     fmt::{self, Write},
 };
 
 use comrak::{
     Node,
     nodes::{
-        ListDelimType, ListType, NodeCodeBlock, NodeHeading, NodeHtmlBlock, NodeLink, NodeList,
-        NodeMath, NodeTaskItem, NodeValue,
+        ListDelimType, ListType, NodeHeading, NodeHtmlBlock, NodeLink, NodeList, NodeTaskItem,
+        NodeValue,
     },
 };
 use jp_term::{
@@ -44,8 +46,8 @@ use syntect::highlighting::Theme;
 
 use crate::{
     display::{DisplayMode, Markup, spaced},
-    format::{HrStyle, SYNTAXES, escape_tokens, plain_code},
-    style::{ElementColor, MarkdownStyleSheet, Style},
+    format::HrStyle,
+    style::{MarkdownStyleSheet, Style},
     table,
     writer::TerminalWriter,
 };
@@ -300,12 +302,12 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             self.writer.push_style(&style.body)?;
             self.writer.write_marker(&marker, &style.marker)?;
             self.writer.begin_content = true;
-            self.writer.push_prefix(&marker, &style.marker);
+            self.writer.prefix.push(&marker, &style.marker);
 
             return Ok(());
         }
 
-        self.writer.pop_prefix(marker.len());
+        self.writer.prefix.pop(marker.len());
         self.writer.pop_style()?;
         self.writer.blankline();
 
@@ -353,7 +355,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     ) -> fmt::Result {
         if !entering {
             if let Some(indent) = self.item_indents.pop() {
-                self.writer.pop_prefix(indent);
+                self.writer.prefix.pop(indent);
             }
             self.writer.cr();
 
@@ -385,11 +387,12 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         self.writer.write_marker(&marker, &style)?;
         self.writer.begin_content = true;
 
-        // The indent is kept for the way out: the next item's marker can be
-        // wider than this one's, as `10.` is wider than `9.`.
+        // Save this item's indent width for popping the prefix on exit, since
+        // sibling markers can vary in width (e.g. `9.` vs `10.`).
         let indent = ansi::visual_width(&marker);
         self.writer
-            .push_prefix(&" ".repeat(indent), &Style::default());
+            .prefix
+            .push(&" ".repeat(indent), &Style::default());
         self.item_indents.push(indent);
 
         if let Some((checkbox, style)) = checkbox {
@@ -452,108 +455,6 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         Ok(())
     }
 
-    /// Format a fenced code block node.
-    fn format_code_block(
-        &mut self,
-        node: Node<'a>,
-        ncb: &NodeCodeBlock,
-        entering: bool,
-    ) -> fmt::Result {
-        if !entering {
-            return Ok(());
-        }
-
-        let first_in_list_item = node.previous_sibling().is_none()
-            && node.parent().is_some_and(|p| {
-                matches!(
-                    p.data().value,
-                    NodeValue::Item(..) | NodeValue::TaskItem(..)
-                )
-            });
-
-        if !first_in_list_item {
-            self.writer.blankline();
-        }
-
-        let info = &ncb.info;
-        let literal = &ncb.literal;
-
-        if let Some(background) = self.options.code_background {
-            return self.format_shaded_code_block(literal, info, background);
-        }
-
-        let fence_byte = if info.contains('`') { '~' } else { '`' };
-        let numticks = max(
-            3,
-            longest_byte_sequence(literal.as_bytes(), fence_byte as u8) + 1,
-        );
-
-        // Opening fence + language tag.
-        for _ in 0..numticks {
-            self.writer.output(&fence_byte.to_string(), false)?;
-        }
-        if !info.is_empty() {
-            let shown = self.decoded(info);
-            self.writer.output(&shown, false)?;
-        }
-        self.writer.cr();
-
-        // Content — try syntax highlighting, fall back to plain text.
-        if let Some(highlighted) = highlight_code_block(literal, info, self.options.theme) {
-            self.writer.write_raw(&highlighted, None)?;
-        } else {
-            self.writer.output(literal, false)?;
-        }
-
-        // Closing fence.
-        self.writer.cr();
-        for _ in 0..numticks {
-            self.writer.output(&fence_byte.to_string(), false)?;
-        }
-        self.writer.blankline();
-
-        Ok(())
-    }
-
-    /// Format a code block shaded with `background`, with a shaded line in
-    /// place of each fence.
-    ///
-    /// The first line holds the info string, and is empty without one.
-    /// The last line is empty.
-    fn format_shaded_code_block(
-        &mut self,
-        literal: &str,
-        info: &str,
-        background: &DefaultBackground,
-    ) -> fmt::Result {
-        let mut content = String::new();
-        if !info.is_empty() {
-            let (open, close) = self.sheet.code_block.label.escapes();
-            write!(content, "{open}{}{close}", self.decoded(info))?;
-        }
-        content.push('\n');
-
-        match highlight_code_block(literal, info, self.options.theme) {
-            Some(highlighted) => content.push_str(&highlighted),
-            None => content.push_str(&plain_code(literal, self.options.theme)),
-        }
-        if !literal.is_empty() && !literal.ends_with('\n') {
-            content.push('\n');
-        }
-        content.push('\n');
-
-        // The code starts on a line of its own, also when it is the first
-        // thing in a list item and would otherwise follow the item's marker.
-        // The line breaks go out through the writer's usual path, which knows
-        // how many of them the output already ends with.
-        self.writer.cr();
-        self.writer.flush_line_breaks()?;
-        self.writer.write_raw(&content, Some(background))?;
-        self.writer.blankline();
-
-        Ok(())
-    }
-
     /// Format an HTML block node.
     fn format_html_block(&mut self, nhb: &NodeHtmlBlock, entering: bool) -> fmt::Result {
         if !entering {
@@ -584,7 +485,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
                 // with the wrapped prose above and below it. Inside a
                 // blockquote or a list item that column is narrowed by the
                 // prefix each line carries.
-                let width = self.writer.width.saturating_sub(self.writer.prefix_width());
+                let width = self.writer.width.saturating_sub(self.writer.prefix.width());
                 let line: String = "─".repeat(width.max(1));
                 self.writer.write_marker(&line, &style)?;
             }
@@ -653,120 +554,6 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         }
 
         Ok(())
-    }
-
-    /// Format an inline code span.
-    fn format_code(&mut self, literal: &str, entering: bool) -> fmt::Result {
-        if !entering {
-            return Ok(());
-        }
-
-        self.writer.push_style(&self.sheet.inline_code)?;
-        if self.markup.inline_code.is_source() {
-            self.write_code_span(literal)?;
-        } else {
-            // A span on a background color of its own gets a column of it on
-            // either side of its text. Without one, the padding would be read
-            // as stray spaces.
-            let padded = self
-                .sheet
-                .inline_code
-                .bg
-                .and_then(ElementColor::color)
-                .is_some();
-            if padded {
-                self.writer.output(" ", false)?;
-            }
-            self.write_code_literal(literal)?;
-            if padded {
-                self.writer.output(" ", false)?;
-            }
-        }
-        self.writer.pop_style()
-    }
-
-    /// Write an inline code span between backticks, as markdown source.
-    fn write_code_span(&mut self, literal: &str) -> fmt::Result {
-        let numticks = shortest_unused_sequence(literal.as_bytes(), b'`');
-
-        for _ in 0..numticks {
-            self.writer.output("`", false)?;
-        }
-
-        let literal_bytes = literal.as_bytes();
-        let all_space = literal_bytes
-            .iter()
-            .all(|&c| c == b' ' || c == b'\r' || c == b'\n');
-        let has_edge_space = !literal_bytes.is_empty()
-            && (literal_bytes[0] == b' ' || literal_bytes[literal_bytes.len() - 1] == b' ');
-        let has_edge_backtick = !literal_bytes.is_empty()
-            && (literal_bytes[0] == b'`' || literal_bytes[literal_bytes.len() - 1] == b'`');
-
-        let pad = literal.is_empty() || has_edge_backtick || (!all_space && has_edge_space);
-        if pad {
-            self.writer.output(" ", false)?;
-        }
-        self.write_code_literal(literal)?;
-        if pad {
-            self.writer.output(" ", false)?;
-        }
-        for _ in 0..numticks {
-            self.writer.output("`", false)?;
-        }
-
-        Ok(())
-    }
-
-    /// Write the literal of an inline code span, keeping runs of spaces intact.
-    ///
-    /// A lone space goes through the wrapping path, so a long span still breaks
-    /// there: CommonMark reads a line ending inside a span back as a single
-    /// space, which leaves the span's content unchanged.
-    /// A run of two or more adjacent spaces is content that both collapsing and
-    /// breaking would destroy: squeezing the run in a `grep` pattern into a
-    /// single space asks for a different match.
-    /// A run goes out verbatim and offers no break point.
-    fn write_code_literal(&mut self, literal: &str) -> fmt::Result {
-        let mut rest = literal;
-
-        while let Some(offset) = rest.find(' ') {
-            let (text, tail) = rest.split_at(offset);
-            if !text.is_empty() {
-                self.writer.output(text, false)?;
-            }
-
-            let spaces = tail.bytes().take_while(|&b| b == b' ').count();
-            let (run, tail) = tail.split_at(spaces);
-            self.writer
-                .output(run, spaces == 1 && !self.writer.begin_line)?;
-            rest = tail;
-        }
-
-        if !rest.is_empty() {
-            self.writer.output(rest, false)?;
-        }
-
-        Ok(())
-    }
-
-    /// Format a math span (`$..$`, `$$..$$`, or ``$`..`$``).
-    fn format_math(&mut self, math: &NodeMath, entering: bool) -> fmt::Result {
-        if !entering {
-            return Ok(());
-        }
-
-        let delim = if math.dollar_math {
-            if math.display_math { "$$" } else { "$" }
-        } else {
-            "$`"
-        };
-        let end_delim = if delim == "$`" { "`$" } else { delim };
-
-        self.writer.push_style(&self.sheet.math)?;
-        self.writer.output(delim, false)?;
-        self.write_code_literal(&math.literal)?;
-        self.writer.output(end_delim, false)?;
-        self.writer.pop_style()
     }
 
     /// Format inline HTML.
@@ -911,11 +698,11 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         Ok(true)
     }
 
-    /// Format a link as its styled label, followed by its destination when the
-    /// label does not already show it.
+    /// Format a link as its styled label, followed by the URL in parentheses
+    /// unless the label matches the URL.
     ///
-    /// The destination stays on screen because the label is the author's choice
-    /// of words, and says nothing reliable about where the link leads.
+    /// Always displays the destination URL because link labels are untrusted
+    /// text and may not reflect the actual target.
     fn format_rendered_link(
         &mut self,
         node: Node<'a>,
@@ -988,7 +775,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         let budget = self
             .options
             .terminal_width
-            .map(|width| width.saturating_sub(self.writer.prefix_width()));
+            .map(|width| width.saturating_sub(self.writer.prefix.width()));
 
         if let Some(rendered) = table::format_table(node, self.options, budget) {
             self.writer.output(&rendered, false)?;
@@ -1075,76 +862,6 @@ fn plain_text(node: Node<'_>) -> String {
         }
     }
     text
-}
-
-/// Find the longest consecutive sequence of `ch` in `buffer`.
-fn longest_byte_sequence(buffer: &[u8], ch: u8) -> usize {
-    let mut longest = 0;
-    let mut current = 0;
-    for &c in buffer {
-        if c == ch {
-            current += 1;
-        } else {
-            if current > longest {
-                longest = current;
-            }
-            current = 0;
-        }
-    }
-
-    max(longest, current)
-}
-
-/// Find the shortest sequence length of `f` not present in `buffer`.
-fn shortest_unused_sequence(buffer: &[u8], f: u8) -> usize {
-    let mut used = std::collections::HashSet::new();
-    let mut current = 0;
-    for &c in buffer {
-        if c == f {
-            current += 1;
-        } else {
-            if current > 0 {
-                used.insert(current);
-            }
-            current = 0;
-        }
-    }
-
-    if current > 0 {
-        used.insert(current);
-    }
-
-    let mut i = 1;
-    while used.contains(&i) {
-        i += 1;
-    }
-
-    i
-}
-
-/// Syntax-highlight a code block using `syntect`.
-///
-/// Returns `Some(highlighted)` on success, or `None` if the language is empty
-/// or not recognized.
-/// The caller should fall back to plain rendering.
-fn highlight_code_block(literal: &str, language: &str, theme: &Theme) -> Option<String> {
-    if language.is_empty() {
-        return None;
-    }
-
-    let syntax = SYNTAXES.find_syntax_by_token(language)?;
-
-    let mut h = syntect::easy::HighlightLines::new(syntax, theme);
-    let mut buf = String::new();
-
-    for line in syntect::util::LinesWithEndings::from(literal) {
-        let ranges = h.highlight_line(line, &SYNTAXES).ok()?;
-        buf.push_str(&escape_tokens(&ranges));
-    }
-
-    // Reset colors at the end of the block.
-    buf.push_str("\x1b[0m");
-    Some(buf)
 }
 
 #[cfg(test)]

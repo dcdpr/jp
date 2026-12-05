@@ -40,15 +40,13 @@ pub fn resolve(name: Option<&str>) -> Theme {
     )
 }
 
-/// The color a theme color asks the terminal for, or `None` when it asks for
-/// the terminal's default foreground or background.
+/// Convert a syntect [`ThemeColor`] into a terminal [`Color`], or `None` for
+/// the terminal's default color.
 ///
-/// A theme color is `#RRGGBBAA`.
-/// The `ansi`, `base16` and `base16-256` themes use the alpha channel to name
-/// colors through the terminal's palette instead: an alpha of `00` makes the
-/// red channel a palette index, and an alpha of `01` stands for the terminal's
-/// default color.
-/// Any other alpha is an RGB color, returned without its alpha.
+/// `ansi`, `base16`, and `base16-256` themes encode palette colors via the
+/// alpha channel: alpha `0x00` means `color.r` is an ANSI 256-color index, and
+/// alpha `0x01` means the terminal's default color.
+/// All other alpha values are treated as 24-bit RGB.
 pub(crate) const fn terminal_color(color: ThemeColor) -> Option<Color> {
     match color.a {
         0 => Some(Color::Ansi256(color.r)),

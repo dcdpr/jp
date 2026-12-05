@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// - `236` or `"236"` → ANSI 256-color index
 /// - `"yellow"` or `"bright_yellow"` → standard named ANSI color (indices
-///   0–15)
+///   `0..=15`)
 /// - `"#504945"` → 24-bit RGB
 ///
 /// # Examples
@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Color {
-    /// ANSI 256-color palette index (0–255).
+    /// ANSI 256-color palette index (`0..=255`).
     Ansi256(u8),
     /// 24-bit RGB color.
     Rgb {
@@ -81,7 +81,7 @@ impl FromStr for Color {
 }
 
 /// Parse a standard named ANSI color (case-insensitive) into its palette index
-/// (`0`–`15`).
+/// (`0..=15`).
 fn parse_named_ansi(s: &str) -> Option<u8> {
     match s.trim().to_ascii_lowercase().as_str() {
         "black" => Some(0),
@@ -161,7 +161,7 @@ impl<'de> Deserialize<'de> for Color {
     }
 }
 
-/// The palette color an integer names, when it is within `0`–`255`.
+/// Convert an integer in `0..=255` into an ANSI 256-color palette entry.
 fn palette_index<T, E>(index: T) -> Result<Color, E>
 where
     T: Copy + fmt::Display + TryInto<u8>,
@@ -173,17 +173,15 @@ where
         .map_err(|_| E::custom(format!("color index {index} out of range 0-255")))
 }
 
-/// The color of a markdown element: a [`Color`], the terminal's own color, or
-/// the color of the text around the element.
-///
-/// Written as a color, `"default"`, or `"inherit"`.
+/// Color setting for a markdown element: an explicit [`Color`], the terminal's
+/// default (`"default"`), or inherited from surrounding text (`"inherit"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ElementColor {
-    /// The color of the text around the element.
+    /// Inherit the color of the surrounding text.
     Inherit,
-    /// The terminal's own color.
+    /// Use the terminal's default color.
     Default,
-    /// A color.
+    /// Use an explicit color.
     Color(Color),
 }
 

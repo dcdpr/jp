@@ -1,8 +1,8 @@
-//! The markdown style configuration, as the types `jp_md` renders with.
+//! Convert `jp_config` markdown style settings into `jp_md` rendering types.
 //!
-//! [`style_sheet`] and [`display_overrides`] read `style.markdown.elements`:
-//! the first takes each element's colors and text attributes, the second the
-//! characters it is written with.
+//! [`style_sheet`] maps element colors and attributes from
+//! `style.markdown.elements`; [`display_overrides`] maps marker text and
+//! per-element display modes.
 
 use jp_config::{
     style::markdown::{
@@ -20,7 +20,7 @@ use jp_md::{
     },
 };
 
-/// The display mode a `style.markdown.display` value names.
+/// Convert a `style.markdown.display` value into a [`DisplayMode`].
 pub(crate) const fn display_mode(display: MarkdownDisplay) -> DisplayMode {
     match display {
         MarkdownDisplay::Source => DisplayMode::Source,
@@ -28,7 +28,7 @@ pub(crate) const fn display_mode(display: MarkdownDisplay) -> DisplayMode {
     }
 }
 
-/// A configured color, as a [`jp_md::style::Color`].
+/// Convert a [`Color`] into a [`jp_md::style::Color`].
 pub(crate) const fn color(color: Color) -> MdColor {
     match color {
         Color::Ansi256(n) => MdColor::Ansi256(n),
@@ -36,7 +36,7 @@ pub(crate) const fn color(color: Color) -> MdColor {
     }
 }
 
-/// A configured element color, as a [`jp_md::style::ElementColor`].
+/// Convert an [`ElementColor`] into a [`jp_md::style::ElementColor`].
 const fn element_color(configured: ElementColor) -> MdElementColor {
     match configured {
         ElementColor::Inherit => MdElementColor::Inherit,
@@ -45,8 +45,7 @@ const fn element_color(configured: ElementColor) -> MdElementColor {
     }
 }
 
-/// The colors and text attributes set for each element under
-/// `style.markdown.elements`.
+/// Build a [`MarkdownStyleSheet`] from `style.markdown.elements`.
 pub(crate) fn style_sheet(markdown: &MarkdownConfig) -> MarkdownStyleSheet {
     let elements = &markdown.elements;
 
@@ -85,8 +84,7 @@ pub(crate) fn style_sheet(markdown: &MarkdownConfig) -> MarkdownStyleSheet {
     }
 }
 
-/// The characters set for each element under `style.markdown.elements`: the
-/// text of its marker, or the display it is shown in.
+/// Build [`DisplayOverrides`] from `style.markdown.elements`.
 pub(crate) fn display_overrides(markdown: &MarkdownConfig) -> DisplayOverrides {
     let elements = &markdown.elements;
     let heading = &elements.heading_marker;

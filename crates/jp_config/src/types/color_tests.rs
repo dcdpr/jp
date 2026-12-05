@@ -1,3 +1,4 @@
+use serde::de::value::Error as ValueError;
 use serde_json::{from_str, to_string};
 
 use super::*;
@@ -94,6 +95,31 @@ fn serde_roundtrip_rgb() {
 #[test]
 fn deserialize_string_number() {
     assert_eq!(from_str::<Color>("\"236\"").unwrap(), Color::Ansi256(236));
+}
+
+#[test]
+fn palette_index_accepts_both_ends_of_the_palette() {
+    assert_eq!(palette_index::<_, ValueError>(0_i64), Ok(Color::Ansi256(0)));
+    assert_eq!(
+        palette_index::<_, ValueError>(255_u64),
+        Ok(Color::Ansi256(255))
+    );
+}
+
+#[test]
+fn palette_index_rejects_an_index_outside_the_palette() {
+    assert_eq!(
+        palette_index::<_, ValueError>(256_u64)
+            .unwrap_err()
+            .to_string(),
+        "color index 256 out of range 0-255"
+    );
+    assert_eq!(
+        palette_index::<_, ValueError>(-1_i64)
+            .unwrap_err()
+            .to_string(),
+        "color index -1 out of range 0-255"
+    );
 }
 
 #[test]

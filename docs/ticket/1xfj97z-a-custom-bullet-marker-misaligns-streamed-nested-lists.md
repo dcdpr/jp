@@ -32,7 +32,7 @@ A reply of
 
 is printed as
 
-```
+```text
 => parent one
   => child one
   => child two
@@ -42,7 +42,7 @@ is printed as
 The children start at column 2 and the text of their parent at column 3.
 Expected is a child's marker under the first character of its parent's text:
 
-```
+```text
 => parent one
    => child one
    => child two

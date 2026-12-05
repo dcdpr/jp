@@ -192,10 +192,10 @@ impl WindowBlock {
 /// text).
 pub struct ChatRenderer {
     buffer: Buffer,
-    /// Lays out content written to the transcript.
+    /// Formatter for transcript output.
     ///
-    /// Boxed: a formatter holds a theme and a style for every markdown element,
-    /// and a renderer is part of the state of the turn it renders.
+    /// Boxed because `Formatter` owns a syntax theme and full element
+    /// stylesheet, keeping `ChatRenderer` small on the stack.
     formatter: Box<Formatter>,
     printer: Arc<Printer>,
     /// Which flow this renderer belongs to, deciding the channel its turn
@@ -1623,9 +1623,9 @@ fn formatter_from_config(
         warn!("Unknown theme {name:?} in `style.markdown.theme`, falling back to the default.");
     }
 
-    // Rendered markdown leaves styling to say what the syntax characters said.
-    // Output without styling has nothing to say it with, so it stays source,
-    // whatever the display and the elements are set to.
+    // Rendered mode relies on ANSI styling to replace markdown syntax.
+    // Unstyled output (piped or redirected) always uses `Source`, ignoring
+    // display overrides.
     let (display_mode, display_overrides) = if pretty {
         (
             markdown::display_mode(config.markdown.display),

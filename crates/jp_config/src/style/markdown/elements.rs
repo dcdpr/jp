@@ -1,16 +1,15 @@
-//! How each markdown element looks in the terminal.
+//! Per-element styling for markdown output.
 //!
-//! Every element takes colors and text attributes.
-//! Markers also take the text they are written as, and elements that markdown
-//! writes between delimiters can be shown as `source` or `rendered` on their
-//! own, whatever `style.markdown.display` says.
+//! Every element accepts foreground/background colors and text attributes.
+//! Marker elements also accept custom text, and delimited elements can override
+//! `style.markdown.display` individually (`rendered` or `source`).
 //!
 //! ```toml
 //! # A red top-level heading.
 //! [style.markdown.elements.heading.h1]
 //! fg = "red"
 //!
-//! # A second-level heading without the color it has by default.
+//! # A second-level heading without its default foreground color.
 //! [style.markdown.elements.heading.h2]
 //! fg = "inherit"
 //!
@@ -122,11 +121,11 @@ macro_rules! element_config {
     };
 }
 
-/// How heavily text is drawn.
+/// Font weight and intensity for text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ConfigEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum Intensity {
-    /// Neither bold nor dim, even inside text that is.
+    /// Neither bold nor dim, even inside bold or dim text.
     Normal,
 
     /// Bold.
@@ -135,11 +134,11 @@ pub enum Intensity {
     /// Dim.
     Dim,
 
-    /// As heavy as the surrounding text.
+    /// Inherit the intensity of the surrounding text.
     Inherit,
 }
 
-/// How each markdown element looks in the terminal.
+/// Per-element styling overrides for markdown output.
 ///
 /// ```toml
 /// [style.markdown.elements.heading.h1]
@@ -154,76 +153,74 @@ pub enum Intensity {
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct ElementsConfig {
-    /// The text of a heading, per level: `h1` to `h6`.
+    /// Heading text styles, per level (`h1` to `h6`).
     ///
-    /// Headings are bold.
-    /// Rendered, the first three levels are also magenta, cyan, and green.
+    /// Headings are bold by default.
+    /// In `rendered` mode, `h1` through `h3` are also magenta, cyan, and green.
     #[setting(nested)]
     pub heading: HeadingStylesConfig,
 
-    /// The marker in front of a heading, per level: `h1` to `h6`.
+    /// Marker prefixes before headings, per level (`h1` to `h6`).
     ///
-    /// `text` defaults to the `#` characters of the heading's level.
-    /// Rendered, the markers are dim and `h1.text` defaults to an empty string,
-    /// which shows a top-level heading without a marker.
+    /// `text` defaults to the `#` characters for each level.
+    /// In `rendered` mode, markers are dim and `h1.text` defaults to `""`
+    /// (omitted).
     #[setting(nested)]
     pub heading_marker: HeadingMarkersConfig,
 
-    /// The marker in front of a bullet list item.
+    /// Marker prefix before bullet list items.
     ///
-    /// `text` defaults to `•` when rendered, where the marker is dim, and to
-    /// `-` as source.
+    /// `text` defaults to `•` (dim) in `rendered` mode, and `-` in `source`
+    /// mode.
     #[setting(nested)]
     pub bullet_marker: MarkerStyleConfig,
 
-    /// The number in front of an ordered list item.
+    /// Number prefix before ordered list items.
     #[setting(nested)]
     pub ordered_marker: ElementStyleConfig,
 
-    /// The checkbox of a task list item: `checked` and `unchecked`.
+    /// Checkbox markers for task list items (`checked` and `unchecked`).
     ///
-    /// Rendered, `text` defaults to `☑` and `☐`, and the checkbox takes the
-    /// place of the item's bullet.
-    /// As source it defaults to the checkbox as written, `[x]` or `[ ]`, after
-    /// the bullet.
+    /// In `rendered` mode, `text` defaults to `☑` and `☐` and replaces the
+    /// list bullet.
+    /// In `source` mode, it defaults to `[x]` and `[ ]` after the bullet.
     #[setting(nested)]
     pub task_checkbox: TaskCheckboxConfig,
 
-    /// Strong emphasis (`**text**`), which is bold.
+    /// Strong emphasis (`**text**`), bold by default.
     ///
-    /// Shown as `source`, it keeps its `**`.
+    /// Keeps `**` delimiters in `source` mode.
     #[setting(nested)]
     pub strong: SpanStyleConfig,
 
-    /// Emphasis (`*text*`), which is italic.
+    /// Emphasis (`*text*`), italic by default.
     ///
-    /// Shown as `source`, it keeps its `*`.
+    /// Keeps `*` delimiters in `source` mode.
     #[setting(nested)]
     pub emph: SpanStyleConfig,
 
     /// Underlined text (`__text__`).
     ///
-    /// Shown as `source`, it keeps its `__`.
+    /// Keeps `__` delimiters in `source` mode.
     #[setting(nested)]
     pub underline: SpanStyleConfig,
 
     /// Struck-through text (`~~text~~`).
     ///
-    /// Shown as `source`, it keeps its `~~`.
+    /// Keeps `~~` delimiters in `source` mode.
     #[setting(nested)]
     pub strikethrough: SpanStyleConfig,
 
-    /// Inline code (`` `code` ``).
+    /// Inline code spans (`` `code` ``).
     ///
-    /// Rendered, it is a span on a background of its own, in the color
-    /// `style.markdown.theme` gives code quoted in text.
-    /// Shown as `source`, it keeps its backticks and takes the background of
-    /// the theme.
+    /// In `rendered` mode, rendered on a shaded background using the
+    /// inline-code color from `style.markdown.theme`.
+    /// In `source` mode, keeps its backticks and uses the theme's background.
     #[setting(nested)]
     pub inline_code: SpanStyleConfig,
 
-    /// Inline and display math (`$..$`, `$$..$$`), which has no style of its
-    /// own unless one is set here.
+    /// Inline and display math (`$..$`, `$$..$$`).
+    /// Unstyled unless configured here.
     #[setting(nested)]
     pub math: ElementStyleConfig,
 
@@ -231,11 +228,11 @@ pub struct ElementsConfig {
     #[setting(nested)]
     pub code_block: CodeBlockStyleConfig,
 
-    /// Quoted text: the `marker` in front of every quoted line, and the `body`
-    /// of the quote.
+    /// Blockquotes: the `marker` prefix on each line and the quoted `body`
+    /// text.
     ///
-    /// `marker.text` defaults to `│` when rendered, where the marker is dim,
-    /// and to `>` as source.
+    /// `marker.text` defaults to `│` (dim) in `rendered` mode, and `>` in
+    /// `source` mode.
     #[setting(nested)]
     pub blockquote: BlockquoteStyleConfig,
 
@@ -243,9 +240,9 @@ pub struct ElementsConfig {
     #[setting(nested)]
     pub link: LinkStyleConfig,
 
-    /// Horizontal rules (`---`), which are dim when rendered.
+    /// Horizontal rules (`---`), dim by default in `rendered` mode.
     ///
-    /// The characters of a rule are set by `style.markdown.hr_style`.
+    /// Rule characters are configured by `style.markdown.hr_style`.
     #[setting(nested)]
     pub thematic_break: ElementStyleConfig,
 
@@ -277,12 +274,12 @@ element_config!(
     ],
 );
 
-/// The colors and text attributes of a markdown element.
+/// Colors and text attributes for a markdown element.
 ///
 /// Every key is optional.
-/// One left unset keeps what `style.markdown.display` gives the element.
-/// A color or an intensity set to `inherit` drops what the display gives the
-/// element, and takes that of the surrounding text.
+/// Unset keys inherit the defaults for `style.markdown.display`.
+/// Setting a color or intensity to `inherit` drops the mode default and
+/// inherits from the surrounding text.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct ElementStyleConfig {
@@ -291,8 +288,8 @@ pub struct ElementStyleConfig {
     /// Accepts an ANSI 256-color index (e.g. `220`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#fabd2f"`).
-    /// `"default"` is the terminal's own text color, and `"inherit"` the color
-    /// of the surrounding text.
+    /// `"default"` uses the terminal's default text color, and `"inherit"` uses
+    /// the color of the surrounding text.
     pub fg: Option<ElementColor>,
 
     /// Background color.
@@ -300,16 +297,16 @@ pub struct ElementStyleConfig {
     /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#3c3836"`).
-    /// `"default"` is the terminal's own background, and `"inherit"` the
-    /// background of the surrounding text.
+    /// `"default"` uses the terminal's default background, and `"inherit"` uses
+    /// the background of the surrounding text.
     pub bg: Option<ElementColor>,
 
-    /// How heavily the text is drawn.
+    /// Font weight and intensity.
     ///
     /// - `bold`: Bold.
     /// - `dim`: Dim.
-    /// - `normal`: Neither, even inside text that is bold or dim.
-    /// - `inherit`: As heavy as the surrounding text.
+    /// - `normal`: Neither bold nor dim, even inside bold or dim text.
+    /// - `inherit`: Inherit from surrounding text.
     pub intensity: Option<Intensity>,
 
     /// Whether the text is italic.
@@ -335,22 +332,22 @@ element_config!(
     nested: [],
 );
 
-/// A marker: the text it is written as, and its colors and text attributes.
+/// Marker text, colors, and attributes.
 ///
 /// Every key is optional.
-/// One left unset keeps what `style.markdown.display` gives the marker.
+/// Unset keys inherit the defaults for `style.markdown.display`.
 ///
-/// A marker with a color or a text attribute of its own takes only the
-/// background of the text it sits in.
-/// Set `fg` or `intensity` to `inherit` to take those from that text too.
+/// A marker with its own color or text attribute inherits only the background
+/// of the surrounding text.
+/// Set `fg` or `intensity` to `inherit` to inherit those as well.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct MarkerStyleConfig {
-    /// The text the marker is written as.
+    /// Text to render for the marker.
     ///
-    /// Set to an empty string to leave the marker out.
-    /// The space between a marker and the text it opens is added for you, and
-    /// control characters are dropped.
+    /// Set to `""` to omit the marker.
+    /// A trailing space is added automatically, and control characters are
+    /// stripped.
     pub text: Option<String>,
 
     /// Foreground color.
@@ -358,8 +355,8 @@ pub struct MarkerStyleConfig {
     /// Accepts an ANSI 256-color index (e.g. `220`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#fabd2f"`).
-    /// `"default"` is the terminal's own text color, and `"inherit"` the color
-    /// of the surrounding text.
+    /// `"default"` uses the terminal's default text color, and `"inherit"` uses
+    /// the color of the surrounding text.
     pub fg: Option<ElementColor>,
 
     /// Background color.
@@ -367,16 +364,16 @@ pub struct MarkerStyleConfig {
     /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#3c3836"`).
-    /// `"default"` is the terminal's own background, and `"inherit"` the
-    /// background of the surrounding text.
+    /// `"default"` uses the terminal's default background, and `"inherit"` uses
+    /// the background of the surrounding text.
     pub bg: Option<ElementColor>,
 
-    /// How heavily the marker is drawn.
+    /// Font weight and intensity.
     ///
     /// - `bold`: Bold.
     /// - `dim`: Dim.
-    /// - `normal`: Neither.
-    /// - `inherit`: As heavy as the surrounding text.
+    /// - `normal`: Neither bold nor dim.
+    /// - `inherit`: Inherit from surrounding text.
     pub intensity: Option<Intensity>,
 
     /// Whether the marker is italic.
@@ -418,20 +415,19 @@ element_config!(
     nested: [],
 );
 
-/// An element written between delimiters: how it is shown, and its colors and
-/// text attributes.
+/// Display mode, colors, and text attributes for a delimited inline element.
 ///
 /// Every key is optional.
-/// A color or an intensity set to `inherit` drops what the display gives the
-/// element, and takes that of the surrounding text.
+/// Setting a color or intensity to `inherit` drops the mode default and
+/// inherits from the surrounding text.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct SpanStyleConfig {
-    /// How the element is shown: `rendered` or `source`.
+    /// Display mode for this element: `rendered` or `source`.
     ///
     /// If unset, follows `style.markdown.display`.
-    /// An element shown differently from the rest also takes the colors and
-    /// text attributes it has in that display.
+    /// Overriding `display` also adopts that mode's default colors and
+    /// attributes.
     pub display: Option<MarkdownDisplay>,
 
     /// Foreground color.
@@ -439,8 +435,8 @@ pub struct SpanStyleConfig {
     /// Accepts an ANSI 256-color index (e.g. `220`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#fabd2f"`).
-    /// `"default"` is the terminal's own text color, and `"inherit"` the color
-    /// of the surrounding text.
+    /// `"default"` uses the terminal's default text color, and `"inherit"` uses
+    /// the color of the surrounding text.
     pub fg: Option<ElementColor>,
 
     /// Background color.
@@ -448,16 +444,16 @@ pub struct SpanStyleConfig {
     /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     /// `"yellow"` or `"bright_yellow"`), or a hex RGB string (e.g.
     /// `"#3c3836"`).
-    /// `"default"` is the terminal's own background, and `"inherit"` the
-    /// background of the surrounding text.
+    /// `"default"` uses the terminal's default background, and `"inherit"` uses
+    /// the background of the surrounding text.
     pub bg: Option<ElementColor>,
 
-    /// How heavily the text is drawn.
+    /// Font weight and intensity.
     ///
     /// - `bold`: Bold.
     /// - `dim`: Dim.
-    /// - `normal`: Neither, even inside text that is bold or dim.
-    /// - `inherit`: As heavy as the surrounding text.
+    /// - `normal`: Neither bold nor dim, even inside bold or dim text.
+    /// - `inherit`: Inherit from surrounding text.
     pub intensity: Option<Intensity>,
 
     /// Whether the text is italic.
@@ -588,33 +584,33 @@ element_config!(
     nested: [checked, unchecked],
 );
 
-/// How code blocks look.
+/// Styling for code blocks.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct CodeBlockStyleConfig {
-    /// How a code block is shown: `rendered` or `source`.
+    /// Display mode for code blocks: `rendered` or `source`.
     ///
     /// If unset, follows `style.markdown.display`.
     ///
-    /// - `rendered`: The code sits on a background, between a line that holds
-    ///   its language and an empty line.
-    /// - `source`: The code sits between its fences, without a background.
+    /// - `rendered`: Display code on a shaded background, with a language label
+    ///   on the top line and a blank bottom line.
+    /// - `source`: Display code between its original markdown fences, without a
+    ///   background.
     pub display: Option<MarkdownDisplay>,
 
-    /// The background of a code block that is shown `rendered`.
+    /// Background color for `rendered` code blocks.
     ///
-    /// If unset, it is the background of `style.markdown.theme`, lightened or
-    /// darkened a little so that it shows on a terminal of the same color.
+    /// Defaults to a slightly shifted shade of the `style.markdown.theme`
+    /// background so the block stands out on matching terminals.
     /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     /// `"black"`), or a hex RGB string (e.g. `"#3c3836"`).
-    /// With `"default"` or `"inherit"` the code block has no background of its
-    /// own, and sits between its fences as it does shown as `source`.
+    /// Setting `"default"` or `"inherit"` disables the background and falls
+    /// back to fenced `source` display.
     pub bg: Option<ElementColor>,
 
-    /// The line that holds the language of a code block shown `rendered`.
+    /// Style for the language label on the top line of a `rendered` code block.
     ///
-    /// It is dim by default, in the color `style.markdown.theme` gives code
-    /// quoted in text.
+    /// Dim by default, using the inline-code color from `style.markdown.theme`.
     #[setting(nested)]
     pub label: ElementStyleConfig,
 }
@@ -649,25 +645,25 @@ element_config!(
     nested: [marker, body],
 );
 
-/// How links look.
+/// Styling for links.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct LinkStyleConfig {
-    /// How a link is shown: `rendered` or `source`.
+    /// Display mode for links: `rendered` or `source`.
     ///
     /// If unset, follows `style.markdown.display`.
     ///
-    /// - `rendered`: The link's label, followed by its address in parentheses
-    ///   unless the label is the address.
-    /// - `source`: The link as written, `[label](address)`.
+    /// - `rendered`: Show the label, followed by the URL in parentheses unless
+    ///   the label matches the URL.
+    /// - `source`: Show the raw markdown link (`[label](url)`).
     pub display: Option<MarkdownDisplay>,
 
-    /// The label of a link shown `rendered`, which is blue and underlined by
-    /// default.
+    /// Style for the link label in `rendered` mode (blue and underlined by
+    /// default).
     #[setting(nested)]
     pub label: ElementStyleConfig,
 
-    /// The address of a link shown `rendered`, which is dim by default.
+    /// Style for the link URL in `rendered` mode (dim by default).
     #[setting(nested)]
     pub url: ElementStyleConfig,
 }
@@ -678,26 +674,26 @@ element_config!(
     nested: [label, url],
 );
 
-/// How tables look.
+/// Styling for tables.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct TableStyleConfig {
-    /// How a table is shown: `rendered` or `source`.
+    /// Display mode for tables: `rendered` or `source`.
     ///
     /// If unset, follows `style.markdown.display`.
     ///
-    /// - `rendered`: Columns are set apart by `│`, with a `─` line under the
-    ///   header row.
-    /// - `source`: A markdown table, with `|` around every cell.
+    /// - `rendered`: Separate columns with `│` and draw a `─` horizontal rule
+    ///   under the header row.
+    /// - `source`: Render a markdown table with `|` around every cell.
     ///
-    /// Both take the same number of lines.
+    /// Both modes occupy the same number of lines.
     pub display: Option<MarkdownDisplay>,
 
-    /// The lines of the table, which are dim when the table is `rendered`.
+    /// Table border characters, dim by default in `rendered` mode.
     #[setting(nested)]
     pub border: ElementStyleConfig,
 
-    /// The text of the header row, which is bold when the table is `rendered`.
+    /// Table header text, bold by default in `rendered` mode.
     #[setting(nested)]
     pub header: ElementStyleConfig,
 }

@@ -140,7 +140,7 @@ impl Grid {
     }
 }
 
-/// Marks a header cell cut short because it did not fit its column.
+/// Marks a header cell truncated to fit its column.
 const TRUNCATION_MARKER: char = '…';
 
 /// How many clusters past the limit to keep measuring for a sequence that

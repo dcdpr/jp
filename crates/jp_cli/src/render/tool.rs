@@ -80,8 +80,8 @@ pub struct ToolRenderer {
     /// Markdown formatter used for syntax highlighting code blocks in tool
     /// results.
     ///
-    /// Boxed: a formatter holds a theme and a style for every markdown element,
-    /// and a renderer is part of the state of the turn it renders.
+    /// Boxed because `Formatter` owns a syntax theme and full element
+    /// stylesheet, keeping `ToolRenderer` small on the stack.
     formatter: Box<Formatter>,
 
     /// Tools not yet permanently displayed, in registration order.

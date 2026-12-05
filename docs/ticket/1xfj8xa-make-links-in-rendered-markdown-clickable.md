@@ -11,7 +11,7 @@
 A link in rendered markdown is its underlined label, followed by its address in
 parentheses when the label is not the address:
 
-```
+```text
 release notes (https://example.com/notes)
 ```
 
@@ -41,8 +41,8 @@ The hyperlink is added to the label, and the address is printed as it is now.
   `AnsiState`, which knows nothing of an open hyperlink.
   A label that wraps has to close the hyperlink before the line break and reopen
   it after the next line's prefix.
-- The address needs the filter the printed address already goes through
-  (`sanitize_decoded`) before it is put in the sequence.
+- The URL needs the same `sanitize_decoded` filtering as the printed URL before
+  being placed in the OSC 8 sequence.
 - Not checked: whether `style.sanitize = "strip"` lets an OSC 8 sequence the
   renderer adds reach the terminal.
 - A setting.

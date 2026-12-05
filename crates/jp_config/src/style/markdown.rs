@@ -38,10 +38,10 @@ impl HrStyle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ConfigEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum MarkdownDisplay {
-    /// Show the markdown as written, with styling added to it.
+    /// Show the raw markdown syntax with terminal styling applied.
     Source,
 
-    /// Show the result of the markdown, in place of the markdown.
+    /// Render markdown syntax into formatted terminal output.
     #[default]
     Rendered,
 }
@@ -71,7 +71,7 @@ pub struct MarkdownConfig {
     /// lines.
     /// A line continuing the row above is marked with `┆`, so a wrapped row
     /// reads as one row rather than several.
-    /// A header cell is cut short with `…` rather than wrapped, so the line
+    /// A header cell is truncated with `…` rather than wrapped, so the line
     /// under the header stays directly beneath it, and a table shown as
     /// `source` survives being copied out of the terminal into a markdown
     /// document.
@@ -82,7 +82,7 @@ pub struct MarkdownConfig {
     /// `3`, and a table with more columns than fit at that minimum is rendered
     /// at the minimum and overflows the terminal.
     /// Tables in piped or redirected output are not fitted, since there is no
-    /// width to fit them to — unless `--width` supplies one.
+    /// width to fit them to, unless `--width` supplies one.
     #[setting(default = 40)]
     pub table_max_column_width: usize,
 
@@ -118,42 +118,41 @@ pub struct MarkdownConfig {
     #[setting(default)]
     pub hr_style: HrStyle,
 
-    /// How markdown is shown.
+    /// How markdown is displayed in terminal output.
     ///
     /// Defaults to `rendered`.
     ///
-    /// - `rendered`: show the result of the markdown, in place of the markdown.
-    ///   `**bold**` is shown as bold text, inline code as a colored span
-    ///   without backticks, and a link as its underlined label followed by its
-    ///   address.
-    ///   A code block is shown on a shaded background: its first line holds the
-    ///   language in place of the opening fence, and its last line is empty in
-    ///   place of the closing fence.
-    ///   List items open with `•`, quoted lines with `│`, and task items with
-    ///   `☐` or `☑` in place of their bullet.
-    ///   A table has a `│` between its columns and a line under its header.
-    ///   A `#` heading is shown without its `#`; the levels below it keep a
-    ///   dimmed `##`, `###`, and so on, to tell them apart.
-    /// - `source`: show the markdown as written, with styling added to it.
-    ///   Text copied from the terminal is still valid markdown.
+    /// - `rendered`: Render markdown syntax into formatted terminal output.
+    ///   `**bold**` renders as bold text, inline code as a shaded span without
+    ///   backticks, and links as an underlined label followed by the URL.
+    ///   Code blocks render on a shaded background, with the language name in
+    ///   place of the opening fence and a blank line in place of the closing
+    ///   fence.
+    ///   List items use `•`, blockquotes use `│`, and task items use `☐` or
+    ///   `☑` in place of the list bullet.
+    ///   Tables separate columns with `│` and draw a horizontal rule under the
+    ///   header.
+    ///   Level-1 headings omit `#`; lower levels keep dimmed `##`, `###`, and
+    ///   so on to distinguish heading depth.
+    /// - `source`: Show the raw markdown syntax with terminal styling applied,
+    ///   so copied terminal output remains valid markdown.
     ///
-    /// Code blocks and tables take the same number of lines in both.
-    /// `style.markdown.elements` changes the look of one element at a time,
-    /// including whether it is shown `rendered` or as `source`.
+    /// Code blocks and tables occupy the same number of lines in both modes.
+    /// Use `style.markdown.elements` to override individual elements, including
+    /// their `display` mode.
     ///
-    /// Output without styling, such as piped or redirected output, is always
-    /// shown as `source`, whatever is set here or in `elements`.
-    /// Under a `theme` that has no background to offer for code, such as
-    /// `ansi`, `rendered` keeps the fences of a code block and marks inline
-    /// code by its color alone.
+    /// Unstyled output (such as piped or redirected output) always uses
+    /// `source`, regardless of this setting or `style.markdown.elements`.
+    /// When `style.markdown.theme` does not define a background color (such as
+    /// `ansi`), `rendered` mode keeps code block fences and styles inline code
+    /// using foreground color only.
     #[setting(default)]
     pub display: MarkdownDisplay,
 
-    /// How each markdown element looks: its colors and text attributes, and for
-    /// some elements the characters it is written with.
+    /// Per-element styling overrides for markdown output.
     ///
     /// Every key is optional.
-    /// One left unset keeps what `display` gives the element.
+    /// Unset keys inherit the defaults for `style.markdown.display`.
     ///
     /// ```toml
     /// # A red top-level heading.

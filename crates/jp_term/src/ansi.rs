@@ -24,8 +24,8 @@ pub const BOLD_START: &str = "\x1b[1m";
 
 /// SGR: Bold and dim off.
 ///
-/// Bold and dim share this one closer, so ending one of them while the other
-/// stays active means re-opening the other afterwards.
+/// Bold and dim share SGR 22, so disabling one while the other stays active
+/// requires re-enabling the remaining attribute.
 pub const BOLD_END: &str = "\x1b[22m";
 
 /// SGR: Dim on.
@@ -228,28 +228,27 @@ impl AnsiState {
         s
     }
 
-    /// Builds the escapes that take a terminal showing this state to `next`.
+    /// Build the SGR escape sequences that transition from `self` to `next`.
     ///
-    /// Only attributes that differ are written, each as its own escape, in the
-    /// order intensity, italic, underline, strikethrough, foreground,
+    /// Emits only attributes that differ, each as its own escape sequence, in
+    /// the order intensity, italic, underline, strikethrough, foreground, and
     /// background.
     /// Returns an empty string when the two states are equal.
     #[must_use]
     pub fn transition_to(&self, next: &Self) -> String {
         let mut s = String::new();
 
-        // `22` closes bold and dim together, so whichever of the two `next`
-        // keeps has to be opened again after it.
+        // SGR 22 disables both bold and dim, so after it neither is active and
+        // whichever `next` keeps is enabled again.
         let closes_intensity = (self.bold && !next.bold) || (self.dim && !next.dim);
-        if closes_intensity {
+        let (bold, dim) = if closes_intensity {
             s.push_str(BOLD_END);
-        }
-        if next.bold && (closes_intensity || !self.bold) {
-            s.push_str(BOLD_START);
-        }
-        if next.dim && (closes_intensity || !self.dim) {
-            s.push_str(DIM_START);
-        }
+            (false, false)
+        } else {
+            (self.bold, self.dim)
+        };
+        push_toggle(&mut s, bold, next.bold, BOLD_START, BOLD_END);
+        push_toggle(&mut s, dim, next.dim, DIM_START, BOLD_END);
 
         push_toggle(&mut s, self.italic, next.italic, ITALIC_START, ITALIC_END);
         push_toggle(

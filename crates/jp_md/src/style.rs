@@ -8,18 +8,17 @@
 use jp_term::ansi::AnsiState;
 pub use jp_term::color::Color;
 
-/// The color a [`Style`] gives the foreground or the background.
+/// Foreground or background color for a [`Style`].
 ///
-/// A color left at `None` in a style is one the style does not set: laid over
-/// another style, it keeps that style's color.
-/// Every value here replaces it.
+/// Distinct from `None` when overlaying styles: `None` leaves the base style's
+/// color intact, whereas any [`ElementColor`] variant replaces it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ElementColor {
-    /// The color of the surrounding text.
+    /// Inherit the color of the surrounding text.
     Inherit,
-    /// The terminal's own color.
+    /// Use the terminal's default color.
     Default,
-    /// A color.
+    /// Use an explicit color.
     Color(Color),
 }
 
@@ -41,15 +40,14 @@ impl From<Color> for ElementColor {
     }
 }
 
-/// How heavily text is drawn.
+/// Font weight and intensity.
 ///
-/// Bold and dim are one setting, since a terminal closes both with the same
-/// escape.
+/// Bold and dim are combined into one setting because SGR 22 disables both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intensity {
-    /// As heavy as the surrounding text.
+    /// Inherit the intensity of the surrounding text.
     Inherit,
-    /// Neither bold nor dim, whatever the surrounding text is.
+    /// Neither bold nor dim, even inside bold or dim text.
     Normal,
     /// Bold.
     Bold,
@@ -57,12 +55,24 @@ pub enum Intensity {
     Dim,
 }
 
-/// The attributes one markdown element is drawn with.
+impl Intensity {
+    /// The `(bold, dim)` attributes this intensity sets, or `None` when it
+    /// keeps those of the surrounding text.
+    const fn bold_dim(self) -> Option<(bool, bool)> {
+        match self {
+            Self::Inherit => None,
+            Self::Normal => Some((false, false)),
+            Self::Bold => Some((true, false)),
+            Self::Dim => Some((false, true)),
+        }
+    }
+}
+
+/// Visual attributes for a single markdown element.
 ///
-/// An attribute left at `None` keeps the value of the surrounding text, and so
-/// does a color or an intensity set to inherit.
-/// The two differ when one style is laid over another: `None` keeps the other
-/// style's value, and inherit replaces it.
+/// `None` and `Inherit` both leave the surrounding text's attribute unchanged,
+/// but differ during [`Style::overlay`]: `None` preserves the base style's
+/// value, while `Inherit` clears it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Style {
     /// Foreground color.
@@ -106,11 +116,8 @@ impl Style {
 
     /// Set the attributes this style names on `state`, leaving the rest.
     pub(crate) fn apply(&self, state: &mut AnsiState) {
-        match self.intensity {
-            Some(Intensity::Normal) => (state.bold, state.dim) = (false, false),
-            Some(Intensity::Bold) => (state.bold, state.dim) = (true, false),
-            Some(Intensity::Dim) => (state.bold, state.dim) = (false, true),
-            Some(Intensity::Inherit) | None => {}
+        if let Some((bold, dim)) = self.intensity.and_then(Intensity::bold_dim) {
+            (state.bold, state.dim) = (bold, dim);
         }
         if let Some(italic) = self.italic {
             state.italic = italic;
@@ -121,16 +128,8 @@ impl Style {
         if let Some(strikethrough) = self.strikethrough {
             state.strikethrough = strikethrough;
         }
-        match self.fg {
-            Some(ElementColor::Color(color)) => state.foreground = Some(color.fg_param()),
-            Some(ElementColor::Default) => state.foreground = None,
-            Some(ElementColor::Inherit) | None => {}
-        }
-        match self.bg {
-            Some(ElementColor::Color(color)) => state.background = Some(color.bg_param()),
-            Some(ElementColor::Default) => state.background = None,
-            Some(ElementColor::Inherit) | None => {}
-        }
+        apply_color(&mut state.foreground, self.fg, Color::fg_param);
+        apply_color(&mut state.background, self.bg, Color::bg_param);
     }
 
     /// The escapes that open this style on unstyled text, and the ones that
@@ -141,6 +140,22 @@ impl Style {
         self.apply(&mut styled);
 
         (plain.transition_to(&styled), styled.transition_to(&plain))
+    }
+}
+
+/// Set one color `channel` of an [`AnsiState`] to what `color` names, where
+/// `param` gives the SGR parameter of a color on that channel.
+///
+/// `Inherit` and `None` leave the channel as it is.
+fn apply_color(
+    channel: &mut Option<String>,
+    color: Option<ElementColor>,
+    param: fn(Color) -> String,
+) {
+    match color {
+        Some(ElementColor::Color(color)) => *channel = Some(param(color)),
+        Some(ElementColor::Default) => *channel = None,
+        Some(ElementColor::Inherit) | None => {}
     }
 }
 

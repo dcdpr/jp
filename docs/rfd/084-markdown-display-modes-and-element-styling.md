@@ -5,18 +5,18 @@
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-05-12
 - **Extends**: [RFD 004]
-- **Summary**: Shows terminal markdown rendered instead of as source, and adds
-  `style.markdown.elements.*` settings to style each markdown element.
+- **Summary**: Renders terminal markdown with formatted output by default and
+  adds `style.markdown.elements.*` settings for per-element styling.
 
 ## Summary
 
 This RFD gives terminal markdown two display modes and a stylesheet.
-`rendered`, the default, shows the result of the markdown in place of its syntax
-characters; `source` shows the markdown as written, with styling added.
+`rendered` (the default) replaces markdown syntax characters with formatted
+terminal output; `source` preserves the raw markdown syntax with terminal
+styling applied.
 A `MarkdownStyleSheet` in `jp_md` holds a structured `Style` for every element
-the renderer styles, and `style.markdown.elements.*` changes one element at a
-time: its colors and text attributes, the text of its marker, or the display
-mode it is shown in.
+the renderer styles, and `style.markdown.elements.*` overrides one element at a
+time: its colors and text attributes, its marker text, or its display mode.
 
 ## Motivation
 
@@ -55,7 +55,7 @@ text, backticks around inline code, fences around code blocks, and
 The styling already says what those characters say, so in a terminal they add
 characters to read without adding information.
 [glamour], the renderer behind `gh pr view`, shows the alternative: styled text
-with the syntax characters left out.
+with the syntax characters omitted.
 
 ## Design
 
@@ -87,10 +87,10 @@ In exchange, `rendered` output shows nothing that the styling already conveys.
   and in an assistant's reply the author is untrusted ([RFD 096]).
   A label reading `github.com` over a link to another host is only caught while
   the URL is printed next to it.
-- **Unstyled output is always `source`.** Rendered markdown leaves it to styling
-  to say what the syntax characters said.
-  Piped and redirected output has no styling to say it with, so it is shown as
-  source and ignores the `text` and `display` settings below.
+- **Unstyled output is always `source`.** Rendered mode relies on ANSI styling
+  to replace markdown syntax.
+  Piped and redirected output has no styling, so it always uses `source` and
+  ignores the `text` and `display` overrides below.
 - **Only the transcript is rendered.** The display mode applies to what the chat
   renderer writes: replies, reasoning, and user messages, live and in `jp
   conversation print`.
@@ -142,9 +142,9 @@ There are three kinds of key:
   color of the surrounding text.
   `inherit` is how a default is dropped: a color or an intensity set to it loses
   what the display mode gives the element.
-- **`text`**, on markers: the characters the marker is written as.
-  The renderer adds the space between a marker and the text it opens and drops
-  control characters, and an empty string leaves the marker out.
+- **`text`**, on markers: the characters the marker is rendered as.
+  The renderer appends a trailing space, strips control characters, and omits
+  the marker when `text` is empty.
 - **`display`**, on elements that markdown writes between delimiters: `rendered`
   or `source` for that element alone.
   An element shown in the other mode also takes that mode's default style.
@@ -424,8 +424,9 @@ the current key, and a conversation that stored the deprecated key keeps its
 color after the config files move to the current one.
 Within one layer that sets both, the current key wins.
 
-`jp_config::util::build` migrates once more, for a partial assembled some other
-way, so a resolved `AppConfig` never holds a value under the deprecated key.
+`jp_config::util::build` migrates once more for partials built directly rather
+than merged from per-file layers, so a resolved `AppConfig` never holds a value
+under the deprecated key.
 A warning naming the replacement is logged once per process.
 
 ## Drawbacks

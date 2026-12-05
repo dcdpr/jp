@@ -1,27 +1,27 @@
-//! Which characters markdown elements are written with in terminal output.
+//! Markup character selection for terminal markdown output.
 //!
-//! A [`DisplayMode`] chooses them for every element at once, and
-//! [`DisplayOverrides`] changes that choice one element at a time.
-//! [`Markup`] is what the two add up to, and what the renderer reads.
+//! [`DisplayMode`] selects the default markup for all elements, and
+//! [`DisplayOverrides`] overrides individual elements.
+//! [`Markup`] holds the resolved result read by the renderer.
+
+use std::array;
 
 /// Controls how markdown is shown in terminal output.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DisplayMode {
-    /// Write the markdown as source, styled: `**bold**` keeps its asterisks,
-    /// inline code its backticks, a code block its fences.
-    /// The output can be read back as markdown.
+    /// Render raw markdown syntax with terminal styling (`**bold**` keeps its
+    /// asterisks, inline code keeps its backticks, code blocks keep their
+    /// fences) so the output remains valid markdown.
     #[default]
     Source,
 
-    /// Write the result of the markdown in place of the markdown: bold text
-    /// without asterisks, inline code as a colored span, a code block on a
-    /// shaded background.
-    /// A code block keeps the line of each fence: the first holds the language
-    /// and the last is empty.
-    /// List items open with `•`, quoted lines with `│`, and task items with a
-    /// `☐` or `☑` in place of their bullet.
-    /// A table is drawn with lines between its columns and under its header.
-    /// Headings below the first level keep their `#`s.
+    /// Render markdown syntax into formatted terminal output: bold text without
+    /// asterisks, inline code as a shaded span, and code blocks on a shaded
+    /// background (with the language label on the top line and a blank bottom
+    /// line).
+    /// List items use `•`, blockquotes use `│`, task items replace the bullet
+    /// with `☐` or `☑`, tables use box-drawing rules, and headings below
+    /// level 1 keep their `#` markers.
     Rendered,
 }
 
@@ -53,12 +53,12 @@ pub struct HeadingMarkers {
     pub h6: Option<String>,
 }
 
-/// Changes to what a [`DisplayMode`] chooses, one element at a time.
+/// Per-element overrides on top of a [`DisplayMode`].
 ///
-/// A field left at `None` keeps the display mode's choice.
-/// A marker is written without the space that follows it, and control
-/// characters in it are dropped.
-/// An empty marker leaves the marker out.
+/// Fields set to `None` inherit the display mode's default.
+/// Markers are specified without a trailing space, and control characters are
+/// stripped.
+/// An empty string omits the marker.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DisplayOverrides {
     /// The marker that opens a heading, per level.
@@ -134,12 +134,12 @@ impl Markup {
     pub(crate) fn resolve(mode: DisplayMode, overrides: &DisplayOverrides) -> Self {
         let rendered = !mode.is_source();
         let marker = |text: &Option<String>, default: &str| {
-            text.as_deref().map_or_else(|| default.to_owned(), clean)
+            text.as_deref()
+                .map_or_else(|| default.to_owned(), strip_control_chars)
         };
         let heading = |level: usize, text: &Option<String>| {
-            // Rendered, a top-level heading is told apart by its style alone.
-            // The levels below it keep their marker: their styles do not tell
-            // every one of them from the next.
+            // In rendered mode, level-1 headings are distinguished by style
+            // alone; lower levels keep their `#` markers to show heading depth.
             let default = if rendered && level == 1 {
                 String::new()
             } else {
@@ -149,21 +149,22 @@ impl Markup {
         };
         let checkbox = |text: &Option<String>, default: &str| {
             text.as_deref()
-                .map(clean)
+                .map(strip_control_chars)
                 .or_else(|| rendered.then(|| default.to_owned()))
         };
 
         let markers = &overrides.heading_marker;
+        let by_level = [
+            &markers.h1,
+            &markers.h2,
+            &markers.h3,
+            &markers.h4,
+            &markers.h5,
+            &markers.h6,
+        ];
         Self {
             mode,
-            heading_markers: [
-                heading(1, &markers.h1),
-                heading(2, &markers.h2),
-                heading(3, &markers.h3),
-                heading(4, &markers.h4),
-                heading(5, &markers.h5),
-                heading(6, &markers.h6),
-            ],
+            heading_markers: array::from_fn(|index| heading(index + 1, by_level[index])),
             bullet_marker: marker(&overrides.bullet_marker, if rendered { "•" } else { "-" }),
             quote_marker: marker(&overrides.quote_marker, if rendered { "│" } else { ">" }),
             checked: checkbox(&overrides.checked, "☑"),
@@ -188,16 +189,14 @@ impl Markup {
     }
 }
 
-/// A marker without its control characters.
-///
-/// A marker opens a line, so a line break or an escape sequence in one would
-/// break up every line it opens.
-fn clean(marker: &str) -> String {
+/// Strip control characters from a marker so embedded newlines or escape
+/// sequences cannot corrupt line prefixes.
+fn strip_control_chars(marker: &str) -> String {
     marker.chars().filter(|c| !c.is_control()).collect()
 }
 
-/// `marker` followed by the space that sets it apart from the text it opens, or
-/// nothing at all for an empty marker.
+/// Return `marker` followed by a single space, or an empty string if `marker`
+/// is empty.
 pub(crate) fn spaced(marker: &str) -> String {
     if marker.is_empty() {
         return String::new();

@@ -1,7 +1,7 @@
-//! The styles a display mode gives each markdown element.
+//! Default element stylesheets for each [`DisplayMode`].
 //!
-//! [`sheet`] is the entry point: it returns the style of every element for the
-//! display mode and theme in use, with the caller's overrides on top.
+//! [`sheet`] builds the effective [`MarkdownStyleSheet`] for the active markup,
+//! syntax theme, and caller overrides.
 
 use std::str::FromStr as _;
 
@@ -23,24 +23,37 @@ use crate::{
 /// blockquote foreground.
 const FALLBACK_GRAY: Color = Color::Ansi256(248);
 
-/// How far the background of code in rendered markdown is moved from the
-/// theme's background toward its foreground, in percent.
+/// Palette entry of the terminal's green.
+const GREEN: Color = Color::Ansi256(2);
+
+/// Palette entry of the terminal's blue.
+const BLUE: Color = Color::Ansi256(4);
+
+/// Palette entry of the terminal's magenta.
+const MAGENTA: Color = Color::Ansi256(5);
+
+/// Palette entry of the terminal's cyan.
+const CYAN: Color = Color::Ansi256(6);
+
+/// Percentage to blend the theme's background color toward its foreground color
+/// for rendered code blocks.
 const CODE_BG_SHIFT: u16 = 15;
 
-/// The scopes a theme is asked about for the color of code quoted in prose,
-/// first choice first: inline raw markup, then a string literal.
+/// The whole that [`CODE_BG_SHIFT`] is a percentage of.
+const PERCENT: u16 = 100;
+
+/// Syntect scope paths queried (in priority order) for inline code foreground
+/// color.
 const CODE_SCOPES: [&str; 2] = [
     "text.html.markdown markup.raw.inline.markdown",
     "source string.quoted.double",
 ];
 
-/// The style of every element for `markup` and `theme`, with `overrides` on
-/// top.
+/// Build the resolved stylesheet for `markup` and `theme`, with `overrides`
+/// applied on top.
 ///
-/// An element with a display mode of its own takes the style of that mode, so
-/// inline code shown as source inside rendered markdown looks the way it does
-/// when everything is shown as source.
-/// The other elements take the style of the display mode in use.
+/// Elements with an explicit per-element display mode inherit that mode's base
+/// style; remaining elements use `markup.mode`.
 pub fn sheet(markup: &Markup, theme: &Theme, overrides: &MarkdownStyleSheet) -> MarkdownStyleSheet {
     let source = source_sheet(theme);
     let rendered = source.overlay(rendered_sheet(theme));
@@ -62,10 +75,7 @@ pub fn sheet(markup: &Markup, theme: &Theme, overrides: &MarkdownStyleSheet) -> 
 
 /// The styles of markdown shown as source.
 fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
-    let bold = Style {
-        intensity: Some(Intensity::Bold),
-        ..Style::default()
-    };
+    let bold = with_intensity(Intensity::Bold);
 
     MarkdownStyleSheet {
         heading: HeadingStyles::all(bold),
@@ -97,34 +107,17 @@ fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
     }
 }
 
-/// What rendered markdown adds to [`source_sheet`]: the styles that stand in
-/// for the syntax characters it leaves out.
+/// Additional styles that `rendered` mode overlays on [`source_sheet`] to
+/// replace omitted markdown syntax.
 ///
-/// Colors are the terminal's own palette entries, so they follow the user's
-/// color scheme.
-/// Code is the exception: it sits on a background taken from the theme, so its
-/// foreground comes from the theme too, and the two stay readable together
-/// whatever the terminal's own colors are.
-/// A theme with no background for code leaves inline code marked by its
-/// foreground alone.
+/// Uses terminal palette colors so prose follows the user's terminal theme.
+/// Code elements are the exception: both foreground and background come from
+/// the syntax theme so they maintain contrast together.
+/// If the theme defines no code background, inline code is styled with
+/// foreground color only.
 fn rendered_sheet(theme: &Theme) -> MarkdownStyleSheet {
-    /// Palette entry of the terminal's magenta.
-    const MAGENTA: Color = Color::Ansi256(5);
-    /// Palette entry of the terminal's cyan.
-    const CYAN: Color = Color::Ansi256(6);
-    /// Palette entry of the terminal's green.
-    const GREEN: Color = Color::Ansi256(2);
-    /// Palette entry of the terminal's blue.
-    const BLUE: Color = Color::Ansi256(4);
-
-    let bold = Style {
-        intensity: Some(Intensity::Bold),
-        ..Style::default()
-    };
-    let dim = Style {
-        intensity: Some(Intensity::Dim),
-        ..Style::default()
-    };
+    let bold = with_intensity(Intensity::Bold);
+    let dim = with_intensity(Intensity::Dim);
     let colored = |fg| Style {
         fg: Some(ElementColor::Color(fg)),
         ..Style::default()
@@ -175,6 +168,14 @@ fn rendered_sheet(theme: &Theme) -> MarkdownStyleSheet {
     }
 }
 
+/// A style that sets `intensity` and nothing else.
+fn with_intensity(intensity: Intensity) -> Style {
+    Style {
+        intensity: Some(intensity),
+        ..Style::default()
+    }
+}
+
 /// The theme's background color: gray when the theme has no such setting, and
 /// `None` when the theme uses the terminal's own background.
 fn theme_bg(theme: &Theme) -> Option<Color> {
@@ -184,18 +185,13 @@ fn theme_bg(theme: &Theme) -> Option<Color> {
         .map_or(Some(FALLBACK_GRAY), terminal_color)
 }
 
-/// The background of code in rendered markdown, or `None` when the theme has
-/// none to offer.
+/// Compute the background color for rendered code blocks, or `None` if the
+/// theme provides none.
 ///
-/// For a theme in RGB colors it is the theme's background, moved
-/// [`CODE_BG_SHIFT`] percent of the way toward its foreground.
-/// A terminal set to the theme's own colors shows the theme's background as no
-/// background at all, which is why it is not used as it is.
-///
-/// A theme that names those two colors through the terminal's palette leaves
-/// nothing to mix.
-/// Its gutter background is used in their place: in a base16 theme that is the
-/// palette's lighter background.
+/// For RGB themes, blends the theme background [`CODE_BG_SHIFT`]% toward the
+/// foreground so the block stands out on matching terminals.
+/// For palette-indexed themes (such as `base16`), falls back to the theme's
+/// gutter color.
 fn code_bg(theme: &Theme) -> Option<Color> {
     let settings = &theme.settings;
     let rgb = |color: Option<ThemeColor>| match color.and_then(terminal_color) {
@@ -205,20 +201,21 @@ fn code_bg(theme: &Theme) -> Option<Color> {
 
     if let (Some(bg), Some(fg)) = (rgb(settings.background), rgb(settings.foreground)) {
         return Some(Color::Rgb {
-            r: shift(bg.0, fg.0),
-            g: shift(bg.1, fg.1),
-            b: shift(bg.2, fg.2),
+            r: blend_channel(bg.0, fg.0),
+            g: blend_channel(bg.1, fg.1),
+            b: blend_channel(bg.2, fg.2),
         });
     }
 
     settings.gutter.and_then(terminal_color)
 }
 
-/// A color channel moved [`CODE_BG_SHIFT`] percent of the way from `from` to
-/// `to`.
-fn shift(from: u8, to: u8) -> u8 {
+/// Blend a single RGB channel [`CODE_BG_SHIFT`]% from `from` toward `to`.
+fn blend_channel(from: u8, to: u8) -> u8 {
+    // Half of the divisor is added so the division rounds to nearest.
     let mixed =
-        (u16::from(from) * (100 - CODE_BG_SHIFT) + u16::from(to) * CODE_BG_SHIFT + 50) / 100;
+        (u16::from(from) * (PERCENT - CODE_BG_SHIFT) + u16::from(to) * CODE_BG_SHIFT + PERCENT / 2)
+            / PERCENT;
 
     // A weighted average of two `u8` values is itself within `u8`.
     u8::try_from(mixed).unwrap_or(u8::MAX)

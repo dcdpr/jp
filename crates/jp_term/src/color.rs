@@ -3,7 +3,7 @@
 /// A terminal color: an ANSI 256-color palette index or 24-bit RGB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
-    /// ANSI 256-color palette index (`0`–`255`).
+    /// ANSI 256-color palette index (`0..=255`).
     Ansi256(u8),
     /// 24-bit RGB color.
     Rgb {

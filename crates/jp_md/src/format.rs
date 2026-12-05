@@ -129,25 +129,22 @@ pub struct Formatter {
     /// which is what piped and redirected output wants.
     terminal_width: Option<usize>,
 
-    /// How markdown is shown.
+    /// Display mode for terminal output.
     display_mode: DisplayMode,
 
-    /// Per-element changes to what the display mode chooses.
+    /// Per-element overrides on top of `display_mode`.
     display_overrides: DisplayOverrides,
 
-    /// How far the background of a code block shown without its fences extends
-    /// on each line.
+    /// How far the background of a rendered code block extends on each line.
     code_fill: BackgroundFill,
 
     /// Per-element style overrides.
     style_sheet: MarkdownStyleSheet,
 
-    /// The characters every element is written with: what the display mode
-    /// chooses, with the display overrides on top.
+    /// Resolved markup characters from `display_mode` and `display_overrides`.
     markup: Markup,
 
-    /// The style of every element: what the display mode and theme choose, with
-    /// the style overrides on top.
+    /// Resolved stylesheet from `markup`, `theme`, and `style_sheet`.
     sheet: MarkdownStyleSheet,
 }
 
@@ -209,8 +206,8 @@ impl Formatter {
         }
     }
 
-    /// Work out again what the display mode, the theme, and the overrides add
-    /// up to, after one of them changed.
+    /// Recompute `markup` and `sheet` after changing display mode, theme, or
+    /// overrides.
     fn resolved(mut self) -> Self {
         self.markup = Markup::resolve(self.display_mode, &self.display_overrides);
         self.sheet = preset::sheet(&self.markup, &self.theme, &self.style_sheet);
@@ -272,10 +269,10 @@ impl Formatter {
         self.resolved()
     }
 
-    /// Set the per-element changes to what the display mode chooses.
+    /// Set per-element overrides on top of the active display mode.
     ///
-    /// An element shown in a display mode of its own also takes that mode's
-    /// style.
+    /// Elements given an explicit display mode also adopt that mode's default
+    /// styles.
     #[must_use]
     pub fn display_overrides(mut self, overrides: DisplayOverrides) -> Self {
         self.display_overrides = overrides;
@@ -484,14 +481,13 @@ impl Formatter {
         )
     }
 
-    /// Render the line that opens a streamed code block.
+    /// Render the opening line of a streamed code block.
     ///
-    /// `opening` is the line as written, fence and info string, and `language`
-    /// the info string alone.
-    /// Where the code block is shown on a background of its own, the line is on
-    /// that background too, and holds the language in place of the fence;
-    /// without a language it is empty.
-    /// `start_column` is the visual column the line sits at; see
+    /// `opening` is the raw opening fence line (fence plus info string), and
+    /// `language` is the info string alone.
+    /// When rendered on a shaded background, the line displays `language` in
+    /// place of the fence (or is blank when `language` is empty).
+    /// `start_column` is the visual column the line starts at; see
     /// [`render_code_line`].
     ///
     /// [`render_code_line`]: Self::render_code_line
@@ -539,11 +535,9 @@ impl Formatter {
         )
     }
 
-    /// The background of a code block shown without its fences.
-    ///
-    /// `None` when code blocks keep their fences: when they are shown as
-    /// source, and when there is no background color to put in the fences'
-    /// place.
+    /// Return the code block background when blocks are rendered without
+    /// fences, or `None` when fences are kept (in `source` mode or when no
+    /// background color is configured).
     fn code_background(&self) -> Option<DefaultBackground> {
         if self.markup.code_block.is_source() {
             return None;
@@ -770,16 +764,14 @@ fn background_survives(line: &str, param: &str) -> bool {
     state.background.as_deref() == Some(param)
 }
 
-/// Write code that is not highlighted in the theme's plain foreground: the
-/// color highlighted code gives a token the theme has no rule for.
+/// Wrap unhighlighted code lines in the theme's default foreground color.
 ///
-/// The code sits on a background taken from the theme, so the foreground comes
-/// from the theme as well, and the two are readable together whatever the
-/// terminal's own colors are.
-/// Every line opens with the color and none closes it: the background that
-/// shades a line closes every attribute at the end of it.
-/// A theme whose plain foreground is the terminal's own leaves the code as it
-/// is.
+/// Rendered code blocks sit on the theme's background, so unhighlighted code
+/// uses the theme's foreground to preserve contrast.
+/// Each line opens the foreground without closing it because [`shade_code`]
+/// resets attributes at the end of every line.
+/// Returns `code` unchanged when the theme uses the terminal's default
+/// foreground.
 pub(crate) fn plain_code(code: &str, theme: &Theme) -> String {
     let style = Highlighter::new(theme).get_default();
     if terminal_color(style.foreground).is_none() {
@@ -791,11 +783,10 @@ pub(crate) fn plain_code(code: &str, theme: &Theme) -> String {
         .collect()
 }
 
-/// Write highlighted tokens as text, each behind the escape for its foreground
-/// color.
+/// Format highlighted syntect tokens with ANSI foreground escape sequences.
 ///
-/// A token in the terminal's default color resets the foreground, so the color
-/// of the token before it ends there.
+/// Tokens using the terminal's default foreground emit [`FG_END`] to close any
+/// preceding token's color.
 pub(crate) fn escape_tokens(tokens: &[(TokenStyle, &str)]) -> String {
     let mut out = String::new();
     for &(style, text) in tokens {
