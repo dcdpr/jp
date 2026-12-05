@@ -286,13 +286,16 @@ impl Init {
             return Self::ask_run_mode(writer, false);
         }
 
-        Ok(if answer.starts_with("Yes") {
-            RunMode::Allow
-        } else {
-            RunMode::Ask
-        })
+        Ok(Self::run_mode_for_answer(&answer))
     }
 
+    fn run_mode_for_answer(answer: &str) -> RunMode {
+        if answer.starts_with("Yes") {
+            RunMode::Ask
+        } else {
+            RunMode::Allow
+        }
+    }
     fn ask_model(
         writer: &mut dyn io::Write,
     ) -> Result<(ProviderId, Name), Box<dyn std::error::Error + Send + Sync>> {
