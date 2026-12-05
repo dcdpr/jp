@@ -3,6 +3,14 @@ use jp_term::background::BackgroundFill;
 use super::*;
 use crate::region::OutputLines;
 
+fn out_writer(printer: &Printer) -> PrinterWriter<'_> {
+    PrinterWriter {
+        printer,
+        target: PrintTarget::Out,
+        origin: PrintOrigin::Content,
+    }
+}
+
 #[test]
 fn test_printer_async_ordering() {
     let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
@@ -34,7 +42,7 @@ fn test_printer_targets() {
 fn test_printer_writer() {
     let (printer, out, err) = Printer::memory(OutputFormat::TextPretty);
 
-    writeln!(printer.out_writer(), "Hello Writer").unwrap();
+    writeln!(out_writer(&printer), "Hello Writer").unwrap();
     writeln!(printer.err_writer(), "Error Writer").unwrap();
 
     printer.flush();
@@ -162,7 +170,7 @@ fn a_sequence_split_across_writes_is_dropped_whole() {
     // `write!` reaches the worker one argument at a time.
     let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
 
-    write!(printer.out_writer(), "a\x1b[{}Jb", 2).unwrap();
+    write!(out_writer(&printer), "a\x1b[{}Jb", 2).unwrap();
     printer.flush();
 
     assert_eq!(*out.lock(), "ab");
@@ -1447,7 +1455,7 @@ fn silenced_chrome_leaves_the_out_writer_alone() {
     let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
     let printer = printer.with_chrome(Chrome::Silenced);
 
-    writeln!(printer.out_writer(), "data").unwrap();
+    writeln!(out_writer(&printer), "data").unwrap();
     printer.flush();
 
     assert_eq!(*out.lock(), "data\n");
