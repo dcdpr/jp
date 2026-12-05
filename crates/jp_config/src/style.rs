@@ -1,7 +1,6 @@
 //! Style configuration for output formatting.
 
 pub mod code;
-pub mod inline_code;
 pub mod lock_wait;
 pub mod markdown;
 pub mod mcp_startup;
@@ -23,7 +22,6 @@ use crate::{
     partial::{ToPartial, partial_opt},
     style::{
         code::{CodeConfig, PartialCodeConfig},
-        inline_code::{InlineCodeConfig, PartialInlineCodeConfig},
         lock_wait::{LockWaitConfig, PartialLockWaitConfig},
         markdown::{MarkdownConfig, PartialMarkdownConfig},
         mcp_startup::{McpStartupConfig, PartialMcpStartupConfig},
@@ -74,12 +72,6 @@ pub struct StyleConfig {
     /// Configures how code blocks in the assistant's response are rendered.
     #[setting(nested)]
     pub code: CodeConfig,
-
-    /// Inline code span style.
-    ///
-    /// Configures how inline code (`` `like this` ``) is rendered.
-    #[setting(nested)]
-    pub inline_code: InlineCodeConfig,
 
     /// Markdown rendering style.
     ///
@@ -133,7 +125,6 @@ impl AssignKeyValue for PartialStyleConfig {
             "" => kv.try_merge_object(self)?,
             "sanitize" => self.sanitize = kv.try_some_bool_or_from_str()?,
             _ if kv.p("code") => self.code.assign(kv)?,
-            _ if kv.p("inline_code") => self.inline_code.assign(kv)?,
             _ if kv.p("markdown") => self.markdown.assign(kv)?,
             _ if kv.p("mcp_startup") => self.mcp_startup.assign(kv)?,
             _ if kv.p("reasoning") => self.reasoning.assign(kv)?,
@@ -153,7 +144,6 @@ impl PartialConfigDelta for PartialStyleConfig {
         Self {
             sanitize: delta_opt(self.sanitize.as_ref(), next.sanitize),
             code: self.code.delta(next.code),
-            inline_code: self.inline_code.delta(next.inline_code),
             markdown: self.markdown.delta(next.markdown),
             mcp_startup: self.mcp_startup.delta(next.mcp_startup),
             reasoning: self.reasoning.delta(next.reasoning),
@@ -168,11 +158,6 @@ impl PartialConfigDelta for PartialStyleConfig {
         Self {
             sanitize: delta_opt(self.sanitize.as_ref(), next.sanitize),
             code: self.code.delta(next.code),
-            inline_code: self.inline_code.delta_with_unsets(
-                next.inline_code,
-                &path(prefix, "inline_code"),
-                unsets,
-            ),
             markdown: self.markdown.delta_with_unsets(
                 next.markdown,
                 &path(prefix, "markdown"),
@@ -197,7 +182,6 @@ impl FillDefaults for PartialStyleConfig {
         Self {
             sanitize: self.sanitize.or(defaults.sanitize),
             code: self.code.fill_from(defaults.code),
-            inline_code: self.inline_code.fill_from(defaults.inline_code),
             markdown: self.markdown.fill_from(defaults.markdown),
             mcp_startup: self.mcp_startup.fill_from(defaults.mcp_startup),
             reasoning: self.reasoning.fill_from(defaults.reasoning),
@@ -216,7 +200,6 @@ impl ToPartial for StyleConfig {
         Self::Partial {
             sanitize: partial_opt(&self.sanitize, defaults.sanitize),
             code: self.code.to_partial(),
-            inline_code: self.inline_code.to_partial(),
             markdown: self.markdown.to_partial(),
             mcp_startup: self.mcp_startup.to_partial(),
             reasoning: self.reasoning.to_partial(),

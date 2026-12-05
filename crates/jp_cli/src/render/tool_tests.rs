@@ -10,7 +10,10 @@ use jp_config::{
 };
 use jp_conversation::event::ToolCallResponse;
 use jp_printer::{ErrChannel, OutputFormat, Printer, SharedBuffer, TerminalCapability};
-use jp_term::background::{BackgroundFill, DefaultBackground};
+use jp_term::{
+    background::{BackgroundFill, DefaultBackground},
+    color::Color as TermColor,
+};
 use serde_json::{Map, Value};
 
 use super::*;
@@ -18,7 +21,7 @@ use super::*;
 /// A full-width reasoning-region background for the shaded-chrome tests.
 fn terminal_region() -> DefaultBackground {
     DefaultBackground {
-        param: "48;5;236".into(),
+        color: TermColor::Ansi256(236),
         fill: BackgroundFill::Terminal,
     }
 }

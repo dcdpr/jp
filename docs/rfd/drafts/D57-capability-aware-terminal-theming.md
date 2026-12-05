@@ -17,21 +17,23 @@ The terminal sink adapts resolved styles to the active terminal by selecting a
 light or dark default theme, downgrading 24-bit color to 256 or 16 colors, and
 stripping color and unsafe control sequences for `NO_COLOR` and non-terminal
 channels.
-This fixes unreadable inline code on light terminals and garbled syntax
-highlighting on non-truecolor terminals such as Apple Terminal, while keeping
-the styling model reusable across future web and TUI frontends.
+This fixes code that is drawn in a dark theme's colors on light terminals and
+garbled syntax highlighting on non-truecolor terminals such as Apple Terminal,
+while keeping the styling model reusable across future web and TUI frontends.
 
 ## Motivation
 
-JP emits 24-bit ANSI color unconditionally and assumes a dark terminal.
-This causes two reported failures:
+JP emits 24-bit ANSI color without checking what the terminal supports, and
+takes the colors of code from a dark theme whatever the terminal's background
+is.
+This causes two failures:
 
-1. **Inline code is unreadable on a light terminal.** `format_code` in `jp_md`
-   sets a theme-derived background (`gruvbox-dark`) without setting a
-   foreground, so the code text falls back to the terminal's default foreground.
-   On a light terminal, that renders black text on a dark background.
-   The existing snapshot test encodes this directly: `Hello
-   \x1b[48;2;34;34;34m`World`\x1b[49m!`.
+1. **Code is drawn for a dark terminal.** Code takes its colors from
+   `style.markdown.theme`, which defaults to `gruvbox-dark`, and nothing asks
+   what background the terminal has.
+   In both display modes ([RFD 084]), code sets a foreground and a background
+   from the theme, so it stays readable, but on a light terminal it is drawn as
+   dark spans and bands.
 
 2. **Syntax-highlighted tool output is garbled on non-truecolor terminals.**
    Apple Terminal sets `TERM=xterm-256color` without `COLORTERM` and does not
@@ -42,8 +44,8 @@ This causes two reported failures:
    sequence per token, the output turns into visual noise.
 
 Both failures have the same structural cause: multiple call sites emit final
-ANSI bytes directly (syntect's `as_24_bit_terminal_escaped`, `theme_bg`,
-`theme_blockquote_fg`, and `jp_cli` chrome), and no single layer knows the
+ANSI bytes directly (syntect's `as_24_bit_terminal_escaped`, the style stack of
+the `jp_md` writer, and `jp_cli` chrome), and no single layer knows the
 terminal's capabilities.
 Without a central rendering boundary, every new styled element repeats these
 bugs and leaves JP unusable on light and non-truecolor terminals.
@@ -109,7 +111,10 @@ capability-adapted terminal bytes.
 Two producers feed it:
 
 - `jp_md` resolves markdown scopes against the shared stylesheet and palette and
-  emits canonical truecolor SGR strings.
+  emits SGR strings in the colors they resolve to: 24-bit for an RGB color, and
+  a palette index where a style or a syntax theme names a terminal palette
+  entry, as [RFD 084]'s rendered preset and the `ansi`, `base16`, and
+  `base16-256` themes do.
   Returning `String` keeps `jp_md` usable as a standalone library, and the sink
   does not need to know about markdown scopes.
 - UI chrome passes a logical `Style` or a chrome scope that the sink resolves.
@@ -173,7 +178,7 @@ foreground text.
 JP resolves foreground and background pairs based on `ColorProfile.scheme`:
 
 - **`Some(Light | Dark)`:** Keep the terminal's default foreground and set only
-  the scheme-matched background (for example, `inline_code.body.bg = base01`).
+  the scheme-matched background (for example, `inline_code.bg = base01`).
   Because the theme matches the terminal's light or dark scheme, the user's
   default text color already contrasts with `base01`.
 - **`None` (undetermined):** Set an explicit foreground and background pair (`fg
@@ -185,6 +190,9 @@ text when the scheme is unknown) while preserving the user's default text color
 when the scheme is known.
 If a user explicitly configures `bg` without `fg` on a scope, JP respects that
 override and does not inject a fallback `fg`.
+
+Two elements set a background as of [RFD 084]: inline code and the code block.
+Both set a foreground with it under any scheme, and so meet the rule already.
 
 ### Configuration Surface
 
@@ -215,7 +223,7 @@ wrap_width = 80
 [style.markdown.elements.heading.h1]
 fg = "base08" # see the value grammar below
 intensity = "bold"
-[style.markdown.elements.inline_code.body]
+[style.markdown.elements.inline_code]
 bg = "base01"
 
 [style.tool_call]
@@ -225,11 +233,12 @@ fg = "base0D"
 intensity = "bold"
 ```
 
-- **`fg` and `bg` value grammar:** Following [RFD 084], color fields accept a
-  palette role (`"base0D"`), a hex literal (`"#fb4934"`), an ANSI-256 index
-  (`244`), `"default"` (reset the channel to the terminal default via SGR
-  39/49), or `"inherit"` (omit the SGR code so the surrounding context shows
-  through).
+- **`fg` and `bg` value grammar:** Color fields accept what [RFD 084] accepts:
+  an ANSI-256 index such as `244`, a named ANSI color such as `"yellow"`, a hex
+  literal such as `"#fb4934"`, `"default"` (reset the channel to the terminal
+  default via SGR 39/49), or `"inherit"` (omit the SGR code so the surrounding
+  context shows through).
+  This RFD adds palette roles (`"base0D"`).
   The default stylesheet uses `"inherit"` to preserve the user's terminal
   foreground when the scheme is known.
 - **Per-node `elements` tables:** Visual styling for every node lives under
@@ -237,13 +246,17 @@ intensity = "bold"
   084].
   Behavioral settings remain directly on the node (`style.markdown.wrap_width`,
   `style.tool_call.parameters`).
+  A markdown element also holds the text of its marker and the display mode it
+  is shown in (`text` and `display` in [RFD 084]), which stay where they are.
 - **Global theme configuration:** Theme selection moves from
   `style.markdown.theme` to `style.theme` because the active theme drives UI
   chrome and tool-call colors in addition to markdown.
   Setting `default = "auto"` selects the `dark` or `light` theme based on the
   detected terminal scheme; both keys accept a built-in theme name or a custom
   palette defined under `style.theme.palettes`.
-  `style.inline_code` moves into `style.markdown.elements.inline_code`.
+  `style.inline_code.background` has given way to
+  `style.markdown.elements.inline_code.bg`: [RFD 084] added the element and
+  removed the older key.
 - **Terminal capability overrides:** `style.terminal` holds only
   rendering-target capability overrides (`color_depth` and `background`), so it
   sits as a sibling to future frontend target sections rather than acting as a
@@ -252,15 +265,19 @@ intensity = "bold"
 Restructuring `style` is an intentional breaking change.
 Because config structs reject unknown fields, the loader explicitly maps the
 previous keys instead of ignoring them.
-This replaces the deprecation-alias phase for `style.inline_code.background` in
-[RFD 084] so D57 and [RFD 084] target a single configuration layout.
+[RFD 084] set the precedent for a removed key: config files and the command line
+reject `style.inline_code.background` like any unknown key, and only stored
+conversations, which cannot be edited by hand, have it rewritten to the new key
+when read (`jp_conversation::compat`).
+Whether the keys this RFD moves follow the same rule or are mapped in every
+layer is open.
 
 ### Data Flow
 
 ```
-jp_md     -->  markdown scopes resolved to truecolor  -+
-chrome    -->  logical Style / chrome scope            +-->  per-sink adapter  -->  bytes
-tool/raw  -->  relayed bytes                           -+
+jp_md     -->  markdown scopes resolved to SGR colors  -+
+chrome    -->  logical Style / chrome scope             +-->  per-sink adapter  -->  bytes
+tool/raw  -->  relayed bytes                            -+
 ```
 
 For every write through `Printer::print`, `out_writer`, or `err_writer`, the
@@ -312,8 +329,8 @@ Most of the required crates are already in `Cargo.lock` through `clap`'s
 
 - **`anstyle`:** Provides the core color model wrapped by `jp_style`, allowing
   the rest of the `anstyle` crates to compose without adapter code.
-  This amends [RFD 084] by replacing its custom `Color` enum with `anstyle`'s
-  1:1 equivalent.
+  This amends [RFD 084] by replacing the custom `Color` enum it renders with,
+  `jp_term::color::Color`, with `anstyle`'s 1:1 equivalent.
 - **`anstyle-query`:** Implements the `COLORTERM`, `TERM`, `NO_COLOR`, and
   `CLICOLOR` detection heuristics.
 - **`anstyle-parse` and `vte`:** Parse SGR and escape sequences in the per-sink
@@ -336,11 +353,10 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
   16 colors requires parsing the byte stream on every write.
   A memoized RGB-to-index lookup cache keyed on the active `ColorProfile` keeps
   quantization cost negligible.
-- **Cross-RFD coordination with [RFD 084] and [RFD 048].** In [RFD 084],
-  `jp_md`'s responsibility narrows from final SGR construction to emitting
-  canonical truecolor for markdown scopes while the terminal sink handles depth
-  adaptation, and its deprecation-alias phase is dropped in favor of the `style`
-  rename.
+- **Cross-RFD coordination with [RFD 084] and [RFD 048].** [RFD 084] is
+  implemented, and this RFD changes one thing about it: the SGR that `jp_md`
+  emits is no longer final, since the terminal sink adapts its colors to the
+  terminal's depth.
   In [RFD 048], color emission changes from a global decision to a per-target
   decision.
   These changes must land together coherently.
@@ -357,6 +373,8 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
   foreground unconditionally replaces the user's chosen terminal text color even
   when the light or dark scheme is known.
   JP sets an explicit foreground only as the fallback when `scheme` is `None`.
+  [RFD 084]'s rendered display does set the foreground of inline code from the
+  theme, which opens this alternative again (see Risks and Open Questions).
 - **Tag each print call with a `PrintOrigin` (chrome, markdown, tool output).**
   Requiring every `Printer` caller to classify its output is error-prone and
   does not work across borrowed `Write` handles.
@@ -398,8 +416,8 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
   table to a node leaves its behavioral configuration (`hidden`, `parameters`,
   reasoning display mode) unchanged.
 - **Replacing `syntect` themes for code blocks.** `syntect` continues to theme
-  fenced code blocks; its emitted 24-bit colors pass through the terminal sink's
-  depth downgrade.
+  fenced code blocks; the colors of highlighted code pass through the terminal
+  sink's depth downgrade.
 - **Infallible scheme detection.** Terminal scheme detection is best-effort with
   a configuration override (`style.terminal.background`), and `None` is a
   supported outcome.
@@ -427,6 +445,18 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
   to `anstyle`'s API.
   This risk is low because `anstyle` is stable, maintained by the `clap`
   project, and already a transitive dependency.
+- **How palette roles meet [RFD 084]'s presets.** RFD 084 ships one preset per
+  display mode.
+  Both color headings and links by the terminal's own palette entries, which
+  already follow the terminal's color scheme, and derive the colors of code from
+  the syntax theme.
+  This RFD's default stylesheet maps scopes to the palette roles of the active
+  theme, and has to say which of those colors it replaces.
+- **Inline code under a known scheme.** With a known scheme, the readability
+  rule keeps the terminal's foreground for an element that sets a background.
+  RFD 084's inline code takes a foreground of its own from the syntax theme in
+  both display modes, which also tells it apart from the text around it.
+  Whether a known scheme drops that foreground is undecided.
 
 ## Implementation Plan
 
@@ -445,8 +475,8 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
   sequences, covering both `Printer::print` and borrowed
   `out_writer`/`err_writer` handles, with tests for split CSI sequences and
   typewriter output.
-- Keep `jp_md` and UI chrome emitting canonical truecolor so the sink adapts
-  colors on write.
+- Keep `jp_md` and UI chrome emitting the colors they resolve, 24-bit or
+  palette-indexed, so the sink adapts colors on write.
   Add `anstyle-lossy` and `style.terminal.color_depth`.
 - This phase fixes bug 2 (garbled syntax-highlighted tool output on
   non-truecolor terminals).
@@ -456,21 +486,22 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
 - Create the `jp_style` crate (`Style`, `Palette`, `Scope`, stylesheet
   resolution, wrapping `anstyle::Color`), an in-house base16 loader, and curated
   light and dark default themes.
-  Align `jp_md`'s logical `Color` type with `anstyle` (amending [RFD 084]).
+  `Style`, `ElementColor`, and `Intensity` move into it from `jp_md::style`,
+  where [RFD 084] added them, and the `Color` type in `jp_term::color` is
+  aligned with `anstyle` (amending [RFD 084]).
 - Add scheme detection (`termbg` and `COLORFGBG`) producing `Option<Scheme>`,
   scheme-driven default theme selection, and the readability rule.
 - Move `theme` to the global `style.theme` section with `default = "auto"`.
-- This phase depends on Phase 1 and fixes bug 1 (unreadable inline code on light
-  terminals).
+- This phase depends on Phase 1 and fixes bug 1 (code drawn for a dark
+  terminal).
 
 ### Phase 3: Node-major config surface and chrome scopes
 
 - Implement the node-major `style` layout: global `style.theme` and
   `style.terminal` sections, and per-node `style.<node>.elements.*` tables.
-  Build `style.markdown.elements.*` from [RFD 084] (without its
-  deprecation-alias phase) and `tool_call.*` scopes on this engine, along with
-  the `fg`/`bg` value grammar and `name -> { palette, syntect }` theme
-  resolution.
+  Move `style.markdown.elements.*`, which [RFD 084] implemented, onto this
+  engine, and build `tool_call.*` scopes on it, along with palette roles in the
+  `fg`/`bg` value grammar and `name -> { palette, syntect }` theme resolution.
 - Map the previous `style` configuration keys during loading and document the
   new schema.
   Scopes beyond `markdown.*` and `tool_call.*` are deferred to follow-up RFDs.
@@ -485,10 +516,10 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
 - [RFD 075]: Tool sandbox and access policy.
   D57 defines default sink sanitization for tool-emitted escape sequences; a
   future RFD 075 revision may define a broader trust-boundary policy.
-- [RFD 084]: Configurable markdown element coloring.
-  D57 extends it by reusing its `Style` and stylesheet design, moving SGR depth
-  adaptation to the terminal sink, dropping the deprecation-alias phase, and
-  sharing the node-major `style` configuration layout.
+- [RFD 084]: Markdown display modes and element styling.
+  D57 extends it by reusing its `Style` and stylesheet design, adapting the SGR
+  it emits to the terminal's depth in the terminal sink, following its handling
+  of removed keys, and sharing the node-major `style` configuration layout.
   Promoting this draft adds the `Extended by` back-link to RFD 084.
 - [RFD 096]: Terminal output sanitization for untrusted content.
   RFD 096 neutralizes untrusted content where it enters the render pipeline,
@@ -507,7 +538,7 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
 [RFD 004]: ../004-streaming-markdown-parser-and-terminal-renderer-in-jp_md.md
 [RFD 048]: ../048-four-channel-output-model.md
 [RFD 075]: ../075-tool-sandbox-and-access-policy.md
-[RFD 084]: ../084-configurable-markdown-element-coloring.md
+[RFD 084]: ../084-markdown-display-modes-and-element-styling.md
 [RFD 096]: ../096-terminal-output-sanitization-for-untrusted-content.md
 [`anstyle`]: https://crates.io/crates/anstyle
 [`termbg`]: https://crates.io/crates/termbg

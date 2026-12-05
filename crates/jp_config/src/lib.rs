@@ -755,6 +755,12 @@ impl PartialAppConfig {
 
     /// Create a new partial configuration from environment variables.
     ///
+    /// Variables are applied in lexicographical order by name, regardless of
+    /// environment iteration order.
+    /// Shorter prefixes sort before longer keys (e.g. `JP_CFG_STYLE` before
+    /// `JP_CFG_STYLE_MARKDOWN_THEME`), so more specific keys override broader
+    /// table assignments.
+    ///
     /// # Errors
     ///
     /// Returns an error if the value of an environment variable is not a valid
@@ -762,11 +768,13 @@ impl PartialAppConfig {
     pub fn from_envs() -> Result<Self, BoxedError> {
         let mut partial = Self::empty();
 
-        let envs = std::env::vars_os()
+        let mut envs: Vec<_> = std::env::vars_os()
             .filter_map(|(k, v)| k.into_string().ok().map(|k| (k, v)))
             .filter_map(|(k, v)| v.into_string().ok().map(|v| (k, v)))
             .filter_map(|(k, v)| k.strip_prefix(ENV_PREFIX).map(|k| (k.to_owned(), v)))
-            .map(|(k, v)| (k.to_ascii_lowercase(), v));
+            .map(|(k, v)| (k.to_ascii_lowercase(), v))
+            .collect();
+        envs.sort();
 
         for (key, value) in envs {
             let assignment = KvAssignment::try_from_env(&key, &value)?;

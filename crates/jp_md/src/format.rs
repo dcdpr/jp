@@ -8,19 +8,24 @@ use comrak::{
     options::{Extension, ListStyleType, Render},
 };
 use jp_term::{
-    ansi::{self, AnsiState, Segment},
-    background::{DefaultBackground, line_fill},
+    ansi::{self, AnsiState, FG_END, RESET, Segment},
+    background::{BackgroundFill, DefaultBackground, line_fill},
     sanitize::{ContentClass, SanitizeMode},
 };
-use syntect::{highlighting::Theme, parsing::SyntaxSet};
+use syntect::{
+    highlighting::{Highlighter, Style as TokenStyle, Theme},
+    parsing::SyntaxSet,
+    util::{LinesWithEndings, as_24_bit_terminal_escaped},
+};
 use two_face::syntax;
 
 use crate::{
-    references,
+    display::{DisplayMode, DisplayOverrides, Markup},
+    preset, references,
     render::{self, HrOptions, RenderOptions},
-    style::MarkdownStyleSheet,
+    style::{Color, ElementColor, MarkdownStyleSheet},
     table::TableOptions,
-    theme,
+    theme::{self, terminal_color},
 };
 
 /// Process-wide syntax set, deserialized once and shared across all code
@@ -124,14 +129,23 @@ pub struct Formatter {
     /// which is what piped and redirected output wants.
     terminal_width: Option<usize>,
 
-    /// Override background color for inline code spans.
-    ///
-    /// When set, inline code uses this color instead of the theme's background.
-    /// Stored as a pre-resolved `(sgr_param, full_escape)` pair.
-    inline_code_bg: Option<(String, String)>,
+    /// Display mode for terminal output.
+    display_mode: DisplayMode,
+
+    /// Per-element overrides on top of `display_mode`.
+    display_overrides: DisplayOverrides,
+
+    /// How far the background of a rendered code block extends on each line.
+    code_fill: BackgroundFill,
 
     /// Per-element style overrides.
     style_sheet: MarkdownStyleSheet,
+
+    /// Resolved markup characters from `display_mode` and `display_overrides`.
+    markup: Markup,
+
+    /// Resolved stylesheet from `markup`, `theme`, and `style_sheet`.
+    sheet: MarkdownStyleSheet,
 }
 
 impl fmt::Debug for Formatter {
@@ -143,9 +157,11 @@ impl fmt::Debug for Formatter {
             .field("theme", &"<syntect::Theme>")
             .field("hr_style", &self.hr_style)
             .field("terminal_width", &self.terminal_width)
-            .field("inline_code_bg", &self.inline_code_bg)
+            .field("display_mode", &self.display_mode)
+            .field("display_overrides", &self.display_overrides)
+            .field("code_fill", &self.code_fill)
             .field("style_sheet", &self.style_sheet)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -159,16 +175,7 @@ impl Formatter {
     /// Create a new formatter with the default wrap width (80 columns).
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            width: DEFAULT_WIDTH,
-            table_max_column_width: DEFAULT_TABLE_MAX_COL_WIDTH,
-            table_continuation_edge: true,
-            theme: theme::resolve(None),
-            hr_style: HrStyle::default(),
-            terminal_width: None,
-            inline_code_bg: None,
-            style_sheet: MarkdownStyleSheet::default(),
-        }
+        Self::with_width(DEFAULT_WIDTH)
     }
 
     /// Create a new formatter with the given wrap width.
@@ -176,16 +183,35 @@ impl Formatter {
     /// A width of `0` disables wrapping entirely.
     #[must_use]
     pub fn with_width(width: usize) -> Self {
+        let theme = theme::resolve(None);
+        let display_mode = DisplayMode::default();
+        let display_overrides = DisplayOverrides::default();
+        let style_sheet = MarkdownStyleSheet::default();
+        let markup = Markup::resolve(display_mode, &display_overrides);
+        let sheet = preset::sheet(&markup, &theme, &style_sheet);
+
         Self {
             width,
             table_max_column_width: DEFAULT_TABLE_MAX_COL_WIDTH,
             table_continuation_edge: true,
-            theme: theme::resolve(None),
+            theme,
             hr_style: HrStyle::default(),
             terminal_width: None,
-            inline_code_bg: None,
-            style_sheet: MarkdownStyleSheet::default(),
+            display_mode,
+            display_overrides,
+            code_fill: BackgroundFill::Content,
+            style_sheet,
+            markup,
+            sheet,
         }
+    }
+
+    /// Recompute `markup` and `sheet` after changing display mode, theme, or
+    /// overrides.
+    fn resolved(mut self) -> Self {
+        self.markup = Markup::resolve(self.display_mode, &self.display_overrides);
+        self.sheet = preset::sheet(&self.markup, &self.theme, &self.style_sheet);
+        self
     }
 
     /// Set the maximum table column width.
@@ -206,7 +232,7 @@ impl Formatter {
     #[must_use]
     pub fn theme(mut self, theme: Option<&str>) -> Self {
         self.theme = theme::resolve(theme);
-        self
+        self.resolved()
     }
 
     /// Set the HR style.
@@ -231,24 +257,44 @@ impl Formatter {
         self
     }
 
-    /// Override the background color for inline code spans.
+    /// Set how markdown is shown.
     ///
-    /// When set, inline code uses this color instead of the theme's background.
-    /// The color is pre-resolved to an SGR `(param, escape)` pair.
+    /// Applies to terminal output only: [`format`] always writes markdown
+    /// source.
+    ///
+    /// [`format`]: Self::format
     #[must_use]
-    pub fn inline_code_bg(mut self, param: Option<String>) -> Self {
-        self.inline_code_bg = param.map(|p| {
-            let escape = format!("\x1b[{p}m");
-            (p, escape)
-        });
+    pub fn display_mode(mut self, mode: DisplayMode) -> Self {
+        self.display_mode = mode;
+        self.resolved()
+    }
+
+    /// Set per-element overrides on top of the active display mode.
+    ///
+    /// Elements given an explicit display mode also adopt that mode's default
+    /// styles.
+    #[must_use]
+    pub fn display_overrides(mut self, overrides: DisplayOverrides) -> Self {
+        self.display_overrides = overrides;
+        self.resolved()
+    }
+
+    /// Set how far the background of a code block extends on each line, for
+    /// code blocks shown without their fences.
+    ///
+    /// Defaults to [`BackgroundFill::Content`], which shades the code itself
+    /// and nothing past the end of each line.
+    #[must_use]
+    pub const fn code_fill(mut self, fill: BackgroundFill) -> Self {
+        self.code_fill = fill;
         self
     }
 
     /// Set the markdown element override stylesheet.
     #[must_use]
-    pub const fn style_sheet(mut self, sheet: MarkdownStyleSheet) -> Self {
+    pub fn style_sheet(mut self, sheet: MarkdownStyleSheet) -> Self {
         self.style_sheet = sheet;
-        self
+        self.resolved()
     }
 
     /// Format the markdown into a consistent style.
@@ -313,6 +359,7 @@ impl Formatter {
         let hr_options = HrOptions {
             style: self.hr_style,
         };
+        let code_background = self.code_background();
         let render_options = RenderOptions {
             width: self.width,
             terminal_width: self.terminal_width,
@@ -320,8 +367,9 @@ impl Formatter {
             hr_options: &hr_options,
             theme: &self.theme,
             default_background: options.default_background.as_ref(),
-            inline_code_bg: self.inline_code_bg.as_ref(),
-            style_sheet: &self.style_sheet,
+            markup: &self.markup,
+            code_background: code_background.as_ref(),
+            style_sheet: &self.sheet,
             indent: options.indent,
             content: options.content,
         };
@@ -402,6 +450,9 @@ impl Formatter {
     /// Render a single code line with syntax highlighting and optional
     /// background.
     ///
+    /// Where the code block is shown on a background of its own, a line without
+    /// highlighting is written in the theme's plain foreground.
+    ///
     /// `start_column` is the visual column the line's first character sits at,
     /// so a background that fills to a fixed column stops in the right place.
     /// Pass `0` for a line rendered at the left margin.
@@ -412,15 +463,120 @@ impl Formatter {
         background: Option<&DefaultBackground>,
         start_column: usize,
     ) -> String {
-        let highlighted = if let Some(saved) = state.highlight.take() {
-            let mut hl = self.resume_code_highlighter(saved);
-            let result = hl.highlight(line).unwrap_or_else(|_| line.to_string());
-            state.highlight = Some(hl.save());
-            result
-        } else {
-            line.to_string()
+        let code_background = self.code_background();
+        let highlighted = match state.highlight.take() {
+            Some(saved) => {
+                let mut hl = self.resume_code_highlighter(saved);
+                let result = hl.highlight(line).unwrap_or_else(|_| line.to_string());
+                state.highlight = Some(hl.save());
+                result
+            }
+            None if code_background.is_some() => plain_code(line, &self.theme),
+            None => line.to_string(),
         };
-        apply_line_background(&highlighted, background, start_column)
+
+        code_background.map_or_else(
+            || apply_line_background(&highlighted, background, start_column),
+            |code_background| shade_code(&highlighted, &code_background, start_column),
+        )
+    }
+
+    /// Render the opening line of a streamed code block.
+    ///
+    /// `opening` is the raw opening fence line (fence plus info string), and
+    /// `language` is the info string alone.
+    /// When rendered on a shaded background, the line displays `language` in
+    /// place of the fence (or is blank when `language` is empty).
+    /// `start_column` is the visual column the line starts at; see
+    /// [`render_code_line`].
+    ///
+    /// [`render_code_line`]: Self::render_code_line
+    #[must_use]
+    pub fn render_code_block_start(
+        &self,
+        opening: &str,
+        language: &str,
+        background: Option<&DefaultBackground>,
+        start_column: usize,
+    ) -> String {
+        let Some(code_background) = self.code_background() else {
+            return self.render_code_fence(
+                &self.styled_fence(opening, background),
+                background,
+                start_column,
+            );
+        };
+        if language.is_empty() {
+            return shade_code("\n", &code_background, start_column);
+        }
+
+        let label = self
+            .sheet
+            .code_block
+            .label
+            .wrap(language, &state_with_background(Some(&code_background)));
+        shade_code(&format!("{label}\n"), &code_background, start_column)
+    }
+
+    /// Render the line that closes a streamed code block.
+    ///
+    /// Where the code block is shown on a background of its own, the line is on
+    /// that background too, and empty in place of the fence.
+    /// `start_column` is the visual column the line sits at; see
+    /// [`render_code_line`].
+    ///
+    /// [`render_code_line`]: Self::render_code_line
+    #[must_use]
+    pub fn render_code_block_end(
+        &self,
+        fence: &str,
+        background: Option<&DefaultBackground>,
+        start_column: usize,
+    ) -> String {
+        self.code_background().map_or_else(
+            || {
+                self.render_code_fence(
+                    &self.styled_fence(fence, background),
+                    background,
+                    start_column,
+                )
+            },
+            |code_background| shade_code("\n", &code_background, start_column),
+        )
+    }
+
+    /// Format a `source`-mode code fence line (with trailing newline), styling
+    /// the fence with `delimiter` and any info string with `code_block.label`.
+    fn styled_fence(&self, line: &str, background: Option<&DefaultBackground>) -> String {
+        let info = line.trim_start_matches(['`', '~']);
+        let fence = &line[..line.len() - info.len()];
+        let base = state_with_background(background);
+
+        let mut out = self.sheet.delimiter.wrap(fence, &base);
+        if !info.is_empty() {
+            out.push_str(&self.sheet.code_block.label.wrap(info, &base));
+        }
+        out.push('\n');
+        out
+    }
+
+    /// Return the code block background when blocks are rendered without
+    /// fences, or `None` when fences are kept (in `source` mode or when no
+    /// background color is configured).
+    fn code_background(&self) -> Option<DefaultBackground> {
+        if self.markup.code_block.is_source() {
+            return None;
+        }
+
+        let color = self
+            .sheet
+            .code_block
+            .background
+            .and_then(ElementColor::color)?;
+        Some(DefaultBackground {
+            color,
+            fill: self.code_fill,
+        })
     }
 
     /// Apply optional background to a code fence line.
@@ -496,6 +652,14 @@ fn ends_with_tight_list<'a>(root: &'a comrak::nodes::AstNode<'a>) -> bool {
     )
 }
 
+/// Build an [`AnsiState`] with only `background` active.
+fn state_with_background(background: Option<&DefaultBackground>) -> AnsiState {
+    AnsiState {
+        background: background.map(DefaultBackground::param),
+        ..AnsiState::default()
+    }
+}
+
 /// Render an inter-block separator (blank line) with optional background fill.
 /// Used between blocks and after closing code fences.
 ///
@@ -513,7 +677,7 @@ pub fn render_separator(background: Option<&DefaultBackground>) -> String {
         return "\n".to_string();
     }
 
-    format!("\x1b[{}m{fill}\x1b[49m\n", bg.param)
+    format!("\x1b[{}m{fill}\x1b[49m\n", bg.param())
 }
 
 /// Apply an optional default background to content, injecting the background
@@ -531,7 +695,8 @@ pub fn apply_line_background(
     let Some(bg) = background else {
         return content.to_string();
     };
-    let bg_esc = format!("\x1b[{}m", bg.param);
+    let param = bg.param();
+    let bg_esc = format!("\x1b[{param}m");
 
     let lines: Vec<&str> = content.split('\n').collect();
     let mut out = String::new();
@@ -570,11 +735,45 @@ pub fn apply_line_background(
 
         // A line that dropped the background leaves the fill running under
         // whatever the line left active, so re-assert it first.
-        if !background_survives(line, &bg.param) {
+        if !background_survives(line, &param) {
             out.push_str(&bg_esc);
         }
         out.push_str(&fill);
     }
+    out
+}
+
+/// Shade whole lines of code with `background`, leaving it closed after the
+/// last of them.
+///
+/// `start_column` is the visual column each line's first character sits at.
+pub(crate) fn shade_code(
+    content: &str,
+    background: &DefaultBackground,
+    start_column: usize,
+) -> String {
+    if content.is_empty() {
+        return String::new();
+    }
+
+    let mut out = apply_line_background(content, Some(background), start_column);
+
+    // Content that ends on a line break is followed by escapes alone: the
+    // background, opened for a line the content does not have, and whatever
+    // closes the content's own colors. Every attribute is closed ahead of the
+    // line break already, so they go: left in, the background would shade
+    // whatever is written next.
+    if let Some(end) = out.rfind('\n')
+        && ansi::visible_text(&out[end + 1..]).is_empty()
+    {
+        out.truncate(end + 1);
+        return out;
+    }
+
+    if !out.ends_with(RESET) {
+        out.push_str(RESET);
+    }
+
     out
 }
 
@@ -598,6 +797,53 @@ fn background_survives(line: &str, param: &str) -> bool {
     state.background.as_deref() == Some(param)
 }
 
+/// Wrap unhighlighted code lines in the theme's default foreground color.
+///
+/// Rendered code blocks sit on the theme's background, so unhighlighted code
+/// uses the theme's foreground to preserve contrast.
+/// Each line opens the foreground without closing it because [`shade_code`]
+/// resets attributes at the end of every line.
+/// Returns `code` unchanged when the theme uses the terminal's default
+/// foreground.
+pub(crate) fn plain_code(code: &str, theme: &Theme) -> String {
+    let style = Highlighter::new(theme).get_default();
+    if terminal_color(style.foreground).is_none() {
+        return code.to_owned();
+    }
+
+    LinesWithEndings::from(code)
+        .map(|line| escape_tokens(&[(style, line)]))
+        .collect()
+}
+
+/// Format highlighted syntect tokens with ANSI foreground escape sequences.
+///
+/// Tokens using the terminal's default foreground emit [`FG_END`] to close any
+/// preceding token's color.
+pub(crate) fn escape_tokens(tokens: &[(TokenStyle, &str)]) -> String {
+    let mut out = String::new();
+    for &(style, text) in tokens {
+        match terminal_color(style.foreground) {
+            // An RGB color goes through syntect, which blends a translucent
+            // foreground with the token's background.
+            Some(Color::Rgb { .. }) => {
+                out.push_str(&as_24_bit_terminal_escaped(&[(style, text)], false));
+            }
+            Some(color) => {
+                out.push_str("\x1b[");
+                out.push_str(&color.fg_param());
+                out.push('m');
+                out.push_str(text);
+            }
+            None => {
+                out.push_str(FG_END);
+                out.push_str(text);
+            }
+        }
+    }
+    out
+}
+
 /// Saved state from a [`CodeHighlighter`], allowing it to be suspended and
 /// resumed across borrow boundaries.
 struct SavedHighlightState {
@@ -617,7 +863,7 @@ impl<'a> CodeHighlighter<'a> {
     /// Highlight a single line of code.
     fn highlight(&mut self, line: &str) -> Result<String, syntect::Error> {
         let ranges = self.hl.highlight_line(line, &SYNTAXES)?;
-        let mut escaped = syntect::util::as_24_bit_terminal_escaped(&ranges, false);
+        let mut escaped = escape_tokens(&ranges);
         escaped.push_str("\x1b[0m");
         Ok(escaped)
     }

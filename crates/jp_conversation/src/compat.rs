@@ -37,7 +37,8 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(AppConfig::schema);
 /// Deserialize a [`PartialAppConfig`] from a raw JSON value, tolerating schema
 /// changes.
 ///
-/// 1. Strips unknown fields using the current [`AppConfig`] schema.
+/// 1. Moves values stored under removed keys to the keys that replaced them,
+///    then strips unknown fields using the current [`AppConfig`] schema.
 /// 2. Repairs field values whose accepted spelling has changed.
 /// 3. Deserializes, dropping each field the failure names and retrying, until
 ///    the value parses or nothing is left to drop.
@@ -49,9 +50,10 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(AppConfig::schema);
 /// Used for both the base config snapshot (`base_config.json`) and config delta
 /// events in the event stream.
 pub fn deserialize_partial_config(mut value: Value) -> PartialAppConfig {
-    // Run before `strip_unknown_fields` so the legacy key is migrated rather
+    // Run before `strip_unknown_fields` so the legacy keys are migrated rather
     // than stripped as unknown.
     migrate_plugin_shutdown_timeout(&mut value);
+    migrate_inline_code_background(&mut value);
 
     let stripped = strip_unknown_fields(&mut value, &SCHEMA);
     if stripped.count() > 0 {
@@ -168,6 +170,36 @@ fn migrate_plugin_shutdown_timeout(value: &mut Value) {
 
     if let Some(defaults) = defaults {
         defaults.entry("shutdown_timeout_secs").or_insert(timeout);
+    }
+}
+
+/// Migrate `style.inline_code.background` to
+/// `style.markdown.elements.inline_code.bg`.
+///
+/// Preserves any value already present at the new key and removes the legacy
+/// `style.inline_code` table.
+fn migrate_inline_code_background(value: &mut Value) {
+    let Some(style) = value.get_mut("style").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let Some(Value::Object(mut inline_code)) = style.remove("inline_code") else {
+        return;
+    };
+    let Some(background) = inline_code.remove("background").filter(|v| !v.is_null()) else {
+        return;
+    };
+
+    let element = style
+        .entry("markdown")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .map(|markdown| markdown.entry("elements").or_insert_with(|| json!({})))
+        .and_then(Value::as_object_mut)
+        .map(|elements| elements.entry("inline_code").or_insert_with(|| json!({})))
+        .and_then(Value::as_object_mut);
+
+    if let Some(element) = element {
+        element.entry("bg").or_insert(background);
     }
 }
 

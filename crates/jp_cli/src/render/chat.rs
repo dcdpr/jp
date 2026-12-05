@@ -58,6 +58,7 @@ use jp_config::style::{
 use jp_conversation::event::ChatResponse;
 use jp_md::{
     buffer::{Buffer, Event, Fixups},
+    display::{DisplayMode, DisplayOverrides},
     format::{CodeBlockState, Formatter, TerminalOptions, render_separator},
     theme,
 };
@@ -72,7 +73,7 @@ use jp_term::{
 use tracing::warn;
 
 use super::tool::output_lines;
-use crate::format::sanitize_mode;
+use crate::format::{markdown, sanitize_mode};
 
 /// The kind of content last pushed into the renderer.
 ///
@@ -191,7 +192,11 @@ impl WindowBlock {
 /// text).
 pub struct ChatRenderer {
     buffer: Buffer,
-    formatter: Formatter,
+    /// Formatter for transcript output.
+    ///
+    /// Boxed because `Formatter` owns a syntax theme and full element
+    /// stylesheet, keeping `ChatRenderer` small on the stack.
+    formatter: Box<Formatter>,
     printer: Arc<Printer>,
     /// Which flow this renderer belongs to, deciding the channel its turn
     /// framing goes out on.
@@ -227,7 +232,7 @@ pub struct ChatRenderer {
     ///
     /// `None` when this renderer never opens a window: in a replay, or with
     /// `style.reasoning.window.rows` off.
-    window_formatter: Option<Formatter>,
+    window_formatter: Option<Box<Formatter>>,
     /// How long reasoning chrome stays off screen after it is claimed.
     region_delay: Duration,
     /// The blank-line separator owed before the next rendered content, if any.
@@ -274,10 +279,18 @@ pub struct ChatRenderer {
 impl ChatRenderer {
     pub fn new(printer: Arc<Printer>, config: StyleConfig, flow: RenderFlow) -> Self {
         let pretty = printer.pretty_printing_enabled();
-        let formatter = formatter_from_config(&config, pretty, printer.output_width().columns());
-        let window_formatter = (flow == RenderFlow::Live
-            && config.reasoning.window.rows.is_enabled())
-        .then(|| formatter_from_config(&config, pretty, printer.chrome_columns()));
+        let formatter = transcript_formatter(&config, &printer);
+        // The window shades each of its rows to the edge itself, so the
+        // formatter colors only the text.
+        let window_formatter =
+            (flow == RenderFlow::Live && config.reasoning.window.rows.is_enabled()).then(|| {
+                formatter_from_config(
+                    &config,
+                    pretty,
+                    printer.chrome_columns(),
+                    BackgroundFill::Content,
+                )
+            });
         // Configure the printer's bounded-latency controller from the
         // typewriter style. `max_latency = 0` (the default) leaves the
         // controller disabled, preserving the original static per-character
@@ -618,7 +631,7 @@ impl ChatRenderer {
         let window = &self.config.reasoning.window;
         let region = self.claim_reasoning_region(window.timer, output_lines(window.rows));
         if let Some(background) = self.reasoning_background() {
-            region.background().set(&background.param);
+            region.background().set(background.param());
         }
 
         self.reasoning_block = Some(ReasoningBlock::Window(WindowBlock {
@@ -845,8 +858,9 @@ impl ChatRenderer {
                 }
                 self.code_block = Some(self.active_formatter().begin_code_block(language));
                 let bg = self.terminal_options(0).default_background;
-                let rendered = self.active_formatter().render_code_fence(
-                    &format!("{event}\n"),
+                let rendered = self.active_formatter().render_code_block_start(
+                    &event.to_string(),
+                    language,
                     bg.as_ref(),
                     indent,
                 );
@@ -878,11 +892,9 @@ impl ChatRenderer {
                 // visual flow of the list, so we emit the fence on
                 // its own and let the next event handle its own
                 // separation.
-                let mut rendered = self.active_formatter().render_code_fence(
-                    &format!("{fence}\n"),
-                    bg.as_ref(),
-                    indent,
-                );
+                let mut rendered =
+                    self.active_formatter()
+                        .render_code_block_end(&fence, bg.as_ref(), indent);
                 if indent == 0 {
                     rendered.push_str(&render_separator(bg.as_ref()));
                 }
@@ -1044,23 +1056,13 @@ impl ChatRenderer {
     }
 
     /// The full-width background fill configured for reasoning content, if any.
-    ///
-    /// A terminal gets the erase-to-end-of-line escape: it follows the real
-    /// edge, so a window resized part-way through a response still shades whole
-    /// lines, and it leaves no trailing spaces in a copied selection.
-    /// A width declared by the caller pads with real spaces instead, because a
-    /// host that lays out its own sub-window (an `fzf` preview pane) drops the
-    /// erase, leaving the shading to stop at the last character.
     fn reasoning_background(&self) -> Option<DefaultBackground> {
         self.config
             .reasoning
             .background
             .map(|color| DefaultBackground {
-                param: crate::format::color_to_bg_param(color),
-                fill: match self.printer.output_width() {
-                    OutputWidth::Declared(width) => BackgroundFill::Column(usize::from(width)),
-                    OutputWidth::Terminal(_) | OutputWidth::Unknown => BackgroundFill::Terminal,
-                },
+                color: markdown::color(color),
+                fill: region_fill(self.printer.output_width()),
             })
     }
 
@@ -1414,9 +1416,7 @@ impl ChatRenderer {
         self.end_reasoning_block();
         self.cancel_reasoning_timer();
         self.buffer = Buffer::new();
-        let pretty = self.printer.pretty_printing_enabled();
-        self.formatter =
-            formatter_from_config(&self.config, pretty, self.printer.output_width().columns());
+        self.formatter = transcript_formatter(&self.config, &self.printer);
         self.last_content_kind = None;
         self.set_response_kind(None);
         self.pending_separator = None;
@@ -1573,15 +1573,45 @@ fn wrap_width(config: &StyleConfig, terminal_width: Option<u16>) -> usize {
     }
 }
 
+/// How far a background that shades whole lines extends on each of them.
+///
+/// A terminal gets the erase-to-end-of-line escape: it follows the real edge,
+/// so a window resized part-way through a response still shades whole lines,
+/// and it leaves no trailing spaces in a copied selection.
+/// A width declared by the caller pads with real spaces instead, because a host
+/// that lays out its own sub-window (an `fzf` preview pane) drops the erase,
+/// leaving the shading to stop at the last character.
+fn region_fill(width: OutputWidth) -> BackgroundFill {
+    match width {
+        OutputWidth::Declared(width) => BackgroundFill::Column(usize::from(width)),
+        OutputWidth::Terminal(_) | OutputWidth::Unknown => BackgroundFill::Terminal,
+    }
+}
+
+/// Build the formatter for content written to the transcript on stdout.
+fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatter> {
+    let width = printer.output_width();
+
+    formatter_from_config(
+        config,
+        printer.pretty_printing_enabled(),
+        width.columns(),
+        region_fill(width),
+    )
+}
+
 /// Build a markdown formatter from the style config.
 ///
 /// `terminal_width` bounds blocks that can't be soft-wrapped (tables); `None`
 /// leaves them at their natural width.
+/// `code_fill` is how far the background of a code block extends on each line,
+/// when code blocks are shown on one.
 fn formatter_from_config(
     config: &StyleConfig,
     pretty: bool,
     terminal_width: Option<u16>,
-) -> Formatter {
+    code_fill: BackgroundFill,
+) -> Box<Formatter> {
     let theme_name = if pretty {
         config.markdown.theme.as_deref()
     } else {
@@ -1593,19 +1623,30 @@ fn formatter_from_config(
         warn!("Unknown theme {name:?} in `style.markdown.theme`, falling back to the default.");
     }
 
-    Formatter::with_width(wrap_width(config, terminal_width))
+    // Rendered mode relies on ANSI styling to replace markdown syntax.
+    // Unstyled output (piped or redirected) always uses `Source`, ignoring
+    // display overrides.
+    let (display_mode, display_overrides) = if pretty {
+        (
+            markdown::display_mode(config.markdown.display),
+            markdown::display_overrides(&config.markdown),
+        )
+    } else {
+        (DisplayMode::Source, DisplayOverrides::default())
+    };
+
+    let formatter = Formatter::with_width(wrap_width(config, terminal_width))
         .terminal_width(terminal_width.map_or(0, usize::from))
         .table_max_column_width(config.markdown.table_max_column_width)
         .table_continuation_edge(config.markdown.table_continuation_edge)
         .theme(theme_name)
         .pretty_hr(pretty && config.markdown.hr_style.is_line())
-        .inline_code_bg(
-            config
-                .inline_code
-                .background
-                .map(crate::format::color_to_bg_param),
-        )
-        .style_sheet(crate::format::markdown_style_sheet(&config.markdown))
+        .display_mode(display_mode)
+        .display_overrides(display_overrides)
+        .code_fill(code_fill)
+        .style_sheet(markdown::style_sheet(&config.markdown));
+
+    Box::new(formatter)
 }
 
 #[cfg(test)]
