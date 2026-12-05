@@ -75,4 +75,79 @@ content on disk after the call returns.
 Add a second case that cancels in the retry session and asserts the original
 content is restored.
 
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-05T04:05:09Z
+
+A second defect in the same config block: a deprecated key written in it is
+dropped without a message when the conversation already has a value for the
+setting.
+
+Found while deprecating `style.inline_code.background` in favor of
+`style.markdown.elements.inline_code.bg` (RFD 084), the only key
+`PartialAppConfig::migrate_deprecated` moves so far.
+
+## Reproduce
+
+1. Use a conversation whose config sets
+   `style.markdown.elements.inline_code.bg`, to `236` say.
+
+2. Run a bare `jp q` and add this to the config block:
+
+   ```toml
+   [style.inline_code]
+   background = 240
+   ```
+
+3. Send the query.
+
+4. No config delta is recorded for the block, and the conversation keeps `236`.
+
+Two neighbouring cases work.
+The same value written under the current key
+(`[style.markdown.elements.inline_code]`, `bg = 240`) is recorded, and so is the
+deprecated key on a conversation that has no value for the setting.
+
+All three cases were confirmed by a throwaway test that passed the parsed block
+to `config_pipeline::override_to_record`.
+They were not run through `jp query`.
+
+## Cause
+
+A deprecated key is moved to its replacement one configuration layer at a time
+(`migrate_deprecated`), so that precedence between layers does not depend on
+which key a layer was written with.
+Each config file, each `--cfg` and `JP_CFG_*` assignment, and each stored
+conversation config is migrated on its own.
+The config block is a layer as well, and `edit_query` returns it as parsed
+(`crates/jp_cli/src/editor.rs`, the `toml::from_str::<PartialAppConfig>` on the
+block).
+
+`Query::run_locked` passes the block to `override_to_record`, which merges it
+over the conversation's partial and compares the two resolved configs.
+The merged partial holds both keys, since they are different fields.
+`jp_config::util::build` then migrates the merged partial as if it were one
+layer, and within one layer the current key wins.
+The merged config resolves to the conversation's own value, compares equal to
+the config before the merge, and the block is dropped as changing nothing.
+
+## Fix
+
+Call `migrate_deprecated()` on the parsed block in `edit_query`.
+The retry loop this ticket asks for wraps that parse, so both changes touch the
+same lines.
+
+The other direct parses of a `PartialAppConfig` in non-test code need no change.
+`reconcile_config_block` re-renders the stored block for the editor,
+`parse_seed` reads a seed that holds the model and its reasoning only, and
+`cmd/init.rs` reads `user.name`.
+
+A test should drive `edit_query` with a scripted editor that writes the
+deprecated key into the block, then assert that the returned partial holds the
+value under `style.markdown.elements.inline_code.bg` and nothing under the
+deprecated key.
+
 [RFD 080]: ../rfd/080-editor-as-a-config-source.md
