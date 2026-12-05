@@ -33,17 +33,17 @@ Per RFD 001, a draft replaced before Discussion is deleted.
 ## Open questions
 
 Both drafts read against [RFD 084] as built: its key names, the values `fg` and
-`bg` accept, its migration of `style.inline_code.background`, and what a light
+`bg` accept, its removal of `style.inline_code.background`, and what a light
 terminal shows in each display mode.
 That leaves two questions, which the drafts list and the merged draft has to
 answer:
 
 - How palette roles replace or feed RFD 084's two presets.
-  The rendered preset colors headings and links by the terminal's own palette
-  entries, which already follow the terminal's color scheme, and derives the
-  colors of code from the syntax theme.
-- Whether rendered inline code keeps a foreground of its own once the terminal's
-  scheme is known.
+  The presets color headings and links by the terminal's own palette entries,
+  which already follow the terminal's color scheme, and derive the colors of
+  code from the syntax theme.
+- Whether inline code keeps a foreground of its own once the terminal's scheme
+  is known.
   D57's readability rule keeps the terminal's foreground there, and D57 lists
   setting it from the theme as a rejected alternative.
 

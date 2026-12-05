@@ -5,15 +5,15 @@
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-05-12
 - **Extends**: [RFD 004]
-- **Summary**: Renders terminal markdown with formatted output by default and
-  adds `style.markdown.elements.*` settings for per-element styling.
+- **Summary**: Styles terminal markdown source by default, adds a rendered
+  display mode, and adds `style.markdown.elements.*` for per-element styling.
 
 ## Summary
 
 This RFD gives terminal markdown two display modes and a stylesheet.
-`rendered` (the default) replaces markdown syntax characters with formatted
-terminal output; `source` preserves the raw markdown syntax with terminal
-styling applied.
+`source` (the default) keeps every markdown syntax character, dims it, and
+styles the text it marks; `rendered` replaces the syntax characters with
+formatted terminal output.
 A `MarkdownStyleSheet` in `jp_md` holds a structured `Style` for every element
 the renderer styles, and `style.markdown.elements.*` overrides one element at a
 time: its colors and text attributes, its marker text, or its display mode.
@@ -56,6 +56,10 @@ The styling already says what those characters say, so in a terminal they add
 characters to read without adding information.
 [glamour], the renderer behind `gh pr view`, shows the alternative: styled text
 with the syntax characters omitted.
+But prose copied out of the terminal into a markdown document is a common use of
+JP's output, and it only stays markdown while the characters are there.
+So the characters stay by default, dimmed so the text they mark stands out, and
+the glamour look is a setting away.
 
 ## Design
 
@@ -63,26 +67,30 @@ with the syntax characters omitted.
 
 `style.markdown.display` selects how markdown is shown in a terminal.
 
-| Element                                    | `source`                             | `rendered` (default)                                                          |
-| ------------------------------------------ | ------------------------------------ | ----------------------------------------------------------------------------- |
-| Strong, emphasis, underline, strikethrough | delimiters kept, styled              | style only                                                                    |
-| Inline code                                | backticks, on the theme's background | padded span in the code colors                                                |
-| Heading                                    | `#` marker, bold                     | `h1` without a marker, lower levels with a dim one; `h1` to `h3` colored      |
-| Bullet list item                           | `-`                                  | dim `•`                                                                       |
-| Task list item                             | `- [ ]`, `- [x]`                     | `☐`, `☑` in place of the bullet                                               |
-| Blockquote                                 | `>`                                  | dim `│`                                                                       |
-| Code block                                 | fences and info string               | shaded block: a line with the language, the code, an empty line               |
-| Link                                       | `[label](url)`                       | underlined label, then the dim URL in parentheses unless the label is the URL |
-| Table                                      | markdown table                       | `│` between columns and a line under a bold header, without an outer border   |
-| Thematic break                             | as `hr_style` draws it               | the same, dim                                                                 |
+| Element                                    | `source` (default)                                           | `rendered`                                                                    |
+| ------------------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Strong, emphasis, underline, strikethrough | dim delimiters around the styled text                        | style only                                                                    |
+| Inline code                                | dim backticks, in the code colors                            | padded span in the code colors                                                |
+| Heading                                    | dim `#` marker; bold, `h1` to `h3` colored                   | `h1` without a marker, lower levels with a dim one; the same colors           |
+| Bullet list item                           | dim `-`                                                      | dim `•`                                                                       |
+| Task list item                             | dim `-`, then `[ ]`, `[x]`                                   | `☐`, `☑` in place of the bullet                                               |
+| Blockquote                                 | dim `>`                                                      | dim `│`                                                                       |
+| Code block                                 | dim fences, the language in the code color                   | shaded block: a line with the language, the code, an empty line               |
+| Link                                       | `[label](url)`: dim brackets, blue underlined label, dim URL | underlined label, then the dim URL in parentheses unless the label is the URL |
+| Table                                      | markdown table: dim pipes, bold header                       | a box with a line around every cell                                           |
+| Thematic break                             | as `hr_style` draws it, dim                                  | the same                                                                      |
 
 Text copied from `source` output is still valid markdown; text copied from
 `rendered` output is not.
 In exchange, `rendered` output shows nothing that the styling already conveys.
 
-- **Code blocks and tables keep their line count.** The shaded block has a line
-  where each fence was, and the table keeps the line under its header, so both
-  take the same number of lines in either mode.
+- **Code blocks keep their line count.** The shaded block has a line where each
+  fence was, so it takes the same number of lines in either mode.
+- **Tables keep their column widths.** The box puts a `│` and a space on either
+  side of every cell, as the markdown table does with `|`, so a cell wraps at
+  the same place in both.
+  The box takes more lines: one above, one below, and one between each pair of
+  rows.
 - **A link's URL stays on screen.** The label is the author's choice of words,
   and in an assistant's reply the author is untrusted ([RFD 096]).
   A label reading `github.com` over a link to another host is only caught while
@@ -100,7 +108,7 @@ In exchange, `rendered` output shows nothing that the styling already conveys.
 
 ```toml
 [style.markdown]
-display = "rendered" # rendered | source
+display = "source" # source | rendered
 
 [style.markdown.elements.heading.h1]
 fg = "#fb4934"
@@ -118,13 +126,17 @@ text = ""
 text = "-"
 fg = "#83a598"
 
-# Inline code between its backticks, whatever `display` says.
+# Inline code as a padded span, whatever `display` says.
 [style.markdown.elements.inline_code]
-display = "source"
+display = "rendered"
 bg = "#3c3836"
 
 [style.markdown.elements.table]
-display = "source"
+display = "rendered"
+
+# Syntax characters as bright as the text around them.
+[style.markdown.elements.delimiter]
+intensity = "inherit"
 
 [style.markdown.elements.math]
 fg = "yellow"
@@ -151,7 +163,7 @@ There are three kinds of key:
 
 | Element                                                                                                               | Keys                                                 |
 | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `heading.h1` to `h6`, `ordered_marker`, `math`, `thematic_break`, `blockquote.body`                                   | style keys                                           |
+| `heading.h1` to `h6`, `ordered_marker`, `math`, `thematic_break`, `blockquote.body`, `delimiter`                      | style keys                                           |
 | `heading_marker.h1` to `h6`, `bullet_marker`, `blockquote.marker`, `task_checkbox.checked`, `task_checkbox.unchecked` | style keys, `text`                                   |
 | `strong`, `emph`, `underline`, `strikethrough`, `inline_code`                                                         | style keys, `display`                                |
 | `code_block`                                                                                                          | `display`, `bg`, and `label` with style keys         |
@@ -160,8 +172,13 @@ There are three kinds of key:
 
 A key an element has no use for, such as `strong.text`, is rejected.
 
-`style.inline_code.background` is a deprecated name of
-`style.markdown.elements.inline_code.bg` (see "Deprecated keys").
+`delimiter` styles the syntax characters around an element shown as source:
+`**`, `*`, `~~`, `__`, backticks, code fences, and the brackets of a link.
+They are written outside the style of the text they mark, so `**` is dim rather
+than bold.
+
+`style.inline_code.background` is replaced by
+`style.markdown.elements.inline_code.bg` (see "Removed keys").
 
 ### `jp_md` API
 
@@ -211,6 +228,7 @@ pub struct MarkdownStyleSheet {
     pub blockquote: BlockquoteStyles,      // marker, body
     pub link: LinkStyles,                  // label, url
     pub thematic_break: Style,
+    pub delimiter: Style,                  // syntax characters shown as source
     pub strong: Style,
     pub emph: Style,
     pub underline: Style,
@@ -260,13 +278,14 @@ change, and the renderer reads only those:
 - **`Markup`**, the characters every element is written with: what the display
   mode chooses, with `DisplayOverrides` on top.
 - **The effective `MarkdownStyleSheet`**, built in four steps:
-  1. The source preset: bold headings and strong text, italic emphasis,
-     underlined and struck-through text, inline code on the theme's background,
-     and quoted text in the theme's gutter color.
-  2. The rendered preset, laid over the source preset: colors for `h1` to `h3`,
-     dim markers, the code colors for inline code and the code block label, a
-     blue underlined link label, a dim URL, a dim rule, dim table lines, and a
-     bold table header.
+  1. The source preset: bold headings with `h1` to `h3` colored, dim markers and
+     delimiters, bold strong text, italic emphasis, underlined and
+     struck-through text, inline code and the code block label in the code
+     colors, quoted text in the theme's gutter color, a blue underlined link
+     label with a dim URL, a dim rule, dim table borders, and a bold table
+     header.
+  2. The rendered preset, laid over the source preset: a dim code block label,
+     since the label line stands in for the fence that source shows dim.
   3. Each element takes its style from the preset of the mode it is shown in,
      which is the formatter's mode unless the element has a `display` of its
      own.
@@ -274,8 +293,8 @@ change, and the renderer reads only those:
      An attribute set to inherit replaces the preset's value like any other,
      which is what drops it.
 
-The rendered preset names its colors by the terminal's own palette entries, so
-headings and links follow the user's color scheme.
+The presets name their colors by the terminal's own palette entries, so headings
+and links follow the user's color scheme.
 Code is the exception, because it sits on a background: its foreground and
 background both come from the syntax theme, so the two stay readable together
 whatever the terminal's colors are.
@@ -351,14 +370,23 @@ For example:
   styles no element through a fixed SGR constant.
 - **Code blocks.** A rendered code block is written as raw lines on the code
   background: the label line, the highlighted code, and an empty line.
+  Inside a blockquote or a list item, the label and closing lines open with the
+  line prefix, quote bar included, as the fences do in source; the code lines
+  open with as many spaces, so copied code has no markers.
+  The band starts after the prefix on every line.
   The streaming helpers that the chat renderer drives line by line
   (`render_code_block_start`, `render_code_line`, `render_code_block_end`)
   produce the same lines.
-- **Tables.** The table formatter draws on one of two grids.
-  The lines grid has no outer border, so it spends three columns per inner
-  delimiter where the pipes grid spends three per column plus one, and column
-  fitting accounts for the difference.
-  A continuation line of a wrapped row turns every `│` into `┆`.
+- **Tables.** The table formatter draws on one of two grids, the markdown pipes
+  or the box.
+  Both spend three columns per cell and one to close the row, so column fitting
+  gives a cell the same width in each.
+  In the markdown table a header cell is truncated with `…`, so the line under
+  the header stays directly beneath it, and a continuation line of a wrapped row
+  opens with `┆`; the box wraps its header and needs no marker.
+  A cell is rendered on the region's background without a fill, and the table's
+  escapes take no columns, so a region filled to a fixed column fills every row
+  to it.
 - **Streaming.** Paragraph streaming ([RFD 089]) advances only at an inline
   ground state, so a streamed chunk never ends inside a delimiter pair, and
   leaving the delimiters out does not change which prefix of a paragraph is
@@ -404,30 +432,19 @@ Plugin output takes the stylesheet and stays in source mode.
 chrome owned by `jp_cli` (role headers, the reasoning timer, tool-call labels,
 progress indicators) keeps its existing styling path.
 
-### Deprecated keys
+### Removed keys
 
-`style.inline_code.background` is the deprecated name of
-`style.markdown.elements.inline_code.bg`.
-It is still read, and its value moves to the current key one configuration layer
-at a time (`PartialAppConfig::migrate_deprecated`):
+`style.inline_code.background` is replaced by
+`style.markdown.elements.inline_code.bg`, and the `style.inline_code` section is
+gone.
+A config file, `--cfg` argument, or `JP_CFG_*` variable that still names it is
+rejected like any other unknown key.
 
-- each config file, before it is merged with the files it extends and the files
-  that extend it;
-- each `--cfg KEY=VALUE` and `JP_CFG_*` assignment, where assigning or clearing
-  the deprecated key assigns or clears the current one;
-- each config a conversation stored, when it is read.
-
-Migrating a layer on its own keeps precedence independent of the key the layer
-was written with.
-`--cfg style.inline_code.background=240` overrides a workspace config that sets
-the current key, and a conversation that stored the deprecated key keeps its
-color after the config files move to the current one.
-Within one layer that sets both, the current key wins.
-
-`jp_config::util::build` migrates once more for partials built directly rather
-than merged from per-file layers, so a resolved `AppConfig` never holds a value
-under the deprecated key.
-A warning naming the replacement is logged once per process.
+Stored conversations are the exception, since their configs cannot be edited by
+hand.
+When a conversation's stored config is read, `jp_conversation::compat` moves a
+value under the old key to the new one, keeping a value already there, before
+the config is deserialized.
 
 ## Drawbacks
 
@@ -435,9 +452,9 @@ A warning naming the replacement is logged once per process.
   its emphasis, link, and code markup, and a rendered table does not parse as
   one.
   `display = "source"`, for everything or for one element, is the way back.
-- **The default changes for everyone.** Every user sees different output after
-  upgrading, including when replaying a conversation created before the setting
-  existed.
+- **Source output looks different after upgrading.** Its characters are
+  unchanged, so copied text is the same, but syntax characters are dim and
+  headings, inline code, and links are colored.
 - **Rendered output leans on the terminal.** With the syntax characters gone, a
   terminal that does not draw dim, italic, or 24-bit color loses distinctions
   that `source` output still carries in its characters.
@@ -448,8 +465,8 @@ A warning naming the replacement is logged once per process.
   `pop_style` across comrak's pre-order and post-order traversal, which is
   harder to audit visually than symmetric `START`/`END` constant pairs.
   The debug assertion in `finish` catches a mismatch.
-- **A deprecated key stays in the schema.** `style.inline_code.background` is
-  read until it is removed, and every configuration layer is checked for it.
+- **A removed key breaks old config files.** A config file or command line that
+  sets `style.inline_code.background` fails to load until it names the new key.
 - **A large config schema.** `style.markdown.elements.*` adds about 200 leaf
   keys.
 
@@ -574,9 +591,11 @@ All four phases are implemented.
 
 - Add `jp_md::display` with `DisplayMode`, `DisplayOverrides`, and the resolved
   `Markup`, and the rendered preset.
-- Render code blocks (in one call and streamed), links, tables, and task items
-  for `DisplayMode::Rendered`.
-- Add `style.markdown.display`, defaulting to `rendered`, and
+- Render code blocks (in one call and streamed), links, tables as a box, and
+  task items for `DisplayMode::Rendered`.
+- Style source output: dim syntax characters through the `delimiter` slot, and
+  the colors of headings, inline code, and links.
+- Add `style.markdown.display`, defaulting to `source`, and
   `style.markdown.elements.*` with `PartialConfigDelta`, `FillDefaults`,
   `AssignKeyValue`, and `ToPartial`.
 - Add `jp_cli::format::markdown` and use it from the chat renderer and plugin
@@ -602,44 +621,18 @@ Depends on Phase 1.
 
 Depends on Phase 2.
 
-### Phase 4: Deprecate `style.inline_code.background`
+### Phase 4: Remove `style.inline_code.background`
 
-Hard removal is out of scope for this RFD: stored conversation
-`base_config.json` snapshots and event deltas already contain
-`style.inline_code.background`, and
-`jp_conversation::compat::strip_unknown_fields` strips fields absent from the
-schema before deserializing, which would silently drop the override on load.
-Instead, this phase replaces the Phase-1 CLI bridge with a config-layer alias:
-
-- Keep `style.inline_code.background` as a schema field on `InlineCodeConfig`,
-  documented as deprecated, so config files and stored conversations that set it
-  still load.
-- Move its value to `style.markdown.elements.inline_code.bg` one configuration
-  layer at a time (see "Deprecated keys").
-  This covers config files, `--cfg style.inline_code.background=...`,
-  `JP_CFG_STYLE_INLINE_CODE_BACKGROUND`, and stored conversation base configs
-  and config delta events.
-- Add `ConfigLoader::load_layers` to `schematic`, which returns the parsed files
-  without merging them, so each can be migrated first.
-- Retire the Phase-1 `formatter_from_config` bridge for
-  `style.inline_code.background`, since the value already lives at the new key
-  when the formatter helper runs.
-- Log a warning naming the replacement key, once per process.
+- Remove `InlineCodeConfig` and the `style.inline_code` section, and the Phase-1
+  bridge in `formatter_from_config`.
+- Rewrite the old key to `style.markdown.elements.inline_code.bg` in
+  `jp_conversation::compat`, for stored conversation base configs and config
+  delta events, keeping a value already at the new key.
 - Record the mapping (`style.inline_code.background` ->
   `style.markdown.elements.inline_code.bg` and
   `JP_CFG_STYLE_INLINE_CODE_BACKGROUND` ->
-  `JP_CFG_STYLE_MARKDOWN_ELEMENTS_INLINE_CODE_BG`) in the commit that deprecates
+  `JP_CFG_STYLE_MARKDOWN_ELEMENTS_INLINE_CODE_BG`) in the commit that removes
   the key, which is where the change log is generated from.
-
-The field carries no `#[deprecated]` attribute.
-The attribute would mark the key in the schema, but nothing in JP's schema
-export reads that mark, and it turns every use of the field into a compiler
-warning.
-
-Hard removal of `InlineCodeConfig::background` is deferred to a follow-up RFD or
-release once the alias has been in place long enough to migrate, with
-`--cfg=NONE` (RFD 038) as the recovery path if broken config prevents JP from
-starting.
 
 Depends on Phase 2.
 

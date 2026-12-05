@@ -31,14 +31,9 @@ This causes two failures:
 1. **Code is drawn for a dark terminal.** Code takes its colors from
    `style.markdown.theme`, which defaults to `gruvbox-dark`, and nothing asks
    what background the terminal has.
-   What a light terminal shows depends on the display mode ([RFD 084]):
-
-   - In `rendered` display, code sets a foreground and a background from the
-     theme, so it stays readable but is drawn as dark spans and bands.
-   - In `source` display, inline code sets the theme's background without a
-     foreground, so it is written in the terminal's dark text on a dark span.
-     A test in `jp_md` pins that output: ``Hello
-     \x1b[48;2;34;34;34m`World`\x1b[49m!``.
+   In both display modes ([RFD 084]), code sets a foreground and a background
+   from the theme, so it stays readable, but on a light terminal it is drawn as
+   dark spans and bands.
 
 2. **Syntax-highlighted tool output is garbled on non-truecolor terminals.**
    Apple Terminal sets `TERM=xterm-256color` without `COLORTERM` and does not
@@ -196,10 +191,8 @@ when the scheme is known.
 If a user explicitly configures `bg` without `fg` on a scope, JP respects that
 override and does not inject a fallback `fg`.
 
-Two elements set a background as of [RFD 084].
-Rendered code, inline and in a block, sets a foreground with it under any
-scheme, and so meets the rule already.
-Inline code in `source` display sets the background alone.
+Two elements set a background as of [RFD 084]: inline code and the code block.
+Both set a foreground with it under any scheme, and so meet the rule already.
 
 ### Configuration Surface
 
@@ -263,7 +256,7 @@ intensity = "bold"
   palette defined under `style.theme.palettes`.
   `style.inline_code.background` has given way to
   `style.markdown.elements.inline_code.bg`: [RFD 084] added the element and
-  reads the older key as a deprecated name for it.
+  removed the older key.
 - **Terminal capability overrides:** `style.terminal` holds only
   rendering-target capability overrides (`color_depth` and `background`), so it
   sits as a sibling to future frontend target sections rather than acting as a
@@ -272,9 +265,12 @@ intensity = "bold"
 Restructuring `style` is an intentional breaking change.
 Because config structs reject unknown fields, the loader explicitly maps the
 previous keys instead of ignoring them.
-[RFD 084] maps `style.inline_code.background` this way already, one
-configuration layer at a time (`PartialAppConfig::migrate_deprecated`), and the
-keys this RFD moves follow the same mechanism.
+[RFD 084] set the precedent for a removed key: config files and the command line
+reject `style.inline_code.background` like any unknown key, and only stored
+conversations, which cannot be edited by hand, have it rewritten to the new key
+when read (`jp_conversation::compat`).
+Whether the keys this RFD moves follow the same rule or are mapped in every
+layer is open.
 
 ### Data Flow
 
@@ -451,15 +447,15 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
   project, and already a transitive dependency.
 - **How palette roles meet [RFD 084]'s presets.** RFD 084 ships one preset per
   display mode.
-  Its rendered preset colors headings and links by the terminal's own palette
-  entries, which already follow the terminal's color scheme, and derives the
-  colors of code from the syntax theme.
+  Both color headings and links by the terminal's own palette entries, which
+  already follow the terminal's color scheme, and derive the colors of code from
+  the syntax theme.
   This RFD's default stylesheet maps scopes to the palette roles of the active
   theme, and has to say which of those colors it replaces.
 - **Inline code under a known scheme.** With a known scheme, the readability
   rule keeps the terminal's foreground for an element that sets a background.
-  RFD 084's rendered inline code takes a foreground of its own from the syntax
-  theme, which also tells it apart from the text around it.
+  RFD 084's inline code takes a foreground of its own from the syntax theme in
+  both display modes, which also tells it apart from the text around it.
   Whether a known scheme drops that foreground is undecided.
 
 ## Implementation Plan
@@ -522,8 +518,8 @@ dozen lines of code) to avoid the copyleft licenses of `tinted-builder`
   future RFD 075 revision may define a broader trust-boundary policy.
 - [RFD 084]: Markdown display modes and element styling.
   D57 extends it by reusing its `Style` and stylesheet design, adapting the SGR
-  it emits to the terminal's depth in the terminal sink, reusing its migration
-  of deprecated keys, and sharing the node-major `style` configuration layout.
+  it emits to the terminal's depth in the terminal sink, following its handling
+  of removed keys, and sharing the node-major `style` configuration layout.
   Promoting this draft adds the `Extended by` back-link to RFD 084.
 - [RFD 096]: Terminal output sanitization for untrusted content.
   RFD 096 neutralizes untrusted content where it enters the render pipeline,

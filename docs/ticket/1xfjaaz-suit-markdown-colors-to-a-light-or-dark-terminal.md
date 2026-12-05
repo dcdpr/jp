@@ -9,8 +9,8 @@
 - **Label**: relevant-rfd=084
 - **Label**: type=feature
 
-Rendered markdown takes the colors of code from `style.markdown.theme`, which
-defaults to `gruvbox-dark`.
+Markdown takes the colors of code from `style.markdown.theme`, which defaults to
+`gruvbox-dark`, in both display modes.
 On a light terminal that draws code blocks as dark bands and inline code as dark
 spans.
 They stay readable, since code sets a foreground with its background, but they
@@ -31,9 +31,6 @@ JP never asks what background the terminal has.
 ## What does not
 
 - A user on a light terminal has to know to set the theme.
-- In `source` display, inline code sets a background and no foreground: on a
-  light terminal that is the terminal's dark text on the theme's dark
-  background.
 
 ## Design
 

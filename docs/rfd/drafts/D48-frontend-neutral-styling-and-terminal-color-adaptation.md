@@ -34,10 +34,8 @@ Conflating these concerns causes two user-visible bugs:
 - Code is drawn for a dark terminal.
   `jp_md` takes the colors of code from a dark syntax theme whatever the
   terminal's background is.
-  On a light terminal, `rendered` display ([RFD 084]) draws code as dark spans
-  and bands.
-  In `source` display, inline code sets a dark background while inheriting the
-  terminal's black foreground, producing black text on a near-black background.
+  On a light terminal, both display modes ([RFD 084]) draw code as dark spans
+  and bands, readable but the wrong way round for the terminal.
 - Syntax-highlighted output breaks in 256-color terminals.
   Multiple components emit `38;2;r;g;b` and `48;2;r;g;b` truecolor sequences
   without checking what the terminal supports.
@@ -281,9 +279,9 @@ This RFD preserves that model while adjusting the crate boundaries:
 - `jp_style` owns the shared style types, which move out of `jp_md::style`, and
   palettes, whereas `syntect::Theme` stays in `jp_md`.
 - Palette roles join the values `fg` and `bg` accept.
-- Config loading maps the deprecated `style.inline_code.background` key to
-  `style.markdown.elements.inline_code.bg`, as RFD 084 does already, one
-  configuration layer at a time.
+- `style.inline_code.background` is gone: RFD 084 replaced it with
+  `style.markdown.elements.inline_code.bg`, and rewrites it only in stored
+  conversations.
 - RFD 084's presets color headings and links by the terminal's own palette
   entries and derive the colors of code from the syntax theme.
   How palette roles replace or feed those colors is open (see Risks and Open
@@ -309,10 +307,10 @@ This RFD preserves that model while adjusting the crate boundaries:
 ### Set an inline-code foreground only
 
 Setting an explicit foreground color whenever inline code sets a background
-fixes the immediate readability bug on light terminals, and [RFD 084]'s
-`rendered` display does so.
-It leaves inline code in `source` display as it is, code drawn in a dark theme's
-colors on a light terminal, and 256-color terminals broken.
+fixes the immediate readability bug on light terminals, and [RFD 084] does so in
+both display modes.
+It leaves code drawn in a dark theme's colors on a light terminal, and 256-color
+terminals broken.
 
 ### Emit ANSI 256 colors everywhere
 
@@ -369,18 +367,18 @@ JP.
   conversation deltas.
   Both keys must remain supported as aliases before being removed from the
   schema.
-  [RFD 084] made the first a deprecated name of
-  `style.markdown.elements.inline_code.bg`; `style.markdown.theme` has no alias
-  yet.
+  [RFD 084] removed the first, rewriting it to
+  `style.markdown.elements.inline_code.bg` in stored conversations only;
+  `style.markdown.theme` has no alias yet.
 - **Scope naming**: Markdown scopes follow [RFD 084], whereas CLI chrome scopes
   should start with a minimal set covering elements JP already renders.
 - **Bootstrap output**: Errors emitted before configuration loads remain
   unthemed, using plain text or minimal ANSI that is readable on any terminal.
 - **Palette roles and [RFD 084]'s presets**: RFD 084 ships one preset per
   display mode.
-  Its rendered preset colors headings and links by the terminal's own palette
-  entries, which already follow the terminal's color scheme, and derives the
-  colors of code from the syntax theme.
+  Both color headings and links by the terminal's own palette entries, which
+  already follow the terminal's color scheme, and derive the colors of code from
+  the syntax theme.
   How palette roles replace or feed those colors is undecided.
 
 ## Implementation Plan
@@ -407,8 +405,7 @@ This phase fixes truecolor output in 256-color terminals and can merge before
 - Pass the resolved `ColorScheme` to the CLI markdown renderer in `jp_md`.
 - Ensure default styles that set a background color also set a foreground color
   (or omit the background) when `ColorScheme` is unknown.
-  [RFD 084]'s rendered code already does, inline and in a block.
-  Inline code in `source` display does not.
+  [RFD 084]'s code already does, inline and in a block, in both display modes.
 - Add snapshot tests for inline code and code blocks under light and unknown
   color schemes.
 
@@ -422,9 +419,8 @@ This phase fixes black-on-dark code on light terminals.
 - Align [RFD 084]'s markdown element tree and its two presets with `jp_style`.
 - Keep `syntect::Theme` selection in `jp_md` or CLI formatter construction
   rather than `jp_style`.
-- Add a config alias for `style.markdown.theme`, the way [RFD 084] made
-  `style.inline_code.background` a deprecated name of
-  `style.markdown.elements.inline_code.bg`.
+- Move `style.markdown.theme` to its new key, handling stored conversations the
+  way [RFD 084] handled `style.inline_code.background`.
 
 This phase depends on Phase 2.
 
