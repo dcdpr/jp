@@ -693,11 +693,10 @@ pub struct TableStyleConfig {
     ///
     /// If unset, follows `style.markdown.display`.
     ///
-    /// - `rendered`: Separate columns with `│` and draw a `─` horizontal rule
-    ///   under the header row.
+    /// - `rendered`: Draw a box with a line around every cell, rows included.
     /// - `source`: Render a markdown table with `|` around every cell.
     ///
-    /// Both modes occupy the same number of lines.
+    /// A cell wraps at the same width in both modes.
     pub display: Option<MarkdownDisplay>,
 
     /// Table border characters, dim by default.

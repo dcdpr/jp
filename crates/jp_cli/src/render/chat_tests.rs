@@ -1603,7 +1603,7 @@ fn rendered_display_streams_task_items_with_checkboxes() {
 }
 
 #[test]
-fn rendered_display_draws_a_table_with_lines() {
+fn rendered_display_draws_a_table_as_a_box() {
     let (mut renderer, out, _err) = create_renderer_with_rendered_display();
 
     renderer.render_response(&ChatResponse::Message {
@@ -1612,7 +1612,10 @@ fn rendered_display_draws_a_table_with_lines() {
     renderer.flush();
     renderer.printer.flush();
 
-    assert_eq!(strip_ansi(&out.lock()), "a   │ b\n────┼────\nc   │ d\n\n");
+    assert_eq!(
+        strip_ansi(&out.lock()),
+        "┌─────┬─────┐\n│ a   │ b   │\n├─────┼─────┤\n│ c   │ d   │\n└─────┴─────┘\n\n"
+    );
 }
 
 /// An element with a display of its own is shown that way inside rendered

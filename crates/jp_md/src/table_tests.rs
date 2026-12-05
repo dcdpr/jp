@@ -262,26 +262,24 @@ fn test_truncate_closes_open_ansi_state() {
 
 #[test]
 fn test_fit_columns_unbounded_keeps_natural_widths() {
-    assert_eq!(fit_columns(&[5, 10], 0, None, Grid::Pipes), vec![5, 10]);
+    assert_eq!(fit_columns(&[5, 10], 0, None), vec![5, 10]);
 }
 
 #[test]
 fn test_fit_columns_applies_cap_without_budget() {
-    assert_eq!(fit_columns(&[50, 10], 40, None, Grid::Pipes), vec![40, 10]);
+    assert_eq!(fit_columns(&[50, 10], 40, None), vec![40, 10]);
 }
 
 #[test]
 fn test_fit_columns_raises_narrow_columns_to_minimum() {
     // The separator row needs three dashes to read as one.
-    assert_eq!(fit_columns(&[1, 0], 0, None, Grid::Pipes), vec![3, 3]);
+    assert_eq!(fit_columns(&[1, 0], 0, None), vec![3, 3]);
 }
 
 #[test]
 fn test_fit_columns_leaves_fitting_table_alone() {
     // 7 columns of chrome + 30 of content fits in 80.
-    assert_eq!(fit_columns(&[10, 20], 0, Some(80), Grid::Pipes), vec![
-        10, 20
-    ]);
+    assert_eq!(fit_columns(&[10, 20], 0, Some(80)), vec![10, 20]);
 }
 
 #[test]
@@ -289,39 +287,31 @@ fn test_fit_columns_spends_surplus_on_the_wide_column() {
     // The three short columns keep their natural width and donate the rest of
     // the 47-column content budget to the prose column, rather than all four
     // being narrowed to an equal share.
-    assert_eq!(fit_columns(&[5, 5, 5, 60], 0, Some(60), Grid::Pipes), vec![
-        5, 5, 5, 32
-    ]);
+    assert_eq!(fit_columns(&[5, 5, 5, 60], 0, Some(60)), vec![5, 5, 5, 32]);
 }
 
 #[test]
 fn test_fit_columns_splits_evenly_when_every_column_is_wide() {
-    assert_eq!(fit_columns(&[40, 40, 40], 0, Some(40), Grid::Pipes), vec![
-        10, 10, 10
-    ]);
+    assert_eq!(fit_columns(&[40, 40, 40], 0, Some(40)), vec![10, 10, 10]);
 }
 
 #[test]
 fn test_fit_columns_gives_remainder_to_leftmost_columns() {
     // 32 columns of content across 3 columns: 11, 11, 10.
-    assert_eq!(fit_columns(&[40, 40, 40], 0, Some(42), Grid::Pipes), vec![
-        11, 11, 10
-    ]);
+    assert_eq!(fit_columns(&[40, 40, 40], 0, Some(42)), vec![11, 11, 10]);
 }
 
 #[test]
 fn test_fit_columns_shrinks_below_the_cap() {
     // The cap takes the first column to 40, then the budget takes it to 19.
-    assert_eq!(fit_columns(&[100, 4], 40, Some(30), Grid::Pipes), vec![
-        19, 4
-    ]);
+    assert_eq!(fit_columns(&[100, 4], 40, Some(30)), vec![19, 4]);
 }
 
 #[test]
 fn test_fit_columns_overflows_rather_than_going_below_the_minimum() {
     // Six columns cannot fit in 20 at any width; a 3-column minimum is more
     // useful than a single character each.
-    assert_eq!(fit_columns(&[20; 6], 0, Some(20), Grid::Pipes), vec![3; 6]);
+    assert_eq!(fit_columns(&[20; 6], 0, Some(20)), vec![3; 6]);
 }
 
 #[test]
@@ -329,7 +319,7 @@ fn test_fit_columns_treats_an_exhausted_budget_as_the_minimum_layout() {
     // A known budget with nothing left over is not the same as an unknown one:
     // the columns collapse to the minimum instead of springing back to their
     // natural widths.
-    assert_eq!(fit_columns(&[20, 30], 0, Some(0), Grid::Pipes), vec![3, 3]);
+    assert_eq!(fit_columns(&[20, 30], 0, Some(0)), vec![3, 3]);
 }
 
 fn rendered_table(formatter: Formatter, input: &str) -> String {
@@ -339,77 +329,112 @@ fn rendered_table(formatter: Formatter, input: &str) -> String {
         .unwrap()
 }
 
+/// Both grids put a delimiter and a space on either side of every cell, so a
+/// table narrowed to fit the terminal wraps its cells at the same place in
+/// either.
 #[test]
-fn test_lines_grid_adds_a_delimiter_between_columns_only() {
-    assert_eq!(Grid::Pipes.chrome(1), 4);
-    assert_eq!(Grid::Pipes.chrome(3), 10);
-    assert_eq!(Grid::Lines.chrome(1), 0);
-    assert_eq!(Grid::Lines.chrome(3), 6);
+fn test_a_cell_wraps_at_the_same_place_in_a_box_and_a_markdown_table() {
+    let input = "| a | b |\n|---|---|\n| x | one two three four |\n";
+    let narrow = || Formatter::with_width(0).terminal_width(20);
+
+    assert_eq!(
+        ansi::visible_text(&narrow().format_terminal(input).unwrap()),
+        concat!(
+            "| a   | b          |\n",
+            "|-----|------------|\n",
+            "| x   | one two    |\n",
+            "┆     | three four |\n",
+        )
+    );
+    assert_eq!(
+        ansi::visible_text(&rendered_table(narrow(), input)),
+        concat!(
+            "┌─────┬────────────┐\n",
+            "│ a   │ b          │\n",
+            "├─────┼────────────┤\n",
+            "│ x   │ one two    │\n",
+            "│     │ three four │\n",
+            "└─────┴────────────┘\n",
+        )
+    );
 }
 
 #[test]
-fn test_fit_columns_spends_what_the_lines_grid_leaves_free() {
-    // 34 columns of content across 3 columns, where pipes leave 30.
-    assert_eq!(fit_columns(&[40, 40, 40], 0, Some(40), Grid::Lines), vec![
-        12, 11, 11
-    ]);
-}
-
-#[test]
-fn test_lines_grid_fits_the_budget() {
+fn test_a_box_fits_the_budget() {
     let input = "| Alpha heading | Beta heading | Gamma heading |\n| --- | --- | --- |\n| first \
                  cell content | second cell content | third cell content |\n";
     let rendered = rendered_table(Formatter::with_width(0).terminal_width(40), input);
 
-    // The rule spans the table, so it fills the budget; no line exceeds it.
+    // The top line spans the table, so it fills the budget; no line exceeds it.
     let widths: Vec<usize> = rendered.lines().map(ansi::visual_width).collect();
-    assert_eq!(widths.get(1), Some(&40), "{rendered}");
+    assert_eq!(widths.first(), Some(&40), "{rendered}");
     assert_eq!(widths.iter().max(), Some(&40), "{rendered}");
 }
 
 #[test]
-fn test_lines_grid_marks_a_continuation_line_at_every_delimiter() {
-    let input = "| Name | Desc | N |\n| --- | --- | --- |\n| a | one two three | 1 |\n";
+fn test_a_box_draws_a_line_between_rows_and_none_inside_a_wrapped_one() {
+    let input =
+        "| Name | Desc | N |\n| --- | --- | --- |\n| a | one two three | 1 |\n| b | x | 2 |\n";
     let rendered = rendered_table(Formatter::with_width(0).table_max_column_width(9), input);
 
     assert_eq!(
         ansi::visible_text(&rendered),
-        "Name │ Desc      │ N\n─────┼───────────┼────\na    │ one two   │ 1\n     ┆ three     ┆\n"
+        concat!(
+            "┌──────┬───────────┬─────┐\n",
+            "│ Name │ Desc      │ N   │\n",
+            "├──────┼───────────┼─────┤\n",
+            "│ a    │ one two   │ 1   │\n",
+            "│      │ three     │     │\n",
+            "├──────┼───────────┼─────┤\n",
+            "│ b    │ x         │ 2   │\n",
+            "└──────┴───────────┴─────┘\n",
+        )
     );
 }
 
 #[test]
-fn test_lines_grid_continuation_marker_can_be_disabled() {
-    let input = "| Name | Desc | N |\n| --- | --- | --- |\n| a | one two three | 1 |\n";
-    let rendered = rendered_table(
-        Formatter::with_width(0)
-            .table_max_column_width(9)
-            .table_continuation_edge(false),
-        input,
-    );
+fn test_a_box_wraps_its_header_instead_of_truncating_it() {
+    let input = "| Alpha heading | N |\n| --- | --- |\n| a | 1 |\n";
+    let rendered = rendered_table(Formatter::with_width(0).table_max_column_width(8), input);
 
     assert_eq!(
         ansi::visible_text(&rendered),
-        "Name │ Desc      │ N\n─────┼───────────┼────\na    │ one two   │ 1\n     │ three     │\n"
+        concat!(
+            "┌──────────┬─────┐\n",
+            "│ Alpha    │ N   │\n",
+            "│ heading  │     │\n",
+            "├──────────┼─────┤\n",
+            "│ a        │ 1   │\n",
+            "└──────────┴─────┘\n",
+        )
     );
 }
 
 #[test]
-fn test_lines_grid_aligns_cells_without_alignment_markers() {
+fn test_a_box_aligns_cells_without_alignment_markers() {
     let input = "| Left | Center | Right |\n| :--- | :---: | ---: |\n| a | b | c |\n";
     let rendered = rendered_table(Formatter::with_width(0), input);
 
     assert_eq!(
         ansi::visible_text(&rendered),
-        "Left │ Center │ Right\n─────┼────────┼──────\na    │   b    │     c\n"
+        concat!(
+            "┌──────┬────────┬───────┐\n",
+            "│ Left │ Center │ Right │\n",
+            "├──────┼────────┼───────┤\n",
+            "│ a    │   b    │     c │\n",
+            "└──────┴────────┴───────┘\n",
+        )
     );
 }
 
 #[test]
-fn test_lines_grid_draws_a_single_column_without_delimiters() {
+fn test_a_box_of_one_column() {
     let rendered = rendered_table(Formatter::with_width(0), "| Name |\n| --- |\n| a |\n");
 
-    assert_eq!(ansi::visible_text(&rendered), "Name\n────\na\n");
+    assert_eq!(
+        ansi::visible_text(&rendered),
+        "┌──────┐\n│ Name │\n├──────┤\n│ a    │\n└──────┘\n"
+    );
 }
 
 #[test]

@@ -67,13 +67,10 @@ pub struct MarkdownConfig {
     /// Defaults to `40`.
     /// Set to `0` to leave columns as wide as their content.
     ///
-    /// Body cells exceeding their column's width are wrapped over multiple
-    /// lines.
-    /// A line continuing the row above is marked with `┆`, so a wrapped row
-    /// reads as one row rather than several.
-    /// A header cell is truncated with `…` rather than wrapped, so the line
-    /// under the header stays directly beneath it, and a table shown as
-    /// `source` survives being copied out of the terminal into a markdown
+    /// Cells exceeding their column's width are wrapped over multiple lines.
+    /// In a table shown as `source`, a header cell is truncated with `…`
+    /// instead, so the line under the header stays directly beneath it and the
+    /// table survives being copied out of the terminal into a markdown
     /// document.
     /// A column can end up narrower than this: a table wider than the terminal
     /// has its widest columns narrowed until it fits, so the terminal does not
@@ -86,8 +83,8 @@ pub struct MarkdownConfig {
     #[setting(default = 40)]
     pub table_max_column_width: usize,
 
-    /// Whether the continuation lines of a wrapped table row are marked with
-    /// `┆`.
+    /// Whether a table shown as `source` opens the continuation lines of a
+    /// wrapped row with `┆` in place of `|`.
     ///
     /// Defaults to `true`.
     /// Set to `false` to draw every line of a row alike.
@@ -95,11 +92,9 @@ pub struct MarkdownConfig {
     /// A cell wrapped over several lines otherwise reads as several one-line
     /// rows, since nothing distinguishes the start of a row from the middle of
     /// one.
-    /// In a `rendered` table, the `│` between columns becomes `┆` on a
-    /// continuation line.
-    /// In a table shown as `source`, only the `|` that opens the line does, so
-    /// a table copied out of the terminal into a markdown document still splits
-    /// into the right columns.
+    /// Only the opening `|` changes, so a table copied out of the terminal into
+    /// a markdown document still splits into the right columns.
+    /// A `rendered` table draws a line between rows, and needs no mark.
     #[setting(default = true)]
     pub table_continuation_edge: bool,
 
@@ -134,7 +129,7 @@ pub struct MarkdownConfig {
     ///   fence.
     ///   List items use `•`, blockquotes use `│`, and task items use `☐` or
     ///   `☑` in place of the list bullet.
-    ///   Tables are drawn as a grid of boxes.
+    ///   Tables are drawn as a box, with a line around every cell.
     ///   Level-1 headings omit `#`; lower levels keep dimmed `##`, `###`, and
     ///   so on to distinguish heading depth.
     ///

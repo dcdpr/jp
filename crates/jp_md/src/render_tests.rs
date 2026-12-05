@@ -571,22 +571,30 @@ fn rendered_code_block_in_a_list_item_is_indented_under_it() {
 }
 
 #[test]
-fn rendered_table_is_drawn_with_dim_lines_under_a_bold_header() {
+fn rendered_table_is_a_dim_box_around_a_bold_header() {
     let rendered = render("| a | b |\n|---|---|\n| **x** | `y` |\n");
 
-    assert_eq!(visible_text(&rendered), "a   │ b\n────┼────\nx   │  y \n");
     assert_eq!(
         rendered,
         format!(
-            "\x1b[1ma\x1b[22m   \x1b[2m│\x1b[22m \
-             \x1b[1mb\x1b[22m\n\x1b[2m────┼────\x1b[22m\n\x1b[1mx\x1b[22m   \x1b[2m│\x1b[22m \
-             {CODE_FG}{CODE_BG} y \x1b[39m\x1b[49m\n"
+            concat!(
+                "{DIM}┌─────┬─────┐{UNDIM}\n",
+                "{DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM} \x1b[1mb\x1b[22m   {DIM}│{UNDIM}\n",
+                "{DIM}├─────┼─────┤{UNDIM}\n",
+                "{DIM}│{UNDIM} \x1b[1mx\x1b[22m   {DIM}│{UNDIM} {CODE_FG}{CODE_BG} y \
+                 \x1b[39m\x1b[49m {DIM}│{UNDIM}\n",
+                "{DIM}└─────┴─────┘{UNDIM}\n",
+            ),
+            DIM = DIM,
+            UNDIM = UNDIM,
+            CODE_FG = CODE_FG,
+            CODE_BG = CODE_BG,
         )
     );
 }
 
 #[test]
-fn a_table_takes_the_same_lines_rendered_and_as_source() {
+fn a_table_is_a_markdown_table_as_source_and_a_box_rendered() {
     let input = "| a | b |\n|---|---|\n| c | d |\n| e | f |\n";
 
     assert_eq!(
@@ -595,7 +603,15 @@ fn a_table_takes_the_same_lines_rendered_and_as_source() {
     );
     assert_eq!(
         visible_text(&render(input)),
-        "a   │ b\n────┼────\nc   │ d\ne   │ f\n"
+        concat!(
+            "┌─────┬─────┐\n",
+            "│ a   │ b   │\n",
+            "├─────┼─────┤\n",
+            "│ c   │ d   │\n",
+            "├─────┼─────┤\n",
+            "│ e   │ f   │\n",
+            "└─────┴─────┘\n",
+        )
     );
 }
 
