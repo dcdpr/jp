@@ -312,17 +312,7 @@ fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
         }
     }
 
-    // Each file is a layer of its own. A value under a deprecated key moves to
-    // the key that replaced it before the file is merged, so a file that names
-    // a setting by its deprecated key still overrides a less specific file
-    // that names it by the current one.
-    let mut partial = PartialAppConfig::default();
-    for mut layer in loader.load_layers(&())? {
-        layer.partial.migrate_deprecated();
-        partial.merge(&(), layer.partial)?;
-    }
-
-    Ok(Some(partial))
+    loader.load_partial(&()).map(Some).map_err(Into::into)
 }
 
 /// Read the `[loader]` section from the config file at `path`, without
@@ -441,11 +431,7 @@ pub fn log_load_diagnostics(partial: &PartialAppConfig) {
 /// # Errors
 ///
 /// Can error if partial validation fails.
-pub fn build(mut partial: PartialAppConfig) -> Result<AppConfig, Error> {
-    // Partials built directly (rather than merged from per-file layers) may
-    // still hold deprecated keys; migrate them before finalizing.
-    partial.migrate_deprecated();
-
+pub fn build(partial: PartialAppConfig) -> Result<AppConfig, Error> {
     let mut config = AppConfig::from_partial_with_defaults(partial)?;
 
     // Resolve model aliases so downstream code can assume all model IDs are

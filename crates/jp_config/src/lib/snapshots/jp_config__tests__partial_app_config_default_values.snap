@@ -307,9 +307,6 @@ Ok(
                         Off,
                     ),
                 },
-                inline_code: PartialInlineCodeConfig {
-                    background: None,
-                },
                 markdown: PartialMarkdownConfig {
                     wrap_width: Some(
                         80,

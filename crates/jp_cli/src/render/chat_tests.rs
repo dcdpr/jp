@@ -1,7 +1,7 @@
 use std::io;
 
 use jp_config::{
-    AppConfig, PartialAppConfig,
+    AppConfig,
     style::{
         Sanitization,
         markdown::MarkdownDisplay,
@@ -9,7 +9,6 @@ use jp_config::{
         window_rows::{RowCount, WindowRows},
     },
     types::color::{Color, ElementColor},
-    util::build,
 };
 use jp_printer::{OutputFormat, OutputWidth, SharedBuffer, TerminalCapability};
 use jp_pty::{Screen, Size, Terminal};
@@ -1657,28 +1656,6 @@ fn inherited_and_default_colors_from_the_config_reach_the_output() {
     assert_eq!(
         *out.lock(),
         "\x1b[1mTitle\x1b[22m\n\nRun \x1b[38;2;250;189;47mx\x1b[39m.\n\n"
-    );
-}
-
-/// `style.inline_code.background` is the deprecated name of the inline code
-/// element's background.
-/// A config that sets it still colors inline code.
-#[test]
-fn a_deprecated_inline_code_background_still_colors_inline_code() {
-    let mut partial = PartialAppConfig::new_test();
-    partial.style.inline_code.background = Some(Color::Ansi256(240));
-    let config = build(partial).expect("the fixture config resolves");
-    let (mut renderer, out, _err) = create_renderer_with_config(config);
-
-    renderer.render_response(&ChatResponse::Message {
-        message: "`x`\n\n".into(),
-    });
-    renderer.flush();
-    renderer.printer.flush();
-
-    assert_eq!(
-        *out.lock(),
-        "\x1b[38;2;250;189;47m\x1b[48;5;240m x \x1b[39m\x1b[49m\n\n"
     );
 }
 

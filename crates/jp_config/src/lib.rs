@@ -734,17 +734,6 @@ impl PartialAppConfig {
         <Self as Schematic>::build_schema(SchemaBuilder::default())
     }
 
-    /// Move every value set under a deprecated key to the key that replaced it.
-    ///
-    /// Call this on a single layer, before it is merged with others.
-    /// Layers that all name a setting by its current key merge by the usual
-    /// precedence, whichever key each of them was written with.
-    /// Within one layer, a value under the current key wins over one under the
-    /// deprecated key.
-    pub fn migrate_deprecated(&mut self) {
-        self.style.migrate_deprecated();
-    }
-
     /// Clear the field at `path`, leaving it unset.
     ///
     /// `path` is dot-delimited and names a field the way a `--cfg` key does:

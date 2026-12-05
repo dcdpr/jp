@@ -1542,8 +1542,6 @@ style: StyleConfig
     copy_link?: bool | "off" (aka false) | "full" (aka true) | "osc8"
     file_link?: bool | "off" (aka false) | "full" (aka true) | "osc8"
     line_numbers?: bool
-  inline_code: InlineCodeConfig
-    background: int | string | null
   lock_wait: LockWaitConfig
     delay_secs?: int
     interval_ms?: int

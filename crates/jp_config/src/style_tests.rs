@@ -307,135 +307,17 @@ fn test_markdown_elements_math_assign_and_toml() {
     );
 }
 
-// `style.inline_code.background` is the deprecated name of
-// `style.markdown.elements.inline_code.bg`.
-
-/// Assign `value` to `key` the way `--cfg` does.
-fn assign(partial: &mut PartialAppConfig, key: &str, value: &str) {
-    let kv = KvAssignment::try_from_cli(key, value).unwrap();
-    partial.assign(kv).unwrap();
-}
-
 #[test]
-fn a_deprecated_inline_code_background_moves_to_the_inline_code_element() {
-    let mut partial: PartialAppConfig = toml::from_str(
-        r"
+fn the_removed_inline_code_background_key_is_rejected() {
+    // `style.inline_code.background` was replaced by
+    // `style.markdown.elements.inline_code.bg`. Only stored conversations still
+    // carry the old key, and those are migrated when they are read.
+    let kv = KvAssignment::try_from_cli("style.inline_code.background", "240").unwrap();
+    assert!(PartialAppConfig::default().assign(kv).is_err());
+
+    let toml = r"
         [style.inline_code]
         background = 240
-        ",
-    )
-    .unwrap();
-
-    partial.migrate_deprecated();
-
-    assert_eq!(partial.style.inline_code.background, None);
-    assert_eq!(
-        partial.style.markdown.elements.inline_code.bg,
-        Some(Color::Ansi256(240).into())
-    );
-}
-
-#[test]
-fn the_inline_code_element_wins_over_the_deprecated_key_in_one_layer() {
-    let mut partial: PartialAppConfig = toml::from_str(
-        r"
-        [style.inline_code]
-        background = 240
-
-        [style.markdown.elements.inline_code]
-        bg = 236
-        ",
-    )
-    .unwrap();
-
-    partial.migrate_deprecated();
-
-    assert_eq!(partial.style.inline_code.background, None);
-    assert_eq!(
-        partial.style.markdown.elements.inline_code.bg,
-        Some(Color::Ansi256(236).into())
-    );
-}
-
-#[test]
-fn assigning_the_deprecated_inline_code_background_sets_the_inline_code_element() {
-    let mut partial = PartialAppConfig::default();
-
-    // An assignment replaces what is there, under whichever name it is made.
-    assign(
-        &mut partial,
-        "style.markdown.elements.inline_code.bg",
-        "236",
-    );
-    assign(&mut partial, "style.inline_code.background", "240");
-
-    assert_eq!(partial.style.inline_code.background, None);
-    assert_eq!(
-        partial.style.markdown.elements.inline_code.bg,
-        Some(Color::Ansi256(240).into())
-    );
-
-    assign(
-        &mut partial,
-        "style.markdown.elements.inline_code.bg",
-        "236",
-    );
-    assert_eq!(
-        partial.style.markdown.elements.inline_code.bg,
-        Some(Color::Ansi256(236).into())
-    );
-}
-
-#[test]
-fn a_json_object_naming_the_deprecated_inline_code_background_sets_the_inline_code_element() {
-    let mut partial = PartialAppConfig::default();
-
-    assign(
-        &mut partial,
-        "style:",
-        r#"{"inline_code": {"background": 240}}"#,
-    );
-
-    assert_eq!(partial.style.inline_code.background, None);
-    assert_eq!(
-        partial.style.markdown.elements.inline_code.bg,
-        Some(Color::Ansi256(240).into())
-    );
-}
-
-#[test]
-fn clearing_the_deprecated_inline_code_background_clears_the_inline_code_element() {
-    let mut partial = PartialAppConfig::default();
-    assign(
-        &mut partial,
-        "style.markdown.elements.inline_code.bg",
-        "236",
-    );
-    assign(
-        &mut partial,
-        "style.markdown.elements.inline_code.fg",
-        "red",
-    );
-
-    partial.unset("style.inline_code.background").unwrap();
-
-    assert_eq!(partial.style.markdown.elements.inline_code.bg, None);
-    assert_eq!(
-        partial.style.markdown.elements.inline_code.fg,
-        Some(Color::Ansi256(1).into())
-    );
-}
-
-#[test]
-fn a_resolved_config_holds_a_deprecated_inline_code_background_under_the_element() {
-    let mut partial = PartialAppConfig::new_test();
-    partial.style.inline_code.background = Some(Color::Ansi256(240));
-
-    let config = crate::util::build(partial).unwrap();
-
-    assert_eq!(config.style.inline_code.background, None);
-    assert_eq!(
-        config.style.markdown.elements.inline_code.bg,
-        Some(Color::Ansi256(240).into())
-    );
+    ";
+    assert!(toml::from_str::<PartialAppConfig>(toml).is_err());
 }

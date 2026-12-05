@@ -141,19 +141,42 @@ fn strip_groups_removed_fields_by_the_object_that_held_them() {
 
 #[test]
 fn a_stored_inline_code_background_reads_as_the_inline_code_element() {
-    // `style.inline_code.background` is the deprecated name of the setting. A
-    // stored config is one layer, so the value moves before the layer is
-    // filled from the config files, which may name the setting by its current
-    // key.
+    // `style.inline_code.background` was replaced by
+    // `style.markdown.elements.inline_code.bg`, and conversations stored before
+    // that keep their color.
     let value = json!({ "style": { "inline_code": { "background": 240 } } });
 
     let config = deserialize_partial_config(value);
 
-    assert_eq!(config.style.inline_code.background, None);
     assert_eq!(
         config.style.markdown.elements.inline_code.bg,
         Some(Color::Ansi256(240).into())
     );
+}
+
+#[test]
+fn a_stored_inline_code_element_background_wins_over_the_removed_key() {
+    let value = json!({
+        "style": {
+            "inline_code": { "background": 240 },
+            "markdown": { "elements": { "inline_code": { "bg": 236, "italic": true } } },
+        }
+    });
+
+    let config = deserialize_partial_config(value);
+
+    let element = &config.style.markdown.elements.inline_code;
+    assert_eq!(element.bg, Some(Color::Ansi256(236).into()));
+    assert_eq!(element.italic, Some(true));
+}
+
+#[test]
+fn a_stored_cleared_inline_code_background_sets_nothing() {
+    let value = json!({ "style": { "inline_code": { "background": null } } });
+
+    let config = deserialize_partial_config(value);
+
+    assert_eq!(config.style.markdown.elements.inline_code.bg, None);
 }
 
 #[test]

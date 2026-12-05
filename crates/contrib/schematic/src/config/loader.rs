@@ -150,21 +150,6 @@ impl<T: Config> ConfigLoader<T> {
         Ok(partial)
     }
 
-    /// Load and parse all sources into partial layers, one per source, in the
-    /// order the sources were added.
-    ///
-    /// The layers are not merged, so a caller can adjust each one before
-    /// merging them itself.
-    #[instrument(name = "load_config_layers", skip_all)]
-    pub fn load_layers(
-        &self,
-        context: &<T::Partial as PartialConfig>::Context,
-    ) -> Result<Vec<Layer<T>>, ConfigError> {
-        trace!(config = &self.name, "Loading configuration layers");
-
-        self.parse_into_layers(&self.sources, context)
-    }
-
     /// Set the project root directory, for use within error messages.
     pub fn set_root<P: AsRef<Path>>(&mut self, root: P) -> &mut Self {
         self.root = Some(root.as_ref().to_path_buf());
