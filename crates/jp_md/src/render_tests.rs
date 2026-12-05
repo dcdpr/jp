@@ -1,5 +1,5 @@
 use jp_term::{
-    ansi::visible_text,
+    ansi::{visible_text, visual_width},
     background::{BackgroundFill, DefaultBackground},
 };
 
@@ -589,6 +589,57 @@ fn rendered_table_is_a_dim_box_around_a_bold_header() {
             UNDIM = UNDIM,
             CODE_FG = CODE_FG,
             CODE_BG = CODE_BG,
+        )
+    );
+}
+
+/// The escapes of a table's borders and header take no columns, so a region
+/// filled to a fixed column fills every row of the table to it.
+#[test]
+fn a_table_in_a_region_filled_to_a_column_fills_every_row_to_it() {
+    let options = TerminalOptions {
+        default_background: Some(DefaultBackground {
+            color: Color::Ansi256(236),
+            fill: BackgroundFill::Column(20),
+        }),
+        suppress_trailing_separator: true,
+        ..TerminalOptions::default()
+    };
+
+    for formatter in [
+        Formatter::with_width(0),
+        Formatter::with_width(0).display_mode(DisplayMode::Rendered),
+    ] {
+        let output = formatter
+            .format_terminal_with("| a | b |\n|---|---|\n| c | d |\n", &options)
+            .unwrap();
+        let widths: Vec<usize> = output.lines().map(visual_width).collect();
+
+        assert!(
+            widths.iter().all(|&width| width == 20),
+            "every row is filled to column 20, got {widths:?}: {output:?}"
+        );
+    }
+
+    // Each row keeps the region's background from its first column to the
+    // fill: no cell resets it, and no cell pads itself to the fill column.
+    let output = Formatter::with_width(0)
+        .format_terminal_with("| a | b |\n|---|---|\n| c | d |\n", &options)
+        .unwrap();
+    assert_eq!(
+        output,
+        format!(
+            concat!(
+                "\x1b[48;5;236m{DIM}|{UNDIM} \x1b[1ma\x1b[22m   {DIM}|{UNDIM} \x1b[1mb\x1b[22m   ",
+                "{DIM}|{UNDIM}\x1b[48;5;236m       \x1b[0m\n",
+                "\x1b[48;5;236m{DIM}\x1b[48;5;236m|-----|-----|{UNDIM}\x1b[48;5;236m       \
+                 \x1b[0m\n",
+                "\x1b[48;5;236m{DIM}\x1b[48;5;236m|{UNDIM} c   {DIM}|{UNDIM} d   ",
+                "{DIM}|{UNDIM}\x1b[48;5;236m       \x1b[0m\n",
+                "\x1b[48;5;236m\x1b[48;5;236m                    \x1b[0m",
+            ),
+            DIM = DIM,
+            UNDIM = UNDIM,
         )
     );
 }

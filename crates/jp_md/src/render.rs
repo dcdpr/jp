@@ -797,8 +797,18 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             .terminal_width
             .map(|width| width.saturating_sub(self.writer.prefix.width()));
 
-        if let Some(rendered) = table::format_table(node, self.options, budget) {
-            self.writer.output(&rendered, false)?;
+        let Some(rendered) = table::format_table(node, self.options, budget) else {
+            return Ok(false);
+        };
+
+        // The table carries its own escapes, which take no columns: they go
+        // through the escape path so a fill to a fixed column counts only the
+        // characters a row shows.
+        for segment in ansi::segments(&rendered) {
+            match segment {
+                ansi::Segment::Text(text) => self.writer.output(text, false)?,
+                ansi::Segment::Escape(escape) => self.writer.write_escape(escape)?,
+            }
         }
 
         Ok(false)

@@ -28,7 +28,7 @@ use std::cmp::min;
 use comrak::nodes::{NodeValue, TableAlignment};
 use jp_term::{
     ansi::{self, AnsiState, RESET, Segment},
-    background::DefaultBackground,
+    background::{BackgroundFill, DefaultBackground},
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
@@ -451,36 +451,44 @@ fn extract_table(
 /// Render the inline content of a table cell using the terminal formatter.
 ///
 /// Uses `width: 0` to disable line wrapping inside cells.
+///
+/// The cell is written inside the table's own line, on the table's default
+/// background, so it neither opens that background nor resets it at its end,
+/// and does not fill to the end of the line.
 fn render_cell_content(cell_node: Node<'_>, options: RenderOptions<'_>) -> String {
+    // The cell knows the default background, so an inline element in it
+    // returns to that background rather than to none.
+    let background = options.default_background.map(|bg| DefaultBackground {
+        fill: BackgroundFill::Content,
+        ..bg.clone()
+    });
+
     let mut buf = String::new();
     {
-        // Use TerminalFormatter to render the cell's children.
-        //
         // Wrapping and indent are handled at the cell level, so the nested
-        // renderer runs with both disabled; everything else (theme,
-        // backgrounds, HR style) is inherited.
-        //
-        // Note: `TerminalFormatter` emits a default background escape if one is
-        // set.
+        // renderer runs with both disabled; everything else (theme, styles,
+        // HR style) is inherited.
         let cell_options = RenderOptions {
             width: 0,
             indent: 0,
+            default_background: background.as_ref(),
             ..options
         };
         let mut formatter = TerminalFormatter::new(cell_node, cell_options, &mut buf);
 
-        // format() visits the node and its children.
-        //
-        // `NodeValue::TableCell` is handled by the default case in format_node,
-        // which visits children.
+        // `NodeValue::TableCell` is handled by the default case in
+        // format_node, which visits children.
         let _ = formatter.format(cell_node);
     }
 
-    if buf.ends_with('\n') {
-        buf.pop();
+    let mut cell = buf.strip_suffix('\n').unwrap_or(&buf);
+    if let Some(bg) = &background {
+        let open = format!("\x1b[{}m", bg.param());
+        cell = cell.strip_prefix(open.as_str()).unwrap_or(cell);
+        cell = cell.strip_suffix(RESET).unwrap_or(cell);
     }
 
-    buf
+    cell.to_owned()
 }
 
 /// Pad a cell's rendered content to the target width with the given alignment.
