@@ -55,14 +55,16 @@ include them.
 
 A third addition, seen in the system prompt the model received in a `dev`
 persona conversation on the ACP route (branch `fix-search`, 2026-12-04; no
-`api-request-blob` was retained). The prompt opens with `You are a Claude
-agent, built on Anthropic's Claude Agent SDK.` glued directly to the first
-paragraph of JP's `assistant.system_prompt` ("You are Jean-Pierre, ..."), with
-no separator. The full system prompt then follows after a blank line, starting
-with that paragraph again. Only the first paragraph repeats; the sections
-appear once.
-JP's request path sends the value once: `thread.rs` pushes `system_prompt`
-once, `acp/transcript.rs` joins the system blocks, and `acp/options.rs` sends
-the joined string as `CustomPrompt::Custom`. The prefix is not JP's. Whether
-the value JP sends already holds the paragraph twice is unchecked; the new
-checklist item covers it.
+`api-request-blob` was retained).
+The prompt opens with `You are a Claude agent, built on Anthropic's Claude Agent
+SDK.` glued directly to the first paragraph of JP's `assistant.system_prompt`
+("You are Jean-Pierre, ..."), with no separator.
+The full system prompt then follows after a blank line, starting with that
+paragraph again.
+Only the first paragraph repeats; the sections appear once.
+JP's request path sends the value once: `thread.rs` pushes `system_prompt` once,
+`acp/transcript.rs` joins the system blocks, and `acp/options.rs` sends the
+joined string as `CustomPrompt::Custom`.
+The prefix is not JP's.
+Whether the value JP sends already holds the paragraph twice is unchecked; the
+new checklist item covers it.
