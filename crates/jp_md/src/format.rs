@@ -673,15 +673,14 @@ fn ends_with_tight_list<'a>(root: &'a comrak::nodes::AstNode<'a>) -> bool {
     )
 }
 
-/// `content` with each line opened by `indent` spaces on `background`.
+/// Prepend `indent` spaces (shaded with `background` if set) to each line of
+/// `content`.
 ///
-/// The spaces come ahead of everything on the line, so a code band shaded in
-/// `content` starts after them.
-/// A line with nothing visible on it is left as it is, unless `shaded` says it
-/// carries a band or `background` would shade it, since otherwise its indent
-/// would only be trailing spaces.
-/// What follows the last line break is not a line: it holds the escapes that
-/// close the content, and takes no indent.
+/// Spaces are inserted before all line content so a shaded code block begins
+/// after the indent.
+/// Blank lines are left unindented unless `shaded` or `background` is set,
+/// avoiding trailing whitespace.
+/// Any trailing escape sequences after the final newline are left unindented.
 fn indent_streamed(
     content: &str,
     indent: usize,

@@ -864,11 +864,11 @@ fn get_in_tight_list_item(node: Node<'_>) -> bool {
     false
 }
 
-/// Whether a link can be written as an autolink, `<url>`.
+/// Return `true` if `node` can be formatted as a CommonMark autolink (`<url>`).
 ///
-/// That takes a label that is a single run of text equal to the destination,
-/// and a destination CommonMark reads back from `<...>`: one with a scheme, or
-/// an email address (`mailto:` stripped).
+/// Requires a single text child matching the destination and a destination
+/// CommonMark parses inside `<...>`: either a URI with a scheme or a `mailto:`
+/// email address.
 fn is_autolink(node: Node<'_>, nl: &NodeLink) -> bool {
     if nl.url.is_empty() || !nl.title.is_empty() {
         return false;
@@ -895,8 +895,8 @@ fn is_autolink(node: Node<'_>, nl: &NodeLink) -> bool {
 /// The longest URI scheme a CommonMark autolink accepts.
 const MAX_SCHEME_LEN: usize = 32;
 
-/// Whether `url` opens with a URI scheme as CommonMark's autolinks define it: a
-/// letter, then 1 to 31 letters, digits, `+`, `.`, or `-`, then `:`.
+/// Return `true` if `url` starts with a CommonMark URI scheme: an ASCII letter
+/// followed by 1 to 31 ASCII letters, digits, `+`, `.`, or `-`, then `:`.
 fn has_scheme(url: &str) -> bool {
     let Some((scheme, _)) = url.split_once(':') else {
         return false;

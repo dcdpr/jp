@@ -54,10 +54,11 @@ pub struct LinePrefix {
     /// the line it opens.
     spans: Vec<PrefixSpan>,
 
-    /// For each run pushed, its start in `text` and the background of the block
-    /// it opens, in text order.
+    /// Stack of `(start_offset, background_sgr_param)` pushed for each nested
+    /// block prefix, in text order.
     ///
-    /// The last one is the background every line's prefix is drawn on.
+    /// The innermost entry determines the background behind every line's
+    /// prefix.
     backgrounds: Vec<(usize, Option<String>)>,
 }
 
@@ -858,12 +859,12 @@ impl Write for TerminalWriter<'_> {
     }
 }
 
-/// The attributes `prefix` is drawn with on a line that opens with `attrs`
+/// Compute the [`AnsiState`] for drawing `prefix` on a line where `attrs` is
 /// active.
 ///
-/// The prefix belongs to the block around the text, so it takes the background
-/// of the innermost block that pushed onto it, or `default_background` before
-/// any has, not one an inline element such as inline code sets.
+/// Uses the innermost block background recorded on `prefix` (or
+/// `default_background` if none), ignoring inline backgrounds such as inline
+/// code.
 fn prefix_attrs(
     attrs: &AnsiState,
     prefix: &LinePrefix,

@@ -34,14 +34,13 @@ use tracing::warn;
 /// calls.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(AppConfig::schema);
 
-/// Config keys that were renamed, each with the key that replaced it, as dotted
-/// paths.
+/// Renamed config keys paired with their replacement dotted paths.
 ///
-/// A stored config can still name the old key in two places: as a value, and as
-/// a path a config delta cleared.
-/// [`deserialize_partial_config`] moves the value, and [`current_unset_path`]
-/// renames the cleared path, so a conversation reads the same after the rename
-/// as before it.
+/// Stored configs can still reference an old key as a field value or as an
+/// `unsets` path in a config delta.
+/// [`deserialize_partial_config`] moves stored values and
+/// [`current_unset_path`] rewrites cleared paths so replayed conversations
+/// preserve their settings.
 const RENAMED_KEYS: &[(&str, &str)] = &[
     (
         "plugins.shutdown_timeout_secs",
@@ -164,10 +163,10 @@ fn remove_at_path(value: &mut Value, path: &ErrorPath) -> bool {
     }
 }
 
-/// The path a stored config delta cleared, under the name its key has now.
+/// Map a stored `unsets` path to its current config key.
 ///
-/// A path naming a key in [`RENAMED_KEYS`] becomes the key that replaced it;
-/// any other path is returned as it is.
+/// Paths listed in [`RENAMED_KEYS`] return their replacement key; all other
+/// paths are returned unchanged.
 pub fn current_unset_path(path: String) -> String {
     RENAMED_KEYS
         .iter()
@@ -175,12 +174,12 @@ pub fn current_unset_path(path: String) -> String {
         .map_or(path, |(_, new)| (*new).to_owned())
 }
 
-/// Move each value stored under a key in [`RENAMED_KEYS`] to the key that
-/// replaced it.
+/// Move values stored under keys in [`RENAMED_KEYS`] to their replacement keys.
 ///
-/// A value already at the new key is kept, and a stored `null` is dropped.
-/// Objects the move leaves empty are removed, so nothing is left behind for the
-/// schema walk to report as unknown.
+/// Existing values at the replacement key are preserved, and stored `null`
+/// values are dropped.
+/// Parent objects left empty by the move are removed so the schema walk does
+/// not report them as unknown.
 fn migrate_renamed_keys(value: &mut Value) {
     for (old, new) in RENAMED_KEYS {
         let old: Vec<&str> = old.split('.').collect();
