@@ -53,6 +53,12 @@ pub struct LinePrefix {
     /// A run not listed here is drawn with whatever attributes are active on
     /// the line it opens.
     spans: Vec<PrefixSpan>,
+
+    /// For each run pushed, its start in `text` and the background of the block
+    /// it opens, in text order.
+    ///
+    /// The last one is the background every line's prefix is drawn on.
+    backgrounds: Vec<(usize, Option<String>)>,
 }
 
 impl LinePrefix {
@@ -60,15 +66,19 @@ impl LinePrefix {
     ///
     /// `style` is applied to the run the way [`TerminalWriter::write_marker`]
     /// applies it.
-    pub(crate) fn push(&mut self, text: &str, style: &Style) {
+    /// `background` is the background of the block the run opens, as an SGR
+    /// parameter: every line's prefix is drawn on it, so a quote marker on a
+    /// wrapped line sits on the quote's background as the first one does.
+    pub(crate) fn push(&mut self, text: &str, style: &Style, background: Option<String>) {
+        let start = self.text.len();
         if !style.is_empty() && !text.is_empty() {
-            let start = self.text.len();
             self.spans.push(PrefixSpan {
                 start,
                 end: start + text.len(),
                 style: *style,
             });
         }
+        self.backgrounds.push((start, background));
         self.text.push_str(text);
     }
 
@@ -77,6 +87,7 @@ impl LinePrefix {
         let new_size = self.text.len().saturating_sub(size);
         self.text.truncate(new_size);
         self.spans.retain(|span| span.end <= new_size);
+        self.backgrounds.retain(|(start, _)| *start < new_size);
     }
 
     /// Visual width of the prefix in terminal columns.
@@ -250,6 +261,7 @@ impl<'w> TerminalWriter<'w> {
             prefix: LinePrefix {
                 text: " ".repeat(indent),
                 spans: Vec::new(),
+                backgrounds: Vec::new(),
             },
             column: 0,
             need_cr: 0,
@@ -425,7 +437,11 @@ impl<'w> TerminalWriter<'w> {
         // Re-establish the styling that was active at break_pos for the new
         // line, the prefix on the block's background. Late escapes take it
         // from there.
-        let prefix_attrs = prefix_attrs(&attrs_at_break, self.default_background.as_ref());
+        let prefix_attrs = prefix_attrs(
+            &attrs_at_break,
+            &self.prefix,
+            self.default_background.as_ref(),
+        );
         if prefix_attrs.is_active() {
             self.escapes.push((0, prefix_attrs.restore_sequence()));
         }
@@ -541,7 +557,7 @@ impl<'w> TerminalWriter<'w> {
 
         // `open_line` re-opens `attrs` before the prefix, so that is the state
         // the prefix departs from and returns to.
-        let base = prefix_attrs(&self.attrs, self.default_background.as_ref());
+        let base = prefix_attrs(&self.attrs, &self.prefix, self.default_background.as_ref());
         let mut escapes = vec![(0, self.attrs.transition_to(&base))];
         escapes.extend(self.prefix.escapes(&base));
         escapes.push((self.prefix.text.len(), base.transition_to(&self.attrs)));
@@ -783,7 +799,7 @@ impl<'w> TerminalWriter<'w> {
                 s,
                 background,
                 &self.prefix,
-                &prefix_attrs(&self.attrs, default_background),
+                &prefix_attrs(&self.attrs, &self.prefix, default_background),
             ),
             None => indented_block(s, self.prefix.width(), default_background),
         };
@@ -842,15 +858,24 @@ impl Write for TerminalWriter<'_> {
     }
 }
 
-/// The attributes the line prefix is drawn with on a line that opens with
-/// `attrs` active.
+/// The attributes `prefix` is drawn with on a line that opens with `attrs`
+/// active.
 ///
-/// The prefix belongs to the block around the text, so it takes the block's
-/// background, `default_background`, not one an inline element such as inline
-/// code sets.
-fn prefix_attrs(attrs: &AnsiState, default_background: Option<&DefaultBackground>) -> AnsiState {
+/// The prefix belongs to the block around the text, so it takes the background
+/// of the innermost block that pushed onto it, or `default_background` before
+/// any has, not one an inline element such as inline code sets.
+fn prefix_attrs(
+    attrs: &AnsiState,
+    prefix: &LinePrefix,
+    default_background: Option<&DefaultBackground>,
+) -> AnsiState {
+    let background = prefix.backgrounds.last().map_or_else(
+        || default_background.map(DefaultBackground::param),
+        |(_, background)| background.clone(),
+    );
+
     AnsiState {
-        background: default_background.map(DefaultBackground::param),
+        background,
         ..attrs.clone()
     }
 }

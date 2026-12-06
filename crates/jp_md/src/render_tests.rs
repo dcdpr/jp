@@ -369,6 +369,34 @@ fn rendered_quote_bar_does_not_take_the_style_of_the_text_it_precedes() {
     );
 }
 
+/// A quote whose body has a background of its own draws every marker on it, on
+/// wrapped lines as on the first.
+#[test]
+fn a_quote_marker_keeps_the_body_background_on_wrapped_lines() {
+    let rendered = Formatter::with_width(12)
+        .style_sheet(MarkdownStyleSheet {
+            blockquote: BlockquoteStyles {
+                body: Style {
+                    bg: Some(Color::Ansi256(52).into()),
+                    ..Style::default()
+                },
+                ..BlockquoteStyles::default()
+            },
+            ..MarkdownStyleSheet::default()
+        })
+        .format_terminal("> one two three")
+        .unwrap();
+
+    assert_eq!(
+        rendered,
+        format!(
+            "{QUOTE_FG}\x1b[48;5;52m{DIM}\x1b[39m> {UNDIM}{QUOTE_FG}one \
+             two\x1b[0m\n{QUOTE_FG}\x1b[48;5;52m{DIM}\x1b[39m> \
+             {UNDIM}{QUOTE_FG}three\x1b[39m\x1b[49m\n"
+        )
+    );
+}
+
 #[test]
 fn rendered_quote_bar_repeats_on_the_blank_line_between_paragraphs() {
     let rendered = Formatter::with_width(0)

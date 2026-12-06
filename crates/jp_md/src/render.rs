@@ -302,7 +302,8 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             self.writer.push_style(&style.body)?;
             self.writer.write_marker(&marker, &style.marker)?;
             self.writer.begin_content = true;
-            self.writer.prefix.push(&marker, &style.marker);
+            let background = self.writer.attrs.background.clone();
+            self.writer.prefix.push(&marker, &style.marker, background);
 
             return Ok(());
         }
@@ -390,9 +391,10 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         // Save this item's indent width for popping the prefix on exit, since
         // sibling markers can vary in width (e.g. `9.` vs `10.`).
         let indent = ansi::visual_width(&marker);
+        let background = self.writer.attrs.background.clone();
         self.writer
             .prefix
-            .push(&" ".repeat(indent), &Style::default());
+            .push(&" ".repeat(indent), &Style::default(), background);
         self.item_indents.push(indent);
 
         if let Some((checkbox, style)) = checkbox {
