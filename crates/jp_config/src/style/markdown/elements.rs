@@ -260,12 +260,14 @@ pub struct ElementsConfig {
     pub table: TableStyleConfig,
 }
 
+// `heading_marker` comes ahead of `heading`: an environment key separates its
+// segments with `_`, so `heading` would match `heading_marker_h2_text`.
 element_config!(
     ElementsConfig, PartialElementsConfig,
     leaves: [],
     nested: [
-        heading,
         heading_marker,
+        heading,
         bullet_marker,
         ordered_marker,
         task_checkbox,

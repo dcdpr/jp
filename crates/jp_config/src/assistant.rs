@@ -100,6 +100,11 @@ impl AssignKeyValue for PartialAssistantConfig {
             "" => kv.try_merge_object(self)?,
             "name" => self.name = kv.try_some_string()?,
             "system_prompt" => self.system_prompt = kv.try_some_object_or_from_str()?,
+            // Ahead of `system_prompt`: an environment key separates segments
+            // with `_`, so `system_prompt` would match `system_prompt_sections`.
+            _ if kv.p("system_prompt_sections") => {
+                kv.try_vec_of_nested(self.system_prompt_sections.as_mut())?;
+            }
             // Nested keys (`system_prompt.value`, `.strategy`, `.separator`,
             // `.discard_when_merged`, `.dedup`) address the merge metadata, so
             // an absent value starts as `Merged` rather than the plain-string
@@ -111,9 +116,6 @@ impl AssignKeyValue for PartialAssistantConfig {
                 })
                 .assign(kv)?,
             _ if kv.p("instructions") => kv.try_vec_of_nested(self.instructions.as_mut())?,
-            _ if kv.p("system_prompt_sections") => {
-                kv.try_vec_of_nested(self.system_prompt_sections.as_mut())?;
-            }
             "tool_choice" => self.tool_choice = kv.try_some_from_str()?,
             _ if kv.p("model") => self.model.assign(kv)?,
             _ if kv.p("request") => self.request.assign(kv)?,
