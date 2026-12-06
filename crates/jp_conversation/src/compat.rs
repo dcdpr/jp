@@ -34,6 +34,25 @@ use tracing::warn;
 /// calls.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(AppConfig::schema);
 
+/// Config keys that were renamed, each with the key that replaced it, as dotted
+/// paths.
+///
+/// A stored config can still name the old key in two places: as a value, and as
+/// a path a config delta cleared.
+/// [`deserialize_partial_config`] moves the value, and [`current_unset_path`]
+/// renames the cleared path, so a conversation reads the same after the rename
+/// as before it.
+const RENAMED_KEYS: &[(&str, &str)] = &[
+    (
+        "plugins.shutdown_timeout_secs",
+        "plugins.command.*.shutdown_timeout_secs",
+    ),
+    (
+        "style.inline_code.background",
+        "style.markdown.elements.inline_code.bg",
+    ),
+];
+
 /// Deserialize a [`PartialAppConfig`] from a raw JSON value, tolerating schema
 /// changes.
 ///
@@ -52,8 +71,7 @@ static SCHEMA: LazyLock<Schema> = LazyLock::new(AppConfig::schema);
 pub fn deserialize_partial_config(mut value: Value) -> PartialAppConfig {
     // Run before `strip_unknown_fields` so the legacy keys are migrated rather
     // than stripped as unknown.
-    migrate_plugin_shutdown_timeout(&mut value);
-    migrate_inline_code_background(&mut value);
+    migrate_renamed_keys(&mut value);
 
     let stripped = strip_unknown_fields(&mut value, &SCHEMA);
     if stripped.count() > 0 {
@@ -146,60 +164,73 @@ fn remove_at_path(value: &mut Value, path: &ErrorPath) -> bool {
     }
 }
 
-/// Migrate `plugins.shutdown_timeout_secs` to
-/// `plugins.command.*.shutdown_timeout_secs`.
+/// The path a stored config delta cleared, under the name its key has now.
 ///
-/// Preserves any value already present at
-/// `plugins.command.*.shutdown_timeout_secs` and removes the legacy key.
-fn migrate_plugin_shutdown_timeout(value: &mut Value) {
-    let Some(plugins) = value.get_mut("plugins").and_then(Value::as_object_mut) else {
-        return;
-    };
-    let Some(timeout) = plugins.remove("shutdown_timeout_secs") else {
-        return;
-    };
+/// A path naming a key in [`RENAMED_KEYS`] becomes the key that replaced it;
+/// any other path is returned as it is.
+pub fn current_unset_path(path: String) -> String {
+    RENAMED_KEYS
+        .iter()
+        .find(|(old, _)| *old == path)
+        .map_or(path, |(_, new)| (*new).to_owned())
+}
 
-    // Insert `*` alongside per-plugin entries (or alongside `value` and
-    // `strategy` when the map uses a merge wrapper).
-    let defaults = plugins
-        .entry("command")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .map(|command| command.entry("*").or_insert_with(|| json!({})))
-        .and_then(Value::as_object_mut);
+/// Move each value stored under a key in [`RENAMED_KEYS`] to the key that
+/// replaced it.
+///
+/// A value already at the new key is kept, and a stored `null` is dropped.
+/// Objects the move leaves empty are removed, so nothing is left behind for the
+/// schema walk to report as unknown.
+fn migrate_renamed_keys(value: &mut Value) {
+    for (old, new) in RENAMED_KEYS {
+        let old: Vec<&str> = old.split('.').collect();
+        let Some(moved) = take_at(value, &old) else {
+            continue;
+        };
+        if moved.is_null() {
+            continue;
+        }
 
-    if let Some(defaults) = defaults {
-        defaults.entry("shutdown_timeout_secs").or_insert(timeout);
+        let new: Vec<&str> = new.split('.').collect();
+        insert_at(value, &new, moved);
     }
 }
 
-/// Migrate `style.inline_code.background` to
-/// `style.markdown.elements.inline_code.bg`.
-///
-/// Preserves any value already present at the new key and removes the legacy
-/// `style.inline_code` table.
-fn migrate_inline_code_background(value: &mut Value) {
-    let Some(style) = value.get_mut("style").and_then(Value::as_object_mut) else {
-        return;
-    };
-    let Some(Value::Object(mut inline_code)) = style.remove("inline_code") else {
-        return;
-    };
-    let Some(background) = inline_code.remove("background").filter(|v| !v.is_null()) else {
+/// Remove and return the value at `path`, removing the objects that held it if
+/// that leaves them empty.
+fn take_at(value: &mut Value, path: &[&str]) -> Option<Value> {
+    let (first, rest) = path.split_first()?;
+    let object = value.as_object_mut()?;
+    if rest.is_empty() {
+        return object.remove(*first);
+    }
+
+    let child = object.get_mut(*first)?;
+    let taken = take_at(child, rest)?;
+    if child.as_object().is_some_and(serde_json::Map::is_empty) {
+        object.remove(*first);
+    }
+
+    Some(taken)
+}
+
+/// Put `moved` at `path`, creating the objects that hold it, unless a value is
+/// already there.
+fn insert_at(value: &mut Value, path: &[&str], moved: Value) {
+    let Some((leaf, parents)) = path.split_last() else {
         return;
     };
 
-    let element = style
-        .entry("markdown")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .map(|markdown| markdown.entry("elements").or_insert_with(|| json!({})))
-        .and_then(Value::as_object_mut)
-        .map(|elements| elements.entry("inline_code").or_insert_with(|| json!({})))
-        .and_then(Value::as_object_mut);
+    let mut current = value;
+    for segment in parents {
+        let Some(object) = current.as_object_mut() else {
+            return;
+        };
+        current = object.entry(*segment).or_insert_with(|| json!({}));
+    }
 
-    if let Some(element) = element {
-        element.entry("bg").or_insert(background);
+    if let Some(object) = current.as_object_mut() {
+        object.entry(*leaf).or_insert(moved);
     }
 }
 

@@ -180,6 +180,22 @@ fn a_stored_cleared_inline_code_background_sets_nothing() {
 }
 
 #[test]
+fn a_cleared_path_under_a_renamed_key_names_the_key_that_replaced_it() {
+    assert_eq!(
+        current_unset_path("style.inline_code.background".to_owned()),
+        "style.markdown.elements.inline_code.bg"
+    );
+    assert_eq!(
+        current_unset_path("plugins.shutdown_timeout_secs".to_owned()),
+        "plugins.command.*.shutdown_timeout_secs"
+    );
+    assert_eq!(
+        current_unset_path("assistant.name".to_owned()),
+        "assistant.name"
+    );
+}
+
+#[test]
 fn a_stored_plugin_shutdown_timeout_reads_as_the_command_plugin_default() {
     let value = json!({
         "plugins": {
@@ -202,7 +218,7 @@ fn a_stored_plugin_shutdown_timeout_reads_as_the_command_plugin_default() {
 fn a_moved_plugin_shutdown_timeout_leaves_nothing_to_strip() {
     let mut value = json!({ "plugins": { "shutdown_timeout_secs": 30 } });
 
-    migrate_plugin_shutdown_timeout(&mut value);
+    migrate_renamed_keys(&mut value);
 
     assert_eq!(
         value,
@@ -222,7 +238,7 @@ fn a_command_plugin_default_already_stored_is_kept_over_the_old_key() {
         }
     });
 
-    migrate_plugin_shutdown_timeout(&mut value);
+    migrate_renamed_keys(&mut value);
 
     assert_eq!(
         value,
