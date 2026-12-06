@@ -388,6 +388,43 @@ fn rendered_link_shows_its_label_and_then_its_destination() {
     );
 }
 
+/// A label that opens with its destination and goes on is a link like any
+/// other: every part of the label is shown.
+#[test]
+fn a_link_whose_label_starts_with_its_destination_keeps_its_whole_label() {
+    let input = "[Makefile`:42`](Makefile)";
+
+    // Rendered inline code is padded on its background.
+    assert_eq!(visible_text(&render(input)), "Makefile :42  (Makefile)\n");
+    assert_eq!(
+        visible_text(&Formatter::new().format_terminal(input).unwrap()),
+        "[Makefile`:42`](Makefile)\n"
+    );
+}
+
+/// `<...>` reads back as a link only around a URL with a scheme or an email
+/// address, so a destination without one is written as an inline link.
+#[test]
+fn a_link_to_a_path_is_written_as_an_inline_link_in_source() {
+    let source = Formatter::new();
+
+    assert_eq!(
+        visible_text(&source.format_terminal("[Makefile](Makefile)").unwrap()),
+        "[Makefile](Makefile)\n"
+    );
+    assert_eq!(
+        visible_text(&source.format_terminal("<https://example.com>").unwrap()),
+        "<https://example.com>\n"
+    );
+    assert_eq!(
+        visible_text(&source.format_terminal("<me@example.com>").unwrap()),
+        "<me@example.com>\n"
+    );
+
+    // Rendered, the label is the destination, so it is shown once.
+    assert_eq!(visible_text(&render("[Makefile](Makefile)")), "Makefile\n");
+}
+
 #[test]
 fn rendered_link_shows_its_destination_once_when_the_label_is_the_destination() {
     let expected = "\x1b[4m\x1b[38;5;4mhttps://example.com\x1b[24m\x1b[39m\n";
