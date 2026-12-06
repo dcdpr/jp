@@ -297,7 +297,7 @@ pub fn format_table(
                 .map(|(col, col_lines)| {
                     let align = alignments.get(col).copied().unwrap_or(TableAlignment::None);
                     let content = col_lines.get(line_idx).map_or("", String::as_str);
-                    pad_cell(content, col_widths[col], align)
+                    pad_cell(&close_on(content, &on_default), col_widths[col], align)
                 })
                 .collect();
 
@@ -322,6 +322,18 @@ pub fn format_table(
     }
 
     Some(out)
+}
+
+/// `content` followed by the escapes that return to `base`.
+///
+/// A cell fragment that was truncated or wrapped closes its styling with a full
+/// reset, which also clears the background the table sits on.
+/// The padding and the border after it are drawn with `base` active again.
+fn close_on(content: &str, base: &AnsiState) -> String {
+    let mut after = base.clone();
+    after.update_from_str(content);
+
+    format!("{content}{}", after.transition_to(base))
 }
 
 /// Fit natural column widths into `budget` visual columns.

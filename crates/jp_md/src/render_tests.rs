@@ -714,6 +714,46 @@ fn a_table_in_a_region_filled_to_a_column_fills_every_row_to_it() {
     );
 }
 
+/// A cell that closes its styling with a full reset, as a truncated header and
+/// a wrapped styled cell do, leaves the rest of the row on the region's
+/// background.
+#[test]
+fn a_table_cell_cut_or_wrapped_keeps_the_row_shaded() {
+    let options = TerminalOptions {
+        default_background: Some(DefaultBackground {
+            color: Color::Ansi256(236),
+            fill: BackgroundFill::Content,
+        }),
+        suppress_trailing_separator: true,
+        ..TerminalOptions::default()
+    };
+    let output = Formatter::with_width(0)
+        .table_max_column_width(5)
+        .format_terminal_with(
+            "| abcdefgh | b |\n|---|---|\n| **one two** | c |\n",
+            &options,
+        )
+        .unwrap();
+
+    assert_eq!(
+        output,
+        format!(
+            concat!(
+                "\x1b[48;5;236m{DIM}|{UNDIM} \x1b[1mabcd…\x1b[0m\x1b[48;5;236m {DIM}|{UNDIM} ",
+                "\x1b[1mb\x1b[22m   {DIM}|{UNDIM}\x1b[0m\n",
+                "\x1b[48;5;236m{DIM}\x1b[48;5;236m|-------|-----|{UNDIM}\x1b[0m\n",
+                "\x1b[48;5;236m{DIM}\x1b[48;5;236m|{UNDIM} {DIM}**{UNDIM}\x1b[1mone\x1b[0m",
+                "\x1b[48;5;236m {DIM}|{UNDIM} c   {DIM}|{UNDIM}\x1b[0m\n",
+                "\x1b[48;5;236m{DIM}\x1b[48;5;236m┆{UNDIM} \x1b[1mtwo\x1b[22m{DIM}**{UNDIM} ",
+                "{DIM}|{UNDIM}     {DIM}|{UNDIM}\x1b[0m\n",
+                "\x1b[48;5;236m\x1b[0m",
+            ),
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
 #[test]
 fn a_table_is_a_markdown_table_as_source_and_a_box_rendered() {
     let input = "| a | b |\n|---|---|\n| c | d |\n| e | f |\n";
