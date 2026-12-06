@@ -1306,9 +1306,9 @@ fn test_text_before_and_after_code_block() {
 /// Regression for two bugs in the fence-inside-list-item render path:
 ///
 /// 1. Visible content in syntax-highlighted code lines was indented N columns
-///    too far right, because `indent_lines` treated the syntect-appended
-///    `\x1b[0m` (reset emitted *after* the trailing `\n`) as the start of a new
-///    line and added an extra prefix to it.
+///    too far right, because the syntect-appended `\x1b[0m` (reset emitted
+///    *after* the trailing `\n`) was treated as the start of a new line and
+///    given an indent of its own.
 /// 2. The closing fence inside a list item was followed by a spurious blank
 ///    line, breaking the visual flow of the surrounding list.
 #[test]
@@ -1483,10 +1483,47 @@ fn rendered_display_keeps_a_code_block_in_a_list_item_under_the_item() {
     renderer.flush();
     renderer.printer.flush();
 
-    // The empty lines of the code block hold nothing to indent.
+    // Every line of the block opens with the item's indent and the band starts
+    // after it, the empty lines standing in for the fences included, as in a
+    // block rendered in one call.
     assert_eq!(
-        strip_ansi(&out.lock()),
-        "1. Run:\n\n   echo hi\n\n2. Done.\n\n"
+        *out.lock(),
+        concat!(
+            "1. Run:\n",
+            "   \x1b[48;2;66;66;65m\x1b[K\x1b[0m\n",
+            "   \x1b[48;2;66;66;65m\x1b[38;2;248;248;242mecho hi\x1b[K\x1b[0m\n",
+            "   \x1b[48;2;66;66;65m\x1b[K\x1b[0m\n",
+            "2. Done.\n\n",
+        )
+    );
+}
+
+/// In a shaded region, the indent in front of a streamed code block is on the
+/// region's background and the band starts after it.
+#[test]
+fn rendered_display_puts_the_indent_of_a_streamed_code_block_on_the_region() {
+    let mut config = rendered_config();
+    config.style.markdown.theme = None;
+    config.style.reasoning.display = ReasoningDisplayConfig::Full;
+    config.style.reasoning.background = Some(Color::Ansi256(236));
+    let (mut renderer, out, _err) = create_renderer_with_config(config);
+
+    renderer.render_response(&ChatResponse::reasoning(
+        "1. Run:\n   ```\n   echo hi\n   ```\n2. Done.\n",
+    ));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        concat!(
+            "\x1b[48;5;236m1. Run:\x1b[48;5;236m\x1b[K\x1b[0m\n",
+            "\x1b[48;5;236m\x1b[K\x1b[49m\n",
+            "\x1b[48;5;236m   \x1b[48;2;66;66;65m\x1b[K\x1b[0m\n",
+            "\x1b[48;5;236m   \x1b[48;2;66;66;65m\x1b[38;2;248;248;242mecho hi\x1b[K\x1b[0m\n",
+            "\x1b[48;5;236m   \x1b[48;2;66;66;65m\x1b[K\x1b[0m\n",
+            "\x1b[48;5;236m2. Done.\x1b[48;5;236m\x1b[K\x1b[0m\n\n",
+        )
     );
 }
 

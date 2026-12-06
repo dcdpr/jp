@@ -864,7 +864,7 @@ impl ChatRenderer {
                     bg.as_ref(),
                     indent,
                 );
-                self.print_code(&rendered, indent);
+                self.print_code(&rendered);
             }
             Event::FencedCodeLine { content, indent } => {
                 let bg = self.terminal_options(0).default_background;
@@ -881,7 +881,7 @@ impl ChatRenderer {
                     }
                     None => content,
                 };
-                self.print_code(&rendered, indent);
+                self.print_code(&rendered);
             }
             Event::FencedCodeEnd { fence, indent } => {
                 let bg = self.terminal_options(0).default_background;
@@ -898,7 +898,7 @@ impl ChatRenderer {
                 if indent == 0 {
                     rendered.push_str(&render_separator(bg.as_ref()));
                 }
-                self.print_code(&rendered, indent);
+                self.print_code(&rendered);
                 self.code_block = None;
             }
             Event::ParagraphChunk {
@@ -915,19 +915,12 @@ impl ChatRenderer {
 
     /// Emit a raw code string, paced by the code typewriter delay on stdout.
     ///
-    /// The content is already highlighted and has background applied by the
-    /// formatter's streaming code block API, which was told the same `indent`
-    /// so its line fill accounts for the spaces added here.
-    /// `indent` is the visual column the renderer should put each line at (used
-    /// when the code block is inside a list item).
-    fn print_code(&mut self, content: &str, indent: usize) {
+    /// The content comes from the formatter's streaming code block API, which
+    /// has highlighted it, applied its backgrounds, and indented it to the
+    /// column of the list item it sits in.
+    fn print_code(&mut self, content: &str) {
         let delay = self.config.typewriter.code_delay;
-        let content = if indent == 0 {
-            content.to_string()
-        } else {
-            indent_lines(content, indent)
-        };
-        self.emit(content, delay.into());
+        self.emit(content.to_owned(), delay.into());
     }
 
     /// Format `source` with the reasoning-aware terminal options for the
@@ -1513,49 +1506,6 @@ fn model_output_filter(mode: SanitizeMode) -> ContentWriter<String> {
 fn close_span(formatted: &mut String) {
     let end = formatted.trim_end_matches('\n').len();
     formatted.insert_str(end, RESET);
-}
-
-/// Prepend `indent` spaces to every line of `content`.
-///
-/// Used to indent streaming code-block lines that originate from inside a list
-/// item.
-/// ANSI escape sequences are zero-width and don't count as visible content: the
-/// indent prefix is emitted before the first *visible* character on a new line,
-/// not before any leading escapes.
-/// This matters because syntax highlighters routinely close a line with
-/// `\n\x1b[0m` (reset *after* the newline); without this rule, the trailing
-/// reset would be misread as the start of a new line and trigger an extra
-/// prefix, pushing the next line's visible content `indent` columns too far
-/// right.
-fn indent_lines(content: &str, indent: usize) -> String {
-    let prefix = " ".repeat(indent);
-    let mut out = String::with_capacity(content.len() + indent);
-    let mut needs_prefix = true;
-    let mut in_escape = false;
-    for ch in content.chars() {
-        if in_escape {
-            out.push(ch);
-            // CSI/SGR sequences end at the first ASCII letter; the
-            // `~` is included for the rare 7-bit final byte some
-            // sequences use. Good enough for syntect output.
-            if ch.is_ascii_alphabetic() || ch == '~' {
-                in_escape = false;
-            }
-        } else if ch == '\x1b' {
-            out.push(ch);
-            in_escape = true;
-        } else if ch == '\n' {
-            out.push(ch);
-            needs_prefix = true;
-        } else {
-            if needs_prefix {
-                out.push_str(&prefix);
-                needs_prefix = false;
-            }
-            out.push(ch);
-        }
-    }
-    out
 }
 
 /// Columns prose wraps at: the configured width, capped by the space available.

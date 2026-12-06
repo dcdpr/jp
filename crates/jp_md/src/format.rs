@@ -453,8 +453,9 @@ impl Formatter {
     /// Where the code block is shown on a background of its own, a line without
     /// highlighting is written in the theme's plain foreground.
     ///
-    /// `start_column` is the visual column the line's first character sits at,
-    /// so a background that fills to a fixed column stops in the right place.
+    /// `start_column` is the visual column the line's first character sits at.
+    /// The line is indented to it with spaces on `background`, and a background
+    /// that fills to a fixed column stops in the right place.
     /// Pass `0` for a line rendered at the left margin.
     pub fn render_code_line(
         &self,
@@ -475,10 +476,18 @@ impl Formatter {
             None => line.to_string(),
         };
 
-        code_background.map_or_else(
-            || apply_line_background(&highlighted, background, start_column),
-            |code_background| shade_code(&highlighted, &code_background, start_column),
-        )
+        let (line, shaded) = code_background.map_or_else(
+            || {
+                let line = apply_line_background(&highlighted, background, start_column);
+                (line, false)
+            },
+            |code_background| {
+                let line = shade_code(&highlighted, &code_background, start_column);
+                (line, true)
+            },
+        );
+
+        indent_streamed(&line, start_column, background, shaded)
     }
 
     /// Render the opening line of a streamed code block.
@@ -500,22 +509,32 @@ impl Formatter {
         start_column: usize,
     ) -> String {
         let Some(code_background) = self.code_background() else {
-            return self.render_code_fence(
-                &self.styled_fence(opening, background),
-                background,
+            return indent_streamed(
+                &self.render_code_fence(
+                    &self.styled_fence(opening, background),
+                    background,
+                    start_column,
+                ),
                 start_column,
+                background,
+                false,
             );
         };
-        if language.is_empty() {
-            return shade_code("\n", &code_background, start_column);
-        }
 
-        let label = self
-            .sheet
-            .code_block
-            .label
-            .wrap(language, &state_with_background(Some(&code_background)));
-        shade_code(&format!("{label}\n"), &code_background, start_column)
+        let label = if language.is_empty() {
+            String::new()
+        } else {
+            self.sheet
+                .code_block
+                .label
+                .wrap(language, &state_with_background(Some(&code_background)))
+        };
+        indent_streamed(
+            &shade_code(&format!("{label}\n"), &code_background, start_column),
+            start_column,
+            background,
+            true,
+        )
     }
 
     /// Render the line that closes a streamed code block.
@@ -533,16 +552,18 @@ impl Formatter {
         background: Option<&DefaultBackground>,
         start_column: usize,
     ) -> String {
-        self.code_background().map_or_else(
+        let (line, shaded) = self.code_background().map_or_else(
             || {
-                self.render_code_fence(
-                    &self.styled_fence(fence, background),
-                    background,
-                    start_column,
+                let fence = self.styled_fence(fence, background);
+                (
+                    self.render_code_fence(&fence, background, start_column),
+                    false,
                 )
             },
-            |code_background| shade_code("\n", &code_background, start_column),
-        )
+            |code_background| (shade_code("\n", &code_background, start_column), true),
+        );
+
+        indent_streamed(&line, start_column, background, shaded)
     }
 
     /// Format a `source`-mode code fence line (with trailing newline), styling
@@ -650,6 +671,42 @@ fn ends_with_tight_list<'a>(root: &'a comrak::nodes::AstNode<'a>) -> bool {
         last.data().value,
         NodeValue::List(NodeList { tight: true, .. })
     )
+}
+
+/// `content` with each line opened by `indent` spaces on `background`.
+///
+/// The spaces come ahead of everything on the line, so a code band shaded in
+/// `content` starts after them.
+/// A line with nothing visible on it is left as it is, unless `shaded` says it
+/// carries a band or `background` would shade it, since otherwise its indent
+/// would only be trailing spaces.
+/// What follows the last line break is not a line: it holds the escapes that
+/// close the content, and takes no indent.
+fn indent_streamed(
+    content: &str,
+    indent: usize,
+    background: Option<&DefaultBackground>,
+    shaded: bool,
+) -> String {
+    if indent == 0 {
+        return content.to_owned();
+    }
+
+    let prefix = background.map_or_else(
+        || " ".repeat(indent),
+        |background| format!("\x1b[{}m{}", background.param(), " ".repeat(indent)),
+    );
+
+    let mut out = String::with_capacity(content.len() + indent);
+    for line in content.split_inclusive('\n') {
+        let blank = ansi::visible_text(line).trim_end_matches('\n').is_empty();
+        let is_line = line.ends_with('\n') || !blank;
+        if is_line && (!blank || shaded || background.is_some()) {
+            out.push_str(&prefix);
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 /// Build an [`AnsiState`] with only `background` active.
