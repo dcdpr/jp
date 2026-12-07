@@ -259,9 +259,20 @@ pub enum Interaction {
         /// What the Host is being asked to record.
         recording: Box<Recording>,
         /// Acknowledges the Host's configured persistence policy, not an
-        /// unconditional disk write.
-        reply: oneshot::Sender<HostReply<()>>,
+        /// unconditional disk write, and says what the caller receives.
+        reply: oneshot::Sender<HostReply<Recorded>>,
     },
+}
+
+/// What the Host recorded for a call, which decides what its caller receives.
+#[derive(Debug)]
+pub enum Recorded {
+    /// The Host recorded the offered result; the caller receives it unchanged.
+    Unchanged,
+
+    /// The Host recorded content of its own, such as a truncated result; the
+    /// caller receives this instead, so what it sees matches the record.
+    Replaced(ToolResult),
 }
 
 /// One call as the Host should record it.
@@ -290,7 +301,8 @@ impl Interaction {
             Self::Release { reply, .. } => reply.is_closed(),
             Self::Input { reply, .. } => reply.is_closed(),
             Self::Review { reply, .. } => reply.is_closed(),
-            Self::Settled { reply, .. } | Self::Record { reply, .. } => reply.is_closed(),
+            Self::Settled { reply, .. } => reply.is_closed(),
+            Self::Record { reply, .. } => reply.is_closed(),
         }
     }
 }
@@ -1112,25 +1124,34 @@ fn formatter_failure(result: &ToolResult) -> String {
 
 /// Conclude an invocation: `Record` for a call, `Settled` for an operation of a
 /// fanned-out call.
+///
+/// Returns the result to deliver: the recording's own, unless the Host recorded
+/// a replacement for a call.
 async fn conclude(
     inner: &Inner,
     call: &CallInfo,
     recording: Recording,
-) -> Result<(), ServiceError> {
+) -> Result<ToolResult, ServiceError> {
+    let offered = recording.result.clone();
     let recording = Box::new(recording);
     if call.operation.is_some() {
         ask(inner, call, |reply| Interaction::Settled {
             settlement: recording,
             reply,
         })
-        .await
-    } else {
-        ask(inner, call, |reply| Interaction::Record {
-            recording,
-            reply,
-        })
-        .await
+        .await?;
+        return Ok(offered);
     }
+
+    let recorded = ask(inner, call, |reply| Interaction::Record {
+        recording,
+        reply,
+    })
+    .await?;
+    Ok(match recorded {
+        Recorded::Unchanged => offered,
+        Recorded::Replaced(result) => result,
+    })
 }
 
 /// Settle an operation a `stop` policy ruled out.
@@ -1197,11 +1218,10 @@ async fn run_fan_out(
         outcomes.push(task.await.map_err(|_| ServiceError::TaskLost)??);
     }
 
-    let result = fan_out::fold(&outcomes);
-    conclude(inner, call, Recording {
+    let result = conclude(inner, call, Recording {
         arguments: call.request.arguments.clone(),
         raw_result: None,
-        result: result.clone(),
+        result: fan_out::fold(&outcomes),
     })
     .await?;
     Ok(CallOutput::decided(result))
@@ -1390,11 +1410,11 @@ async fn record_without_executing(
     arguments: Map<String, Value>,
     result: ToolResult,
 ) -> Result<CallOutput, ServiceError> {
-    conclude(inner, call, Recording {
+    let result = conclude(inner, call, Recording {
         arguments,
         // Nothing ran, so there is no unedited result behind the delivered one.
         raw_result: None,
-        result: result.clone(),
+        result,
     })
     .await?;
     Ok(CallOutput::decided(result))
@@ -1429,12 +1449,12 @@ async fn deliver_result(
             }
         }
     };
-    conclude(inner, call, Recording {
+    let result = conclude(inner, call, Recording {
         arguments,
         // A call the Host resolved at an earlier barrier never produced a
         // result of its own, so there is nothing unedited behind it.
         raw_result: (executed && !delivery_decided).then_some(raw_result),
-        result: result.clone(),
+        result,
     })
     .await?;
     Ok(CallOutput::decided(result))
