@@ -79,6 +79,105 @@ fn subscription_quota_notification_preserves_scope_and_reset() {
     assert!(!error.is_retryable());
 }
 
+// Any model family can have its own window; the scope keeps the cooldown to
+// that family.
+#[test]
+fn a_family_window_rejection_is_scoped_to_that_family() {
+    for scope in ["seven_day_fable", "five_hour_fable", "seven_day_haiku"] {
+        let mut state = state();
+        let error = state
+            .sdk(notification(json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":scope,"resetsAt":1_783_080_000}})))
+            .unwrap_err();
+
+        assert_eq!(
+            error.kind,
+            StreamErrorKind::SubscriptionExhausted,
+            "{scope}"
+        );
+        assert_eq!(error.quota_scope.as_deref(), Some(scope));
+    }
+}
+
+// The shape of a Fable limit reached mid-prompt: Claude Code's assistant error,
+// then the rejected window, which is what authorizes switching credentials.
+#[test]
+fn a_fable_limit_reached_while_prompting_exhausts_the_family() {
+    let mut state = state();
+    assert_eq!(state.sdk(notification(json!({"type":"assistant","error":"rate_limit","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've reached your Fable limit. Switch to another model, or manage usage credits to continue."}]}}))).unwrap(), vec![]);
+
+    let error = state
+        .sdk(notification(json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_fable","resetsAt":1_783_080_000}})))
+        .unwrap_err();
+
+    assert_eq!(error.kind, StreamErrorKind::SubscriptionExhausted);
+    assert_eq!(error.quota_scope.as_deref(), Some("seven_day_fable"));
+    assert_eq!(error.quota_reset.unwrap().timestamp(), 1_783_080_000);
+}
+
+// Only a usage window proves the subscription is spent; another rejection is not
+// reason enough to move to a different account.
+#[test]
+fn a_rejection_outside_a_usage_window_does_not_exhaust_the_subscription() {
+    let mut state = state();
+
+    let events = state
+        .sdk(notification(json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"overage"}})))
+        .unwrap();
+
+    assert_eq!(events, vec![]);
+}
+
+/// Test-only observer of the target and message of every event.
+#[derive(Clone, Default)]
+struct MessageCapture(Arc<Mutex<Vec<(String, String)>>>);
+
+struct MessageVisitor(String);
+
+impl Visit for MessageVisitor {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        if field.name() == "message" {
+            self.0 = format!("{value:?}");
+        }
+    }
+}
+
+impl<S: Subscriber> Layer<S> for MessageCapture {
+    fn on_event(&self, event: &TracingEvent<'_>, _: Context<'_, S>) {
+        let mut visitor = MessageVisitor(String::new());
+        event.record(&mut visitor);
+        self.0
+            .lock()
+            .unwrap()
+            .push((event.metadata().target().to_owned(), visitor.0));
+    }
+}
+
+// JP's trace log drops this module's target, which traces whole SDK messages,
+// so the rate-limit diagnostics name the parent module to stay in the log.
+#[test]
+fn rate_limit_diagnostics_are_logged_outside_the_filtered_module() {
+    let capture = MessageCapture::default();
+    let subscriber = registry().with(capture.clone());
+    tracing::subscriber::with_default(subscriber, || {
+        let mut state = state();
+        state.sdk(notification(json!({"type":"assistant","error":"rate_limit","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've reached your Fable limit."}]}}))).unwrap();
+        state.sdk(notification(json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_fable"}}))).unwrap_err();
+    });
+
+    let diagnostics = capture
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(target, _)| target == "jp_llm::provider::anthropic::acp")
+        .map(|(_, message)| message.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(diagnostics, vec![
+        "Claude Code reported a rate limit; waiting for its usage window",
+        "Claude Code rate limit event",
+    ]);
+}
+
 #[test]
 fn credits_required_is_subscription_exhaustion_without_a_window() {
     let mut state = state();
