@@ -8,6 +8,8 @@ use std::{
     },
 };
 
+use assert_matches::assert_matches;
+use futures::future::BoxFuture;
 use jp_config::{AppConfig, providers::llm::AuthEntry, types::api_key_env::ApiKeyEnv};
 use jp_conversation::thread::Thread;
 use jp_credentials::{
@@ -124,6 +126,115 @@ fn exhausted() -> EventStream {
     Box::pin(stream::iter(vec![Err(
         StreamError::subscription_exhausted("spent", None, Some("five_hour".into())),
     )]))
+}
+
+/// Rejects the login in `/accounts/sub` for `reason`; every other login passes.
+fn reject_sub(
+    directory: Option<Utf8PathBuf>,
+    reason: acp::Rejection,
+) -> result::Result<(), acp::Error> {
+    match directory {
+        Some(directory) if directory.as_str().ends_with("/sub") => Err(acp::Error::LoginRejected {
+            login: acp::Login::Named(directory),
+            reason,
+        }),
+        _ => Ok(()),
+    }
+}
+
+fn sub_signed_out(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+    Box::pin(async move { reject_sub(directory, acp::Rejection::SignedOut) })
+}
+
+fn sub_uses_an_api_key(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+    Box::pin(async move {
+        reject_sub(directory, acp::Rejection::ApiKey {
+            origin: "apiKeyHelper".into(),
+        })
+    })
+}
+
+fn query() -> ChatQuery {
+    ChatQuery {
+        thread: Thread {
+            system_prompt: None,
+            sections: vec![],
+            attachments: vec![],
+            events: ConversationStream::new_test().with_turn("test"),
+        },
+        tools: vec![],
+        tool_choice: ToolChoice::Auto,
+        truncation: Truncation::default(),
+    }
+}
+
+// A registered login that has signed out is skipped for the next subscription,
+// and marked so later requests skip it without checking it again.
+#[tokio::test]
+async fn a_signed_out_login_falls_back_to_the_next_subscription() {
+    let (mut provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
+    provider.check_login = sub_signed_out;
+
+    let details = provider.model_details(&model.id.name).await.unwrap();
+
+    assert_eq!(details.id.name, model.id.name);
+    let snapshot = store.load().unwrap();
+    let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
+    assert!(profiles["sub"].needs_relogin);
+    assert!(!profiles["sub2"].needs_relogin);
+    let next = provider.resolve(model.name()).await.unwrap();
+    assert_eq!(
+        next.selected.map(|selected| selected.entry),
+        Some(AuthEntry::Subscription(Some("sub2".into())))
+    );
+}
+
+// The next credential can be an API key, which the query reaches over HTTP.
+#[tokio::test]
+async fn a_query_on_a_signed_out_login_continues_with_the_api_key() {
+    let (mut provider, model, store) = provider(&["sub:sub", "api_key"]);
+    provider.check_login = sub_signed_out;
+    let context = QueryContext {
+        root: "/work/project".into(),
+        mcp_endpoint: None,
+        invocation: None,
+    };
+
+    let stream = provider
+        .start_query(&model, query(), context)
+        .await
+        .unwrap();
+
+    assert!(matches!(stream.execution, ToolExecution::Caller));
+    let snapshot = store.load().unwrap();
+    let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
+    assert!(profiles["sub"].needs_relogin);
+}
+
+// A login that a new sign-in does not fix stays terminal and unmarked: marking
+// it for re-login would point the user at the wrong remedy.
+#[tokio::test]
+async fn a_login_rejected_for_its_settings_does_not_fall_back() {
+    let (mut provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
+    provider.check_login = sub_uses_an_api_key;
+
+    let error = provider.model_details(&model.id.name).await.unwrap_err();
+
+    assert_matches!(
+        error,
+        Error::AnthropicAcp(acp::Error::LoginRejected {
+            reason: acp::Rejection::ApiKey { .. },
+            ..
+        })
+    );
+    let snapshot = store.load().unwrap();
+    let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
+    assert!(!profiles["sub"].needs_relogin);
+    assert!(!profiles["sub2"].needs_relogin);
 }
 
 #[tokio::test]
@@ -244,23 +355,15 @@ async fn a_family_scoped_refusal_switches_a_model_with_a_display_name() {
     );
 
     // The rebuilt request goes to the API key, not back to the refused login.
-    let query = ChatQuery {
-        thread: Thread {
-            system_prompt: None,
-            sections: vec![],
-            attachments: vec![],
-            events: ConversationStream::new_test().with_turn("test"),
-        },
-        tools: vec![],
-        tool_choice: ToolChoice::Auto,
-        truncation: Truncation::default(),
-    };
     let context = QueryContext {
         root: "/work/project".into(),
         mcp_endpoint: None,
         invocation: None,
     };
-    let stream = provider.start_query(&model, query, context).await.unwrap();
+    let stream = provider
+        .start_query(&model, query(), context)
+        .await
+        .unwrap();
     assert!(matches!(stream.execution, ToolExecution::Caller));
 }
 
