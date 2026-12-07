@@ -342,6 +342,13 @@ Files that declare the same `id` hash to the same identity regardless of root.
 Within a single invocation, later `-c` args overwrite earlier claims for the
 same field, matching left-to-right merge order.
 
+> [!TIP]
+> [RFD 142] introduces scoped config sources such as `-c dev:conversation.tools`
+> and extends claim tracking to them.
+> A scoped file claims under the file's own identity, a `replace` directive also
+> claims the paths it clears, and `-C dev:<scope>` reverts only the leaves
+> claimed by `dev` under that path.
+
 #### Key-value and shortcut flag claims
 
 Both `-c key=value` and CLI shortcut flags (`--model`, `--reasoning`, etc.)
@@ -681,6 +688,12 @@ A conversation pins its configuration at creation time: upgrading JP or editing
 the workspace config does not change how an existing conversation resolves, and
 users opt a conversation into the current workspace config explicitly with `-c
 WORKSPACE`.
+
+> [!TIP]
+> [RFD 141] enforces this constraint in the config pipeline by removing the
+> per-turn gap-filling of unset fields and missing map entries from workspace
+> config files, ensuring every `Apply` delta originates from an explicit
+> directive in the invocation that wrote it.
 
 Storing a resolved `AppConfig` enforces pinning by construction.
 Resolution materializes `#[setting(default)]` values into concrete fields, so a
@@ -1669,3 +1682,5 @@ Depends on Phase 3.
 [RFD 060]: 060-config-explain.md
 [RFD 078]: 078-tool-config-mutation.md
 [RFD 079]: 079-config-sources-and-load-order.md
+[RFD 141]: 141-conversations-resolve-from-their-stored-config.md
+[RFD 142]: 142-scoped-config-sources.md
