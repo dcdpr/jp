@@ -44,3 +44,20 @@ A counting fake for the ACP checks: two `model_details` calls and a query run
 the three checks once in total.
 A turn with a distinct inquiry model and no inquiry never calls the inquiry
 provider's `model_details`.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-07T13:37:58Z
+
+Reproduced on a one-shot query (`jp ... q -n -E -T -R -s ...`) with an OpenAI
+assistant model and `anthropic/claude-haiku-5-5` as the inquiry model on a
+subscription: `Fetching inquiry model details` to `Using dedicated model for
+inquiries` took 668ms, across three `ACP child cleanup: No such process` lines,
+before the turn's request was sent.
+
+The turn had every user tool disabled (`-T`), so no tool could ask an inquiry at
+all, which makes the case for building the inquiry backend lazily stronger: a
+`-T` turn should never reach it.
