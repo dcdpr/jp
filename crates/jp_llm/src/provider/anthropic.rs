@@ -303,7 +303,8 @@ impl Anthropic {
         None
     }
 
-    /// Record ACP quota failures through the shared credential chain.
+    /// Record ACP quota and credential failures through the shared credential
+    /// chain, switching on the same failures as the API route.
     ///
     /// A fresh Host request is required even before content arrives: the next
     /// route may use caller-owned tool execution rather than the agent's loop.
@@ -321,7 +322,7 @@ impl Anthropic {
             }
             while let Some(item) = stream.next().await {
                 match item {
-                    Err(error) if error.kind == StreamErrorKind::SubscriptionExhausted => {
+                    Err(error) if error.needs_credential_switch() => {
                         if let Some(mut next) =
                             this.advance_for_rebuild(&attempt, &error, &model.id.name).await
                         {
