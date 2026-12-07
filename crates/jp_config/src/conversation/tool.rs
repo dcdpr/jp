@@ -1,6 +1,6 @@
 //! Tool configuration for conversations.
 
-use std::{fmt, str::FromStr};
+use std::{fmt, iter, str::FromStr};
 
 use indexmap::IndexMap;
 use schematic::{Config, ConfigEnum, ConfigError, HandlerError, PartialConfig as _};
@@ -15,6 +15,7 @@ use crate::{
     assistant::PartialAssistantConfig,
     conversation::tool::{
         access::{AccessConfig, PartialAccessConfig},
+        size_threshold::SizeThreshold,
         style::{DisplayStyleConfig, PartialDisplayStyleConfig},
     },
     delta::{
@@ -33,6 +34,7 @@ use crate::{
 };
 
 pub mod access;
+pub mod size_threshold;
 pub mod style;
 
 /// Tools configuration.
@@ -227,8 +229,40 @@ impl Validator for ToolsConfig {
     fn validate(&self) -> Result<(), ConfigError> {
         reject_comma_in_tool_names(self)?;
         reject_access_on_non_local_tools(self)?;
-        reject_tool_formatter_on_non_subprocess_tools(self)
+        reject_tool_formatter_on_non_subprocess_tools(self)?;
+        reject_size_threshold_below_minimum(self)
     }
+}
+
+/// Reject a finite `size_threshold` smaller than [`SizeThreshold::MIN`].
+///
+/// A response truncated to fewer bytes than that is a truncation marker with
+/// next to nothing in front of it.
+/// `0` is rejected too: elsewhere in configuration it reads as "disabled", but
+/// here it would reduce every response to a bare marker.
+fn reject_size_threshold_below_minimum(tools: &ToolsConfig) -> Result<(), ConfigError> {
+    let thresholds = iter::once(("'*'", Some(tools.defaults.size_threshold))).chain(
+        tools
+            .tools
+            .iter()
+            .map(|(name, tool)| (name.as_str(), tool.size_threshold)),
+    );
+
+    for (name, threshold) in thresholds {
+        let Some(size) = threshold.and_then(SizeThreshold::bytes) else {
+            continue;
+        };
+        if size >= SizeThreshold::MIN {
+            continue;
+        }
+        return Err(HandlerError::new(format!(
+            "conversation.tools.{name}.size_threshold: `{size}` is below the minimum of `{}`; set \
+             it to \"unlimited\" to send responses whole, or set `result = \"skip\"` to omit them",
+            SizeThreshold::MIN
+        ))
+        .into());
+    }
+    Ok(())
 }
 
 /// Reject a tool whose name contains a comma.
@@ -386,6 +420,24 @@ pub struct ToolsDefaultsConfig {
     #[setting(default = default_cancellation_response)]
     pub cancellation_response: String,
 
+    /// The largest tool response recorded in the conversation and sent to the
+    /// assistant.
+    ///
+    /// Defaults to `"256KB"`.
+    /// Accepts a size (`"512KB"`, `"1MB"`), a bare byte count, or
+    /// `"unlimited"`.
+    /// Values below `"1KB"` are rejected.
+    ///
+    /// A longer response is truncated and ends in a marker stating its original
+    /// size, and a notice names the tool in the terminal.
+    /// The terminal still shows the whole response.
+    /// Some providers accept less than this; their limit then applies instead.
+    ///
+    /// Applies to every tool that doesn't set its own
+    /// `conversation.tools.<name>.size_threshold`.
+    #[setting(default = "256KB")]
+    pub size_threshold: SizeThreshold,
+
     /// How to display the results of the tool in the terminal.
     #[setting(nested)]
     pub style: DisplayStyleConfig,
@@ -418,14 +470,17 @@ fn default_cancellation_response(_: &()) -> schematic::TransformResult<Option<St
 }
 
 impl AssignKeyValue for PartialToolsDefaultsConfig {
+    // qual:allow(complexity, max_cyclomatic=11) reason: "flat match mapping each config key to its field"
     fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
         match kv.key_string().as_str() {
+            "" => kv.try_merge_object(self)?,
             "enable" => self.enable = kv.try_some_object_bool_or_from_str()?,
             _ if kv.p("enable") => self.enable.assign(kv)?,
             "run" => self.run = kv.try_some_from_str()?,
             "format" => self.format = kv.try_some_from_str()?,
             "result" => self.result = kv.try_some_from_str()?,
             "cancellation_response" => self.cancellation_response = kv.try_some_string()?,
+            "size_threshold" => self.size_threshold = kv.try_some_number_or_from_str()?,
             _ if kv.p("style") => self.style.assign(kv)?,
             _ if kv.p("access") => self.access.assign(kv)?,
             _ => return missing_key(&kv),
@@ -446,6 +501,7 @@ impl PartialConfigDelta for PartialToolsDefaultsConfig {
                 self.cancellation_response.as_ref(),
                 next.cancellation_response,
             ),
+            size_threshold: delta_opt(self.size_threshold.as_ref(), next.size_threshold),
             style: self.style.delta(next.style),
             access: delta_opt_partial(self.access.as_ref(), next.access),
         }
@@ -466,6 +522,7 @@ impl PartialConfigDelta for PartialToolsDefaultsConfig {
                 self.cancellation_response.as_ref(),
                 next.cancellation_response,
             ),
+            size_threshold: delta_opt(self.size_threshold.as_ref(), next.size_threshold),
             style: self
                 .style
                 .delta_with_unsets(next.style, &path(prefix, "style"), unsets),
@@ -489,6 +546,7 @@ impl FillDefaults for PartialToolsDefaultsConfig {
             cancellation_response: self
                 .cancellation_response
                 .or(defaults.cancellation_response),
+            size_threshold: self.size_threshold.or(defaults.size_threshold),
             style: self.style.fill_from(defaults.style),
             access: self.access.or(defaults.access),
         }
@@ -508,6 +566,7 @@ impl ToPartial for ToolsDefaultsConfig {
                 &self.cancellation_response,
                 defaults.cancellation_response,
             ),
+            size_threshold: partial_opt(&self.size_threshold, defaults.size_threshold),
             style: self.style.to_partial(),
             access: partial_opt_config(self.access.as_ref(), defaults.access),
         }
@@ -622,6 +681,16 @@ pub struct ToolConfig {
     /// Overrides the global default.
     pub cancellation_response: Option<String>,
 
+    /// The largest response from this tool recorded in the conversation and
+    /// sent to the assistant.
+    ///
+    /// Accepts a size (`"512KB"`, `"1MB"`), a bare byte count, or
+    /// `"unlimited"`.
+    /// Raise it for a tool whose large output is the point of calling it.
+    ///
+    /// Overrides the global default.
+    pub size_threshold: Option<SizeThreshold>,
+
     /// How to display the results of the tool in the terminal.
     ///
     /// Overrides the global default field by field: keys set here win, keys
@@ -698,6 +767,7 @@ impl AssignKeyValue for PartialToolConfig {
             "format" => self.format = kv.try_some_from_str()?,
             "result" => self.result = kv.try_some_from_str()?,
             "cancellation_response" => self.cancellation_response = kv.try_some_string()?,
+            "size_threshold" => self.size_threshold = kv.try_some_number_or_from_str()?,
             _ if kv.p("style") => self.style.assign(kv)?,
             "questions" => self.questions = kv.try_object()?,
             _ if kv.p("options") => kv.assign_to_mergeable_entry(&mut self.options)?,
@@ -728,6 +798,7 @@ impl PartialConfigDelta for PartialToolConfig {
                 self.cancellation_response.as_ref(),
                 next.cancellation_response,
             ),
+            size_threshold: delta_opt(self.size_threshold.as_ref(), next.size_threshold),
             style: delta_opt_partial(self.style.as_ref(), next.style),
             questions: delta_mergeable_map(&self.questions, next.questions),
             options: delta_mergeable_value_map(&self.options, next.options),
@@ -766,6 +837,12 @@ impl PartialConfigDelta for PartialToolConfig {
             cancellation_response: delta_opt(
                 self.cancellation_response.as_ref(),
                 next.cancellation_response,
+            ),
+            size_threshold: delta_opt_at(
+                &path(prefix, "size_threshold"),
+                self.size_threshold.as_ref(),
+                next.size_threshold,
+                unsets,
             ),
             style: delta_opt_partial_at(
                 &path(prefix, "style"),
@@ -822,6 +899,7 @@ impl ToPartial for ToolConfig {
                 self.cancellation_response.as_ref(),
                 defaults.cancellation_response,
             ),
+            size_threshold: partial_opts(self.size_threshold.as_ref(), defaults.size_threshold),
             style: partial_opt_config(self.style.as_ref(), defaults.style),
             questions: map_to_partial_per_key(self.questions.iter()),
             options: MergeableMap::Map(
@@ -1538,6 +1616,15 @@ impl ToolConfigWithDefaults {
             .cancellation_response
             .as_deref()
             .unwrap_or(&self.defaults.cancellation_response)
+    }
+
+    /// Return the largest response from the tool that is recorded and sent to
+    /// the assistant: the tool's own `size_threshold`, or the global default.
+    #[must_use]
+    pub fn size_threshold(&self) -> SizeThreshold {
+        self.tool
+            .size_threshold
+            .unwrap_or(self.defaults.size_threshold)
     }
 
     /// Return the display style of the tool.

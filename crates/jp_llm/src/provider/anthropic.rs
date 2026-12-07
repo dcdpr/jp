@@ -29,6 +29,7 @@ use jp_config::{
         parameters::{ReasoningConfig, ReasoningEffort, ServiceTier},
     },
     providers::llm::anthropic::{AnthropicConfig, SubscriptionFlow},
+    types::byte_size::ByteSize,
 };
 use jp_conversation::{
     ConversationStream,
@@ -76,6 +77,19 @@ static PROVIDER: ProviderId = ProviderId::Anthropic;
 /// See:
 /// <https://platform.claude.com/docs/en/build-with-claude/prompt-caching#combining-with-block-level-caching>
 const MAX_EXPLICIT_CACHE_CONTROL_COUNT: usize = 3;
+
+/// The longest successful MCP tool result, in characters, that Claude Code
+/// keeps inline on the ACP flow.
+///
+/// Advertised to Claude Code as `anthropic/maxResultSizeChars`, which raises
+/// its persist-to-file threshold to this value; Claude Code caps the setting
+/// here.
+/// A longer result is replaced by a file reference the model cannot read,
+/// because the ACP flow disables Claude Code's file tools.
+///
+/// See:
+/// <https://code.claude.com/docs/en/mcp#raise-the-limit-for-a-specific-tool>
+const ACP_MAX_RESULT_CHARS: u64 = 500_000;
 
 /// Fallback `max_tokens` sent when neither configuration nor [`ModelDetails`]
 /// specifies an output limit.
@@ -207,6 +221,12 @@ pub struct Anthropic {
 }
 
 impl Anthropic {
+    /// Whether requests for `model` run through Claude Code over ACP, where
+    /// Claude Code, not JP, hands tool results to the model.
+    fn routes_through_acp(&self, model: &ModelDetails) -> bool {
+        model.served_by_subscription() && self.config.subscription_flow == SubscriptionFlow::Acp
+    }
+
     /// Build a provider from its configuration.
     ///
     /// Construction is the credential preflight: it verifies that at least one
@@ -407,12 +427,22 @@ fn is_switchable(error: &AnthropicError) -> bool {
 
 impl Provider for Anthropic {
     fn mcp_tool_metadata(&self, model: &ModelDetails) -> Map<String, Value> {
-        if model.served_by_subscription() && self.config.subscription_flow == SubscriptionFlow::Acp
-        {
-            return Map::from_iter([("anthropic/maxResultSizeChars".into(), 500_000.into())]);
+        if self.routes_through_acp(model) {
+            return Map::from_iter([(
+                "anthropic/maxResultSizeChars".into(),
+                ACP_MAX_RESULT_CHARS.into(),
+            )]);
         }
         Map::new()
     }
+
+    fn tool_response_ceiling(&self, model: &ModelDetails) -> Option<ByteSize> {
+        // A character is at least one byte, so a response within this many
+        // bytes is within this many characters.
+        self.routes_through_acp(model)
+            .then_some(ByteSize::from_bytes(ACP_MAX_RESULT_CHARS))
+    }
+
     async fn start_query(
         &self,
         model: &ModelDetails,

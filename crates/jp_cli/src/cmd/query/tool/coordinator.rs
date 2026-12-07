@@ -62,6 +62,7 @@ use jp_config::{
         QuestionTarget, ResultMode, RunMode, ToolsConfig, style::ParametersStyle,
     },
     interrupt::ToolInterruptConfig,
+    types::byte_size::ByteSize,
 };
 use jp_conversation::{
     ConversationStream,
@@ -93,6 +94,7 @@ use super::{
     },
     inquiry::{self, DynInquiryBackend, InquiryError},
     prompter::{PermissionResult, ToolPrompter},
+    truncation,
 };
 use crate::{
     Error,
@@ -425,6 +427,16 @@ impl Batch {
             .unwrap_or(self.calls.len())
     }
 
+    /// The tool each call names, by tool call id.
+    ///
+    /// The operations of a fanned-out call share their call's id and tool.
+    fn tool_names(&self) -> HashMap<String, String> {
+        self.calls
+            .iter()
+            .map(|call| (call.tool_id.clone(), call.tool_name.clone()))
+            .collect()
+    }
+
     /// Whether every call has a response.
     ///
     /// A fanned-out call has one once its operations are folded, unless the
@@ -661,6 +673,9 @@ pub struct ToolCoordinator {
     tools_config: ToolsConfig,
     interrupt_config: ToolInterruptConfig,
     executor_source: Box<dyn ExecutorSource>,
+    /// The most the provider delivers to the model intact, in bytes, if it
+    /// limits tool responses at all.
+    response_ceiling: Option<ByteSize>,
     /// Error responses for calls settled by [`reject`], keyed by tool call ID.
     ///
     /// Kept until the next response starts.
@@ -698,6 +713,7 @@ impl ToolCoordinator {
             tools_config,
             interrupt_config: ToolInterruptConfig::default(),
             executor_source,
+            response_ceiling: None,
             rejected: HashMap::new(),
             rendered_arguments: HashMap::new(),
         }
@@ -709,6 +725,16 @@ impl ToolCoordinator {
     #[must_use]
     pub fn with_interrupt(mut self, config: ToolInterruptConfig) -> Self {
         self.interrupt_config = config;
+        self
+    }
+
+    /// Truncate every tool response to at most `ceiling` bytes, whatever the
+    /// tool's `size_threshold` allows.
+    ///
+    /// `None` leaves each response to its tool's `size_threshold` alone.
+    #[must_use]
+    pub fn with_response_ceiling(mut self, ceiling: Option<ByteSize>) -> Self {
+        self.response_ceiling = ceiling;
         self
     }
 
@@ -1390,8 +1416,51 @@ impl ToolCoordinator {
             host.renderer.clear_progress();
         }
 
-        let reviews = self.collect(batch, &stop);
+        let names = batch.tool_names();
+        let mut reviews = self.collect(batch, &stop);
+        // A restart runs the calls again and discards these responses, so
+        // there is nothing to bound and no notice to print.
+        if outcome != ExecutionOutcome::Restart {
+            self.cap_reviews(&mut reviews, &names, host.printer);
+        }
         ExecutionResult { reviews, outcome }
+    }
+
+    /// Truncate each response to its limit, and tell the user about each one
+    /// the assistant receives less of than the terminal showed.
+    ///
+    /// The terminal has already shown each result in full, so this is the one
+    /// place the difference can be reported.
+    fn cap_reviews(
+        &self,
+        reviews: &mut IndexMap<String, Review>,
+        names: &HashMap<String, String>,
+        printer: &Printer,
+    ) {
+        for (id, review) in reviews.iter_mut() {
+            let name = names.get(id).map(String::as_str);
+            let threshold = name
+                .and_then(|name| self.tools_config.get(name))
+                .map(|config| config.size_threshold());
+            let Some(limit) = truncation::limit(threshold, self.response_ceiling) else {
+                continue;
+            };
+            let Some(truncation) = truncation::cap(review, limit) else {
+                continue;
+            };
+
+            // A call settled on arrival names a tool JP does not know, so its
+            // id is all there is to identify it by.
+            let name = name.unwrap_or(id);
+            warn!(
+                tool = name,
+                original = truncation.original.as_bytes(),
+                sent = truncation.sent.as_bytes(),
+                limit = %truncation.limit.source,
+                "Truncated a tool response."
+            );
+            printer.eprintln(truncation.notice(name));
+        }
     }
 
     /// Act on what the tool interrupt menu decided.

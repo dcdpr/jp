@@ -52,6 +52,53 @@ fn provider_at(server: &MockServer) -> Anthropic {
     Anthropic::with_credential(&config, Credential::ApiKey("test-key".to_owned()))
 }
 
+fn provider_with_flow(flow: SubscriptionFlow) -> Anthropic {
+    let mut config = jp_config::providers::llm::LlmProviderConfig::default().anthropic;
+    config.subscription_flow = flow;
+    Anthropic::with_credential(&config, Credential::ApiKey("test-key".to_owned()))
+}
+
+fn model_served_by_subscription(subscription: bool) -> ModelDetails {
+    ModelDetails {
+        subscription: Some(subscription),
+        ..ModelDetails::empty((PROVIDER, "claude-sonnet-5").try_into().unwrap())
+    }
+}
+
+// Claude Code swaps a result longer than `anthropic/maxResultSizeChars` for a
+// file the model cannot read, so the cap JP enforces has to be that same size.
+#[test]
+fn the_acp_route_caps_tool_responses_at_the_size_it_advertises() {
+    let provider = provider_with_flow(SubscriptionFlow::Acp);
+    let model = model_served_by_subscription(true);
+
+    assert_eq!(
+        Provider::mcp_tool_metadata(&provider, &model),
+        Map::from_iter([("anthropic/maxResultSizeChars".into(), 500_000.into())])
+    );
+    assert_eq!(
+        Provider::tool_response_ceiling(&provider, &model),
+        Some(ByteSize::from_bytes(500_000))
+    );
+}
+
+#[test]
+fn the_api_route_leaves_tool_responses_to_the_size_threshold() {
+    let provider = provider_with_flow(SubscriptionFlow::Acp);
+    let model = model_served_by_subscription(false);
+
+    assert_eq!(Provider::mcp_tool_metadata(&provider, &model), Map::new());
+    assert_eq!(Provider::tool_response_ceiling(&provider, &model), None);
+}
+
+#[test]
+fn the_direct_subscription_flow_leaves_tool_responses_to_the_size_threshold() {
+    let provider = provider_with_flow(SubscriptionFlow::Direct);
+    let model = model_served_by_subscription(true);
+
+    assert_eq!(Provider::tool_response_ceiling(&provider, &model), None);
+}
+
 #[test(tokio::test)]
 async fn a_failed_model_lookup_falls_back_to_the_table() {
     let server = MockServer::start_async().await;

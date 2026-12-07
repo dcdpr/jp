@@ -64,6 +64,7 @@ expression: v
           "run": "ask",
           "result": "allow",
           "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
           "style": {
             "hidden": false,
             "joins_reasoning": true,

@@ -4,7 +4,9 @@ use serde_json::json;
 
 use super::*;
 use crate::{
-    PartialAppConfig, conversation::tool::style::InlineResults, types::json_value::JsonValue,
+    PartialAppConfig,
+    conversation::tool::{size_threshold::SizeThreshold, style::InlineResults},
+    types::{byte_size::ByteSize, json_value::JsonValue},
     util::build,
 };
 
@@ -245,6 +247,109 @@ fn comma_in_tool_name_is_rejected_by_validation() {
         err.contains("conversation.tools.read,write: a tool name cannot contain a comma"),
         "unexpected error: {err}"
     );
+}
+
+#[test]
+fn size_threshold_defaults_to_256_kb() {
+    let config = build_assigned(&["conversation.tools.word_count.source=local"]).unwrap();
+
+    assert_eq!(
+        config
+            .conversation
+            .tools
+            .get("word_count")
+            .unwrap()
+            .size_threshold(),
+        SizeThreshold::Bytes(ByteSize::from_bytes(262_144))
+    );
+}
+
+// The schema default is a string literal; this keeps it and the constant the
+// rest of JP refers to in step.
+#[test]
+fn the_configured_default_is_the_default_constant() {
+    let config = build_assigned(&[]).unwrap();
+
+    assert_eq!(
+        config.conversation.tools.defaults.size_threshold,
+        SizeThreshold::DEFAULT
+    );
+}
+
+#[test]
+fn size_threshold_on_a_tool_overrides_the_defaults() {
+    let config = build_assigned(&[
+        "conversation.tools.*.size_threshold=1MB",
+        "conversation.tools.word_count.source=local",
+        "conversation.tools.expand.source=local",
+        "conversation.tools.expand.size_threshold=unlimited",
+    ])
+    .unwrap();
+    let tools = &config.conversation.tools;
+
+    assert_eq!(
+        tools.get("word_count").unwrap().size_threshold(),
+        SizeThreshold::Bytes(ByteSize::from_bytes(1_048_576))
+    );
+    assert_eq!(
+        tools.get("expand").unwrap().size_threshold(),
+        SizeThreshold::Unlimited
+    );
+}
+
+#[test]
+fn size_threshold_accepts_a_json_byte_count() {
+    let config = build_assigned(&[
+        "conversation.tools.word_count.source=local",
+        "conversation.tools.word_count.size_threshold:=4096",
+    ])
+    .unwrap();
+
+    assert_eq!(
+        config
+            .conversation
+            .tools
+            .get("word_count")
+            .unwrap()
+            .size_threshold(),
+        SizeThreshold::Bytes(ByteSize::from_bytes(4096))
+    );
+}
+
+// `0` means "disabled" elsewhere in configuration, but as a threshold it would
+// reduce every response to a bare truncation marker.
+#[test]
+fn size_threshold_of_zero_is_rejected_with_a_hint() {
+    let error = build_assigned(&["conversation.tools.*.size_threshold=0"]).unwrap_err();
+
+    assert!(
+        error.contains(
+            "conversation.tools.'*'.size_threshold: `0` is below the minimum of `1KB`; set it to \
+             \"unlimited\" to send responses whole, or set `result = \"skip\"` to omit them"
+        ),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+fn size_threshold_below_one_kb_on_a_tool_is_rejected() {
+    let error = build_assigned(&[
+        "conversation.tools.word_count.source=local",
+        "conversation.tools.word_count.size_threshold=1023",
+    ])
+    .unwrap_err();
+
+    assert!(
+        error.contains(
+            "conversation.tools.word_count.size_threshold: `1023` is below the minimum of `1KB`"
+        ),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+fn size_threshold_of_exactly_one_kb_is_accepted() {
+    build_assigned(&["conversation.tools.*.size_threshold=1KB"]).unwrap();
 }
 
 #[test]

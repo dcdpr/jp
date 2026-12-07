@@ -68,6 +68,7 @@ PartialAppConfig {
                 format: None,
                 result: None,
                 cancellation_response: None,
+                size_threshold: None,
                 style: PartialDisplayStyleConfig {
                     hidden: None,
                     joins_reasoning: None,

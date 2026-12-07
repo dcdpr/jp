@@ -135,6 +135,13 @@ Ok(
                         cancellation_response: Some(
                             "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
                         ),
+                        size_threshold: Some(
+                            Bytes(
+                                ByteSize(
+                                    262144,
+                                ),
+                            ),
+                        ),
                         style: PartialDisplayStyleConfig {
                             hidden: Some(
                                 false,

@@ -1400,6 +1400,7 @@ async fn two_client_replies_during_a_tool_both_reach_the_conversation() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -2638,6 +2639,7 @@ async fn test_tool_interrupt_menu_cancel_escalates() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -2787,6 +2789,7 @@ async fn test_tool_stop_on_interrupt_commits_responses_without_follow_up() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: Some(CUSTOM_CANCELLATION_RESPONSE.to_string()),
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3037,6 +3040,7 @@ async fn test_interrupt_during_tool_prompt_completes_turn_early() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3374,6 +3378,7 @@ async fn test_tool_restart_on_interrupt() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3530,6 +3535,7 @@ async fn test_merged_stream_exits_after_tool_response() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3644,6 +3650,7 @@ async fn test_tool_call_with_run_mode_ask_approves() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3758,6 +3765,142 @@ async fn test_tool_call_with_run_mode_ask_approves() {
     assert!(test_result.is_ok(), "Test timed out");
 }
 
+/// A tool that runs unprompted and sends the assistant at most
+/// `size_threshold`.
+fn sized_tool_config(size_threshold: &str) -> ToolConfig {
+    ToolConfig {
+        source: ToolSource::Local { tool: None },
+        command: None,
+        run: Some(RunMode::Allow),
+        format: None,
+        enable: None,
+        summary: None,
+        description: None,
+        examples: None,
+        parameters: IndexMap::new().into(),
+        result: None,
+        style: None,
+        questions: IndexMap::new().into(),
+        options: IndexMap::default().into(),
+        access: None,
+        cancellation_response: None,
+        size_threshold: Some(size_threshold.parse().unwrap()),
+        fan_out: None,
+    }
+}
+
+/// Run one turn in which the assistant calls `mock_tool` once, configured with
+/// `size_threshold`, and the tool returns `"a"` repeated `bytes` times.
+///
+/// Returns the tool responses the conversation recorded, and the truncation
+/// notices printed to stderr.
+async fn run_turn_with_tool_output(
+    size_threshold: &str,
+    bytes: usize,
+) -> (Vec<ToolCallResponse>, Vec<String>) {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let storage = root.join(".jp");
+
+    let mut config = AppConfig::new_test();
+    config
+        .conversation
+        .tools
+        .insert("mock_tool".to_owned(), sized_tool_config(size_threshold));
+    let executor_source = TestExecutorSource::new().with_executor("mock_tool", move |req| {
+        Box::new(MockExecutor::completed(
+            &req.id,
+            &req.name,
+            &"a".repeat(bytes),
+        ))
+    });
+
+    let fs = Arc::new(FsStorageBackend::new(&storage).expect("failed to create backend"));
+    let mut workspace = Workspace::in_memory(root).with_backend(fs.clone());
+    let lock = workspace
+        .create_and_lock_conversation(Conversation::default(), Arc::new(config.clone()), None)
+        .unwrap();
+
+    let provider: Arc<dyn DynProvider> = Arc::new(SequentialMockProvider::with_tool_then_message(
+        "call_big",
+        "mock_tool",
+        "Read the start of it.",
+    ));
+    let model = provider
+        .model_details(&"test-model".parse().unwrap())
+        .await
+        .unwrap();
+
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = Arc::new(printer);
+    let router = detached_router();
+    let tool_defs = executor_source.tool_definitions();
+
+    let result = run_turn_loop(
+        Arc::clone(&provider),
+        &model,
+        &config,
+        &router,
+        Utf8Path::new("/tmp"),
+        InvocationContext::default(),
+        false,
+        &[],
+        &lock,
+        ToolChoice::Auto,
+        &tool_defs,
+        printer.clone(),
+        Arc::new(MockPromptBackend::new()),
+        ToolCoordinator::new(config.conversation.tools.clone(), Box::new(executor_source)),
+        ChatRequest::from("Please use mock_tool"),
+        PendingStreamTrim::default(),
+        router.turn_interrupt(),
+        TurnInterrupts::none(),
+    )
+    .await;
+    assert!(result.is_ok(), "Turn loop should complete: {result:?}");
+
+    let responses = lock
+        .events()
+        .clone()
+        .into_iter()
+        .filter_map(|e| e.event.into_tool_call_response())
+        .collect();
+
+    // Stderr also carries the tool header and the result itself; only the
+    // notice lines are this test's subject.
+    printer.flush();
+    let notices = err
+        .lock()
+        .lines()
+        .filter(|line| line.contains(" to the assistant ("))
+        .map(str::to_owned)
+        .collect();
+
+    (responses, notices)
+}
+
+/// The conversation records the truncated response, since that is what every
+/// later request re-sends to the provider.
+#[tokio::test]
+async fn an_oversized_tool_response_is_persisted_truncated() {
+    let (responses, notices) = Box::pin(timeout(
+        Duration::from_secs(5),
+        run_turn_with_tool_output("1KB", 5000),
+    ))
+    .await
+    .expect("Test timed out");
+
+    let marker = "\n... [truncated, 4.8 KB → 1.0 KB]";
+    assert_eq!(responses.len(), 1);
+    assert_eq!(
+        responses[0].content(),
+        format!("{}{marker}", "a".repeat(1024 - marker.len()))
+    );
+    assert_eq!(notices, vec![
+        "mock_tool: sent 1.0 KB of 4.8 KB to the assistant (size_threshold)"
+    ]);
+}
+
 /// Tests: LLM returns tool call → Ask prompt → user presses 'n' → tool
 /// skipped Uses `MockExecutor` to avoid shell commands.
 #[tokio::test]
@@ -3790,6 +3933,7 @@ async fn test_tool_call_with_run_mode_ask_skips() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3947,6 +4091,7 @@ async fn test_permission_prompt_follows_interactive_not_is_tty() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -4076,6 +4221,7 @@ async fn test_tool_call_with_run_mode_allow() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -4216,6 +4362,7 @@ async fn test_tool_call_with_run_mode_skip() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -4373,6 +4520,7 @@ async fn test_multiple_tools_with_different_run_modes() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
         // tool_unattended runs automatically
@@ -4395,6 +4543,7 @@ async fn test_multiple_tools_with_different_run_modes() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -4584,6 +4733,7 @@ async fn test_tool_call_returns_error() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -5881,6 +6031,7 @@ async fn test_parallel_tool_calls_rendered_atomically() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
         config
@@ -5902,6 +6053,7 @@ async fn test_parallel_tool_calls_rendered_atomically() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -6075,6 +6227,7 @@ async fn test_single_tool_call_rendered_with_args() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -6567,6 +6720,7 @@ fn talking_tool_config(names: &[&str]) -> AppConfig {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
     }
@@ -7074,6 +7228,7 @@ async fn a_tool_can_opt_out_of_the_progress_window() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -7810,6 +7965,7 @@ fn inquiry_tool_config(questions: &[&str]) -> ToolConfig {
         options: IndexMap::default().into(),
         access: None,
         cancellation_response: None,
+        size_threshold: None,
         fan_out: None,
     }
 }
@@ -8941,6 +9097,7 @@ async fn test_parallel_tools_one_with_inquiry() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -9363,6 +9520,7 @@ async fn test_unavailable_tool_before_approved_does_not_panic() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -9793,6 +9951,7 @@ async fn reasoning_before_a_tool_call_shades_the_tool_chrome() {
             options: IndexMap::default().into(),
             access: None,
             cancellation_response: None,
+            size_threshold: None,
             fan_out: None,
         });
 
@@ -9919,6 +10078,7 @@ async fn a_tool_that_does_not_join_reasoning_renders_unshaded_live() {
             options: IndexMap::default().into(),
             access: None,
             cancellation_response: None,
+            size_threshold: None,
             fan_out: None,
         });
 

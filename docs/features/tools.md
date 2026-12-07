@@ -290,6 +290,47 @@ mode = "strict"
 Use `parameters` for the model-facing interface.
 Use `options` for behavior that the user selects and the model must not change.
 
+## Response Size
+
+A tool response is recorded in the conversation and sent to the assistant up to
+`size_threshold`, which defaults to 256 KB.
+A longer response is truncated and ends in a marker giving its original size:
+
+```text
+... [truncated, 623.0 KB → 256.0 KB]
+```
+
+The terminal still shows the whole response, and a notice says what the
+assistant received:
+
+```text
+fs_list_files: sent 256.0 KB of 3.1 MB to the assistant (size_threshold)
+```
+
+Raise the limit for a tool whose large output is the point of calling it, or
+lower it for every tool at once:
+
+```toml
+[conversation.tools.'*']
+size_threshold = "128KB"
+
+[conversation.tools.cargo_expand]
+size_threshold = "1MB"
+```
+
+The value is a size (`"512KB"`, `"1MB"`), a bare byte count, or `"unlimited"`.
+Values below `"1KB"` are rejected; to send nothing, set `result = "skip"`.
+
+Some providers accept less than `size_threshold` allows, and their limit then
+applies instead, even to a tool set to `"unlimited"`.
+With an Anthropic subscription on the ACP flow, Claude Code takes at most
+500,000 characters per tool result, so JP truncates each response to that.
+The notice names the limit that applied: `size_threshold` or `provider limit`.
+
+The limit applies to each response on its own.
+Several responses to one assistant message can each stay within it and still be
+large together.
+
 ## Schema Validation
 
 JP validates the effective schema after local configuration or MCP overrides

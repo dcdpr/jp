@@ -77,6 +77,7 @@ fn tool_with_style(style: DisplayStyleConfig) -> ToolConfig {
         format: None,
         result: None,
         cancellation_response: None,
+        size_threshold: None,
         style: Some(style),
         questions: IndexMap::new().into(),
         options: IndexMap::new().into(),
