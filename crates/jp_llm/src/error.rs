@@ -567,14 +567,6 @@ pub enum Error {
     #[error("Invalid response received: {0}")]
     InvalidResponse(String),
 
-    /// A model parameter whose value the provider cannot send.
-    #[error("Invalid model parameter `{name}` = {value}: {reason}")]
-    InvalidParameter {
-        name: &'static str,
-        value: String,
-        reason: String,
-    },
-
     #[error("OpenAI client error: {0}")]
     OpenaiClient(#[from] openai_responses::CreateError),
 

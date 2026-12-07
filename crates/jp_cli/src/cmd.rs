@@ -940,7 +940,6 @@ impl From<jp_llm::Error> for Error {
                 ("error", error),
             ]
             .into(),
-            error @ InvalidParameter { .. } => with_cause(&error, "Invalid model parameter"),
             OpenaiClient(error) => with_cause(&error, "OpenAI client error"),
             OpenaiEvent(error) => with_cause(&error, "OpenAI stream error"),
             OpenaiResponse(error) => [

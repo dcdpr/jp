@@ -12,7 +12,7 @@ use serde::de::{self, Deserializer, Visitor};
 
 /// The unit a duration setting stores its value in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DurationUnit {
+pub(crate) enum DurationUnit {
     /// Whole seconds, for settings ending in `_secs`.
     Seconds,
 
@@ -47,7 +47,7 @@ impl DurationUnit {
     ///
     /// Returns an error if `value` is neither an integer nor a duration, has a
     /// remainder smaller than this unit, or is too large for `T`.
-    pub fn parse<T: TryFrom<u64>>(self, value: &str) -> Result<T, DurationSettingError> {
+    pub(crate) fn parse<T: TryFrom<u64>>(self, value: &str) -> Result<T, DurationSettingError> {
         let value = value.trim();
 
         let count = match value.parse::<u64>() {
@@ -132,11 +132,7 @@ pub enum DurationSettingError {
 /// The string shape a duration setting accepts, for the schema.
 ///
 /// The integer is described by the field's own type.
-// qual:api
-// Referenced only from `#[setting(schema_union_with = ...)]`, which rustqual
-// doesn't read as a use (T-1p3vmh4).
-#[must_use]
-pub fn duration_input_shapes(schema: &SchemaBuilder) -> Vec<Schema> {
+pub(crate) fn duration_input_shapes(schema: &SchemaBuilder) -> Vec<Schema> {
     let mut string = schema.nest().string(StringType::default());
     string.set_description("A duration such as \"90s\", \"5m\", \"24h\" or \"1h 30m\".");
     vec![string]

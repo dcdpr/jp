@@ -106,6 +106,7 @@ impl Validator for LlmProviderConfig {
         self.cerebras.validate()?;
         self.deepseek.validate()?;
         self.google.validate()?;
+        self.ollama.validate()?;
         self.openai.validate()?;
         self.openrouter.validate()?;
         self.vllm.validate()
@@ -348,7 +349,9 @@ impl PartialConfigDelta for PartialLlmProviderConfig {
             deepseek: self.deepseek.delta(next.deepseek),
             google: self.google.delta(next.google),
             llamacpp: self.llamacpp.delta(next.llamacpp),
-            ollama: self.ollama.delta(next.ollama),
+            ollama: self
+                .ollama
+                .delta_with_unsets(next.ollama, &path(prefix, "ollama"), unsets),
             openai: self.openai.delta(next.openai),
             openrouter: self.openrouter.delta_with_unsets(
                 next.openrouter,

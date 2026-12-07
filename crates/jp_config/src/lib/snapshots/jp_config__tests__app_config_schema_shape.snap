@@ -1451,6 +1451,7 @@ providers: ProviderConfig
       base_url?: string
     ollama: OllamaConfig
       base_url?: string
+      keep_alive_secs: "forever" | "unload" | int | string | null
     openai: OpenaiConfig
       api_key_env?: ApiKeyEnv
         |: string

@@ -1,19 +1,5 @@
-use std::{
-    fmt,
-    sync::{Arc, Mutex},
-};
-
 use jp_tool::{ToolDefinition, ToolDocs};
 use serde_json::json;
-use tracing::{
-    Event as TracingEvent, Level, Subscriber,
-    field::{Field, Visit},
-};
-use tracing_subscriber::{
-    Layer,
-    layer::{Context, SubscriberExt as _},
-    registry,
-};
 
 use super::*;
 use crate::query::Truncation;
@@ -179,167 +165,54 @@ fn create_request_does_not_think_when_unconfigured_or_off() {
     ));
 }
 
-/// Collects the messages of `WARN` events this module emits.
-#[derive(Clone, Default)]
-struct WarningCapture(Arc<Mutex<Vec<String>>>);
-
-struct MessageVisitor(Option<String>);
-
-impl Visit for MessageVisitor {
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        if field.name() == "message" {
-            self.0 = Some(format!("{value:?}"));
-        }
-    }
-}
-
-impl<S: Subscriber> Layer<S> for WarningCapture {
-    fn on_event(&self, event: &TracingEvent<'_>, _: Context<'_, S>) {
-        let metadata = event.metadata();
-        if *metadata.level() != Level::WARN || metadata.target() != "jp_llm::provider::ollama" {
-            return;
-        }
-        let mut visitor = MessageVisitor(None);
-        event.record(&mut visitor);
-        if let Some(message) = visitor.0 {
-            self.0.lock().unwrap().push(message);
-        }
-    }
-}
-
-/// The `keep_alive` value a request sends Ollama for the given model
-/// parameters, and the warnings building the request emitted.
-fn keep_alive_wire(parameters: &Value) -> (Result<Value>, Vec<String>) {
-    let delta: jp_config::PartialAppConfig = serde_json::from_value(json!({
-        "assistant": { "model": { "parameters": parameters } }
-    }))
-    .unwrap();
+/// The `keep_alive` value a request sends Ollama under the given config delta.
+fn keep_alive_wire(delta: &Value) -> Value {
+    let delta: jp_config::PartialAppConfig = serde_json::from_value(delta.clone()).unwrap();
 
     let mut query = reasoning_query(None);
     query.thread.events.add_config_delta(delta);
 
     let details = ModelDetails::empty((PROVIDER, "llama3:latest").try_into().unwrap());
-    let capture = WarningCapture::default();
-    let result = tracing::subscriber::with_default(registry().with(capture.clone()), || {
-        create_request(&details, query)
-    });
+    let (request, _) = create_request(&details, query).unwrap();
 
-    let wire =
-        result.map(|(request, _)| serde_json::to_value(request).unwrap()["keep_alive"].clone());
-    let warnings = capture.0.lock().unwrap().clone();
-    (wire, warnings)
+    serde_json::to_value(request).unwrap()["keep_alive"].clone()
 }
 
-const DEPRECATED: &str = "Model parameter `keep_alive` is deprecated, use `keep_alive_secs` \
-                          instead. A bare number in `keep_alive` counts minutes, in \
-                          `keep_alive_secs` seconds.";
-
-/// The wire value for `keep_alive_secs = value`, asserting no warning.
-fn secs_wire(value: &Value) -> Value {
-    let (wire, warnings) = keep_alive_wire(&json!({ "keep_alive_secs": value }));
-    assert_eq!(warnings, Vec::<String>::new());
-    wire.unwrap()
-}
-
-/// The wire value for the deprecated `keep_alive = value`, asserting the
-/// deprecation warning.
-fn legacy_wire(value: &Value) -> Value {
-    let (wire, warnings) = keep_alive_wire(&json!({ "keep_alive": value }));
-    assert_eq!(warnings, [DEPRECATED]);
-    wire.unwrap()
+/// The wire value for `providers.llm.ollama.keep_alive_secs = value`.
+fn provider_wire(value: &Value) -> Value {
+    keep_alive_wire(&json!({ "providers": { "llm": { "ollama": { "keep_alive_secs": value } } } }))
 }
 
 #[test]
-fn keep_alive_secs_sends_a_duration_string_as_seconds() {
-    assert_eq!(secs_wire(&json!("24h")), json!("86400s"));
-    assert_eq!(secs_wire(&json!("1h 30m")), json!("5400s"));
-    assert_eq!(secs_wire(&json!("90s")), json!("90s"));
+fn keep_alive_secs_is_sent_in_seconds() {
+    assert_eq!(provider_wire(&json!("24h")), json!("86400s"));
+    assert_eq!(provider_wire(&json!(30)), json!("30s"));
 }
 
 #[test]
-fn keep_alive_secs_counts_a_bare_number_in_seconds() {
-    assert_eq!(secs_wire(&json!("1440")), json!("1440s"));
-    assert_eq!(secs_wire(&json!(30)), json!("30s"));
-}
-
-#[test]
-fn keep_alive_secs_keeps_the_model_loaded_when_negative_and_unloads_at_zero() {
-    assert_eq!(secs_wire(&json!("-1")), json!(-1));
-    assert_eq!(secs_wire(&json!(-1)), json!(-1));
-    assert_eq!(secs_wire(&json!(0)), json!(0));
-    assert_eq!(secs_wire(&json!("0s")), json!(0));
-}
-
-#[test]
-fn deprecated_keep_alive_counts_a_bare_number_in_minutes() {
-    assert_eq!(legacy_wire(&json!("1440")), json!("1440m"));
-    assert_eq!(legacy_wire(&json!(30)), json!("30m"));
-}
-
-#[test]
-fn deprecated_keep_alive_accepts_duration_strings_and_the_special_values() {
-    assert_eq!(legacy_wire(&json!("24h")), json!("86400s"));
-    assert_eq!(legacy_wire(&json!("5m")), json!("300s"));
-    assert_eq!(legacy_wire(&json!("-1")), json!(-1));
-    assert_eq!(legacy_wire(&json!(0)), json!(0));
-}
-
-#[test]
-fn keep_alive_secs_wins_over_the_deprecated_keep_alive() {
-    let (wire, warnings) = keep_alive_wire(&json!({ "keep_alive": 30, "keep_alive_secs": 30 }));
-
-    assert_eq!(wire.unwrap(), json!("30s"));
-    assert_eq!(warnings, ["Model parameter `keep_alive` is deprecated \
-                           and ignored because `keep_alive_secs` is also \
-                           set."]);
-}
-
-#[test]
-fn deprecated_keep_alive_names_minutes_when_rejecting_a_value() {
-    let (wire, _) = keep_alive_wire(&json!({ "keep_alive": true }));
-
-    assert_eq!(
-        wire.unwrap_err().to_string(),
-        "Invalid model parameter `keep_alive` = true: expected a number of minutes or a duration \
-         such as \"24h\""
-    );
+fn keep_alive_secs_keeps_the_model_loaded_forever_or_unloads_it() {
+    assert_eq!(provider_wire(&json!("forever")), json!(-1));
+    assert_eq!(provider_wire(&json!("unload")), json!(0));
+    assert_eq!(provider_wire(&json!(0)), json!(0));
 }
 
 #[test]
 fn keep_alive_is_omitted_when_unset() {
-    let details = ModelDetails::empty((PROVIDER, "llama3:latest").try_into().unwrap());
-    let (request, _) = create_request(&details, reasoning_query(None)).unwrap();
-
-    assert_eq!(
-        serde_json::to_value(request).unwrap()["keep_alive"],
-        Value::Null
-    );
+    assert_eq!(keep_alive_wire(&json!({})), Value::Null);
 }
 
+/// Keep-alive is a provider setting, so a model parameter by that name is an
+/// unrecognized parameter like any other, and Ollama receives nothing.
 #[test]
-fn keep_alive_secs_rejects_a_value_it_cannot_send() {
-    let error = |value| {
-        keep_alive_wire(&json!({ "keep_alive_secs": value }))
-            .0
-            .unwrap_err()
-            .to_string()
+fn a_keep_alive_model_parameter_is_ignored() {
+    let parameter = |name: &str| {
+        keep_alive_wire(&json!({
+            "assistant": { "model": { "parameters": { name: "24h" } } }
+        }))
     };
 
-    assert_eq!(
-        error(json!("soon")),
-        "Invalid model parameter `keep_alive_secs` = \"soon\": `soon` is not a number of seconds \
-         or a duration such as `90s`, `5m` or `24h`: expected number at 0"
-    );
-    assert_eq!(
-        error(json!("1500ms")),
-        "Invalid model parameter `keep_alive_secs` = \"1500ms\": `1500ms` is not a whole number \
-         of seconds"
-    );
-    assert_eq!(
-        error(json!(true)),
-        "Invalid model parameter `keep_alive_secs` = true: expected a number of seconds or a \
-         duration such as \"24h\""
-    );
+    assert_eq!(parameter("keep_alive"), Value::Null);
+    assert_eq!(parameter("keep_alive_secs"), Value::Null);
 }
 
 /// Ollama reports the trained context length per model, so it is used rather

@@ -81,7 +81,7 @@ impl PreparedRequest {
                 );
             }
         }
-        for parameter in parameters.other.keys() {
+        for (parameter, _) in parameters.parameters() {
             warn!(
                 parameter,
                 "Ignoring unsupported model parameter for the ACP subscription flow"

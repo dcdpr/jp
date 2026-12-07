@@ -211,6 +211,25 @@ where
     Ok(partial)
 }
 
+impl ParametersConfig {
+    /// A provider parameter JP does not model, by name.
+    ///
+    /// A parameter set to `null` counts as unset, so a layer that cleared it
+    /// reads the same as one that never set it.
+    #[must_use]
+    pub fn parameter(&self, name: &str) -> Option<&JsonValue> {
+        self.other.get(name).filter(|value| !value.is_null())
+    }
+
+    /// The provider parameters JP does not model, skipping any set to `null`.
+    pub fn parameters(&self) -> impl Iterator<Item = (&str, &JsonValue)> {
+        self.other
+            .iter()
+            .filter(|(_, value)| !value.is_null())
+            .map(|(name, value)| (name.as_str(), value))
+    }
+}
+
 impl AssignKeyValue for PartialParametersConfig {
     fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
         match kv.key_string().as_str() {

@@ -843,6 +843,7 @@ Ok(
                         base_url: Some(
                             "http://localhost:11434",
                         ),
+                        keep_alive_secs: None,
                     },
                     openai: PartialOpenaiConfig {
                         auth: Some(
