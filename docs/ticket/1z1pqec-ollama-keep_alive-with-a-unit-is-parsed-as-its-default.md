@@ -11,21 +11,21 @@
 `assistant.model.parameters.keep_alive = "24h"` keeps the model loaded for 5
 hours, not 24.
 
-`create_request` (`crates/jp_llm/src/provider/ollama.rs:351`) takes the unit
-from the last character, then collects the number with
-`take_while(char::is_ascii_alphanumeric)`, which also takes the unit letter.
-`"24h".parse::<u64>()` fails and `unwrap_or(5)` replaces it, so every value with
-a unit becomes 5 of that unit.
-A bare number (`"1440"`) works and is read as minutes.
+`create_request` (`crates/jp_llm/src/provider/ollama.rs:351`) reads the unit
+from the last character, then collects the numeric prefix with
+`take_while(char::is_ascii_alphanumeric)`, which also consumes the unit letter.
+`"24h".parse::<u64>()` fails and `unwrap_or(5)` falls back to `5`, so every
+value with a unit becomes 5 of that unit.
+A bare number (`"1440"`) parses as minutes.
 
 Ollama itself accepts Go duration strings (`"24h"`, `"30m"`), a number of
 seconds, `0` to unload, and a negative value to keep the model loaded
 indefinitely.
-None of the last three can be expressed today.
+None of the last three are supported.
 
 - [ ] Failing test: `"24h"` produces a 24-hour keep-alive
-- [ ] Parse digits with `is_ascii_digit`, and reject a value that does not parse
-      instead of falling back to 5
+- [ ] Parse digits with `is_ascii_digit`, and reject invalid values instead of
+      falling back to `5`
 - [ ] Decide whether to forward the string to Ollama unchanged instead of
       re-encoding it
 

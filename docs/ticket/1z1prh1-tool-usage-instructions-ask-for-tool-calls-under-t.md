@@ -16,7 +16,7 @@ available tool to verify your answer."
 
 A model following that instruction calls `describe_tools({"tools": []})`, which
 describes nothing and costs a full extra round trip.
-Observed against OpenAI on a one-shot `-T` query: two requests of about 1.3s
+Observed against OpenAI on a one-shot `-T` query: two requests of about 1.3 s
 each where one would do.
 
 The section is also sent when `tool_choice` is `none`, where it contradicts the
@@ -25,18 +25,19 @@ request.
 ## Decide
 
 - Whether `describe_tools` belongs in the request when it is the only tool.
-  It describes the other tools, so with none enabled it has nothing to say.
-- Whether the "Tool Usage" section keys off user tools rather than any tool, and
-  is omitted under `tool_choice = none`.
+  It describes other tools, so with no other tools enabled it has nothing to
+  describe.
+- Whether the "Tool Usage" section should be gated on user tools rather than any
+  tool, and omitted when `tool_choice` is `none`.
 
-The inquiry backend builds its sections the same way (`turn_loop.rs:1247`), and
-its cache prefix is meant to match the main thread, so both call sites change
-together.
+The inquiry backend builds its sections the same way
+(`crates/jp_cli/src/cmd/query/turn_loop.rs:1247`), and its cache prefix is meant
+to match the main thread, so both call sites change together.
 
 ## Test
 
-A `-T` turn's request has no "Tool Usage" section, and whatever is decided for
-`describe_tools` is asserted on the `ChatQuery` the provider receives.
+Assert on the `ChatQuery` sent to the provider that a `-T` turn omits the "Tool
+Usage" section, and assert the chosen `describe_tools` behavior.
 
-Related: T-1z1pqeb, where `-U` failing to send `tool_choice: none` is what let
-this instruction take effect.
+Related: T-1z1pqeb (`-U` failing to send `tool_choice: none` allowed this
+instruction to trigger a tool call).
