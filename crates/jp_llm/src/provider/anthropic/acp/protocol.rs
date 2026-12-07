@@ -163,9 +163,8 @@ impl RateLimitInfo {
 /// full.
 const DIAGNOSTICS_TARGET: &str = "jp_llm::provider::anthropic::acp";
 
-/// Whether `scope` names a subscription usage window: the account's session
-/// (`five_hour`) or weekly (`seven_day`) window, or one of them for a single
-/// model family, such as `seven_day_fable`.
+/// Return whether `scope` names a subscription usage window: `five_hour`,
+/// `seven_day`, or a per-family variant such as `seven_day_fable`.
 fn is_usage_window(scope: &str) -> bool {
     let family = |window: &str| {
         scope

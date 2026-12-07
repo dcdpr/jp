@@ -641,7 +641,7 @@ pub(super) fn refuses_rate_limited_model(error: &RpcError) -> bool {
         })
 }
 
-/// HTTP statuses of server errors, which can succeed when retried.
+/// HTTP 5xx status codes treated as retryable server errors.
 const SERVER_ERROR_STATUSES: Range<u16> = 500..600;
 
 /// Check whether a `model` config-option RPC error reports a server error from

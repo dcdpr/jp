@@ -98,8 +98,8 @@ fn a_family_window_rejection_is_scoped_to_that_family() {
     }
 }
 
-// The shape of a Fable limit reached mid-prompt: Claude Code's assistant error,
-// then the rejected window, which is what authorizes switching credentials.
+// A Fable limit reached mid-prompt arrives as an assistant error followed by
+// the rejected usage window that triggers a credential switch.
 #[test]
 fn a_fable_limit_reached_while_prompting_exhausts_the_family() {
     let mut state = state();
@@ -114,8 +114,8 @@ fn a_fable_limit_reached_while_prompting_exhausts_the_family() {
     assert_eq!(error.quota_reset.unwrap().timestamp(), 1_783_080_000);
 }
 
-// Only a usage window proves the subscription is spent; another rejection is not
-// reason enough to move to a different account.
+// Only a usage-window rejection indicates an exhausted subscription; other
+// rejections must not trigger a credential switch.
 #[test]
 fn a_rejection_outside_a_usage_window_does_not_exhaust_the_subscription() {
     let mut state = state();
@@ -127,7 +127,7 @@ fn a_rejection_outside_a_usage_window_does_not_exhaust_the_subscription() {
     assert_eq!(events, vec![]);
 }
 
-/// Test-only observer of the target and message of every event.
+/// Captures `(target, message)` pairs from tracing events.
 #[derive(Clone, Default)]
 struct MessageCapture(Arc<Mutex<Vec<(String, String)>>>);
 

@@ -279,8 +279,8 @@ async fn acp_stream_keeps_exhaustion_terminal_without_an_authorized_fallback() {
     assert!(!error.is_retryable());
 }
 
-// The ACP route switches on the same failures as the API route: a refused
-// credential needs re-authorizing, and the next one can serve the request.
+// A rejected credential is marked for re-login and the ACP route switches to
+// the next credential in the chain.
 #[tokio::test]
 async fn acp_stream_switches_away_from_a_refused_login() {
     let (provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
