@@ -46,7 +46,8 @@ The doc comment reads "Parameters JP does not model are collected into
 parameter block."
 No provider forwards the map.
 Each reads named keys out of it: `verbosity` and `reasoning_mode` (`openai.rs`),
-`keep_alive_secs` and the deprecated `keep_alive` (`ollama.rs`), `context_management` (`anthropic.rs`).
+`keep_alive_secs` and the deprecated `keep_alive` (`ollama.rs`),
+`context_management` (`anthropic.rs`).
 Anything else a user writes there is dropped in silence.
 
 This one carries a decision rather than a fix.
