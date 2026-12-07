@@ -109,26 +109,6 @@ impl Llamacpp {
     }
 }
 
-#[cfg(test)]
-impl Llamacpp {
-    /// Build the llama.cpp wire request for `query` and serialize it to JSON
-    /// without sending.
-    /// Test-only seam for snapshotting request construction (notably compaction
-    /// projection) across providers.
-    #[expect(
-        clippy::unused_self,
-        reason = "uniform per-provider seam; only some providers read instance state"
-    )]
-    pub(crate) fn request_value(
-        &self,
-        model: &ModelDetails,
-        query: ChatQuery,
-    ) -> Result<serde_json::Value, Error> {
-        let (request, ..) = create_request(model, query)?;
-        Ok(request)
-    }
-}
-
 /// Build the JSON request body for the llama.cpp `/v1/chat/completions`
 /// endpoint.
 ///
@@ -397,21 +377,5 @@ impl TryFrom<&LlamacppConfig> for Llamacpp {
     }
 }
 
-/// llama.cpp's recorded-test route.
-///
-/// A local server needs no credential, so replay leaves configuration alone.
 #[cfg(test)]
-pub(crate) static TEST_SUPPORT: super::ApiOnlyTestSupport = super::ApiOnlyTestSupport(&API_ROUTE);
-
-#[cfg(test)]
-static API_ROUTE: super::ApiTestRoute = super::ApiTestRoute {
-    id: ProviderId::Llamacpp,
-    base_url: |config| config.llamacpp.base_url.clone(),
-    set_base_url: |config, url| config.llamacpp.base_url = url,
-    use_replay_credentials: |_| {},
-    model: || ModelDetails::empty("llamacpp/unsloth/Qwen3.5-9B-GGUF:Q4_K_M".parse().unwrap()),
-};
-
-#[cfg(test)]
-#[path = "llamacpp_tests.rs"]
-mod tests;
+pub(super) mod tests;

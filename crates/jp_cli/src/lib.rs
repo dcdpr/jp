@@ -40,6 +40,7 @@ use cmd::Commands;
 use crossterm::{style::Stylize as _, terminal};
 use ctx::{Ctx, IntoPartialAppConfig, recovery_backend};
 use error::{Error, Result};
+use jp_clock::SystemClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
     assignment::KvAssignment,
@@ -590,6 +591,7 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
         config,
         session,
         printer,
+        Arc::new(SystemClock),
     );
     ctx.config_reset = config_reset;
     let rt = ctx.handle().clone();
@@ -1535,5 +1537,5 @@ fn run_dhat() -> dhat::Profiler {
 }
 
 #[cfg(test)]
-#[path = "lib_tests.rs"]
+#[path = "lib/tests.rs"]
 mod tests;

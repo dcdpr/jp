@@ -1,6 +1,10 @@
 //! PTY integration tests for [`jp_inquire::release_terminal`] when a prompt is
 //! abandoned on a background thread.
 #![cfg(unix)]
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::{fs, time::Duration};
 

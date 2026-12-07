@@ -28,8 +28,10 @@
 )]
 
 pub mod buffer;
+pub mod display;
 pub mod format;
 pub mod heading;
+mod preset;
 mod references;
 mod render;
 pub mod style;

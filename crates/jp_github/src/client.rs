@@ -320,19 +320,6 @@ impl Octocrab {
 
         serde_json::from_str(&body).map_err(Into::into)
     }
-
-    #[cfg(test)]
-    pub(crate) fn with_base_url(base_url: &str, token: Option<&str>) -> Self {
-        let client = build_http_client(token).expect("test client to build");
-
-        Self {
-            inner: Arc::new(Inner {
-                client,
-                api_base: base_url.to_owned(),
-                graphql_url: format!("{base_url}/graphql"),
-            }),
-        }
-    }
 }
 
 impl OctocrabBuilder {
@@ -402,3 +389,6 @@ pub fn instance() -> Octocrab {
         None => panic!("jp_github client not initialized"),
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests;

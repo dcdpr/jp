@@ -10,21 +10,16 @@ use crate::{Error, Note, Result, Tag, schema, search};
 const DB_PATH: &str =
     "Library/Group Containers/9K33E3U3T4.net.shinyfrog.bear/Application Data/database.sqlite";
 
+/// Opens a new connection to the database.
+type Opener = Box<dyn Fn() -> Result<Connection> + Send + Sync>;
+
 /// Handle to the Bear database.
 ///
 /// Each query opens a short-lived, read-only connection to minimize
 /// interference with Bear's own writes.
 pub struct BearDb {
-    path: DbPath,
+    open: Opener,
     cte: String,
-}
-
-#[derive(Debug, Clone)]
-enum DbPath {
-    File(String),
-
-    #[cfg(test)]
-    Memory,
 }
 
 impl BearDb {
@@ -47,8 +42,17 @@ impl BearDb {
             .ok_or_else(|| Error::Other("Non-UTF8 database path".into()))?
             .to_owned();
 
-        // Discover schema metadata with a temporary connection
-        let conn = Self::open_readonly(&path_str)?;
+        Self::with_opener(move || Self::open_readonly(&path_str))
+    }
+
+    /// A handle whose queries each get a connection from `open`.
+    ///
+    /// `open` is called once here to discover Bear's schema, then again for
+    /// every query.
+    pub(crate) fn with_opener(
+        open: impl Fn() -> Result<Connection> + Send + Sync + 'static,
+    ) -> Result<Self> {
+        let conn = open()?;
         let meta = schema::discover(&conn)?;
         tracing::info!(
             junction_table = %meta.junction_table,
@@ -60,42 +64,17 @@ impl BearDb {
         drop(conn);
 
         Ok(Self {
-            path: DbPath::File(path_str),
+            open: Box::new(open),
             cte,
         })
     }
 
-    /// Create an in-memory database for testing.
-    #[cfg(test)]
-    pub fn in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
-        crate::db::tests::setup_test_schema(&conn);
-        let meta = schema::discover(&conn)?;
-        let cte = schema::normalizing_cte(&meta);
-        drop(conn);
-
-        Ok(Self {
-            path: DbPath::Memory,
-            cte,
-        })
-    }
-
-    /// Execute a closure with a short-lived read-only connection.
+    /// Execute a closure with a short-lived connection.
     pub fn with_connection<F, T>(&self, f: F) -> Result<T>
     where
         F: FnOnce(&Connection, &str) -> Result<T>,
     {
-        let conn = match &self.path {
-            DbPath::File(path) => Self::open_readonly(path)?,
-
-            #[cfg(test)]
-            DbPath::Memory => {
-                let conn = Connection::open_in_memory()?;
-                tests::setup_test_schema(&conn);
-                conn
-            }
-        };
-
+        let conn = (self.open)()?;
         f(&conn, &self.cte)
     }
 
@@ -139,60 +118,4 @@ impl BearDb {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use rusqlite::Connection;
-
-    /// Set up a Bear-like schema with sample data in an in-memory database.
-    pub fn setup_test_schema(conn: &Connection) {
-        conn.execute_batch(
-            r"
-            CREATE TABLE ZSFNOTE (
-                Z_PK INTEGER PRIMARY KEY,
-                ZUNIQUEIDENTIFIER TEXT,
-                ZTITLE TEXT,
-                ZTEXT TEXT,
-                ZMODIFICATIONDATE REAL,
-                ZCREATIONDATE REAL,
-                ZTRASHED INTEGER,
-                ZARCHIVED INTEGER,
-                ZENCRYPTED INTEGER DEFAULT 0
-            );
-
-            -- Creation dates are seconds from the Core Data epoch (2001-01-01),
-            -- one day apart, so date filtering has something to divide.
-            INSERT INTO ZSFNOTE
-                (Z_PK, ZUNIQUEIDENTIFIER, ZTITLE, ZTEXT, ZMODIFICATIONDATE, ZCREATIONDATE, ZTRASHED, ZARCHIVED)
-            VALUES
-                (1, 'note-1', 'Getting Things Done', 'A productivity method by David Allen.' || char(10) || 'It focuses on capturing tasks.', 0, 0, 0, 0),
-                (2, 'note-2', 'Pomodoro Technique', 'Work in 25-minute intervals.' || char(10) || 'Take short breaks between pomodoros.', 0, 86400, 0, 0),
-                (3, 'note-3', 'Shopping List', 'Eggs' || char(10) || 'Milk' || char(10) || 'Bread', 0, 172800, 0, 0),
-                (4, 'note-4', 'Trashed Note', 'This is trashed', 0, 0, 1, 0),
-                (5, 'note-5', 'Archived Note', 'archivedterm appears here' || char(10) || 'and archivedterm again', 0, 0, 0, 1);
-
-            CREATE TABLE ZSFNOTETAG (
-                Z_PK INTEGER PRIMARY KEY,
-                ZTITLE TEXT
-            );
-
-            INSERT INTO ZSFNOTETAG (Z_PK, ZTITLE)
-            VALUES
-                (1, 'productivity'),
-                (2, 'personal'),
-                (3, 'projects/jp');
-
-            CREATE TABLE Z_5TAGS (
-                Z_5NOTES INTEGER,
-                Z_13TAGS INTEGER
-            );
-
-            INSERT INTO Z_5TAGS (Z_5NOTES, Z_13TAGS)
-            VALUES
-                (1, 1),
-                (2, 1),
-                (3, 2),
-                (1, 3);
-            ",
-        )
-        .unwrap();
-    }
-}
+pub(crate) mod tests;

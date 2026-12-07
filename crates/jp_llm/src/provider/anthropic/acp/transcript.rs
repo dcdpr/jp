@@ -13,6 +13,7 @@ use camino::Utf8Path;
 use chrono::{DateTime, Utc};
 use jp_config::{
     PartialAppConfig,
+    assistant::tool_choice::ToolChoice,
     model::{id::Name, parameters::ServiceTier},
 };
 use serde::Serialize;
@@ -44,10 +45,20 @@ pub(super) struct PreparedRequest {
     pub thinking: Option<ExtendedThinking>,
     pub effort: Option<Effort>,
     pub schema: Option<JsonOutputFormat>,
+    /// Unprefixed JP names of the tools advertised through the `jp` MCP server.
+    ///
+    /// Empty when `ToolChoice::None` is set: Claude Code cannot list a tool
+    /// while forbidding calls to it, so the session advertises none.
+    pub tools: Vec<String>,
 }
 
 impl PreparedRequest {
     pub(super) fn new(model: &ModelDetails, mut query: ChatQuery) -> Result<Self> {
+        let tools = if query.tool_choice == ToolChoice::None {
+            vec![]
+        } else {
+            query.tools.iter().map(|tool| tool.name.clone()).collect()
+        };
         let config = query.thread.events.config()?;
         let parameters = &config.assistant.model.parameters;
         let max_tokens = parameters.max_tokens;
@@ -98,18 +109,7 @@ impl PreparedRequest {
                 .clone(),
         );
         let (mut request, _, _) = create_request(model, query, true, &beta, false)?;
-        let system_prompt = match request.system.take() {
-            Some(System::String(text)) => text,
-            Some(System::Content(blocks)) => blocks
-                .into_iter()
-                .map(|block| {
-                    let SystemContent::Text(text) = block;
-                    text.text
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n"),
-            None => String::new(),
-        };
+        let system_prompt = system_prompt(request.system.take(), !tools.is_empty());
         for message in &mut request.messages {
             for block in &mut message.content.0 {
                 match block {
@@ -120,7 +120,9 @@ impl PreparedRequest {
                     }
                     MessageContent::ToolResult(result) => result.cache_control = None,
                     MessageContent::Document(document) => document.cache_control = None,
-                    MessageContent::Thinking(_) | MessageContent::RedactedThinking { .. } => {}
+                    MessageContent::Thinking(_)
+                    | MessageContent::RedactedThinking { .. }
+                    | MessageContent::Fallback(_) => {}
                 }
             }
         }
@@ -142,6 +144,7 @@ impl PreparedRequest {
             thinking: request.thinking,
             effort,
             schema,
+            tools,
         })
     }
 
@@ -335,6 +338,46 @@ impl RecordWriter<'_> {
         self.push(uuid, record);
     }
 }
+
+/// Flatten Anthropic system blocks into a single system prompt string.
+///
+/// Appends [`TOOL_NAME_NOTE`] when `advertises_tools` is true.
+fn system_prompt(system: Option<System>, advertises_tools: bool) -> String {
+    let mut prompt = match system {
+        Some(System::String(text)) => text,
+        Some(System::Content(blocks)) => blocks
+            .into_iter()
+            .map(|block| {
+                let SystemContent::Text(text) = block;
+                text.text
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        None => String::new(),
+    };
+    if !advertises_tools {
+        return prompt;
+    }
+    if !prompt.is_empty() {
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str(TOOL_NAME_NOTE);
+    prompt
+}
+
+/// System prompt note explaining the MCP prefix on JP tool names.
+///
+/// Instructions and attachments use unprefixed JP tool names (`fs_read_file`),
+/// while Claude Code lists them with the `mcp__jp__` prefix
+/// (`mcp__jp__fs_read_file`).
+/// Without this note, the model spends reasoning resolving the mismatch and
+/// sometimes calls the unprefixed name.
+///
+/// The text is static, so the system prompt stays cacheable across turns.
+const TOOL_NAME_NOTE: &str = "Your tools are served by an MCP server named `jp`, so a tool named \
+                              `<name>` in these instructions is listed as `mcp__jp__<name>`. When \
+                              calling a tool, use the name from your tool list, including the \
+                              `mcp__jp__` prefix.";
 
 /// MCP name assigned by Claude Code to a tool advertised by the `jp` server.
 pub(super) fn tool_name(name: &str) -> String {

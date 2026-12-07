@@ -4,11 +4,13 @@
 use jp_config::model::id::ProviderId;
 use serde_json::Value;
 
-use super::{Google, create_request};
 use crate::{
     error::Result,
     model::{ModelDetails, ReasoningDetails},
-    provider::{ApiOnlyTestSupport, ApiTestRoute, replay_credential_env},
+    provider::{
+        google::{Google, create_request},
+        tests::test_support::{ApiOnlyTestSupport, ApiTestRoute, replay_credential_env},
+    },
     query::ChatQuery,
 };
 

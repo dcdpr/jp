@@ -516,6 +516,7 @@ fn _propagate_error(e: Error) -> Error {
     e
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "trace_tests.rs"]
 mod tests;

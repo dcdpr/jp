@@ -1,4 +1,8 @@
 #![allow(dead_code)]
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},

@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::*;
 use crate::{
-    PartialAppConfig,
+    AppConfig, PartialAppConfig,
     plugins::command::{PartialCommandPluginConfig, RunPolicy},
     types::{
         json_value::JsonValue,
@@ -12,6 +12,64 @@ use crate::{
         vec::{MergedVec, MergedVecStrategy},
     },
 };
+
+/// Assign the first of a few generic values `--cfg` accepts for `path` to an
+/// empty config, returning the value and the result.
+fn assigned_from_cli(path: &str) -> Option<(&'static str, PartialAppConfig)> {
+    [
+        "1", "true", "x", "[]", "{}", "off", "source", "bold", "line", "1s",
+    ]
+    .into_iter()
+    .find_map(|value| {
+        let kv = KvAssignment::try_from_cli(path, value).ok()?;
+        let mut partial = PartialAppConfig::empty();
+        partial.assign(kv).ok()?;
+        Some((value, partial))
+    })
+}
+
+/// Every key is assigned the same from its environment variable as from
+/// `--cfg`.
+///
+/// An environment variable separates the segments of a key with `_`, which also
+/// occurs inside segment names, so a section that matches a segment by prefix
+/// can claim a key meant for a sibling whose name extends it: `heading` taking
+/// `heading_marker_h2_text`.
+/// Each key is given the first of a few generic values `--cfg` accepts for it,
+/// in both spellings, and the two results must agree.
+#[test]
+fn every_key_is_assigned_the_same_from_the_environment_and_the_command_line() {
+    let mut misrouted = Vec::new();
+    let mut untried = Vec::new();
+
+    for path in AppConfig::fields() {
+        let Some((value, expected)) = assigned_from_cli(&path) else {
+            untried.push(path);
+            continue;
+        };
+
+        let mut actual = PartialAppConfig::empty();
+        let assigned = KvAssignment::try_from_env(path.replace('.', "_"), value)
+            .is_ok_and(|kv| actual.assign(kv).is_ok());
+
+        if !assigned || actual != expected {
+            misrouted.push(path);
+        }
+    }
+
+    assert!(
+        misrouted.is_empty(),
+        "these keys are assigned differently from the environment: {misrouted:#?}"
+    );
+
+    // Reported rather than asserted on: a key that takes none of the generic
+    // values cannot be compared this way.
+    eprintln!(
+        "{} of {} keys took none of the generic values: {untried:#?}",
+        untried.len(),
+        AppConfig::fields().len(),
+    );
+}
 
 #[test]
 fn test_kv_assignment_from_str() {

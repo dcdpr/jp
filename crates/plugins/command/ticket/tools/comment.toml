@@ -8,9 +8,13 @@ Comments are append-only: they are never removed or reordered, so write what you
 mean. The reply target is a comment's 1-based position, which `ticket_show`
 prints next to each comment when asked for `comments` (`T-02wt0kx#1`).
 
-Findings, reproductions, and links to the code belong here. A comment that turns
-the ticket into a design argument is a signal the work wants a design document
-instead.
+Findings, reproductions, and links to the code belong here on tickets that
+already exist on the default branch. If the ticket was created on the current
+branch and has not been merged yet, update its description with `ticket_edit`
+instead of appending corrections as comments: leaving wrong text in the
+description misleads future searches that match the original body. A comment
+that turns the ticket into a design argument is a signal the work wants a design
+document instead.
 """
 
 examples = """

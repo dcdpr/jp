@@ -51,8 +51,7 @@ fn unstaged_basic() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.starts_with("```diff\n"));
     assert!(content.ends_with("\n```"));
@@ -87,8 +86,7 @@ fn staged_basic() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("println"));
 }
@@ -110,8 +108,7 @@ fn truncates_large_output() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("[Showing 500/604 lines."));
     // Truncation note now mentions both escape hatches.
@@ -136,8 +133,7 @@ fn pattern_filters_large_output() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("line 42:"));
     // Pattern mode emits the matches-note, not the truncation note.
@@ -164,8 +160,7 @@ fn range_bypasses_truncation_cap() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     // Range markers present, no truncation note.
     assert!(content.contains("... (starting from line #400) ..."));
@@ -193,8 +188,7 @@ fn range_only_start_line() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("... (starting from line #550) ..."));
     assert!(!content.contains("... (truncated after"));
@@ -232,8 +226,7 @@ fn range_with_pattern_filters_within_window() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     // Matches inside the window are present.
     assert!(content.contains("line 595:"));
@@ -295,8 +288,7 @@ fn empty_diff() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert_eq!(content, "No changes for the specified paths.");
 }

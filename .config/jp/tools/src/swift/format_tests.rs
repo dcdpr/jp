@@ -1,18 +1,8 @@
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
-use jp_tool::{Action, Context};
 use pretty_assertions::assert_eq;
 
-use super::{super::error_message, *};
-
-fn ctx() -> Context {
-    Context {
-        root: "/repo".into(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    }
-}
+use super::*;
+use crate::swift::tests::test_support::ctx;
 
 #[test]
 fn rewrites_sources_in_place() {
@@ -112,7 +102,9 @@ fn reports_lint_violations_in_check_mode() {
             status: ExitCode::from_code(1),
         });
 
-    let message = error_message(swift_format_impl(&ctx(), true, &runner).unwrap());
+    let message = swift_format_impl(&ctx(), true, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert_eq!(
         message,
@@ -133,7 +125,9 @@ fn treats_findings_as_violations_even_on_a_clean_exit() {
             status: ExitCode::success(),
         });
 
-    let message = error_message(swift_format_impl(&ctx(), true, &runner).unwrap());
+    let message = swift_format_impl(&ctx(), true, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(message.contains("Indentation"), "got: {message}");
 }
@@ -142,7 +136,9 @@ fn treats_findings_as_violations_even_on_a_clean_exit() {
 fn reports_a_formatter_failure() {
     let runner = MockProcessRunner::error("error: unknown option '--nope'");
 
-    let message = error_message(swift_format_impl(&ctx(), false, &runner).unwrap());
+    let message = swift_format_impl(&ctx(), false, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert_eq!(
         message,

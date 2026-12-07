@@ -1,7 +1,8 @@
-use std::time::Duration;
+use std::sync::Arc;
 
 use camino_tempfile::tempdir;
 use chrono::{TimeZone as _, Utc};
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{
     Conversation, ConversationEvent, ConversationId, EventKind, Labels,
@@ -15,7 +16,7 @@ use jp_workspace::Workspace;
 use tokio::runtime::Runtime;
 
 use super::*;
-use crate::Globals;
+use crate::{Globals, tests::test_support::make_id};
 
 fn setup_ctx_with_events(events: Vec<(ConversationId, Vec<ConversationEvent>)>) -> Ctx {
     let entries = events
@@ -41,6 +42,7 @@ fn setup_ctx_with_conversations(
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     for (id, conversation, evts) in entries {
@@ -52,11 +54,6 @@ fn setup_ctx_with_conversations(
     }
 
     ctx
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(chrono::DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(secs))
-        .unwrap()
 }
 
 // --- event_lines / event_scope primitives -----------------------------------

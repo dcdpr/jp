@@ -668,6 +668,73 @@ fn config_set_with_a_replace_file_replaces_a_conversations_attachments() {
 }
 
 #[test]
+fn a_cfg_glob_loads_every_matching_file_in_alphabetical_order() {
+    let tmp = camino_tempfile::tempdir().unwrap();
+    write_config(tmp.path(), "run.toml", indoc::indoc! {r#"
+            assistant.name = "run"
+            conversation.title.generate.auto = false
+        "#});
+    write_config(tmp.path(), "copy.toml", indoc::indoc! {r#"
+            assistant.name = "copy"
+            conversation.start_local = true
+        "#});
+
+    let glob = KeyValueOrPath::Path(tmp.path().join("*.toml"));
+    let partial =
+        build_partial_from_cfg_args(&[glob], &PartialAppConfig::empty(), None, None).unwrap();
+
+    // Both files apply, and `run.toml` sorts after `copy.toml`, so its name
+    // wins.
+    assert_eq!(partial.assistant.name.as_deref(), Some("run"));
+    assert_eq!(partial.conversation.start_local, Some(true));
+    assert_eq!(partial.conversation.title.generate.auto, Some(false));
+}
+
+#[test]
+fn cfg_braces_load_each_alternative_in_written_order() {
+    let tmp = camino_tempfile::tempdir().unwrap();
+    write_config(tmp.path(), "run.toml", indoc::indoc! {r#"
+            assistant.name = "run"
+            conversation.title.generate.auto = false
+        "#});
+    write_config(tmp.path(), "copy.toml", indoc::indoc! {r#"
+            assistant.name = "copy"
+            conversation.start_local = true
+        "#});
+
+    let braces = KeyValueOrPath::Path(tmp.path().join("{run,copy}.toml"));
+    let partial =
+        build_partial_from_cfg_args(&[braces], &PartialAppConfig::empty(), None, None).unwrap();
+
+    assert_eq!(partial.assistant.name.as_deref(), Some("copy"));
+    assert_eq!(partial.conversation.start_local, Some(true));
+    assert_eq!(partial.conversation.title.generate.auto, Some(false));
+}
+
+#[test]
+fn cfg_braces_naming_a_missing_file_is_an_error() {
+    let tmp = camino_tempfile::tempdir().unwrap();
+    write_config(tmp.path(), "run.toml", "assistant.name = \"run\"");
+
+    let braces = KeyValueOrPath::Path(tmp.path().join("{run,copy}.toml"));
+    let error =
+        build_partial_from_cfg_args(&[braces], &PartialAppConfig::empty(), None, None).unwrap_err();
+
+    assert_matches!(error, Error::MissingConfigFile { path, .. } if path.ends_with("copy.toml"));
+}
+
+#[test]
+fn a_cfg_glob_matching_nothing_is_a_missing_file() {
+    let tmp = camino_tempfile::tempdir().unwrap();
+    let glob = KeyValueOrPath::Path(tmp.path().join("*.toml"));
+
+    let error =
+        build_partial_from_cfg_args(&[glob], &PartialAppConfig::empty(), None, None).unwrap_err();
+
+    assert_matches!(error, Error::MissingConfigFile { .. });
+}
+
+#[test]
 fn entry_loader_reset_discards_accumulated_state() {
     let tmp = camino_tempfile::tempdir().unwrap();
     let entry = write_config(tmp.path(), "committer.toml", indoc::indoc! {r#"

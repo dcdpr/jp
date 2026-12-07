@@ -12,8 +12,7 @@ fn test_git_commit_success() {
 
     let content = git_commit_impl(dir.path(), "test commit", &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert_eq!(content, indoc::indoc! {"
           <git_commit>
@@ -33,8 +32,7 @@ fn test_git_commit_failure() {
 
     let result = git_commit_impl(dir.path(), "test commit", &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert_eq!(result, indoc::indoc! {"
           <git_commit>

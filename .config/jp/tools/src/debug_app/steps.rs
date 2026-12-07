@@ -190,6 +190,7 @@ fn kind(value: &Value) -> &'static str {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "steps_tests.rs"]
 mod tests;

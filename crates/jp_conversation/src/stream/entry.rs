@@ -364,23 +364,6 @@ pub(super) struct StoredEvent {
     pub(super) payload: EventPayload,
 }
 
-impl StoredEvent {
-    /// Settle this entry's identity on its own, outside a stream.
-    ///
-    /// A test asserting on one entry's storage round-trip has no stream to take
-    /// an ID from, and reading a single entry cannot check uniqueness against
-    /// entries it never saw.
-    /// Loading a stream goes through `ConversationStream::from_parts`, which
-    /// settles every entry's ID together.
-    #[cfg(test)]
-    pub(super) fn into_entry(self) -> InternalEvent {
-        InternalEvent {
-            event_id: self.event_id.unwrap_or_else(EventId::random),
-            payload: self.payload,
-        }
-    }
-}
-
 // `event_id` is lifted out of the stored object before the payload is read, so
 // an `Unknown` entry retains its raw JSON without a second copy of the key and
 // writes exactly one back out. `shift_remove` keeps the remaining keys in their

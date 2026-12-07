@@ -564,4 +564,4 @@ threshold (roughly one to two lines of text):
   with streaming disabled.
 
 [RFD 004]: 004-streaming-markdown-parser-and-terminal-renderer-in-jp_md.md
-[RFD 084]: 084-configurable-markdown-element-coloring.md
+[RFD 084]: 084-markdown-display-modes-and-element-styling.md

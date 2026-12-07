@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use jp_process::SystemProcessRunner;
+
 use super::*;
 
 /// The selectors in `raw`, each the value of one `--label`.
@@ -394,7 +398,14 @@ async fn expand_aliases_replaces_aliases_and_keeps_order() {
     let tmp = camino_tempfile::tempdir().unwrap();
     let (printer, _out, _err) = jp_printer::Printer::memory(jp_printer::OutputFormat::Text);
     let prompts = jp_inquire::prompt::MockPromptBackend::new();
-    let resolver = resolve::Resolver::new(&rules, tmp.path(), false, &printer, &prompts);
+    let resolver = resolve::Resolver::new(
+        &rules,
+        tmp.path(),
+        false,
+        &printer,
+        &prompts,
+        Arc::new(SystemProcessRunner),
+    );
 
     let operands = parse(&["a=1", ":stage"]);
     let expanded = expand_aliases(&operands, &resolver).await.unwrap();
@@ -419,7 +430,14 @@ async fn an_alias_that_produced_nothing_still_names_its_key() {
     let tmp = camino_tempfile::tempdir().unwrap();
     let (printer, _out, _err) = jp_printer::Printer::memory(jp_printer::OutputFormat::Text);
     let prompts = jp_inquire::prompt::MockPromptBackend::new();
-    let resolver = resolve::Resolver::new(&rules, tmp.path(), false, &printer, &prompts);
+    let resolver = resolve::Resolver::new(
+        &rules,
+        tmp.path(),
+        false,
+        &printer,
+        &prompts,
+        Arc::new(SystemProcessRunner),
+    );
 
     let grouped = expand_aliases(&parse(&[":quiet"]), &resolver)
         .await
@@ -442,7 +460,14 @@ async fn an_alias_joins_its_keys_group() {
     let tmp = camino_tempfile::tempdir().unwrap();
     let (printer, _out, _err) = jp_printer::Printer::memory(jp_printer::OutputFormat::Text);
     let prompts = jp_inquire::prompt::MockPromptBackend::new();
-    let resolver = resolve::Resolver::new(&rules, tmp.path(), false, &printer, &prompts);
+    let resolver = resolve::Resolver::new(
+        &rules,
+        tmp.path(),
+        false,
+        &printer,
+        &prompts,
+        Arc::new(SystemProcessRunner),
+    );
 
     let operands = parse(&["stage=draft", ":stage"]);
     let grouped = expand_aliases(&operands, &resolver)
@@ -461,7 +486,14 @@ async fn expand_aliases_propagates_an_unknown_name() {
     let tmp = camino_tempfile::tempdir().unwrap();
     let (printer, _out, _err) = jp_printer::Printer::memory(jp_printer::OutputFormat::Text);
     let prompts = jp_inquire::prompt::MockPromptBackend::new();
-    let resolver = resolve::Resolver::new(&rules, tmp.path(), false, &printer, &prompts);
+    let resolver = resolve::Resolver::new(
+        &rules,
+        tmp.path(),
+        false,
+        &printer,
+        &prompts,
+        Arc::new(SystemProcessRunner),
+    );
 
     let operands = parse(&[":missing"]);
     let error = expand_aliases(&operands, &resolver)

@@ -28,7 +28,9 @@ as it is.
   configuration; one outside them is refused, and the refusal names the ones
   you can use.
 
-To add to the discussion instead, use `ticket_comment`.
+Use `ticket_edit` (rather than `ticket_comment`) to revise or correct a ticket
+created on the current branch that has not merged to `main` yet. To add to the
+discussion on an existing ticket, use `ticket_comment`.
 """
 
 examples = """

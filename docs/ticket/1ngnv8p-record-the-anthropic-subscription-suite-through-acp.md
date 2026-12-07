@@ -9,7 +9,7 @@
 - **Label**: type=task
 
 The shared recorded suite (`provider::tests::anthropic_subscription::*` in
-`crates/jp_llm/src/provider_tests.rs`) runs Anthropic's subscription route
+`crates/jp_llm/src/provider/tests.rs`) runs Anthropic's subscription route
 through `SubscriptionTestRoute` (`provider/anthropic/test_support.rs`).
 That route records with `SubscriptionFlow::Direct`: it sends a stored Claude
 Pro/Max OAuth token straight to the Messages API, which Anthropic does not

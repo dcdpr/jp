@@ -28,6 +28,8 @@ fn recognizes_test_files_by_path() {
     assert!(is_test_path("crates/jp_cli/src/editor_tests.rs"));
     assert!(is_test_path("crates/jp_cli/tests/cli.rs"));
     assert!(is_test_path("crates/jp_llm/src/test.rs"));
+    assert!(is_test_path("crates/jp_llm/src/lib/test_support.rs"));
+    assert!(is_test_path("crates/jp_cli/src/cli/test_support.rs"));
     assert!(!is_test_path("crates/jp_cli/src/editor.rs"));
     assert!(!is_test_path("crates/jp_test/src/lib.rs"));
 }

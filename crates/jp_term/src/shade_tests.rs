@@ -1,9 +1,10 @@
 use super::*;
+use crate::color::Color;
 
 /// A full-width (`\x1b[K`) reasoning-style background.
 fn terminal_bg() -> DefaultBackground {
     DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Terminal,
     }
 }
@@ -32,7 +33,7 @@ fn empty_input_produces_no_output() {
 /// terminal.
 fn column_bg(width: usize) -> DefaultBackground {
     DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(width),
     }
 }
@@ -94,7 +95,7 @@ fn column_fill_emits_nothing_once_the_line_reaches_the_column() {
 fn content_fill_backs_only_the_text() {
     // `Content` asserts the background under the text but never extends it.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Content,
     };
     assert_eq!(shade("ab\n", &bg), "\x1b[48;5;236mab\x1b[49m\n");
@@ -230,7 +231,7 @@ fn non_sgr_non_erase_escapes_pass_through_verbatim() {
 fn content_fill_mode_omits_the_edge_erase() {
     // A non-`Terminal` fill backs only the content, so no `\x1b[K` is emitted.
     let content_bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Content,
     };
     let output = shade("a\nb", &content_bg);

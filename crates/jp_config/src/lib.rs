@@ -39,6 +39,8 @@ mod delta;
 pub mod editor;
 pub mod error;
 pub(crate) mod fill;
+#[cfg(any(test, feature = "fixtures"))]
+mod fixtures;
 pub mod fs;
 pub(crate) mod internal;
 pub mod interrupt;
@@ -47,10 +49,6 @@ pub mod model;
 mod partial;
 pub mod plugins;
 pub mod providers;
-#[cfg(test)]
-mod schema_probe;
-#[cfg(test)]
-mod schema_shape;
 pub mod style;
 pub mod template;
 pub mod types;
@@ -453,16 +451,6 @@ impl AppConfig {
         Ok(config)
     }
 
-    /// Return a default configuration for testing purposes.
-    ///
-    /// This CANNOT be used in release mode.
-    #[cfg(debug_assertions)]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn new_test() -> Self {
-        Self::from_partial_with_defaults(PartialAppConfig::new_test()).expect("valid config")
-    }
-
     /// Build the schema for the configuration.
     ///
     /// Returns a [`Schema`] tree describing what a config document may contain,
@@ -767,6 +755,12 @@ impl PartialAppConfig {
 
     /// Create a new partial configuration from environment variables.
     ///
+    /// Variables are applied in lexicographical order by name, regardless of
+    /// environment iteration order.
+    /// Shorter prefixes sort before longer keys (e.g. `JP_CFG_STYLE` before
+    /// `JP_CFG_STYLE_MARKDOWN_THEME`), so more specific keys override broader
+    /// table assignments.
+    ///
     /// # Errors
     ///
     /// Returns an error if the value of an environment variable is not a valid
@@ -774,11 +768,13 @@ impl PartialAppConfig {
     pub fn from_envs() -> Result<Self, BoxedError> {
         let mut partial = Self::empty();
 
-        let envs = std::env::vars_os()
+        let mut envs: Vec<_> = std::env::vars_os()
             .filter_map(|(k, v)| k.into_string().ok().map(|k| (k, v)))
             .filter_map(|(k, v)| v.into_string().ok().map(|v| (k, v)))
             .filter_map(|(k, v)| k.strip_prefix(ENV_PREFIX).map(|k| (k.to_owned(), v)))
-            .map(|(k, v)| (k.to_ascii_lowercase(), v));
+            .map(|(k, v)| (k.to_ascii_lowercase(), v))
+            .collect();
+        envs.sort();
 
         for (key, value) in envs {
             let assignment = KvAssignment::try_from_env(&key, &value)?;
@@ -836,31 +832,6 @@ impl PartialAppConfig {
             model.id.resolve_in_place(aliases);
         }
     }
-
-    /// Return a partial configuration with required fields populated for
-    /// testing purposes.
-    ///
-    /// This CANNOT be used in release mode.
-    #[cfg(debug_assertions)]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn new_test() -> Self {
-        use crate::{
-            conversation::tool::RunMode,
-            model::id::{Name, PartialModelIdConfig, ProviderId},
-        };
-
-        let mut partial = Self::empty();
-        partial.conversation.title.generate.auto = Some(false);
-        partial.conversation.turn_summary.generate.auto = Some(false);
-        partial.conversation.tools.defaults.run = Some(RunMode::Ask);
-        partial.assistant.model.id = PartialModelIdConfig {
-            provider: Some(ProviderId::Anthropic),
-            name: Some(Name("test".to_owned())),
-        }
-        .into();
-        partial
-    }
 }
 
 impl From<AppConfig> for PartialAppConfig {
@@ -882,13 +853,5 @@ impl From<Arc<Self>> for AppConfig {
 }
 
 #[cfg(test)]
-#[path = "lib_tests.rs"]
+#[path = "lib/tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "unset_tests.rs"]
-mod unset_tests;
-
-#[cfg(test)]
-#[path = "list_strategy_tests.rs"]
-mod list_strategy_tests;

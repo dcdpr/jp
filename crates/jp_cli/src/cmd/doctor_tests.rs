@@ -22,7 +22,9 @@ use jp_storage::{
 };
 
 use super::*;
-use crate::{cli::parse_args, load_failure::LoadFailure, shared::confirm::Answer};
+use crate::{
+    cli::tests::test_support::parse_args, load_failure::LoadFailure, shared::confirm::Answer,
+};
 
 fn file_location(dirname: &str, file: &str) -> StorageLocation {
     StorageLocation::labelled(format!("/ws/.jp/conversations/{dirname}/{file}"), file)

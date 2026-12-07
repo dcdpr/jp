@@ -3,6 +3,7 @@ use jp_tool::{Action, Outcome};
 use serde_json::Map;
 
 use super::*;
+use crate::tests::test_support::context;
 
 fn format_ctx(dir: &camino_tempfile::Utf8TempDir) -> Context {
     Context {
@@ -11,23 +12,6 @@ fn format_ctx(dir: &camino_tempfile::Utf8TempDir) -> Context {
         access: None,
         workspace_id: "test".into(),
         conversation_id: "test".into(),
-    }
-}
-
-fn run_ctx(dir: &camino_tempfile::Utf8TempDir) -> Context {
-    Context {
-        root: dir.path().to_path_buf(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    }
-}
-
-fn unwrap_content(outcome: Outcome) -> String {
-    match outcome {
-        Outcome::Success { content } => content,
-        other => panic!("expected Success, got {other:?}"),
     }
 }
 
@@ -41,7 +25,7 @@ async fn format_with_content_contains_ansi() {
     let result = fs_create_file(ctx, &answers, "src/main.rs".to_owned(), content)
         .await
         .unwrap();
-    let output = unwrap_content(result);
+    let output = result.unwrap_content();
 
     // The output should contain ANSI escape codes from syntax highlighting.
     assert!(
@@ -94,7 +78,7 @@ async fn format_without_content() {
     let result = fs_create_file(ctx, &answers, "src/empty.rs".to_owned(), None)
         .await
         .unwrap();
-    let output = unwrap_content(result);
+    let output = result.unwrap_content();
 
     assert!(output.contains("empty.rs"), "should mention the file path");
     assert!(
@@ -106,7 +90,7 @@ async fn format_without_content() {
 #[tokio::test]
 async fn run_creates_file() {
     let dir = tempdir().unwrap();
-    let ctx = run_ctx(&dir);
+    let ctx = context(dir.path());
     let answers = Map::new();
 
     let result = fs_create_file(
@@ -118,7 +102,7 @@ async fn run_creates_file() {
     .await
     .unwrap();
 
-    let output = unwrap_content(result);
+    let output = result.unwrap_content();
     assert!(output.contains("hello.txt"), "should mention file path");
 
     let written = std::fs::read_to_string(dir.path().join("hello.txt")).unwrap();
@@ -141,7 +125,7 @@ async fn run_refuses_to_write_through_dangling_symlink() {
     )
     .unwrap();
 
-    let ctx = run_ctx(&workspace);
+    let ctx = context(workspace.path());
     let answers = Map::new();
 
     let result = fs_create_file(ctx, &answers, "link".to_owned(), Some("pwned".to_owned()))
@@ -172,7 +156,7 @@ async fn run_refuses_to_write_through_live_symlink() {
     )
     .unwrap();
 
-    let ctx = run_ctx(&workspace);
+    let ctx = context(workspace.path());
     let answers = Map::new();
 
     let result = fs_create_file(

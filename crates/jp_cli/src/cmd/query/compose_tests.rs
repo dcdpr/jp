@@ -5,11 +5,7 @@ use jp_conversation::event::ChatResponse;
 use serde_json::Value;
 
 use super::*;
-use crate::{
-    Cli,
-    cli::flag::{ArgPrompts, Parsed},
-    cmd::Commands,
-};
+use crate::cmd::query::tests::test_support::parse_query;
 
 #[test]
 fn echo_request_unless_inline() {
@@ -617,22 +613,6 @@ fn pending_trim_default_is_noop() {
         before,
         "a default PendingStreamTrim must not mutate the stream"
     );
-}
-
-/// Read `jp query --no-edit <args>` through the real command line and settle it
-/// with no tools configured and nobody to ask.
-fn parse_query(args: &[&str]) -> std::result::Result<Query, clap::Error> {
-    let argv = ["jp", "query", "--no-edit"]
-        .into_iter()
-        .chain(args.iter().copied());
-    let Commands::Query(query) = Cli::try_parse_from(argv)?.command else {
-        panic!("`jp query` parses as a query");
-    };
-    let query: Query<Parsed> = query;
-
-    Ok(query
-        .settle(&PartialAppConfig::default(), &ArgPrompts::default())
-        .expect("settles without asking"))
 }
 
 /// Build the request for `args`, with no piped stdin and an empty stream.

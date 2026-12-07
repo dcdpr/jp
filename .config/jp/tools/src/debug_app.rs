@@ -52,8 +52,8 @@
 //! bundle identifier.
 //! See [`launch`] for what each variable does and why.
 //!
-//! The tests here are `#[cfg(all(test, unix))]`, and so are the fixtures they
-//! reach for.
+//! The tests here are gated on `unix`, with `#[cfg(unix)]` beside each
+//! `#[cfg(test)]`, and so are the fixtures they reach for.
 //! They send signals, ask whether a pid is alive, and match on `/`-separated
 //! paths; on Windows `pid_is_alive` answers `true` for everything and
 //! `RealSignals::send` does nothing, so those tests assert against a process

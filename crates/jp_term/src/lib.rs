@@ -2,6 +2,7 @@
 
 pub mod ansi;
 pub mod background;
+pub mod color;
 pub mod osc;
 pub mod sanitize;
 pub mod shade;

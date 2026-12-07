@@ -16,8 +16,7 @@ use jp_credentials::{
 };
 use jp_storage::resource_lock::InMemoryResourceLocker;
 
-use super::*;
-use crate::query::Truncation;
+use crate::{provider::anthropic::*, query::Truncation};
 
 const SET_ENV_VAR: &str = if cfg!(windows) { "USERNAME" } else { "USER" };
 

@@ -64,12 +64,6 @@ impl ShutdownBudgets {
             id,
         }
     }
-
-    /// Return the maximum claimed budget, or `None` if no claims are active.
-    #[cfg(test)]
-    pub(crate) fn longest(&self) -> Option<Duration> {
-        self.claims.borrow().longest()
-    }
 }
 
 /// Guard that releases a [`ShutdownBudgets`] claim when dropped.
@@ -158,5 +152,4 @@ pub(crate) fn on_shutdown(
 }
 
 #[cfg(test)]
-#[path = "shutdown_tests.rs"]
 mod tests;
