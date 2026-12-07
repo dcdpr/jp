@@ -115,8 +115,8 @@ fn a_fable_limit_reached_while_prompting_exhausts_the_family() {
     assert_eq!(error.quota_reset.unwrap().timestamp(), 1_783_080_000);
 }
 
-// Only a usage-window rejection indicates an exhausted subscription; other
-// rejections must not trigger a credential switch.
+// An `overage` rejection without `credits_required` names no usage window and no
+// exhausted allowance, so it does not switch credentials.
 #[test]
 fn a_rejection_outside_a_usage_window_does_not_exhaust_the_subscription() {
     let mut state = state();
