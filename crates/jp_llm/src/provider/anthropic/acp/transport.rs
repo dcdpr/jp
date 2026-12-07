@@ -12,10 +12,7 @@ use std::{
 use camino::{Utf8Path, Utf8PathBuf};
 use chrono::{TimeDelta, Utc};
 use futures::{StreamExt as _, future::BoxFuture};
-use jp_config::{
-    assistant::{request::CachePolicy, tool_choice::ToolChoice},
-    model::id::Name,
-};
+use jp_config::{assistant::request::CachePolicy, model::id::Name};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -56,19 +53,11 @@ pub(crate) fn stream(
     directory: Option<Utf8PathBuf>,
 ) -> crate::error::Result<EventStream> {
     let cache = query.thread.events.config()?.assistant.request.cache;
-    let tools = if query.tool_choice == ToolChoice::None {
-        vec![]
-    } else {
-        query
-            .tools
-            .iter()
-            .map(|tool| tool.name.clone())
-            .collect::<Vec<_>>()
-    };
+    let prepared = PreparedRequest::new(model, query)?;
+    let tools = prepared.tools.clone();
     if !tools.is_empty() && context.mcp_endpoint.is_none() {
         return Err(Error::ToolHostRequired.into());
     }
-    let prepared = PreparedRequest::new(model, query)?;
     Ok(async_stream::stream! {
     let (sender, mut receiver) = mpsc::channel(32);
     tokio::spawn(async move {

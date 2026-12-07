@@ -77,13 +77,13 @@ impl Init {
         }
 
         // Interactive configuration
-        let run_mode = Self::ask_run_mode(&mut printer.out_writer(), true)?;
-        let (provider, name) = Self::ask_model(&mut printer.out_writer())?;
+        let run_mode = Self::ask_run_mode(&mut printer.prompt_writer(), true)?;
+        let (provider, name) = Self::ask_model(&mut printer.prompt_writer())?;
 
         // Ask for the user's display name (skipped if already configured
         // in user-global config). Writes to the user-global config so the
         // setting is shared across all workspaces.
-        Self::maybe_ask_and_persist_user_name(&mut printer.out_writer())?;
+        Self::maybe_ask_and_persist_user_name(&mut printer.prompt_writer())?;
 
         Self::create_workspace(&root, run_mode, provider, &name)?;
 

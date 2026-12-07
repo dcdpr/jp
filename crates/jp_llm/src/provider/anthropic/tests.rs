@@ -554,9 +554,9 @@ async fn a_spent_window_stops_the_forced_tool_retry() {
 /// A thinking block the API refuses is a request-validation failure, so it is
 /// answered at admission rather than on the stream.
 ///
-/// Drives a real 400 through `call`: a stale signature must produce the patch
-/// and retry that let the caller rebuild its history, not a terminal error the
-/// user cannot act on.
+/// Drives a real 400 through `call`: a stale signature must produce the notice,
+/// patch and retry that let the caller rebuild its history, not a terminal
+/// error the user cannot act on.
 #[test(tokio::test)]
 async fn a_rejected_thinking_block_is_repaired_at_admission() {
     let server = MockServer::start_async().await;
@@ -619,11 +619,409 @@ async fn a_rejected_thinking_block_is_repaired_at_admission() {
     assert_eq!(endpoint.calls_async().await, 1);
     assert_eq!(
         events.len(),
-        2,
-        "expected a patch and a retry, got: {events:?}"
+        3,
+        "expected a notice, a patch and a retry, got: {events:?}"
     );
-    assert_matches!(&events[0], Event::Patch(patches) if patches.len() == 1);
-    assert_matches!(events[1], Event::Finished(FinishReason::Retry));
+    assert_eq!(
+        events[0],
+        Event::Notice(
+            "Anthropic rejected earlier reasoning because its signature is invalid. Retrying \
+             without 1 reasoning block; later requests omit that reasoning too, and the model may \
+             redo it."
+                .to_owned()
+        )
+    );
+    assert_matches!(&events[1], Event::Patch(patches) if patches.len() == 1);
+    assert_matches!(events[2], Event::Finished(FinishReason::Retry));
+}
+
+mod prefix_mismatch {
+    use jp_config::providers::llm::LlmProviderConfig;
+    use jp_test::mock::Vcr;
+    use jp_tool::ToolDocs;
+    use test_log::test;
+
+    use super::*;
+    use crate::{
+        event::{EventMatcher, EventPatch, record_patches},
+        provider::{DynProvider, tests::test_support::provider_test_support},
+        tests::test_support::{ProviderTestMode, fixture_dir},
+    };
+
+    // Claude Fable 5.2 decides per request whether to think, and answers a
+    // simple question without a thinking block. Every test here needs signed
+    // thinking in its first two answers, so those prompts are multi-step
+    // problems that end with the phrase Anthropic documents for encouraging
+    // thinking on a turn.
+    //
+    // See: <https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking>
+    const FIRST_PROMPT: &str = "A clock loses 7 minutes every 3 hours. It is set correctly at \
+                                08:00 on Monday. What time does it show at 17:30 on Wednesday? \
+                                Please think hard before responding.";
+    const SECOND_PROMPT: &str = "A second clock gains 4 minutes every 5 hours and is set \
+                                 correctly at the same moment. How many minutes apart do the two \
+                                 clocks read at 17:30 on Wednesday? Please think hard before \
+                                 responding.";
+    const THIRD_PROMPT: &str = "Which of the two clocks is closer to the real time at that moment?";
+
+    /// The part of a request that precedes its messages.
+    #[derive(Default)]
+    struct Prefix {
+        system_prompt: Option<&'static str>,
+        tools: Vec<ToolDefinition>,
+    }
+
+    /// A tool taking one `city` argument, which no prompt in this module gives
+    /// the model a reason to call.
+    fn city_tool(name: &str, summary: &str) -> ToolDefinition {
+        ToolDefinition {
+            name: name.to_owned(),
+            docs: ToolDocs {
+                summary: Some(summary.to_owned()),
+                ..ToolDocs::default()
+            },
+            parameters: json!({
+                "type": "object",
+                "properties": { "city": { "type": "string" } },
+                "required": ["city"],
+                "additionalProperties": false,
+            }),
+        }
+    }
+
+    /// Run `scenario` against Claude Fable 5.2 on the API route, recording or
+    /// replaying cassette `name`.
+    async fn recorded<F, Fut>(name: &str, scenario: F) -> Result
+    where
+        F: FnOnce(Box<dyn DynProvider>, ModelDetails) -> Fut,
+        Fut: Future<Output = ()>,
+    {
+        let model = table_details(&"claude-fable-5-2".parse().unwrap()).unwrap();
+
+        let route = provider_test_support(PROVIDER).api();
+        let mut config = LlmProviderConfig::default();
+        let vcr = Vcr::new(route.base_url(&config))
+            .with_fixture_suffix(&fixture_dir(PROVIDER, ProviderTestMode::Api));
+
+        vcr.cassette(
+            name,
+            |rule| {
+                rule.filter(|when| {
+                    when.any_request();
+                });
+            },
+            |recording, url| async move {
+                route.set_base_url(&mut config, url);
+                if !recording {
+                    route.use_replay_credentials(&mut config);
+                }
+                let provider = route
+                    .provider(&config, recording)
+                    .unwrap_or_else(|error| panic!("{error}"));
+
+                scenario(provider, model).await;
+
+                vec![]
+            },
+        )
+        .await
+    }
+
+    /// Create an empty conversation for `model` configured with `XHigh`
+    /// reasoning effort so Claude Fable 5.2 emits thinking blocks reliably.
+    fn thinking_stream(model: &ModelDetails) -> ConversationStream {
+        TestRequest::chat(PROVIDER)
+            .model(model.id.clone())
+            .reasoning(Some(PartialReasoningConfig::Custom(
+                PartialCustomReasoningConfig {
+                    effort: Some(ReasoningEffort::XHigh),
+                    exclude: Some(false),
+                },
+            )))
+            .as_thread()
+            .expect("a chat request carries a thread")
+            .events
+            .clone()
+    }
+
+    /// Send `stream` to `provider` under `prefix`, and append the content of
+    /// the response to `stream`.
+    ///
+    /// Returns every event of the response, including non-content events:
+    /// notices, patches, and the finish reason.
+    async fn send(
+        provider: &dyn DynProvider,
+        model: &ModelDetails,
+        prefix: &Prefix,
+        stream: &mut ConversationStream,
+    ) -> Vec<Event> {
+        let query = ChatQuery {
+            thread: Thread {
+                system_prompt: prefix.system_prompt.map(str::to_owned),
+                sections: vec![],
+                attachments: vec![],
+                events: stream.clone(),
+            },
+            tools: prefix.tools.clone(),
+            tool_choice: ToolChoice::default(),
+            truncation: Truncation::default(),
+        };
+
+        let events: Vec<Event> = provider
+            .chat_completion_stream(model, query)
+            .await
+            .unwrap()
+            .try_collect()
+            .await
+            .unwrap();
+
+        let mut builder = EventBuilder::new();
+        for event in events.clone() {
+            match event {
+                Event::Part {
+                    index,
+                    part,
+                    metadata,
+                } => builder.handle_part(index, part, metadata),
+                Event::Flush { index, metadata } => {
+                    let flushed = builder
+                        .handle_flush(index, metadata)
+                        .expect("tool call arguments are a JSON object");
+                    stream.extend(flushed);
+                }
+                Event::Finished(_) => stream.extend(builder.drain()),
+                _ => {}
+            }
+        }
+
+        events
+    }
+
+    /// Ask `prompt` and return the thinking signatures of the answer.
+    ///
+    /// Panics unless the answer completes without a tool call and carries
+    /// signed thinking.
+    async fn ask(
+        provider: &dyn DynProvider,
+        model: &ModelDetails,
+        prefix: &Prefix,
+        stream: &mut ConversationStream,
+        prompt: &str,
+    ) -> Vec<String> {
+        let signed_before = thinking_signatures(stream).len();
+
+        stream.extend([ConversationEvent::from(ChatRequest::from(prompt))]);
+        let events = send(provider, model, prefix, stream).await;
+        assert_eq!(
+            events.last(),
+            Some(&Event::Finished(FinishReason::Completed)),
+            "the answer to {prompt:?} must complete, got: {events:?}"
+        );
+
+        // A tool call also finishes as completed, and would leave the
+        // conversation waiting for a tool result no test here supplies.
+        assert!(
+            stream
+                .iter()
+                .all(|event| !matches!(event.kind, EventKind::ToolCallRequest(_))),
+            "the answer to {prompt:?} must not call a tool, got: {events:?}"
+        );
+
+        let signatures = thinking_signatures(stream).split_off(signed_before);
+        assert!(
+            !signatures.is_empty(),
+            "the answer to {prompt:?} must carry signed thinking, got: {events:?}"
+        );
+
+        signatures
+    }
+
+    /// The Anthropic thinking signatures on `stream`'s events, in order.
+    fn thinking_signatures(stream: &ConversationStream) -> Vec<String> {
+        stream
+            .iter()
+            .filter_map(|event| event.metadata.get(THINKING_SIGNATURE_KEY))
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Extract the patches from a repair response.
+    ///
+    /// Panics unless `events` is a notice, one patch set, and a retry.
+    fn repair_patches(events: &[Event]) -> &[EventPatch] {
+        let [
+            Event::Notice(_),
+            Event::Patch(patches),
+            Event::Finished(FinishReason::Retry),
+        ] = events
+        else {
+            panic!("expected a notice, a patch and a retry, got: {events:?}");
+        };
+
+        patches
+    }
+
+    /// Return the thinking signatures stripped by `patches`, in order.
+    fn stripped_signatures(patches: &[EventPatch]) -> Vec<&str> {
+        patches
+            .iter()
+            .map(|patch| {
+                let EventMatcher::MetadataValue { value, .. } = &patch.matcher;
+                value.as_str()
+            })
+            .collect()
+    }
+
+    /// Records what Claude Fable 5.2 does when content between two answers
+    /// changes after both were produced.
+    ///
+    /// The second answer's thinking follows the edited prompt, so the API
+    /// rejects it; the first answer's thinking precedes the edit and stays
+    /// valid.
+    /// The repair must strip the second answer's thinking only, and the API
+    /// must accept the retry that still carries the first answer's thinking.
+    #[test(tokio::test)]
+    async fn test_prefix_mismatch_keeps_thinking_before_the_named_block() -> Result {
+        recorded(function_name!(), |provider, model| async move {
+            let provider = provider.as_ref();
+            let prefix = Prefix::default();
+            let mut stream = thinking_stream(&model);
+
+            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+
+            // Editing the second prompt alters the prefix before the second
+            // answer's thinking without affecting the first answer's prefix.
+            stream
+                .iter_mut()
+                .filter_map(ConversationEvent::as_chat_request_mut)
+                .nth(1)
+                .expect("the second prompt")
+                .content = "A second clock gains 6 minutes every 5 hours and is set correctly at \
+                            the same moment. How many minutes apart do the two clocks read at \
+                            17:30 on Wednesday? Please think hard before responding."
+                .to_owned();
+
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let rejected = send(provider, &model, &prefix, &mut stream).await;
+            let patches = repair_patches(&rejected);
+            assert_eq!(stripped_signatures(patches), second_answer);
+            assert_eq!(record_patches(&mut stream, patches), second_answer.len());
+
+            // The retry request is built from the projected stream, which must
+            // still carry the first answer's signature.
+            let mut projected = stream.clone();
+            projected.apply_projection();
+            assert_eq!(thinking_signatures(&projected), first_answer);
+
+            let retried = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                retried.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the retry that keeps the first answer's thinking must be accepted, got: \
+                 {retried:?}"
+            );
+        })
+        .await
+    }
+
+    /// Records what Claude Fable 5.2 does when the system prompt changes after
+    /// two answers were produced under it.
+    ///
+    /// `system` precedes every message, so the change invalidates both answers'
+    /// thinking.
+    /// The repair must strip all of it in one round, and the API must accept
+    /// the retry.
+    #[test(tokio::test)]
+    async fn test_prefix_mismatch_after_a_system_prompt_change() -> Result {
+        recorded(function_name!(), |provider, model| async move {
+            let provider = provider.as_ref();
+            let mut prefix = Prefix {
+                system_prompt: Some("You are a careful assistant. Show your working."),
+                tools: vec![],
+            };
+            let mut stream = thinking_stream(&model);
+
+            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+            let both_answers = [first_answer, second_answer].concat();
+
+            prefix.system_prompt = Some(
+                "You are a careful assistant. Show your working, and keep your answers short.",
+            );
+
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let rejected = send(provider, &model, &prefix, &mut stream).await;
+            let patches = repair_patches(&rejected);
+            assert_eq!(stripped_signatures(patches), both_answers);
+            assert_eq!(record_patches(&mut stream, patches), both_answers.len());
+
+            // The retry request is built from the projected stream, which must
+            // carry no thinking.
+            let mut projected = stream.clone();
+            projected.apply_projection();
+            assert_eq!(thinking_signatures(&projected), Vec::<String>::new());
+
+            let retried = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                retried.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the retry without thinking must be accepted, got: {retried:?}"
+            );
+        })
+        .await
+    }
+
+    /// Records what Claude Fable 5.2 does when a tool is added after two
+    /// answers were produced.
+    ///
+    /// `tools` precedes every message, so the added tool invalidates both
+    /// answers' thinking.
+    /// The repair must strip all of it in one round, and the API must accept
+    /// the retry.
+    #[test(tokio::test)]
+    async fn test_prefix_mismatch_after_a_tool_is_added() -> Result {
+        recorded(function_name!(), |provider, model| async move {
+            let provider = provider.as_ref();
+            let mut prefix = Prefix {
+                system_prompt: None,
+                tools: vec![city_tool(
+                    "get_weather",
+                    "Get the current weather in a city.",
+                )],
+            };
+            let mut stream = thinking_stream(&model);
+
+            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+            let both_answers = [first_answer, second_answer].concat();
+
+            prefix
+                .tools
+                .push(city_tool("get_population", "Get the population of a city."));
+
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let rejected = send(provider, &model, &prefix, &mut stream).await;
+            let patches = repair_patches(&rejected);
+            assert_eq!(stripped_signatures(patches), both_answers);
+            assert_eq!(record_patches(&mut stream, patches), both_answers.len());
+
+            // The retry request is built from the projected stream, which must
+            // carry no thinking.
+            let mut projected = stream.clone();
+            projected.apply_projection();
+            assert_eq!(thinking_signatures(&projected), Vec::<String>::new());
+
+            let retried = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                retried.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the retry without thinking must be accepted, got: {retried:?}"
+            );
+        })
+        .await
+    }
 }
 
 #[test]
@@ -4156,870 +4554,6 @@ mod transform_schema {
             desc.contains("maxItems"),
             "should contain maxItems hint: {desc}"
         );
-    }
-}
-
-mod thinking_signature_recovery {
-    use async_anthropic::types::{self, MessageRole};
-
-    use crate::{
-        error::StreamError,
-        event::{EventMatcher, EventPatch, PatchAction},
-        provider::anthropic::{
-            ThinkingRejection, build_thinking_patches, classify_thinking_rejection,
-            find_oldest_thinking_block, identify_thinking_block, parse_signature_error_position,
-            resolve_turn_position,
-        },
-    };
-
-    /// Classify `error` and build repair patches for `request`.
-    fn patches_for(
-        request: &types::CreateMessagesRequest,
-        error: &StreamError,
-    ) -> Option<Vec<EventPatch>> {
-        let rejection = classify_thinking_rejection(error).expect("a thinking-block rejection");
-        build_thinking_patches(request, error, rejection)
-    }
-
-    fn patch_targets(patches: &[EventPatch]) -> Vec<(&str, &str)> {
-        patches
-            .iter()
-            .map(|patch| {
-                let EventMatcher::MetadataValue { key, value } = &patch.matcher;
-                (key.as_str(), value.as_str())
-            })
-            .collect()
-    }
-
-    fn make_thinking(text: &str, sig: &str) -> types::MessageContent {
-        types::MessageContent::Thinking(types::Thinking {
-            thinking: text.to_owned(),
-            signature: Some(sig.to_owned()),
-        })
-    }
-
-    fn make_redacted(data: &str) -> types::MessageContent {
-        types::MessageContent::RedactedThinking {
-            data: data.to_owned(),
-        }
-    }
-
-    fn make_text(text: &str) -> types::MessageContent {
-        types::MessageContent::Text(text.into())
-    }
-
-    fn msg(role: MessageRole, content: Vec<types::MessageContent>) -> types::Message {
-        types::Message {
-            role,
-            content: types::MessageContentList(content),
-        }
-    }
-
-    fn request(messages: Vec<types::Message>) -> types::CreateMessagesRequest {
-        types::CreateMessagesRequestBuilder::default()
-            .model("claude-test")
-            .messages(messages)
-            .build()
-            .unwrap()
-    }
-
-    fn make_tool_use(id: &str) -> types::MessageContent {
-        types::MessageContent::ToolUse(types::ToolUse {
-            id: id.to_owned(),
-            name: "tool".to_owned(),
-            input: serde_json::Value::Null,
-            cache_control: None,
-        })
-    }
-
-    fn make_tool_result(id: &str) -> types::MessageContent {
-        types::MessageContent::ToolResult(types::ToolResult {
-            tool_use_id: id.to_owned(),
-            content: Some("ok".to_owned()),
-            is_error: false,
-            cache_control: None,
-        })
-    }
-
-    #[test]
-    fn parse_exact_position() {
-        let msg = "api error: invalid_request_error: messages.1.content.0: Invalid `signature` in \
-                   `thinking` block";
-        assert_eq!(parse_signature_error_position(msg), Some((1, 0)));
-    }
-
-    #[test]
-    fn parse_larger_indices() {
-        let msg = "api error: invalid_request_error: messages.12.content.3: Invalid `signature` \
-                   in `thinking` block";
-        assert_eq!(parse_signature_error_position(msg), Some((12, 3)));
-    }
-
-    #[test]
-    fn parse_returns_none_for_unrelated_error() {
-        assert_eq!(
-            parse_signature_error_position("api error: rate_limit_error: too many requests"),
-            None
-        );
-    }
-
-    #[test]
-    fn parse_returns_none_for_missing_content() {
-        assert_eq!(
-            parse_signature_error_position("messages.1: something else"),
-            None
-        );
-    }
-
-    #[test]
-    fn detects_signature_error() {
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.0: Invalid `signature` in \
-             `thinking` block",
-        );
-        assert_eq!(
-            classify_thinking_rejection(&error),
-            Some(ThinkingRejection::InvalidSignature)
-        );
-    }
-
-    #[test]
-    fn detects_unmodifiable_thinking_error() {
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.9.content.89: `thinking` or \
-             `redacted_thinking` blocks in the latest assistant message cannot be modified. These \
-             blocks must remain as they were in the original response.",
-        );
-        assert_eq!(
-            classify_thinking_rejection(&error),
-            Some(ThinkingRejection::UnmodifiableTurn)
-        );
-    }
-
-    #[test]
-    fn ignores_unrelated_errors() {
-        let error = StreamError::other("api error: rate_limit_error: too many requests");
-        assert_eq!(classify_thinking_rejection(&error), None);
-    }
-
-    #[test]
-    fn ignores_retryable_errors() {
-        let error = StreamError::transient("server error with signature and thinking");
-        assert_eq!(classify_thinking_rejection(&error), None);
-    }
-
-    #[test]
-    fn finds_first_thinking_block() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("hello")]),
-            msg(MessageRole::Assistant, vec![
-                make_text("preamble"),
-                make_thinking("deep thought", "sig_1"),
-            ]),
-            msg(MessageRole::Assistant, vec![make_thinking(
-                "later thought",
-                "sig_2",
-            )]),
-        ]);
-
-        assert_eq!(find_oldest_thinking_block(&request), Some((1, 1)));
-    }
-
-    #[test]
-    fn finds_redacted_before_thinking_if_older() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("hello")]),
-            msg(MessageRole::Assistant, vec![
-                make_redacted("secret"),
-                make_thinking("visible", "sig"),
-            ]),
-        ]);
-
-        // RedactedThinking at (1, 0) comes before Thinking at (1, 1)
-        assert_eq!(find_oldest_thinking_block(&request), Some((1, 0)));
-    }
-
-    #[test]
-    fn returns_none_without_thinking() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("hello")]),
-            msg(MessageRole::Assistant, vec![make_text("world")]),
-        ]);
-
-        assert_eq!(find_oldest_thinking_block(&request), None);
-    }
-
-    #[test]
-    fn identifies_thinking_block() {
-        let request = request(vec![msg(MessageRole::Assistant, vec![
-            make_thinking("my reasoning", "sig_old"),
-            make_text("my answer"),
-        ])]);
-
-        let result = identify_thinking_block(&request, 0, 0);
-        assert_eq!(
-            result.as_ref().map(|(k, v)| (*k, v.as_str())),
-            Some(("anthropic_thinking_signature", "sig_old"))
-        );
-    }
-
-    #[test]
-    fn identifies_redacted_block() {
-        let request = request(vec![msg(MessageRole::Assistant, vec![
-            make_redacted("encrypted"),
-            make_text("visible"),
-        ])]);
-
-        let result = identify_thinking_block(&request, 0, 0);
-        assert_eq!(
-            result.as_ref().map(|(k, v)| (*k, v.as_str())),
-            Some(("anthropic_redacted_thinking", "encrypted"))
-        );
-    }
-
-    #[test]
-    fn identify_out_of_bounds_is_none() {
-        let request = request(vec![msg(MessageRole::Assistant, vec![make_thinking(
-            "thought", "sig",
-        )])]);
-
-        assert!(identify_thinking_block(&request, 99, 0).is_none());
-        assert!(identify_thinking_block(&request, 0, 99).is_none());
-    }
-
-    #[test]
-    fn identify_non_thinking_is_none() {
-        let request = request(vec![msg(MessageRole::Assistant, vec![make_text(
-            "just text",
-        )])]);
-
-        assert!(identify_thinking_block(&request, 0, 0).is_none());
-    }
-
-    #[test]
-    fn build_patches_from_position_in_error() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("hello")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("thought", "sig_bad"),
-                make_text("response"),
-            ]),
-        ]);
-
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.0: Invalid `signature` in \
-             `thinking` block",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-        assert_eq!(patches.len(), 1);
-        assert_eq!(patches[0].matcher, EventMatcher::MetadataValue {
-            key: "anthropic_thinking_signature".to_owned(),
-            value: "sig_bad".to_owned(),
-        });
-        assert_eq!(
-            patches[0].action,
-            PatchAction::RemoveMetadata("anthropic_thinking_signature".to_owned())
-        );
-    }
-
-    #[test]
-    fn build_patches_falls_back_to_oldest() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("hello")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("thought", "sig_oldest"),
-                make_text("response"),
-            ]),
-        ]);
-
-        // Unparsable position in error, falls back to oldest thinking block.
-        let error = StreamError::other(
-            "api error: invalid_request_error: Invalid `signature` in `thinking` block",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-        assert_eq!(patches.len(), 1);
-        assert_eq!(patches[0].matcher, EventMatcher::MetadataValue {
-            key: "anthropic_thinking_signature".to_owned(),
-            value: "sig_oldest".to_owned(),
-        });
-    }
-
-    #[test]
-    fn build_patches_none_without_thinking() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("hello")]),
-            msg(MessageRole::Assistant, vec![make_text("world")]),
-        ]);
-
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.0: Invalid `signature` in \
-             `thinking` block",
-        );
-
-        assert!(patches_for(&request, &error).is_none());
-    }
-
-    /// Anthropic's unmodifiable-blocks message concerns the latest assistant
-    /// turn by definition, so a rejection carrying no `messages.N.content.M`
-    /// still identifies where to repair.
-    ///
-    /// Reaching past that turn cannot satisfy the complaint and costs a valid
-    /// signature per attempt.
-    #[test]
-    fn unmodifiable_error_without_a_position_downgrades_the_final_turn() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("first")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("early", "sig_early"),
-                make_text("answer"),
-            ]),
-            msg(MessageRole::User, vec![make_text("second")]),
-            msg(MessageRole::Assistant, vec![
-                make_redacted("r0"),
-                make_thinking("t1", "sig_1"),
-                make_tool_use("tu1"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu1")]),
-        ]);
-
-        let error = StreamError::other(
-            "api error: invalid_request_error: `thinking` or `redacted_thinking` blocks in the \
-             latest assistant message cannot be modified.",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [
-            ("anthropic_redacted_thinking", "r0"),
-            ("anthropic_thinking_signature", "sig_1"),
-        ]);
-    }
-
-    /// A position that parses but does not resolve is no better than none, so
-    /// it takes the same turn-scoped path.
-    #[test]
-    fn unmodifiable_error_with_an_unresolvable_position_downgrades_the_final_turn() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("first")]),
-            msg(MessageRole::Assistant, vec![make_thinking(
-                "early",
-                "sig_early",
-            )]),
-            msg(MessageRole::User, vec![make_text("second")]),
-            msg(MessageRole::Assistant, vec![make_thinking("t1", "sig_1")]),
-        ]);
-
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.999: `thinking` or \
-             `redacted_thinking` blocks in the latest assistant message cannot be modified.",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [(
-            "anthropic_thinking_signature",
-            "sig_1"
-        )]);
-    }
-
-    /// A stale signature can sit anywhere, so a position-less rejection of that
-    /// kind still starts at the oldest block and walks forward over rounds.
-    #[test]
-    fn signature_error_without_a_position_falls_back_to_the_oldest_block() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("first")]),
-            msg(MessageRole::Assistant, vec![make_thinking(
-                "early",
-                "sig_early",
-            )]),
-            msg(MessageRole::User, vec![make_text("second")]),
-            msg(MessageRole::Assistant, vec![make_thinking("t1", "sig_1")]),
-        ]);
-
-        let error = StreamError::other(
-            "api error: invalid_request_error: Invalid `signature` in `thinking` block",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [(
-            "anthropic_thinking_signature",
-            "sig_early"
-        )]);
-    }
-
-    /// A tool-use loop whose newest assistant message interleaves redacted and
-    /// signed thinking blocks before its tool call, and which ends with the
-    /// matching tool result.
-    ///
-    /// Turn 1 spans messages 1 through 4, flattening to: `[thinking(0),
-    /// tool_use(1), tool_result(2), r0(3), r1(4), sig_3(5), r2(6), sig_5(7),
-    /// tool_use(8), tool_result(9)]`
-    fn interleaved_thinking_conversation() -> Vec<types::Message> {
-        vec![
-            msg(MessageRole::User, vec![make_text("hello")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("early", "sig_early"),
-                make_tool_use("tu1"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu1")]),
-            msg(MessageRole::Assistant, vec![
-                make_redacted("r0"),
-                make_redacted("r1"),
-                make_thinking("t3", "sig_3"),
-                make_redacted("r2"),
-                make_thinking("t5", "sig_5"),
-                make_tool_use("tu2"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu2")]),
-        ]
-    }
-
-    /// Anthropic requires a turn to carry its thinking blocks back intact, so
-    /// stripping only the block named in the error is rejected on the next
-    /// request with `cannot be modified`.
-    ///
-    /// The turn spans several messages, and every thinking block across all of
-    /// them is stripped, including `sig_early` in the turn's first message (two
-    /// messages before the one the error names).
-    #[test]
-    fn rejected_block_downgrades_every_thinking_block_in_its_turn() {
-        let request = request(interleaved_thinking_conversation());
-
-        // Flat index 5 is the first signed block in the newest assistant
-        // message.
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.5: Invalid `signature` in \
-             `thinking` block",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [
-            ("anthropic_thinking_signature", "sig_early"),
-            ("anthropic_redacted_thinking", "r0"),
-            ("anthropic_redacted_thinking", "r1"),
-            ("anthropic_thinking_signature", "sig_3"),
-            ("anthropic_redacted_thinking", "r2"),
-            ("anthropic_thinking_signature", "sig_5"),
-        ]);
-    }
-
-    /// The rejected block often sits in the middle of the final turn rather
-    /// than in its last assistant message: Anthropic reports a position in the
-    /// turn, and the trailing assistant message has already had its thinking
-    /// dropped by [`drop_trailing_thinking`].
-    /// Every thinking block in the named message still has to go.
-    ///
-    /// [`drop_trailing_thinking`]: super::super::drop_trailing_thinking
-    #[test]
-    fn mid_turn_message_downgrades_every_thinking_block() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("hello")]),
-            msg(MessageRole::Assistant, vec![
-                make_redacted("r0"),
-                make_thinking("t1", "sig_1"),
-                make_redacted("r2"),
-                make_tool_use("tu1"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu1")]),
-            // The trailing assistant message carries no native thinking.
-            msg(MessageRole::Assistant, vec![make_text("answer")]),
-        ]);
-
-        // Flat index 1 is the signed block in messages[1], which is in the final
-        // turn but is not its last assistant message.
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.1: `thinking` or \
-             `redacted_thinking` blocks in the latest assistant message cannot be modified.",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [
-            ("anthropic_redacted_thinking", "r0"),
-            ("anthropic_thinking_signature", "sig_1"),
-            ("anthropic_redacted_thinking", "r2"),
-        ]);
-    }
-
-    /// A fresh user prompt opens a new turn without an assistant reply yet, but
-    /// Anthropic still calls the preceding assistant turn "the latest assistant
-    /// message".
-    /// A wedged turn must therefore be repaired on the first request of the
-    /// next turn, before any tool call has run.
-    #[test]
-    fn new_prompt_after_wedged_turn_downgrades_every_thinking_block() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("first prompt")]),
-            msg(MessageRole::Assistant, vec![
-                make_redacted("r0"),
-                make_thinking("t1", "sig_1"),
-                make_tool_use("tu1"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu1")]),
-            msg(MessageRole::Assistant, vec![make_text("answer")]),
-            msg(MessageRole::User, vec![make_text("second prompt")]),
-        ]);
-
-        // Turn 1 spans messages 1 through 3; flat index 1 is the signed block in
-        // messages[1].
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.1: `thinking` or \
-             `redacted_thinking` blocks in the latest assistant message cannot be modified.",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [
-            ("anthropic_redacted_thinking", "r0"),
-            ("anthropic_thinking_signature", "sig_1"),
-        ]);
-    }
-
-    /// Models that retain prior turns' thinking validate those turns too, so a
-    /// rejection naming an older turn gets the same whole-turn downgrade as one
-    /// naming the newest.
-    ///
-    /// Turns other than the named one keep their reasoning native: `sig_2` in
-    /// the following turn is untouched.
-    #[test]
-    fn earlier_turn_downgrades_every_block_in_that_turn_only() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("first")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("t0", "sig_0"),
-                make_thinking("t1", "sig_1"),
-                make_text("answer"),
-            ]),
-            msg(MessageRole::User, vec![make_text("second")]),
-            msg(MessageRole::Assistant, vec![make_thinking("t2", "sig_2")]),
-        ]);
-
-        // Turn 1 is messages[1], two turns back from the final one.
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.1: Invalid `signature` in \
-             `thinking` block",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [
-            ("anthropic_thinking_signature", "sig_0"),
-            ("anthropic_thinking_signature", "sig_1"),
-        ]);
-    }
-
-    /// A position can parse and resolve, yet land in a turn carrying no native
-    /// thinking when our turn model disagrees with the API's.
-    /// The repair falls back to a turn that carries thinking and strips every
-    /// thinking block in it, avoiding a partial strip that the API would
-    /// reject.
-    #[test]
-    fn position_resolving_into_a_thinkingless_turn_still_downgrades_a_whole_turn() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("first")]),
-            // Turn 1: resolvable, but text only.
-            msg(MessageRole::Assistant, vec![make_text("plain answer")]),
-            msg(MessageRole::User, vec![make_text("second")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("t_a", "sig_a"),
-                make_thinking("t_b", "sig_b"),
-                make_text("answer"),
-            ]),
-        ]);
-
-        // Flat index 0 of turn 1 is the text block in messages[1].
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.0: `thinking` or \
-             `redacted_thinking` blocks in the latest assistant message cannot be modified.",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [
-            ("anthropic_thinking_signature", "sig_a"),
-            ("anthropic_thinking_signature", "sig_b"),
-        ]);
-    }
-
-    /// A conversation left half-downgraded by an earlier one-block-at-a-time
-    /// repair is unsendable: the message holds native thinking blocks next to
-    /// the `<think>` text that replaced its siblings.
-    /// The remaining native blocks all have to go.
-    #[test]
-    fn unmodifiable_error_heals_a_half_downgraded_message() {
-        let request = request(vec![
-            msg(MessageRole::User, vec![make_text("hello")]),
-            msg(MessageRole::Assistant, vec![
-                make_redacted("r0"),
-                make_text("<think>\nt3\n</think>\n\n"),
-                make_redacted("r1"),
-                make_tool_use("tu1"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu1")]),
-        ]);
-
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.1.content.0: `thinking` or \
-             `redacted_thinking` blocks in the latest assistant message cannot be modified.",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [
-            ("anthropic_redacted_thinking", "r0"),
-            ("anthropic_redacted_thinking", "r1"),
-        ]);
-    }
-
-    /// Reproduce the exact message structure from the user's failing request:
-    /// two assistant turns with tool-use loops, separated by a user message.
-    fn tool_use_conversation() -> Vec<types::Message> {
-        vec![
-            // Turn 0: user
-            msg(MessageRole::User, vec![make_text("hello")]),
-            // Turn 1: assistant (tool-use loop spanning messages 1-7)
-            msg(MessageRole::Assistant, vec![
-                make_thinking("t1", "s1"),
-                make_text("resp1"),
-                make_tool_use("tu1"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu1")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("t2", "s2"),
-                make_tool_use("tu2"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu2")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("t3", "s3"),
-                make_tool_use("tu3"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu3")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("t4", "s4"),
-                make_text("final1"),
-            ]),
-            // Turn 2: user
-            msg(MessageRole::User, vec![make_text("follow up")]),
-            // Turn 3: assistant (tool-use loop spanning messages 9-13)
-            msg(MessageRole::Assistant, vec![
-                make_thinking("t5", "s5"),
-                make_text("resp2"),
-                make_tool_use("tu4"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu4")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("t6", "s6"),
-                make_text("resp3"),
-                make_tool_use("tu5"),
-            ]),
-            msg(MessageRole::User, vec![make_tool_result("tu5")]),
-            msg(MessageRole::Assistant, vec![
-                make_thinking("t7", "s7"),
-                make_text("final2"),
-            ]),
-            // Turn 4: user
-            msg(MessageRole::User, vec![make_text("last question")]),
-        ]
-    }
-
-    #[test]
-    fn resolve_turn1_thinking_blocks() {
-        let msgs = tool_use_conversation();
-
-        // Turn 1 flattened: [Thinking(0), Text(1), ToolUse(2), ToolResult(3),
-        //   Thinking(4), ToolUse(5), ToolResult(6), Thinking(7), ToolUse(8),
-        //   ToolResult(9), Thinking(10), Text(11)]
-        assert_eq!(resolve_turn_position(&msgs, 1, 0), Some((1, 0))); // t1
-        assert_eq!(resolve_turn_position(&msgs, 1, 4), Some((3, 0))); // t2
-        assert_eq!(resolve_turn_position(&msgs, 1, 7), Some((5, 0))); // t3
-        assert_eq!(resolve_turn_position(&msgs, 1, 10), Some((7, 0))); // t4
-    }
-
-    #[test]
-    fn resolve_turn3_thinking_blocks() {
-        let msgs = tool_use_conversation();
-
-        // Turn 3 flattened: [Thinking(0), Text(1), ToolUse(2), ToolResult(3),
-        //   Thinking(4), Text(5), ToolUse(6), ToolResult(7), Thinking(8),
-        //   Text(9)]
-        assert_eq!(resolve_turn_position(&msgs, 3, 0), Some((9, 0))); // t5
-        assert_eq!(resolve_turn_position(&msgs, 3, 4), Some((11, 0))); // t6
-        assert_eq!(resolve_turn_position(&msgs, 3, 8), Some((13, 0))); // t7
-    }
-
-    #[test]
-    fn resolve_user_turn() {
-        let msgs = tool_use_conversation();
-
-        // Turn 0 is a single user message.
-        assert_eq!(resolve_turn_position(&msgs, 0, 0), Some((0, 0)));
-        assert_eq!(resolve_turn_position(&msgs, 0, 1), None);
-    }
-
-    #[test]
-    fn resolve_out_of_bounds() {
-        let msgs = tool_use_conversation();
-
-        assert_eq!(resolve_turn_position(&msgs, 99, 0), None);
-        assert_eq!(resolve_turn_position(&msgs, 1, 999), None);
-    }
-
-    /// Message shape of the request that failed in the field, as `(kind,
-    /// block_count)` per message: `p` a user prompt, `u` a user tool result,
-    /// `a` an assistant message.
-    ///
-    /// Only roles and block counts drive [`resolve_turn_position`], so blocks
-    /// are placeholders everywhere except the final assistant message, which
-    /// carries the real interleaving of redacted and signed thinking.
-    /// The five prompts at messages 0, 26, 30, 34 and 36 are what make the
-    /// closing tool-use loop Anthropic's turn 9.
-    #[rustfmt::skip]
-    const INCIDENT_SHAPE: &[(char, usize)] = &[
-        ('p',11), ('a',4), ('u',2), ('a',3), ('u',2), ('a',3), // 0
-        ('u',2),  ('a',2), ('u',1), ('a',2), ('u',1), ('a',1), // 6
-        ('u',1),  ('a',3), ('u',2), ('a',2), ('u',1), ('a',2), // 12
-        ('u',1),  ('a',3), ('u',2), ('a',2), ('u',1), ('a',2), // 18
-        ('u',1),  ('a',2), ('p',1), ('a',4), ('u',2), ('a',2), // 24
-        ('p',1),  ('a',4), ('u',2), ('a',1), ('p',1), ('a',1), // 30
-        ('p',1),  ('a',4), ('u',2), ('a',2), ('u',1), ('a',1), // 36
-        ('u',1),  ('a',3), ('u',2), ('a',2), ('u',1), ('a',2), // 42
-        ('u',1),  ('a',3), ('u',1), ('a',2), ('u',1), ('a',1), // 48
-        ('u',1),  ('a',2), ('u',1), ('a',2), ('u',1), ('a',2), // 54
-        ('u',1),  ('a',1), ('u',1), ('a',1), ('u',1), ('a',2), // 60
-        ('u',1),  ('a',2), ('u',1), ('a',1), ('u',1), ('a',2), // 66
-        ('u',1),  ('a',1), ('u',1), ('a',2), ('u',1), ('a',1), // 72
-        ('u',1),  ('a',2), ('u',1), ('a',1), ('u',1), ('a',1), // 78
-        ('u',1),  ('a',1), ('u',1), ('a',1), ('u',1), ('a',2), // 84
-        ('u',1),  ('a',1), ('u',1), ('a',3), ('u',1), ('a',2), // 90
-        ('u',1),  ('a',9), ('u',1),                            // 96
-    ];
-
-    /// The newest assistant message of [`INCIDENT_SHAPE`], at index 97: three
-    /// redacted blocks, then signed thinking alternating with redacted, then
-    /// the tool call.
-    fn incident_newest_message() -> types::Message {
-        msg(MessageRole::Assistant, vec![
-            make_redacted("r0"),
-            make_redacted("r1"),
-            make_redacted("r2"),
-            make_thinking("t3", "sig_3"),
-            make_redacted("r4"),
-            make_thinking("t5", "sig_5"),
-            make_redacted("r6"),
-            make_thinking("t7", "sig_7"),
-            make_tool_use("tu"),
-        ])
-    }
-
-    fn incident_messages() -> Vec<types::Message> {
-        INCIDENT_SHAPE
-            .iter()
-            .enumerate()
-            .map(|(idx, &(kind, count))| {
-                if idx == 97 {
-                    return incident_newest_message();
-                }
-
-                let blocks = (0..count)
-                    .map(|_| match kind {
-                        'u' => make_tool_result("tu"),
-                        _ => make_text("filler"),
-                    })
-                    .collect();
-
-                let role = if kind == 'a' {
-                    MessageRole::Assistant
-                } else {
-                    MessageRole::User
-                };
-
-                msg(role, blocks)
-            })
-            .collect()
-    }
-
-    /// Only a user message that isn't purely tool results opens a new turn, so
-    /// the five prompts in the recorded request produce ten turns rather than
-    /// one turn per request/response pair.
-    #[test]
-    fn incident_turn_boundaries_follow_user_prompts() {
-        let msgs = incident_messages();
-        assert_eq!(msgs.len(), 99);
-
-        assert_eq!(resolve_turn_position(&msgs, 0, 0), Some((0, 0)));
-        assert_eq!(resolve_turn_position(&msgs, 2, 0), Some((26, 0)));
-        assert_eq!(resolve_turn_position(&msgs, 4, 0), Some((30, 0)));
-        assert_eq!(resolve_turn_position(&msgs, 6, 0), Some((34, 0)));
-        assert_eq!(resolve_turn_position(&msgs, 8, 0), Some((36, 0)));
-        assert_eq!(resolve_turn_position(&msgs, 9, 0), Some((37, 0)));
-    }
-
-    /// Every position Anthropic named across the four failed requests, mapped
-    /// against the recorded message shape.
-    ///
-    /// Turn 9 spans messages 37 to 98, and messages 37 to 96 contribute 85
-    /// blocks, so the newest assistant message begins at flat index 85.
-    #[test]
-    fn incident_positions_resolve_to_the_blocks_the_api_named() {
-        let msgs = incident_messages();
-
-        // The three signed thinking blocks, rejected one per request.
-        assert_eq!(resolve_turn_position(&msgs, 9, 88), Some((97, 3)));
-        assert_eq!(resolve_turn_position(&msgs, 9, 90), Some((97, 5)));
-        assert_eq!(resolve_turn_position(&msgs, 9, 92), Some((97, 7)));
-
-        // `messages.9.content.89` from the final rejection is a redacted block:
-        // by then every signed block had already been rewritten as text.
-        assert_eq!(resolve_turn_position(&msgs, 9, 89), Some((97, 4)));
-
-        // Message boundaries either side of the thinking blocks.
-        assert_eq!(resolve_turn_position(&msgs, 9, 85), Some((97, 0)));
-        assert_eq!(resolve_turn_position(&msgs, 9, 93), Some((97, 8)));
-        assert_eq!(resolve_turn_position(&msgs, 9, 94), Some((98, 0)));
-    }
-
-    /// End to end on the recorded request: one round strips all eight thinking
-    /// blocks from the newest assistant message, leaving text and tool use.
-    ///
-    /// The field failure took three rounds, one signed block each, and each
-    /// round left the message in the half-rewritten state the API rejects.
-    #[test]
-    fn incident_request_downgrades_the_whole_newest_message() {
-        let request = request(incident_messages());
-
-        let error = StreamError::other(
-            "api error: invalid_request_error: messages.9.content.88: Invalid `signature` in \
-             `thinking` block",
-        );
-
-        let patches = patches_for(&request, &error).unwrap();
-
-        assert_eq!(patch_targets(&patches), [
-            ("anthropic_redacted_thinking", "r0"),
-            ("anthropic_redacted_thinking", "r1"),
-            ("anthropic_redacted_thinking", "r2"),
-            ("anthropic_thinking_signature", "sig_3"),
-            ("anthropic_redacted_thinking", "r4"),
-            ("anthropic_thinking_signature", "sig_5"),
-            ("anthropic_redacted_thinking", "r6"),
-            ("anthropic_thinking_signature", "sig_7"),
-        ]);
-    }
-
-    #[test]
-    fn resolve_non_thinking_blocks() {
-        let msgs = tool_use_conversation();
-
-        // Turn 1, flat index 1 = Text block in messages[1]
-        assert_eq!(resolve_turn_position(&msgs, 1, 1), Some((1, 1)));
-        // Turn 1, flat index 2 = ToolUse in messages[1]
-        assert_eq!(resolve_turn_position(&msgs, 1, 2), Some((1, 2)));
-        // Turn 1, flat index 3 = ToolResult in messages[2]
-        assert_eq!(resolve_turn_position(&msgs, 1, 3), Some((2, 0)));
     }
 }
 

@@ -1,11 +1,12 @@
-// qual:allow(srp, file_length=2400) reason: "provider, request building, stream mapping, and model catalog in one file; split in T-1hb8d4j"
+// qual:allow(srp, file_length=2250) reason: "provider, request building, stream mapping, and model catalog in one file; split in T-1hb8d4j"
 pub mod acp;
 pub mod auth;
 mod http;
 pub mod oauth;
 pub mod resolve;
+mod thinking_repair;
 
-use std::{env, mem, ops::RangeInclusive, sync::LazyLock, time::Duration};
+use std::{env, mem, sync::LazyLock, time::Duration};
 
 use async_anthropic::{
     Client,
@@ -39,7 +40,7 @@ use serde_json::{Map, Value, json};
 use tokio::time::timeout;
 use tracing::{debug, info, trace, warn};
 
-use self::resolve::Route;
+use self::{resolve::Route, thinking_repair::thinking_repair};
 use super::{
     CONTINUE_MESSAGE, Provider,
     lookup::{self, MODEL_LOOKUP_TIMEOUT},
@@ -52,7 +53,7 @@ use crate::{
         Error, Result, StreamError, StreamErrorKind, extract_retry_from_text,
         looks_like_context_window_error, looks_like_quota_error,
     },
-    event::{Event, EventMatcher, EventPart, EventPatch, FinishReason, PatchAction, ToolCallPart},
+    event::{Event, EventPart, FinishReason, ToolCallPart},
     event_builder::EventBuilder,
     model::{
         ModelDeprecation, ModelDetails, ReasoningDetails, ReasoningMode,
@@ -714,8 +715,9 @@ impl ForcedToolFallback {
 /// Neither follow-up is sent when the response reports a spent subscription
 /// window, since it would be billed as extra usage.
 ///
-/// If the API rejects a thinking block in the request, emits [`Event::Patch`]
-/// instructions to fix the conversation stream and finishes with
+/// If the API rejects a thinking block in the request, emits an
+/// [`Event::Notice`] describing the dropped reasoning and [`Event::Patch`]
+/// instructions to update the conversation stream, then finishes with
 /// [`FinishReason::Retry`] so the caller can rebuild and retry.
 #[expect(clippy::too_many_lines)]
 fn call(
@@ -760,7 +762,8 @@ fn call(
                 // A stale signature fails request validation, so it is
                 // answered at admission rather than on the stream. The repair
                 // is the same one the stream loop performs below.
-                if let Some(patches) = thinking_repair(&request, &error) {
+                if let Some((notice, patches)) = thinking_repair(&request, &error) {
+                    yield Event::Notice(notice);
                     yield Event::Patch(patches);
                     yield Event::Finished(FinishReason::Retry);
                     return;
@@ -803,8 +806,9 @@ fn call(
         pin_mut!(stream);
         while let Some(result) = stream.next().await {
             if let Err(ref err) = result
-                && let Some(patches) = thinking_repair(&request, err)
+                && let Some((notice, patches)) = thinking_repair(&request, err)
             {
+                yield Event::Notice(notice);
                 yield Event::Patch(patches);
                 yield Event::Finished(FinishReason::Retry);
                 return;
@@ -1229,398 +1233,12 @@ fn soft_force_retry(
     }))
 }
 
-/// Why the API refused a thinking block.
-///
-/// Both kinds are repaired the same way: removing the block's metadata so
-/// subsequent requests omit the reasoning instead of sending a native thinking
-/// block.
-/// They differ in where the offending block can appear, which determines where
-/// [`fallback_thinking_block`] searches when the error carries no usable
-/// position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ThinkingRejection {
-    /// An invalid `signature` on a thinking block.
-    ///
-    /// Any block in the request can carry a stale signature.
-    InvalidSignature,
-
-    /// Thinking blocks in the latest assistant message were modified.
-    ///
-    /// This always concerns the final assistant turn, whatever position the
-    /// message names.
-    UnmodifiableTurn,
-}
-
-/// The patches that repair a request Anthropic refused over a `thinking` block.
-///
-/// Anthropic answers such a request with a 400 `invalid_request_error`, which
-/// reaches the caller either at admission or as a stream error depending on how
-/// far the request got.
-/// Both routes repair the same way: strip the offending metadata from the
-/// conversation and ask the caller to retry.
-///
-/// Returns `None` when the error is about something else, or when no thinking
-/// block can be located to patch.
-fn thinking_repair(
-    request: &types::CreateMessagesRequest,
-    error: &StreamError,
-) -> Option<Vec<EventPatch>> {
-    let rejection = classify_thinking_rejection(error)?;
-    let patches = build_thinking_patches(request, error, rejection)?;
-
-    warn!(
-        ?rejection,
-        patches = patches.len(),
-        "Thinking block rejected by the API, patching history and retrying: {error}"
-    );
-
-    Some(patches)
-}
-
-/// Classify an Anthropic `invalid_request_error` about a `thinking` block the
-/// API refuses to accept.
-///
-/// Returns `None` for every other error.
-fn classify_thinking_rejection(error: &StreamError) -> Option<ThinkingRejection> {
-    if error.kind != StreamErrorKind::Other {
-        return None;
-    }
-
-    let message = error.message();
-    if !(message.contains("invalid_request_error") && message.contains("thinking")) {
-        return None;
-    }
-
-    // Tested before the signature wording: the unmodifiable-blocks message names
-    // `thinking` blocks without mentioning a signature, and when a request draws
-    // both complaints the turn-scoped one is the more specific.
-    if message.contains("cannot be modified") {
-        return Some(ThinkingRejection::UnmodifiableTurn);
-    }
-
-    message
-        .contains("signature")
-        .then_some(ThinkingRejection::InvalidSignature)
-}
-
-/// Extract the `(turn_index, flat_content_index)` from an Anthropic error
-/// message like `"messages.1.content.0: Invalid 'signature' …"`.
-///
-/// These are **logical turn** indices — not our `request.messages[]` array
-/// positions.
-/// Use [`resolve_turn_position`] to map them to actual message and
-/// content-block indices in the request.
-fn parse_signature_error_position(msg: &str) -> Option<(usize, usize)> {
-    let rest = msg.split("messages.").nth(1)?;
-    let dot = rest.find('.')?;
-
-    let turn_idx = rest[..dot].parse().ok()?;
-    let rest = rest.get(dot + 1..)?.strip_prefix("content.")?;
-    let end = rest
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(rest.len());
-    let flat_content_idx = rest[..end].parse().ok()?;
-
-    Some((turn_idx, flat_content_idx))
-}
-
-/// Map an Anthropic logical-turn position to a `(msg_idx, content_idx)` pair in
-/// our `request.messages[]` array.
-///
-/// The Anthropic API groups messages into logical turns: a user turn is a
-/// single non-tool-result user message, and an assistant turn spans from the
-/// first assistant message through all subsequent tool-result / assistant pairs
-/// until the next real user message.
-/// Content blocks are flat-indexed across all messages within a turn.
-fn resolve_turn_position(
-    messages: &[types::Message],
-    turn_idx: usize,
-    flat_content_idx: usize,
-) -> Option<(usize, usize)> {
-    let mut current_turn = 0;
-    let mut i = 0;
-
-    while i < messages.len() {
-        let turn_start = i;
-
-        // Advance past all messages belonging to this turn.
-        i += 1;
-        if messages[turn_start].role == types::MessageRole::Assistant {
-            // Assistant turns include subsequent tool-result user messages and
-            // assistant continuations until a non-tool-result user message
-            // appears.
-            while i < messages.len() {
-                if messages[i].role == types::MessageRole::User
-                    && !is_tool_result_message(&messages[i])
-                {
-                    break;
-                }
-                i += 1;
-            }
-        }
-
-        if current_turn == turn_idx {
-            let mut flat = 0;
-            for (mi, msg) in messages.iter().enumerate().take(i).skip(turn_start) {
-                for (ci, _) in msg.content.0.iter().enumerate() {
-                    if flat == flat_content_idx {
-                        return Some((mi, ci));
-                    }
-                    flat += 1;
-                }
-            }
-            return None;
-        }
-
-        current_turn += 1;
-    }
-
-    None
-}
-
-/// Returns `true` if every content block in the message is a `ToolResult`.
-fn is_tool_result_message(msg: &types::Message) -> bool {
-    !msg.content.0.is_empty()
-        && msg
-            .content
-            .0
-            .iter()
-            .all(|c| matches!(c, types::MessageContent::ToolResult(_)))
-}
-
-/// Build [`EventPatch`] instructions for the thinking blocks the API refused.
-///
-/// The caller yields these as [`Event::Patch`] to strip the provider metadata
-/// from the conversation stream.
-/// On the next request rebuild, [`convert_event`] omits reasoning events that
-/// carry no signature or redacted payload.
-///
-/// A rejected block strips every `thinking` and `redacted_thinking` block in
-/// the assistant turn containing it.
-/// Anthropic treats that turn as one assistant message and requires its
-/// thinking blocks back intact, so dropping a subset is rejected with `thinking
-/// blocks ... cannot be modified`; dropping all of them leaves only text and
-/// tool use, which the API accepts.
-///
-/// This applies to any turn, not only the newest.
-/// Models that retain prior turns' thinking validate those turns too, so a
-/// partial strip anywhere is refused.
-/// Dropping the rest of the turn's reasoning lets the repair converge in one
-/// round per broken turn instead of one round per message.
-///
-/// When the error carries no usable position (unparseable, unresolvable, or
-/// resolving to a turn with no native thinking), [`fallback_thinking_block`]
-/// selects a target based on `rejection`.
-/// Both paths resolve to a turn and patch every thinking block in it.
-///
-/// Returns `None` if no thinking block can be located.
-fn build_thinking_patches(
-    request: &types::CreateMessagesRequest,
-    error: &StreamError,
-    rejection: ThinkingRejection,
-) -> Option<Vec<EventPatch>> {
-    let api_position = parse_signature_error_position(error.message());
-    let msg_idx = api_position
-        .and_then(|(turn, flat)| resolve_turn_position(&request.messages, turn, flat))
-        .map(|(msg_idx, _)| msg_idx)
-        // A position can resolve into a turn that holds no native thinking, if
-        // our turn model disagrees with the one the API reports against. Treat
-        // that like an unusable position rather than patching nothing.
-        .filter(|&msg_idx| !turn_thinking_blocks(request, msg_idx).is_empty())
-        .or_else(|| fallback_thinking_block(request, rejection).map(|(msg_idx, _)| msg_idx))?;
-
-    let patches: Vec<EventPatch> = turn_thinking_blocks(request, msg_idx)
-        .into_iter()
-        .filter_map(|(mi, ci)| identify_thinking_block(request, mi, ci))
-        .map(|(key, value)| thinking_patch(key, value))
-        .collect();
-
-    debug!(
-        ?api_position,
-        msg_idx,
-        patches = patches.len(),
-        "Located the turn rejected by the API."
-    );
-
-    (!patches.is_empty()).then_some(patches)
-}
-
-/// Where to look for the offending thinking block when the error carries no
-/// position, or names one that does not resolve.
-///
-/// A turn-scoped rejection identifies the final assistant turn even without a
-/// position, so the search stays inside it: stripping a block from an earlier
-/// turn cannot satisfy that complaint, and costs a valid signature per attempt.
-/// A stale signature can sit anywhere, so that search starts at the oldest
-/// block and later rounds walk forward.
-fn fallback_thinking_block(
-    request: &types::CreateMessagesRequest,
-    rejection: ThinkingRejection,
-) -> Option<(usize, usize)> {
-    match rejection {
-        ThinkingRejection::UnmodifiableTurn => last_turn_thinking_block(request),
-        ThinkingRejection::InvalidSignature => find_oldest_thinking_block(request),
-    }
-}
-
-/// The newest thinking-bearing message in the final assistant turn, with the
-/// content index of its first thinking block.
-///
-/// Returns `None` when that turn carries no native thinking block, which leaves
-/// the caller reporting the error rather than patching something unrelated.
-fn last_turn_thinking_block(request: &types::CreateMessagesRequest) -> Option<(usize, usize)> {
-    let turn = last_assistant_turn(&request.messages)?;
-
-    turn.rev().find_map(|msg_idx| {
-        thinking_block_indices(request, msg_idx)
-            .first()
-            .map(|&content_idx| (msg_idx, content_idx))
-    })
-}
-
-/// Build a patch that strips a thinking block's provider metadata, so
-/// subsequent requests omit the event's reasoning instead of sending a native
-/// thinking block.
-fn thinking_patch(key: &'static str, value: String) -> EventPatch {
-    EventPatch {
-        matcher: EventMatcher::MetadataValue {
-            key: key.to_owned(),
-            value,
-        },
-        action: PatchAction::RemoveMetadata(key.to_owned()),
-    }
-}
-
 /// Returns `true` for a native `thinking` or `redacted_thinking` content block.
 fn is_thinking_block(content: &types::MessageContent) -> bool {
     matches!(
         content,
         types::MessageContent::Thinking(_) | types::MessageContent::RedactedThinking { .. }
     )
-}
-
-/// Messages that make up the final assistant turn.
-///
-/// Anthropic groups an assistant turn from its first assistant message through
-/// every following tool-result and assistant message, and treats that whole
-/// span as one "latest assistant message".
-/// The span ends at the last assistant message and begins right after the most
-/// recent user message before it that is not purely tool results.
-/// A user prompt appended after the turn opens the next turn without shortening
-/// this one, so a wedged turn is still repairable on the first request of the
-/// following turn.
-///
-/// Returns `None` when the request holds no assistant message.
-fn last_assistant_turn(messages: &[types::Message]) -> Option<RangeInclusive<usize>> {
-    let end = messages
-        .iter()
-        .rposition(|msg| msg.role == types::MessageRole::Assistant)?;
-
-    let start = messages[..end]
-        .iter()
-        .rposition(|msg| msg.role == types::MessageRole::User && !is_tool_result_message(msg))
-        .map_or(0, |idx| idx + 1);
-
-    Some(start..=end)
-}
-
-/// Messages that make up the assistant turn containing `msg_idx`.
-///
-/// The turn begins right after the most recent user message before `msg_idx`
-/// that is not purely tool results, and ends just before the next such message
-/// (or at the end of the request).
-/// This is the span Anthropic reports as a single logical message in error
-/// positions, so a repair must patch the entire span together.
-fn assistant_turn_containing(messages: &[types::Message], msg_idx: usize) -> RangeInclusive<usize> {
-    let starts_turn =
-        |msg: &types::Message| msg.role == types::MessageRole::User && !is_tool_result_message(msg);
-
-    let start = messages[..msg_idx]
-        .iter()
-        .rposition(starts_turn)
-        .map_or(0, |idx| idx + 1);
-
-    let end = messages
-        .iter()
-        .enumerate()
-        .skip(msg_idx + 1)
-        .find(|(_, msg)| starts_turn(msg))
-        .map_or(messages.len(), |(idx, _)| idx)
-        .saturating_sub(1);
-
-    start..=end
-}
-
-/// Every thinking and redacted-thinking block in the assistant turn containing
-/// `msg_idx`, as `(msg_idx, content_idx)` pairs in request order.
-fn turn_thinking_blocks(
-    request: &types::CreateMessagesRequest,
-    msg_idx: usize,
-) -> Vec<(usize, usize)> {
-    assistant_turn_containing(&request.messages, msg_idx)
-        .flat_map(|mi| {
-            thinking_block_indices(request, mi)
-                .into_iter()
-                .map(move |ci| (mi, ci))
-        })
-        .collect()
-}
-
-/// Content indices of every thinking and redacted-thinking block in one
-/// message, in order.
-fn thinking_block_indices(request: &types::CreateMessagesRequest, msg_idx: usize) -> Vec<usize> {
-    let Some(message) = request.messages.get(msg_idx) else {
-        return vec![];
-    };
-
-    message
-        .content
-        .0
-        .iter()
-        .enumerate()
-        .filter(|(_, content)| is_thinking_block(content))
-        .map(|(idx, _)| idx)
-        .collect()
-}
-
-/// Find the first (oldest) `Thinking` or `RedactedThinking` content block in
-/// the request.
-/// Used as a fallback when [`parse_signature_error_position`] cannot parse the
-/// API error.
-fn find_oldest_thinking_block(request: &types::CreateMessagesRequest) -> Option<(usize, usize)> {
-    for (i, msg) in request.messages.iter().enumerate() {
-        for (j, content) in msg.content.0.iter().enumerate() {
-            if is_thinking_block(content) {
-                return Some((i, j));
-            }
-        }
-    }
-
-    None
-}
-
-/// Identify a thinking block at the given position and return its metadata key
-/// and value, without mutating the request.
-///
-/// Returns `(metadata_key, metadata_value)` for the block, or `None` if the
-/// target isn't a thinking block.
-fn identify_thinking_block(
-    request: &types::CreateMessagesRequest,
-    msg_idx: usize,
-    content_idx: usize,
-) -> Option<(&'static str, String)> {
-    let content = request.messages.get(msg_idx)?.content.0.get(content_idx)?;
-
-    match content {
-        types::MessageContent::Thinking(thinking) => Some((
-            THINKING_SIGNATURE_KEY,
-            thinking.signature.clone().unwrap_or_default(),
-        )),
-        types::MessageContent::RedactedThinking { data } => {
-            Some((REDACTED_THINKING_KEY, data.clone()))
-        }
-        _ => None,
-    }
 }
 
 #[derive(Debug, Clone, Default)]

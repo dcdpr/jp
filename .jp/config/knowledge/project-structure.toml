@@ -5,12 +5,6 @@ params.args = ["-c", "cargo metadata --no-deps --format-version=1 | jq -r '.work
 params.description = "Workspace crate paths"
 
 [[assistant.system_prompt_sections]]
-tag = "Project Structure"
-content = """\
-You are an expert at understanding the structure of the project.
-"""
-
-[[assistant.system_prompt_sections]]
 tag = "Project Structure: A Contributor's Setup Stays Out of the Repository"
 content = """\
 What is committed is shared by every contributor: the code, the `justfile`, the CI workflows, \
