@@ -553,9 +553,10 @@ async fn an_unedited_review_reaches_the_service_through_a_real_call() {
     fixture.shutdown().await;
 }
 
-/// An unreviewed call parks only on `Record`.
-/// The Host must return `Recorded::Replaced` so the MCP response matches the
-/// recorded text and avoids a delivery mismatch.
+/// A call with `result = "allow"` has no review step, so acknowledging its
+/// recording is the Host's only chance to change what the MCP caller receives.
+/// Acknowledging with a truncated review must deliver the truncated text;
+/// delivering the original would fail with `DeliveryMismatch`.
 #[tokio::test]
 async fn an_unreviewed_call_delivers_replaced_record_content() {
     let fixture = Fixture::inquiring("allow").await;

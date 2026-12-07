@@ -1429,6 +1429,7 @@ impl ToolCoordinator {
     ///
     /// Rendering has already used the original response, so the notice reports
     /// what the assistant receives instead.
+    /// A hidden tool prints no notice; its truncation is only logged.
     fn cap_reviews(
         &self,
         reviews: &mut IndexMap<String, Review>,
@@ -1457,7 +1458,9 @@ impl ToolCoordinator {
                 limit = %truncation.limit.source,
                 "Truncated a tool response."
             );
-            printer.eprintln(truncation.notice(name));
+            if !self.is_hidden(name) {
+                printer.eprintln(truncation.notice(name));
+            }
         }
     }
 

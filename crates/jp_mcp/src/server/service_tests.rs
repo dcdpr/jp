@@ -1058,10 +1058,10 @@ async fn failed_recording_prevents_result_delivery() {
     assert_eq!(count.load(Ordering::SeqCst), 2);
 }
 
-/// An unreviewed call parks only on `Record`, so `Recorded::Replaced` is how
-/// the Host substitutes a truncated result.
-/// The caller must receive the replacement rather than the original tool
-/// output.
+/// A call with `result = "allow"` has no review step, so the Host's reply to
+/// its recording is the only way to change what the caller receives.
+/// Replying with `Recorded::Replaced` must deliver the replacement, such as a
+/// truncated result, rather than the original tool output.
 #[tokio::test]
 async fn an_unreviewed_call_delivers_the_recorded_replacement() {
     let (service, mut host, count) = fixture("allow", "allow");

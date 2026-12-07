@@ -2133,18 +2133,26 @@ async fn a_remembered_no_withdraws_a_later_calls_question_to_the_assistant() {
 }
 
 fn sized_tools(result: ResultMode, size_threshold: &str) -> ToolsConfig {
+    sized_tools_with_style(result, size_threshold, PartialDisplayStyleConfig {
+        parameters: Some(ParametersStyle::FunctionCall),
+        inline_results: Some(jp_config::conversation::tool::style::InlineResults::Off),
+        results_file_link: Some(jp_config::conversation::tool::style::LinkStyle::Off),
+        ..Default::default()
+    })
+}
+
+fn sized_tools_with_style(
+    result: ResultMode,
+    size_threshold: &str,
+    style: PartialDisplayStyleConfig,
+) -> ToolsConfig {
     let tool_config = ToolConfig::from_partial(
         jp_config::conversation::tool::PartialToolConfig {
             source: Some(ToolSource::Builtin { tool: None }),
             run: Some(RunMode::Allow),
             result: Some(result),
             size_threshold: Some(size_threshold.parse().unwrap()),
-            style: Some(PartialDisplayStyleConfig {
-                parameters: Some(ParametersStyle::FunctionCall),
-                inline_results: Some(jp_config::conversation::tool::style::InlineResults::Off),
-                results_file_link: Some(jp_config::conversation::tool::style::LinkStyle::Off),
-                ..Default::default()
-            }),
+            style: Some(style),
             ..Default::default()
         },
         vec![],
@@ -2277,6 +2285,28 @@ async fn an_unlimited_tool_is_held_to_the_providers_ceiling() {
         "Calling tool big_tool\nbig_tool: sent 2.0 KB of 4.8 KB to the assistant (provider \
          limit)\n"
     );
+}
+
+/// A hidden tool renders no chrome, so its truncation prints no notice either,
+/// while the assistant still receives the truncated response.
+#[tokio::test]
+async fn a_hidden_tools_truncation_prints_no_notice() {
+    let coordinator = ToolCoordinator::new(
+        sized_tools_with_style(ResultMode::Allow, "1KB", PartialDisplayStyleConfig {
+            hidden: Some(true),
+            ..Default::default()
+        }),
+        Box::new(big_tool_returning("a".repeat(5000))),
+    );
+
+    let (result, stderr) = drive_big_tool(coordinator, MockPromptBackend::new()).await;
+
+    let marker = "\n... [truncated, 4.8 KB → 1.0 KB]";
+    assert_eq!(
+        result.reviews["call_1"].response.result,
+        Ok(format!("{}{marker}", "a".repeat(1024 - marker.len())))
+    );
+    assert_eq!(stderr, "");
 }
 
 /// A prompter whose inline editor submits `submitted`.
