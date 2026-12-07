@@ -78,10 +78,8 @@ fn suggests_a_current_ga_model_for_supported_providers() {
     assert_eq!(id(ProviderId::Ollama), None);
 }
 
-// "Yes" to "Confirm before running tools?" must giv the mode that asks.
-// The answers are the labels the prompt shows, without their colors.
 #[test]
-fn answering_yes_to_confirm_before_running_tools_gives_ask() {
+fn run_mode_for_answer_maps_yes_to_ask_and_no_to_allow() {
     assert_eq!(
         Init::run_mode_for_answer("Yes (safest option)"),
         RunMode::Ask

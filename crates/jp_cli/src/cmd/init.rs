@@ -296,6 +296,7 @@ impl Init {
             RunMode::Allow
         }
     }
+
     fn ask_model(
         writer: &mut dyn io::Write,
     ) -> Result<(ProviderId, Name), Box<dyn std::error::Error + Send + Sync>> {
