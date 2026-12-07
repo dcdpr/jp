@@ -157,8 +157,8 @@ fn only_served_chats_pass_either_way() {
     assert!(!dir.path().join("Ab12-c.pdf.preview").exists());
 }
 
-/// A `send` carrying images as base64 makes one long line, which the filter
-/// forwards whole.
+/// A `send` request with a base64 attachment produces a long JSON-RPC line,
+/// which `signal-filter` forwards without truncation.
 #[test]
 fn a_send_with_a_large_attachment_is_forwarded_whole() {
     let dir = Utf8TempDir::new().unwrap();

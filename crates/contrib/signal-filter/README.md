@@ -45,8 +45,7 @@ From the command to the program:
 
 - A JSON-RPC response.
 - A `receive` notification whose envelope holds a `dataMessage` from a served
-  chat, whatever the message carries: text, attachments, or a poll, vote, or
-  poll's end.
+  chat, including text, attachments, polls, votes, and poll terminations.
 
 Every other line is dropped: messages from other chats, edits, messages the
 account sent from its other devices, receipts, typing indicators, other sync
@@ -75,17 +74,17 @@ From the program to the command, a request passes only when:
 `options`, and `voteCount`.
 `sendPollTerminate` allows `recipient`, `groupId`, and `pollTimestamp`.
 Parameters are allowlisted rather than denylisted because `signal-cli` accepts
-targets under multiple aliases: `groupIds`, `group-id`, `username`, and
+parameters under multiple aliases: `groupIds`, `group-id`, `username`, and
 `noteToSelf` are all refused, as are `attachment` and `option`.
 
 Each attachment must have the form
 `data:<type>/<subtype>[;filename=<name>];base64,<data>`, with lowercase `data:`
 and `;base64`, and a non-empty, padded base64 payload.
-File paths are refused: with a path, `signal-cli` would read any file the
-account's user can read, while inline data gives the program nothing it does
-not already hold.
-Send attachments with `signal-cli` 0.14.9 or later: older versions repeat the
-whole value, data included, in the error for an attachment that fails to upload.
+File paths are refused because `signal-cli` would read any file accessible to
+its OS user, whereas inline data only sends bytes the program already has.
+Use `signal-cli` 0.14.9 or later when sending attachments: older versions echo
+the full attachment string, including its base64 payload, in upload error
+messages.
 
 A refused request never reaches the command and is answered with a JSON-RPC
 error carrying its `id`.

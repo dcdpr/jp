@@ -289,8 +289,8 @@ fn check_params(
         return Err(Reason::NoTarget);
     }
 
-    // `signal-cli` reads a single string as a list only under the singular
-    // `attachment`, which is refused; under `attachments` it must be an array.
+    // `signal-cli` accepts a single string only under the singular `attachment`
+    // alias (which is not allowlisted); `attachments` must be an array.
     if let Some(value) = params.get(ATTACHMENTS_PARAM) {
         let Value::Array(attachments) = value else {
             return Err(Reason::InvalidAttachment);
@@ -306,13 +306,15 @@ fn check_params(
     Ok(())
 }
 
-/// Whether `uri` is `data:<type>/<subtype>[;filename=<name>];base64,<data>`
-/// with a non-empty, padded standard base64 payload.
+/// Returns whether `uri` is
+/// `data:<type>/<subtype>[;filename=<name>];base64,<data>` with a non-empty,
+/// padded standard base64 payload.
 ///
-/// Accepts only a subset of RFC 2397 that `signal-cli` parses as inline data.
-// Up to signal-cli 0.14.8, a `data:` value that fails to parse as a data URI
-// is opened as a file path, so the whole grammar is checked, not the prefix.
+/// Accepts only the subset of RFC 2397 that `signal-cli` parses as inline data.
 fn is_base64_data_uri(uri: &str) -> bool {
+    // Up to `signal-cli` 0.14.8, an unparseable `data:` value falls back to
+    // being opened as a file path, so validate the full grammar rather than
+    // just the `data:` prefix.
     let Some((header, payload)) = uri
         .strip_prefix("data:")
         .and_then(|rest| rest.split_once(','))
@@ -338,8 +340,8 @@ fn is_base64_data_uri(uri: &str) -> bool {
         && STANDARD.decode(payload).is_ok()
 }
 
-/// Whether `value` is `<type>/<subtype>`, each part a non-empty run of ASCII
-/// letters, digits, `-`, `+`, or `.`.
+/// Returns whether `value` is a `<type>/<subtype>` media type where each part
+/// is a non-empty sequence of ASCII letters, digits, `-`, `+`, or `.`.
 fn is_media_type(value: &str) -> bool {
     let is_token = |part: &str| {
         !part.is_empty()
@@ -353,10 +355,10 @@ fn is_media_type(value: &str) -> bool {
         .is_some_and(|(type_, subtype)| is_token(type_) && is_token(subtype))
 }
 
-/// Whether `value` is a non-empty `filename` parameter value.
+/// Returns whether `value` is a non-empty `filename` parameter value.
 ///
-/// `;`, `,`, and `=` would change how `signal-cli` splits the URI, and control
-/// characters would end its match early.
+/// Rejects `;`, `,`, and `=` (which alter how `signal-cli` splits the URI) and
+/// control characters (which terminate its match early).
 fn is_filename(value: &str) -> bool {
     !value.is_empty()
         && !value

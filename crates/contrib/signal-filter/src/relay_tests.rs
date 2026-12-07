@@ -60,8 +60,8 @@ fn a_message_from_an_unserved_chat_is_dropped_with_its_files() {
     });
 }
 
-/// A poll, a vote, and a poll's end are data messages, filtered by their chat
-/// like any other.
+/// Poll creations, votes, and terminations arrive as data messages and are
+/// filtered by chat like any other message.
 #[test]
 fn a_poll_passes_or_is_dropped_by_its_chat() {
     let served = ServedChats::new([SERVED_GROUP.to_owned()], []);

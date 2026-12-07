@@ -152,12 +152,13 @@ fn a_send_with_data_uri_attachments_is_forwarded() {
     }
 }
 
-/// A file path would make `signal-cli` read a file, and a `data:` value it
-/// fails to parse is read as a path by `signal-cli` 0.14.8 and older.
+/// File paths would make `signal-cli` read local files, and `signal-cli` 0.14.8
+/// and older open unparseable `data:` values as file paths.
 #[test]
 fn an_attachment_that_is_not_a_base64_data_uri_is_refused() {
     for attachments in [
-        // `signal-cli` takes a single string as a list only under `attachment`.
+        // `signal-cli` accepts a single string only under the singular
+        // `attachment` alias.
         r#""data:image/jpeg;base64,QQ==""#,
         r#"["/home/user/.ssh/id_ed25519"]"#,
         r#"["page.jpg"]"#,
@@ -188,7 +189,7 @@ fn an_attachment_that_is_not_a_base64_data_uri_is_refused() {
 }
 
 #[test]
-fn attachments_need_a_served_target_and_a_send() {
+fn attachments_require_send_and_a_served_target() {
     assert_eq!(
         reason(
             r#"{"id":"1","method":"send","params":{"attachments":["data:image/jpeg;base64,QQ=="]}}"#
@@ -235,8 +236,8 @@ fn a_poll_request_to_an_unserved_chat_is_refused() {
     );
 }
 
-/// Poll methods take the same target aliases as `send`, and `signal-cli` reads
-/// `options` under its singular name too.
+/// Poll methods accept the same target aliases as `send`, and `signal-cli` also
+/// accepts the singular `option` alias for `options`.
 #[test]
 fn a_poll_request_with_a_parameter_that_is_not_listed_is_refused() {
     for (method, name) in [
@@ -320,8 +321,8 @@ fn refusal_log_omits_request_values() {
     );
 }
 
-/// Neither the log line nor the error response repeats the attachment, which
-/// may be a path or the bytes of a private document.
+/// Neither the log line nor the error response echoes the attachment value,
+/// which may be a file path or private file contents.
 #[test]
 fn an_attachment_refusal_omits_the_attachment() {
     let refusal = refused(
