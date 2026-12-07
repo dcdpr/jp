@@ -427,9 +427,9 @@ impl Batch {
             .unwrap_or(self.calls.len())
     }
 
-    /// The tool each call names, by tool call id.
+    /// Map each tool call ID in the batch to its tool name.
     ///
-    /// The operations of a fanned-out call share their call's id and tool.
+    /// Fanned-out operations share their parent call's ID and tool name.
     fn tool_names(&self) -> HashMap<String, String> {
         self.calls
             .iter()
@@ -673,8 +673,7 @@ pub struct ToolCoordinator {
     tools_config: ToolsConfig,
     interrupt_config: ToolInterruptConfig,
     executor_source: Box<dyn ExecutorSource>,
-    /// The most the provider delivers to the model intact, in bytes, if it
-    /// limits tool responses at all.
+    /// Maximum tool response size the active provider delivers intact.
     response_ceiling: Option<ByteSize>,
     /// Error responses for calls settled by [`reject`], keyed by tool call ID.
     ///
@@ -728,10 +727,10 @@ impl ToolCoordinator {
         self
     }
 
-    /// Truncate every tool response to at most `ceiling` bytes, whatever the
-    /// tool's `size_threshold` allows.
+    /// Cap every tool response at `ceiling` bytes regardless of the tool's
+    /// `size_threshold`.
     ///
-    /// `None` leaves each response to its tool's `size_threshold` alone.
+    /// Pass `None` to enforce only each tool's `size_threshold`.
     #[must_use]
     pub fn with_response_ceiling(mut self, ceiling: Option<ByteSize>) -> Self {
         self.response_ceiling = ceiling;
@@ -1426,11 +1425,12 @@ impl ToolCoordinator {
         ExecutionResult { reviews, outcome }
     }
 
-    /// Truncate each response to its limit, and tell the user about each one
-    /// the assistant receives less of than the terminal showed.
+    /// Truncate each response that exceeds its effective limit and print a
+    /// notice to stderr for each truncated response.
     ///
-    /// The terminal has already shown each result in full, so this is the one
-    /// place the difference can be reported.
+    /// The terminal has already rendered each result in full, so the notice
+    /// reports the difference between what was displayed and what the assistant
+    /// receives.
     fn cap_reviews(
         &self,
         reviews: &mut IndexMap<String, Review>,
@@ -1449,8 +1449,8 @@ impl ToolCoordinator {
                 continue;
             };
 
-            // A call settled on arrival names a tool JP does not know, so its
-            // id is all there is to identify it by.
+            // Calls rejected on arrival (such as unknown tools) have no batch
+            // entry, so fall back to the call ID.
             let name = name.unwrap_or(id);
             warn!(
                 tool = name,

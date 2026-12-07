@@ -65,8 +65,9 @@ fn model_served_by_subscription(subscription: bool) -> ModelDetails {
     }
 }
 
-// Claude Code swaps a result longer than `anthropic/maxResultSizeChars` for a
-// file the model cannot read, so the cap JP enforces has to be that same size.
+// Claude Code replaces a result longer than `anthropic/maxResultSizeChars` with
+// a file the model cannot read, so JP's ceiling must match the advertised
+// value.
 #[test]
 fn the_acp_route_caps_tool_responses_at_the_size_it_advertises() {
     let provider = provider_with_flow(SubscriptionFlow::Acp);

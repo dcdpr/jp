@@ -2132,8 +2132,6 @@ async fn a_remembered_no_withdraws_a_later_calls_question_to_the_assistant() {
     assert_eq!(terminal, "Calling tool example(n: 0)\n");
 }
 
-/// `big_tool`, configured to run and deliver as `result` says and to send the
-/// assistant at most `size_threshold`.
 fn sized_tools(result: ResultMode, size_threshold: &str) -> ToolsConfig {
     let tool_config = ToolConfig::from_partial(
         jp_config::conversation::tool::PartialToolConfig {
@@ -2157,7 +2155,6 @@ fn sized_tools(result: ResultMode, size_threshold: &str) -> ToolsConfig {
     tools_config
 }
 
-/// Drive one call to `big_tool`, which returns `output`, to its review.
 async fn drive_big_tool(
     mut coordinator: ToolCoordinator,
     prompts: MockPromptBackend,
@@ -2193,8 +2190,8 @@ fn big_tool_returning(output: String) -> TestExecutorSource {
     })
 }
 
-/// The default `result = "allow"` delivers without a review, which is the path
-/// most tool calls take, so the cap has to hold there.
+/// Verify truncation applies on the default unreviewed (`result = "allow"`)
+/// path.
 #[tokio::test]
 async fn an_oversized_unreviewed_result_is_truncated_to_the_tools_threshold() {
     let coordinator = ToolCoordinator::new(
@@ -2218,8 +2215,8 @@ async fn an_oversized_unreviewed_result_is_truncated_to_the_tools_threshold() {
     );
 }
 
-/// What a user pastes into the result editor is held to the same limit as what
-/// the tool returned.
+/// User-edited responses under `result = "edit"` are subject to the same
+/// `size_threshold`.
 #[tokio::test]
 async fn an_oversized_edited_result_is_truncated_to_the_tools_threshold() {
     let coordinator = ToolCoordinator::new(
@@ -2258,8 +2255,8 @@ async fn a_result_within_the_threshold_is_delivered_whole() {
     assert_eq!(stderr, "Calling tool big_tool\n");
 }
 
-/// `unlimited` lifts JP's limit, not the provider's: a result the provider
-/// would refuse is still truncated to what it accepts.
+/// `size_threshold = "unlimited"` disables JP's limit, not the provider's
+/// ceiling.
 #[tokio::test]
 async fn an_unlimited_tool_is_held_to_the_providers_ceiling() {
     let coordinator = ToolCoordinator::new(

@@ -78,7 +78,7 @@ static PROVIDER: ProviderId = ProviderId::Anthropic;
 /// <https://platform.claude.com/docs/en/build-with-claude/prompt-caching#combining-with-block-level-caching>
 const MAX_EXPLICIT_CACHE_CONTROL_COUNT: usize = 3;
 
-/// The longest successful MCP tool result, in characters, that Claude Code
+/// Maximum successful MCP tool result size, in characters, that Claude Code
 /// keeps inline on the ACP flow.
 ///
 /// Advertised to Claude Code as `anthropic/maxResultSizeChars`, which raises
@@ -222,7 +222,7 @@ pub struct Anthropic {
 
 impl Anthropic {
     /// Whether requests for `model` run through Claude Code over ACP, where
-    /// Claude Code, not JP, hands tool results to the model.
+    /// Claude Code, not JP, delivers tool results to the model.
     fn routes_through_acp(&self, model: &ModelDetails) -> bool {
         model.served_by_subscription() && self.config.subscription_flow == SubscriptionFlow::Acp
     }
@@ -437,8 +437,8 @@ impl Provider for Anthropic {
     }
 
     fn tool_response_ceiling(&self, model: &ModelDetails) -> Option<ByteSize> {
-        // A character is at least one byte, so a response within this many
-        // bytes is within this many characters.
+        // Every UTF-8 character is at least one byte, so a byte limit of N
+        // guarantees at most N characters.
         self.routes_through_acp(model)
             .then_some(ByteSize::from_bytes(ACP_MAX_RESULT_CHARS))
     }

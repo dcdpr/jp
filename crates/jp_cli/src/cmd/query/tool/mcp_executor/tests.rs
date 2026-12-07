@@ -553,12 +553,11 @@ async fn an_unedited_review_reaches_the_service_through_a_real_call() {
     fixture.shutdown().await;
 }
 
-/// An unreviewed call parks only on `Record`, so a Host that shortened the
-/// result has to say so there.
-/// The call's MCP response is compared with what was recorded, so without the
-/// replacement reaching the service this ends in a delivery mismatch.
+/// An unreviewed call parks only on `Record`.
+/// The Host must return `Recorded::Replaced` so the MCP response matches the
+/// recorded text and avoids a delivery mismatch.
 #[tokio::test]
-async fn an_unreviewed_call_recorded_with_replaced_content_delivers_that_content() {
+async fn an_unreviewed_call_delivers_replaced_record_content() {
     let fixture = Fixture::inquiring("allow").await;
     let executor = fixture.executor(&json!({}));
     assert!(matches!(

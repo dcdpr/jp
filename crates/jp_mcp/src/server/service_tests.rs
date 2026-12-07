@@ -1058,12 +1058,12 @@ async fn failed_recording_prevents_result_delivery() {
     assert_eq!(count.load(Ordering::SeqCst), 2);
 }
 
-/// A call whose result is delivered unreviewed is only recorded, so `Record` is
-/// the one barrier where a Host that shortened the result can say so.
-/// The caller must receive what the Host recorded, not the tool's longer
-/// original.
+/// An unreviewed call parks only on `Record`, so `Recorded::Replaced` is how
+/// the Host substitutes a truncated result.
+/// The caller must receive the replacement rather than the original tool
+/// output.
 #[tokio::test]
-async fn an_unreviewed_call_delivers_the_result_the_host_recorded_in_its_place() {
+async fn an_unreviewed_call_delivers_the_recorded_replacement() {
     let (service, mut host, count) = fixture("allow", "allow");
     let call = service.start_call(request()).unwrap();
     release(&mut host).await;
@@ -1087,8 +1087,6 @@ async fn an_unreviewed_call_delivers_the_result_the_host_recorded_in_its_place()
     assert_eq!(count.load(Ordering::SeqCst), 2);
 }
 
-/// A call the Host settled before it ran is recorded the same way, and the
-/// replacement wins there too.
 #[tokio::test]
 async fn a_call_settled_without_running_delivers_the_recorded_replacement() {
     let (service, mut host, count) = fixture("skip", "allow");

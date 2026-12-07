@@ -259,19 +259,21 @@ pub enum Interaction {
         /// What the Host is being asked to record.
         recording: Box<Recording>,
         /// Acknowledges the Host's configured persistence policy, not an
-        /// unconditional disk write, and says what the caller receives.
+        /// unconditional disk write, and specifies what the caller receives.
         reply: oneshot::Sender<HostReply<Recorded>>,
     },
 }
 
-/// What the Host recorded for a call, which decides what its caller receives.
+/// Result of the Host recording a tool call, determining what the caller
+/// receives.
 #[derive(Debug)]
 pub enum Recorded {
     /// The Host recorded the offered result; the caller receives it unchanged.
     Unchanged,
 
-    /// The Host recorded content of its own, such as a truncated result; the
-    /// caller receives this instead, so what it sees matches the record.
+    /// The Host recorded a replacement result (such as a truncated output); the
+    /// caller receives the replacement so delivery matches the conversation
+    /// record.
     Replaced(ToolResult),
 }
 
@@ -1125,8 +1127,8 @@ fn formatter_failure(result: &ToolResult) -> String {
 /// Conclude an invocation: `Record` for a call, `Settled` for an operation of a
 /// fanned-out call.
 ///
-/// Returns the result to deliver: the recording's own, unless the Host recorded
-/// a replacement for a call.
+/// Returns `recording.result`, or the replacement returned by the Host in
+/// [`Recorded::Replaced`].
 async fn conclude(
     inner: &Inner,
     call: &CallInfo,

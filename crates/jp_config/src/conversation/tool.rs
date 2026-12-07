@@ -234,12 +234,12 @@ impl Validator for ToolsConfig {
     }
 }
 
-/// Reject a finite `size_threshold` smaller than [`SizeThreshold::MIN`].
+/// Reject any finite `size_threshold` below [`SizeThreshold::MIN`].
 ///
-/// A response truncated to fewer bytes than that is a truncation marker with
-/// next to nothing in front of it.
-/// `0` is rejected too: elsewhere in configuration it reads as "disabled", but
-/// here it would reduce every response to a bare marker.
+/// A smaller threshold leaves no room for response content alongside the
+/// truncation marker.
+/// Rejecting `0` also avoids confusion with other settings where `0` disables a
+/// limit.
 fn reject_size_threshold_below_minimum(tools: &ToolsConfig) -> Result<(), ConfigError> {
     let thresholds = iter::once(("'*'", Some(tools.defaults.size_threshold))).chain(
         tools
@@ -257,7 +257,8 @@ fn reject_size_threshold_below_minimum(tools: &ToolsConfig) -> Result<(), Config
         }
         return Err(HandlerError::new(format!(
             "conversation.tools.{name}.size_threshold: `{size}` is below the minimum of `{}`; set \
-             it to \"unlimited\" to send responses whole, or set `result = \"skip\"` to omit them",
+             it to `\"unlimited\"` to disable truncation, or set `result = \"skip\"` to omit \
+             responses",
             SizeThreshold::MIN
         ))
         .into());
@@ -420,18 +421,19 @@ pub struct ToolsDefaultsConfig {
     #[setting(default = default_cancellation_response)]
     pub cancellation_response: String,
 
-    /// The largest tool response recorded in the conversation and sent to the
-    /// assistant.
+    /// Maximum size of a tool response recorded in the conversation and sent to
+    /// the assistant.
     ///
     /// Defaults to `"256KB"`.
-    /// Accepts a size (`"512KB"`, `"1MB"`), a bare byte count, or
+    /// Accepts a binary size (`"512KB"`, `"1MB"`), a byte count, or
     /// `"unlimited"`.
     /// Values below `"1KB"` are rejected.
     ///
-    /// A longer response is truncated and ends in a marker stating its original
-    /// size, and a notice names the tool in the terminal.
-    /// The terminal still shows the whole response.
-    /// Some providers accept less than this; their limit then applies instead.
+    /// Responses exceeding this limit are truncated with a marker showing the
+    /// original size, and a notice is printed to stderr.
+    /// The terminal still displays the full response.
+    /// If the active provider enforces a lower limit, that limit applies
+    /// instead.
     ///
     /// Applies to every tool that doesn't set its own
     /// `conversation.tools.<name>.size_threshold`.
@@ -681,14 +683,13 @@ pub struct ToolConfig {
     /// Overrides the global default.
     pub cancellation_response: Option<String>,
 
-    /// The largest response from this tool recorded in the conversation and
-    /// sent to the assistant.
+    /// Maximum size of a response from this tool recorded in the conversation
+    /// and sent to the assistant.
     ///
-    /// Accepts a size (`"512KB"`, `"1MB"`), a bare byte count, or
+    /// Accepts a binary size (`"512KB"`, `"1MB"`), a byte count, or
     /// `"unlimited"`.
-    /// Raise it for a tool whose large output is the point of calling it.
     ///
-    /// Overrides the global default.
+    /// Overrides the global default (`conversation.tools.'*'.size_threshold`).
     pub size_threshold: Option<SizeThreshold>,
 
     /// How to display the results of the tool in the terminal.
@@ -1618,8 +1619,8 @@ impl ToolConfigWithDefaults {
             .unwrap_or(&self.defaults.cancellation_response)
     }
 
-    /// Return the largest response from the tool that is recorded and sent to
-    /// the assistant: the tool's own `size_threshold`, or the global default.
+    /// Return the effective `size_threshold` for this tool, falling back to the
+    /// global default.
     #[must_use]
     pub fn size_threshold(&self) -> SizeThreshold {
         self.tool

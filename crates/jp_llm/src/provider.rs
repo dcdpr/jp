@@ -65,12 +65,11 @@ pub trait Provider: Send + Sync {
         Map::new()
     }
 
-    /// The largest tool response the provider delivers to `model` intact.
+    /// Maximum tool response size the provider delivers to `model` intact.
     ///
-    /// `None` when the provider passes tool responses through whatever their
-    /// size.
-    /// The Host truncates each tool response to the smaller of this and the
-    /// tool's configured `size_threshold`.
+    /// Returns `None` when the provider imposes no per-response limit.
+    /// The Host truncates each tool response to the smaller of this ceiling and
+    /// the tool's configured `size_threshold`.
     fn tool_response_ceiling(&self, _model: &ModelDetails) -> Option<ByteSize> {
         None
     }

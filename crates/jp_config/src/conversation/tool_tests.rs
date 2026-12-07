@@ -264,10 +264,10 @@ fn size_threshold_defaults_to_256_kb() {
     );
 }
 
-// The schema default is a string literal; this keeps it and the constant the
-// rest of JP refers to in step.
+// Keep the `#[setting(default = ...)]` literal in sync with
+// `SizeThreshold::DEFAULT`.
 #[test]
-fn the_configured_default_is_the_default_constant() {
+fn configured_default_matches_size_threshold_default() {
     let config = build_assigned(&[]).unwrap();
 
     assert_eq!(
@@ -325,7 +325,7 @@ fn size_threshold_of_zero_is_rejected_with_a_hint() {
     assert!(
         error.contains(
             "conversation.tools.'*'.size_threshold: `0` is below the minimum of `1KB`; set it to \
-             \"unlimited\" to send responses whole, or set `result = \"skip\"` to omit them"
+             `\"unlimited\"` to disable truncation, or set `result = \"skip\"` to omit responses"
         ),
         "unexpected error: {error}"
     );

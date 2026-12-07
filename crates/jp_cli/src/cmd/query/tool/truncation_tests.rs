@@ -69,7 +69,7 @@ fn an_error_response_is_truncated_the_same_way() {
 }
 
 // Truncating at the byte limit would split a multi-byte character and leave
-// invalid UTF-8; the cut moves back to the start of that character instead.
+// invalid UTF-8; truncation backs up to the preceding character boundary.
 #[test]
 fn truncation_never_splits_a_character() {
     let mut review = review(Ok("é".repeat(3000)));
@@ -141,8 +141,7 @@ fn the_limit_is_the_smaller_of_the_threshold_and_the_ceiling() {
     );
 }
 
-// `unlimited` lifts JP's own limit, not the provider's: raising the threshold
-// past what the provider accepts must not bring back a result it would refuse.
+// `unlimited` disables JP's threshold, not the provider's ceiling.
 #[test]
 fn an_unlimited_threshold_still_meets_the_providers_ceiling() {
     assert_eq!(

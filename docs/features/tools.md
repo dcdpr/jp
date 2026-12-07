@@ -292,23 +292,24 @@ Use `options` for behavior that the user selects and the model must not change.
 
 ## Response Size
 
-A tool response is recorded in the conversation and sent to the assistant up to
-`size_threshold`, which defaults to 256 KB.
-A longer response is truncated and ends in a marker giving its original size:
+JP caps each tool response recorded in the conversation and sent to the
+assistant at `size_threshold` (default: `256KB`).
+Responses exceeding this limit are truncated with a marker showing the original
+and truncated sizes:
 
 ```text
 ... [truncated, 623.0 KB → 256.0 KB]
 ```
 
-The terminal still shows the whole response, and a notice says what the
-assistant received:
+The terminal still displays the full response, and JP prints a notice to stderr
+showing how much was sent:
 
 ```text
 fs_list_files: sent 256.0 KB of 3.1 MB to the assistant (size_threshold)
 ```
 
-Raise the limit for a tool whose large output is the point of calling it, or
-lower it for every tool at once:
+Raise `size_threshold` for tools that return large payloads, or lower the
+default for all tools:
 
 ```toml
 [conversation.tools.'*']
@@ -318,18 +319,21 @@ size_threshold = "128KB"
 size_threshold = "1MB"
 ```
 
-The value is a size (`"512KB"`, `"1MB"`), a bare byte count, or `"unlimited"`.
-Values below `"1KB"` are rejected; to send nothing, set `result = "skip"`.
+Accepted values are a binary size (`"512KB"`, `"1MB"`), a byte count, or
+`"unlimited"`.
+JP rejects values below `"1KB"`; set `result = "skip"` to omit a tool's
+response.
 
-Some providers accept less than `size_threshold` allows, and their limit then
-applies instead, even to a tool set to `"unlimited"`.
-With an Anthropic subscription on the ACP flow, Claude Code takes at most
-500,000 characters per tool result, so JP truncates each response to that.
-The notice names the limit that applied: `size_threshold` or `provider limit`.
+When the active provider enforces a lower limit than `size_threshold`, the
+provider limit applies instead, even when `size_threshold = "unlimited"`.
+On the Anthropic subscription ACP flow, Claude Code keeps at most 500,000
+characters inline per tool result, so JP enforces a 500,000-byte ceiling.
+The stderr notice identifies which limit applied: `size_threshold` or `provider
+limit`.
 
-The limit applies to each response on its own.
-Several responses to one assistant message can each stay within it and still be
-large together.
+The limit applies per response.
+Multiple tool responses in a single turn can each stay within the limit while
+adding up to a larger total.
 
 ## Schema Validation
 

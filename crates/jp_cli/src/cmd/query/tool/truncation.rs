@@ -1,9 +1,9 @@
-//! Bounding the tool responses a turn records and sends to the assistant.
+//! Truncating tool responses before persistence and delivery to the assistant.
 //!
-//! [`cap`] truncates one response to a [`Limit`] and reports what it removed,
-//! so the caller can tell the user.
-//! [`limit`] picks the limit for a call: the smaller of the tool's
-//! `size_threshold` and the most the provider delivers to the model intact.
+//! [`limit`] resolves the effective byte [`Limit`] for a tool call from the
+//! tool's `size_threshold` and the provider's response ceiling.
+//! [`cap`] truncates a [`Review`]'s response text to that limit and returns
+//! [`Truncation`] metadata when truncation occurred.
 
 use std::fmt;
 
@@ -11,13 +11,13 @@ use jp_config::{conversation::tool::size_threshold::SizeThreshold, types::byte_s
 
 use super::executor::Review;
 
-/// What set the limit a response is truncated to.
+/// Which constraint determined the truncation limit for a tool response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LimitSource {
-    /// The tool's `size_threshold`.
+    /// The tool's configured `size_threshold`.
     SizeThreshold,
 
-    /// The most the provider delivers to the model intact.
+    /// The active provider's per-response ceiling.
     Provider,
 }
 
@@ -30,17 +30,19 @@ impl fmt::Display for LimitSource {
     }
 }
 
-/// The largest response, in bytes, and what set that size.
+/// Effective byte limit for a tool response and the constraint that set it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limit {
     pub bytes: ByteSize,
     pub source: LimitSource,
 }
 
-/// The limit for one response: the smaller of `threshold` and `ceiling`.
+/// Resolve the effective byte limit for a tool response as the smaller of
+/// `threshold` and `ceiling`.
 ///
-/// On a tie the threshold is named, since it is the one the user can change.
-/// Returns `None` when neither limits the response.
+/// Prefers [`LimitSource::SizeThreshold`] on a tie because the user can
+/// configure it.
+/// Returns `None` when neither constraint applies.
 pub(crate) fn limit(threshold: Option<SizeThreshold>, ceiling: Option<ByteSize>) -> Option<Limit> {
     let threshold = threshold.and_then(SizeThreshold::bytes).map(|bytes| Limit {
         bytes,
@@ -57,21 +59,21 @@ pub(crate) fn limit(threshold: Option<SizeThreshold>, ceiling: Option<ByteSize>)
     }
 }
 
-/// A response that was truncated.
+/// Metadata describing a truncated tool response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Truncation {
-    /// The response's size before truncation.
+    /// Response size before truncation.
     pub original: ByteSize,
 
-    /// The response's size after truncation, marker included.
+    /// Response size after truncation, including the truncation marker.
     pub sent: ByteSize,
 
     pub limit: Limit,
 }
 
 impl Truncation {
-    /// The line telling the user the assistant received less of `tool_name`'s
-    /// response than the terminal showed.
+    /// Format the stderr notice reporting that `tool_name`'s response was
+    /// truncated.
     pub(crate) fn notice(&self, tool_name: &str) -> String {
         format!(
             "{tool_name}: sent {} of {} to the assistant ({})",
@@ -82,14 +84,15 @@ impl Truncation {
     }
 }
 
-/// Truncate `review`'s response text to at most `limit` bytes, marker included.
+/// Truncate `review`'s response text to at most `limit` bytes, including the
+/// truncation marker.
 ///
-/// The text is truncated at a UTF-8 character boundary and ends in a marker
-/// stating its original size, such as `... [truncated, 623.0 KB → 256.0 KB]`.
-/// The review is then marked as replaced, so the execution service delivers the
-/// truncated text to the tool call's caller rather than the original result.
+/// Truncates at a UTF-8 character boundary, appends a marker such as `...
+/// [truncated, 623.0 KB → 256.0 KB]`, and sets `review.edited = true` so the
+/// execution service delivers the truncated text to the caller.
 ///
-/// Returns `None`, and leaves the review untouched, when the text fits.
+/// Returns `None` without modifying `review` when the response fits within
+/// `limit`.
 pub(crate) fn cap(review: &mut Review, limit: Limit) -> Option<Truncation> {
     let max = usize::try_from(limit.bytes.as_bytes()).unwrap_or(usize::MAX);
     let text = match &mut review.response.result {

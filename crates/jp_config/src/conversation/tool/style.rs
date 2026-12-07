@@ -339,7 +339,7 @@ impl ToPartial for ErrorStyleConfig {
 /// Even if disabled or truncated, a link will be added to a file containing the
 /// full tool call results.
 /// This setting does not change what the assistant receives: results are sent
-/// whole, up to the tool's `size_threshold`.
+/// in full, up to the tool's `size_threshold`.
 #[derive(Debug, Clone, PartialEq, Serialize, ConfigEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum InlineResults {

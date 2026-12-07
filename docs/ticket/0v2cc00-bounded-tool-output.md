@@ -43,7 +43,7 @@ Tracking ticket for [RFD 115].
 - **From**: jp
 - **Date**: 2026-12-04T15:20:01Z
 
-Phases 1–3 landed, with one design amendment recorded in RFD 115 ("Provider
+Phases 1-3 landed, with one design amendment recorded in RFD 115 ("Provider
 Ceilings"):
 
 - The per-response cap is the smaller of the tool's `size_threshold` and a
@@ -68,7 +68,7 @@ batch ceiling is not ACP-derived.
 - **From**: jp
 - **Date**: 2026-12-07T12:48:03Z
 
-Phases 4–6 landed; closing.
+Phases 4-6 landed; closing.
 
 - Batch ceiling: `cap_batch` in `cmd/query/tool/truncation.rs`, called from
   `commit_tool_responses`.

@@ -15,33 +15,34 @@ use serde::{Deserialize, Serialize};
 
 use crate::{BoxedError, types::byte_size::ByteSize};
 
-/// The largest tool response that is recorded and sent to the assistant.
+/// Maximum size of a tool response recorded in the conversation and sent to the
+/// assistant.
 ///
 /// Written as `"unlimited"`, a human-readable size (`"256KB"`, `"1MB"`), or a
-/// bare byte count.
+/// byte count.
 /// Unit suffixes are binary: `1KB` is 1024 bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SizeThreshold {
     /// No limit.
     Unlimited,
 
-    /// Responses larger than this are truncated to it.
+    /// Truncate responses exceeding this byte size.
     Bytes(ByteSize),
 }
 
 impl SizeThreshold {
-    /// The threshold a tool has when no configuration sets one: 256 KB.
+    /// Default threshold when unset: 256 KB.
     ///
-    /// Keep in step with the `#[setting(default = ...)]` on
-    /// `conversation.tools.'*'.size_threshold`.
+    /// Must match `#[setting(default = ...)]` on
+    /// `ToolsDefaultsConfig::size_threshold`.
     pub const DEFAULT: Self = Self::Bytes(ByteSize::from_bytes(256 * 1024));
 
-    /// The smallest finite threshold configuration accepts: 1 KB.
+    /// Minimum accepted finite threshold: 1 KB.
     ///
-    /// Below it, the truncation marker would leave no room for the response.
+    /// Ensures room for response content alongside the truncation marker.
     pub const MIN: ByteSize = ByteSize::from_bytes(1024);
 
-    /// The limit in bytes, or `None` when unlimited.
+    /// Return the limit in bytes, or `None` when unlimited.
     #[must_use]
     pub const fn bytes(self) -> Option<ByteSize> {
         match self {
@@ -131,8 +132,8 @@ impl Schematic for SizeThreshold {
     }
 
     fn build_schema(mut schema: SchemaBuilder) -> Schema {
-        // A bare byte count, or a string: a size like `"256KB"` or
-        // `"unlimited"`, matching what the deserializer takes.
+        // Match `Deserialize`: a byte count or a string (`"256KB"`,
+        // `"unlimited"`).
         schema.union(schematic::schema::UnionType {
             variants_types: vec![
                 Box::new(schema.infer::<u64>()),

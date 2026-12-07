@@ -78,7 +78,7 @@ Responses exceeding the threshold are truncated at a UTF-8 character boundary
 and suffixed with a marker showing the original and truncated sizes via
 `ByteSize::human()`:
 
-```
+```text
 ... [truncated, 623.0 KB → 256.0 KB]
 ```
 
@@ -135,8 +135,8 @@ When the phase ends, the coordinator collects those slots into
 `ExecutionResult::reviews` in a single pass.
 Capping there covers every path, including when a user pastes 5 MB into the
 editor under `Edit`, and responses the coordinator synthesizes itself
-(unavailable tool, inquiry failure), which have no `size_threshold` but still
-meet a provider ceiling.
+(unavailable tool, inquiry failure), which have no `size_threshold` but are
+still subject to a provider ceiling.
 At this point the coordinator has each call's tool name to resolve
 `size_threshold`, and `MockExecutor` exercises the same code path in turn-loop
 integration tests.
@@ -165,15 +165,16 @@ beside `Provider::mcp_tool_metadata(model)`, which advertises the same limit to
 Claude Code.
 Both derive from one constant in the Anthropic provider, so the size JP enforces
 cannot drift from the size it advertises.
-The ceiling is in bytes: a character is at least one byte, so a response within
-500,000 bytes is within 500,000 characters.
+The ceiling is in bytes: every UTF-8 character is at least one byte, so a
+500,000-byte limit guarantees at most 500,000 characters.
 Every other provider, and the Anthropic API-key and direct subscription flows,
 return `None`.
 
 The turn passes the ceiling to the coordinator
 (`ToolCoordinator::with_response_ceiling`), which caps each response at the
 smaller of the tool's `size_threshold` and the ceiling.
-`size_threshold = "unlimited"` lifts JP's own limit but not the provider's.
+`size_threshold = "unlimited"` disables JP's limit but not the provider's
+ceiling.
 The ceiling also applies to responses without a tool configuration, which have
 no `size_threshold`.
 Provider-specific knowledge stays in `jp_llm`: the coordinator sees a byte
@@ -187,7 +188,7 @@ Whenever a response is truncated, JP prints a single notice line to stderr
 alongside the tool call output, naming the tool, the original and truncated
 sizes, and the limit that triggered:
 
-```
+```text
 fs_list_files: sent 256.0 KB of 3.1 MB to the assistant (size_threshold)
 cargo_expand: sent 488.2 KB of 2.0 MB to the assistant (provider limit)
 ```
@@ -328,7 +329,7 @@ thresholds.
 - **Hardcode the ACP limit in the coordinator.** The coordinator would need to
   know which provider and flow a turn uses, which belongs to `jp_llm`.
   A provider-declared ceiling keeps the coordinator provider-neutral and lets
-  another provider declare a limit without changing it.
+  another provider declare a limit without modifying the coordinator.
 
 ## Non-Goals
 
@@ -419,7 +420,7 @@ under `ResultMode::Allow`, an oversized edit under `ResultMode::Edit`, and an
 `"unlimited"` tool held to a provider ceiling.
 Each asserts the exact truncated response (including the marker) and the exact
 notice line.
-A turn-loop test asserts that the persisted response is the truncated one.
+A turn-loop test asserts that the conversation persists the truncated response.
 Depends on phases 1 and 2.
 
 **Phase 4: Raise tool-local caps.** Remove or raise `MAX_EXPANDED_BYTES` in

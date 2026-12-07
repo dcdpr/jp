@@ -555,11 +555,11 @@ pub(super) fn approved(offered: Option<ToolResult>, review: &Review) -> ToolResu
     }
 }
 
-/// What the Host tells the service it recorded, given its review.
+/// Build the `Record` barrier reply for `review`.
 ///
-/// An edited review replaces what the service offered, so the caller receives
-/// the recorded text rather than the result it would otherwise deliver.
-pub(super) fn recorded(review: &Review) -> Recorded {
+/// Returns [`Recorded::Replaced`] when the Host edited or truncated the
+/// response so the service delivers the modified text to the caller.
+pub(super) fn record_reply(review: &Review) -> Recorded {
     if review.edited {
         return Recorded::Replaced(approved(None, review));
     }
@@ -591,7 +591,7 @@ impl CallSlot {
             Phase::Review { offered, reply } => {
                 drop(reply.send(Ok(approved(Some(offered), review))));
             }
-            Phase::Record(reply) => drop(reply.send(Ok(recorded(review)))),
+            Phase::Record(reply) => drop(reply.send(Ok(record_reply(review)))),
         }
         if parked_on_record && state.submitted_elsewhere() {
             return Ok(());
@@ -658,7 +658,7 @@ impl CallSlot {
                     return self.drain(state, review).await;
                 }
                 Interaction::Record { reply, .. } => {
-                    drop(reply.send(Ok(recorded(review))));
+                    drop(reply.send(Ok(record_reply(review))));
                     if state.submitted_elsewhere() {
                         state.phase = Phase::Finished;
                         return Ok(());
@@ -688,7 +688,7 @@ impl CallSlot {
                         drop(reply.send(Ok(approved(Some(result), review))));
                     }
                     Interaction::Record { reply, .. } => {
-                        drop(reply.send(Ok(recorded(review))));
+                        drop(reply.send(Ok(record_reply(review))));
                         if state.submitted_elsewhere() {
                             state.phase = Phase::Finished;
                             return Ok(());

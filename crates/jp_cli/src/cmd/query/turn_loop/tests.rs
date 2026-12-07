@@ -3765,8 +3765,6 @@ async fn test_tool_call_with_run_mode_ask_approves() {
     assert!(test_result.is_ok(), "Test timed out");
 }
 
-/// A tool that runs unprompted and sends the assistant at most
-/// `size_threshold`.
 fn sized_tool_config(size_threshold: &str) -> ToolConfig {
     ToolConfig {
         source: ToolSource::Local { tool: None },
@@ -3866,8 +3864,7 @@ async fn run_turn_with_tool_output(
         .filter_map(|e| e.event.into_tool_call_response())
         .collect();
 
-    // Stderr also carries the tool header and the result itself; only the
-    // notice lines are this test's subject.
+    // Filter stderr to truncation notices, ignoring the tool header and output.
     printer.flush();
     let notices = err
         .lock()
