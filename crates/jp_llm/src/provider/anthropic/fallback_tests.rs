@@ -280,6 +280,36 @@ async fn acp_stream_keeps_exhaustion_terminal_without_an_authorized_fallback() {
     assert!(!error.is_retryable());
 }
 
+// The ACP route switches on the same failures as the API route: a refused
+// credential needs re-authorizing, and the next one can serve the request.
+#[tokio::test]
+async fn acp_stream_switches_away_from_a_refused_login() {
+    let (provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
+    let attempt = provider.resolve(model.name()).await.unwrap();
+    let input: EventStream = Box::pin(stream::iter(vec![Err(StreamError::auth_rejected(
+        "revoked",
+    ))]));
+
+    let events = provider
+        .with_acp_fallback(&model, attempt, input)
+        .collect::<Vec<_>>()
+        .await;
+
+    assert_eq!(
+        events.last().unwrap().as_ref().unwrap_err().kind,
+        StreamErrorKind::CredentialChanged
+    );
+    let next = provider.resolve(model.name()).await.unwrap();
+    assert_eq!(
+        next.selected.map(|selected| selected.entry),
+        Some(AuthEntry::Subscription(Some("sub2".into())))
+    );
+    let snapshot = store.load().unwrap();
+    let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
+    assert!(profiles["sub"].needs_relogin);
+    assert!(!profiles["sub2"].needs_relogin);
+}
+
 #[tokio::test]
 async fn acp_stream_does_not_switch_for_ordinary_rate_limits() {
     let (provider, model, store) = provider(&["sub:sub", "sub:sub2", "api_key"]);
