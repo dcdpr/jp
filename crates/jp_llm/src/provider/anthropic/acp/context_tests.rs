@@ -310,8 +310,8 @@ fn blanking_keeps_the_files_permissions() {
     );
 }
 
-// A profile managed elsewhere (dotfiles, home-manager) is often a link; blanking
-// it must change the target and leave the login pointing at it.
+// A profile managed elsewhere (dotfiles, home-manager) is often a symlink;
+// blanking it must rewrite the target and preserve the symlink.
 #[cfg(unix)]
 #[test]
 fn blanking_a_linked_profile_keeps_the_link() {
@@ -384,8 +384,8 @@ fn a_named_login_is_read_back_without_its_email() {
     assert_eq!(blank_named_login(&path), (None, Some("org-1".into())));
 }
 
-// A login JP cannot rewrite still sends the address, so the record JP writes
-// carries it too, matching what Claude Code adds.
+// When JP cannot rewrite the profile, Claude Code still sends the email, so
+// the context record must include it to match.
 #[cfg(unix)]
 #[test]
 fn a_login_that_cannot_be_rewritten_keeps_its_email() {

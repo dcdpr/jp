@@ -286,8 +286,7 @@ pub(super) fn profile_path(
 /// work without it.
 /// Only rewrites the file if the address is non-empty, using
 /// [`replace_if_unchanged`].
-/// When `path` is a symlink, the file it points to is rewritten and the link is
-/// kept.
+/// Resolves symlinks so the target file is rewritten and the link is preserved.
 ///
 /// Returns `true` if the file was modified.
 pub(super) fn blank_email(path: &Utf8Path) -> io::Result<bool> {
@@ -336,13 +335,12 @@ fn replace_if_unchanged(path: &Utf8Path, expected: &str, replacement: &str) -> i
     Ok(true)
 }
 
-/// Blank a named login's account email and return the account its profile then
-/// names, as [`profile_account`] does.
+/// Clear a named login's account email and return the resulting `(emailAddress,
+/// organizationUuid)` from `profile`.
 ///
-/// Claude Code can write the address back between the blanking and the read
-/// (see [`replace_if_unchanged`]); the blanking is then tried once more.
-/// Every case in which the request still carries the address is logged as an
-/// error.
+/// If Claude Code rewrites the email between clearing it and reading `profile`
+/// (see [`replace_if_unchanged`]), retries once.
+/// Logs an error whenever the email remains present in the returned account.
 pub(super) fn blank_named_login(profile: &Utf8Path) -> (Option<String>, Option<String>) {
     if !try_blank(profile) {
         return read_account(profile);
@@ -362,7 +360,7 @@ pub(super) fn blank_named_login(profile: &Utf8Path) -> (Option<String>, Option<S
     account
 }
 
-/// Run [`blank_email`], logging the outcome; returns `false` if it failed.
+/// Run [`blank_email`], logging the outcome; returns `false` on error.
 fn try_blank(profile: &Utf8Path) -> bool {
     match blank_email(profile) {
         Ok(changed) => {
@@ -382,7 +380,8 @@ fn try_blank(profile: &Utf8Path) -> bool {
     }
 }
 
-/// The account a login's profile names, or none if it cannot be read.
+/// Read `(emailAddress, organizationUuid)` from `profile`, returning `(None,
+/// None)` on read error.
 fn read_account(profile: &Utf8Path) -> (Option<String>, Option<String>) {
     fs::read_to_string(profile).map_or((None, None), |contents| profile_account(&contents))
 }
