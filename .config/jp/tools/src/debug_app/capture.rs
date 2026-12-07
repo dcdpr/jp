@@ -1013,6 +1013,7 @@ fn remove_file(path: &Utf8Path) -> Result<(), Error> {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "capture_tests.rs"]
 mod tests;

@@ -1,8 +1,8 @@
-use crate::BearDb;
+use crate::db::tests::test_support::test_db;
 
 #[test]
 fn list_tags() {
-    let db = BearDb::in_memory().unwrap();
+    let db = test_db();
     let tags = db.tags().unwrap();
     assert_eq!(tags.len(), 3);
     assert_eq!(tags[0].name, "personal");

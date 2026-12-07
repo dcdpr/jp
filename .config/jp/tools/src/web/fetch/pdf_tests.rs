@@ -1,5 +1,3 @@
-use jp_tool::Outcome;
-
 use super::*;
 
 fn url(s: &str) -> Url {
@@ -8,20 +6,6 @@ fn url(s: &str) -> Url {
 
 fn ids(ids: &[&str]) -> Vec<String> {
     ids.iter().map(|&id| id.to_owned()).collect()
-}
-
-fn content(result: ToolResult) -> String {
-    match result.unwrap() {
-        Outcome::Success { content } => content,
-        other => panic!("expected success, got {other:?}"),
-    }
-}
-
-fn error_message(result: ToolResult) -> String {
-    match result.unwrap() {
-        Outcome::Error { message, .. } => message,
-        other => panic!("expected error, got {other:?}"),
-    }
 }
 
 /// `pdftohtml -xml` output with the shape poppler 25.10 writes: positioned page
@@ -330,12 +314,9 @@ mod answer {
         // The listing is the HTML pipeline's: a preview runs on until a
         // heading at the same or a higher level, so a parent's preview takes
         // in its children.
-        let out = content(answer(
-            &sample(),
-            &url("https://example.com/a.pdf"),
-            true,
-            None,
-        ));
+        let out = answer(&sample(), &url("https://example.com/a.pdf"), true, None)
+            .unwrap()
+            .unwrap_content();
 
         assert_eq!(
             out,
@@ -348,12 +329,14 @@ mod answer {
 
     #[test]
     fn a_section_includes_its_children_and_stops_at_its_sibling() {
-        let out = content(answer(
+        let out = answer(
             &sample(),
             &url("https://example.com/a.pdf"),
             false,
             Some(ids(&["method"])),
-        ));
+        )
+        .unwrap()
+        .unwrap_content();
 
         assert_eq!(
             out,
@@ -363,12 +346,14 @@ mod answer {
 
     #[test]
     fn pages_and_sections_come_back_in_request_order() {
-        let out = content(answer(
+        let out = answer(
             &sample(),
             &url("https://example.com/a.pdf"),
             false,
             Some(ids(&["setup", "page-1"])),
-        ));
+        )
+        .unwrap()
+        .unwrap_content();
 
         assert_eq!(
             out,
@@ -379,12 +364,14 @@ mod answer {
 
     #[test]
     fn a_page_fragment_narrows_to_that_page() {
-        let out = content(answer(
+        let out = answer(
             &sample(),
             &url("https://example.com/a.pdf#page=2&zoom=100"),
             false,
             None,
-        ));
+        )
+        .unwrap()
+        .unwrap_content();
 
         assert_eq!(
             out,
@@ -394,24 +381,28 @@ mod answer {
 
     #[test]
     fn a_section_fragment_narrows_to_that_section() {
-        let out = content(answer(
+        let out = answer(
             &sample(),
             &url("https://example.com/a.pdf#setup"),
             false,
             None,
-        ));
+        )
+        .unwrap()
+        .unwrap_content();
 
         assert_eq!(out, "## 2.1 Setup\n\nWith care.");
     }
 
     #[test]
     fn an_unrecognized_fragment_returns_the_whole_document() {
-        let out = content(answer(
+        let out = answer(
             &sample(),
             &url("https://example.com/a.pdf#nameddest=intro"),
             false,
             None,
-        ));
+        )
+        .unwrap()
+        .unwrap_content();
 
         assert_eq!(
             out,
@@ -422,12 +413,14 @@ mod answer {
 
     #[test]
     fn unknown_ids_are_an_error_not_the_whole_document() {
-        let message = error_message(answer(
+        let message = answer(
             &sample(),
             &url("https://example.com/a.pdf"),
             false,
             Some(ids(&["method", "nope", "also-nope"])),
-        ));
+        )
+        .unwrap()
+        .unwrap_error_message();
 
         assert_eq!(
             message,
@@ -438,12 +431,14 @@ mod answer {
 
     #[test]
     fn a_page_past_the_end_is_an_error() {
-        let message = error_message(answer(
+        let message = answer(
             &sample(),
             &url("https://example.com/a.pdf"),
             false,
             Some(ids(&["pages-2-3"])),
-        ));
+        )
+        .unwrap()
+        .unwrap_error_message();
 
         assert_eq!(
             message,
@@ -457,7 +452,9 @@ mod answer {
         let page = format!("{}\n\u{c}", "word ".repeat(1_000));
         let doc = Document::build(&page.repeat(50), "<pdf2xml></pdf2xml>");
 
-        let out = content(answer(&doc, &url("https://example.com/a.pdf"), false, None));
+        let out = answer(&doc, &url("https://example.com/a.pdf"), false, None)
+            .unwrap()
+            .unwrap_content();
 
         // The listing is the part that lets the caller ask for less next
         // time, so it must survive the cut whole.

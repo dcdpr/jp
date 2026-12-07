@@ -3,6 +3,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use camino_tempfile::{Utf8TempDir, tempdir};
 use chrono::{DateTime, Utc};
 use clap::error::ErrorKind;
+use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
     conversation::{
@@ -35,7 +36,7 @@ use super::{
 };
 use crate::{
     Cli, Globals,
-    cli::parse_args,
+    cli::tests::test_support::parse_args,
     cmd::{
         self,
         compact_flag::CompactSpec,
@@ -746,7 +747,7 @@ fn reset_reports_each_compaction_as_show_lists_it() {
 ///
 /// The tempdir is returned so it outlives the ctx, whose workspace points into
 /// it.
-fn stored_ctx() -> (Ctx, SharedBuffer, Utf8TempDir) {
+fn stored_ctx() -> (Ctx, Arc<ManualClock>, SharedBuffer, Utf8TempDir) {
     let tmp = tempdir().unwrap();
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
     let fs = Arc::new(
@@ -757,6 +758,7 @@ fn stored_ctx() -> (Ctx, SharedBuffer, Utf8TempDir) {
     );
     let workspace = Workspace::in_memory(tmp.path()).with_backend(fs);
 
+    let clock = Arc::new(ManualClock::default());
     let ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
@@ -766,16 +768,21 @@ fn stored_ctx() -> (Ctx, SharedBuffer, Utf8TempDir) {
         AppConfig::new_test(),
         None,
         printer,
+        clock.clone(),
     );
 
-    (ctx, out, tmp)
+    (ctx, clock, out, tmp)
 }
 
 /// Store a conversation holding the events and compaction events of `stream`.
 ///
-/// The ctx clock advances a second afterwards, so the next conversation gets an
-/// id of its own.
-fn store_conversation(ctx: &mut Ctx, stream: &ConversationStream) -> ConversationId {
+/// `clock`, the one `ctx` reads, advances a second afterwards, so the next
+/// conversation gets an id of its own.
+fn store_conversation(
+    ctx: &mut Ctx,
+    clock: &ManualClock,
+    stream: &ConversationStream,
+) -> ConversationId {
     let id = ConversationId::try_from(ctx.now()).unwrap();
     ctx.workspace.create_conversation_with_id(
         id,
@@ -796,7 +803,7 @@ fn store_conversation(ctx: &mut Ctx, stream: &ConversationStream) -> Conversatio
     });
     drop(lock);
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
     id
 }
 
@@ -813,8 +820,8 @@ fn stored_compactions(ctx: &Ctx, id: &ConversationId) -> Vec<(usize, usize)> {
 
 #[test]
 fn reset_removes_only_the_listed_compactions() {
-    let (mut ctx, out, _tmp) = stored_ctx();
-    let id = store_conversation(&mut ctx, &compacted_stream());
+    let (mut ctx, clock, out, _tmp) = stored_ctx();
+    let id = store_conversation(&mut ctx, &clock, &compacted_stream());
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
     runtime()
@@ -835,8 +842,8 @@ fn reset_removes_only_the_listed_compactions() {
 
 #[test]
 fn bare_reset_removes_every_compaction() {
-    let (mut ctx, out, _tmp) = stored_ctx();
-    let id = store_conversation(&mut ctx, &compacted_stream());
+    let (mut ctx, clock, out, _tmp) = stored_ctx();
+    let id = store_conversation(&mut ctx, &clock, &compacted_stream());
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
     runtime()
@@ -855,8 +862,8 @@ fn bare_reset_removes_every_compaction() {
 
 #[test]
 fn reset_dry_run_removes_nothing() {
-    let (mut ctx, out, _tmp) = stored_ctx();
-    let id = store_conversation(&mut ctx, &compacted_stream());
+    let (mut ctx, clock, out, _tmp) = stored_ctx();
+    let id = store_conversation(&mut ctx, &clock, &compacted_stream());
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
     runtime()
@@ -880,12 +887,12 @@ fn reset_dry_run_removes_nothing() {
 /// earlier target reset, and the error names that target.
 #[test]
 fn reset_out_of_range_on_a_later_target_removes_nothing() {
-    let (mut ctx, _out, _tmp) = stored_ctx();
-    let id_a = store_conversation(&mut ctx, &compacted_stream());
+    let (mut ctx, clock, _out, _tmp) = stored_ctx();
+    let id_a = store_conversation(&mut ctx, &clock, &compacted_stream());
 
     let mut one_compaction = stream_of(3);
     one_compaction.add_compaction(Compaction::new(0, 1).with_reasoning(ReasoningPolicy::Strip));
-    let id_b = store_conversation(&mut ctx, &one_compaction);
+    let id_b = store_conversation(&mut ctx, &clock, &one_compaction);
 
     let handle_a = ctx.workspace.acquire_conversation(&id_a).unwrap();
     let handle_b = ctx.workspace.acquire_conversation(&id_b).unwrap();
@@ -990,6 +997,7 @@ fn preview_ctx() -> (Ctx, SharedBuffer, Utf8TempDir) {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     (ctx, out, tmp)
@@ -1076,6 +1084,7 @@ fn an_empty_plan_on_a_later_target_compacts_nothing() {
             .unwrap(),
     );
     let workspace = Workspace::in_memory(tmp.path()).with_backend(fs);
+    let clock = Arc::new(ManualClock::default());
     let mut ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
@@ -1085,6 +1094,7 @@ fn an_empty_plan_on_a_later_target_compacts_nothing() {
         AppConfig::new_test(),
         None,
         printer,
+        clock.clone(),
     );
 
     // Three turns is the first size the built-in rules can satisfy; two is the
@@ -1103,7 +1113,7 @@ fn an_empty_plan_on_a_later_target_compacts_nothing() {
         .update_events(|e| e.extend(stream_of(3).iter().cloned()));
     drop(lock_a);
 
-    ctx.set_now(ctx.now() + Duration::from_secs(1));
+    clock.advance(Duration::from_secs(1));
 
     let id_b = ConversationId::try_from(ctx.now()).unwrap();
     ctx.workspace.create_conversation_with_id(

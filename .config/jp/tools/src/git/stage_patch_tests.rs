@@ -49,7 +49,7 @@ fn stage_single_file() {
     let result =
         git_stage_patch_impl(root, &Action::Run, &answers, &patches, &runner, &[]).unwrap();
 
-    assert_eq!(result.into_content().unwrap(), "Patch applied.");
+    assert_eq!(result.unwrap_content(), "Patch applied.");
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn stage_non_last_hunk_of_multi_hunk_diff() {
 
     let result =
         git_stage_patch_impl(root, &Action::Run, &answers, &patches, &runner, &[]).unwrap();
-    assert_eq!(result.into_content().unwrap(), "Patch applied.");
+    assert_eq!(result.unwrap_content(), "Patch applied.");
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn partial_failure_stages_what_it_can() {
 
     let result =
         git_stage_patch_impl(root, &Action::Run, &answers, &patches, &runner, &[]).unwrap();
-    let content = result.into_content().unwrap();
+    let content = result.unwrap_content();
 
     assert!(content.contains("Staged: good.rs"), "got: {content}");
     assert!(content.contains("bad.rs"), "got: {content}");
@@ -218,7 +218,7 @@ fn ids_resolve_in_file_order_regardless_of_request_order() {
 
     let result =
         git_stage_patch_impl(root, &Action::Run, &answers, &patches, &runner, &[]).unwrap();
-    assert_eq!(result.into_content().unwrap(), "Patch applied.");
+    assert_eq!(result.unwrap_content(), "Patch applied.");
     // The mock will panic on drop if the apply call wasn't made — implies
     // the patch was assembled successfully in file order.
 }

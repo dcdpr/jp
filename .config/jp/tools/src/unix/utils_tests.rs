@@ -2,25 +2,13 @@ use std::path::Path;
 
 use assert_matches::assert_matches;
 use camino::Utf8Path;
-use camino_tempfile::tempdir;
 use jp_process::MockProcessRunner;
 #[cfg(unix)]
 use jp_process::{ExitCode, ProcessOutput};
-use jp_tool::{Action, Outcome};
+use jp_tool::Outcome;
 
 use super::*;
-
-fn ctx() -> (camino_tempfile::Utf8TempDir, Context) {
-    let dir = tempdir().unwrap();
-    let ctx = Context {
-        root: dir.path().to_owned(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    };
-    (dir, ctx)
-}
+use crate::tests::test_support::temp_context;
 
 /// Simulated filesystem for tests.
 /// Only these paths "exist".
@@ -44,7 +32,7 @@ fn test_exists(p: &Path) -> bool {
 
 #[test]
 fn rejects_unknown_util() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let result = unix_utils_impl(&ctx, "rm", None, None, &runner);
@@ -56,7 +44,7 @@ fn rejects_unknown_util() {
 #[cfg(unix)]
 #[test]
 fn runs_allowed_util_with_args() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect_any()
         .returns_success("2025-01-15\n");
@@ -71,7 +59,7 @@ fn runs_allowed_util_with_args() {
 #[cfg(unix)]
 #[test]
 fn runs_util_without_args() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect_any()
         .returns_success("550e8400-e29b-41d4-a716-446655440000\n");
@@ -88,7 +76,7 @@ fn runs_util_without_args() {
 #[cfg(unix)]
 #[test]
 fn includes_stderr_on_failure() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect_any()
         .returns(ProcessOutput {
@@ -107,7 +95,7 @@ fn includes_stderr_on_failure() {
 #[cfg(unix)]
 #[test]
 fn omits_empty_fields() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect_any()
         .returns_success("Mon Jan 15\n");
@@ -124,7 +112,7 @@ fn omits_empty_fields() {
 #[cfg(unix)]
 #[test]
 fn truncates_large_stdout() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let big_output = "x".repeat(MAX_OUTPUT_BYTES + 500);
     let runner = MockProcessRunner::builder()
         .expect_any()
@@ -140,7 +128,7 @@ fn truncates_large_stdout() {
 #[cfg(unix)]
 #[test]
 fn does_not_truncate_small_output() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect_any()
         .returns_success("  42 Cargo.toml\n");
@@ -237,7 +225,7 @@ fn validate_args_scans_all_positions() {
 #[cfg(unix)]
 #[test]
 fn absolute_path_blocks_execution() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let args = Some(OneOrMany::One("/etc/passwd".into()));
@@ -249,7 +237,7 @@ fn absolute_path_blocks_execution() {
 #[cfg(unix)]
 #[test]
 fn flag_value_escape_blocks_execution() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let args = Some(OneOrMany::One("--files0-from=/etc/passwd".into()));
@@ -261,7 +249,7 @@ fn flag_value_escape_blocks_execution() {
 #[cfg(unix)]
 #[test]
 fn tilde_blocks_execution() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::never_called();
 
     let args = Some(OneOrMany::One("~/.ssh/id_rsa".into()));
@@ -275,7 +263,7 @@ fn tilde_blocks_execution() {
 #[cfg(unix)]
 #[test]
 fn safe_path_reaches_runner() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect_any()
         .returns_success("  42 src/main.rs\n");

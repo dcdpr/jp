@@ -11,6 +11,10 @@ readme.workspace = true
 repository.workspace = true
 version.workspace = true
 
+[features]
+# `ConversationStream::new_test` and `EventId::fixed`, for other crates' tests.
+fixtures = ["jp_config/fixtures"]
+
 [dependencies]
 jp_attachment = { workspace = true }
 jp_config = { workspace = true }
@@ -29,6 +33,8 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+jp_config = { workspace = true, features = ["fixtures"] }
+
 insta = { workspace = true, features = ["json"] }
 proptest = { workspace = true, features = ["std"] }
 test-log = { workspace = true }

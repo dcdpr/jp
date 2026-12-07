@@ -1,26 +1,12 @@
-use camino_tempfile::{Utf8TempDir, tempdir};
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
-use jp_tool::{Action, Context};
 use pretty_assertions::assert_eq;
 
 use super::*;
-
-fn ctx() -> (Utf8TempDir, Context) {
-    let dir = tempdir().unwrap();
-    let ctx = Context {
-        root: dir.path().to_owned(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    };
-
-    (dir, ctx)
-}
+use crate::tests::test_support::temp_context;
 
 #[test]
 fn installs_through_the_just_recipe() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("just")
         .args(&["install-tools"])
@@ -39,7 +25,7 @@ fn installs_through_the_just_recipe() {
 /// than letting a caller conclude their change is already live.
 #[test]
 fn success_names_when_the_change_takes_effect() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::success("");
 
     let result = cargo_install_tools_impl(&ctx.root, &runner).unwrap();
@@ -52,13 +38,13 @@ fn success_names_when_the_change_takes_effect() {
 
 #[test]
 fn reports_compiler_errors() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::error("error[E0425]: cannot find value `nope` in this scope");
 
     let error = cargo_install_tools_impl(&ctx.root, &runner).unwrap();
 
     assert_eq!(
-        error_message(error),
+        error.unwrap_error_message(),
         "Rebuilding the tools binary failed:\n\n```\nerror[E0425]: cannot find value `nope` in \
          this scope\n```"
     );
@@ -68,7 +54,7 @@ fn reports_compiler_errors() {
 /// runs can land on stdout, so neither stream is trusted alone.
 #[test]
 fn falls_back_to_stdout_for_diagnostics() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("just")
         .returns(ProcessOutput {
@@ -80,19 +66,9 @@ fn falls_back_to_stdout_for_diagnostics() {
     let error = cargo_install_tools_impl(&ctx.root, &runner).unwrap();
 
     assert!(
-        error_message(error).contains("does not contain recipe"),
+        error
+            .unwrap_error_message()
+            .contains("does not contain recipe"),
         "expected the stdout diagnostics to be reported"
     );
-}
-
-/// The message from a failed outcome.
-///
-/// # Panics
-///
-/// Panics if the outcome is not an error.
-fn error_message(outcome: jp_tool::Outcome) -> String {
-    match outcome {
-        jp_tool::Outcome::Error { message, .. } => message,
-        other => panic!("expected an error outcome, got {other:?}"),
-    }
 }

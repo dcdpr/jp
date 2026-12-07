@@ -1,5 +1,14 @@
 use super::*;
-use crate::format::HrStyle;
+use crate::{
+    display::{DisplayMode, DisplayOverrides, Markup},
+    format::{Formatter, HrStyle},
+    style::{Color, MarkdownStyleSheet, Style, TableStyles},
+};
+
+/// The characters of markdown shown as source.
+fn source_markup() -> Markup {
+    Markup::resolve(DisplayMode::Source, &DisplayOverrides::default())
+}
 
 /// Tifinagh consonant, consonant joiner, consonant: a ligature that renders in
 /// one column, having cost two before the final consonant closed it.
@@ -313,6 +322,152 @@ fn test_fit_columns_treats_an_exhausted_budget_as_the_minimum_layout() {
     assert_eq!(fit_columns(&[20, 30], 0, Some(0)), vec![3, 3]);
 }
 
+fn rendered_table(formatter: Formatter, input: &str) -> String {
+    formatter
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal(input)
+        .unwrap()
+}
+
+/// Both grids put a delimiter and a space on either side of every cell, so a
+/// table narrowed to fit the terminal wraps its cells at the same place in
+/// either.
+#[test]
+fn test_a_cell_wraps_at_the_same_place_in_a_box_and_a_markdown_table() {
+    let input = "| a | b |\n|---|---|\n| x | one two three four |\n";
+    let narrow = || Formatter::with_width(0).terminal_width(20);
+
+    assert_eq!(
+        ansi::visible_text(&narrow().format_terminal(input).unwrap()),
+        concat!(
+            "| a   | b          |\n",
+            "|-----|------------|\n",
+            "| x   | one two    |\n",
+            "┆     | three four |\n",
+        )
+    );
+    assert_eq!(
+        ansi::visible_text(&rendered_table(narrow(), input)),
+        concat!(
+            "┌─────┬────────────┐\n",
+            "│ a   │ b          │\n",
+            "├─────┼────────────┤\n",
+            "│ x   │ one two    │\n",
+            "│     │ three four │\n",
+            "└─────┴────────────┘\n",
+        )
+    );
+}
+
+#[test]
+fn test_a_box_fits_the_budget() {
+    let input = "| Alpha heading | Beta heading | Gamma heading |\n| --- | --- | --- |\n| first \
+                 cell content | second cell content | third cell content |\n";
+    let rendered = rendered_table(Formatter::with_width(0).terminal_width(40), input);
+
+    // The top line spans the table, so it fills the budget; no line exceeds it.
+    let widths: Vec<usize> = rendered.lines().map(ansi::visual_width).collect();
+    assert_eq!(widths.first(), Some(&40), "{rendered}");
+    assert_eq!(widths.iter().max(), Some(&40), "{rendered}");
+}
+
+#[test]
+fn test_a_box_draws_a_line_between_rows_and_none_inside_a_wrapped_one() {
+    let input =
+        "| Name | Desc | N |\n| --- | --- | --- |\n| a | one two three | 1 |\n| b | x | 2 |\n";
+    let rendered = rendered_table(Formatter::with_width(0).table_max_column_width(9), input);
+
+    assert_eq!(
+        ansi::visible_text(&rendered),
+        concat!(
+            "┌──────┬───────────┬─────┐\n",
+            "│ Name │ Desc      │ N   │\n",
+            "├──────┼───────────┼─────┤\n",
+            "│ a    │ one two   │ 1   │\n",
+            "│      │ three     │     │\n",
+            "├──────┼───────────┼─────┤\n",
+            "│ b    │ x         │ 2   │\n",
+            "└──────┴───────────┴─────┘\n",
+        )
+    );
+}
+
+#[test]
+fn test_a_box_wraps_its_header_instead_of_truncating_it() {
+    let input = "| Alpha heading | N |\n| --- | --- |\n| a | 1 |\n";
+    let rendered = rendered_table(Formatter::with_width(0).table_max_column_width(8), input);
+
+    assert_eq!(
+        ansi::visible_text(&rendered),
+        concat!(
+            "┌──────────┬─────┐\n",
+            "│ Alpha    │ N   │\n",
+            "│ heading  │     │\n",
+            "├──────────┼─────┤\n",
+            "│ a        │ 1   │\n",
+            "└──────────┴─────┘\n",
+        )
+    );
+}
+
+#[test]
+fn test_a_box_aligns_cells_without_alignment_markers() {
+    let input = "| Left | Center | Right |\n| :--- | :---: | ---: |\n| a | b | c |\n";
+    let rendered = rendered_table(Formatter::with_width(0), input);
+
+    assert_eq!(
+        ansi::visible_text(&rendered),
+        concat!(
+            "┌──────┬────────┬───────┐\n",
+            "│ Left │ Center │ Right │\n",
+            "├──────┼────────┼───────┤\n",
+            "│ a    │   b    │     c │\n",
+            "└──────┴────────┴───────┘\n",
+        )
+    );
+}
+
+#[test]
+fn test_a_box_of_one_column() {
+    let rendered = rendered_table(Formatter::with_width(0), "| Name |\n| --- |\n| a |\n");
+
+    assert_eq!(
+        ansi::visible_text(&rendered),
+        "┌──────┐\n│ Name │\n├──────┤\n│ a    │\n└──────┘\n"
+    );
+}
+
+#[test]
+fn test_border_and_header_styles_apply_to_a_markdown_table() {
+    let colored = |index| Style {
+        fg: Some(Color::Ansi256(index).into()),
+        ..Style::default()
+    };
+    let formatter = Formatter::with_width(0).style_sheet(MarkdownStyleSheet {
+        table: TableStyles {
+            border: colored(8),
+            header: colored(3),
+        },
+        ..MarkdownStyleSheet::default()
+    });
+
+    // The colors are laid over the default dim border and bold header.
+    assert_eq!(
+        formatter
+            .format_terminal("| a | b |\n|---|---|\n| c | d |\n")
+            .unwrap(),
+        concat!(
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m \x1b[1m\x1b[38;5;3ma\x1b[22m\x1b[39m   ",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m \x1b[1m\x1b[38;5;3mb\x1b[22m\x1b[39m   ",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m\n",
+            "\x1b[2m\x1b[38;5;8m|-----|-----|\x1b[22m\x1b[39m\n",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m c   ",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m d   ",
+            "\x1b[2m\x1b[38;5;8m|\x1b[22m\x1b[39m\n",
+        )
+    );
+}
+
 #[test]
 fn test_format_table_fits_the_budget() {
     let arena = comrak::Arena::new();
@@ -342,8 +497,9 @@ fn test_format_table_fits_the_budget() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
-            inline_code_bg: None,
-            style_sheet: &crate::style::MarkdownStyleSheet::default(),
+            markup: &source_markup(),
+            code_background: None,
+            style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
             content: None,
         },
@@ -391,8 +547,9 @@ fn test_format_simple_table() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
-            inline_code_bg: None,
-            style_sheet: &crate::style::MarkdownStyleSheet::default(),
+            markup: &source_markup(),
+            code_background: None,
+            style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
             content: None,
         },
@@ -450,8 +607,9 @@ fn test_format_table_with_wrapping() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
-            inline_code_bg: None,
-            style_sheet: &crate::style::MarkdownStyleSheet::default(),
+            markup: &source_markup(),
+            code_background: None,
+            style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
             content: None,
         },
@@ -516,8 +674,9 @@ fn test_format_table_wrapping_respects_alignment() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
-            inline_code_bg: None,
-            style_sheet: &crate::style::MarkdownStyleSheet::default(),
+            markup: &source_markup(),
+            code_background: None,
+            style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
             content: None,
         },
@@ -589,8 +748,9 @@ fn test_wrapped_rows_open_with_the_continuation_edge() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
-            inline_code_bg: None,
-            style_sheet: &crate::style::MarkdownStyleSheet::default(),
+            markup: &source_markup(),
+            code_background: None,
+            style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
             content: None,
         },
@@ -633,8 +793,9 @@ fn test_continuation_edge_can_be_disabled() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
-            inline_code_bg: None,
-            style_sheet: &crate::style::MarkdownStyleSheet::default(),
+            markup: &source_markup(),
+            code_background: None,
+            style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
             content: None,
         },
@@ -679,8 +840,9 @@ fn test_wide_header_is_truncated_not_wrapped() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
-            inline_code_bg: None,
-            style_sheet: &crate::style::MarkdownStyleSheet::default(),
+            markup: &source_markup(),
+            code_background: None,
+            style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
             content: None,
         },
@@ -722,8 +884,9 @@ fn test_format_aligned_table() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
-            inline_code_bg: None,
-            style_sheet: &crate::style::MarkdownStyleSheet::default(),
+            markup: &source_markup(),
+            code_background: None,
+            style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
             content: None,
         },

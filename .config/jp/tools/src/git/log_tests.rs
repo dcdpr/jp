@@ -43,8 +43,7 @@ fn basic_log() {
 
     let content = git_log_impl(dir.path(), None, None, false, &[], 20, None, &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert!(content.contains("<git_log>"));
     assert!(content.contains("    short_hash: abc123"));
@@ -79,8 +78,7 @@ fn log_with_query() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("abc123"));
 }
@@ -111,8 +109,7 @@ fn log_with_content() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("abc123"));
 }
@@ -143,8 +140,7 @@ fn log_with_content_regex() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("abc123"));
 }
@@ -185,8 +181,7 @@ fn log_with_paths() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("abc123"));
 }
@@ -217,8 +212,7 @@ fn log_with_since() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.contains("abc123"));
 }
@@ -230,8 +224,7 @@ fn log_empty_result() {
 
     let content = git_log_impl(dir.path(), None, None, false, &[], 20, None, &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert_eq!(content, "No commits found matching the given filters.");
 }
@@ -253,8 +246,7 @@ fn log_empty_result_with_query_hints_at_content_param() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert!(content.starts_with("No commits found matching the given filters."));
     assert!(content.contains("`query` matches commit *messages* only"));
@@ -278,8 +270,7 @@ fn log_empty_result_with_content_has_no_hint() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert_eq!(content, "No commits found matching the given filters.");
 }

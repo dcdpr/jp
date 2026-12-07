@@ -8,7 +8,8 @@ use std::{
 };
 
 use camino::Utf8Path;
-use glob::glob;
+use glob::{Pattern, glob};
+use relative_path::RelativePath;
 use schematic::{ConfigLoader, PartialConfig as _};
 use tracing::{debug, error, info, trace, warn};
 
@@ -133,6 +134,181 @@ pub fn find_file_in_load_path(
     let path = resolve_config_file(&load_path.as_ref().join(segment))?;
     info!(path = %path.display(), "Found configuration file in load path.");
     Some(path)
+}
+
+/// Find all configuration files matching `segment` within `load_path`.
+///
+/// When `segment` is a glob pattern (for example, `ssh/*.toml`), returns every
+/// matching file in alphabetical order without inferring file extensions.
+/// Only `segment` is treated as a pattern; glob characters in `load_path` are
+/// matched literally.
+/// Non-glob segments resolve at most one file via [`find_file_in_load_path`].
+///
+/// # Errors
+///
+/// Returns an error if `segment` is not a valid glob pattern.
+pub fn find_files_in_load_path(
+    segment: &dyn AsRef<Path>,
+    load_path: &dyn AsRef<Path>,
+) -> Result<Vec<PathBuf>, Error> {
+    let segment = segment.as_ref();
+    let Some(segment_str) = segment.to_str().filter(|s| is_glob_pattern(s)) else {
+        return Ok(find_file_in_load_path(&segment, load_path)
+            .into_iter()
+            .collect());
+    };
+
+    // Segment has to be relative to a load path.
+    if segment.has_root() {
+        return Ok(vec![]);
+    }
+
+    let Some(load_path) = load_path.as_ref().to_str() else {
+        return Ok(vec![]);
+    };
+
+    let pattern = Path::new(&Pattern::escape(load_path)).join(segment_str);
+    let Some(pattern) = pattern.to_str() else {
+        return Ok(vec![]);
+    };
+
+    glob_files(pattern)
+}
+
+/// Expand shell-style brace alternations in `pattern`.
+///
+/// Each `{a,b}` group expands to one string per alternative in written order:
+/// `.foo/{run,copy}.toml` expands to `.foo/run.toml`, then `.foo/copy.toml`.
+/// Groups may nest or repeat, and an alternative may be empty (`cfg{,.local}`).
+/// Braces without a top-level comma, unbalanced braces, and braces inside a
+/// glob character class (`[{]`) are treated as literal text.
+/// Glob characters are preserved unchanged for the caller to match.
+#[must_use]
+pub fn expand_braces(pattern: &str) -> Vec<String> {
+    let Some((open, commas, close)) = find_alternation(pattern.as_bytes()) else {
+        return vec![pattern.to_owned()];
+    };
+
+    let prefix = &pattern[..open];
+    let suffix = &pattern[close + 1..];
+
+    let mut bounds = Vec::with_capacity(commas.len() + 2);
+    bounds.push(open);
+    bounds.extend(commas);
+    bounds.push(close);
+
+    bounds
+        .windows(2)
+        .flat_map(|w| expand_braces(&format!("{prefix}{}{suffix}", &pattern[w[0] + 1..w[1]])))
+        .collect()
+}
+
+/// Find the first brace alternation in `bytes`.
+///
+/// Returns the byte offsets of its opening `{`, top-level commas, and closing
+/// `}`.
+/// Because all three delimiters are ASCII, every returned offset is a valid
+/// UTF-8 `char` boundary.
+fn find_alternation(bytes: &[u8]) -> Option<(usize, Vec<usize>, usize)> {
+    let mut idx = 0;
+    while idx < bytes.len() {
+        match bytes[idx] {
+            b'[' => idx = skip_char_class(bytes, idx),
+            b'{' => match alternation_at(bytes, idx) {
+                Some(found) => return Some(found),
+                None => idx += 1,
+            },
+            _ => idx += 1,
+        }
+    }
+
+    None
+}
+
+/// Return the byte offsets `(open, commas, close)` for the brace alternation
+/// starting at `open`, or `None` if it is unclosed or has no top-level comma.
+fn alternation_at(bytes: &[u8], open: usize) -> Option<(usize, Vec<usize>, usize)> {
+    let mut depth = 0_usize;
+    let mut commas = vec![];
+    let mut idx = open;
+    while idx < bytes.len() {
+        match bytes[idx] {
+            b'[' => {
+                idx = skip_char_class(bytes, idx);
+                continue;
+            }
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return (!commas.is_empty()).then_some((open, commas, idx));
+                }
+            }
+            b',' if depth == 1 => commas.push(idx),
+            _ => {}
+        }
+        idx += 1;
+    }
+
+    None
+}
+
+/// Return the byte offset just past the glob character class starting at
+/// `open`.
+///
+/// If the class is unclosed, treats `[` as literal and returns `open + 1`.
+/// A `]` immediately after `[` or `[!` is part of the class, matching `glob`'s
+/// parsing rules.
+fn skip_char_class(bytes: &[u8], open: usize) -> usize {
+    let mut idx = open + 1;
+    if bytes.get(idx) == Some(&b'!') {
+        idx += 1;
+    }
+    if bytes.get(idx) == Some(&b']') {
+        idx += 1;
+    }
+
+    bytes[idx..]
+        .iter()
+        .position(|&b| b == b']')
+        .map_or(open + 1, |end| idx + end + 1)
+}
+
+/// Return `true` if `path` contains a glob metacharacter (`*`, `?`, or `[`).
+#[must_use]
+pub fn is_glob_pattern(path: &str) -> bool {
+    path.contains(['*', '?', '['])
+}
+
+/// Return all files matching the glob `pattern`, sorted by path.
+///
+/// Paths are compared component by component, so under `**` a nested
+/// `team/profiles/a.toml` sorts before `z.toml`.
+///
+/// Directories are skipped.
+/// Unreadable entries are logged as errors and skipped.
+/// Returns an empty list if no files match.
+///
+/// # Errors
+///
+/// Returns an error if `pattern` is not a valid glob pattern.
+pub fn glob_files(pattern: &str) -> Result<Vec<PathBuf>, Error> {
+    let mut files = vec![];
+    for entry in glob(pattern)? {
+        match entry {
+            Ok(path) if path.is_file() => files.push(path),
+            Ok(_) => {}
+            Err(error) => error!(pattern, error = %error, "Unable to read glob pattern"),
+        }
+    }
+
+    // `glob` sorts each directory's entries, but yields a directory's matches
+    // before those of its subdirectories, so a `**` pattern comes back out of
+    // order.
+    files.sort();
+    files.dedup();
+
+    Ok(files)
 }
 
 /// Resolve `base` to a configuration file on disk.
@@ -542,38 +718,38 @@ fn resolve_extends_of(
     Ok(())
 }
 
-/// Resolve a list of `extends` declarations, expanding globs.
+/// Resolve a list of `extends` declarations, expanding braces and globs.
+///
+/// Each brace alternative is resolved as if it were its own declaration.
 fn resolve_extended_paths(
     extends: impl IntoIterator<Item = ExtendingRelativePath>,
     root: Option<&Path>,
     stack: &mut ExtendsStack,
     entries: &mut Vec<ExtendsEntry>,
 ) -> Result<(), Error> {
-    for path in extends {
-        let Some(root) = &root else {
-            continue;
-        };
+    let Some(root) = root else {
+        return Ok(());
+    };
 
-        let path = path.to_logical_path(root);
+    // Expand braces before joining `root`, so braces in the declaring file's
+    // directory path stay literal.
+    let alternatives = extends
+        .into_iter()
+        .flat_map(|path| expand_braces(path.as_str()));
+
+    for path in alternatives {
+        let path = RelativePath::new(&path).to_logical_path(root);
         let Some(path_str) = path.as_os_str().to_str() else {
             continue;
         };
 
         // Path without glob patterns, warn if it is not a file.
-        if !path_str.contains(['*', '?', '[']) && !path.is_file() {
+        if !is_glob_pattern(path_str) && !path.is_file() {
             warn!(path = %path.display(), "Unable to extend with non-existing file");
             continue;
         }
 
-        for entry in glob(path_str)? {
-            let path = match entry {
-                Ok(path) => path,
-                Err(error) => {
-                    error!(path = %path.display(), error = %error, "Unable to read glob pattern");
-                    continue;
-                }
-            };
-
+        for path in glob_files(path_str)? {
             resolve_extends_graph(&path, true, stack, entries)?;
         }
     }

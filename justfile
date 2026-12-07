@@ -2553,6 +2553,12 @@ lint-ci: (_rustup_component "clippy") _install_ci_matchers
         exit 1
     fi
 
+    # Test code lives in test files, reached through one closing
+    # `#[cfg(test)] mod tests;` per production file (W-0e0vd74). Neither rustc
+    # nor clippy checks this, and rustqual's file-length rule miscounts a file
+    # that breaks it.
+    cargo run --quiet --locked --package test-layout
+
     cargo clippy --locked --workspace --all-targets --all-features --no-deps --profile=lint -- --deny warnings
 
     # `--all-features` and the workspace build both turn `jp_mcp/server` on,

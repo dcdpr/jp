@@ -133,5 +133,5 @@ where
 }
 
 #[cfg(test)]
-#[path = "lib_tests.rs"]
+#[path = "lib/tests.rs"]
 mod tests;

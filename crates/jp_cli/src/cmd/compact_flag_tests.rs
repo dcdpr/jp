@@ -1,5 +1,5 @@
 use super::*;
-use crate::{cli::parse_args, cmd::conversation_id::PositionalIds};
+use crate::{cli::tests::test_support::parse_args, cmd::conversation_id::PositionalIds};
 
 /// A command like `jp c fork`: `-k` beside positional conversation IDs, and no
 /// query words to give a value back to.

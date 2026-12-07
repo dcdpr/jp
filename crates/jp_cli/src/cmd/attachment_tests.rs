@@ -2,6 +2,7 @@ use std::{fs, sync::Arc};
 
 use camino_tempfile::{Utf8TempDir, tempdir};
 use indexmap::IndexMap;
+use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
     conversation::attachment::{AttachmentConfig, AttachmentObjectConfig},
@@ -24,14 +25,8 @@ use crate::{
     ctx::Ctx,
     error::Error,
     parser::AttachmentUrlOrPath,
+    tests::test_support::make_id,
 };
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(
-        chrono::DateTime::<chrono::Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs),
-    )
-    .unwrap()
-}
 
 /// Build a `Ctx` whose workspace has no conversations indexed.
 /// All `jp://` resolutions against this Ctx therefore exercise the
@@ -51,6 +46,7 @@ fn empty_ctx() -> (Ctx, Runtime) {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     (ctx, runtime)
@@ -100,6 +96,7 @@ fn load_conversation_attachments_resolves_a_repeated_url_once() {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
     // Include an exact duplicate and an alternate `file://` spelling where
     // `Url::parse` places `docs` in the host component.
@@ -162,6 +159,7 @@ fn persisted_ctx_in(
         invocation,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     (ctx, out, err, tmp)

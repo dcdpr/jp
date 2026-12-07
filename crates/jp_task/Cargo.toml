@@ -25,6 +25,9 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+jp_config = { workspace = true, features = ["fixtures"] }
+jp_conversation = { workspace = true, features = ["fixtures"] }
+
 chrono = { workspace = true }
 
 [lints]

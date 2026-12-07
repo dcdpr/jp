@@ -24,7 +24,6 @@ use crate::{
 type Result<T> = std::result::Result<T, LoadError>;
 
 #[derive(Debug, thiserror::Error)]
-#[cfg_attr(test, derive(PartialEq))]
 #[error("unable to load {}", .path)]
 pub struct LoadError {
     path: Utf8PathBuf,
@@ -86,18 +85,6 @@ impl LoadErrorInner {
             self,
             Self::MissingConversationStream(_) | Self::MissingConversationMetadata(_)
         )
-    }
-}
-
-#[cfg(test)]
-impl PartialEq for LoadErrorInner {
-    fn eq(&self, other: &Self) -> bool {
-        if std::mem::discriminant(self) != std::mem::discriminant(other) {
-            return false;
-        }
-
-        // Good enough for testing purposes
-        format!("{self:?}") == format!("{other:?}")
     }
 }
 

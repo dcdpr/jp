@@ -14,8 +14,7 @@ fn test_add_intent_single_file() {
 
     let content = git_add_intent_impl(dir.path(), &["new_file.rs".to_string()], &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert_eq!(
         content,
@@ -42,8 +41,7 @@ fn test_add_intent_multiple_files() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert_eq!(
         content,

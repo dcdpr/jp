@@ -1,5 +1,9 @@
 //! PTY integration tests for [`jp_inquire::InlineSelect`].
 #![cfg(unix)]
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::time::Duration;
 

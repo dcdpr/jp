@@ -401,6 +401,7 @@ fn render_closed(closed: &Closed, shortenings: &[Shortening]) -> String {
     out
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "quit_tests.rs"]
 mod tests;

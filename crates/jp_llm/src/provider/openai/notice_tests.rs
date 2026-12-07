@@ -17,11 +17,12 @@ use jp_conversation::{ConversationStream, thread::Thread};
 use serde_json::json;
 use tokio::{io::AsyncWriteExt as _, net::TcpListener, task::JoinHandle};
 
-use super::{Openai, Provider as _, STREAMING_UNSUPPORTED, test_support::read_raw_request};
+use super::test_support::read_raw_request;
 use crate::{
     credential::Credential,
     event::{Event, FinishReason},
     model::ModelDetails,
+    provider::openai::{Openai, Provider as _, STREAMING_UNSUPPORTED},
     query::ChatQuery,
 };
 

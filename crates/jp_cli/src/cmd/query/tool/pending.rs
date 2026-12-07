@@ -47,15 +47,6 @@ impl PendingTools {
     pub(crate) fn take(&mut self, id: &str) -> Option<Review> {
         self.entries.remove(id)
     }
-
-    /// Number of entries currently held.
-    /// Provided for diagnostics and tests only; production code SHOULD NOT use
-    /// this to infer execution work — that's what [`build_execution_plan`] is
-    /// for.
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.entries.len()
-    }
 }
 
 /// One ordered response in an [`ExecutionPlan`].
@@ -97,12 +88,6 @@ impl ExecutionPlan {
     /// Consumes the plan; there's no way to read it twice.
     pub(crate) fn into_parts(self) -> (Vec<PlanItem>, Vec<(usize, ToolCallRequest)>) {
         (self.items, self.orphaned)
-    }
-
-    /// `true` when there's no work and no orphans.
-    #[cfg(test)]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.items.is_empty() && self.orphaned.is_empty()
     }
 }
 

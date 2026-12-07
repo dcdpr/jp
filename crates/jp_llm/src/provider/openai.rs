@@ -2735,43 +2735,4 @@ impl From<types::response::Error> for Error {
 }
 
 #[cfg(test)]
-pub(crate) mod parity;
-
-#[cfg(test)]
-pub(crate) mod test_support;
-
-#[cfg(test)]
-#[path = "openai/auth_rejected_tests.rs"]
-mod auth_rejected_tests;
-
-#[cfg(test)]
-#[path = "openai/fold_tests.rs"]
-mod fold_tests;
-
-#[cfg(test)]
-#[path = "openai/latency_tests.rs"]
-mod latency_tests;
-
-#[cfg(test)]
-#[path = "openai/notice_tests.rs"]
-mod notice_tests;
-
-#[cfg(test)]
-#[path = "openai/redeem_tests.rs"]
-mod redeem_tests;
-
-#[cfg(test)]
-#[path = "openai/subscription_request_tests.rs"]
-mod subscription_request_tests;
-
-#[cfg(test)]
-#[path = "openai/switchable_tests.rs"]
-mod switchable_tests;
-
-#[cfg(test)]
-#[path = "openai/usage_limit_tests.rs"]
-mod usage_limit_tests;
-
-#[cfg(test)]
-#[path = "openai_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -15,7 +15,7 @@ use jp_config::{
     types::vec::MergeableVec,
     util::build,
 };
-use jp_conversation::{Conversation, ConversationId, event::ChatRequest};
+use jp_conversation::{Conversation, event::ChatRequest};
 use jp_inquire::prompt::MockPromptBackend;
 use jp_llm::{DynProvider, provider::mock::MockProvider};
 use jp_mcp::server::tool_definitions;
@@ -31,12 +31,13 @@ use crate::{
     cmd::query::{
         PendingStreamTrim,
         interrupt::TurnInterrupts,
-        tool::executor::{ExecutorSource, mock::TestExecutorSource},
+        tool::executor::{ExecutorSource, tests::test_support::TestExecutorSource},
         turn_loop,
     },
     config_pipeline::ConfigPipeline,
     resolve_config,
-    signals::testing::detached_router,
+    signals::tests::test_support::detached_router,
+    tests::test_support::make_id,
 };
 
 fn make_partial_with_tools() -> PartialAppConfig {
@@ -94,11 +95,6 @@ fn inline_query(text: &str) -> Option<Vec<String>> {
 /// Helper to build directives from a list.
 fn directives(ds: Vec<ToolDirective>) -> Vec<ToolDirective> {
     ds
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs))
-        .unwrap()
 }
 
 fn config_with_model(provider: ProviderId, name: &str) -> AppConfig {

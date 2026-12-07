@@ -9,6 +9,10 @@
 //!
 //! Skipped automatically on non-macOS platforms or when `sandbox-exec` is not
 //! available.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::fs;
 

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use camino_tempfile::tempdir;
 use chrono::{DateTime, Utc};
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{Conversation, ConversationId};
 use jp_printer::{OutputFormat, Printer, SharedBuffer};
@@ -27,6 +28,7 @@ fn setup(title: &str, format: OutputFormat) -> (Ctx, SharedBuffer, ConversationH
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let id = ConversationId::try_from(
@@ -86,6 +88,7 @@ fn json_lists_where_the_conversation_is_stored() {
         AppConfig::new_test(),
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     show().run(&mut ctx, vec![handle]).unwrap();

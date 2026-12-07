@@ -544,16 +544,6 @@ impl Printer {
         task
     }
 
-    /// Get a writer that prints to the `out` stream.
-    #[must_use]
-    pub const fn out_writer(&self) -> PrinterWriter<'_> {
-        PrinterWriter {
-            printer: self,
-            target: PrintTarget::Out,
-            origin: PrintOrigin::Content,
-        }
-    }
-
     /// Get a writer that prints to the `err` stream.
     #[must_use]
     pub const fn err_writer(&self) -> PrinterWriter<'_> {

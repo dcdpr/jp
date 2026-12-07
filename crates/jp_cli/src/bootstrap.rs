@@ -175,19 +175,6 @@ impl ExecutionContext {
             cwd_root.to_string().bold().grey(),
         ))
     }
-
-    /// An execution context for a test-constructed workspace: as if `jp` was
-    /// launched from the workspace root itself.
-    #[cfg(test)]
-    pub(crate) fn for_workspace(workspace: &Workspace) -> Self {
-        Self {
-            launch_cwd: workspace.root().to_owned(),
-            root: workspace.root().to_owned(),
-            cwd_root: Some(workspace.root().to_owned()),
-            child_cwd: None,
-            source: RootSource::Cwd,
-        }
-    }
 }
 
 /// Resolve the execution context for this invocation.
@@ -604,5 +591,4 @@ fn same_dir(a: &Utf8Path, b: &Utf8Path) -> bool {
 }
 
 #[cfg(test)]
-#[path = "bootstrap_tests.rs"]
 mod tests;

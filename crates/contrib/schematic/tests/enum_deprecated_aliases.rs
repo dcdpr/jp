@@ -2,6 +2,10 @@
 //!
 //! A deprecated alias keeps old input parsing, and stays out of everything the
 //! type advertises, so nothing offers it to a new user.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::str::FromStr as _;
 
