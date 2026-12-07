@@ -139,8 +139,7 @@ impl Query {
         let tools = executor_source.advertised();
         let tool_coordinator =
             ToolCoordinator::new(cfg.conversation.tools.clone(), Box::new(executor_source))
-                .with_interrupt(cfg.interrupt.tool_call.clone())
-                .with_response_ceiling(provider.tool_response_ceiling(&model));
+                .with_interrupt(cfg.interrupt.tool_call.clone());
         let prompt_backend = Arc::new(TerminalPromptBackend);
 
         let result = Box::pin(run_turn_loop(

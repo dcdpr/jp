@@ -1,5 +1,5 @@
 use camino::Utf8PathBuf;
-use jp_config::assistant::tool_choice::ToolChoice;
+use jp_config::{assistant::tool_choice::ToolChoice, types::byte_size::ByteSize};
 use jp_conversation::thread::Thread;
 use jp_tool::{InvocationContext, ToolDefinition};
 use url::Url;
@@ -40,6 +40,13 @@ pub struct QueryStream {
     pub events: EventStream,
     /// Whether tool calls are submitted by JP or by the external agent.
     pub execution: ToolExecution,
+    /// The largest tool response, in bytes, the route serving this request
+    /// delivers to the model intact.
+    ///
+    /// `None` when the route passes tool responses through whatever their size.
+    /// The Host truncates each tool response to the smaller of this and the
+    /// tool's configured `size_threshold`.
+    pub tool_response_ceiling: Option<ByteSize>,
 }
 
 /// Whether the provider may drop input to make a request fit the model's

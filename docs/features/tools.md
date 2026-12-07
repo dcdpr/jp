@@ -294,6 +294,10 @@ Use `options` for behavior that the user selects and the model must not change.
 
 JP caps each tool response recorded in the conversation and sent to the
 assistant at `size_threshold` (default: `256KB`).
+The limit counts the response's text.
+Images and other non-text content in an MCP result are not measured; when the
+text is truncated, they are dropped along with it.
+
 Responses exceeding this limit are truncated with a marker showing the original
 and truncated sizes:
 
@@ -301,8 +305,9 @@ and truncated sizes:
 ... [truncated, 623.0 KB → 256.0 KB]
 ```
 
-The terminal still displays the full response, and JP prints a notice to stderr
-showing how much was sent:
+Terminal output is unaffected: the tool's `style` settings decide how much of
+the original response is shown or linked.
+JP prints a notice to stderr showing how much was sent:
 
 ```text
 fs_list_files: sent 256.0 KB of 3.1 MB to the assistant (size_threshold)
@@ -324,8 +329,12 @@ Accepted values are a binary size (`"512KB"`, `"1MB"`), a byte count, or
 JP rejects values below `"1KB"`; set `result = "skip"` to omit a tool's
 response.
 
-When the active provider enforces a lower limit than `size_threshold`, the
-provider limit applies instead, even when `size_threshold = "unlimited"`.
+When the provider route serving a request enforces a lower limit than
+`size_threshold`, the provider limit applies instead, even when `size_threshold
+= "unlimited"`.
+The limit follows the route: if JP switches credentials mid-turn, for example
+from a subscription to an API key, responses after the switch are held to the
+new route's limit.
 On the Anthropic subscription ACP flow, Claude Code keeps at most 500,000
 characters inline per tool result, so JP enforces a 500,000-byte ceiling.
 The stderr notice identifies which limit applied: `size_threshold` or `provider

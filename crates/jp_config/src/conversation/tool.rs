@@ -429,11 +429,14 @@ pub struct ToolsDefaultsConfig {
     /// `"unlimited"`.
     /// Values below `"1KB"` are rejected.
     ///
+    /// The limit counts the response's text; images and other non-text content
+    /// are not measured, and are dropped when the text is truncated.
+    ///
     /// Responses exceeding this limit are truncated with a marker showing the
     /// original size, and a notice is printed to stderr.
-    /// The terminal still displays the full response.
-    /// If the active provider enforces a lower limit, that limit applies
-    /// instead.
+    /// Terminal output is unaffected: the tool's `style` settings decide how
+    /// much of the original response is shown or linked.
+    /// If the provider enforces a lower limit, that limit applies instead.
     ///
     /// Applies to every tool that doesn't set its own
     /// `conversation.tools.<name>.size_threshold`.

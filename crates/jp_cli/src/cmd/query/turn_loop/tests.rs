@@ -36,6 +36,7 @@ use jp_config::{
     interrupt::ToolInterruptAction,
     model::id::{self, ProviderId},
     style::window_rows::{RowCount, WindowRows},
+    types::byte_size::ByteSize,
 };
 use jp_conversation::{
     Conversation, ConversationEvent,
@@ -54,7 +55,7 @@ use jp_llm::{
     event::{Event, EventMatcher, EventPatch, FinishReason, NoticeSink, PatchAction},
     model::ModelDetails,
     provider::mock::MockProvider,
-    query::ChatQuery,
+    query::{ChatQuery, QueryContext, QueryStream, ToolExecution},
 };
 use jp_mcp::{
     Client,
@@ -3787,12 +3788,86 @@ fn sized_tool_config(size_threshold: &str) -> ToolConfig {
     }
 }
 
-/// Run one turn in which the assistant calls `mock_tool` once, configured with
-/// `size_threshold`, and the tool returns `"a"` repeated `bytes` times.
+/// A [`SequentialMockProvider`] whose requests report a tool response ceiling,
+/// the way a provider does when a credential switch moves a turn to another
+/// route.
+///
+/// `ceilings[n]` is what the `n`th request reports.
+struct RoutedMockProvider {
+    inner: SequentialMockProvider,
+    ceilings: Vec<Option<ByteSize>>,
+    starts: AtomicUsize,
+}
+
+impl RoutedMockProvider {
+    /// The assistant calls `mock_tool` once per entry in `ceilings`, then
+    /// answers.
+    fn calling_once_per_request(ceilings: Vec<Option<ByteSize>>) -> Self {
+        let mut responses = (0..ceilings.len())
+            .map(|n| {
+                vec![
+                    Event::tool_call_start(0, format!("call_{n}"), "mock_tool".to_owned()),
+                    Event::flush(0),
+                    Event::Finished(FinishReason::Completed),
+                ]
+            })
+            .collect::<Vec<_>>();
+        responses.push(final_message_events("Read them."));
+
+        Self {
+            inner: SequentialMockProvider {
+                responses,
+                call_index: AtomicUsize::new(0),
+                model: ModelDetails::empty(id::ModelIdConfig {
+                    provider: ProviderId::Test,
+                    name: "routed-mock".parse().expect("valid name"),
+                }),
+            },
+            ceilings,
+            starts: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl jp_llm::Provider for RoutedMockProvider {
+    async fn model_details(&self, name: &id::Name) -> Result<ModelDetails, LlmError> {
+        jp_llm::Provider::model_details(&self.inner, name).await
+    }
+
+    async fn models(&self) -> Result<Vec<ModelDetails>, LlmError> {
+        jp_llm::Provider::models(&self.inner).await
+    }
+
+    async fn chat_completion_stream(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+    ) -> Result<EventStream, LlmError> {
+        jp_llm::Provider::chat_completion_stream(&self.inner, model, query).await
+    }
+
+    async fn start_query(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+        _context: QueryContext,
+    ) -> Result<QueryStream, LlmError> {
+        let index = self.starts.fetch_add(1, Ordering::SeqCst);
+        Ok(QueryStream {
+            events: jp_llm::Provider::chat_completion_stream(&self.inner, model, query).await?,
+            execution: ToolExecution::Caller,
+            tool_response_ceiling: self.ceilings.get(index).copied().flatten(),
+        })
+    }
+}
+
+/// Run one turn against `provider`, with `mock_tool` configured with
+/// `size_threshold` and returning `"a"` repeated `bytes` times on every call.
 ///
 /// Returns the tool responses the conversation recorded, and the truncation
 /// notices printed to stderr.
 async fn run_turn_with_tool_output(
+    provider: Arc<dyn DynProvider>,
     size_threshold: &str,
     bytes: usize,
 ) -> (Vec<ToolCallResponse>, Vec<String>) {
@@ -3819,11 +3894,6 @@ async fn run_turn_with_tool_output(
         .create_and_lock_conversation(Conversation::default(), Arc::new(config.clone()), None)
         .unwrap();
 
-    let provider: Arc<dyn DynProvider> = Arc::new(SequentialMockProvider::with_tool_then_message(
-        "call_big",
-        "mock_tool",
-        "Read the start of it.",
-    ));
     let model = provider
         .model_details(&"test-model".parse().unwrap())
         .await
@@ -3882,7 +3952,15 @@ async fn run_turn_with_tool_output(
 async fn an_oversized_tool_response_is_persisted_truncated() {
     let (responses, notices) = Box::pin(timeout(
         Duration::from_secs(5),
-        run_turn_with_tool_output("1KB", 5000),
+        run_turn_with_tool_output(
+            Arc::new(SequentialMockProvider::with_tool_then_message(
+                "call_big",
+                "mock_tool",
+                "Read the start of it.",
+            )),
+            "1KB",
+            5000,
+        ),
     ))
     .await
     .expect("Test timed out");
@@ -3895,6 +3973,67 @@ async fn an_oversized_tool_response_is_persisted_truncated() {
     );
     assert_eq!(notices, vec![
         "mock_tool: sent 1.0 KB of 4.8 KB to the assistant (size_threshold)"
+    ]);
+}
+
+/// A credential switch mid-turn can move the turn from a route with a ceiling
+/// to one without: the responses after the switch are no longer held to the
+/// ceiling the turn started with.
+#[tokio::test]
+async fn a_route_without_a_ceiling_lifts_the_previous_requests_ceiling() {
+    let provider =
+        RoutedMockProvider::calling_once_per_request(vec![Some(ByteSize::from_bytes(2048)), None]);
+
+    let (responses, notices) = Box::pin(timeout(
+        Duration::from_secs(5),
+        run_turn_with_tool_output(Arc::new(provider), "unlimited", 5000),
+    ))
+    .await
+    .expect("Test timed out");
+
+    let marker = "\n... [truncated, 4.8 KB → 2.0 KB]";
+    assert_eq!(
+        responses
+            .iter()
+            .map(ToolCallResponse::content)
+            .collect::<Vec<_>>(),
+        vec![
+            format!("{}{marker}", "a".repeat(2048 - marker.len())),
+            "a".repeat(5000),
+        ]
+    );
+    assert_eq!(notices, vec![
+        "mock_tool: sent 2.0 KB of 4.8 KB to the assistant (provider limit)"
+    ]);
+}
+
+/// The reverse switch: a turn that started on a route without a ceiling and
+/// moves to one with a ceiling is held to it from the next request on.
+#[tokio::test]
+async fn a_route_with_a_ceiling_applies_from_its_first_request() {
+    let provider =
+        RoutedMockProvider::calling_once_per_request(vec![None, Some(ByteSize::from_bytes(2048))]);
+
+    let (responses, notices) = Box::pin(timeout(
+        Duration::from_secs(5),
+        run_turn_with_tool_output(Arc::new(provider), "unlimited", 5000),
+    ))
+    .await
+    .expect("Test timed out");
+
+    let marker = "\n... [truncated, 4.8 KB → 2.0 KB]";
+    assert_eq!(
+        responses
+            .iter()
+            .map(ToolCallResponse::content)
+            .collect::<Vec<_>>(),
+        vec![
+            "a".repeat(5000),
+            format!("{}{marker}", "a".repeat(2048 - marker.len())),
+        ]
+    );
+    assert_eq!(notices, vec![
+        "mock_tool: sent 2.0 KB of 4.8 KB to the assistant (provider limit)"
     ]);
 }
 

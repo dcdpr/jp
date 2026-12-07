@@ -91,6 +91,12 @@ const MAX_EXPLICIT_CACHE_CONTROL_COUNT: usize = 3;
 /// <https://code.claude.com/docs/en/mcp#raise-the-limit-for-a-specific-tool>
 const ACP_MAX_RESULT_CHARS: u64 = 500_000;
 
+/// The tool response ceiling a request on the ACP flow reports.
+///
+/// Every UTF-8 character is at least one byte, so a byte limit of
+/// [`ACP_MAX_RESULT_CHARS`] guarantees at most that many characters.
+const ACP_TOOL_RESPONSE_CEILING: ByteSize = ByteSize::from_bytes(ACP_MAX_RESULT_CHARS);
+
 /// Fallback `max_tokens` sent when neither configuration nor [`ModelDetails`]
 /// specifies an output limit.
 ///
@@ -436,13 +442,6 @@ impl Provider for Anthropic {
         Map::new()
     }
 
-    fn tool_response_ceiling(&self, model: &ModelDetails) -> Option<ByteSize> {
-        // Every UTF-8 character is at least one byte, so a byte limit of N
-        // guarantees at most N characters.
-        self.routes_through_acp(model)
-            .then_some(ByteSize::from_bytes(ACP_MAX_RESULT_CHARS))
-    }
-
     async fn start_query(
         &self,
         model: &ModelDetails,
@@ -458,11 +457,13 @@ impl Provider for Anthropic {
                 execution: ToolExecution::Agent {
                     correlation_key: "claudecode/toolUseId",
                 },
+                tool_response_ceiling: Some(ACP_TOOL_RESPONSE_CEILING),
             });
         }
         Ok(QueryStream {
             events: self.chat_completion_stream(model, query).await?,
             execution: ToolExecution::Caller,
+            tool_response_ceiling: None,
         })
     }
     async fn model_details(&self, name: &Name) -> Result<ModelDetails> {

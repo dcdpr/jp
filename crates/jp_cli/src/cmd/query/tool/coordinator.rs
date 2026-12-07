@@ -673,7 +673,8 @@ pub struct ToolCoordinator {
     tools_config: ToolsConfig,
     interrupt_config: ToolInterruptConfig,
     executor_source: Box<dyn ExecutorSource>,
-    /// Maximum tool response size the active provider delivers intact.
+    /// Maximum tool response size the route serving the current request
+    /// delivers intact.
     response_ceiling: Option<ByteSize>,
     /// Error responses for calls settled by [`reject`], keyed by tool call ID.
     ///
@@ -727,14 +728,12 @@ impl ToolCoordinator {
         self
     }
 
-    /// Cap every tool response at `ceiling` bytes regardless of the tool's
-    /// `size_threshold`.
+    /// Cap every tool response from now on at `ceiling` bytes regardless of the
+    /// tool's `size_threshold`.
     ///
     /// Pass `None` to enforce only each tool's `size_threshold`.
-    #[must_use]
-    pub fn with_response_ceiling(mut self, ceiling: Option<ByteSize>) -> Self {
+    pub fn set_response_ceiling(&mut self, ceiling: Option<ByteSize>) {
         self.response_ceiling = ceiling;
-        self
     }
 
     /// Drain accumulated rendered argument content.
@@ -1428,9 +1427,8 @@ impl ToolCoordinator {
     /// Truncate each response that exceeds its effective limit and print a
     /// notice to stderr for each truncated response.
     ///
-    /// The terminal has already rendered each result in full, so the notice
-    /// reports the difference between what was displayed and what the assistant
-    /// receives.
+    /// Rendering has already used the original response, so the notice reports
+    /// what the assistant receives instead.
     fn cap_reviews(
         &self,
         reviews: &mut IndexMap<String, Review>,

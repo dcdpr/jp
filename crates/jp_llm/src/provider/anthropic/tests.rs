@@ -66,8 +66,8 @@ fn model_served_by_subscription(subscription: bool) -> ModelDetails {
 }
 
 // Claude Code replaces a result longer than `anthropic/maxResultSizeChars` with
-// a file the model cannot read, so JP's ceiling must match the advertised
-// value.
+// a file the model cannot read, so the ceiling an ACP request reports must match
+// the value advertised to Claude Code.
 #[test]
 fn the_acp_route_caps_tool_responses_at_the_size_it_advertises() {
     let provider = provider_with_flow(SubscriptionFlow::Acp);
@@ -77,27 +77,23 @@ fn the_acp_route_caps_tool_responses_at_the_size_it_advertises() {
         Provider::mcp_tool_metadata(&provider, &model),
         Map::from_iter([("anthropic/maxResultSizeChars".into(), 500_000.into())])
     );
-    assert_eq!(
-        Provider::tool_response_ceiling(&provider, &model),
-        Some(ByteSize::from_bytes(500_000))
-    );
+    assert_eq!(ACP_TOOL_RESPONSE_CEILING, ByteSize::from_bytes(500_000));
 }
 
 #[test]
-fn the_api_route_leaves_tool_responses_to_the_size_threshold() {
+fn the_api_route_advertises_no_result_size() {
     let provider = provider_with_flow(SubscriptionFlow::Acp);
     let model = model_served_by_subscription(false);
 
     assert_eq!(Provider::mcp_tool_metadata(&provider, &model), Map::new());
-    assert_eq!(Provider::tool_response_ceiling(&provider, &model), None);
 }
 
 #[test]
-fn the_direct_subscription_flow_leaves_tool_responses_to_the_size_threshold() {
+fn the_direct_subscription_flow_advertises_no_result_size() {
     let provider = provider_with_flow(SubscriptionFlow::Direct);
     let model = model_served_by_subscription(true);
 
-    assert_eq!(Provider::tool_response_ceiling(&provider, &model), None);
+    assert_eq!(Provider::mcp_tool_metadata(&provider, &model), Map::new());
 }
 
 #[test(tokio::test)]

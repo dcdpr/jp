@@ -2259,11 +2259,11 @@ async fn a_result_within_the_threshold_is_delivered_whole() {
 /// ceiling.
 #[tokio::test]
 async fn an_unlimited_tool_is_held_to_the_providers_ceiling() {
-    let coordinator = ToolCoordinator::new(
+    let mut coordinator = ToolCoordinator::new(
         sized_tools(ResultMode::Allow, "unlimited"),
         Box::new(big_tool_returning("a".repeat(5000))),
-    )
-    .with_response_ceiling(Some(ByteSize::from_bytes(2048)));
+    );
+    coordinator.set_response_ceiling(Some(ByteSize::from_bytes(2048)));
 
     let (result, stderr) = drive_big_tool(coordinator, MockPromptBackend::new()).await;
 

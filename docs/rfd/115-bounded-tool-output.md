@@ -145,8 +145,9 @@ notice is printed for it.
 
 Because truncation happens at the end of the phase, both `render_result` and the
 edit prompt receive the full untruncated response.
-The terminal's full-content temp file and the user's editor retain the trailing
-output that is omitted from the assistant's context.
+The user's editor, and the terminal's full-content temp file when
+`results_file_link` is enabled, retain the trailing output that is omitted from
+the assistant's context.
 
 ### Provider Ceilings
 
@@ -160,9 +161,10 @@ result ends the turn with a stream error.
 With that annotation set, `MAX_MCP_OUTPUT_TOKENS` no longer applies to text
 results, so the character limit is the only per-result limit.
 
-A provider declares its limit through `Provider::tool_response_ceiling(model)`,
-beside `Provider::mcp_tool_metadata(model)`, which advertises the same limit to
-Claude Code.
+A provider declares its limit on each request it starts: `QueryStream` carries
+`tool_response_ceiling` beside `execution`, the tool-dispatch contract of the
+route serving that request.
+`Provider::mcp_tool_metadata(model)` advertises the same limit to Claude Code.
 Both derive from one constant in the Anthropic provider, so the size JP enforces
 cannot drift from the size it advertises.
 The ceiling is in bytes: every UTF-8 character is at least one byte, so a
@@ -170,9 +172,12 @@ The ceiling is in bytes: every UTF-8 character is at least one byte, so a
 Every other provider, and the Anthropic API-key and direct subscription flows,
 return `None`.
 
-The turn passes the ceiling to the coordinator
-(`ToolCoordinator::with_response_ceiling`), which caps each response at the
-smaller of the tool's `size_threshold` and the ceiling.
+The ceiling belongs to the route, not the model: a credential chain can switch a
+turn from the ACP flow to an API key, or back, between requests.
+The turn loop passes each request's ceiling to the coordinator
+(`ToolCoordinator::set_response_ceiling`) alongside its execution contract, and
+the coordinator caps each response at the smaller of the tool's `size_threshold`
+and the ceiling in effect.
 `size_threshold = "unlimited"` disables JP's limit but not the provider's
 ceiling.
 The ceiling also applies to responses without a tool configuration, which have
@@ -410,9 +415,9 @@ mismatch.
 This phase can merge independently; phase 3 depends on it.
 
 **Phase 3: Configurable per-tool cap and provider ceiling.** Add
-`Provider::tool_response_ceiling`, returning the ACP limit from the same
-constant as `anthropic/maxResultSizeChars`, and pass it to the coordinator when
-the turn starts.
+`QueryStream::tool_response_ceiling`, set by the ACP route from the same
+constant as `anthropic/maxResultSizeChars`, and pass it to the coordinator with
+each request's execution contract.
 Cap each review at the smaller of its tool's `size_threshold` and the ceiling
 when `ToolCoordinator::finish` assembles `ExecutionResult::reviews`.
 Add coordinator tests through `finish` using `MockExecutor`: an oversized result
@@ -420,7 +425,8 @@ under `ResultMode::Allow`, an oversized edit under `ResultMode::Edit`, and an
 `"unlimited"` tool held to a provider ceiling.
 Each asserts the exact truncated response (including the marker) and the exact
 notice line.
-A turn-loop test asserts that the conversation persists the truncated response.
+A turn-loop test asserts that the conversation persists the truncated response,
+and two more switch the ceiling between requests of one turn, in each direction.
 Depends on phases 1 and 2.
 
 **Phase 4: Raise tool-local caps.** Remove or raise `MAX_EXPANDED_BYTES` in

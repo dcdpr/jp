@@ -23,7 +23,6 @@ use google::Google;
 use jp_config::{
     model::id::{Name, ProviderId},
     providers::llm::LlmProviderConfig,
-    types::byte_size::ByteSize,
 };
 use jp_tool::schema::{Node, has_unconstrained_node};
 use llamacpp::Llamacpp;
@@ -65,15 +64,6 @@ pub trait Provider: Send + Sync {
         Map::new()
     }
 
-    /// Maximum tool response size the provider delivers to `model` intact.
-    ///
-    /// Returns `None` when the provider imposes no per-response limit.
-    /// The Host truncates each tool response to the smaller of this ceiling and
-    /// the tool's configured `size_threshold`.
-    fn tool_response_ceiling(&self, _model: &ModelDetails) -> Option<ByteSize> {
-        None
-    }
-
     /// Start a request with Host resources for provider-owned tool
     /// continuation.
     /// API providers use the ordinary response stream and caller-side dispatch.
@@ -87,6 +77,7 @@ pub trait Provider: Send + Sync {
             Ok(QueryStream {
                 events: self.chat_completion_stream(model, query).await?,
                 execution: ToolExecution::Caller,
+                tool_response_ceiling: None,
             })
         }
     }
@@ -120,8 +111,6 @@ pub trait Provider: Send + Sync {
 pub trait DynProvider: Send + Sync {
     fn mcp_tool_metadata(&self, model: &ModelDetails) -> Map<String, Value>;
 
-    fn tool_response_ceiling(&self, model: &ModelDetails) -> Option<ByteSize>;
-
     fn start_query<'a>(
         &'a self,
         model: &'a ModelDetails,
@@ -143,10 +132,6 @@ pub trait DynProvider: Send + Sync {
 impl<T: Provider> DynProvider for T {
     fn mcp_tool_metadata(&self, model: &ModelDetails) -> Map<String, Value> {
         Provider::mcp_tool_metadata(self, model)
-    }
-
-    fn tool_response_ceiling(&self, model: &ModelDetails) -> Option<ByteSize> {
-        Provider::tool_response_ceiling(self, model)
     }
 
     fn start_query<'a>(
