@@ -2,13 +2,15 @@
 //!
 //! A region background is the fill behind a run of rows — the shading a
 //! reasoning block sits in, the tint a status row is drawn against.
-//! It is described by two things: the SGR parameter that sets the colour, and
-//! how far along each row the colour extends.
+//! It is described by two things: its colour, and how far along each row the
+//! colour extends.
 //!
 //! [`line_fill`] is the one place that second question is answered, so every
 //! writer that maintains a background agrees on what a filled row looks like.
 
 use std::borrow::Cow;
+
+use crate::color::Color;
 
 /// How a default background colour fills each line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,11 +29,20 @@ pub enum BackgroundFill {
 /// controlling how far it extends on each line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DefaultBackground {
-    /// SGR background parameter, e.g. `"48;5;236"` or `"48;2;80;73;69"`.
-    pub param: String,
+    /// The colour of the background.
+    pub color: Color,
 
     /// How far the background extends on each line.
     pub fill: BackgroundFill,
+}
+
+impl DefaultBackground {
+    /// The SGR parameter that sets the background, e.g. `"48;5;236"` or
+    /// `"48;2;80;73;69"`.
+    #[must_use]
+    pub fn param(&self) -> String {
+        self.color.bg_param()
+    }
 }
 
 /// The text that extends a background from `column` to the end of the line.

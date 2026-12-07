@@ -1,4 +1,4 @@
-use jp_term::background::BackgroundFill;
+use jp_term::{background::BackgroundFill, color::Color};
 
 use super::*;
 use crate::region::OutputLines;
@@ -1108,7 +1108,7 @@ fn output_held_by_a_prompt_is_not_lost_at_shutdown() {
 /// A full-width reasoning-region background.
 fn shaded_region() -> DefaultBackground {
     DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Terminal,
     }
 }

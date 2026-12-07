@@ -17,6 +17,8 @@ use jp_printer::{OutputFormat, PrintableExt as _, Printer};
 use serde_json::Value;
 use tracing::warn;
 
+use crate::format::markdown::style_sheet;
+
 /// Where a print goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stream {
@@ -72,7 +74,7 @@ pub(crate) fn render(print: &PrintMessage, format: OutputFormat, style: &Markdow
         } else {
             None
         })
-        .style_sheet(crate::format::markdown_style_sheet(style));
+        .style_sheet(style_sheet(style));
 
     Emit::Text(match print.format.as_str() {
         "plain" => print.text.clone(),
