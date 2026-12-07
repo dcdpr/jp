@@ -157,12 +157,6 @@ impl RateLimitInfo {
     }
 }
 
-/// Tracing target for diagnostics that must reach JP's trace log.
-///
-/// The log drops this module's own target, which traces every SDK message in
-/// full.
-const DIAGNOSTICS_TARGET: &str = "jp_llm::provider::anthropic::acp";
-
 /// Return whether `scope` names a subscription usage window: `five_hour`,
 /// `seven_day`, or a per-family variant such as `seven_day_fable`.
 fn is_usage_window(scope: &str) -> bool {
@@ -478,11 +472,7 @@ impl State {
         }
         match notification.message {
             SdkMessage::RateLimitEvent { rate_limit_info } => {
-                debug!(
-                    target: DIAGNOSTICS_TARGET,
-                    ?rate_limit_info,
-                    "Claude Code rate limit event"
-                );
+                debug!(?rate_limit_info, "Claude Code rate limit event");
                 match rate_limit_info.rejection() {
                     Some(error) => Err(error),
                     None => Ok(vec![]),
@@ -543,7 +533,6 @@ impl State {
                         .join("\n");
                     if error == "rate_limit" {
                         debug!(
-                            target: DIAGNOSTICS_TARGET,
                             detail,
                             "Claude Code reported a rate limit; waiting for its usage window"
                         );

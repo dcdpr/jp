@@ -6,8 +6,9 @@ use std::{
 
 use serde_json::json;
 use tracing::{
-    Event as TracingEvent, Subscriber,
+    Event as TracingEvent, Level, Subscriber,
     field::{Field, Visit},
+    subscriber::with_default,
 };
 use tracing_subscriber::{
     Layer,
@@ -127,9 +128,9 @@ fn a_rejection_outside_a_usage_window_does_not_exhaust_the_subscription() {
     assert_eq!(events, vec![]);
 }
 
-/// Captures `(target, message)` pairs from tracing events.
+/// Captures `(level, message)` pairs from this module's tracing events.
 #[derive(Clone, Default)]
-struct MessageCapture(Arc<Mutex<Vec<(String, String)>>>);
+struct MessageCapture(Arc<Mutex<Vec<(Level, String)>>>);
 
 struct MessageVisitor(String);
 
@@ -143,22 +144,25 @@ impl Visit for MessageVisitor {
 
 impl<S: Subscriber> Layer<S> for MessageCapture {
     fn on_event(&self, event: &TracingEvent<'_>, _: Context<'_, S>) {
+        if event.metadata().target() != "jp_llm::provider::anthropic::acp::protocol" {
+            return;
+        }
         let mut visitor = MessageVisitor(String::new());
         event.record(&mut visitor);
         self.0
             .lock()
             .unwrap()
-            .push((event.metadata().target().to_owned(), visitor.0));
+            .push((*event.metadata().level(), visitor.0));
     }
 }
 
-// JP's trace log drops this module's target, which traces whole SDK messages,
-// so the rate-limit diagnostics name the parent module to stay in the log.
+// JP's trace log keeps this module's debug events and drops its trace events,
+// which carry whole SDK messages.
 #[test]
-fn rate_limit_diagnostics_are_logged_outside_the_filtered_module() {
+fn rate_limit_diagnostics_are_logged_at_debug() {
     let capture = MessageCapture::default();
     let subscriber = registry().with(capture.clone());
-    tracing::subscriber::with_default(subscriber, || {
+    with_default(subscriber, || {
         let mut state = state();
         state.sdk(notification(json!({"type":"assistant","error":"rate_limit","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've reached your Fable limit."}]}}))).unwrap();
         state.sdk(notification(json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_fable"}}))).unwrap_err();
@@ -169,12 +173,15 @@ fn rate_limit_diagnostics_are_logged_outside_the_filtered_module() {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(target, _)| target == "jp_llm::provider::anthropic::acp")
-        .map(|(_, message)| message.clone())
+        .filter(|(level, _)| *level != Level::TRACE)
+        .cloned()
         .collect::<Vec<_>>();
     assert_eq!(diagnostics, vec![
-        "Claude Code reported a rate limit; waiting for its usage window",
-        "Claude Code rate limit event",
+        (
+            Level::DEBUG,
+            "Claude Code reported a rate limit; waiting for its usage window".to_owned()
+        ),
+        (Level::DEBUG, "Claude Code rate limit event".to_owned()),
     ]);
 }
 

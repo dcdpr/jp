@@ -1347,6 +1347,36 @@ fn logs_to_stderr(
     !quiet && (verbose > 0 || log_filter.is_some() || log_file.is_some_and(|f| f == "-"))
 }
 
+/// Directives for everything except JP's own crates, which are logged in full.
+const REASONABLE_MORE: &[&str] = &[
+    "trace",
+    "h2=off",
+    "hyper_util=off",
+    "ignore=off",
+    "mio=off",
+    "reqwest=off",
+    "rustls=off",
+    "tokio=off",
+    "process_wrap=off",
+    "rmcp=off",
+    "schematic=off",
+    // The ACP protocol module traces every Claude Code SDK message in full;
+    // its debug events are kept.
+    "jp_llm::provider::anthropic::acp::protocol=debug",
+];
+
+/// The filter for the trace log file: JP's crates and plugins at `trace`, other
+/// targets as [`REASONABLE_MORE`] sets them.
+fn file_log_filter() -> String {
+    let mut directives = vec![REASONABLE_MORE.join(",")];
+    for krate in JP_CRATES {
+        directives.push(format!("jp_{krate}=trace"));
+    }
+    // Plugin stderr and protocol log messages.
+    directives.push("plugin=trace".to_owned());
+    directives.join(",")
+}
+
 fn configure_logging(
     verbose: u8,
     quiet: bool,
@@ -1372,29 +1402,8 @@ fn configure_logging(
         level = LevelFilter::OFF;
     }
 
-    let reasonable_more = [
-        "trace",
-        "h2=off",
-        "hyper_util=off",
-        "ignore=off",
-        "mio=off",
-        "reqwest=off",
-        "rustls=off",
-        "tokio=off",
-        "process_wrap=off",
-        "rmcp=off",
-        "schematic=off",
-        "jp_llm::provider::anthropic::acp::protocol=off",
-    ];
-
     // File layer: always captures full trace for post-mortem debugging.
-    let mut file_filter = vec![reasonable_more.to_vec().join(",")];
-    for krate in JP_CRATES {
-        file_filter.push(format!("jp_{krate}=trace"));
-    }
-    // Plugin stderr and protocol log messages.
-    file_filter.push("plugin=trace".to_owned());
-    let file_env_filter = tracing_subscriber::EnvFilter::new(file_filter.join(","));
+    let file_env_filter = tracing_subscriber::EnvFilter::new(file_log_filter());
 
     // An explicit `--log-file <path>` pins the trace log to that path;
     // otherwise it goes to a delete-on-drop temp file that is only kept when the
@@ -1426,7 +1435,7 @@ fn configure_logging(
     if log_to_stderr {
         let mut term_filter: Vec<_> = match more {
             0 => vec!["off".to_owned()],
-            1 => vec![reasonable_more.to_vec().join(",")],
+            1 => vec![REASONABLE_MORE.join(",")],
             _ => vec!["trace".to_owned()],
         };
         for krate in JP_CRATES {
