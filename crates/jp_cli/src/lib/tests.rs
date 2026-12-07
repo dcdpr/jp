@@ -49,9 +49,8 @@ impl<S: Subscriber> Layer<S> for Levels {
     }
 }
 
-// The ACP protocol module traces every Claude Code SDK message in full, which
-// the trace log leaves out; its debug events, such as how a rate limit was
-// reported, belong in the log.
+// The ACP protocol module traces full Claude Code SDK messages, which the
+// trace log omits; debug events (such as rate-limit reports) are kept.
 #[test]
 fn the_trace_log_keeps_acp_protocol_debug_events_but_not_its_message_dump() {
     let levels = Levels::default();

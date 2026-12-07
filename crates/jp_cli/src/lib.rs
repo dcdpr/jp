@@ -1347,7 +1347,7 @@ fn logs_to_stderr(
     !quiet && (verbose > 0 || log_filter.is_some() || log_file.is_some_and(|f| f == "-"))
 }
 
-/// Directives for everything except JP's own crates, which are logged in full.
+/// Default tracing directives for third-party crates and noisy JP modules.
 const REASONABLE_MORE: &[&str] = &[
     "trace",
     "h2=off",
@@ -1360,13 +1360,13 @@ const REASONABLE_MORE: &[&str] = &[
     "process_wrap=off",
     "rmcp=off",
     "schematic=off",
-    // The ACP protocol module traces every Claude Code SDK message in full;
-    // its debug events are kept.
+    // Keep debug events from the ACP protocol module while suppressing its
+    // full SDK message trace dump.
     "jp_llm::provider::anthropic::acp::protocol=debug",
 ];
 
-/// The filter for the trace log file: JP's crates and plugins at `trace`, other
-/// targets as [`REASONABLE_MORE`] sets them.
+/// Build the trace log file filter: JP crates and plugins at `trace`, plus
+/// [`REASONABLE_MORE`].
 fn file_log_filter() -> String {
     let mut directives = vec![REASONABLE_MORE.join(",")];
     for krate in JP_CRATES {

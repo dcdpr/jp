@@ -172,11 +172,12 @@ pub enum Error {
 }
 
 impl Error {
-    /// Whether a login's status check rejected it for a reason that signing in
-    /// again fixes: signed out, not a Claude account, or no subscription plan.
+    /// Return whether this error is a login rejection that signing in again can
+    /// fix: signed out, not a Claude account, or no subscription plan.
     ///
-    /// A rejection that needs a change to Claude Code's settings (an API key or
-    /// a third-party provider) does not, and neither does any other failure.
+    /// Returns `false` for rejections that require changing Claude Code's
+    /// settings (an API key or a third-party provider) and for all other
+    /// errors.
     pub(super) fn needs_relogin(&self) -> bool {
         matches!(self, Self::LoginRejected {
             reason: Rejection::SignedOut | Rejection::NotClaudeAccount | Rejection::NoPlan,

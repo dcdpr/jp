@@ -286,18 +286,18 @@ impl Anthropic {
     }
 
     /// Resolve the credential for `model`, skipping ACP logins that need
-    /// signing in again (see [`Self::usable`]).
+    /// re-login (see [`Self::usable`]).
     async fn resolve_usable(&self, model: &str) -> Result<resolve::Attempt> {
         self.usable(self.resolve(model).await?, model).await
     }
 
-    /// Check an ACP attempt's login, advancing past logins that need signing in
-    /// again and marking each for re-login, so later requests skip it too.
+    /// Verify an ACP attempt's login, advancing past logins that need re-login.
     ///
-    /// An HTTP attempt is returned unchecked.
-    /// Adapter and version failures, a login rejected for a reason a new
-    /// sign-in does not fix, and a chain with nothing left to try fail with the
-    /// check's error.
+    /// Marks each skipped login for re-login so later requests skip it without
+    /// re-checking.
+    /// HTTP attempts are returned unchanged.
+    /// Returns the check error on adapter or version failures, rejections that
+    /// re-login cannot fix, or an exhausted credential chain.
     async fn usable(&self, mut attempt: resolve::Attempt, model: &str) -> Result<resolve::Attempt> {
         loop {
             let Route::Acp(directory) = &attempt.route else {

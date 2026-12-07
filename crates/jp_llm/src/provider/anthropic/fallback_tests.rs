@@ -215,8 +215,8 @@ async fn a_query_on_a_signed_out_login_continues_with_the_api_key() {
     assert!(profiles["sub"].needs_relogin);
 }
 
-// A login that a new sign-in does not fix stays terminal and unmarked: marking
-// it for re-login would point the user at the wrong remedy.
+// A rejection that re-login cannot fix stays terminal and unmarked, so JP does
+// not point the user at the wrong remedy.
 #[tokio::test]
 async fn a_login_rejected_for_its_settings_does_not_fall_back() {
     let (mut provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
