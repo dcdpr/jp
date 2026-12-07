@@ -60,6 +60,40 @@ fn a_message_from_an_unserved_chat_is_dropped_with_its_files() {
     });
 }
 
+/// A poll, a vote, and a poll's end are data messages, filtered by their chat
+/// like any other.
+#[test]
+fn a_poll_passes_or_is_dropped_by_its_chat() {
+    let served = ServedChats::new([SERVED_GROUP.to_owned()], []);
+
+    for (line, action) in [
+        (
+            r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","dataMessage":{"timestamp":1794057460077,"message":null,"pollCreate":{"question":"Same letter?","allowMultiple":false,"options":["Yes","No"]},"groupInfo":{"groupId":"Z3JvdXA=","type":"DELIVER"}}},"account":"+31600000000"}}"#,
+            InboundAction::Pass,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","dataMessage":{"timestamp":1794057460078,"message":null,"pollVote":{"author":"+31600000000","authorNumber":"+31600000000","authorUuid":"44444444-4444-4444-8444-444444444444","targetSentTimestamp":1794057460077,"optionIndexes":[0],"voteCount":1},"groupInfo":{"groupId":"Z3JvdXA=","type":"DELIVER"}}},"account":"+31600000000"}}"#,
+            InboundAction::Pass,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceUuid":"77777777-7777-4777-8777-777777777777","dataMessage":{"timestamp":1794057460079,"message":null,"pollTerminate":{"targetSentTimestamp":1794057460077},"groupInfo":{"groupId":"b3RoZXI=","type":"DELIVER"}}},"account":"+31600000000"}}"#,
+            InboundAction::Unserved {
+                kind: ChatKind::Group,
+                files: vec![],
+            },
+        ),
+        (
+            r#"{"jsonrpc":"2.0","method":"receive","params":{"envelope":{"sourceNumber":"+31699999999","dataMessage":{"timestamp":1794057460080,"message":null,"pollCreate":{"question":"Lunch?","allowMultiple":true,"options":["A","B"]}}},"account":"+31600000000"}}"#,
+            InboundAction::Unserved {
+                kind: ChatKind::Direct,
+                files: vec![],
+            },
+        ),
+    ] {
+        assert_eq!(decide(line, &served), action, "{line}");
+    }
+}
+
 #[test]
 fn a_response_passes() {
     let served = ServedChats::new([SERVED_GROUP.to_owned()], []);

@@ -52,9 +52,10 @@ const SIGNAL_EXIT_BASE: i32 = 128;
 
 /// Run `signal-cli` in JSON-RPC mode, forwarding only configured chats.
 ///
-/// Outbound requests on stdin are forwarded only when the method is `send` or
-/// `sendTyping`, every parameter is allowed, and every target is a served chat;
-/// all other requests receive a JSON-RPC error response.
+/// Outbound requests on stdin are forwarded only when the method is `send`,
+/// `sendTyping`, or one of the `sendPoll*` methods, every parameter is allowed,
+/// and every target is a served chat; all other requests receive a JSON-RPC
+/// error response.
 /// Inbound responses and messages from served chats are forwarded to stdout;
 /// every other line from the command is dropped.
 #[derive(Debug, Parser)]
