@@ -28,3 +28,22 @@ This is a fix in the analyzer, so it lands after rustqual is vendored
       `.map(failure_json)`
 - [ ] Remove item 13's cases from any exemption or marker once they stop being
       reported
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-07T13:28:52Z
+
+Another case: `duration_input_shapes` in
+`crates/jp_config/src/types/duration.rs` is referenced only from
+`#[setting(schema_union_with = duration_input_shapes)]`, and DRY-002 reports it
+as dead code.
+It carries `// qual:api` until this is fixed; remove the marker then.
+
+rustqual already counts `#[serde(deserialize_with = "...")]` on a field as a
+use, but not the same key under `#[setting]`.
+The duration deserializers are declared through `#[serde]` for that reason,
+which `#[derive(Config)]` accepts as a helper attribute.
+The fix here should cover `#[setting(...)]` paths, string-literal or not.

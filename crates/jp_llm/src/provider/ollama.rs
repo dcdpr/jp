@@ -2,11 +2,13 @@ use std::str::FromStr as _;
 
 use base64::Engine as _;
 use futures::{StreamExt as _, TryStreamExt as _, stream};
+use indexmap::IndexMap;
 use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::tool_choice::ToolChoice,
     model::id::{ModelIdConfig, Name, ProviderId},
     providers::llm::ollama::OllamaConfig,
+    types::{duration::DurationUnit, json_value::JsonValue},
 };
 use jp_conversation::{
     ConversationStream,
@@ -248,7 +250,6 @@ fn map_event(
     events
 }
 
-#[expect(clippy::too_many_lines)]
 fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessageRequest, bool)> {
     let ChatQuery {
         thread,
@@ -348,26 +349,8 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
         options = options.num_ctx(context_window);
     }
 
-    if let Some(keep_alive) = parameters.other.get("keep_alive").and_then(|v| v.as_str()) {
-        let unit = keep_alive
-            .chars()
-            .last()
-            .filter(char::is_ascii_alphabetic)
-            .unwrap_or('m');
-
-        let value = keep_alive
-            .chars()
-            .take_while(char::is_ascii_alphanumeric)
-            .collect::<String>();
-
-        request = request.keep_alive(KeepAlive::Until {
-            time: value.parse::<u64>().unwrap_or(5),
-            unit: match unit {
-                's' => TimeUnit::Seconds,
-                'h' => TimeUnit::Hours,
-                _ => TimeUnit::Minutes,
-            },
-        });
+    if let Some(keep_alive) = keep_alive(&parameters.other)? {
+        request = request.keep_alive(keep_alive);
     }
 
     request = request.options(options);
@@ -388,6 +371,81 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
     }
 
     Ok((request, is_structured))
+}
+
+/// Read how long Ollama keeps the model loaded from the model parameters.
+///
+/// `keep_alive_secs` is read when set.
+/// The deprecated `keep_alive` is read otherwise, with a bare number counting
+/// minutes, and logs a deprecation warning either way.
+fn keep_alive(parameters: &IndexMap<String, JsonValue>) -> Result<Option<KeepAlive>> {
+    match (
+        parameters.get("keep_alive_secs"),
+        parameters.get("keep_alive"),
+    ) {
+        (Some(value), legacy) => {
+            if legacy.is_some() {
+                warn!(
+                    "Model parameter `keep_alive` is deprecated and ignored because \
+                     `keep_alive_secs` is also set."
+                );
+            }
+            parse_keep_alive("keep_alive_secs", value, TimeUnit::Seconds).map(Some)
+        }
+        (None, Some(value)) => {
+            warn!(
+                "Model parameter `keep_alive` is deprecated, use `keep_alive_secs` instead. A \
+                 bare number in `keep_alive` counts minutes, in `keep_alive_secs` seconds."
+            );
+            parse_keep_alive("keep_alive", value, TimeUnit::Minutes).map(Some)
+        }
+        (None, None) => Ok(None),
+    }
+}
+
+/// Parse a `keep_alive_secs` or `keep_alive` model parameter named `name`.
+///
+/// A whole number, or a string holding one, counts `bare_unit`, and any other
+/// string is a duration such as `"24h"` or `"1h 30m"`.
+/// A negative number keeps the model loaded indefinitely, and `0` unloads it
+/// after the request.
+fn parse_keep_alive(name: &'static str, value: &Value, bare_unit: TimeUnit) -> Result<KeepAlive> {
+    let invalid = |reason: String| Error::InvalidParameter {
+        name,
+        value: value.to_string(),
+        reason,
+    };
+
+    let text = match value {
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => text.trim().to_owned(),
+        _ => {
+            let unit = match bare_unit {
+                TimeUnit::Seconds => "seconds",
+                TimeUnit::Minutes => "minutes",
+                TimeUnit::Hours => "hours",
+            };
+            return Err(invalid(format!(
+                "expected a number of {unit} or a duration such as \"24h\""
+            )));
+        }
+    };
+
+    let (time, unit) = match text.parse::<i64>() {
+        Ok(..0) => return Ok(KeepAlive::Indefinitely),
+        Ok(count) => (count.unsigned_abs(), bare_unit),
+        Err(_) => {
+            let secs = DurationUnit::Seconds
+                .parse::<u64>(&text)
+                .map_err(|error| invalid(error.to_string()))?;
+            (secs, TimeUnit::Seconds)
+        }
+    };
+
+    Ok(match time {
+        0 => KeepAlive::UnloadOnCompletion,
+        time => KeepAlive::Until { time, unit },
+    })
 }
 
 impl TryFrom<&OllamaConfig> for Ollama {
