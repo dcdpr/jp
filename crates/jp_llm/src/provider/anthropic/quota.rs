@@ -1,9 +1,9 @@
 //! Subscription quota state read from successful responses.
 //!
-//! [`QuotaWatch`] reads the unified quota headers each response carries,
-//! surfaces warning thresholds as notices, and records a spent window as a
-//! cooldown on the stored profile, so the next resolution moves off it.
-//! A rejected request records its outcome through [`resolve::advance`].
+//! [`QuotaWatch`] reads the unified quota headers on each response, surfaces
+//! warning thresholds as notices, and records a spent window as a cooldown on
+//! the stored profile so the next resolution skips that profile.
+//! Rejected requests record their outcomes through [`resolve::advance`].
 //!
 //! [`resolve::advance`]: super::resolve::advance
 
@@ -18,23 +18,21 @@ use tracing::debug;
 use super::resolve::{Selected, report_write};
 use crate::provider::notices::SeenNotices;
 
-/// Reads the subscription state a response reported.
+/// Tracks subscription quota state from response headers.
 ///
-/// The unified quota headers ride on every response, not only on a rejection,
+/// The unified quota headers appear on every response, not only on rejections,
 /// so a spent allowance is visible without waiting for a request to fail.
-/// That matters because an account with paid extra usage enabled keeps serving
-/// requests past its window and bills them: without reading a successful
-/// response, JP would never learn the allowance was gone.
+/// An account with paid extra usage enabled keeps serving requests past its
+/// window and bills them, so reading successful responses is the only way JP
+/// learns the allowance is spent.
 #[derive(Debug, Clone, Default)]
 pub(super) struct QuotaWatch {
-    /// Where to record what a response reported.
+    /// Credential store for persisting cooldowns.
     ///
-    /// `None` for a request with no stored profile behind it (`api_key`), which
-    /// has nothing to record against.
+    /// `None` when the request has no stored profile (such as an `api_key`).
     store: Option<CredentialStore>,
 
-    /// The stored profile the request authenticated as, and the generation it
-    /// resolved at.
+    /// Stored profile name and its generation at resolution time.
     profile: Option<(String, u64)>,
 
     /// Warnings already surfaced, so a threshold crossed once is not reported
@@ -43,7 +41,8 @@ pub(super) struct QuotaWatch {
 }
 
 impl QuotaWatch {
-    /// A watch over the profile `selected` names, if it names one.
+    /// Create a watcher for the stored subscription profile in `selected`, if
+    /// any.
     pub(super) fn new(store: Option<&CredentialStore>, selected: Option<&Selected>) -> Self {
         let profile = selected.and_then(|selected| match (&selected.entry, selected.generation) {
             (AuthEntry::Subscription(Some(name)), Some(generation)) => {
@@ -67,12 +66,12 @@ impl QuotaWatch {
         self
     }
 
-    /// Act on what a response's quota headers reported.
+    /// Process quota headers from a successful response.
     ///
-    /// Returns the notices to surface as chrome.
-    /// A spent allowance is recorded as a cooldown, so the next resolution
-    /// moves off this profile instead of billing another request against paid
-    /// extra usage.
+    /// Returns user-facing notices to display.
+    /// Records a spent allowance as a cooldown so the next resolution skips
+    /// this profile instead of billing another request against paid extra
+    /// usage.
     pub(super) fn observe(&self, limits: &UnifiedRateLimit, now: DateTime<Utc>) -> Vec<String> {
         if limits.is_empty() {
             return vec![];
@@ -135,17 +134,16 @@ impl QuotaWatch {
     }
 }
 
-/// Convert a reset reported as Unix seconds into a timestamp.
+/// Convert a Unix timestamp in seconds to a UTC [`DateTime`].
 pub(super) fn reset_at(seconds: u64) -> Option<DateTime<Utc>> {
     i64::try_from(seconds)
         .ok()
         .and_then(|secs| DateTime::from_timestamp(secs, 0))
 }
 
-/// How a usage window is named in user-facing output.
+/// Map a quota claim to its user-facing window name.
 ///
-/// Matches the vocabulary Anthropic's own subscription UI uses, so the notice
-/// names the same limit the user sees on their account.
+/// Matches the terminology in Anthropic's subscription UI.
 fn window_name(claim: &str) -> &str {
     match claim {
         "five_hour" => "session limit",
@@ -157,7 +155,7 @@ fn window_name(claim: &str) -> &str {
     }
 }
 
-/// The notice for a window that has crossed a warning threshold.
+/// Format a notice for a window that has crossed a warning threshold.
 fn warning_notice(window: &WindowUtilization) -> String {
     let name = window_name(&window.claim);
 

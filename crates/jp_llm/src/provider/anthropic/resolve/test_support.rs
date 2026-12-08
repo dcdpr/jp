@@ -60,7 +60,6 @@ pub(in crate::provider::anthropic) fn selected_profile(name: &str) -> Selected {
     }
 }
 
-/// The chain entry an attempt landed on.
 pub(in crate::provider::anthropic) fn entry_of(attempt: &Attempt) -> Option<AuthEntry> {
     attempt.selected.as_ref().map(|s| s.entry.clone())
 }
@@ -87,7 +86,6 @@ pub(in crate::provider::anthropic) fn memory_store(
     store
 }
 
-/// Read a stored profile back out of the store.
 pub(in crate::provider::anthropic) fn stored(
     store: &CredentialStore,
     name: &str,

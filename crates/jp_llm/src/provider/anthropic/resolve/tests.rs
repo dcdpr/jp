@@ -726,7 +726,8 @@ async fn acp_advance_shares_scoped_cooldowns_and_explicit_api_fallback() {
 
 /// Claude Code reports a spent Fable allowance as `seven_day_overage_included`.
 /// The rejected model is cooled down on that login, so the switch to the next
-/// login holds for a rebuilt request, and the login keeps serving other models.
+/// login persists across rebuilt requests while the original login keeps
+/// serving other models.
 #[test(tokio::test)]
 async fn acp_spent_overage_window_switches_to_the_next_login() {
     let mut config = anthropic_config(&["sub:sub", "sub:sub2"], UNSET_ENV_VAR);
@@ -774,10 +775,11 @@ async fn acp_spent_overage_window_switches_to_the_next_login() {
     );
 }
 
-/// A rejection proves the login cannot serve the rejected model, even under a
-/// window name this build does not recognize, so the recorded cooldown covers
-/// that model and the switch holds for a rebuilt request.
-/// It covers only that model: the unrecognized window may be a family's.
+/// A rejection proves the login cannot serve the rejected model even under an
+/// unrecognized window name, so the recorded cooldown covers that model and the
+/// switch persists across rebuilt requests.
+/// The cooldown covers only that model, since the unrecognized window may be
+/// scoped to a single model family.
 #[test(tokio::test)]
 async fn acp_rejection_under_an_unknown_window_cools_down_the_rejected_model() {
     let mut config = anthropic_config(&["sub:sub", "sub:sub2"], UNSET_ENV_VAR);
@@ -825,8 +827,8 @@ async fn acp_rejection_under_an_unknown_window_cools_down_the_rejected_model() {
     );
 }
 
-/// A request that names no model, such as listing models, keeps the scope the
-/// provider reported: there is no rejected model to narrow it to.
+/// A request with an empty model name (such as listing models) keeps the
+/// reported scope, since there is no rejected model to narrow it to.
 #[test(tokio::test)]
 async fn test_rejection_without_a_model_keeps_the_reported_scope() {
     let config = anthropic_config(

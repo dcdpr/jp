@@ -604,15 +604,14 @@ pub(super) fn switch_persists(
 
 /// Persist why the spent credential cannot serve the request.
 ///
-/// A quota rejection is recorded under the scope the provider reported when
-/// that scope covers `model`, and under `model` itself when it does not: the
-/// rejection proves the credential cannot serve `model`, whatever the window is
-/// called.
-/// An empty `model` names no model, so the reported scope is kept.
+/// Records a quota rejection under the reported scope when [`scope_covers`]
+/// matches `model`, or under `model` itself otherwise, since the rejection
+/// proves the credential cannot serve `model` regardless of the window name.
+/// Keeps the reported scope when `model` is empty.
 ///
-/// Failed writes are reported.
-/// Re-resolution leaves the failure terminal if the persisted state cannot move
-/// the chain to a different credential.
+/// Failed writes are logged.
+/// Re-resolution treats the failure as terminal if the persisted state does not
+/// move the chain to a different credential.
 fn record_outcome(
     store: Option<&CredentialStore>,
     spent: &Selected,
@@ -633,9 +632,9 @@ fn record_outcome(
     let result = if error.is_auth_rejected() {
         store.mark_needs_relogin(CATEGORY_LLM, PROVIDER_ANTHROPIC, profile, generation)
     } else {
-        // A cooldown that misses the rejected model lets the next resolution
-        // land on this credential again, and a rebuilt request with it.
-        // A model listing names no model: as a cooldown key, `""` would match
+        // If the reported scope does not cover `model`, fall back to `model` so
+        // the next resolution skips this credential. Never use an empty `model`
+        // (such as a model-listing request) as the key, since `""` matches
         // every model.
         let reported = error.quota_scope.as_deref().unwrap_or(SCOPE_ACCOUNT);
         let scope = if model.is_empty() || scope_covers(reported, model) {
