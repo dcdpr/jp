@@ -12,7 +12,7 @@
 
 RFD 115 bounds each tool response on its own: the smaller of the tool's
 `size_threshold` (default 256 KB) and any provider ceiling
-(`Provider::tool_response_ceiling`, 500,000 bytes on the Anthropic ACP flow).
+(`QueryStream::tool_response_ceiling`, 500,000 bytes on the Anthropic ACP flow).
 Nothing bounds the combined size of all tool responses in a single cycle.
 An assistant message requesting many calls can produce many responses that each
 stay within their limit: at the default, 8 calls add 2 MB and 20 add 5 MB.

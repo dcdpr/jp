@@ -3792,7 +3792,7 @@ fn sized_tool_config(size_threshold: &str) -> ToolConfig {
 /// the way a provider does when a credential switch moves a turn to another
 /// route.
 ///
-/// `ceilings[n]` is what the `n`th request reports.
+/// Each request `n` returns `ceilings[n]` as its `tool_response_ceiling`.
 struct RoutedMockProvider {
     inner: SequentialMockProvider,
     ceilings: Vec<Option<ByteSize>>,

@@ -40,12 +40,12 @@ pub struct QueryStream {
     pub events: EventStream,
     /// Whether tool calls are submitted by JP or by the external agent.
     pub execution: ToolExecution,
-    /// The largest tool response, in bytes, the route serving this request
-    /// delivers to the model intact.
+    /// Maximum tool response size, in bytes, that the route serving this
+    /// request delivers to the model intact.
     ///
-    /// `None` when the route passes tool responses through whatever their size.
-    /// The Host truncates each tool response to the smaller of this and the
-    /// tool's configured `size_threshold`.
+    /// `None` when the route imposes no per-response limit.
+    /// The Host truncates each tool response to the smaller of this ceiling and
+    /// the tool's configured `size_threshold`.
     pub tool_response_ceiling: Option<ByteSize>,
 }
 

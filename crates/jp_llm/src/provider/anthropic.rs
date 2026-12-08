@@ -91,7 +91,7 @@ const MAX_EXPLICIT_CACHE_CONTROL_COUNT: usize = 3;
 /// <https://code.claude.com/docs/en/mcp#raise-the-limit-for-a-specific-tool>
 const ACP_MAX_RESULT_CHARS: u64 = 500_000;
 
-/// The tool response ceiling a request on the ACP flow reports.
+/// Tool response ceiling reported for requests on the ACP flow.
 ///
 /// Every UTF-8 character is at least one byte, so a byte limit of
 /// [`ACP_MAX_RESULT_CHARS`] guarantees at most that many characters.

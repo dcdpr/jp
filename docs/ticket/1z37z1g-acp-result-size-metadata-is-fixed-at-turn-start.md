@@ -40,11 +40,12 @@ Options to weigh:
 
 - Advertise `anthropic/maxResultSizeChars` unconditionally for Anthropic models.
   It is a Claude Code annotation; other routes ignore unknown `_meta`.
-  Simplest, but couples the API route's tool list to an ACP detail.
+  This is the simplest option, but it couples the API route's tool list to an
+  ACP detail.
 
 - Carry the metadata on `QueryStream` and let the MCP service re-advertise when
   it changes.
-  Needs a `tools/list_changed` path the service may not have.
+  This requires a `tools/list_changed` path that the service may not have.
 
 - [ ] Reproduce with a test where the turn starts with `ToolExecution::Caller`
       and switches to `Agent`, asserting the tool metadata Claude Code receives

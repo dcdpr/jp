@@ -294,7 +294,7 @@ Use `options` for behavior that the user selects and the model must not change.
 
 JP caps each tool response recorded in the conversation and sent to the
 assistant at `size_threshold` (default: `256KB`).
-The limit counts the response's text.
+The limit applies to the response text.
 Images and other non-text content in an MCP result are not measured; when the
 text is truncated, they are dropped along with it.
 
@@ -305,7 +305,7 @@ and truncated sizes:
 ... [truncated, 623.0 KB → 256.0 KB]
 ```
 
-Terminal output is unaffected: the tool's `style` settings decide how much of
+Terminal output is unaffected: the tool's `style` settings control how much of
 the original response is shown or linked.
 JP prints a notice to stderr showing how much was sent:
 

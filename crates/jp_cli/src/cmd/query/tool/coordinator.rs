@@ -728,7 +728,7 @@ impl ToolCoordinator {
         self
     }
 
-    /// Cap every tool response from now on at `ceiling` bytes regardless of the
+    /// Cap subsequent tool responses at `ceiling` bytes regardless of each
     /// tool's `size_threshold`.
     ///
     /// Pass `None` to enforce only each tool's `size_threshold`.

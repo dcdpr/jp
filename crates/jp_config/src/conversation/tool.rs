@@ -429,12 +429,12 @@ pub struct ToolsDefaultsConfig {
     /// `"unlimited"`.
     /// Values below `"1KB"` are rejected.
     ///
-    /// The limit counts the response's text; images and other non-text content
-    /// are not measured, and are dropped when the text is truncated.
+    /// The limit applies to the response text; images and other non-text
+    /// content are not measured, and are dropped when the text is truncated.
     ///
     /// Responses exceeding this limit are truncated with a marker showing the
     /// original size, and a notice is printed to stderr.
-    /// Terminal output is unaffected: the tool's `style` settings decide how
+    /// Terminal output is unaffected: the tool's `style` settings control how
     /// much of the original response is shown or linked.
     /// If the provider enforces a lower limit, that limit applies instead.
     ///
