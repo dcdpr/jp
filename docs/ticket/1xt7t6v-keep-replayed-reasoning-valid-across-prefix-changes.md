@@ -11,7 +11,7 @@
 - **Label**: package=jp_llm
 - **Label**: relevant-rfd=065
 - **Label**: relevant-rfd=105
-- **Label**: relevant-rfd=D31
+- **Label**: relevant-rfd=D71
 - **Label**: type=tracking
 
 Claude models with preserved thinking bind each replayed `thinking` block to the
@@ -33,7 +33,7 @@ sent.
 Decided on 2026-12-08:
 
 - **Each Anthropic request extends the one before it.** Config changes are
-  appended as messages (RFD 105, RFD D31), and attachments are recorded on the
+  appended as messages (RFD 105, RFD D71), and attachments are recorded on the
   turn that attached them (RFD 065).
 - **Removed system text is never retracted.** It stays in the request, followed
   by a sentence that says it was removed.
@@ -56,11 +56,11 @@ Decided on 2026-12-08:
 | What JP changes                                                           | Fixed by                                     |
 | ------------------------------------------------------------------------- | -------------------------------------------- |
 | An attachment whose content changes, or one added later                   | RFD 065 phase 3                              |
-| System prompt text added or removed with `--cfg` or `jp config set`       | RFD D31 phase 3                              |
-| A tool enabled or disabled                                                | RFD D31 phase 4                              |
+| System prompt text added or removed with `--cfg` or `jp config set`       | RFD D71 phase 3                              |
+| A tool enabled or disabled                                                | RFD D71 phase 4                              |
 | The `Tool Usage` section appearing or disappearing                        | T-1zgv8kv and RFD 105 phase 1                |
 | A compaction, a JP release that rewords a tool, a model or account switch | Not fixed: the API drops the reasoning       |
-| A forced tool call (`-u`)                                                 | T-1zha805 (RFD D31 phase 5)                  |
+| A forced tool call (`-u`)                                                 | T-1zha805 (RFD D71 phase 5)                  |
 | A response continued after a stream error or an interrupt                 | T-1zha804                                    |
 | A reasoning effort change                                                 | Nothing is lost: effort is outside the check |
 
@@ -77,21 +77,21 @@ The items of an RFD start once that RFD is Accepted.
 | A continued response's reasoning                    | T-1zha804 | Nothing                                    |
 | Read `format` entries (RFD 144 step 1)              | T-1zgv72t | Nothing                                    |
 | The `jp_content` crate (RFD 149 phase 1)            | T-1zgv72v | Nothing                                    |
-| Fork: system role and tool blocks (RFD D31 phase 1) | T-1zgv8kp | Nothing                                    |
-| Model flag and header (RFD D31 phase 2)             | T-1zgv8kq | Nothing                                    |
+| Fork: system role and tool blocks (RFD D71 phase 1) | T-1zgv8kp | Nothing                                    |
+| Model flag and header (RFD D71 phase 2)             | T-1zgv8kq | Nothing                                    |
 | Thinking off: only the current turn's thinking      | T-0q1k0j4 | T-1xtdncy                                  |
-| Forced tool call (RFD D31 phase 5)                  | T-1zha805 | T-1zgv8kp, T-1zgv8kq                       |
+| Forced tool call (RFD D71 phase 5)                  | T-1zha805 | T-1zgv8kp, T-1zgv8kq                       |
 | Handlers return `Resource` (RFD 065 phases 1 and 2) | T-1zgv8kj | T-1zgv72v                                  |
 | System and parameter directives (RFD 105 phase 1)   | T-1zgv8km | T-1zgv8kv                                  |
 | Resources on the chat request (RFD 065 phase 3)     | T-1zgv8kk | T-1zgv72t, T-1zgv8kj, T-1zgv8km            |
 | Tool directives and the catalogue (RFD 105 phase 2) | T-1zgv8kn | T-1zgv8km                                  |
-| Appended system text (RFD D31 phase 3)              | T-1zgv8kr | T-1zgv8kt, T-1zgv8km, T-1zgv8kp, T-1zgv8kq |
-| Appended tool changes (RFD D31 phase 4)             | T-1zgv8ks | T-1zgv8kn, T-1zgv8kr                       |
+| Appended system text (RFD D71 phase 3)              | T-1zgv8kr | T-1zgv8kt, T-1zgv8km, T-1zgv8kp, T-1zgv8kq |
+| Appended tool changes (RFD D71 phase 4)             | T-1zgv8ks | T-1zgv8kn, T-1zgv8kr                       |
 | Record the end-to-end scenario on Fable 5.2         | T-1zgv8kw | T-1xtdncy, T-1zgv8kk, T-1zgv8kr, T-1zgv8ks |
 
 The RFD items sit under their RFD's tracking ticket: T-1zgtyw2 (RFD 144),
 T-1zgtyw3 (RFD 149), T-1zgtyw4 (RFD 065), T-1zgtyw5 (RFD 105), and T-1zgtyw6
-(RFD D31).
+(RFD D71).
 
 ### Not at the same time
 

@@ -7,13 +7,13 @@
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
 - **Label**: relevant-rfd=105
-- **Label**: relevant-rfd=D31
+- **Label**: relevant-rfd=D71
 - **Label**: type=task
 - **Parent**: T-1zgtyw6
 
-RFD D31, phase 4.
+RFD D71, phase 4.
 
-**Starts**: after RFD 105 phase 2 and RFD D31 phase 3.
+**Starts**: after RFD 105 phase 2 and RFD D71 phase 3.
 
 The `tools` array is the catalogue, with every tool outside `initial.tools`
 deferred, and each later change is a `tool_addition` or `tool_removal` block.

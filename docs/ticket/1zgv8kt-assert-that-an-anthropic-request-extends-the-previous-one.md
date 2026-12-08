@@ -6,7 +6,7 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D31
+- **Label**: relevant-rfd=D71
 - **Label**: type=task
 - **Parent**: T-1xt7t6v
 
@@ -53,4 +53,4 @@ A comparison that lets either field grow at its end would pass both.
 
 - [ ] Pin today's exceptions in tests that expect the helper to fail, each
       naming what removes it: a changed attachment (RFD 065 phase 3), a system
-      prompt change (RFD D31 phase 3), a tool change (RFD D31 phase 4)
+      prompt change (RFD D71 phase 3), a tool change (RFD D71 phase 4)

@@ -6,10 +6,10 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: tracking-rfd=D31
+- **Label**: tracking-rfd=D71
 - **Label**: type=tracking
 
-Tracks the draft RFD D31, which extends RFD 105.
+Tracks the draft RFD D71, which extends RFD 105.
 Filed while the RFD is a draft, so its phases are ready to hand off; work starts
 once it is promoted and Accepted.
 

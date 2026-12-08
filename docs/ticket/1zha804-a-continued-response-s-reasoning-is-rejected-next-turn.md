@@ -6,7 +6,7 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D31
+- **Label**: relevant-rfd=D71
 - **Label**: type=bug
 - **Parent**: T-1xt7t6v
 
@@ -52,7 +52,7 @@ its signature.
 - `chain` already discards the reasoning of the continuation it sends after
   `max_tokens`.
 
-RFD D31 describes the rule under "Text JP adds for one request".
+RFD D71 describes the rule under "Text JP adds for one request".
 
 - [ ] Add a test: after a continued response, the next request holds the
       interrupted response's thinking and not the continuation's

@@ -13,7 +13,7 @@
 Needs nothing else.
 
 **Not at the same time as** other work in `anthropic.rs`, or as the fork change
-of RFD D31 phase 1: both edit `crates/contrib/async-anthropic/src/types.rs`.
+of RFD D71 phase 1: both edit `crates/contrib/async-anthropic/src/types.rs`.
 
 Claude models with preserved thinking check each replayed `thinking` block
 against the `system`, `tools`, and messages that preceded it.

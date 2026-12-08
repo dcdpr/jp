@@ -25,4 +25,4 @@ It fits text meant for one turn:
 - The instruction JP adds when a tool call is forced on a model that rejects a
   forced `tool_choice`.
 
-Config changes persist, so RFD D31 has no use for it.
+Config changes persist, so RFD D71 has no use for it.

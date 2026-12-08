@@ -7,13 +7,13 @@
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
 - **Label**: relevant-rfd=065
-- **Label**: relevant-rfd=D31
+- **Label**: relevant-rfd=D71
 - **Label**: type=task
 - **Parent**: T-1xt7t6v
 
 The last step of T-1xt7t6v.
 
-**Starts**: after T-1xtdncy, RFD 065 phase 3, and RFD D31 phases 3 and 4.
+**Starts**: after T-1xtdncy, RFD 065 phase 3, and RFD D71 phases 3 and 4.
 
 Record one conversation against `claude-fable-5-2`, with
 `prefix_mismatch_behavior = "error"`:

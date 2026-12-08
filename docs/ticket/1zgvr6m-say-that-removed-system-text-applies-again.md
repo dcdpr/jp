@@ -6,10 +6,10 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D31
+- **Label**: relevant-rfd=D71
 - **Label**: type=enhancement
 
-RFD D31 keeps removed system text in the request, followed by a sentence that
+RFD D71 keeps removed system text in the request, followed by a sentence that
 says it was removed.
 When a later change adds the same text back, the text is sent a second time in
 full.

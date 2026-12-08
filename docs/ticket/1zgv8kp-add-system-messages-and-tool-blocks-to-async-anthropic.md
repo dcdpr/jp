@@ -6,11 +6,11 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D31
+- **Label**: relevant-rfd=D71
 - **Label**: type=task
 - **Parent**: T-1zgtyw6
 
-RFD D31, phase 1.
+RFD D71, phase 1.
 
 **Starts**: once the RFD is Accepted.
 Needs nothing else.

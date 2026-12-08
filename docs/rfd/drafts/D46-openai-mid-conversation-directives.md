@@ -1,5 +1,5 @@
 <!--
-  Parked. The Anthropic provider (D31) is the first deliverable.
+  Parked. The Anthropic provider (D71) is the first deliverable.
 
   This draft carries over the OpenAI design that RFD 105 held before it became
   provider-neutral (see the file's history before 2026-12-08). The forms and

@@ -1,4 +1,4 @@
-# RFD D31: Anthropic Mid-Conversation Directives
+# RFD D71: Anthropic Mid-Conversation Directives
 
 - **Status**: Draft
 - **Category**: Design

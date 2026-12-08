@@ -7,13 +7,13 @@
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
 - **Label**: relevant-rfd=105
-- **Label**: relevant-rfd=D31
+- **Label**: relevant-rfd=D71
 - **Label**: type=task
 - **Parent**: T-1zgtyw6
 
-RFD D31, phase 3.
+RFD D71, phase 3.
 
-**Starts**: after RFD 105 phase 1, RFD D31 phases 1 and 2, and the test helper
+**Starts**: after RFD 105 phase 1, RFD D71 phases 1 and 2, and the test helper
 that checks a request extends the previous one (the ticket under T-1xt7t6v).
 
 Top-level `system` holds `initial.system`, and each later change is a `role:
