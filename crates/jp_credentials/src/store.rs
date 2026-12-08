@@ -662,9 +662,9 @@ impl StoredCredential {
 
 /// Whether a recorded cooldown scope covers `model`.
 ///
-/// [`SCOPE_ACCOUNT`], the account-wide usage windows (`five_hour`, `seven_day`,
-/// and `seven_day_overage_included`, the seven-day window with extra usage
-/// counted), and the paid extra-usage allowance (`overage`) cover every model.
+/// [`SCOPE_ACCOUNT`], the account-wide usage windows (`five_hour`,
+/// `seven_day`), and the paid extra-usage allowance (`overage`) cover every
+/// model.
 /// A window naming a model family covers only that family, whether it is
 /// recorded as the provider reports it (`seven_day_opus`) or as the bare family
 /// name (`opus`).
@@ -675,9 +675,7 @@ impl StoredCredential {
 #[must_use]
 pub fn scope_covers(scope: &str, model: &str) -> bool {
     match scope {
-        SCOPE_ACCOUNT | "five_hour" | "seven_day" | "seven_day_overage_included" | "overage" => {
-            true
-        }
+        SCOPE_ACCOUNT | "five_hour" | "seven_day" | "overage" => true,
         scope => {
             let family = scope
                 .strip_prefix("seven_day_")

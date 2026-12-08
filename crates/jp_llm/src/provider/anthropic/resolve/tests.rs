@@ -724,9 +724,9 @@ async fn acp_advance_shares_scoped_cooldowns_and_explicit_api_fallback() {
     );
 }
 
-/// A spent seven-day window with extra usage counted takes the whole login out,
-/// so the switch to the next login holds for a rebuilt request and for other
-/// models.
+/// Claude Code reports a spent Fable allowance as `seven_day_overage_included`.
+/// The rejected model is cooled down on that login, so the switch to the next
+/// login holds for a rebuilt request, and the login keeps serving other models.
 #[test(tokio::test)]
 async fn acp_spent_overage_window_switches_to_the_next_login() {
     let mut config = anthropic_config(&["sub:sub", "sub:sub2"], UNSET_ENV_VAR);
@@ -762,11 +762,15 @@ async fn acp_spent_overage_window_switches_to_the_next_login() {
         NOW()
     ));
     assert_eq!(
+        stored(&store, "sub").cooldowns,
+        BTreeMap::from([("claude-fable-5-2".into(), reset)])
+    );
+    assert_eq!(
         resolve(&config, Some(&store), "claude-haiku-5-5", NOW())
             .await
             .unwrap()
             .selected,
-        Some(registered(&store, "sub2"))
+        Some(registered(&store, "sub"))
     );
 }
 
@@ -819,6 +823,46 @@ async fn acp_rejection_under_an_unknown_window_cools_down_the_rejected_model() {
             .selected,
         Some(registered(&store, "sub"))
     );
+}
+
+/// A request that names no model, such as listing models, keeps the scope the
+/// provider reported: there is no rejected model to narrow it to.
+#[test(tokio::test)]
+async fn test_rejection_without_a_model_keeps_the_reported_scope() {
+    let config = anthropic_config(
+        &["subscription:personal", "subscription:work"],
+        UNSET_ENV_VAR,
+    );
+    let store = memory_store(&[
+        ("personal", token_profile("sk-personal")),
+        ("work", token_profile("sk-work")),
+    ]);
+    let reset = datetime!(2026-07-03 16:00:00 Z);
+    let error = StreamError::subscription_exhausted(
+        "spent",
+        Some(reset),
+        Some("seven_day_opus".to_owned()),
+    );
+
+    advance(
+        &config,
+        Some(&store),
+        &attempt_on(selected_profile("personal")),
+        &error,
+        "",
+        NOW(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        stored(&store, "personal").cooldowns,
+        BTreeMap::from([("seven_day_opus".into(), reset)])
+    );
+    let haiku = resolve(&config, Some(&store), "claude-haiku-4-5", NOW())
+        .await
+        .unwrap();
+    assert_eq!(entry_of(&haiku), Some(profile("personal")));
 }
 
 #[test(tokio::test)]

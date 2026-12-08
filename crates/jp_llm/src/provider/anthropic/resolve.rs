@@ -608,6 +608,7 @@ pub(super) fn switch_persists(
 /// that scope covers `model`, and under `model` itself when it does not: the
 /// rejection proves the credential cannot serve `model`, whatever the window is
 /// called.
+/// An empty `model` names no model, so the reported scope is kept.
 ///
 /// Failed writes are reported.
 /// Re-resolution leaves the failure terminal if the persisted state cannot move
@@ -634,8 +635,10 @@ fn record_outcome(
     } else {
         // A cooldown that misses the rejected model lets the next resolution
         // land on this credential again, and a rebuilt request with it.
+        // A model listing names no model: as a cooldown key, `""` would match
+        // every model.
         let reported = error.quota_scope.as_deref().unwrap_or(SCOPE_ACCOUNT);
-        let scope = if scope_covers(reported, model) {
+        let scope = if model.is_empty() || scope_covers(reported, model) {
             reported
         } else {
             model
