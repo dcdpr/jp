@@ -21,7 +21,7 @@ use crate::{
     provider::{
         DynProvider,
         anthropic::{
-            Anthropic, BetaFeatures, CLAUDE_CODE_IDENTITY_LINE, IDENTITY_LINE_OVERRIDE,
+            Anthropic, BetaFeatures, CLAUDE_CODE_IDENTITY_LINE, IDENTITY_LINE_OVERRIDE, acp,
             create_request, http,
         },
         notices::SeenNotices,
@@ -46,6 +46,7 @@ impl Anthropic {
             fixed_credential: Some(credential),
             client_cache: http::Clients::default(),
             seen_notices: SeenNotices::default(),
+            check_login: acp::inspect_login,
         }
     }
 

@@ -215,6 +215,12 @@ reset is available.
 Model-specific windows do not block other model families.
 The cooldown is stored across invocations and appears in `auth list`.
 
+A named login that is signed out, not signed in with a Claude account, or has no
+Pro, Max, or Ultra plan is skipped as well, and marked as needing re-login until
+`jp provider llm auth login` signs it in again.
+A login that authenticates with an API key or sends requests to a cloud provider
+needs a change to Claude Code's settings instead, so it stops the request.
+
 Including `api_key` authorizes paid API access after the subscriptions are
 spent.
 Omit it to stop when the subscription chain is exhausted.

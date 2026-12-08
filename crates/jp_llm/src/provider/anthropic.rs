@@ -204,6 +204,12 @@ pub struct Anthropic {
     /// request a turn sends, so each is shown once rather than on every
     /// tool-call cycle.
     seen_notices: SeenNotices,
+
+    /// Checks that an ACP login can serve subscription requests.
+    ///
+    /// [`acp::inspect_login`] in production.
+    /// Test seam: the real check runs the installed adapter.
+    check_login: acp::CheckLogin,
 }
 
 impl Anthropic {
@@ -234,6 +240,7 @@ impl Anthropic {
             fixed_credential: None,
             client_cache: http::Clients::default(),
             seen_notices: SeenNotices::default(),
+            check_login: acp::inspect_login,
         };
 
         // No model is named at construction, so only account-scoped cooldowns
@@ -278,6 +285,37 @@ impl Anthropic {
         .await
     }
 
+    /// Resolve the credential for `model`, skipping ACP logins that need
+    /// re-login (see [`Self::usable`]).
+    async fn resolve_usable(&self, model: &str) -> Result<resolve::Attempt> {
+        self.usable(self.resolve(model).await?, model).await
+    }
+
+    /// Verify an ACP attempt's login, advancing past logins that need re-login.
+    ///
+    /// Marks each skipped login for re-login so later requests skip it without
+    /// re-checking.
+    /// HTTP attempts are returned unchanged.
+    /// Returns the check error on adapter or version failures, rejections that
+    /// re-login cannot fix, or an exhausted credential chain.
+    async fn usable(&self, mut attempt: resolve::Attempt, model: &str) -> Result<resolve::Attempt> {
+        loop {
+            let Route::Acp(directory) = &attempt.route else {
+                return Ok(attempt);
+            };
+            let error = match (self.check_login)(directory.clone()).await {
+                Ok(()) => return Ok(attempt),
+                Err(error) if error.needs_relogin() => error,
+                Err(error) => return Err(error.into()),
+            };
+            let rejected = StreamError::auth_rejected(error.to_string());
+            match self.advance(&attempt, &rejected, model).await {
+                Some(next) => attempt = next,
+                None => return Err(error.into()),
+            }
+        }
+    }
+
     /// Advance for a request the caller rebuilds from scratch.
     ///
     /// The rebuilt request resolves the chain again, so a switch counts only
@@ -303,7 +341,9 @@ impl Anthropic {
         None
     }
 
-    /// Record ACP quota failures through the shared credential chain.
+    /// Handle ACP credential and quota failures through the shared credential
+    /// chain, switching credentials whenever
+    /// [`StreamError::needs_credential_switch`] holds.
     ///
     /// A fresh Host request is required even before content arrives: the next
     /// route may use caller-owned tool execution rather than the agent's loop.
@@ -321,7 +361,7 @@ impl Anthropic {
             }
             while let Some(item) = stream.next().await {
                 match item {
-                    Err(error) if error.kind == StreamErrorKind::SubscriptionExhausted => {
+                    Err(error) if error.needs_credential_switch() => {
                         if let Some(mut next) =
                             this.advance_for_rebuild(&attempt, &error, &model.id.name).await
                         {
@@ -344,14 +384,13 @@ impl Anthropic {
     /// context.
     ///
     /// The adapter runs in the current working directory, with no MCP endpoint.
-    async fn acp_completion_stream(
+    fn acp_completion_stream(
         &self,
         model: &ModelDetails,
         query: ChatQuery,
         attempt: resolve::Attempt,
         directory: Option<Utf8PathBuf>,
     ) -> Result<EventStream> {
-        acp::inspect(directory.as_deref()).await?;
         let root = env::current_dir().map_err(acp::Error::NativeIo)?;
         let root = Utf8PathBuf::from_path_buf(root).map_err(|_| acp::Error::NativeDirectory)?;
         let context = QueryContext {
@@ -419,9 +458,8 @@ impl Provider for Anthropic {
         query: ChatQuery,
         context: QueryContext,
     ) -> Result<QueryStream> {
-        let attempt = self.resolve(&model.id.name).await?;
+        let attempt = self.resolve_usable(&model.id.name).await?;
         if let Route::Acp(directory) = &attempt.route {
-            acp::inspect(directory.as_deref()).await?;
             let stream = acp::stream(model, query, context, directory.clone())?;
             return Ok(QueryStream {
                 events: self.with_acp_fallback(model, attempt, stream),
@@ -439,12 +477,11 @@ impl Provider for Anthropic {
         let mut attempt = self.resolve(name).await?;
 
         loop {
+            attempt = self.usable(attempt, name).await?;
             attempt.log_notices();
 
-            if let Route::Acp(directory) = attempt.route {
-                let model = acp::model_details(name);
-                acp::inspect(directory.as_deref()).await?;
-                return Ok(model);
+            if let Route::Acp(_) = attempt.route {
+                return Ok(acp::model_details(name));
             }
             let (client, _) = self.client_for(&attempt.route)?;
             let failure = match timeout(MODEL_LOOKUP_TIMEOUT, client.models().get(name)).await {
@@ -473,10 +510,10 @@ impl Provider for Anthropic {
         let mut attempt = self.resolve("").await?;
 
         'attempt: loop {
+            attempt = self.usable(attempt, "").await?;
             attempt.log_notices();
 
             if let Route::Acp(directory) = attempt.route {
-                acp::inspect(directory.as_deref()).await?;
                 return Ok(acp::models(directory.as_deref()).await?);
             }
             let (client, _) = self.client_for(&attempt.route)?;
@@ -526,12 +563,10 @@ impl Provider for Anthropic {
         // The initial resolution happens here so a doomed request fails as an
         // ordinary error before a stream exists; switches re-resolve inside
         // the stream.
-        let attempt = self.resolve(&model.id.name).await?;
+        let attempt = self.resolve_usable(&model.id.name).await?;
         if let Route::Acp(directory) = &attempt.route {
             let directory = directory.clone();
-            return self
-                .acp_completion_stream(model, query, attempt, directory)
-                .await;
+            return self.acp_completion_stream(model, query, attempt, directory);
         }
 
         let this = self.clone();
