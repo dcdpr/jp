@@ -437,7 +437,7 @@ async fn chaining_is_bounded_by_the_continuation_budget() {
         MAX_CHAIN_DEPTH,
         false,
         None,
-        resolve::QuotaWatch::new(None, None),
+        quota::QuotaWatch::new(None, None),
     )
     .collect()
     .await;
@@ -502,7 +502,7 @@ async fn a_spent_window_stops_the_continuation() {
         MAX_CHAIN_DEPTH,
         false,
         None,
-        resolve::QuotaWatch::new(None, None),
+        quota::QuotaWatch::new(None, None),
     )
     .collect()
     .await;
@@ -577,7 +577,7 @@ async fn a_spent_window_stops_the_forced_tool_retry() {
         0,
         false,
         Some(fallback),
-        resolve::QuotaWatch::new(None, None),
+        quota::QuotaWatch::new(None, None),
     )
     .collect::<Vec<_>>()
     .await
@@ -659,7 +659,7 @@ async fn a_rejected_thinking_block_is_repaired_at_admission() {
         0,
         false,
         None,
-        resolve::QuotaWatch::new(None, None),
+        quota::QuotaWatch::new(None, None),
     )
     .collect::<Vec<_>>()
     .await

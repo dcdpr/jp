@@ -1,25 +1,23 @@
-use std::{collections::BTreeMap, sync::Arc};
+#[path = "test_support.rs"]
+pub(crate) mod test_support;
+
+use std::collections::BTreeMap;
 
 use assert_matches::assert_matches;
 use datetime_literal::datetime;
 use jp_config::types::api_key_env::ApiKeyEnv;
-use jp_credentials::InMemoryCredentialBackend;
-use jp_storage::resource_lock::InMemoryResourceLocker;
 use test_log::test;
 
+use self::test_support::{
+    MODEL, NOW, SET_ENV_VAR, anthropic_config, entry_of, memory_store, profile, selected_profile,
+    stored, token_profile,
+};
 use super::*;
 use crate::StreamErrorKind;
-
-const NOW: fn() -> DateTime<Utc> = || datetime!(2026-07-03 12:00:00 Z);
-
-/// An environment variable that is always set, so `api_key` entries can resolve
-/// without mutating the test process environment.
-const SET_ENV_VAR: &str = if cfg!(windows) { "USERNAME" } else { "USER" };
 
 /// An environment variable that is never set.
 const UNSET_ENV_VAR: &str = "JP_TEST_RESOLVE_UNSET_VAR";
 
-const MODEL: &str = "claude-opus-4-6";
 const ACP_SUB_DIR: &str = if cfg!(windows) {
     "C:/accounts/sub"
 } else {
@@ -31,33 +29,12 @@ const ACP_SUB2_DIR: &str = if cfg!(windows) {
     "/accounts/sub2"
 };
 
-fn anthropic_config(auth: &[&str], api_key_env: &str) -> AnthropicConfig {
-    let mut config = jp_config::AppConfig::new_test().providers.llm.anthropic;
-    config.subscription_flow = SubscriptionFlow::Direct;
-    config.auth = auth.iter().map(|s| s.parse().unwrap()).collect();
-    config.api_key_env = api_key_env.to_owned().into();
-    config
-}
-
 fn store_with(profiles: &[(&str, StoredCredential)]) -> StoreDocument {
     let mut document = StoreDocument::default();
     for (name, credential) in profiles {
         document.insert_profile(CATEGORY_LLM, PROVIDER_ANTHROPIC, name, credential.clone());
     }
     document
-}
-
-fn token_profile(token: &str) -> StoredCredential {
-    StoredCredential {
-        secret: CredentialSecret::Token {
-            token: token.to_owned(),
-        },
-        account_id: Some("uuid-1".to_owned()),
-        email: None,
-        cooldowns: BTreeMap::new(),
-        needs_relogin: false,
-        generation: 0,
-    }
 }
 
 fn oauth_profile(access_token: &str, expires_at: DateTime<Utc>) -> StoredCredential {
@@ -75,18 +52,6 @@ fn oauth_profile(access_token: &str, expires_at: DateTime<Utc>) -> StoredCredent
     }
 }
 
-fn profile(name: &str) -> AuthEntry {
-    AuthEntry::Subscription(Some(name.to_owned()))
-}
-
-/// A stored profile as a resolution would report it, at its first generation.
-fn selected_profile(name: &str) -> Selected {
-    Selected {
-        entry: profile(name),
-        generation: Some(0),
-    }
-}
-
 /// An attempt that resolved to `selected`, for driving [`advance`].
 fn attempt_on(selected: Selected) -> Attempt {
     Attempt {
@@ -96,11 +61,6 @@ fn attempt_on(selected: Selected) -> Attempt {
         switch: None,
         tried: HashSet::new(),
     }
-}
-
-/// The chain entry an attempt landed on.
-fn entry_of(attempt: &Attempt) -> Option<AuthEntry> {
-    attempt.selected.as_ref().map(|s| s.entry.clone())
 }
 
 /// The credential a walk landed on, failing the test if it needs a refresh.
@@ -694,37 +654,6 @@ async fn test_an_entry_is_tried_once_per_request() {
     );
 }
 
-/// A store backed by memory, so a test can observe what resolution persisted
-/// without touching the user's real credentials.
-fn memory_store(profiles: &[(&str, StoredCredential)]) -> CredentialStore {
-    let store = CredentialStore::new(
-        Arc::new(InMemoryCredentialBackend::new()),
-        Arc::new(InMemoryResourceLocker::new()),
-    );
-
-    store
-        .mutate(|document| {
-            for (name, credential) in profiles {
-                document.insert_profile(CATEGORY_LLM, PROVIDER_ANTHROPIC, name, credential.clone());
-            }
-            Ok(())
-        })
-        .unwrap();
-
-    store
-}
-
-/// Read a stored profile back out of the store.
-fn stored(store: &CredentialStore, name: &str) -> StoredCredential {
-    store
-        .load()
-        .unwrap()
-        .profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC)
-        .and_then(|profiles| profiles.get(name))
-        .cloned()
-        .expect("profile is stored")
-}
-
 fn external_profile(directory: &str) -> StoredCredential {
     StoredCredential {
         secret: CredentialSecret::External {
@@ -788,6 +717,103 @@ async fn acp_advance_shares_scoped_cooldowns_and_explicit_api_fallback() {
     assert_matches!(next.route, Route::Http(Credential::ApiKey(_)));
     assert_eq!(
         resolve(&config, Some(&store), MODEL, reset)
+            .await
+            .unwrap()
+            .selected,
+        Some(registered(&store, "sub"))
+    );
+}
+
+/// A spent seven-day window with extra usage counted takes the whole login out,
+/// so the switch to the next login holds for a rebuilt request and for other
+/// models.
+#[test(tokio::test)]
+async fn acp_spent_overage_window_switches_to_the_next_login() {
+    let mut config = anthropic_config(&["sub:sub", "sub:sub2"], UNSET_ENV_VAR);
+    config.subscription_flow = SubscriptionFlow::Acp;
+    let store = memory_store(&[
+        ("sub", external_profile(ACP_SUB_DIR)),
+        ("sub2", external_profile(ACP_SUB2_DIR)),
+    ]);
+    let reset = datetime!(2026-07-03 16:00:00 Z);
+    let error = StreamError::subscription_exhausted(
+        "spent",
+        Some(reset),
+        Some("seven_day_overage_included".into()),
+    );
+
+    let next = advance(
+        &config,
+        Some(&store),
+        &attempt_on(registered(&store, "sub")),
+        &error,
+        "claude-fable-5-2",
+        NOW(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(next.selected, Some(registered(&store, "sub2")));
+    assert!(switch_persists(
+        &config,
+        Some(&store),
+        &next,
+        "claude-fable-5-2",
+        NOW()
+    ));
+    assert_eq!(
+        resolve(&config, Some(&store), "claude-haiku-5-5", NOW())
+            .await
+            .unwrap()
+            .selected,
+        Some(registered(&store, "sub2"))
+    );
+}
+
+/// A rejection proves the login cannot serve the rejected model, even under a
+/// window name this build does not recognize, so the recorded cooldown covers
+/// that model and the switch holds for a rebuilt request.
+/// It covers only that model: the unrecognized window may be a family's.
+#[test(tokio::test)]
+async fn acp_rejection_under_an_unknown_window_cools_down_the_rejected_model() {
+    let mut config = anthropic_config(&["sub:sub", "sub:sub2"], UNSET_ENV_VAR);
+    config.subscription_flow = SubscriptionFlow::Acp;
+    let store = memory_store(&[
+        ("sub", external_profile(ACP_SUB_DIR)),
+        ("sub2", external_profile(ACP_SUB2_DIR)),
+    ]);
+    let reset = datetime!(2026-07-03 16:00:00 Z);
+    let error = StreamError::subscription_exhausted(
+        "spent",
+        Some(reset),
+        Some("seven_day_unheard_of".into()),
+    );
+
+    let next = advance(
+        &config,
+        Some(&store),
+        &attempt_on(registered(&store, "sub")),
+        &error,
+        "claude-fable-5-2",
+        NOW(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(next.selected, Some(registered(&store, "sub2")));
+    assert!(switch_persists(
+        &config,
+        Some(&store),
+        &next,
+        "claude-fable-5-2",
+        NOW()
+    ));
+    assert_eq!(
+        stored(&store, "sub").cooldowns,
+        BTreeMap::from([("claude-fable-5-2".into(), reset)])
+    );
+    assert_eq!(
+        resolve(&config, Some(&store), "claude-haiku-5-5", NOW())
             .await
             .unwrap()
             .selected,
@@ -945,137 +971,6 @@ async fn test_advance_past_the_last_entry_is_terminal_but_still_records() {
     );
 }
 
-/// Quota headers as they arrive on a response that *succeeded* while the
-/// subscription window was already spent: paid extra usage served it.
-fn spent_window_limits() -> UnifiedRateLimit {
-    UnifiedRateLimit {
-        status: Some("rejected".to_owned()),
-        representative_claim: Some("seven_day".to_owned()),
-        // 4 hours after `NOW`.
-        reset: Some(1_783_094_400),
-        overage_status: Some("allowed".to_owned()),
-        ..UnifiedRateLimit::default()
-    }
-}
-
-/// A successful response can report a spent allowance, which is the only
-/// warning JP gets before extra usage starts billing.
-///
-/// Recording the cooldown is what makes the *next* request move off the profile
-/// rather than silently spending money on it again.
-#[test(tokio::test)]
-async fn test_spent_window_on_a_successful_response_records_a_cooldown() {
-    let store = memory_store(&[("personal", token_profile("sk-personal"))]);
-    let watch = QuotaWatch::new(Some(&store), Some(&selected_profile("personal")));
-
-    let notices = watch.observe(&spent_window_limits(), NOW());
-
-    assert_eq!(notices, vec![
-        "weekly limit spent; this request was billed as extra usage".to_owned()
-    ]);
-
-    let spent = stored(&store, "personal");
-    assert_eq!(
-        spent.cooldowns.get("seven_day"),
-        Some(&datetime!(2026-07-03 16:00:00 Z)),
-        "the reported reset is recorded verbatim"
-    );
-
-    // The next resolution moves off the profile on its own.
-    let config = anthropic_config(&["subscription:personal", "api_key"], SET_ENV_VAR);
-    let after = resolve(&config, Some(&store), MODEL, NOW()).await.unwrap();
-    assert_eq!(entry_of(&after), Some(AuthEntry::ApiKey(None)));
-}
-
-/// An `api_key` request has no stored profile, so there is nothing to record
-/// against; the notice still tells the user what happened.
-#[test]
-fn test_spent_window_without_a_profile_records_nothing() {
-    let store = memory_store(&[("personal", token_profile("sk-personal"))]);
-    let watch = QuotaWatch::new(
-        Some(&store),
-        Some(&Selected {
-            entry: AuthEntry::ApiKey(None),
-            generation: None,
-        }),
-    );
-
-    let notices = watch.observe(&spent_window_limits(), NOW());
-    assert_eq!(notices.len(), 1);
-
-    assert!(
-        stored(&store, "personal").cooldowns.is_empty(),
-        "an api_key request must not record against an unrelated profile"
-    );
-}
-
-/// A window that crossed a warning threshold is surfaced, and nothing is
-/// recorded: the allowance is not spent yet.
-#[test]
-fn test_warning_threshold_is_surfaced_without_recording() {
-    let store = memory_store(&[("personal", token_profile("sk-personal"))]);
-    let watch = QuotaWatch::new(Some(&store), Some(&selected_profile("personal")));
-
-    let limits = UnifiedRateLimit {
-        status: Some("allowed_warning".to_owned()),
-        windows: vec![WindowUtilization {
-            claim: "seven_day".to_owned(),
-            utilization: Some(0.82),
-            reset: Some(1_783_094_400),
-            surpassed_threshold: Some(0.75),
-        }],
-        ..UnifiedRateLimit::default()
-    };
-
-    let notices = watch.observe(&limits, NOW());
-    assert_eq!(notices, vec![
-        "weekly limit 82% used, resets 2026-07-03 16:00 UTC".to_owned()
-    ]);
-
-    assert!(
-        stored(&store, "personal").cooldowns.is_empty(),
-        "a warning is not an exhausted window"
-    );
-}
-
-/// A warning threshold stays crossed on every response until the window resets,
-/// so a provider reports it once rather than on every request of a turn.
-///
-/// A new threshold is new information and is reported again; a spent window is
-/// reported on every request, since each one is billed.
-#[test]
-fn test_notices_for_a_standing_condition_are_reported_once() {
-    let seen = SeenNotices::default();
-    let watch = || QuotaWatch::new(None, None).with_seen(seen.clone());
-
-    let warning = |utilization, threshold| UnifiedRateLimit {
-        status: Some("allowed_warning".to_owned()),
-        windows: vec![WindowUtilization {
-            claim: "seven_day".to_owned(),
-            utilization: Some(utilization),
-            reset: None,
-            surpassed_threshold: Some(threshold),
-        }],
-        ..UnifiedRateLimit::default()
-    };
-
-    assert_eq!(watch().observe(&warning(0.80, 0.75), NOW()), vec![
-        "weekly limit 80% used".to_owned()
-    ]);
-
-    // Same threshold on a later request, one point further along.
-    assert_eq!(watch().observe(&warning(0.81, 0.75), NOW()), [] as [String;
-        0]);
-
-    // A higher threshold is worth hearing about.
-    assert_eq!(watch().observe(&warning(0.91, 0.9), NOW()), vec![
-        "weekly limit 91% used".to_owned()
-    ]);
-
-    assert_eq!(watch().observe(&spent_window_limits(), NOW()).len(), 1);
-    assert_eq!(watch().observe(&spent_window_limits(), NOW()).len(), 1);
-}
-
 /// A skip restates a standing condition and is reported once per provider; a
 /// switch is an event and is reported every time it happens.
 #[test]
@@ -1094,16 +989,4 @@ fn test_skip_notices_are_reported_once_and_switches_always() {
     assert_eq!(attempt().take_notices(&seen), ["credential rejected \
                                                 (work) \u{2014} \
                                                 continuing with personal"]);
-}
-
-/// A response with no quota headers at all (an API key account, or a provider
-/// that stopped sending them) says nothing and changes nothing.
-#[test]
-fn test_response_without_quota_headers_is_silent() {
-    let store = memory_store(&[("personal", token_profile("sk-personal"))]);
-    let watch = QuotaWatch::new(Some(&store), Some(&selected_profile("personal")));
-
-    assert_eq!(watch.observe(&UnifiedRateLimit::default(), NOW()), []
-        as [String; 0]);
-    assert!(stored(&store, "personal").cooldowns.is_empty());
 }
