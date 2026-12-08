@@ -1,0 +1,205 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [],
+    "prompt": [
+      "Test message"
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": null,
+    "schema": null
+  },
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Test message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello! I received your test message, and I'm working correctly.\n\nI'm running in the working directory `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). That directory isn't a git repository.\n\nWhat would you like to test or work on? I can read and write files, run shell commands, or help with whatever task you have in mind."
+          }
+        ]
+      }
+    ],
+    "prompt": [
+      "Repeat my previous message"
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "adaptive",
+      "display": "summarized"
+    },
+    "effort": "low",
+    "schema": null
+  },
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "IMPORTANT: You MUST use AT LEAST ONE tool available to you. DO NOT QUESTION THIS DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT.",
+    "history": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Test message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello! I received your test message, and I'm working correctly.\n\nI'm running in the working directory `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). That directory isn't a git repository.\n\nWhat would you like to test or work on? I can read and write files, run shell commands, or help with whatever task you have in mind."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Repeat my previous message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Your previous message was:\n\n\"Test message\""
+          }
+        ]
+      }
+    ],
+    "prompt": [
+      "Please run the tool, providing whatever arguments you want."
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": null,
+    "schema": null
+  },
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Test message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello! I received your test message, and I'm working correctly.\n\nI'm running in the working directory `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). That directory isn't a git repository.\n\nWhat would you like to test or work on? I can read and write files, run shell commands, or help with whatever task you have in mind."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Repeat my previous message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Your previous message was:\n\n\"Test message\""
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Please run the tool, providing whatever arguments you want."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQSyQYKEAgUGAI4AUIIdGhpbmtpbmcSDENXWDNi8lDYc7r4UhoM4wmBA0vEKVojEhhKIjCCHgxk6Tc4FKB8HlVQ18TZZ7CquX5UcGb7VvltOfQ4d2/PYlvuJsY4b3hKpnBLESwq5gWzaEDFtOSBqmoh7Kb5oN0f0zjvXLUVzD3/9r8f9xqXRgXFOIBwWQfbkuqM22UfuJCcG1Qw6vTXXWhOzk44HrPiwRTzWPBM2WwZcylBVPTC9nWN2oEKfnW0LdCeAMoWidfOrSMu4XRrOqT4q6M/8ryCHVG1sf/+nUWec+QgN90DQaUuTMAd4Wvivpn54QTz+1Zm1L4Bdf60z9kvcQwzLwbPgxf0u195FtANjw8MSYSoHoSfV3KDe6Qho5YNvneSJwe7rneBTXzlDdu/a96F/keYZHsgSI/b77I4UULNm+NO9mWY4UjDa1nr9oSLHO6nEQlXS04NccShZriKXPIHeSxh57fW7xoryt30pBWefmVL3UxV2thH/a1AUkI8MhiM3eAdx0p0R8M3nWl/inr6oFZI4q5UTF7IjiGy7kRbn0t70uKi0ZtgjAP1ihEHFvaa8cujZfFhWFjUHHkYe48exk1zPk+fAaFqCtvImEdrShTcgw/L8HnwDGcHykIDTFLjduhNWY0LxNCixFBQlPNdkyy11TYeih4yU3ad+ParjAYkMoIp8LJNuwwtD5iv7KuHOqLXjyS2YiL9vrp/WI34i/QTvh3EkP7RBSaV0tT1gRF38rEIH9p0vFpUMZl2kDXIiZ2KXp0vjQL4uR/kWlZoboOBzrg1O/iyPSXlupEi2BVCslcbDx68WjZv6y4S5jWO+1E5F79E/dTuJcoV33IM2pJrw7MkRQcGo4xNs5KBp6Sxcf7lypbSl+MnyaWgTAhE5lBgD8/LptJU9C4QkQH/FzrYLZGgrGyWGYMxckXH+kCICF7hMZByOkpe1glrrlDXI6woSjX9uGTJ4B7FaROFWLGVAho6QEhrr3NQMbR6z6pw6RFXpyTEmiYttnRoUyLcQ80iZtjcLzo698kHuDttslLYKUu7+8/TKaAN3dEkhWnqChcQeEPKL3O/rqQ68K6O+q00YadjlkHvwhwDnSrwYOLBFOF5kLnOGAE="
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_01EFnn83wrPdGjtLYtWChiVU",
+            "input": {
+              "bar": "foo",
+              "foo": "foo"
+            },
+            "name": "mcp__jp__run_me"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_01EFnn83wrPdGjtLYtWChiVU",
+            "content": "The secret code is: 42",
+            "is_error": false
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "I ran the tool with `bar` set to `\"foo\"` and `foo` set to `\"foo\"`. It returned: \"The secret code is: 42\""
+          }
+        ]
+      }
+    ],
+    "prompt": [
+      "What was the result of the previous tool call?"
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "adaptive",
+      "display": "summarized"
+    },
+    "effort": "low",
+    "schema": null
+  }
+]

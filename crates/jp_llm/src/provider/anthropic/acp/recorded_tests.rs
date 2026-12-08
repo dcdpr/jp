@@ -19,7 +19,7 @@
 //! the JP MCP Host.
 
 use std::{
-    env, fmt,
+    fmt,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -32,6 +32,7 @@ use jp_conversation::{
     event::{ChatRequest, ChatResponse, ConversationEvent},
     thread::ThreadBuilder,
 };
+use jp_test::fixtures_dir;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tracing::{
@@ -57,6 +58,7 @@ use crate::{
     error::{StreamError, StreamErrorKind},
     event::{Event, EventPart, FinishReason},
     query::{ChatQuery, QueryContext},
+    test::{agent_root, assert_no_private_paths},
 };
 
 /// Test-only observer of the production diagnostic event, never conversation
@@ -132,9 +134,14 @@ fn query(policy: CachePolicy, tag: &str) -> ChatQuery {
         .into()
 }
 
+/// The context every recorded ACP test sends its requests in.
+///
+/// Runs from the same empty directory the shared provider suite records from,
+/// since Claude Code describes its working directory to the model and the model
+/// repeats it.
 pub(super) fn context() -> QueryContext {
     QueryContext {
-        root: Utf8PathBuf::from_path_buf(env::current_dir().unwrap()).unwrap(),
+        root: agent_root(),
         mcp_endpoint: None,
         invocation: None,
     }
@@ -262,13 +269,25 @@ fn anonymous(usage: &Value) -> Value {
 /// Generated rather than asked for, since "fresh every time" is a property a
 /// machine keeps and a person forgets.
 ///
-/// A replay measures no cache, so it takes a fixed tag and stays reproducible.
-fn tag(recording: bool) -> String {
-    if recording {
-        Uuid::new_v4().to_string()
-    } else {
-        "replay".to_owned()
-    }
+/// A replay sends what the recording sent, so it reads the tag back out of the
+/// recorded system prompt.
+fn tag(scripts: &[Vec<Framed>]) -> String {
+    let Some(script) = scripts.first() else {
+        return Uuid::new_v4().to_string();
+    };
+
+    script
+        .iter()
+        .find_map(|frame| {
+            frame
+                .message
+                .pointer("/params/_meta/claudeCode/options/systemPrompt/prompt")?
+                .as_str()?
+                .strip_prefix("Qualification ")?
+                .split_once('.')
+                .map(|(tag, _)| tag.to_owned())
+        })
+        .expect("the recording's system prompt names its tag")
 }
 
 /// Run one conversation against `script` in replay mode, or against the live
@@ -328,9 +347,7 @@ async fn cache_reconstruction() {
             .await
             .expect("a qualified adapter and an active login");
     }
-    let tag = tag(recording);
-
-    let mut scripts = if recording {
+    let scripts = if recording {
         Vec::new()
     } else {
         let read = cassette::read("live").unwrap_or_else(|error| panic!("{error}"));
@@ -341,8 +358,9 @@ async fn cache_reconstruction() {
             "the recording should hold one connection per request"
         );
         scripts
-    }
-    .into_iter();
+    };
+    let tag = tag(&scripts);
+    let mut scripts = scripts.into_iter();
 
     let login = login.as_deref();
     let first = attempt(CachePolicy::Short, &tag, scripts.next(), login).await;
@@ -376,6 +394,7 @@ async fn cache_reconstruction() {
     );
     assert_eq!(tokens(&off, "cache_read_input_tokens"), 0);
     assert_eq!(tokens(&off, "cache_creation_input_tokens"), 0);
+    assert_no_private_paths(&fixtures_dir().join("acp"), "live");
 }
 
 pub(super) fn only_connection(name: &str) -> Vec<Framed> {
@@ -487,4 +506,8 @@ async fn unknown_model_is_refused_as_unknown() {
         error.kind,
         error.message()
     );
+
+    if recording {
+        assert_no_private_paths(&fixtures_dir().join("acp"), "unknown_model");
+    }
 }

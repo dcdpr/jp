@@ -5,7 +5,7 @@
 //! JP never reads Claude Code's credential files.
 
 #[cfg(test)]
-use std::path::{Path, PathBuf};
+use std::{collections::HashMap, mem, path::PathBuf, sync::PoisonError};
 use std::{
     env, fmt, fs, io,
     process::{ExitStatus, Stdio},
@@ -17,6 +17,8 @@ use std::{
 use camino::{Utf8Path, Utf8PathBuf};
 use jp_config::model::id::{ModelIdConfig, Name, ProviderId};
 use serde::Deserialize;
+#[cfg(test)]
+use serde_json::Value;
 use serde_json::from_slice;
 use tokio::{io::AsyncReadExt as _, process::Command, time::timeout};
 use tracing::{debug, warn};
@@ -80,19 +82,58 @@ impl Runtime {
 
 #[cfg(test)]
 impl Runtime {
-    /// The installed adapter, with every connection recorded into `cassette`.
-    pub(super) fn recording(cassette: PathBuf) -> Self {
-        Self(Arc::new(cassette::Record(cassette)))
+    /// The installed adapter, with every connection recorded into the cassette
+    /// `observed` reads.
+    pub(super) fn recording(observed: &Observed) -> Self {
+        Self(Arc::new(cassette::Record {
+            path: observed.cassette.clone(),
+            prepared: observed.prepared.clone(),
+        }))
     }
 
-    /// Answers from the connections recorded in `cassette`, in order, without
-    /// spawning anything.
+    /// Answers from the connections recorded in the cassette `observed` reads,
+    /// in order, without spawning anything.
     ///
     /// # Errors
     ///
     /// Returns an error when the cassette is missing or malformed.
-    pub(super) fn replaying(cassette: &Path) -> Result<Self, String> {
-        cassette::Replay::open(cassette).map(|replay| Self(Arc::new(replay)))
+    pub(super) fn replaying(observed: &Observed) -> Result<Self, String> {
+        cassette::Replay::open(&observed.cassette, observed.prepared.clone())
+            .map(|replay| Self(Arc::new(replay)))
+    }
+}
+
+/// What a recorded Claude Code route's connections carried: the request JP
+/// prepared for each, and the tool results the agent got back.
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(super) struct Observed {
+    cassette: PathBuf,
+    prepared: cassette::PreparedLog,
+}
+
+#[cfg(test)]
+impl Observed {
+    /// Observe the connections recorded in, or replayed from, `cassette`.
+    pub(super) fn new(cassette: PathBuf) -> Self {
+        Self {
+            cassette,
+            prepared: cassette::PreparedLog::default(),
+        }
+    }
+
+    /// The requests JP prepared since the last call, one per connection.
+    pub(super) fn take_prepared(&self) -> Vec<Value> {
+        mem::take(&mut *self.prepared.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Every tool result the agent got back so far, by tool call ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the cassette cannot be read.
+    pub(super) fn tool_results(&self) -> Result<HashMap<String, Result<String, String>>, String> {
+        cassette::read_at(&self.cassette).map(|frames| cassette::tool_results(&frames))
     }
 }
 

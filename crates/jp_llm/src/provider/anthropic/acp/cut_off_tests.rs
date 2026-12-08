@@ -71,7 +71,7 @@ use tokio::{
 };
 
 use super::{
-    cassette::{self, Recorded, recording_login},
+    cassette::{self, Framed, Recorded, recording_login},
     inspect, model_details, options,
     protocol::SdkNotification,
     recorded_tests::{context, only_connection},
@@ -344,6 +344,9 @@ struct Probe {
     limit: Duration,
 }
 
+/// The variables that route the adapter's traffic through the probe's proxy.
+const PROXY_VARIABLES: [&str; 4] = ["HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"];
+
 /// Configure a live probe that spawns the installed adapter behind `proxy` with
 /// a local stub tool server, recording into the fixture of `scenario`.
 async fn live(
@@ -358,11 +361,12 @@ async fn live(
     // Set both uppercase and lowercase proxy variables on the adapter process
     // and in the session options, since Claude Code checks the lowercase form
     // first.
+    let [https, https_lower, no, no_lower] = PROXY_VARIABLES;
     for (name, value) in [
-        ("HTTPS_PROXY", proxy.url.as_str()),
-        ("https_proxy", proxy.url.as_str()),
-        ("NO_PROXY", LOOPBACK),
-        ("no_proxy", LOOPBACK),
+        (https, proxy.url.as_str()),
+        (https_lower, proxy.url.as_str()),
+        (no, LOOPBACK),
+        (no_lower, LOOPBACK),
     ] {
         launch.command.env(name, value);
         launch.environment.insert(name.to_owned(), value.to_owned());
@@ -387,15 +391,39 @@ async fn live(
 /// Configure a probe that replays the fixture of `scenario` without network or
 /// process I/O.
 fn replayed(prepared: &PreparedRequest, scenario: &Scenario) -> Probe {
+    let script = only_connection(scenario.fixture);
+
     Probe {
-        transport: Box::new(Recorded(only_connection(scenario.fixture))),
-        environment: options::environment(prepared, CachePolicy::Off),
+        environment: replay_environment(prepared, &script),
+        transport: Box::new(Recorded(script)),
         tools: tool_host::UNREACHABLE.to_owned(),
         cut: broadcast::channel(1).0,
         cut_at: scenario.cut_at,
         quiet: Duration::from_millis(250),
         limit: Duration::from_secs(5),
     }
+}
+
+/// The adapter's environment for replaying `script`.
+///
+/// The recording ran behind the probe's proxy, on a port picked for that run,
+/// and a replay has no proxy.
+/// The session options carry the address, so the replay sends the recorded one
+/// rather than none.
+fn replay_environment(prepared: &PreparedRequest, script: &[Framed]) -> BTreeMap<String, String> {
+    let mut environment = options::environment(prepared, CachePolicy::Off);
+    let recorded = script.iter().find_map(|frame| {
+        frame
+            .message
+            .pointer("/params/_meta/claudeCode/options/env")
+    });
+    for name in PROXY_VARIABLES {
+        if let Some(value) = recorded.and_then(|env| env[name].as_str()) {
+            environment.insert(name.to_owned(), value.to_owned());
+        }
+    }
+
+    environment
 }
 
 fn excerpt(text: &str) -> String {
@@ -695,9 +723,13 @@ async fn observe(probe: Probe, prepared: PreparedRequest) -> Vec<Value> {
                     peer.request(request).await?;
                 }
 
+                let blocks: Vec<Value> = prompt
+                    .iter()
+                    .map(|text| json!({"type": "text", "text": text}))
+                    .collect();
                 let request: PromptRequest = serde_json::from_value(json!({
                     "sessionId": session.session_id,
-                    "prompt": [{"type": "text", "text": prompt}],
+                    "prompt": blocks,
                 }))
                 .map_err(RpcError::into_internal_error)?;
                 let answer = peer.request(request);
@@ -769,7 +801,8 @@ fn position(turn: &[Value], found: impl Fn(&Value) -> bool) -> Option<usize> {
 async fn driven(scenario: &Scenario) -> Vec<Event> {
     let model = model_details(&"claude-opus-5".parse().unwrap());
     let prepared = PreparedRequest::new(&model, query(scenario)).unwrap();
-    let environment = options::environment(&prepared, CachePolicy::Off);
+    let script = only_connection(scenario.fixture);
+    let environment = replay_environment(&prepared, &script);
     let (sender, mut receiver) = mpsc::channel(64);
     let driver = transport::drive(
         prepared,
@@ -784,7 +817,7 @@ async fn driven(scenario: &Scenario) -> Vec<Event> {
             session: None,
             path: None,
         },
-        Box::new(Recorded(only_connection(scenario.fixture))),
+        Box::new(Recorded(script)),
         sender,
     );
     let collect = async {

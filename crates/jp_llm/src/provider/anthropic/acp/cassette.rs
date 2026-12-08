@@ -93,9 +93,9 @@ const REDACTED: &str = "[redacted]";
 
 /// Values a recording must not carry into the repository.
 ///
-/// Each identifies the account that recorded it or the machine it ran on, and
-/// none is read back: a replay answers by method rather than by arguments, and
-/// JP supplies its own working directory either way.
+/// Each identifies the account that recorded it or the machine it ran on.
+/// A replay compares what JP sends with these left out, and JP supplies its own
+/// working directory either way.
 ///
 /// Named fields rather than a shape, so a field the adapter adds later is
 /// recorded as-is.
@@ -125,21 +125,24 @@ const SENSITIVE: &[&[&str]] = &[
     ],
 ];
 
-/// Replace the value at `path`, if the message has one there.
-fn redact(message: &mut Value, path: &[&str]) {
-    let Some((leaf, parents)) = path.split_last() else {
-        return;
-    };
+/// The value holding the last key of `path`, and that key, when the message
+/// reaches that far.
+fn parent<'a, 'p>(message: &'a mut Value, path: &[&'p str]) -> Option<(&'a mut Value, &'p str)> {
+    let (leaf, parents) = path.split_last()?;
 
     let mut node = message;
     for key in parents {
-        match node.get_mut(*key) {
-            Some(next) => node = next,
-            None => return,
-        }
+        node = node.get_mut(*key)?;
     }
 
-    if let Some(value) = node.get_mut(*leaf) {
+    Some((node, leaf))
+}
+
+/// Replace the value at `path`, if the message has one there.
+fn redact(message: &mut Value, path: &[&str]) {
+    if let Some((node, leaf)) = parent(message, path)
+        && let Some(value) = node.get_mut(leaf)
+    {
         *value = Value::String(REDACTED.to_owned());
     }
 }
@@ -277,10 +280,62 @@ pub(super) fn recorded_session(script: &[Framed]) -> Option<uuid::Uuid> {
         .and_then(|id| id.parse().ok())
 }
 
+/// The SDK's user messages: where each `tool_result` the agent got back is
+/// reported.
+#[cfg(test)]
+const SDK_USER: &str = "user";
+
+/// The tool results a recorded agent received, by tool call ID.
+///
+/// Read from the SDK's user messages, which carry each `tool_result` the agent
+/// got back from the tool host: `Err` for one reported as an error.
+/// Text blocks of one result are joined with newlines.
+#[cfg(test)]
+pub(super) fn tool_results(frames: &[Framed]) -> HashMap<String, Result<String, String>> {
+    frames
+        .iter()
+        .filter(|frame| {
+            frame.from == Side::Agent
+                && method(&frame.message) == Some(super::protocol::SdkNotification::METHOD)
+        })
+        .map(|frame| &frame.message["params"]["message"])
+        .filter(|message| message["type"] == SDK_USER)
+        .filter_map(|message| message["message"]["content"].as_array())
+        .flatten()
+        .filter(|block| block["type"] == "tool_result")
+        .filter_map(|block| {
+            let id = block["tool_use_id"].as_str()?;
+            let text = match &block["content"] {
+                Value::String(text) => text.clone(),
+                Value::Array(parts) => parts
+                    .iter()
+                    .filter_map(|part| part["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                _ => String::new(),
+            };
+            let result = if block["is_error"] == true {
+                Err(text)
+            } else {
+                Ok(text)
+            };
+            Some((id.to_owned(), result))
+        })
+        .collect()
+}
+
+/// Each connection's prepared request, as a test snapshots it, in the order the
+/// connections opened.
+#[cfg(test)]
+pub(super) type PreparedLog = Arc<Mutex<Vec<Value>>>;
+
 /// Reaches the installed adapter, recording every connection into one file.
 #[cfg(test)]
 #[derive(Debug)]
-pub(super) struct Record(pub(super) PathBuf);
+pub(super) struct Record {
+    pub(super) path: PathBuf,
+    pub(super) prepared: PreparedLog,
+}
 
 #[cfg(test)]
 impl super::transport::Connector for Record {
@@ -299,13 +354,17 @@ impl super::transport::Connector for Record {
         login: Option<&camino::Utf8Path>,
     ) -> Result<super::transport::Connection, super::Error> {
         let launch = super::transport::launch(prepared, context, cache, login)?;
+        self.prepared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(prepared.snapshot());
 
         Ok(super::transport::Connection {
             artifact: launch.artifact,
             environment: launch.environment,
             transport: Box::new(super::transport::Spawned {
                 command: launch.command,
-                tap: recorder(&self.0),
+                tap: recorder(&self.path),
             }),
         })
     }
@@ -322,6 +381,7 @@ impl super::transport::Connector for Record {
 pub(super) struct Replay {
     path: PathBuf,
     connections: Mutex<std::collections::VecDeque<Vec<Framed>>>,
+    prepared: PreparedLog,
 }
 
 #[cfg(test)]
@@ -331,10 +391,11 @@ impl Replay {
     /// # Errors
     ///
     /// Returns an error when the recording is missing or malformed.
-    pub(super) fn open(path: &Path) -> Result<Self, String> {
+    pub(super) fn open(path: &Path, prepared: PreparedLog) -> Result<Self, String> {
         Ok(Self {
             path: path.to_owned(),
             connections: Mutex::new(connections(read_at(path)?).into()),
+            prepared,
         })
     }
 }
@@ -366,6 +427,10 @@ impl super::transport::Connector for Replay {
                     self.path.display()
                 )))
             })?;
+        self.prepared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(prepared.snapshot());
 
         Ok(super::transport::Connection {
             artifact: super::transport::NativeArtifact {
@@ -415,8 +480,9 @@ fn parse(contents: &str) -> Result<Vec<Framed>, String> {
 /// Answers JP from a recording, over an in-memory pipe.
 ///
 /// Consumes one recorded JP message for each message JP sends, checking that
-/// their methods agree, then writes back every agent message the recording
-/// places before JP's next one.
+/// the two agree once [`comparable`] has set aside what differs between runs,
+/// then writes back every agent message the recording places before JP's next
+/// one.
 /// An answer to one of JP's requests carries the live request's id rather than
 /// the recorded one, since a replayed run allocates its own.
 ///
@@ -503,6 +569,14 @@ where
                 describe(&live)
             ));
         }
+        if let Some((at, recorded, sent)) =
+            difference(&comparable(&recorded.message), &comparable(&live), "")
+        {
+            return Err(format!(
+                "JP's {} differs from the recording at `{at}`: recorded {recorded}, sent {sent}",
+                describe(&live).trim_start_matches("an ")
+            ));
+        }
         if let (Some(recorded), Some(live)) = (
             recorded.message.get("id").and_then(Value::as_i64),
             live.get("id").cloned(),
@@ -553,6 +627,94 @@ async fn flush<W: tokio::io::AsyncWrite + Unpin>(
     }
 
     Ok(cursor)
+}
+
+/// Values in JP's messages that depend on which login recorded them.
+///
+/// A recording signs in through a named login and a replay through none, so
+/// these are present in one and absent from the other.
+#[cfg(test)]
+const LOGIN_ENVIRONMENT: &[&[&str]] = &[&[
+    "params",
+    "_meta",
+    "claudeCode",
+    "options",
+    "env",
+    "CLAUDE_CODE_PROJECT_DIR_NAME",
+]];
+
+/// A message JP sent, without what differs between a recording and a replay of
+/// the same request.
+///
+/// Leaves out the id JP gives its own requests, the values [`SENSITIVE`]
+/// redacts, and the login environment, and replaces each MCP server's address:
+/// the tool host listens on a port picked per run, and a replay points the
+/// agent at one nothing answers.
+#[cfg(test)]
+fn comparable(message: &Value) -> Value {
+    let mut message = message.clone();
+    if method(&message).is_some()
+        && let Some(fields) = message.as_object_mut()
+    {
+        fields.remove("id");
+    }
+    for path in SENSITIVE.iter().chain(LOGIN_ENVIRONMENT) {
+        remove(&mut message, path);
+    }
+    if let Some(servers) = message
+        .pointer_mut("/params/mcpServers")
+        .and_then(Value::as_array_mut)
+    {
+        for server in servers {
+            if let Some(url) = server.get_mut("url") {
+                *url = Value::from("<tool host>");
+            }
+        }
+    }
+
+    message
+}
+
+/// Remove the value at `path`, if the message has one there.
+#[cfg(test)]
+fn remove(message: &mut Value, path: &[&str]) {
+    if let Some((node, leaf)) = parent(message, path)
+        && let Some(fields) = node.as_object_mut()
+    {
+        fields.remove(leaf);
+    }
+}
+
+/// The first place two values disagree: its JSON pointer, and the value each
+/// side holds there.
+///
+/// A key one side lacks reads as `null`, so an omitted `params` matches a
+/// `null` one.
+#[cfg(test)]
+fn difference(recorded: &Value, sent: &Value, at: &str) -> Option<(String, Value, Value)> {
+    match (recorded, sent) {
+        (Value::Object(recorded), Value::Object(sent)) => {
+            let keys: std::collections::BTreeSet<&String> =
+                recorded.keys().chain(sent.keys()).collect();
+            keys.into_iter().find_map(|key| {
+                let at = format!("{at}/{}", key.replace('~', "~0").replace('/', "~1"));
+                difference(
+                    recorded.get(key).unwrap_or(&Value::Null),
+                    sent.get(key).unwrap_or(&Value::Null),
+                    &at,
+                )
+            })
+        }
+        (Value::Array(recorded), Value::Array(sent)) if recorded.len() == sent.len() => recorded
+            .iter()
+            .zip(sent)
+            .enumerate()
+            .find_map(|(index, (recorded, sent))| {
+                difference(recorded, sent, &format!("{at}/{index}"))
+            }),
+        _ if recorded == sent => None,
+        _ => Some((at.to_owned(), recorded.clone(), sent.clone())),
+    }
 }
 
 /// The JSON-RPC method, when a message has one.

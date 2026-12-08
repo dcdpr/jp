@@ -1,0 +1,20 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "IMPORTANT: You MUST use AT LEAST ONE tool available to you. DO NOT QUESTION THIS DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT.",
+    "history": [],
+    "prompt": [
+      "Please run the tool, providing whatever arguments you want, then tell me how it went."
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": null,
+    "schema": null
+  }
+]

@@ -1,0 +1,21 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [],
+    "prompt": [
+      "Test message"
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "adaptive",
+      "display": "summarized"
+    },
+    "effort": "low",
+    "schema": null
+  }
+]

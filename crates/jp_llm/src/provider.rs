@@ -14,9 +14,9 @@ pub(crate) mod openai_compat;
 pub mod openrouter;
 pub mod vllm;
 
-#[cfg(test)]
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(test)]
+use std::{collections::HashMap, path::Path};
 
 use anthropic::Anthropic;
 use cerebras::Cerebras;
@@ -345,10 +345,40 @@ pub(crate) trait AgentTestRoute: Sync {
         config: &LlmProviderConfig,
         cassette: &Path,
         recording: bool,
-    ) -> std::result::Result<Box<dyn DynProvider>, String>;
+    ) -> std::result::Result<AgentTestProvider, String>;
 
     /// The model this route records against.
     fn model(&self) -> ModelDetails;
+}
+
+/// A provider built by an [`AgentTestRoute`], and what its agent's connections
+/// carried.
+#[cfg(test)]
+pub(crate) struct AgentTestProvider {
+    pub provider: Box<dyn DynProvider>,
+    pub observer: Box<dyn AgentObserver>,
+}
+
+/// What an agent route's connections carried, read after each request.
+///
+/// Neither is visible in the events a query streams: the request JP prepared is
+/// handed to the agent outside its protocol, and the agent consumes the tool
+/// results it gets back.
+#[cfg(test)]
+pub(crate) trait AgentObserver: Send + Sync {
+    /// The requests JP prepared since the last call, one per connection, in the
+    /// order the connections opened.
+    fn take_prepared(&self) -> Vec<serde_json::Value>;
+
+    /// Every tool result the agent got back so far, by tool call ID: `Err` for
+    /// one reported as an error.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when what the agent received cannot be read.
+    fn tool_results(
+        &self,
+    ) -> std::result::Result<HashMap<String, std::result::Result<String, String>>, String>;
 }
 
 /// One billing route, as the recorded test harness reaches it.

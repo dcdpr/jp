@@ -43,6 +43,49 @@ pub struct PrivateDirectory {
     pub placeholder: &'static str,
 }
 
+impl PrivateDirectory {
+    /// The spellings of the path a fixture can hold, longest first.
+    ///
+    /// The path as the environment reports it, with `/` separators, and escaped
+    /// once and twice as a JSON string holds it: a cassette line is JSON, a
+    /// response body inside it is JSON text, and a model's answer inside that
+    /// is escaped again.
+    /// On a system whose paths have no backslashes these are all one string.
+    #[must_use]
+    pub fn forms(&self) -> Vec<String> {
+        let once = json_escape(&self.path);
+        let twice = json_escape(&once);
+        let slashed = self.path.replace('\\', "/");
+
+        let mut forms = vec![twice, once, self.path.clone(), slashed];
+        forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
+        forms.dedup();
+        forms
+    }
+}
+
+/// `text` as it appears between the quotes of a JSON string.
+///
+/// The escapes `serde_json` writes, so the result matches what a recording
+/// holds.
+fn json_escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => escaped.push_str("\\\""),
+            '\\' => escaped.push_str("\\\\"),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            '\u{08}' => escaped.push_str("\\b"),
+            '\u{0c}' => escaped.push_str("\\f"),
+            c if c < ' ' => escaped.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => escaped.push(c),
+        }
+    }
+    escaped
+}
+
 /// The directories a recording must not name: the home directory, and the
 /// per-user temporary directory where it is not the shared `/tmp`.
 ///
@@ -74,10 +117,15 @@ pub fn private_directories() -> Vec<PrivateDirectory> {
         .collect()
 }
 
-/// Replace every occurrence of each directory in `text` with its placeholder.
+/// Replace every spelling of each directory in `text` with its placeholder.
+///
+/// See [`PrivateDirectory::forms`] for the spellings.
 #[must_use]
 pub fn redact_paths(text: &str, private: &[PrivateDirectory]) -> String {
     private.iter().fold(text.to_owned(), |text, directory| {
-        text.replace(&directory.path, directory.placeholder)
+        directory
+            .forms()
+            .iter()
+            .fold(text, |text, form| text.replace(form, directory.placeholder))
     })
 }

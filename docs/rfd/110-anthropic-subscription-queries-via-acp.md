@@ -83,16 +83,18 @@ configuration file changes.
 To make subscription authentication the workspace default, configure
 `providers.llm.anthropic` in `.jp/config.toml`:
 
+> [!NOTE]
+> T-19mv6rh removed the `subscription_flow` setting; see [Flow selection and
+> migration](#flow-selection-and-migration).
+
 ```toml
 [providers.llm.anthropic]
 auth = ["subscription"]
-subscription_flow = "acp"
 
 [assistant.model]
 id = "anthropic/claude-opus-5"
 ```
 
-`subscription_flow` defaults to `acp` and can be omitted.
 Once configured, ordinary queries use the ACP flow:
 
 ```sh

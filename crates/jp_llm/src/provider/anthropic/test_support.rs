@@ -2,7 +2,7 @@
 //! the credential chain, the request-building seam, and the recorded-test
 //! routes.
 
-use std::{path::Path, result};
+use std::{collections::HashMap, path::Path, result};
 
 use jp_config::{
     model::id::ProviderId,
@@ -19,8 +19,8 @@ use crate::{
     error::Result,
     model::{ModelDetails, ReasoningDetails},
     provider::{
-        AgentTestRoute, ApiTestRoute, DynProvider, ProviderTestRoute, ProviderTestSupport,
-        TestRoute, notices::SeenNotices, replay_credential_env,
+        AgentObserver, AgentTestProvider, AgentTestRoute, ApiTestRoute, ProviderTestRoute,
+        ProviderTestSupport, TestRoute, notices::SeenNotices, replay_credential_env,
     },
     query::ChatQuery,
 };
@@ -87,8 +87,8 @@ impl AgentTestRoute for SubscriptionTestRoute {
         config: &LlmProviderConfig,
         cassette: &Path,
         recording: bool,
-    ) -> result::Result<Box<dyn DynProvider>, String> {
-        let cassette = cassette.with_extension("jsonl");
+    ) -> result::Result<AgentTestProvider, String> {
+        let observed = acp::Observed::new(cassette.with_extension("jsonl"));
         let mut config = config.anthropic.clone();
 
         let runtime = if recording {
@@ -104,19 +104,34 @@ impl AgentTestRoute for SubscriptionTestRoute {
                 }
                 None => vec![AuthEntry::Subscription(None)],
             };
-            acp::Runtime::recording(cassette)
+            acp::Runtime::recording(&observed)
         } else {
             config.auth = vec![AuthEntry::Subscription(None)];
-            acp::Runtime::replaying(&cassette)?
+            acp::Runtime::replaying(&observed)?
         };
 
         let mut provider = Anthropic::new(&config).map_err(|error| error.to_string())?;
         provider.acp = runtime;
-        Ok(Box::new(provider))
+        Ok(AgentTestProvider {
+            provider: Box::new(provider),
+            observer: Box::new(observed),
+        })
     }
 
     fn model(&self) -> ModelDetails {
         acp::model_details(&"claude-haiku-5-5".parse().unwrap())
+    }
+}
+
+impl AgentObserver for acp::Observed {
+    fn take_prepared(&self) -> Vec<Value> {
+        acp::Observed::take_prepared(self)
+    }
+
+    fn tool_results(
+        &self,
+    ) -> result::Result<HashMap<String, result::Result<String, String>>, String> {
+        acp::Observed::tool_results(self)
     }
 }
 

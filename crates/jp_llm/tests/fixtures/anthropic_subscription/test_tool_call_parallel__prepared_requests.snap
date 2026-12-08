@@ -1,0 +1,20 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [],
+    "prompt": [
+      "Look up the weather in Paris and in Tokyo. Call `get_weather` once for each city, with both calls in the same response, before you answer."
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": null,
+    "schema": null
+  }
+]

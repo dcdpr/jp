@@ -330,5 +330,46 @@ pub(super) struct NativeUsage {
 }
 
 #[cfg(test)]
+impl PreparedRequest {
+    /// Everything JP prepared, as a recorded test snapshots it.
+    ///
+    /// Base64 data is replaced with its length: an attached image would
+    /// otherwise fill the snapshot, and the file it comes from is a fixture
+    /// that does not change between runs.
+    pub(super) fn snapshot(&self) -> serde_json::Value {
+        let mut value = serde_json::json!({
+            "model": self.model.to_string(),
+            "system_prompt": self.system_prompt,
+            "history": self.history,
+            "prompt": self.prompt,
+            "max_tokens": self.max_tokens,
+            "thinking": self.thinking,
+            "effort": self.effort,
+            "schema": self.schema,
+        });
+        elide_base64(&mut value);
+        value
+    }
+}
+
+/// Replace the `data` of every base64 source with its length.
+#[cfg(test)]
+fn elide_base64(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            if fields.get("type").and_then(serde_json::Value::as_str) == Some("base64")
+                && let Some(serde_json::Value::String(data)) = fields.get("data")
+            {
+                let elided = format!("<{} base64 characters>", data.len());
+                fields.insert("data".to_owned(), elided.into());
+            }
+            fields.values_mut().for_each(elide_base64);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(elide_base64),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
 #[path = "transcript_tests.rs"]
 mod tests;

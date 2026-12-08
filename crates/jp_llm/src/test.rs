@@ -1,6 +1,11 @@
 pub(crate) mod tool_host;
 
-use std::{collections::VecDeque, env, fs, mem, panic, path::Path, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    env, fs, mem, panic,
+    path::Path,
+    sync::Arc,
+};
 
 use camino::Utf8PathBuf;
 use chrono::{DateTime, TimeZone as _, Utc};
@@ -35,7 +40,8 @@ use crate::{
     event_builder::EventBuilder,
     model::ModelDetails,
     provider::{
-        DynProvider, ProviderTestRoute, ProviderTestSupport, TestRoute, provider_test_support,
+        AgentObserver, DynProvider, ProviderTestRoute, ProviderTestSupport, TestRoute,
+        provider_test_support,
     },
     query::{ChatQuery, QueryContext, Truncation},
     stream::EventStream,
@@ -603,15 +609,15 @@ pub async fn run_chat_completion_mode(
         TestRoute::Agent(route) => {
             let recording = env::var("RECORD").is_ok();
             let fixtures = fixtures_dir().join(&fixtures);
-            let provider = route
+            let agent = route
                 .provider(&config, &fixtures.join(test_name), recording)
                 .unwrap_or_else(|error| panic!("{error}"));
             let outputs = Session {
-                provider: provider.as_ref(),
+                provider: agent.provider.as_ref(),
                 provider_id,
                 support,
                 route_model,
-                agent: true,
+                agent: Some(agent.observer.as_ref()),
                 recording,
                 redact: &|text: String| text,
             }
@@ -655,7 +661,7 @@ pub async fn run_chat_completion_mode(
                 provider_id,
                 support,
                 route_model,
-                agent: false,
+                agent: None,
                 recording,
                 redact: &redact,
             }
@@ -682,9 +688,10 @@ struct Session<'a> {
     /// chat request names.
     route_model: Option<ModelDetails>,
 
-    /// Whether the provider's agent executes tool calls itself, through the
-    /// query's MCP endpoint, rather than handing them back.
-    agent: bool,
+    /// What the agent's connections carried, on a route whose agent executes
+    /// tool calls itself, through the query's MCP endpoint, rather than handing
+    /// them back.
+    agent: Option<&'a dyn AgentObserver>,
 
     recording: bool,
 
@@ -767,7 +774,7 @@ fn tool_result(follow_up: Option<&ToolResult>) -> Result<String, String> {
 /// the recording user.
 ///
 /// See [`private_directories`] for which.
-fn assert_no_private_paths(fixtures: &Path, test_name: &str) {
+pub(crate) fn assert_no_private_paths(fixtures: &Path, test_name: &str) {
     assert_names_none(fixtures, test_name, &private_directories());
 }
 
@@ -786,11 +793,17 @@ fn assert_names_none(fixtures: &Path, test_name: &str, private: &[PrivateDirecto
 
         let contents = fs::read_to_string(entry.path()).unwrap_or_default();
         for directory in private {
-            assert!(
-                !contents.contains(&directory.path),
-                "{name} names {}, a directory private to the recording user",
-                directory.path
-            );
+            if let Some(form) = directory
+                .forms()
+                .into_iter()
+                .find(|form| contents.contains(form))
+            {
+                panic!(
+                    "{name} names {}, a directory private to the recording user (written as \
+                     `{form}`)",
+                    directory.path
+                );
+            }
         }
     }
 }
@@ -804,14 +817,17 @@ fn assert_names_none(fixtures: &Path, test_name: &str, private: &[PrivateDirecto
 /// would carry the recording machine's paths into committed fixtures, split
 /// across streamed chunks where no redaction can find it.
 ///
+/// On Windows the temporary directory is inside the user's profile, so the
+/// shared `C:\Users\Public` is used instead.
+///
 /// # Panics
 ///
 /// Panics when the directory cannot be created.
-fn agent_root() -> Utf8PathBuf {
-    let base = if cfg!(unix) {
-        Utf8PathBuf::from("/tmp")
+pub(crate) fn agent_root() -> Utf8PathBuf {
+    let base = if cfg!(windows) {
+        Utf8PathBuf::from(env::var("PUBLIC").unwrap_or_else(|_| r"C:\Users\Public".to_owned()))
     } else {
-        Utf8PathBuf::from_path_buf(env::temp_dir()).expect("a UTF-8 temporary directory")
+        Utf8PathBuf::from("/tmp")
     };
     let root = base.join("jp-agent-recording");
     fs::create_dir_all(&root).expect("an agent recording directory");
@@ -834,7 +850,7 @@ impl Session<'_> {
         query: ChatQuery,
         follow_up: Option<&ToolResult>,
     ) -> crate::error::Result<EventStream> {
-        if !self.agent {
+        if self.agent.is_none() {
             return self.provider.chat_completion_stream(model, query).await;
         }
 
@@ -877,7 +893,17 @@ impl Session<'_> {
                 .await;
         }
 
-        transcript.into_snapshots(sent)
+        let mut outputs = transcript.into_snapshots(sent);
+
+        // The history an agent resumes from never crosses its protocol, so
+        // nothing else records what JP handed it.
+        if let Some(observer) = self.agent
+            && sent.chat
+        {
+            outputs.push(("prepared_requests", Snap::json(observer.take_prepared())));
+        }
+
+        outputs
     }
 
     /// Resolve `request` against the history so far, and give it that history
@@ -949,7 +975,7 @@ impl Session<'_> {
                 assert,
                 assert_history,
             } => {
-                let follow_up = if self.agent {
+                let follow_up = if self.agent.is_some() {
                     ToolResult::take(requests)
                 } else {
                     None
@@ -1035,7 +1061,12 @@ impl Session<'_> {
                 .as_mut()
                 .expect("Chat request always sets conversation_stream"),
             config,
-            agent_result: self.agent.then(|| tool_result(follow_up)),
+            agent: self.agent.map(|observer| AgentResults {
+                declared: tool_result(follow_up),
+                received: observer
+                    .tool_results()
+                    .unwrap_or_else(|error| panic!("{error}")),
+            }),
             executed: vec![],
         };
         let recorded = recorder.record(events);
@@ -1248,15 +1279,24 @@ fn assert_answered(responses: &[Vec<TestEvent>]) {
     );
 }
 
+/// The results an agent's tool calls got.
+struct AgentResults {
+    /// What the test declared every call answers with.
+    declared: Result<String, String>,
+
+    /// What the agent received, by tool call ID.
+    received: HashMap<String, Result<String, String>>,
+}
+
 /// Records what one chat request produced into the test's history.
 struct Recorder<'a> {
     history: &'a mut Vec<ConversationEventWithConfig>,
     stream: &'a mut ConversationStream,
     config: Arc<PartialAppConfig>,
 
-    /// The result the agent's tool calls got, on a route whose agent executes
+    /// The results the agent's tool calls got, on a route whose agent executes
     /// them.
-    agent_result: Option<Result<String, String>>,
+    agent: Option<AgentResults>,
 
     /// Calls the agent executed whose results are not in the history yet.
     executed: Vec<String>,
@@ -1317,27 +1357,42 @@ impl Recorder<'_> {
     fn commit(&mut self, event: ConversationEvent) {
         let call = event.as_tool_call_request().map(|call| call.id.clone());
         match call {
-            Some(id) if self.agent_result.is_some() => self.executed.push(id),
+            Some(id) if self.agent.is_some() => self.executed.push(id),
             _ => self.settle(),
         }
 
         self.push(event);
     }
 
-    /// Add the results of every call the agent has executed.
+    /// Add the result the agent received for every call it has executed.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no result for a call reached the agent, or a different one
+    /// than the test declared: the tool host failed, or the agent called a tool
+    /// it does not serve.
     fn settle(&mut self) {
-        let Some(result) = self.agent_result.clone() else {
+        let Some(agent) = &self.agent else {
             return;
         };
 
+        let mut results = vec![];
         for id in mem::take(&mut self.executed) {
-            self.push(ConversationEvent::new(
-                ToolCallResponse {
-                    id,
-                    result: result.clone(),
-                },
-                timestamp(),
-            ));
+            let received = agent.received.get(&id).unwrap_or_else(|| {
+                panic!("the agent called `{id}`, but no tool result for it reached the agent")
+            });
+            assert_eq!(
+                received, &agent.declared,
+                "the agent's call `{id}` got another result than the test declared"
+            );
+            results.push(ToolCallResponse {
+                id,
+                result: received.clone(),
+            });
+        }
+
+        for result in results {
+            self.push(ConversationEvent::new(result, timestamp()));
         }
     }
 
@@ -1498,6 +1553,77 @@ mod harness_tests {
         assert_eq!(
             redact_paths(body, &private()),
             r#"{"args":["~/.llama-app/llama"],"model_path":"[temp]/model.gguf"}"#
+        );
+    }
+
+    const WINDOWS_HOME: &str = r"C:\Users\bartsimpson";
+
+    fn windows_private() -> [PrivateDirectory; 1] {
+        [PrivateDirectory {
+            path: WINDOWS_HOME.to_owned(),
+            placeholder: "~",
+        }]
+    }
+
+    /// A recording holds a Windows path the way JSON writes it, with every
+    /// backslash escaped, so the path as the environment reports it never
+    /// appears in the file.
+    #[test]
+    #[should_panic(expected = r"names C:\Users\bartsimpson, a directory private")]
+    fn a_recording_naming_an_escaped_windows_home_fails() {
+        let line = serde_json::to_string(&json!({
+            "params": { "cwd": r"C:\Users\bartsimpson\project" }
+        }))
+        .unwrap();
+        let dir = camino_tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("test_case.jsonl"), line).unwrap();
+
+        assert_names_none(dir.path().as_std_path(), "test_case", &windows_private());
+    }
+
+    /// A model's answer is a JSON string inside a JSON message, so a path it
+    /// repeats is escaped twice.
+    #[test]
+    #[should_panic(expected = r"names C:\Users\bartsimpson, a directory private")]
+    fn a_recording_naming_a_twice_escaped_windows_home_fails() {
+        let inner = serde_json::to_string(&json!({ "text": r"C:\Users\bartsimpson" })).unwrap();
+        let line = serde_json::to_string(&json!({ "message": inner })).unwrap();
+        let dir = camino_tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("test_case.jsonl"), line).unwrap();
+
+        assert_names_none(dir.path().as_std_path(), "test_case", &windows_private());
+    }
+
+    /// The escaped spellings are the ones `serde_json` writes, which is what
+    /// every recording is serialized with.
+    #[test]
+    fn escaped_forms_match_serde_json() {
+        let path = "C:\\Users\\bart \"el barto\"\tsimpson\u{1}";
+        let escaped = |text: &str| {
+            let quoted = serde_json::to_string(text).unwrap();
+            quoted[1..quoted.len() - 1].to_owned()
+        };
+        let once = escaped(path);
+
+        let forms = PrivateDirectory {
+            path: path.to_owned(),
+            placeholder: "~",
+        }
+        .forms();
+
+        assert!(forms.contains(&once), "{forms:?}");
+        assert!(forms.contains(&escaped(&once)), "{forms:?}");
+    }
+
+    /// A llama.cpp listing recorded on Windows: the response body is JSON text,
+    /// so the path in it is escaped once.
+    #[test]
+    fn an_escaped_windows_path_in_a_response_is_redacted() {
+        let body = r#"{"model_path":"C:\\Users\\bartsimpson\\m.gguf"}"#;
+
+        assert_eq!(
+            redact_paths(body, &windows_private()),
+            r#"{"model_path":"~\\m.gguf"}"#
         );
     }
 
