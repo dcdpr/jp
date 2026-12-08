@@ -459,6 +459,29 @@ fn consecutive_requests_of_an_unchanged_conversation_extend_each_other() {
         ],
         [1, 3, 5]
     );
+
+    // The tool-result request replays the reasoning behind the call, so the
+    // prefix checks below cover a native thinking block.
+    assert_eq!(
+        serde_json::to_value(&second.messages[1]).unwrap(),
+        json!({
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "thinking",
+                    "thinking": "The trip starts in Paris.",
+                    "signature": "sig_1",
+                },
+                {
+                    "type": "tool_use",
+                    "id": "call_1",
+                    "name": "get_weather",
+                    "input": { "city": "Paris" },
+                },
+            ],
+        })
+    );
+
     assert_extends(&first, &second);
     assert_extends(&second, &third);
 }
