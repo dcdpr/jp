@@ -14,7 +14,7 @@ use futures::{StreamExt as _, stream::BoxStream};
 use reqwest::{
     Client, Error, RequestBuilder, Response, StatusCode,
     header::{ACCEPT, CONTENT_TYPE, HeaderName, HeaderValue},
-    redirect::Policy,
+    redirect::{Action, Attempt, Policy},
 };
 use rmcp::{
     model::{ClientJsonRpcMessage, ServerJsonRpcMessage},
@@ -52,11 +52,16 @@ impl HttpClient {
     /// Construct a client for a remote MCP server.
     ///
     /// Honors the `HTTPS_PROXY`, `HTTP_PROXY`, and `NO_PROXY` environment
-    /// variables, and follows redirects.
-    /// A redirect to another host does not carry the `Authorization` header
-    /// along.
+    /// variables.
+    /// Follows a redirect only to the same scheme, host, and port: a redirect
+    /// anywhere else fails the request, so tool arguments and the session id
+    /// never leave the configured endpoint.
     pub(crate) fn remote() -> Result<Self, Error> {
-        Ok(Self::new(Client::builder().build()?, MAX_MESSAGE_BYTES))
+        let client = Client::builder()
+            .redirect(Policy::custom(same_origin_redirects))
+            .build()?;
+
+        Ok(Self::new(client, MAX_MESSAGE_BYTES))
     }
 
     const fn new(client: Client, max_message_bytes: usize) -> Self {
@@ -65,6 +70,31 @@ impl HttpClient {
             max_message_bytes,
         }
     }
+}
+
+/// Maximum number of redirects [`HttpClient::remote`] follows for one request.
+const MAX_REDIRECTS: usize = 10;
+
+/// Follow a redirect that stays on the origin of the first request.
+fn same_origin_redirects(attempt: Attempt<'_>) -> Action {
+    let Some(first) = attempt.previous().first() else {
+        return attempt.follow();
+    };
+
+    let next = attempt.url();
+    let same_origin = next.scheme() == first.scheme()
+        && next.host_str() == first.host_str()
+        && next.port_or_known_default() == first.port_or_known_default();
+
+    if !same_origin {
+        let error = format!("redirect from {first} to another origin, {next}");
+        return attempt.error(error);
+    }
+    if attempt.previous().len() > MAX_REDIRECTS {
+        return attempt.error(format!("more than {MAX_REDIRECTS} redirects"));
+    }
+
+    attempt.follow()
 }
 
 fn request_headers(

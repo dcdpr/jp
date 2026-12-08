@@ -3,7 +3,8 @@ use test_log::test;
 
 use super::*;
 use crate::{
-    assignment::KvAssignment,
+    PartialAppConfig,
+    assignment::{KvAssignment, KvAssignmentError, KvAssignmentErrorKind},
     types::vec::{MergeableVec, MergedVec},
 };
 
@@ -209,6 +210,97 @@ fn assign_http_fields_via_cli() {
 
     assert_eq!(p.url.as_deref(), Some("https://example.com/mcp"));
     assert_eq!(p.bearer_token_env.as_deref(), Some("TOKEN"));
+}
+
+/// The `moneybird` entry of an empty config after assigning each `(key,
+/// value)`.
+fn assign_entry(assignments: &[(&str, &str)]) -> PartialMcpProviderConfig {
+    let mut partial = PartialAppConfig::empty();
+    for (key, value) in assignments {
+        partial
+            .assign(KvAssignment::try_from_cli(key, value).unwrap())
+            .unwrap();
+    }
+
+    partial.providers.mcp.get("moneybird").unwrap().clone()
+}
+
+#[test]
+fn an_http_server_is_added_through_a_json_assignment() {
+    let entry = assign_entry(&[(
+        "providers.mcp.moneybird:",
+        r#"{"type":"http","url":"https://example.com/mcp","bearer_token_env":"TOKEN"}"#,
+    )]);
+
+    assert_eq!(
+        entry,
+        PartialMcpProviderConfig::Http(PartialHttpConfig {
+            url: Some("https://example.com/mcp".to_owned()),
+            bearer_token_env: Some("TOKEN".to_owned()),
+            ..Default::default()
+        })
+    );
+}
+
+#[test]
+fn naming_the_same_type_keeps_the_entry_fields() {
+    let entry = assign_entry(&[
+        (
+            "providers.mcp.moneybird:",
+            r#"{"type":"http","url":"https://example.com/mcp"}"#,
+        ),
+        (
+            "providers.mcp.moneybird:",
+            r#"{"type":"http","optional":true}"#,
+        ),
+    ]);
+
+    assert_eq!(
+        entry,
+        PartialMcpProviderConfig::Http(PartialHttpConfig {
+            url: Some("https://example.com/mcp".to_owned()),
+            optional: Some(true),
+            ..Default::default()
+        })
+    );
+}
+
+#[test]
+fn the_type_key_switches_the_transport() {
+    let entry = assign_entry(&[
+        ("providers.mcp.moneybird.command", "npx"),
+        ("providers.mcp.moneybird.type", "http"),
+        ("providers.mcp.moneybird.url", "https://example.com/mcp"),
+    ]);
+
+    assert_eq!(
+        entry,
+        PartialMcpProviderConfig::Http(PartialHttpConfig {
+            url: Some("https://example.com/mcp".to_owned()),
+            ..Default::default()
+        })
+    );
+}
+
+#[test]
+fn an_unknown_type_is_rejected() {
+    let mut partial = PartialAppConfig::empty();
+    let error = partial
+        .assign(
+            KvAssignment::try_from_cli("providers.mcp.moneybird:", r#"{"type":"sse"}"#).unwrap(),
+        )
+        .unwrap_err();
+
+    let error = error.downcast::<KvAssignmentError>().unwrap();
+    assert_eq!(error.key, "providers.mcp.moneybird");
+    let KvAssignmentErrorKind::Parse { value, error } = error.error else {
+        panic!("expected a parse error, got: {:?}", error.error);
+    };
+    assert_eq!(value, serde_json::json!("sse"));
+    assert_eq!(
+        error.to_string(),
+        "unknown MCP server type `sse`, must be one of: stdio, http"
+    );
 }
 
 #[test]

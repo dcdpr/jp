@@ -1,13 +1,13 @@
 # Model Context Protocol
 
 JP can use the tools of any [Model Context Protocol] server.
-Configure the server under `providers.mcp.<server>`, then point tools at it
-with `source = "mcp.<server>.<tool>"`.
+Configure the server under `providers.mcp.<server>`, then point tools at it with
+`source = "mcp.<server>.<tool>"`.
 
 ## Local Servers
 
-A `stdio` server is a command JP starts and talks to over its standard input
-and output:
+A `stdio` server is a command JP starts and talks to over its standard input and
+output:
 
 ```toml
 [providers.mcp.bookworm]
@@ -36,6 +36,10 @@ Leave `bearer_token_env` out for a server that needs no token.
 The URL must use `https`.
 Plain `http` is accepted only for a server on this machine (`localhost`,
 `127.0.0.1`, or `[::1]`).
+JP reaches a server on this machine directly, and any other server through the
+proxy that `HTTPS_PROXY`, `HTTP_PROXY`, and `NO_PROXY` describe.
+A redirect is followed only to the same scheme, host, and port; configure the
+server's final URL if it redirects anywhere else.
 
 JP does not sign in with OAuth.
 For a server that offers only OAuth, run a bridge such as [`mcp-remote`] as a
@@ -47,18 +51,18 @@ gives a local server.
 
 ## Both Kinds
 
-- `optional = true` skips a server that fails to start or connect, together
-  with its tools, instead of failing the query.
+- `optional = true` skips a server that fails to start or connect, together with
+  its tools, instead of failing the query.
 - `startup_timeout_secs` bounds how long the server has to answer the MCP
-  handshake.
+  handshake, and to list its tools.
   It defaults to `60`, and `0` waits indefinitely.
 
 A server starts only when a query has one of its tools enabled.
 
 ## Tools
 
-A tool from an MCP server takes its description and parameters from the
-server, so a line per tool is enough:
+A tool from an MCP server takes its description and parameters from the server,
+so a line per tool is enough:
 
 ```toml
 [conversation.tools.moneybird_balance_sheet]
@@ -66,8 +70,9 @@ source = "mcp.moneybird.balance_sheet_report"
 run = "allow"
 ```
 
-See [Workspace Tools](./tools.md) for narrowing a server's parameters and the
-other tool settings.
+See [Workspace Tools] for narrowing a server's parameters and the other tool
+settings.
 
 [Model Context Protocol]: https://modelcontextprotocol.io
+[Workspace Tools]: ./tools.md
 [`mcp-remote`]: https://www.npmjs.com/package/mcp-remote

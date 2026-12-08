@@ -2,7 +2,9 @@
 
 use std::{
     collections::HashSet,
+    future,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use axum::{
@@ -13,9 +15,11 @@ use axum::{
     routing::any,
 };
 use indexmap::IndexMap;
-use jp_config::providers::mcp::{HttpConfig, McpProviderConfig};
+use jp_config::providers::mcp::{HttpConfig, McpProviderConfig, StdioConfig};
+use jp_test::env_var::EnvVarGuard;
 use serde_json::{Value, json};
-use tokio::{net::TcpListener, runtime::Handle, task::JoinHandle};
+use serial_test::serial;
+use tokio::{net::TcpListener, runtime::Handle, task::JoinHandle, time::timeout};
 
 use crate::{
     Client, Error,
@@ -42,17 +46,23 @@ type Received = Arc<Mutex<Vec<(Method, Option<String>, Option<String>, Value)>>>
 /// When `token` is set, a request without `Authorization: Bearer <token>` is
 /// answered with `401`.
 async fn fake_server(token: Option<&'static str>) -> (String, Received, JoinHandle<()>) {
-    serve_fake(token, Some("session-1")).await
+    serve_fake(token, Some("session-1"), None).await
 }
 
 /// [`fake_server`], but stateless: no response carries an `Mcp-Session-Id`.
 async fn fake_stateless_server(token: Option<&'static str>) -> (String, Received, JoinHandle<()>) {
-    serve_fake(token, None).await
+    serve_fake(token, None, None).await
+}
+
+/// [`fake_server`], but a `stall` request is never answered.
+async fn fake_stalling_server(stall: &'static str) -> (String, Received, JoinHandle<()>) {
+    serve_fake(None, Some("session-1"), Some(stall)).await
 }
 
 async fn serve_fake(
     token: Option<&'static str>,
     session: Option<&'static str>,
+    stall: Option<&'static str>,
 ) -> (String, Received, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/mcp", listener.local_addr().unwrap());
@@ -62,7 +72,7 @@ async fn serve_fake(
         "/mcp",
         any({
             let received = received.clone();
-            move |request: Request| answer(request, token, session, received.clone())
+            move |request: Request| answer(request, token, session, stall, received.clone())
         }),
     );
     let task = tokio::spawn(async move {
@@ -76,6 +86,7 @@ async fn answer(
     request: Request,
     token: Option<&str>,
     session: Option<&str>,
+    stall: Option<&str>,
     received: Received,
 ) -> Response<Body> {
     let method = request.method().clone();
@@ -109,28 +120,14 @@ async fn answer(
     if method == Method::DELETE {
         return status(StatusCode::OK).unwrap();
     }
+    if stall.is_some() && rpc_method.as_deref() == stall {
+        return future::pending().await;
+    }
 
     let message = message.unwrap();
-    let result = match rpc_method.as_deref() {
-        Some("initialize") => json!({
-            "protocolVersion": message["params"]["protocolVersion"],
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "fake", "version": "0" },
-        }),
-        Some("tools/list") => json!({
-            "tools": [{
-                "name": "transactions",
-                "description": "List bank transactions.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": { "period": { "type": "string" } },
-                    "required": ["period"],
-                },
-            }],
-        }),
-        Some("tools/call") => json!({ "content": [{ "type": "text", "text": "ok" }] }),
-        // A notification gets no answer.
-        _ => return status(StatusCode::ACCEPTED).unwrap(),
+    // A notification gets no answer.
+    let Some(result) = rpc_result(rpc_method.as_deref(), &message) else {
+        return status(StatusCode::ACCEPTED).unwrap();
     };
 
     let mut response = Response::builder().header("content-type", "application/json");
@@ -142,6 +139,33 @@ async fn answer(
             json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }).to_string(),
         ))
         .unwrap()
+}
+
+/// The fake server's result for a JSON-RPC `method`, or `None` for one it does
+/// not answer.
+fn rpc_result(method: Option<&str>, message: &Value) -> Option<Value> {
+    let result = match method? {
+        "initialize" => json!({
+            "protocolVersion": message["params"]["protocolVersion"],
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "fake", "version": "0" },
+        }),
+        "tools/list" => json!({
+            "tools": [{
+                "name": "transactions",
+                "description": "List bank transactions.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": { "period": { "type": "string" } },
+                    "required": ["period"],
+                },
+            }],
+        }),
+        "tools/call" => json!({ "content": [{ "type": "text", "text": "ok" }] }),
+        _ => return None,
+    };
+
+    Some(result)
 }
 
 #[tokio::test]
@@ -290,6 +314,22 @@ async fn a_tool_call_sends_no_jp_metadata_to_an_http_server() {
         .unwrap();
     startup.joins.join_next().await.unwrap().unwrap().unwrap();
 
+    // Another conversation names the same server as a stdio one while this
+    // service keeps running. The service is still the HTTP connection.
+    client
+        .set_servers(IndexMap::from([(
+            "moneybird".to_owned(),
+            McpProviderConfig::Stdio(StdioConfig {
+                command: "unused".into(),
+                arguments: vec![],
+                variables: vec![],
+                checksum: None,
+                optional: false,
+                startup_timeout_secs: 60,
+            }),
+        )]))
+        .await;
+
     let meta = json!({ "computer.jp/context": { "root": "/Users/jean/work" } });
     let result = client
         .call_tool(
@@ -318,6 +358,114 @@ async fn a_tool_call_sends_no_jp_metadata_to_an_http_server() {
         "name": "transactions",
         "arguments": { "period": "2026" },
     })]);
+    server.abort();
+}
+
+/// Wait until the fake server has received a `method` request.
+async fn received_request(received: &Received, method: &str) {
+    let seen = || {
+        received
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, rpc, ..)| rpc.as_deref() == Some(method))
+    };
+
+    timeout(Duration::from_secs(5), async {
+        while !seen() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the server never received `{method}`"));
+}
+
+#[tokio::test]
+async fn a_stalled_tool_listing_holds_no_lock() {
+    let (url, received, server) = fake_stalling_server("tools/list").await;
+    let mut config = http_config(&url, None, false);
+    config.startup_timeout_secs = 0;
+    let client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(config),
+    )]));
+
+    let lookup = tokio::spawn({
+        let client = client.clone();
+        async move {
+            client
+                .get_tool(
+                    &McpToolId::new("transactions"),
+                    &McpServerId::new("moneybird"),
+                )
+                .await
+        }
+    });
+    received_request(&received, "tools/list").await;
+
+    // A plugin host sets the servers before every turn, so a lookup that
+    // stalls while holding the map would stall every other conversation.
+    timeout(Duration::from_secs(5), client.set_servers(IndexMap::new()))
+        .await
+        .expect("set_servers waited on a stalled tool listing");
+
+    lookup.abort();
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_stalled_tool_listing_times_out() {
+    let (url, _, server) = fake_stalling_server("tools/list").await;
+    let mut config = http_config(&url, None, false);
+    config.startup_timeout_secs = 1;
+    let client = Client::new(IndexMap::from([(
+        "moneybird".to_owned(),
+        McpProviderConfig::Http(config),
+    )]));
+
+    let (tool, server_id) = (
+        McpToolId::new("transactions"),
+        McpServerId::new("moneybird"),
+    );
+    let error = timeout(Duration::from_secs(10), client.get_tool(&tool, &server_id))
+        .await
+        .expect("the tool listing was never given up on")
+        .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "MCP server moneybird did not list its tools within 1s"
+    );
+    server.abort();
+}
+
+#[tokio::test]
+#[serial(env_vars)]
+async fn a_local_server_is_reached_without_the_proxy() {
+    // Nothing listens on port 1, so a request sent through this proxy fails.
+    let _proxy = EnvVarGuard::set("HTTP_PROXY", "http://127.0.0.1:1");
+    let _no_proxy = EnvVarGuard::remove("NO_PROXY");
+    let _no_proxy_lowercase = EnvVarGuard::remove("no_proxy");
+    let (url, received, server) = fake_server(Some("secret")).await;
+
+    let service = connect_http(
+        &McpServerId::new("moneybird"),
+        &http_config(&url, None, false),
+        Some("secret".to_owned()),
+    )
+    .await
+    .unwrap();
+    service.cancel().await.unwrap();
+
+    let first = received.lock().unwrap().first().cloned();
+    assert_eq!(
+        first.map(|(method, rpc, auth, _)| (method, rpc, auth)),
+        Some((
+            Method::POST,
+            Some("initialize".to_owned()),
+            Some("Bearer secret".to_owned())
+        ))
+    );
     server.abort();
 }
 

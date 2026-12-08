@@ -4,9 +4,13 @@ use std::path::PathBuf;
 
 use schematic::{Config, ConfigEnum};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{
+        AssignKeyValue, AssignResult, KvAssignment, KvValue, assignment_error, missing_key,
+        type_error,
+    },
     delta::{
         PartialConfigDelta, delta_opt, delta_opt_at, delta_opt_mergeable_vec, delta_opt_partial,
         delta_opt_partial_at, path,
@@ -33,11 +37,59 @@ pub enum McpProviderConfig {
 }
 
 impl AssignKeyValue for PartialMcpProviderConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+        // `type` belongs to the entry, not to either transport's fields, so it
+        // is read here before the rest reaches the variant.
+        match kv.key_string().as_str() {
+            "type" => {
+                let kind = kv.clone().try_string()?;
+                return self.select(&kind).or_else(|error| {
+                    assignment_error(&kv.key, Value::String(kind), error.into()).map_err(Into::into)
+                });
+            }
+            "" => {
+                if let KvValue::Json(Value::Object(object)) = &mut kv.value
+                    && let Some(kind) = object.remove("type")
+                {
+                    let Value::String(name) = &kind else {
+                        return type_error(&kv.key, &KvValue::Json(kind), &["string"])
+                            .map_err(Into::into);
+                    };
+                    if let Err(error) = self.select(name) {
+                        return assignment_error(&kv.key, kind.clone(), error.into())
+                            .map_err(Into::into);
+                    }
+                }
+            }
+            _ => {}
+        }
+
         match self {
             Self::Stdio(config) => config.assign(kv),
             Self::Http(config) => config.assign(kv),
         }
+    }
+}
+
+impl PartialMcpProviderConfig {
+    /// Switch the entry to the transport `kind` names.
+    ///
+    /// Naming the transport the entry already uses keeps its fields.
+    /// Naming the other one starts that transport from its defaults, since the
+    /// two share no fields worth carrying over.
+    fn select(&mut self, kind: &str) -> Result<(), String> {
+        match (kind, &*self) {
+            ("stdio", Self::Stdio(_)) | ("http", Self::Http(_)) => {}
+            ("stdio", _) => *self = Self::Stdio(PartialStdioConfig::default()),
+            ("http", _) => *self = Self::Http(PartialHttpConfig::default()),
+            (other, _) => {
+                return Err(format!(
+                    "unknown MCP server type `{other}`, must be one of: stdio, http"
+                ));
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -101,6 +153,17 @@ impl McpProviderConfig {
         match self {
             Self::Stdio(config) => config.optional,
             Self::Http(config) => config.optional,
+        }
+    }
+
+    /// Seconds the server has to complete the handshake, and to list its tools.
+    ///
+    /// `0` means no limit.
+    #[must_use]
+    pub const fn startup_timeout_secs(&self) -> u32 {
+        match self {
+            Self::Stdio(config) => config.startup_timeout_secs,
+            Self::Http(config) => config.startup_timeout_secs,
         }
     }
 }
@@ -175,6 +238,7 @@ pub struct StdioConfig {
     /// Accepts a number of seconds or a duration such as `"5m"`.
     /// The window covers everything from spawning the command to the server
     /// answering the MCP `initialize` request.
+    /// The same limit applies to the server listing its tools.
     /// Increase it for servers that do expensive work on startup, such as
     /// compiling from source.
     /// Set to 0 to wait indefinitely (no timeout).
@@ -267,7 +331,8 @@ pub struct HttpConfig {
     #[setting(default)]
     pub optional: bool,
 
-    /// Timeout in seconds for the server to answer the MCP handshake.
+    /// Timeout in seconds for the server to answer the MCP handshake, and to
+    /// list its tools.
     ///
     /// Defaults to `60`.
     /// Accepts a number of seconds or a duration such as `"5m"`.

@@ -23,7 +23,7 @@ use rmcp::{
         CallToolRequestParams, CallToolResult, ListToolsResult, PaginatedRequestParams,
         ServerCapabilities, ServerInfo, Tool,
     },
-    service::{RequestContext, RoleServer, ServiceExt as _},
+    service::{RequestContext, RoleClient, RoleServer, RunningService, ServiceExt as _},
 };
 use serde_json::{Map, Value, json};
 use tokio::{
@@ -34,6 +34,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     Client, Content,
+    client::Connection,
     id::McpServerId,
     server::{
         Answers, CommandPlugins, Execution, ExecutionOutcome,
@@ -98,7 +99,7 @@ async fn upstream_receives_context_options_and_accumulated_answers() {
         .services
         .write()
         .await
-        .insert(McpServerId::new("upstream"), running);
+        .insert(McpServerId::new("upstream"), stdio_connection(running));
     let partial: PartialToolConfig =
         serde_json::from_value(json!({"source":"mcp.upstream.actual_tool", "options":{"limit":7}}))
             .unwrap();
@@ -158,6 +159,13 @@ async fn upstream_receives_context_options_and_accumulated_answers() {
     );
     assert_eq!(count.load(Ordering::SeqCst), 2);
     server.cancel().await.unwrap();
+}
+
+fn stdio_connection(running: RunningService<RoleClient, ()>) -> Connection {
+    Connection {
+        running,
+        http: false,
+    }
 }
 
 /// A service over `upstream` exposing its `native` tool unattended, as `alias`.
@@ -223,7 +231,7 @@ async fn shutting_down_one_service_leaves_shared_upstream_servers_running() {
             .services
             .write()
             .await
-            .insert(McpServerId::new("upstream"), running);
+            .insert(McpServerId::new("upstream"), stdio_connection(running));
 
         let (finished, _finished_host) = native_service(&upstream).await;
         let (surviving, mut host) = native_service(&upstream).await;
@@ -335,7 +343,7 @@ async fn native_upstream_result_survives_host_projection_and_http_delivery() {
             .services
             .write()
             .await
-            .insert(McpServerId::new("upstream"), running);
+            .insert(McpServerId::new("upstream"), stdio_connection(running));
 
         let mut cfg = AppConfig::new_test();
         let partial: PartialToolConfig = serde_json::from_value(json!({

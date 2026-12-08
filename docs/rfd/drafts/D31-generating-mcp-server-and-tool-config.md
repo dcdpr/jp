@@ -42,9 +42,20 @@ JP can turn that into the configuration the user would have written.
 jp provider mcp generate server moneybird \
     --url https://moneybird.com/mcp/v1/read_only \
     --bearer-token-env MONEYBIRD_MCP_TOKEN \
-    >> ~/.config/jp/moneybird.toml
+    > ~/.config/jp/moneybird.generated.toml
+```
 
-jp provider mcp generate tools moneybird >> ~/.config/jp/moneybird.toml
+The user-global layer loads only `config.{ext}`, so the user's `config.toml`
+extends the generated file before the second command can find the server:
+
+```toml
+# ~/.config/jp/config.toml
+extends = ["moneybird.generated.toml"]
+```
+
+```fish
+jp provider mcp generate tools moneybird --run auto \
+    >> ~/.config/jp/moneybird.generated.toml
 ```
 
 Both commands connect to the server and complete the MCP handshake.
@@ -98,7 +109,8 @@ With them, it uses the flags `generate server` takes, so the user can see a
 server's tools before configuring it.
 
 Each tool becomes one table, sorted by tool name, with the first line of the
-server's description as a comment:
+server's description as a comment.
+With `--run auto`:
 
 ```toml
 # Get the balance sheet report for the administration showing the financial ...
@@ -123,7 +135,7 @@ diffing shows exactly which tools the server added or removed.
 | Option              | Default   | Effect                                                                               |
 | ------------------- | --------- | ------------------------------------------------------------------------------------ |
 | `--prefix <PREFIX>` | `<NAME>_` | Prepended to each tool's name. `--prefix ''` keeps the server's names.               |
-| `--run <MODE>`      | `auto`    | `auto`, or any `run` value (`ask`, `allow`, `edit`, `skip`) to set it on every tool. |
+| `--run <MODE>`      | `ask`     | `auto`, or any `run` value (`ask`, `allow`, `edit`, `skip`) to set it on every tool. |
 | `--enable`          | off       | Emit `enable = true` instead of `enable = false`.                                    |
 | `--include <GLOB>`  | all tools | Only tools whose server name matches. Repeatable.                                    |
 | `--exclude <GLOB>`  | none      | Drop tools whose server name matches. Repeatable, applied after `--include`.         |
@@ -134,16 +146,18 @@ Globs match the server's tool names, before the prefix, and support `*` and `?`.
 
 #### `--run auto`
 
-`auto` sets `run = "allow"` for a tool the server annotates `readOnlyHint:
-true`, and `run = "ask"` for every other tool, including one with no
-annotations.
+`--run auto` is the opt-in for a server the user trusts.
+It sets `run = "allow"` for a tool the server annotates `readOnlyHint: true`,
+and `run = "ask"` for every other tool, including one with no annotations.
+It decides nothing at query time: the annotation only picks the value written to
+the file.
 
 The MCP specification says clients MUST consider annotations untrusted unless
-they come from trusted servers.
-`auto` uses them anyway, because its output is a proposal the user reads before
-it takes effect: the annotation picks a default, and the user can see and change
-it.
-It never decides anything at query time.
+they come from trusted servers, so `auto` is not the default.
+A server that marks a write tool read-only gets that tool `run = "allow"`, and
+once the user enables it, it runs without asking.
+The generated file is the only place to catch that, and output appended with
+`>>` reaches the config without anyone reading it.
 
 #### Disabled by default
 
@@ -177,15 +191,17 @@ recommended setup keeps the generated file unedited and puts changes in a file
 loaded after it:
 
 ```toml
-# ~/.config/jp/moneybird.toml
+# ~/.config/jp/config.toml
 extends = ["moneybird.generated.toml"]
 
 [conversation.tools.moneybird_create_invoice]
 run = "edit"
 ```
 
-Regenerating `moneybird.generated.toml` then picks up new tools without losing
-the user's changes.
+An `extends` entry loads before the file that names it, so the changes in
+`config.toml` win.
+Rerunning both commands into `moneybird.generated.toml` then picks up new tools
+without losing them.
 
 ### Tool Groups
 
@@ -223,10 +239,9 @@ The TOML comments are inserted with `toml_edit` after serializing.
 
 - **More CLI surface.** Two subcommands and about ten flags to document and keep
   working.
-- **A wrong annotation becomes `run = "allow"`.** A server that marks a write
-  tool read-only gets that tool approved without asking, if the user does not
-  read the output.
-  `--run ask` avoids this for a server the user does not trust.
+- **Read tools ask by default.** Every generated tool starts at `run = "ask"`,
+  so a user who trusts a server's annotations passes `--run auto` to skip
+  approving each read.
 - **Appending formats other than TOML breaks.** Two TOML documents concatenate
   into a valid one; two JSON objects do not.
   JSON and YAML users write the server and the tools to separate files.

@@ -19,6 +19,12 @@ pub enum Error {
         stderr: String,
     },
 
+    #[error("MCP server {server} did not list its tools within {timeout_secs}s")]
+    ListToolsTimeout {
+        server: McpServerId,
+        timeout_secs: u32,
+    },
+
     #[error("Unknown tool: {0}")]
     UnknownTool(String),
 

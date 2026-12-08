@@ -1,9 +1,13 @@
-use std::convert::Infallible;
+use std::{
+    convert::Infallible,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 use axum::{Router, body::Body, extract::Request, http::Response, routing::any};
 use futures::stream;
 use reqwest::StatusCode;
 use serde_json::json;
+use serial_test::serial;
 use tokio::{net::TcpListener, task::JoinHandle};
 
 use super::*;
@@ -142,6 +146,12 @@ async fn get_stream_preserves_event_ids_and_data() {
     server.abort();
 }
 
+/// A reqwest client that ignores the proxy variables, which a test elsewhere in
+/// this binary sets.
+fn direct() -> Client {
+    Client::builder().no_proxy().build().unwrap()
+}
+
 /// A body sent in chunks with no `Content-Length`, so only counting the bytes
 /// as they arrive can find it too large.
 fn chunked(chunks: &'static [&'static str]) -> Body {
@@ -174,7 +184,7 @@ async fn json_body_over_the_declared_limit_is_rejected() {
     )
     .await;
 
-    let result = HttpClient::new(Client::new(), 16)
+    let result = HttpClient::new(direct(), 16)
         .post_message(url, list_tools(), Some("session-1".into()), None, headers())
         .await;
 
@@ -189,7 +199,7 @@ async fn streamed_json_body_over_the_limit_is_rejected() {
     })
     .await;
 
-    let result = HttpClient::new(Client::new(), 16)
+    let result = HttpClient::new(direct(), 16)
         .post_message(url, list_tools(), Some("session-1".into()), None, headers())
         .await;
 
@@ -204,7 +214,7 @@ async fn streamed_json_body_within_the_limit_is_decoded() {
     })
     .await;
 
-    let result = HttpClient::new(Client::new(), 64)
+    let result = HttpClient::new(direct(), 64)
         .post_message(url, list_tools(), Some("session-1".into()), None, headers())
         .await
         .unwrap();
@@ -232,7 +242,7 @@ async fn an_oversized_event_ends_the_stream() {
     })
     .await;
 
-    let mut stream = HttpClient::new(Client::new(), 16)
+    let mut stream = HttpClient::new(direct(), 16)
         .get_stream(url, "session-1".into(), None, None, headers())
         .await
         .unwrap();
@@ -259,7 +269,7 @@ async fn the_event_limit_applies_per_event() {
 
     // Each event fits in 16 bytes with its line endings; the two together do
     // not.
-    let stream = HttpClient::new(Client::new(), 16)
+    let stream = HttpClient::new(direct(), 16)
         .get_stream(url, "session-1".into(), None, None, headers())
         .await
         .unwrap();
@@ -270,6 +280,106 @@ async fn the_event_limit_applies_per_event() {
         .await;
     assert_eq!(data, vec![r#"{"a":1}"#, r#"{"b":2}"#]);
     server.abort();
+}
+
+/// A server whose `/mcp` answers `307` with `location`, and whose `/moved`
+/// answers with an empty JSON-RPC result.
+///
+/// Without a `location`, `/mcp` redirects to `/moved`.
+async fn redirecting(location: Option<Arc<str>>) -> (Arc<str>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let url: Arc<str> = format!("http://{address}/mcp").into();
+    let location: Arc<str> = location.unwrap_or_else(|| format!("http://{address}/moved").into());
+
+    let router = Router::new()
+        .route(
+            "/mcp",
+            any(move || {
+                let location = location.clone();
+                async move {
+                    Response::builder()
+                        .status(StatusCode::TEMPORARY_REDIRECT)
+                        .header("location", location.as_ref())
+                        .body(Body::empty())
+                        .unwrap()
+                }
+            }),
+        )
+        .route(
+            "/moved",
+            any(|| async {
+                Response::builder()
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#))
+                    .unwrap()
+            }),
+        );
+    let task = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+
+    (url, task)
+}
+
+// Serial with the test that sets `HTTP_PROXY`, which `remote` reads.
+#[tokio::test]
+#[serial(env_vars)]
+async fn a_redirect_within_the_origin_is_followed() {
+    let (url, server) = redirecting(None).await;
+
+    let result = HttpClient::remote()
+        .unwrap()
+        .post_message(url, list_tools(), Some("session-1".into()), None, headers())
+        .await
+        .unwrap();
+
+    let StreamableHttpPostResponse::Json(message, _) = result else {
+        panic!("expected JSON response")
+    };
+    assert_eq!(
+        serde_json::to_value(message).unwrap(),
+        json!({"jsonrpc":"2.0","id":1,"result":{}})
+    );
+    server.abort();
+}
+
+#[tokio::test]
+#[serial(env_vars)]
+async fn a_redirect_to_another_origin_fails() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let (target, target_server) = fixture_with(StatusCode::OK, "application/json", {
+        let hits = hits.clone();
+        move || {
+            hits.fetch_add(1, Ordering::SeqCst);
+            Body::from(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#)
+        }
+    })
+    .await;
+    let (url, server) = redirecting(Some(target.clone())).await;
+
+    let result = HttpClient::remote()
+        .unwrap()
+        .post_message(
+            url.clone(),
+            list_tools(),
+            Some("session-1".into()),
+            None,
+            headers(),
+        )
+        .await;
+
+    let Err(StreamableHttpError::Client(error)) = result else {
+        panic!("expected a redirect error, got: {result:?}");
+    };
+    assert!(
+        error.is_redirect(),
+        "expected a redirect error, got: {error}"
+    );
+    // Another port is another origin, so the request never reaches it.
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    server.abort();
+    target_server.abort();
 }
 
 #[test]
