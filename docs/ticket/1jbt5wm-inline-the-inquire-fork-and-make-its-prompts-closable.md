@@ -151,3 +151,27 @@ The test to add opens the prompt, writes the file, and expects
 
 Done when a tool approval prompt is closed once its call is settled, and an
 interrupt menu or a conversation picker left open does not hold a SIGTERM.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T21:45:04Z
+
+Another use for the key-reader hook: JP now asks the terminal for its colors at
+startup (`jp_cli::terminal_colors::Probe`, OSC 10/11 + DA1 on a thread of its
+own, overlapping workspace loading).
+Until the answer is read, nothing may read keys from the terminal, or the prompt
+takes the answer as keystrokes.
+Today that holds only because no code between `Probe::start` and `Probe::finish`
+opens a prompt, and a comment says so.
+
+Once `read_key` consults a host-installed check, the same hook can wait for a
+query in flight: a process-wide flag set synchronously in `Probe::start` (before
+the thread is spawned, so there is no window where the prompt checks first) and
+cleared when the query returns, with `read_key` blocking until it clears.
+`jp_inquire`'s `reedline`-based `InlineReply` reads keys through its own path
+and needs the same wait, and so does the spawn of `$EDITOR`.
+Those three are every place JP reads keys, so the rule stops depending on the
+order of statements in `run_inner`.

@@ -1,4 +1,8 @@
-use jp_config::{AppConfig, style::reasoning::ReasoningDisplayConfig, types::color::Color};
+use jp_config::{
+    AppConfig,
+    style::reasoning::{ReasoningBackground, ReasoningDisplayConfig},
+    types::color::Color,
+};
 use jp_conversation::event::{ChatResponse, ToolCallRequest};
 use jp_llm::{event::FinishReason, event_builder::InvalidArguments};
 use jp_printer::{OutputFormat, Printer};
@@ -106,7 +110,7 @@ fn reasoning_items_split_by_a_redacted_item_render_as_one_region() {
     let printer = Arc::new(printer);
     let mut style = AppConfig::new_test().style;
     style.reasoning.display = ReasoningDisplayConfig::Full;
-    style.reasoning.background = None;
+    style.reasoning.background = ReasoningBackground::None;
     let mut coordinator = TurnCoordinator::new(
         Arc::clone(&printer),
         style,
@@ -168,7 +172,7 @@ fn a_hidden_tool_call_keeps_the_reasoning_region_continuous() {
     let printer = Arc::new(printer);
     let mut style = AppConfig::new_test().style;
     style.reasoning.display = ReasoningDisplayConfig::Full;
-    style.reasoning.background = Some(Color::Ansi256(236));
+    style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let mut coordinator = TurnCoordinator::new(
         Arc::clone(&printer),
         style,

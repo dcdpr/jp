@@ -10,15 +10,23 @@ use two_face::theme::{self, EmbeddedLazyThemeSet, EmbeddedThemeName};
 
 use crate::style::Color;
 
-/// The default dark theme.
-const DEFAULT_DARK: EmbeddedThemeName = EmbeddedThemeName::MonokaiExtended;
+/// The default theme for a terminal with a dark background, and for a name that
+/// matches no theme.
+const DEFAULT_DARK: EmbeddedThemeName = EmbeddedThemeName::GruvboxDark;
 
-/// The default light theme.
-#[expect(
-    dead_code,
-    reason = "will be used once we detect terminal color scheme"
-)]
-const DEFAULT_LIGHT: EmbeddedThemeName = EmbeddedThemeName::MonokaiExtendedLight;
+/// The default theme for a terminal with a light background.
+const DEFAULT_LIGHT: EmbeddedThemeName = EmbeddedThemeName::GruvboxLight;
+
+/// The name of the default theme for a terminal with a light or a dark
+/// background.
+#[must_use]
+pub fn default_name(light: bool) -> &'static str {
+    if light {
+        DEFAULT_LIGHT.as_name()
+    } else {
+        DEFAULT_DARK.as_name()
+    }
+}
 
 /// Resolve a `syntect` theme by name, or fall back to the default dark theme.
 ///
@@ -82,12 +90,6 @@ pub fn exists(name: &str) -> bool {
     all_theme_names()
         .iter()
         .any(|variant| variant.as_name().eq_ignore_ascii_case(name))
-}
-
-/// The canonical name of the default dark theme.
-#[must_use]
-pub fn default_theme_name() -> &'static str {
-    DEFAULT_DARK.as_name()
 }
 
 /// All embedded theme variants.

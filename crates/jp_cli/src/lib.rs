@@ -1,4 +1,4 @@
-// qual:allow(srp, file_length=1000) reason: "run entry point, config loading, workspace loading, logging, and runtime setup in one file; split in T-1rp06gh"
+// qual:allow(srp, file_length=1010) reason: "run entry point, config loading, workspace loading, logging, and runtime setup in one file; split in T-1rp06gh"
 mod access;
 mod bootstrap;
 mod cli;
@@ -18,6 +18,7 @@ mod session;
 mod shared;
 mod shutdown;
 mod signals;
+mod terminal_colors;
 mod trash_restore;
 
 use std::{
@@ -69,6 +70,7 @@ use crate::{
     cmd::{plugin::help::print_root_section, target::resolve_request},
     config_pipeline::{ConfigPipeline, ConfigReset, ConfigResetEvents, build_partial_over},
     shutdown::{on_shutdown, until_shutdown},
+    terminal_colors::Probe,
 };
 
 static WORKER_THREADS: AtomicUsize = AtomicUsize::new(0);
@@ -389,8 +391,8 @@ fn detect_output_width(declared: Option<u16>) -> OutputWidth {
 }
 
 /// The printer for a run: the terminal streams, the resolved output format, the
-/// chrome policy, and whether stderr is free for the printer to own ephemeral
-/// status rows on.
+/// chrome policy, whether the terminal draws 24-bit color, and whether stderr
+/// is free for the printer to own ephemeral status rows on.
 ///
 /// `--quiet` closes the chrome channel, which is what the flag is for: the
 /// run's commentary on itself goes away and stdout keeps carrying the command's
@@ -405,6 +407,9 @@ fn build_printer(globals: &Globals, format: OutputFormat) -> Printer {
     Printer::terminal(format)
         .with_chrome(chrome)
         .with_output_width(detect_output_width(globals.width))
+        .with_true_color(terminal_colors::supports_true_color(
+            env::var("COLORTERM").ok().as_deref(),
+        ))
         .with_stderr_logging(logs_to_stderr(
             globals.verbose,
             globals.quiet,
@@ -423,6 +428,14 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     // a command declaring a requirement its arm does not handle panics at
     // that arm's `unreachable!`.
     let requirement = cli.command.workspace_requirement();
+
+    // Loading a workspace is the only startup work long enough to ask the
+    // terminal for its colors alongside. Every other path can prompt straight
+    // away, so it waits for the answer first.
+    if requirement != WorkspaceRequirement::Load {
+        Probe::start(format).finish(&printer);
+    }
+
     match requirement {
         // Nothing to resolve: `jp init` creates the workspace another command
         // would need selected, and `jp provider` and `jp plugin` work on
@@ -540,6 +553,10 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
         "Bootstrapped workspace selection."
     );
 
+    // Started after the bootstrap, which can prompt, and finished before
+    // config resolution, which can too. Nothing in between reads keys.
+    let terminal_colors = Probe::start(format);
+
     let (mut workspace, fs_backend) =
         load_workspace(&exec.root, cli.globals.persist, LoadIntent::Run)?;
 
@@ -564,6 +581,8 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     //
     // [RFD 038]: https://jp.computer/rfd/038
     let cfg_overrides = effective_cfg_overrides(&cli.globals);
+
+    terminal_colors.finish(&printer);
 
     let Resolved {
         command,

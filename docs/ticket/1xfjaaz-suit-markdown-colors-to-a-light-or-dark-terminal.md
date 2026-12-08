@@ -1,6 +1,6 @@
 # Suit markdown colors to a light or dark terminal
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-04
 - **Label**: client=cli
@@ -41,3 +41,33 @@ It also covers the related gap that JP emits 24-bit color to terminals that only
 support 256 colors.
 
 D57 is one of two drafts covering this work, so this waits on T-1xfj8xb.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T18:06:15Z
+
+The detection half of this exists now: `jp_term::palette::detect`, carried on
+the `Printer` as `terminal_palette()` (see the comment on T-1xfj8xb).
+Picking `DEFAULT_LIGHT` from it is a small change once the merged draft settles
+how `style.markdown.theme` chooses between light and dark.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T21:24:14Z
+
+Done ahead of T-1xfj8xb.
+`style.markdown.theme` defaults to `auto`: `gruvbox-light` when the terminal
+reports a background lighter than its foreground (`TerminalPalette::is_light`),
+`gruvbox-dark` otherwise, including when the terminal does not answer.
+A named theme is used as before, whatever the terminal.
+Quoted text follows, since it takes the theme's gutter color.
+`jp_md::theme::DEFAULT_LIGHT` is gone; `theme::for_scheme` holds the gruvbox
+pair `auto` picks from.
+
+Not covered: choosing which light/dark pair `auto` picks (it is fixed to
+gruvbox), and the 24-bit color downgrade D57 also describes.
+Both stay with the merged draft.

@@ -14,10 +14,11 @@ use jp_config::style::markdown::MarkdownConfig;
 use jp_md::format::Formatter;
 use jp_plugin::message::PrintMessage;
 use jp_printer::{OutputFormat, PrintableExt as _, Printer};
+use jp_term::palette::TerminalPalette;
 use serde_json::Value;
 use tracing::warn;
 
-use crate::format::markdown::style_sheet;
+use crate::format::markdown::{style_sheet, theme_name};
 
 /// Where a print goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,15 +63,21 @@ pub(crate) fn stream(channel: &str) -> Stream {
     }
 }
 
-/// Render a print for the host's output format.
-pub(crate) fn render(print: &PrintMessage, format: OutputFormat, style: &MarkdownConfig) -> Emit {
+/// Render a print for the host's output format, on a terminal drawn in
+/// `palette`.
+pub(crate) fn render(
+    print: &PrintMessage,
+    format: OutputFormat,
+    palette: Option<TerminalPalette>,
+    style: &MarkdownConfig,
+) -> Emit {
     if format.is_json() {
         return render_json_mode(print, format);
     }
 
     let formatter = Formatter::with_width(style.wrap_width)
         .theme(if format.is_pretty() {
-            style.theme.as_deref()
+            Some(theme_name(style, palette))
         } else {
             None
         })
@@ -143,7 +150,9 @@ fn highlight(formatter: &Formatter, text: &str, language: &str) -> String {
 pub(crate) fn print(printer: &Printer, print: &PrintMessage, style: &MarkdownConfig) {
     let stream = stream(&print.channel);
 
-    match (stream, render(print, printer.format(), style)) {
+    let palette = printer.terminal_palette();
+
+    match (stream, render(print, printer.format(), palette, style)) {
         (Stream::Content, Emit::Text(text)) => printer.print(text),
         (Stream::Chrome, Emit::Text(text)) => printer.eprint(text),
         (Stream::Content, Emit::Json(json)) => printer.println_raw(json),

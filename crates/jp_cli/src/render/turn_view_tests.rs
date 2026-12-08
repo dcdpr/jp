@@ -11,7 +11,7 @@ use jp_config::{
     conversation::tool::style::{InlineResults, LinkStyle, ParametersStyle},
     style::{
         Sanitization,
-        reasoning::{ReasoningDisplayConfig, TruncateChars},
+        reasoning::{ReasoningBackground, ReasoningDisplayConfig, TruncateChars},
     },
     types::color::Color,
 };
@@ -166,7 +166,7 @@ fn message_clears_tool_separator_debt() {
 fn a_structured_response_closes_the_region_for_later_prompts() {
     let mut style = AppConfig::new_test().style;
     style.reasoning.display = ReasoningDisplayConfig::Full;
-    style.reasoning.background = Some(Color::Ansi256(236));
+    style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
 
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
     let printer = Arc::new(printer);
@@ -240,7 +240,7 @@ fn invisible_tool_call_is_transparent_to_the_reasoning_region() {
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
     let mut style = AppConfig::new_test().style;
     style.reasoning.display = ReasoningDisplayConfig::Full;
-    style.reasoning.background = Some(Color::Ansi256(236));
+    style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let mut view = TurnView::new(Arc::new(printer), style, None, None, RenderFlow::Replay);
 
     view.render_chat_response(&ChatResponse::reasoning("Thinking\n\n"));
@@ -353,7 +353,7 @@ fn a_notice_after_a_tool_result_is_one_blank_line_from_its_neighbours() {
 fn a_notice_ends_the_reasoning_region() {
     let mut style = AppConfig::new_test().style;
     style.reasoning.display = ReasoningDisplayConfig::Full;
-    style.reasoning.background = Some(Color::Ansi256(236));
+    style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
 
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
     let printer = Arc::new(printer);
