@@ -175,51 +175,54 @@ new checklist item covers it.
 - **Date**: 2026-12-08T10:10:10Z
 
 A fourth addition: Claude Code's `silent_turn_reminder`.
-After a run of tool-calling steps with no visible text (5 by default, server
-flag `tengu_hushed_lark`), Claude Code appends "The user hasn't heard from you
-in a while..." after the latest tool results; the text comes from the server
-flag `tengu_hushed_lark_text`.
-Seen on Fable 5.2 and Opus 5.5 on the ACP route, 2026-12-08.
+After consecutive tool-calling steps with no visible text (5 by default,
+controlled by server flag `tengu_hushed_lark`), Claude Code appends "The user
+hasn't heard from you in a while..." after the latest tool results; the text
+comes from server flag `tengu_hushed_lark_text`.
+Observed on Fable 5.2 and Opus 5.5 on the ACP route on 2026-12-08.
 
 JP's transcript is rebuilt from the conversation stream on every request, and
-the reminder never enters the stream, so the next turn's request leaves it out
-but keeps the signed thinking blocks written after it.
-By the API documentation, leaving out the reminder makes every later thinking
-block fail the prefix check, which on Fable 5.2 is a 400; the ACP route has no
-`thinking_repair`.
-Observed: in a Fable 5.2 conversation on a named subscription, the turn with the
-first reminder wrote 48 thinking blocks after it, and the next turn's transcript
-replayed all 48 without the reminder.
-That turn's six requests carried no `block_binding` setting, and none returned
-an error.
+the reminder never enters the stream, so the next turn's request omits the
+reminder while keeping the signed thinking blocks written after it.
+According to the API documentation, omitting the reminder causes every
+subsequent thinking block to fail the prefix check, which returns a 400 error on
+Fable 5.2; the ACP route has no `thinking_repair`.
+In a Fable 5.2 conversation on a named subscription, the turn with the first
+reminder produced 48 thinking blocks after the reminder, and the next turn's
+transcript replayed all 48 without it.
+Those six requests carried no `block_binding` setting, and none returned an
+error.
 Without the `thinking-binding-controls-2026-08-01` header there is no
-`input_transformations`, so whether the API detected a mismatch, and whether the
-blocks reached the model, is unknown.
+`input_transformations` field, so whether the API detected a mismatch or passed
+the blocks to the model is unknown.
 The reminder was sent as a `role: system` message; whether it carried `clear_at`
 is unchecked.
-The 66,946-token cache read on an Opus 5.5 follow-up turn came from a `jp` that
-predates 8787742a5 (#1403), which misses the cache for its own reason, so it is
-not evidence for this.
+The 66,946-token cache read on an Opus 5.5 follow-up turn came from a `jp`
+binary predating `8787742a5` (#1403), which already misses the cache for
+unrelated reasons and is not evidence for this issue.
 
 `CLAUDE_CODE_SILENT_TURN_REMINDER=0` is now in `CONTEXT_SWITCHES`
 (`acp/options.rs`).
-It is undocumented; anthropics/claude-code#112908 reports it removes the
-reminder on 2.1.332 with `claude -p`.
-Checked live on 2.1.321 (a named subscription, Sonnet 5.5, seven silent
-`fs_read_file` steps): without the switch the retained transcript holds two
-`silent_turn_reminder` records, with it none.
-W-00dxybe#context-switches describes the check for a runtime bump.
-`CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS=1` from the shell reached the adapter
-processes but did not make a three-step turn fire the reminder; unexplained.
+The variable is undocumented; anthropics/claude-code#112908 reports that it
+suppresses the reminder on 2.1.332 with `claude -p`.
+A live check on 2.1.321 (named subscription, Sonnet 5.5, seven silent
+`fs_read_file` steps) showed two `silent_turn_reminder` records in the retained
+transcript without the switch and none with it.
+W-00dxybe#context-switches documents how to verify this switch when updating the
+runtime.
+Setting `CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS=1` in the shell reached the
+adapter processes but did not trigger the reminder on a three-step turn; the
+cause is unknown.
 
 Separately, the follow-up turn of the same conversation carried the `userEmail`
 reminder before the newest prompt and the `# Environment` block after it, which
-is what Claude Code does when the transcript JP wrote holds no context records
+Claude Code appends when JP's transcript contains no context records
 (`acp/context.rs`).
-The retained transcripts show the installed `jp` predates 8787742a5 (#1403): the
-first prompt shares a message with the attachments, there is no synthetic "No
-response requested." reply, and JP writes no context records, so Claude Code
-appends its own after the newest prompt.
-Not a bug in `context::gather`; a rebuilt `jp` should not show it.
+The retained transcripts show that the installed `jp` binary predates
+`8787742a5` (#1403): the first prompt shares a message with the attachments,
+there is no synthetic "No response requested." reply, and JP writes no context
+records, so Claude Code appends its own after the newest prompt.
+This is not a bug in `context::gather`; a rebuilt `jp` binary does not exhibit
+it.
 
 [environment variable reference]: https://code.claude.com/docs/en/env-vars
