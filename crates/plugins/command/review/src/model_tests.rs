@@ -67,6 +67,7 @@ fn reply_from(role: Role, verdict: Option<Verdict>) -> Reply {
         body: "Done.".to_owned(),
         verdict,
         pass: None,
+        change: None,
     }
 }
 

@@ -37,7 +37,7 @@ use crate::{
         http::{Endpoint, PROGRESS_HEARTBEAT},
         service::{
             Admission, ConfiguredTool, HostError, HostReceiver, HostRequest, InputAnswer,
-            Interaction, ReleaseDecision, Service,
+            Interaction, Recorded, ReleaseDecision, Service,
         },
         tests::test_support::{no_commands, printed},
         tool_definitions,
@@ -462,7 +462,7 @@ async fn external_progress_token_receives_each_stderr_line_before_the_result() {
     let Interaction::Record { reply, .. } = next(&mut fixture.host).await.interaction else {
         panic!("expected record barrier")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     let result = response.reply_after_notifications(7).await;
     assert_eq!(
         result,
@@ -527,7 +527,7 @@ async fn external_progress_token_receives_liveness_while_the_call_waits() {
     let Interaction::Record { reply, .. } = next(&mut fixture.host).await.interaction else {
         panic!("expected record barrier")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     let result = response.reply_after_notifications(9).await;
     assert_eq!(
         result,
@@ -682,7 +682,7 @@ async fn external_inquiry_reexecutes_with_host_answers_and_records_edited_output
         serde_json::to_vec(&record).unwrap(),
     )
     .unwrap();
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         returned.await.unwrap(),
         json!({"jsonrpc":"2.0","id":11,"result":{"content":[{"type":"text","text":"approved output"}],"isError":false}})
@@ -776,7 +776,7 @@ async fn host_and_external_client_share_handlers_without_sharing_call_identity()
     let Interaction::Record { reply, .. } = record.interaction else {
         panic!("expected second record")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         external_response.reply(17).await,
         json!({"jsonrpc":"2.0","id":17,"result":{"content":[{"type":"text","text":"external result"}],"isError":false}})
@@ -806,7 +806,7 @@ async fn host_and_external_client_share_handlers_without_sharing_call_identity()
     let Interaction::Record { reply, .. } = record.interaction else {
         panic!("expected first record")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(host_result.await.unwrap().content, vec![Content::text(
         "host result"
     )]);
@@ -856,7 +856,7 @@ async fn disconnected_response_resumes_without_reexecuting_tool() {
         !reply.is_closed(),
         "HTTP disconnection must not cancel the invocation"
     );
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         resumed.reply(21).await,
         json!({"jsonrpc":"2.0","id":21,"result":{"content":[{"type":"text","text":"recorded result"}],"isError":false}})
@@ -1050,7 +1050,7 @@ async fn cancellation_is_scoped_to_the_requesting_client_session() {
         panic!("expected only the second result")
     };
     assert_eq!(recording.result, ToolResult::text("answered"));
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         second_response.reply(31).await,
         json!({"jsonrpc":"2.0","id":31,"result":{"content":[{"type":"text","text":"answered"}],"isError":false}})
@@ -1089,7 +1089,7 @@ async fn large_result_reaches_external_client_byte_for_byte() {
         panic!("expected record")
     };
     assert_eq!(recording.result, ToolResult::text(payload.clone()));
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     let result = response.reply(33).await;
     assert_eq!(
         result,
@@ -1118,7 +1118,7 @@ async fn external_denial_never_executes_the_tool() {
         panic!("expected recording without release")
     };
     assert_eq!(recording.raw_result, None);
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         response.reply(35).await,
         json!({"jsonrpc":"2.0","id":35,"result":{"content":[{"type":"text","text":"denied by Host"}],"isError":false}})

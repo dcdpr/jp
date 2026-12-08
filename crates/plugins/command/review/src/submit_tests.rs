@@ -35,6 +35,7 @@ fn reply(verdict: Option<Verdict>, body: &str) -> Reply {
         body: body.to_owned(),
         verdict,
         pass: None,
+        change: None,
     }
 }
 

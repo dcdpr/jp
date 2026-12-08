@@ -9,7 +9,8 @@ use super::*;
 use crate::{
     model::{Comment, Reply, Status},
     pass::NewPass,
-    snapshot, store,
+    snapshot,
+    store::{self, Serving},
 };
 
 /// What the file under review holds.
@@ -181,6 +182,69 @@ fn a_reply_is_stored_with_its_verdict_and_its_pass() {
             Some(Verdict::Accept),
             Some(1)
         )
+    );
+}
+
+/// The assistant rewrote the line the comment was on, and points at the words
+/// it wrote, counted in the file as it is now.
+#[test]
+fn a_reply_says_where_it_made_its_change() {
+    let (root, id, _pass) = reviewed();
+    fs::write(
+        root.path().join("docs/a.md"),
+        "# Title\n\nThe server binds to loopback.\nBy default.\n",
+    )
+    .unwrap();
+
+    let outcome = run_call(
+        root.path(),
+        "reply",
+        json!({
+            "comment": format!("{id}#1"),
+            "verdict": "accept",
+            "body": "Fixed.",
+            "lines": "3",
+            "quote": "loopback"
+        }),
+    );
+
+    assert_eq!(
+        outcome,
+        success(&format!(
+            "Replied to {id}#1, accept; the change is at docs/a.md:3:21-3:29."
+        ))
+    );
+    let review = stored(root.path(), id);
+    assert_eq!(review.latest().map(|latest| latest.number), Some(2));
+    assert_eq!(
+        comment_of(&review, 1).replies[0].change,
+        Some(Anchor {
+            version: 2,
+            target: Target::Range("docs/a.md".to_owned(), "3:21-3:29".parse().unwrap()),
+        })
+    );
+}
+
+#[test]
+fn a_change_is_placed_by_its_lines() {
+    let (root, id, _pass) = reviewed();
+    let reply = |arguments: Value| run_call(root.path(), "reply", arguments);
+    let comment = format!("{id}#1");
+
+    assert_eq!(
+        reply(json!({ "comment": comment, "verdict": "accept", "body": "x", "quote": "By" })),
+        error("`path` and `quote` say where the change is along with `lines`; give `lines` too.")
+    );
+    assert_eq!(
+        reply(
+            json!({ "comment": comment, "verdict": "accept", "body": "x", "path": "docs/b.md", "lines": "1" })
+        ),
+        error("`docs/b.md` is not a file in the review, which tracks docs/a.md.")
+    );
+    assert_eq!(
+        comment_of(&stored(root.path(), id), 1).replies,
+        [] as [Reply; 0],
+        "a reply whose change can't be placed is not stored"
     );
 }
 
@@ -420,7 +484,7 @@ fn an_unknown_tool_and_a_preview_are_refused() {
 
     assert_eq!(
         run_call(root.path(), "resolve", json!({})),
-        error("`jp review` serves no tool named `resolve`. It serves: comment, reply.")
+        error("`jp review` serves no tool named `resolve`. It serves: comment, reply, start.")
     );
     assert_eq!(
         run_with(root.path(), json!({}), &preview),
@@ -471,6 +535,204 @@ fn a_store_inside_the_workspace_is_held_to_the_access_policy() {
             .len(),
         1
     );
+}
+
+/// A reply saying where its change is records the working tree as a version,
+/// whose blobs are new files in the store, so it needs `create` there.
+#[test]
+fn a_reply_that_records_a_version_needs_to_create_in_the_store() {
+    let (root, id, pass) = reviewed();
+    let inside = root.path().join("reviews");
+    drop(pass);
+    fs::rename(root.path().join(".user/review"), &inside).unwrap();
+    let _pass = Store::new(inside.clone()).lock_pass(id).unwrap().unwrap();
+    fs::write(
+        root.path().join("docs/a.md"),
+        "# Title\n\nThe server binds to loopback.\nBy default.\n",
+    )
+    .unwrap();
+    let without_create = |arguments: Value| {
+        let mut reply = call("reply", arguments, CONVERSATION);
+        reply.access = Some(json!({
+            "fs": [
+                { "lexical_path": "reviews", "read": true, "update": true },
+                { "lexical_path": "docs", "read": true }
+            ]
+        }));
+        run_with(root.path(), json!({ "dir": "reviews" }), &reply)
+    };
+
+    let pointing = without_create(json!({
+        "comment": format!("{id}#1"),
+        "verdict": "accept",
+        "body": "Fixed.",
+        "lines": "3"
+    }));
+    assert!(
+        matches!(&pointing, Outcome::Error { message, .. }
+            if message.starts_with("`reply` can't write to the review store: ")),
+        "{pointing:?}"
+    );
+    let review = Store::new(inside.clone()).peek(id).unwrap();
+    assert_eq!(review.latest().map(|latest| latest.number), Some(1));
+    assert_eq!(comment_of(&review, 1).replies, [] as [Reply; 0]);
+
+    let plain = without_create(
+        json!({ "comment": format!("{id}#1"), "verdict": "accept", "body": "Fixed." }),
+    );
+    assert_eq!(plain, success(&format!("Replied to {id}#1, accept.")));
+}
+
+/// A workspace holding `docs/a.md`, with no review.
+fn unreviewed() -> Utf8TempDir {
+    let root = Utf8TempDir::new().unwrap();
+    fs::create_dir_all(root.path().join("docs")).unwrap();
+    fs::write(root.path().join("docs/a.md"), SOURCE).unwrap();
+
+    root
+}
+
+/// Run `call` the way the host does, the reviewer being Jane.
+fn run_as_jane(root: &Utf8Path, call: &ToolCall) -> Outcome {
+    let mut init = init(root, json!({}));
+    init.config = json!({ "user": { "name": "Jane Doe <jane@example.com>" } });
+    let options = Options::read(&init.options).unwrap();
+
+    run(&init, call, &options)
+}
+
+fn reviews(root: &Utf8Path) -> Vec<ReviewId> {
+    Store::new(root.join(".user/review"))
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect()
+}
+
+/// The conversation that calls `review_start` is the one the reviewer's passes
+/// run in, so its tool calls are the review's from the start.
+#[test]
+fn a_review_started_by_the_assistant_is_bound_to_its_conversation() {
+    let root = unreviewed();
+
+    let outcome = run_as_jane(
+        root.path(),
+        &call("start", json!({ "files": ["./docs/a.md"] }), CONVERSATION),
+    );
+
+    let [id] = reviews(root.path())[..] else {
+        panic!("one review is started");
+    };
+    assert_eq!(
+        outcome,
+        success(&format!(
+            "Started {id} of docs/a.md, at version 1; its passes run in this conversation.\nNo \
+             `jp review serve` runs for this workspace's reviews; the reviewer starts one with \
+             `jp review serve`, then opens it with `jp review open {id}`."
+        ))
+    );
+    let review = stored(root.path(), id);
+    assert_eq!(
+        (
+            review.passes.conversation.as_deref(),
+            review.author.as_str(),
+            review.title.as_str()
+        ),
+        (
+            Some(CONVERSATION),
+            "Jane Doe <jane@example.com>",
+            "docs/a.md"
+        )
+    );
+
+    let comment = json!({ "review": id.to_string(), "body": "Read the second half first." });
+    let from_elsewhere = run_with(
+        root.path(),
+        json!({}),
+        &call("comment", comment.clone(), "jp-c1"),
+    );
+    let from_its_own = run_call(root.path(), "comment", comment);
+    assert_eq!(
+        from_elsewhere,
+        error(&format!(
+            "{id} runs its passes in {CONVERSATION}, and this call comes from jp-c1."
+        ))
+    );
+    assert_eq!(
+        from_its_own,
+        success(&format!("Opened {id}#1 on the review."))
+    );
+}
+
+#[test]
+fn a_review_started_with_a_server_running_answers_with_its_address() {
+    let root = unreviewed();
+    let store = Store::new(root.path().join(".user/review"));
+    let Serving::Claimed(_server) = store.claim_server().unwrap() else {
+        panic!("no server runs yet");
+    };
+    store.serving_at("http://127.0.0.1:3001").unwrap();
+
+    let outcome = run_as_jane(
+        root.path(),
+        &call(
+            "start",
+            json!({ "files": ["docs/a.md"], "title": "The title" }),
+            CONVERSATION,
+        ),
+    );
+
+    let [id] = reviews(root.path())[..] else {
+        panic!("one review is started");
+    };
+    assert_eq!(
+        outcome,
+        success(&format!(
+            "Started {id} of docs/a.md, at version 1; its passes run in this conversation.\nThe \
+             reviewer reads it at http://127.0.0.1:3001/reviews/{id}."
+        ))
+    );
+    assert_eq!(stored(root.path(), id).title, "The title");
+}
+
+/// Each refusal leaves the store without a review, so a call the assistant
+/// corrects starts the only one.
+#[test]
+fn a_review_is_not_started_without_a_conversation_files_or_read_access() {
+    let root = unreviewed();
+    let files = json!({ "files": ["docs/a.md"] });
+
+    let nowhere = run_as_jane(root.path(), &call("start", files.clone(), ""));
+    let nothing = run_as_jane(
+        root.path(),
+        &call("start", json!({ "files": [] }), CONVERSATION),
+    );
+    let missing = run_as_jane(
+        root.path(),
+        &call("start", json!({ "files": ["docs/b.md"] }), CONVERSATION),
+    );
+    let mut unreadable = call("start", files, CONVERSATION);
+    unreadable.access = Some(json!({
+        "fs": [{ "lexical_path": ".user", "read": true, "update": true, "create": true }]
+    }));
+    let unreadable = run_as_jane(root.path(), &unreadable);
+
+    assert_eq!(
+        nowhere,
+        error(
+            "`start` binds the review to the conversation it is called from, and this call comes \
+             from none."
+        )
+    );
+    assert_eq!(nothing, error("`files` names no file to review."));
+    assert_eq!(missing, error("No file at docs/b.md."));
+    assert!(
+        matches!(&unreadable, Outcome::Error { message, .. }
+            if message.starts_with("`start` can't read docs/a.md: ")),
+        "{unreadable:?}"
+    );
+    assert_eq!(reviews(root.path()), []);
 }
 
 #[test]

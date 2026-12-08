@@ -10,6 +10,7 @@ use crate::{
     delta::{PartialConfigDelta, delta_opt, delta_opt_at, path},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
+    types::duration::{DurationUnit, deserialize_millis, deserialize_secs, duration_input_shapes},
     validate::Validator,
 };
 
@@ -41,6 +42,7 @@ pub struct RequestConfig {
     /// Base delay for exponential backoff (in milliseconds).
     ///
     /// Defaults to `1000`.
+    /// Accepts a number of milliseconds or a duration such as `"2s"`.
     /// The first retry waits this long, and each further retry doubles it:
     ///
     /// ```text
@@ -54,22 +56,26 @@ pub struct RequestConfig {
     ///
     /// When the provider says how long to wait, that delay is used instead of
     /// the doubling one, and still gets the jitter.
-    #[setting(default = 1000)]
+    #[setting(default = 1000, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_millis")]
     pub base_backoff_ms: u32,
 
     /// Maximum backoff delay (in seconds).
     ///
     /// Defaults to `60`.
+    /// Accepts a number of seconds or a duration such as `"2m"`.
     /// Caps both the doubling delay and a wait the provider asked for, no
     /// matter how many attempts have been made.
     /// Jitter is added on top of the cap, so an individual wait can run up to a
     /// quarter longer than this.
-    #[setting(default = 60)]
+    #[setting(default = 60, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub max_backoff_secs: u32,
 
     /// Abort a streaming response after this many seconds of inactivity.
     ///
     /// Defaults to `60`.
+    /// Accepts a number of seconds or a duration such as `"5m"`.
     /// Set to `0` to disable the idle timeout; any other value must be at least
     /// `10`, since smaller windows abort healthy streams.
     ///
@@ -93,7 +99,8 @@ pub struct RequestConfig {
     ///
     /// Raise this for models with a very long time-to-first-token (such as
     /// deep-research models) if you observe spurious retries.
-    #[setting(default = 60)]
+    #[setting(default = 60, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub stream_idle_timeout_secs: u32,
 
     /// Abort a response after it generates more than this many bytes.
@@ -170,10 +177,14 @@ impl AssignKeyValue for PartialRequestConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             "max_retries" => self.max_retries = kv.try_some_u32()?,
-            "base_backoff_ms" => self.base_backoff_ms = kv.try_some_u32()?,
-            "max_backoff_secs" => self.max_backoff_secs = kv.try_some_u32()?,
+            "base_backoff_ms" => {
+                self.base_backoff_ms = kv.try_some_duration(DurationUnit::Milliseconds)?;
+            }
+            "max_backoff_secs" => {
+                self.max_backoff_secs = kv.try_some_duration(DurationUnit::Seconds)?;
+            }
             "stream_idle_timeout_secs" => {
-                self.stream_idle_timeout_secs = kv.try_some_u32()?;
+                self.stream_idle_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
             }
             "max_response_bytes" => {
                 self.max_response_bytes = kv.try_some_bool_number_or_from_str()?;

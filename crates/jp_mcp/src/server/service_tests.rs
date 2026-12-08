@@ -246,7 +246,7 @@ async fn a_plugin_describes_its_own_call_before_approval() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
 
     assert_eq!(call.finish().await.unwrap(), ToolResult::text("ran"));
     assert_eq!(actions(&runner), ["format_arguments", "run"]);
@@ -296,7 +296,7 @@ async fn a_plugin_formatter_waits_for_approval_under_format_ask() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     call.finish().await.unwrap();
 }
 
@@ -388,7 +388,7 @@ async fn preparation_release_input_and_delivery_use_distinct_acknowledgements() 
     };
     assert_eq!(recording.result, ToolResult::text("edited result"));
     assert!(!call.is_finished());
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         call.finish().await.unwrap(),
         ToolResult::text("edited result")
@@ -463,7 +463,7 @@ async fn approve_all(host: &mut HostReceiver) -> (Box<Recording>, Vec<(usize, Bo
             }
             Interaction::Record { recording, reply } => {
                 assert_eq!(request.call.operation, None, "only the call records");
-                reply.send(Ok(())).unwrap();
+                reply.send(Ok(Recorded::Unchanged)).unwrap();
                 return (recording, settled);
             }
             Interaction::Input { .. } | Interaction::Review { .. } => {
@@ -700,7 +700,7 @@ async fn stop_acts_on_an_operation_that_could_not_run() {
                 }
             }
             Interaction::Record { recording, reply } => {
-                reply.send(Ok(())).unwrap();
+                reply.send(Ok(Recorded::Unchanged)).unwrap();
                 break recording;
             }
             Interaction::Input { .. } | Interaction::Review { .. } => {
@@ -745,7 +745,7 @@ async fn a_declined_operation_settles_and_the_rest_run() {
                 reply.send(Ok(())).unwrap();
             }
             Interaction::Record { recording, reply } => {
-                reply.send(Ok(())).unwrap();
+                reply.send(Ok(Recorded::Unchanged)).unwrap();
                 break recording;
             }
             _ => panic!("unexpected interaction"),
@@ -790,7 +790,7 @@ async fn an_operation_the_host_completes_folds_the_hosts_result() {
                 reply.send(Ok(())).unwrap();
             }
             Interaction::Record { recording, reply } => {
-                reply.send(Ok(())).unwrap();
+                reply.send(Ok(Recorded::Unchanged)).unwrap();
                 break recording;
             }
             _ => panic!("unexpected interaction"),
@@ -832,7 +832,7 @@ async fn restart_keeps_the_logical_call_open_and_replaces_old_replies() {
     let Interaction::Record { reply, .. } = recorded.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         call.finish().await.unwrap(),
         ToolResult::text(r#"{"arguments":{"path":"original"},"answer":true}"#)
@@ -857,7 +857,7 @@ async fn denied_call_never_executes() {
         panic!("expected recording")
     };
     assert_eq!(recording.result, ToolResult::text("denied"));
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(call.finish().await.unwrap(), ToolResult::text("denied"));
     assert_eq!(count.load(Ordering::SeqCst), 0);
 }
@@ -885,7 +885,7 @@ async fn command_tool_waits_for_admission_before_the_plugin_runs() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(call.finish().await.unwrap(), ToolResult::text("ran"));
     assert_eq!(runner.calls().len(), 1);
 }
@@ -905,7 +905,7 @@ async fn denied_command_tool_never_reaches_the_plugin() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(call.finish().await.unwrap(), ToolResult::text("denied"));
     assert_eq!(runner.calls().len(), 0);
 }
@@ -924,7 +924,7 @@ async fn skipped_command_tool_never_reaches_the_plugin() {
         recording.result,
         ToolResult::text("Tool execution skipped by configuration.")
     );
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     call.finish().await.unwrap();
     assert_eq!(runner.calls().len(), 0);
 }
@@ -1058,6 +1058,51 @@ async fn failed_recording_prevents_result_delivery() {
     assert_eq!(count.load(Ordering::SeqCst), 2);
 }
 
+/// A call with `result = "allow"` has no review step, so the Host's reply to
+/// its recording is the only way to change what the caller receives.
+/// Replying with `Recorded::Replaced` must deliver the replacement, such as a
+/// truncated result, rather than the original tool output.
+#[tokio::test]
+async fn an_unreviewed_call_delivers_the_recorded_replacement() {
+    let (service, mut host, count) = fixture("allow", "allow");
+    let call = service.start_call(request()).unwrap();
+    release(&mut host).await;
+    let Interaction::Input { reply, .. } = next(&mut host).await.interaction else {
+        panic!("expected input")
+    };
+    reply.send(Ok(json!(true).into())).unwrap();
+    let Interaction::Record { recording, reply } = next(&mut host).await.interaction else {
+        panic!("expected recording, no review")
+    };
+    assert_eq!(
+        recording.result,
+        ToolResult::text(r#"{"arguments":{"path":"original"},"answer":true}"#)
+    );
+
+    reply
+        .send(Ok(Recorded::Replaced(ToolResult::text("shortened"))))
+        .unwrap();
+
+    assert_eq!(call.finish().await.unwrap(), ToolResult::text("shortened"));
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_call_settled_without_running_delivers_the_recorded_replacement() {
+    let (service, mut host, count) = fixture("skip", "allow");
+    let call = service.start_call(request()).unwrap();
+    let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
+        panic!("skip must go directly to recording")
+    };
+
+    reply
+        .send(Ok(Recorded::Replaced(ToolResult::text("shortened"))))
+        .unwrap();
+
+    assert_eq!(call.finish().await.unwrap(), ToolResult::text("shortened"));
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+}
+
 #[tokio::test]
 async fn current_call_cancellation_does_not_poison_later_calls() {
     let (service, mut host, count) = fixture("ask", "allow");
@@ -1079,7 +1124,7 @@ async fn current_call_cancellation_does_not_poison_later_calls() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         second.finish().await.unwrap(),
         ToolResult::text(r#"{"arguments":{"path":"original"},"answer":false}"#)
@@ -1121,7 +1166,7 @@ async fn identical_calls_have_independent_answers_and_out_of_order_delivery() {
     let Interaction::Record { reply, .. } = record.interaction else {
         panic!("expected second recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         second.finish().await.unwrap(),
         ToolResult::text(r#"{"arguments":{"path":"original"},"answer":false}"#)
@@ -1133,7 +1178,7 @@ async fn identical_calls_have_independent_answers_and_out_of_order_delivery() {
     let Interaction::Record { reply, .. } = record.interaction else {
         panic!("expected first recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         first.finish().await.unwrap(),
         ToolResult::text(r#"{"arguments":{"path":"original"},"answer":true}"#)
@@ -1149,7 +1194,7 @@ async fn configured_skip_never_requests_execution_release() {
         panic!("skip must go directly to recording")
     };
     assert_eq!(recording.raw_result, None);
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         call.finish().await.unwrap(),
         ToolResult::text("Tool execution skipped by configuration.")
@@ -1180,7 +1225,7 @@ async fn skipped_delivery_records_original_without_delivering_it() {
         recording.result,
         ToolResult::text("Result delivery skipped by configuration.")
     );
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         call.finish().await.unwrap(),
         ToolResult::text("Result delivery skipped by configuration.")
@@ -1250,7 +1295,7 @@ async fn local_inquiry_exits_and_runs_a_new_process_with_the_answer() {
         panic!("expected recording")
     };
     assert_eq!(attempts(&runner), [["null"], ["true"]]);
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(call.finish().await.unwrap(), ToolResult::text("true"));
 }
 
@@ -1364,7 +1409,7 @@ async fn completing_a_finished_call_is_refused() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(call.finish().await.unwrap(), ToolResult::text("denied"));
     // The result is sent before the call leaves the active set.
     timeout(Duration::from_secs(2), async {
@@ -1392,7 +1437,7 @@ async fn dropping_result_receiver_does_not_cancel_or_reexecute() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(count.load(Ordering::SeqCst), 2);
     service.shutdown().await;
 }
@@ -1472,7 +1517,7 @@ async fn a_local_tool_describes_its_own_call_before_approval() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
 
     assert_eq!(call.finish().await.unwrap(), ToolResult::text("ran"));
     assert_eq!(local_actions(&runner), ["format_arguments", "run"]);
@@ -1524,7 +1569,7 @@ async fn a_local_tool_formatter_waits_for_approval_under_format_ask() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     call.finish().await.unwrap();
 
     assert_eq!(local_actions(&runner), ["format_arguments"]);
@@ -1693,7 +1738,7 @@ async fn hidden_presentation_never_executes_formatter() {
     let Interaction::Record { reply, .. } = next(&mut host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(call.finish().await.unwrap(), ToolResult::text("denied"));
     assert_eq!(runner.calls(), vec![]);
 }
@@ -1738,7 +1783,7 @@ async fn a_failing_formatter_settles_the_call_without_running_it() {
     );
     assert_eq!(recording.result, failure);
     assert_eq!(recording.raw_result, None);
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(call.finish().await.unwrap(), failure);
     assert_eq!(count.load(Ordering::SeqCst), 0);
 }
@@ -1778,7 +1823,7 @@ async fn a_formatters_reported_failure_settles_the_call_with_its_message() {
     let Interaction::Record { recording, reply } = next(&mut host).await.interaction else {
         panic!("expected recording, not preparation")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     assert_eq!(
         recording.result,
         ToolResult::error(
@@ -1843,7 +1888,7 @@ async fn record(host: &mut HostReceiver, call: Call) -> ToolResult {
     let Interaction::Record { reply, .. } = next(host).await.interaction else {
         panic!("expected recording")
     };
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     call.finish().await.unwrap()
 }
 

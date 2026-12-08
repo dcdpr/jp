@@ -5,6 +5,7 @@ use std::{
     env, fs,
     io::{self, Write as _},
     mem,
+    ops::Range,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -21,7 +22,9 @@ use tracing::{debug, info, instrument::WithSubscriber as _, warn};
 use uuid::Uuid;
 
 use super::{
-    Error, cassette, family_of, options, process,
+    Error, cassette,
+    context::{self, SessionContext},
+    family_of, options, process,
     protocol::{AuthUpdate, SdkNotification, State},
     rpc::{Handler, Inbound, Peer, Request, RpcError, Tap},
     schema::{
@@ -223,12 +226,24 @@ pub(super) fn launch(
 ) -> Result<Launch, Error> {
     let directory = native_directory(login_directory)?;
     let project = project_name(context);
+    let shell = env::var("SHELL").ok().and_then(|login| {
+        context::claude_shell(&login, |name| {
+            context::find_shell(name, env::var_os("PATH").as_deref())
+        })
+    });
+    let session_context = context::gather(
+        &context.root,
+        login_directory,
+        prepared.model.as_ref(),
+        shell.as_deref(),
+    );
     let artifact = NativeArtifact::write(
         prepared,
         &context.root,
         &directory,
         &project,
         keep_transcript(),
+        session_context.as_ref(),
     )?;
     let mut environment = options::environment(prepared, cache);
     configure_storage_environment(
@@ -237,6 +252,9 @@ pub(super) fn launch(
         &project,
         login_directory,
     );
+    if let Some(shell) = &shell {
+        environment.insert("CLAUDE_CODE_SHELL".into(), shell.to_string());
+    }
     let mut command = process::command(login_directory);
     command.envs(&environment);
 
@@ -566,15 +584,19 @@ pub(super) const MODEL_REFUSAL_COOLDOWN: TimeDelta = TimeDelta::minutes(5);
 /// applies to every model of that family, the login remains available for other
 /// families, and another credential in the fallback chain can serve the family.
 /// A model outside the known families exhausts the whole account.
+/// A server error is transient, retried on the same credential.
 fn model_selection_failure(model: &Name, source: RpcError) -> StreamError {
     let unknown = refuses_unknown_model(&source);
     let rate_limited = refuses_rate_limited_model(&source);
+    let server_error = refuses_with_server_error(&source);
     let error = Error::ModelSelection {
         model: model.clone(),
         source,
     };
     let failure = if unknown {
         StreamError::new(StreamErrorKind::UnknownModel, error.to_string())
+    } else if server_error {
+        StreamError::transient(error.to_string())
     } else if rate_limited {
         StreamError::subscription_exhausted(
             error.to_string(),
@@ -617,6 +639,26 @@ pub(super) fn refuses_rate_limited_model(error: &RpcError) -> bool {
             details.starts_with("API error: 429 ")
                 && details.contains("would exceed your account's rate limit")
         })
+}
+
+/// HTTP 5xx status codes treated as retryable server errors.
+const SERVER_ERROR_STATUSES: Range<u16> = 500..600;
+
+/// Check whether a `model` config-option RPC error reports a server error from
+/// the API, such as `"API error: 529 Overloaded · model not changed"`.
+///
+/// Claude Code probes the model on selection and surfaces the API's HTTP status
+/// in `data.details`; any 5xx status matches.
+pub(super) fn refuses_with_server_error(error: &RpcError) -> bool {
+    error
+        .data
+        .as_ref()
+        .and_then(|data| data.get("details"))
+        .and_then(Value::as_str)
+        .and_then(|details| details.strip_prefix("API error: "))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|status| status.parse::<u16>().ok())
+        .is_some_and(|status| SERVER_ERROR_STATUSES.contains(&status))
 }
 
 /// Fetch the `model` select options offered by the adapter for
@@ -792,18 +834,19 @@ impl NativeArtifact {
     /// its path is logged at `info`; otherwise the path is logged at `debug`
     /// and the file is removed on drop.
     /// A write that fails partway removes the file either way.
+    ///
+    /// With a `context`, the first prompt in the transcript carries the context
+    /// records Claude Code would have added after it.
     fn write(
         prepared: &PreparedRequest,
         root: &Utf8Path,
         directory: &Utf8Path,
         project: &str,
         keep: bool,
+        context: Option<&SessionContext>,
     ) -> Result<Self, Error> {
         if prepared.history.is_empty() {
-            return Ok(Self {
-                session: None,
-                path: None,
-            });
+            return Ok(Self::resume(None));
         }
         if !root.is_absolute() {
             return Err(Error::NativeDirectory);
@@ -812,22 +855,19 @@ impl NativeArtifact {
         fs::create_dir_all(&directory).map_err(Error::NativeIo)?;
         let session = Uuid::new_v4();
         let path = directory.join(format!("{session}.jsonl"));
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&path).map_err(Error::NativeIo)?;
+        let mut file = open_private(&path, fs::OpenOptions::new().write(true).create_new(true))
+            .map_err(Error::NativeIo)?;
         // Cleanup stays armed until the write succeeds, so a failure never
         // leaves a truncated transcript behind, even under `keep`.
         let mut artifact = Self {
             session: Some(session),
             path: Some(path.clone()),
         };
-        for record in prepared.records(session, root, Utc::now()) {
-            serde_json::to_writer(&mut file, &record).map_err(Error::NativeJson)?;
+        let records = prepared
+            .records(session, root, Utc::now(), context)
+            .map_err(Error::NativeJson)?;
+        for record in &records {
+            serde_json::to_writer(&mut file, record).map_err(Error::NativeJson)?;
             file.write_all(b"\n").map_err(Error::NativeIo)?;
         }
         // Append a `custom-title` record at the end of the transcript (where
@@ -844,6 +884,32 @@ impl NativeArtifact {
         }
         Ok(artifact)
     }
+}
+
+impl NativeArtifact {
+    /// Create an artifact without writing a transcript file, optionally
+    /// resuming `session`.
+    pub(super) const fn resume(session: Option<Uuid>) -> Self {
+        Self {
+            session,
+            path: None,
+        }
+    }
+}
+
+/// Owner read and write only: a transcript holds the conversation.
+#[cfg(unix)]
+const PRIVATE_FILE_MODE: u32 = 0o600;
+
+/// Open `path` with `options`, creating it readable and writable only by its
+/// owner (`0o600` on Unix).
+fn open_private(path: &Utf8Path, options: &mut fs::OpenOptions) -> io::Result<fs::File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(PRIVATE_FILE_MODE);
+    }
+    options.open(path)
 }
 
 impl Drop for NativeArtifact {

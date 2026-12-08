@@ -12,6 +12,7 @@ use std::{
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
+use futures::future::BoxFuture;
 use jp_config::model::id::{ModelIdConfig, Name, ProviderId};
 use serde::Deserialize;
 use serde_json::from_slice;
@@ -26,6 +27,7 @@ use crate::{
 };
 
 mod cassette;
+mod context;
 mod options;
 mod process;
 mod protocol;
@@ -167,6 +169,21 @@ pub enum Error {
          conversation"
     )]
     FlowChanged,
+}
+
+impl Error {
+    /// Return whether this error is a login rejection that signing in again can
+    /// fix: signed out, not a Claude account, or no subscription plan.
+    ///
+    /// Returns `false` for rejections that require changing Claude Code's
+    /// settings (an API key or a third-party provider) and for all other
+    /// errors.
+    pub(super) fn needs_relogin(&self) -> bool {
+        matches!(self, Self::LoginRejected {
+            reason: Rejection::SignedOut | Rejection::NotClaudeAccount | Rejection::NoPlan,
+            ..
+        })
+    }
 }
 
 /// The Claude Code login a status check inspected.
@@ -320,6 +337,16 @@ enum Plan {
     Other,
 }
 
+/// A check that the login in a directory can serve subscription requests.
+pub(super) type CheckLogin = fn(Option<Utf8PathBuf>) -> BoxFuture<'static, Result<(), Error>>;
+
+/// Run [`inspect`] for the login in `directory`.
+pub(super) fn inspect_login(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, Result<(), Error>> {
+    Box::pin(async move { inspect(directory.as_deref()).await })
+}
+
 /// Verify the installed adapter/runtime pair and its active subscription login.
 pub(super) async fn inspect(directory: Option<&Utf8Path>) -> Result<(), Error> {
     inspect_versions(directory).await?;
@@ -386,10 +413,16 @@ pub(super) async fn logout(directory: &Utf8Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// The `claude-agent-acp` release the ACP flow is qualified against.
+pub(super) const ADAPTER_VERSION: &str = "0.102.0";
+
+/// The Claude Code release bundled with [`ADAPTER_VERSION`].
+pub(super) const CLAUDE_VERSION: &str = "2.1.321";
+
 fn qualify_versions(adapter: &[u8], claude: &[u8]) -> Result<(), Error> {
     for (check, output, expected) in [
-        (Check::AdapterVersion, adapter, "0.102.0"),
-        (Check::ClaudeVersion, claude, "2.1.321"),
+        (Check::AdapterVersion, adapter, ADAPTER_VERSION),
+        (Check::ClaudeVersion, claude, CLAUDE_VERSION),
     ] {
         let actual = str::from_utf8(output)
             .map_err(|source| Error::Encoding { check, source })?

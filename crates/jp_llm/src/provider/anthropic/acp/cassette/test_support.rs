@@ -12,6 +12,7 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWrite, AsyncWriteExt as _, BufReader};
 
 use crate::provider::anthropic::acp::{
+    ADAPTER_VERSION, CLAUDE_VERSION,
     cassette::{Framed, fixture},
     rpc::{Handler, RpcError, Side, Tap, drive},
     transport::{Foreground, Transport},
@@ -21,14 +22,64 @@ use crate::provider::anthropic::acp::{
 ///
 /// # Errors
 ///
-/// Returns an error when the file is absent, unreadable, or holds a line that
-/// is not a framed message.
+/// Returns an error when the file is absent, unreadable, holds a line that is
+/// not a framed message, or was recorded against a release other than the
+/// pinned one (see [`check_versions`]).
 pub(crate) fn read(name: &str) -> Result<Vec<Framed>, String> {
     let path = fixture(name);
     let contents = fs::read_to_string(&path)
         .map_err(|error| format!("Recording not found at {}: {error}", path.display()))?;
 
-    parse(&contents).map_err(|error| format!("{}: {error}", path.display()))
+    let script = parse(&contents).map_err(|error| format!("{}: {error}", path.display()))?;
+    check_versions(&script).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(script)
+}
+
+/// Check that a recording matches the pinned adapter and Claude Code versions.
+///
+/// The adapter reports its version in every `initialize` response, so a
+/// recording without one is rejected.
+/// Claude Code reports its version in the `system/init` SDK message, which is
+/// only sent after a prompt; recordings without that message are checked
+/// against the adapter version alone.
+///
+/// # Errors
+///
+/// Returns an error if either version differs from the pinned release, or if
+/// the adapter version is missing.
+pub(crate) fn check_versions(script: &[Framed]) -> Result<(), String> {
+    let mut adapter_seen = false;
+    for entry in script.iter().filter(|entry| entry.from == Side::Agent) {
+        let recorded = [
+            (
+                entry.message.pointer("/result/agentInfo/version"),
+                "claude-agent-acp",
+                ADAPTER_VERSION,
+            ),
+            (
+                entry.message.pointer("/params/message/claude_code_version"),
+                "Claude Code",
+                CLAUDE_VERSION,
+            ),
+        ];
+        for (version, name, pinned) in recorded {
+            let Some(version) = version.and_then(Value::as_str) else {
+                continue;
+            };
+            if version != pinned {
+                return Err(format!(
+                    "recorded with {name} {version}, but JP pins {pinned}; record it again with \
+                     `RECORD=1`"
+                ));
+            }
+            adapter_seen |= name == "claude-agent-acp";
+        }
+    }
+
+    if !adapter_seen {
+        return Err("no `initialize` answer reports the adapter version".to_owned());
+    }
+    Ok(())
 }
 
 /// Split a recording into one script per connection, in connection order.

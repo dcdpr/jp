@@ -15,7 +15,7 @@ use serde_json::{Value, from_str};
 use crate::{
     AppConfig, BoxedError,
     internal::merge::map_with_strategy,
-    types::{map::MergeableMap, vec::MergeableVec},
+    types::{duration::DurationUnit, map::MergeableMap, vec::MergeableVec},
 };
 
 /// The result of assigning a key-value pair to a configuration.
@@ -850,6 +850,33 @@ impl KvAssignment {
             return Ok(None);
         }
         self.try_number_or_from_str().map(Some)
+    }
+
+    /// Try to parse the value as a whole number of `unit`, from an integer or a
+    /// duration string such as `"24h"`.
+    ///
+    /// A JSON `null` produces `None`.
+    pub(crate) fn try_some_duration<T>(
+        self,
+        unit: DurationUnit,
+    ) -> Result<Option<T>, KvAssignmentError>
+    where
+        T: TryFrom<u64>,
+    {
+        if self.is_json_null() {
+            return Ok(None);
+        }
+
+        let Self { key, value, .. } = self;
+        let text = match value {
+            KvValue::Json(Value::Number(n)) => n.to_string(),
+            KvValue::Json(Value::String(s)) | KvValue::String(s) => s,
+            KvValue::Json(_) => return type_error(&key, &value, &["number", "string"]),
+        };
+
+        unit.parse(&text)
+            .map(Some)
+            .or_else(|err| assignment_error(&key, Value::String(text), err.into()))
     }
 
     /// Try to parse the value as a string.

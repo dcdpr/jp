@@ -1,4 +1,6 @@
 use assert_matches::assert_matches;
+use jp_test::env_var::EnvVarGuard;
+use serial_test::serial;
 use test_log::test;
 
 use super::*;
@@ -7,6 +9,9 @@ use crate::{
     assistant::instructions::PartialInstructionsConfig,
     model::id::{ModelIdOrAliasConfig, PartialModelIdOrAliasConfig},
 };
+
+#[path = "duration_field_tests.rs"]
+mod duration_field_tests;
 
 #[path = "list_strategy_tests.rs"]
 mod list_strategy_tests;
@@ -22,6 +27,22 @@ pub mod test_support;
 
 #[path = "unset_tests.rs"]
 mod unset_tests;
+
+/// A variable that sets a whole table and one that sets a key inside it apply
+/// in the order of their names, so the more specific one wins wherever the
+/// environment happens to list it.
+#[test]
+#[serial(env_vars)]
+fn an_env_var_for_a_key_wins_over_one_for_the_table_holding_it() {
+    // Set the leaf first: an environment that keeps insertion order lists it
+    // first, which is the order that let the table win.
+    let _leaf = EnvVarGuard::set("JP_CFG_STYLE_MARKDOWN_THEME", "leaf");
+    let _table = EnvVarGuard::set("JP_CFG_STYLE", r#":{"markdown":{"theme":"table"}}"#);
+
+    let partial = PartialAppConfig::from_envs().unwrap();
+
+    assert_eq!(partial.style.markdown.theme.as_deref(), Some("leaf"));
+}
 
 #[test]
 fn test_partial_app_config_empty_serialize() {

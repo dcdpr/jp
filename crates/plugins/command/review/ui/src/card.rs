@@ -22,6 +22,7 @@ use crate::{
     actions::{self, Action},
     compose::INLINE,
     dom::{Nav, link},
+    layout,
     route::{ReviewView, Route},
     text::{self, Line},
     widget::{self, Tone},
@@ -166,7 +167,11 @@ where
     let number = actions::number(&comment);
     let status = comment.status;
     let outdated = outdated(nav, &comment, here);
-    let on = on(&comment, close.is_none());
+    // A comment whose text changed shows that text in the diff of the change.
+    let on = on(
+        &comment,
+        close.is_none() && comment.anchor.replaced.is_none(),
+    );
     let body = (!comment.body.is_empty())
         .then(|| div().class("jp-body").inner_html(comment.body_html.clone()));
     let resolved = comment.resolved_at.map(|at| {
@@ -174,6 +179,11 @@ where
             .child(format!("Resolved {}.", text::time(at)))
     });
     let buttons = act.map(|act| buttons(&comment, act));
+    let changes: Vec<Option<AnyView>> = comment
+        .replies
+        .iter()
+        .map(|sent| change_link(nav, here, &comment, sent))
+        .collect();
 
     (
         header()
@@ -192,9 +202,10 @@ where
         comment
             .replies
             .into_iter()
-            .map(|sent| reply(sent, false))
+            .zip(changes)
+            .map(|(sent, change)| reply(sent, false, change))
             .collect::<Vec<_>>(),
-        comment.draft_reply.map(|draft| reply(draft, true)),
+        comment.draft_reply.map(|draft| reply(draft, true, None)),
         resolved,
         buttons,
     )
@@ -225,8 +236,9 @@ where
     div().class("mt-2.5 flex flex-wrap gap-1.5").child(buttons)
 }
 
-/// That the text `comment` is on changed since it was written, with a link to
-/// the latest version still holding it; `None` while the text stands.
+/// Render the outdated notice for `comment`, linking to the latest version in
+/// which its text resolved cleanly and showing the diff to the replacement text
+/// when available; returns `None` when the anchor is not outdated.
 fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
     if !comment.anchor.outdated {
         return None;
@@ -247,19 +259,43 @@ fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
         changes: None,
         ..here.clone()
     });
+    let seen = link(
+        nav,
+        to,
+        widget::LINK,
+        format!("last seen in version {}", last.version),
+    );
+    let replaced = comment.anchor.replaced.as_ref();
+    let when = replaced.map_or_else(|| "The text changed since".to_owned(), text::changed);
+    // Prefer the change range reported by the assistant's reply over the
+    // coarser diff successor lines.
+    let pointed = comment
+        .anchor
+        .path
+        .as_deref()
+        .and_then(|file| layout::reply_change(comment, file))
+        .map(|(_, text)| text);
+    let change = replaced
+        .zip(comment.excerpt.as_deref())
+        .map(|(replaced, excerpt)| {
+            let became = pointed.or(replaced.text.as_deref()).unwrap_or_default();
+            pre()
+                .class(format!("{DIFF} max-h-48 overflow-y-auto"))
+                .attr("aria-label", "What the text became")
+                .child(
+                    text::suggestion(excerpt, became)
+                        .into_iter()
+                        .map(|(kind, line)| line_view(kind, line))
+                        .collect::<Vec<_>>(),
+                )
+        });
 
     Some(
-        p().class("mb-1.5 text-xs text-muted")
-            .child((
-                "The text changed since; ",
-                link(
-                    nav,
-                    to,
-                    widget::LINK,
-                    format!("last seen in version {}", last.version),
-                ),
-                ".",
-            ))
+        (
+            p().class("mb-1.5 text-xs text-muted")
+                .child((when, "; ", seen, ".")),
+            change,
+        )
             .into_any(),
     )
 }
@@ -282,9 +318,33 @@ fn on(comment: &Comment, quoted: bool) -> Option<AnyView> {
     }
 }
 
-/// A reply under a comment; `draft` for the reviewer's reply the next pass
-/// sends.
-fn reply(reply: Reply, draft: bool) -> impl RenderHtml {
+/// Render a link to the file and version where `sent` (a reply to `comment`)
+/// made its change; returns `None` when the change is in `comment`'s own file,
+/// which renders the change inline ([`layout::changed_elsewhere`]).
+fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> Option<AnyView> {
+    let change = sent.change.as_ref()?;
+    let path = layout::changed_elsewhere(comment, change)?;
+    let placed = change.anchor.projected.as_ref();
+    let range = placed
+        .and_then(|placed| placed.range.as_deref())
+        .or(change.anchor.range.as_deref());
+    let to = Route::Review(ReviewView {
+        file: Some(path.to_owned()),
+        version: Some(placed.map_or(change.anchor.version, |placed| placed.version)),
+        changes: None,
+        ..here.clone()
+    });
+
+    Some(
+        p().class("mt-1 text-xs text-muted")
+            .child(link(nav, to, widget::LINK, text::change_at(path, range)))
+            .into_any(),
+    )
+}
+
+/// Render a reply under a comment with its optional cross-file `change` link;
+/// `draft` marks an unsent reviewer reply.
+fn reply(reply: Reply, draft: bool, change: Option<AnyView>) -> impl RenderHtml {
     let role = match reply.role {
         Role::Reviewer => "reviewer",
         Role::Assistant => "assistant",
@@ -308,6 +368,7 @@ fn reply(reply: Reply, draft: bool) -> impl RenderHtml {
                     draft.then(|| span().class(status_mark(Status::Draft)).child("draft")),
                 )),
             div().class("jp-body").inner_html(reply.body_html),
+            change,
         ))
 }
 

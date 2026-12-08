@@ -183,6 +183,188 @@ fn a_changed_line_ending_leaves_the_line_in_place() {
     assert_eq!(project("a\nb", "a\nb\n", "2").as_deref(), Some("2"));
 }
 
+/// `comfort` pads every row of a table to the widest cell of each column, so a
+/// cell that grows rewrites the spacing of every row.
+const TABLE: &str = "| a | x |\n| - | - |\n| b | y |\n";
+
+/// [`TABLE`] with the cell `b` grown to `bcd`, and the table padded again.
+const REPADDED: &str = "| a   | x |\n| --- | - |\n| bcd | y |\n";
+
+#[test]
+fn table_rows_compare_with_the_spacing_between_words_as_one_space() {
+    assert_eq!(comparison_key("| a   | x |\n"), "| a | x |\n");
+    assert_eq!(comparison_key("|\ta\t\t|\r\n"), "| a |\r\n");
+    assert!(matches!(comparison_key("| a | x |\n"), Cow::Borrowed(_)));
+    // A row's indentation and trailing whitespace compare as written.
+    assert_eq!(comparison_key("  | a   | x |  \n"), "  | a | x |  \n");
+}
+
+/// Spacing inside code can be what changed, so only a table row is relaxed.
+#[test]
+fn other_lines_compare_as_written() {
+    for line in [
+        "a\t\tb\r\n",
+        "    a  b\n",
+        "a  b  \n",
+        "   \n",
+        "let s = \"a  b\";\n",
+        "|x|  x + 1\n",
+        "|\n",
+    ] {
+        assert!(matches!(comparison_key(line), Cow::Borrowed(_)), "{line:?}");
+    }
+}
+
+/// The edit the relaxed comparison must not hide: a string literal losing a
+/// space changes what the program prints.
+#[test]
+fn a_change_of_spacing_in_code_is_a_change() {
+    let old = "fn main() {\n    let s = \"a  b\";\n}\n";
+    let new = "fn main() {\n    let s = \"a b\";\n}\n";
+
+    assert_eq!(project(old, new, "2"), None);
+    assert_eq!(changes(old, new).added, [[12, 30]]);
+    assert_eq!(
+        hunks(old, new),
+        "@@ -1,3 +1,3 @@\n fn main() {\n-    let s = \"a  b\";\n+    let s = \"a b\";\n }\n"
+    );
+}
+
+#[test]
+fn a_column_carries_to_the_same_character_of_the_same_word() {
+    let (old, new) = ("| a | x |", "| a   | x |");
+
+    assert_eq!(carry_column(old, new, 3), 3, "in `a`");
+    assert_eq!(carry_column(old, new, 7), 9, "in `x`");
+    assert_eq!(carry_column(old, new, 10), 12, "the end of the line");
+    assert_eq!(carry_column("a     b", "a b", 5), 3, "past the shorter run");
+    assert_eq!(carry_column("a b", "a b", 2), 2);
+}
+
+/// A comment on a cell of a row that was only padded again stays on its text,
+/// and the changes are the row whose cell grew and the separator row, whose
+/// dashes grew with the column.
+#[test]
+fn a_table_padded_again_changes_only_the_rows_that_grew() {
+    assert_eq!(
+        project(TABLE, REPADDED, "1:7-1:8").as_deref(),
+        Some("1:9-1:10")
+    );
+    assert_eq!(project(TABLE, REPADDED, "1").as_deref(), Some("1"));
+    assert_eq!(
+        project(TABLE, REPADDED, "3:3-3:4"),
+        None,
+        "`b` became `bcd`"
+    );
+    // The separator row and the grown row are one replaced block, which the
+    // successor takes whole.
+    assert_eq!(successor(TABLE, REPADDED, "3:3-3:4"), lines("2-3"));
+    assert_eq!(changes(TABLE, REPADDED), Changes {
+        added: vec![[12, 23], [24, 35]],
+        removed: vec![],
+    });
+    assert_eq!(
+        hunks(TABLE, REPADDED),
+        "@@ -1,3 +1,3 @@\n | a | x |\n-| - | - |\n-| b | y |\n+| --- | - |\n+| bcd | y |\n"
+    );
+    assert_eq!(hunks(TABLE, "| a   | x |\n| - | - |\n| b   | y |\n"), "");
+}
+
+/// The words of `excerpt`, without the spacing between them.
+fn words(excerpt: Option<&str>) -> Option<Vec<&str>> {
+    excerpt.map(|excerpt| excerpt.split_whitespace().collect())
+}
+
+/// The excerpt a carried span covers is the one it covered, through any change
+/// of spacing.
+#[test]
+fn a_span_carried_across_new_spacing_covers_the_same_text() {
+    let old = "| Core  | Pure model |\n";
+    let new = "| Core | Pure    model    |\n";
+    let (old_text, new_text) = (Text::new(old), Text::new(new));
+    let map = LineMap::new(&old_text, &new_text);
+
+    for text in ["1:3-1:7", "1:11-1:21", "1:12-1:16", "1:1-1:23", "1:8-1:11"] {
+        let carried = map.project(range(text)).unwrap();
+
+        assert_eq!(
+            words(new_text.excerpt(carried)),
+            words(old_text.excerpt(range(text))),
+            "{text} -> {carried}"
+        );
+    }
+    assert_eq!(
+        new_text.excerpt(map.project(range("1:11-1:15")).unwrap()),
+        Some("Pure")
+    );
+}
+
+/// Indentation is significant in code, so a line indented anew changed.
+#[test]
+fn a_line_indented_anew_changed() {
+    assert_eq!(project("  a\n", "    a\n", "1"), None);
+    assert_eq!(changes("  a\n", "    a\n").added, [[0, 5]]);
+}
+
+fn successor(old: &str, new: &str, range_text: &str) -> Successor {
+    LineMap::new(&Text::new(old), &Text::new(new)).successor(range(range_text))
+}
+
+fn lines(text: &str) -> Successor {
+    Successor::Lines(range(text))
+}
+
+#[test]
+fn a_changed_line_is_succeeded_by_the_line_replacing_it() {
+    let old = "a\nb\nc\n";
+
+    assert_eq!(successor(old, "a\nB\nc\n", "2"), lines("2"));
+    assert_eq!(successor(old, "x\na\nB\nc\n", "2:1-2:2"), lines("3"));
+    // Two lines replacing one, after a line added above them.
+    assert_eq!(successor(old, "x\na\nB1\nB2\nc\n", "2"), lines("3-4"));
+}
+
+/// A range only part of whose lines changed is succeeded by the kept ones too,
+/// where they moved.
+#[test]
+fn a_partly_changed_range_is_succeeded_by_its_kept_and_replaced_lines() {
+    let old = "a\nb\nc\nd\n";
+    let new = "x\na\nb\nC\nd\n";
+
+    assert_eq!(successor(old, new, "2-3"), lines("3-4"));
+    assert_eq!(successor(old, new, "1-4"), lines("2-5"));
+}
+
+/// Lines added between two lines of the range are inside it, and lines added
+/// next to it are not.
+#[test]
+fn lines_added_inside_a_range_succeed_it_and_lines_beside_it_do_not() {
+    let old = "a\nb\nc\n";
+
+    assert_eq!(successor(old, "a\nb\nx\nc\n", "2-3"), lines("2-4"));
+    assert_eq!(successor(old, "a\nx\nB\ny\nc\n", "2"), lines("2-4"));
+    assert_eq!(successor(old, "a\nB\ny\nc\n", "2"), lines("2-3"));
+}
+
+#[test]
+fn removed_lines_are_succeeded_by_where_they_were() {
+    let old = "a\nb\nc\nd\n";
+
+    assert_eq!(successor(old, "a\nd\n", "2-3"), Successor::Removed {
+        before: 2
+    });
+    assert_eq!(successor(old, "a\nb\n", "3-4"), Successor::Removed {
+        before: 3
+    });
+}
+
+#[test]
+fn a_line_starts_where_its_text_does() {
+    let text = Text::new("ab\ncd\n");
+
+    assert_eq!([1, 2, 3, 4].map(|line| text.line_start(line)), [0, 3, 6, 6]);
+}
+
 fn through(old: &str, new: &str, count: usize) -> usize {
     LineMap::new(&Text::new(old), &Text::new(new)).through(count)
 }

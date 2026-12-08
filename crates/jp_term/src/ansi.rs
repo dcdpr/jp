@@ -22,8 +22,14 @@ pub const TAB_STOP: usize = 8;
 /// SGR: Bold on.
 pub const BOLD_START: &str = "\x1b[1m";
 
-/// SGR: Bold off.
+/// SGR: Bold and dim off.
+///
+/// Bold and dim share SGR 22, so disabling one while the other stays active
+/// requires re-enabling the remaining attribute.
 pub const BOLD_END: &str = "\x1b[22m";
+
+/// SGR: Dim on.
+pub const DIM_START: &str = "\x1b[2m";
 
 /// SGR: Italic on.
 pub const ITALIC_START: &str = "\x1b[3m";
@@ -64,6 +70,9 @@ pub struct AnsiState {
     /// Bold text (SGR 1 / 22).
     pub bold: bool,
 
+    /// Dim text (SGR 2 / 22).
+    pub dim: bool,
+
     /// Italic text (SGR 3 / 23).
     pub italic: bool,
 
@@ -91,6 +100,7 @@ impl AnsiState {
     #[must_use]
     pub const fn is_active(&self) -> bool {
         self.bold
+            || self.dim
             || self.italic
             || self.underline
             || self.strikethrough
@@ -131,7 +141,11 @@ impl AnsiState {
                     touched_background = true;
                 }
                 "1" => self.bold = true,
-                "22" => self.bold = false,
+                "2" => self.dim = true,
+                "22" => {
+                    self.bold = false;
+                    self.dim = false;
+                }
                 "3" => self.italic = true,
                 "23" => self.italic = false,
                 "4" => self.underline = true,
@@ -189,6 +203,9 @@ impl AnsiState {
         if self.bold {
             s.push_str(BOLD_START);
         }
+        if self.dim {
+            s.push_str(DIM_START);
+        }
         if self.italic {
             s.push_str(ITALIC_START);
         }
@@ -209,6 +226,84 @@ impl AnsiState {
             s.push('m');
         }
         s
+    }
+
+    /// Build the SGR escape sequences that transition from `self` to `next`.
+    ///
+    /// Emits only attributes that differ, each as its own escape sequence, in
+    /// the order intensity, italic, underline, strikethrough, foreground, and
+    /// background.
+    /// Returns an empty string when the two states are equal.
+    #[must_use]
+    pub fn transition_to(&self, next: &Self) -> String {
+        let mut s = String::new();
+
+        // SGR 22 disables both bold and dim, so after it neither is active and
+        // whichever `next` keeps is enabled again.
+        let closes_intensity = (self.bold && !next.bold) || (self.dim && !next.dim);
+        let (bold, dim) = if closes_intensity {
+            s.push_str(BOLD_END);
+            (false, false)
+        } else {
+            (self.bold, self.dim)
+        };
+        push_toggle(&mut s, bold, next.bold, BOLD_START, BOLD_END);
+        push_toggle(&mut s, dim, next.dim, DIM_START, BOLD_END);
+
+        push_toggle(&mut s, self.italic, next.italic, ITALIC_START, ITALIC_END);
+        push_toggle(
+            &mut s,
+            self.underline,
+            next.underline,
+            UNDERLINE_START,
+            UNDERLINE_END,
+        );
+        push_toggle(
+            &mut s,
+            self.strikethrough,
+            next.strikethrough,
+            STRIKETHROUGH_START,
+            STRIKETHROUGH_END,
+        );
+        push_color(
+            &mut s,
+            self.foreground.as_deref(),
+            next.foreground.as_deref(),
+            FG_END,
+        );
+        push_color(
+            &mut s,
+            self.background.as_deref(),
+            next.background.as_deref(),
+            BG_END,
+        );
+
+        s
+    }
+}
+
+/// Append the escape that switches a boolean attribute from `from` to `to`.
+fn push_toggle(out: &mut String, from: bool, to: bool, start: &str, end: &str) {
+    if from == to {
+        return;
+    }
+    out.push_str(if to { start } else { end });
+}
+
+/// Append the escape that switches a color channel from `from` to `to`, where
+/// both are bare SGR parameters and `reset` returns the channel to the
+/// terminal's default.
+fn push_color(out: &mut String, from: Option<&str>, to: Option<&str>, reset: &str) {
+    if from == to {
+        return;
+    }
+    match to {
+        Some(param) => {
+            out.push_str("\x1b[");
+            out.push_str(param);
+            out.push('m');
+        }
+        None => out.push_str(reset),
     }
 }
 

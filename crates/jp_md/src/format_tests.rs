@@ -4,7 +4,7 @@ use jp_term::{
 };
 
 use super::*;
-use crate::style::{Color, MarkdownStyleSheet, Style};
+use crate::style::{Color, ElementColor, MarkdownStyleSheet, Style};
 
 struct TestCase {
     input: &'static str,
@@ -23,15 +23,20 @@ fn test_terminal_strong() {
     let cases = vec![
         ("simple", TestCase {
             input: "Hello **World**!",
-            output: "Hello \u{1b}[1m**World**\u{1b}[22m!\n",
+            output: "Hello \u{1b}[2m**\u{1b}[22m\u{1b}[1mWorld\u{1b}[22m\u{1b}[2m**\u{1b}[22m!\n",
         }),
         ("multiple", TestCase {
             input: "Hi **One** and Hi **Two**!",
-            output: "Hi \u{1b}[1m**One**\u{1b}[22m and Hi \u{1b}[1m**Two**\u{1b}[22m!\n",
+            output: "Hi \u{1b}[2m**\u{1b}[22m\u{1b}[1mOne\u{1b}[22m\u{1b}[2m**\u{1b}[22m and Hi \
+                     \u{1b}[2m**\u{1b}[22m\u{1b}[1mTwo\u{1b}[22m\u{1b}[2m**\u{1b}[22m!\n",
         }),
         ("nested", TestCase {
             input: "***Hello***!",
-            output: "\u{1b}[3m*\u{1b}[1m**Hello**\u{1b}[22m*\u{1b}[23m!\n",
+            output: concat!(
+                "\u{1b}[2m*\u{1b}[22m\u{1b}[3m",
+                "\u{1b}[2m**\u{1b}[22m\u{1b}[1mHello\u{1b}[22m\u{1b}[2m**\u{1b}[22m",
+                "\u{1b}[23m\u{1b}[2m*\u{1b}[22m!\n",
+            ),
         }),
     ];
 
@@ -45,15 +50,16 @@ fn test_terminal_emphasized() {
     let cases = vec![
         ("simple", TestCase {
             input: "Hello _World_!",
-            output: "Hello \u{1b}[3m*World*\u{1b}[23m!\n",
+            output: "Hello \u{1b}[2m*\u{1b}[22m\u{1b}[3mWorld\u{1b}[23m\u{1b}[2m*\u{1b}[22m!\n",
         }),
         ("multiple", TestCase {
             input: "Hi _One_ and Hi *Two*!",
-            output: "Hi \u{1b}[3m*One*\u{1b}[23m and Hi \u{1b}[3m*Two*\u{1b}[23m!\n",
+            output: "Hi \u{1b}[2m*\u{1b}[22m\u{1b}[3mOne\u{1b}[23m\u{1b}[2m*\u{1b}[22m and Hi \
+                     \u{1b}[2m*\u{1b}[22m\u{1b}[3mTwo\u{1b}[23m\u{1b}[2m*\u{1b}[22m!\n",
         }),
         ("nested", TestCase {
             input: "*Hello*!",
-            output: "\u{1b}[3m*Hello*\u{1b}[23m!\n",
+            output: "\u{1b}[2m*\u{1b}[22m\u{1b}[3mHello\u{1b}[23m\u{1b}[2m*\u{1b}[22m!\n",
         }),
     ];
 
@@ -66,7 +72,7 @@ fn test_terminal_emphasized() {
 fn test_terminal_underlined() {
     let cases = vec![("simple", TestCase {
         input: "Hello __World__!",
-        output: "Hello \u{1b}[4m__World__\u{1b}[24m!\n",
+        output: "Hello \u{1b}[2m__\u{1b}[22m\u{1b}[4mWorld\u{1b}[24m\u{1b}[2m__\u{1b}[22m!\n",
     })];
 
     for (name, case) in cases {
@@ -78,7 +84,7 @@ fn test_terminal_underlined() {
 fn test_terminal_strikethrough() {
     let cases = vec![("simple", TestCase {
         input: "Hello ~~World~~!",
-        output: "Hello \u{1b}[9m~~World~~\u{1b}[29m!\n",
+        output: "Hello \u{1b}[2m~~\u{1b}[22m\u{1b}[9mWorld\u{1b}[29m\u{1b}[2m~~\u{1b}[22m!\n",
     })];
 
     for (name, case) in cases {
@@ -90,7 +96,13 @@ fn test_terminal_strikethrough() {
 fn test_terminal_code() {
     let cases = vec![("simple", TestCase {
         input: "Hello `World`!",
-        output: "Hello \x1b[48;2;34;34;34m`World`\x1b[49m!\n",
+        // In the theme's inline-code color on its code background, with the
+        // backticks dim.
+        output: concat!(
+            "Hello \x1b[38;2;236;53;51m\x1b[48;2;66;66;65m",
+            "\x1b[2m`\x1b[22mWorld\x1b[2m`\x1b[22m",
+            "\x1b[39m\x1b[49m!\n",
+        ),
     })];
 
     for (name, case) in cases {
@@ -102,7 +114,9 @@ fn test_terminal_code() {
 fn test_terminal_blockquote() {
     let cases = vec![("simple", TestCase {
         input: "> Hello World!",
-        output: "\u{1b}[38;2;131;148;150m> Hello World!\u{1b}[39m\n",
+        // The quoted text in the theme's gutter color, the marker dim.
+        output: "\u{1b}[38;2;131;148;150m\u{1b}[2m\u{1b}[39m> \
+                 \u{1b}[22m\u{1b}[38;2;131;148;150mHello World!\u{1b}[39m\n",
     })];
 
     for (name, case) in cases {
@@ -112,36 +126,27 @@ fn test_terminal_blockquote() {
 
 #[test]
 fn test_terminal_blockquote_continuation_lines_colored() {
-    // Bug: in a multi-line blockquote, the first `>` is rendered in the
-    // blockquote gray, but subsequent `>` markers (from the prefix) are
-    // rendered in the default color because ANSI attributes were restored
-    // AFTER writing the prefix.
+    // Every `> ` is drawn in the marker's own style, dim and in the terminal's
+    // colors, also on a line that inline code opens: the code's colors are not
+    // the marker's.
     let input = "> `exclusive` is a property of a specific question, not of a prompt kind. A\n> \
                  `PromptKind::Tool` question may or may not be exclusive. Permission and \
                  Result\n> prompts are implicitly exclusive in a different sense\n";
 
-    let formatter = Formatter::with_width(0);
-    let output = formatter.format_terminal(input).unwrap();
+    for width in [0, 200] {
+        let output = Formatter::with_width(width).format_terminal(input).unwrap();
 
-    // The blockquote foreground color (from theme gutter_foreground).
-    let bq_fg = "\x1b[38;2;131;148;150m";
-
-    // Every `> ` in the output should be preceded by the blockquote color.
-    // Split on "> " and check that each occurrence (except possibly the
-    // very first line) has the color escape right before it.
-    for line in output.lines() {
-        if !line.contains("> ") {
-            continue;
+        let mut state = AnsiState::default();
+        for line in output.lines() {
+            let gt_pos = line.find("> ").expect("every line is quoted");
+            state.update_from_str(&line[..gt_pos]);
+            assert!(
+                state.dim && state.foreground.is_none() && state.background.is_none(),
+                "the marker is dim on the terminal's colors at width {width}: {state:?}\nLine: \
+                 {line:?}\nFull output: {output:?}"
+            );
+            state.update_from_str(&line[gt_pos..]);
         }
-        // The `> ` should appear after the blockquote foreground escape,
-        // not after a reset/default color.
-        let gt_pos = line.find("> ").unwrap();
-        let before = &line[..gt_pos];
-        assert!(
-            before.contains(bq_fg) || before.is_empty(),
-            "Blockquote '> ' should be preceded by foreground color escape.\nLine: {line:?}\nFull \
-             output: {output:?}"
-        );
     }
 }
 
@@ -360,10 +365,9 @@ fn test_default_background_column_fill_with_indent() {
     // event emitted inside a nested list item, say) and the active
     // background uses `BackgroundFill::Column(target)`, the line fill
     // should pad to `target` columns counting the seeded prefix.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(20),
         }),
         indent: 4,
@@ -399,7 +403,7 @@ fn paragraph_column_fill_counts_a_tab_to_the_next_tab_stop() {
     // pad runs 7 columns past the target.
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: "48;5;236".into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(16),
         }),
         ..Default::default()
@@ -425,7 +429,7 @@ fn wrapped_paragraph_column_fill_counts_a_tab_to_the_next_tab_stop() {
     // cursor-aware measurement.
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: "48;5;236".into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(20),
         }),
         ..Default::default()
@@ -462,7 +466,7 @@ fn code_block_lines_are_padded_under_a_column_fill() {
     // through here. It used to honour only `Terminal`, leaving `Column` regions
     // unfilled — the case a host that drops `\x1b[K` depends on.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -485,7 +489,7 @@ fn code_block_column_fill_measures_visible_width_only() {
     // The content arrives syntax-highlighted, so its escapes must not be
     // counted against the fill column.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -503,7 +507,7 @@ fn code_block_column_fill_counts_a_tab_to_the_next_tab_stop() {
     // puts this line at 3 instead of 9, so the pad would be 13 and the line
     // would end 6 columns past the target, wrapping or clipping.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(16),
     };
 
@@ -521,7 +525,7 @@ fn code_block_column_fill_accounts_for_the_indent_the_caller_adds() {
     // line of `indent + target` columns, which wraps in a terminal and is
     // clipped in a fixed-width pane.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -538,7 +542,7 @@ fn code_block_column_fill_drops_a_crlf_carriage_return() {
     // puts the cursor back at column 0 and the pad overwrites the content,
     // rendering a blank shaded row. The newline terminates the line anyway.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -554,7 +558,7 @@ fn code_block_erase_fill_drops_a_crlf_carriage_return() {
     // Same hazard for the erase: after a `\r` the cursor is at column 0, so
     // `\x1b[K` would wipe the line it was meant to shade.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Terminal,
     };
 
@@ -571,7 +575,7 @@ fn code_block_fill_reasserts_a_background_the_line_reset() {
     // escapes it likes, so the pad would otherwise run under the terminal
     // default instead of the region background.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -587,7 +591,7 @@ fn code_block_erase_fill_reasserts_a_background_the_line_reset() {
     // Same hazard for the erase: `\x1b[K` fills with the active background, so
     // after a reset it would erase to the terminal default.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Terminal,
     };
 
@@ -603,7 +607,7 @@ fn code_block_fill_leaves_a_surviving_background_alone() {
     // A line that only changes its foreground still has the region background
     // active, so the fill needs no extra escape.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -620,7 +624,7 @@ fn code_block_trailing_segment_is_not_padded() {
     // It is not a line and must not be filled, or every block would gain a
     // stray shaded row.
     let bg = DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Column(6),
     };
 
@@ -637,10 +641,9 @@ fn test_default_background_terminal_fill_with_indent() {
     // The erase escape should appear after content (so the bg fills to
     // the terminal edge from there). The seeded prefix doesn't affect
     // the erase position; it's just rendered with the bg.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         indent: 4,
@@ -667,10 +670,9 @@ fn test_default_background_terminal_fill_with_indent() {
 fn test_default_background_column_fill_wraps_three_times() {
     // Content long enough to wrap onto three lines should pad every
     // line to the target column.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(25),
         }),
         ..Default::default()
@@ -707,7 +709,7 @@ fn test_default_background_column_fill_with_inline_code_at_wrap() {
     let bg_escape = format!("\x1b[{bg_param}m");
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(30),
         }),
         ..Default::default()
@@ -745,10 +747,9 @@ fn test_default_background_column_fill_with_inline_code_at_wrap() {
 #[test]
 fn test_default_background_column_fill_exact_width() {
     // Content that fits exactly at target column - 0 pad spaces.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(5),
         }),
         ..Default::default()
@@ -766,10 +767,9 @@ fn test_default_background_column_fill_exact_width() {
 fn test_default_background_column_fill_content_exceeds_target() {
     // Content wider than the target column should not be truncated;
     // the pad calculation saturates at 0.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(5),
         }),
         ..Default::default()
@@ -792,10 +792,9 @@ fn test_default_background_column_fill_content_exceeds_target() {
 fn test_default_background_column_fill_no_indent_wrapped() {
     // Pre-existing-baseline: does `BackgroundFill::Column` already work
     // correctly with wrapped lines when there is no seeded indent?
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(30),
         }),
         ..Default::default()
@@ -824,10 +823,9 @@ fn test_default_background_column_fill_with_indent_wrapped() {
     // When width-wrapping is active and content wraps, the continuation
     // line should *also* start with the seeded prefix, and the column
     // fill should still pad to `target`.
-    let bg_param = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Column(30),
         }),
         indent: 4,
@@ -861,7 +859,7 @@ fn test_default_background_column_fill_with_indent_wrapped() {
 fn test_default_background_terminal_fill() {
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: "48;5;236".into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -912,7 +910,7 @@ fn test_inline_code_wrap_uses_default_bg_for_fill() {
     let reasoning_esc = format!("\x1b[{reasoning_bg}m");
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: reasoning_bg.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -956,7 +954,7 @@ fn test_inline_code_wrap_prefix_uses_reasoning_bg() {
     let code_bg = "48;5;248"; // theme code bg
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: reasoning_bg.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -979,9 +977,13 @@ fn test_inline_code_wrap_prefix_uses_reasoning_bg() {
         "Continuation line prefix should NOT have inline code bg.\nLine: {cont:?}\nFull output: \
          {actual:?}"
     );
+    // The indent is on the reasoning background, and the code after it back on
+    // its own.
     assert!(
-        cont.starts_with(&reasoning_esc),
-        "Continuation line prefix should start with reasoning bg.\nLine: {cont:?}\nFull output: \
+        cont.starts_with(&format!(
+            "\x1b[38;2;236;53;51m{reasoning_esc}   \x1b[48;2;66;66;65mcrosses"
+        )),
+        "Continuation line prefix should be on the reasoning bg.\nLine: {cont:?}\nFull output: \
          {actual:?}"
     );
 }
@@ -991,10 +993,9 @@ fn test_inline_code_wrap_preserves_code_bg_on_content() {
     // When inline code wraps across lines, the code CONTENT on the
     // continuation line must keep the inline code background. Only the
     // prefix and line-fill should use the reasoning (default) bg.
-    let reasoning_bg = "48;5;236";
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: reasoning_bg.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -1146,7 +1147,7 @@ fn test_code_block_inherits_default_background() {
     let bg_esc = format!("\x1b[{bg_param}m");
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -1177,7 +1178,7 @@ fn test_list_continuation_has_background_on_prefix() {
     let bg_escape = format!("\x1b[{bg_param}m");
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: bg_param.into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Terminal,
         }),
         ..Default::default()
@@ -1404,7 +1405,8 @@ fn test_table_is_fitted_to_the_terminal_width() {
     let actual = formatter.format_terminal(input).unwrap();
 
     // Wrapped rows continue on a line opening with `┆` rather than `|`.
-    let rows: Vec<&str> = actual
+    let plain = strip_ansi_for_test(&actual);
+    let rows: Vec<&str> = plain
         .lines()
         .filter(|l| l.starts_with('|') || l.starts_with('┆'))
         .collect();
@@ -1427,7 +1429,7 @@ fn test_table_keeps_natural_width_without_a_terminal_width() {
 
     let actual = formatter.format_terminal(input).unwrap();
 
-    let widest = actual
+    let widest = strip_ansi_for_test(&actual)
         .lines()
         .filter(|l| l.starts_with('|'))
         .map(|l| l.chars().count())
@@ -1540,7 +1542,8 @@ fn link_destinations_and_titles_are_filtered_after_decoding() {
             ContentClass::ModelOutput,
             SanitizeMode::Strip
         ),
-        "[a](http://x/[2J \"t[1A\")\n"
+        "\x1b[2m[\x1b[22m\x1b[4m\x1b[38;5;4ma\x1b[24m\x1b[39m\x1b[2m](\x1b[22m\x1b[2mhttp://x/[2J\x1b[22m\
+         \x1b[2m \"\x1b[22m\x1b[2mt[1A\x1b[22m\x1b[2m\"\x1b[22m\x1b[2m)\x1b[22m\n"
     );
     assert_eq!(
         format_as(
@@ -1556,7 +1559,7 @@ fn link_destinations_and_titles_are_filtered_after_decoding() {
             ContentClass::ModelOutput,
             SanitizeMode::Strip
         ),
-        "<http://x/>\n"
+        "\x1b[2m<\x1b[22m\x1b[4m\x1b[38;5;4mhttp://x/\x1b[24m\x1b[39m\x1b[2m>\x1b[22m\n"
     );
 }
 
@@ -1569,7 +1572,7 @@ fn a_fence_info_string_is_filtered_after_decoding() {
             ContentClass::ModelOutput,
             SanitizeMode::Strip
         ),
-        "```[2J\ncode\n```\n"
+        "\x1b[2m```\x1b[22m\x1b[38;2;236;53;51m[2J\x1b[39m\ncode\n\x1b[2m```\x1b[22m\n"
     );
 }
 
@@ -1582,7 +1585,8 @@ fn a_table_cell_is_filtered_after_decoding() {
             ContentClass::ModelOutput,
             SanitizeMode::Strip
         ),
-        "| h   |\n|-----|\n| [2J |\n"
+        "\x1b[2m|\x1b[22m \x1b[1mh\x1b[22m   \
+         \x1b[2m|\x1b[22m\n\x1b[2m|-----|\x1b[22m\n\x1b[2m|\x1b[22m [2J \x1b[2m|\x1b[22m\n"
     );
 }
 
@@ -1621,9 +1625,11 @@ fn test_terminal_math_default_unstyled_preserves_markdown_chars() {
 fn test_terminal_math_foreground_and_background() {
     let fg_only = Formatter::new().style_sheet(MarkdownStyleSheet {
         math: Style {
-            fg: Some(Color::Ansi256(3)),
+            fg: Some(Color::Ansi256(3).into()),
             bg: None,
+            ..Style::default()
         },
+        ..MarkdownStyleSheet::default()
     });
     assert_eq!(
         fg_only.format_terminal("Turn $N$'s request").unwrap(),
@@ -1632,13 +1638,15 @@ fn test_terminal_math_foreground_and_background() {
 
     let fg_and_bg = Formatter::new().style_sheet(MarkdownStyleSheet {
         math: Style {
-            fg: Some(Color::Rgb {
+            fg: Some(ElementColor::Color(Color::Rgb {
                 r: 250,
                 g: 189,
                 b: 47,
-            }),
-            bg: Some(Color::Ansi256(236)),
+            })),
+            bg: Some(Color::Ansi256(236).into()),
+            ..Style::default()
         },
+        ..MarkdownStyleSheet::default()
     });
     assert_eq!(
         fg_and_bg
@@ -1653,9 +1661,11 @@ fn test_terminal_math_foreground_and_background() {
 fn test_terminal_math_restores_blockquote_fg_and_reasoning_bg() {
     let formatter = Formatter::with_width(0).style_sheet(MarkdownStyleSheet {
         math: Style {
-            fg: Some(Color::Ansi256(3)),
-            bg: Some(Color::Ansi256(52)),
+            fg: Some(Color::Ansi256(3).into()),
+            bg: Some(Color::Ansi256(52).into()),
+            ..Style::default()
         },
+        ..MarkdownStyleSheet::default()
     });
 
     // Inside a blockquote, closing `$` must restore the blockquote's gutter fg
@@ -1663,7 +1673,7 @@ fn test_terminal_math_restores_blockquote_fg_and_reasoning_bg() {
     let quote = formatter.format_terminal("> before $N$ after\n").unwrap();
     assert_eq!(
         quote,
-        "\x1b[38;2;131;148;150m> before \
+        "\x1b[38;2;131;148;150m\x1b[2m\x1b[39m> \x1b[22m\x1b[38;2;131;148;150mbefore \
          \x1b[38;5;3m\x1b[48;5;52m$N$\x1b[38;2;131;148;150m\x1b[49m after\x1b[39m\n"
     );
 
@@ -1671,7 +1681,7 @@ fn test_terminal_math_restores_blockquote_fg_and_reasoning_bg() {
     // (`48;5;236`), not reset to `49`.
     let opts = TerminalOptions {
         default_background: Some(DefaultBackground {
-            param: "48;5;236".into(),
+            color: Color::Ansi256(236),
             fill: BackgroundFill::Content,
         }),
         suppress_trailing_separator: true,
@@ -1692,9 +1702,11 @@ fn test_terminal_math_in_wrapped_table_cells() {
         .table_max_column_width(18)
         .style_sheet(MarkdownStyleSheet {
             math: Style {
-                fg: Some(Color::Ansi256(3)),
+                fg: Some(Color::Ansi256(3).into()),
                 bg: None,
+                ..Style::default()
             },
+            ..MarkdownStyleSheet::default()
         });
 
     let input = "| Option | Accuracy |\n| :--- | :--- |\n| Turn $\\le N-1$ during Turn $N$ | High \

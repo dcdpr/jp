@@ -294,6 +294,7 @@ pub(crate) fn create(ctx: &Context<'_>, request: &NewReview) -> Result<Reply, Ap
         paths,
         request.title.as_deref(),
         ctx.options.base.as_deref(),
+        None,
     )?;
 
     Reply::new(StatusCode::CREATED, &view::summary(id, &review))

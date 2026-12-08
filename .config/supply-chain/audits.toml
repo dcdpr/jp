@@ -296,6 +296,11 @@ who = "Jean Mertz <git@jeanmertz.com>"
 criteria = "safe-to-deploy"
 version = "0.2.1"
 
+[[audits.pin-project-lite]]
+who = "Jean Mertz <git@jeanmertz.com>"
+criteria = "safe-to-deploy"
+delta = "0.2.16 -> 0.2.19"
+
 [[audits.portable-atomic]]
 who = "Jean Mertz <git@jeanmertz.com>"
 criteria = "safe-to-deploy"

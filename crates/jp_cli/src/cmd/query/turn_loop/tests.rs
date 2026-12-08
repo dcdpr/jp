@@ -36,6 +36,7 @@ use jp_config::{
     interrupt::ToolInterruptAction,
     model::id::{self, ProviderId},
     style::window_rows::{RowCount, WindowRows},
+    types::byte_size::ByteSize,
 };
 use jp_conversation::{
     Conversation, ConversationEvent,
@@ -54,7 +55,7 @@ use jp_llm::{
     event::{Event, EventMatcher, EventPatch, FinishReason, NoticeSink, PatchAction},
     model::ModelDetails,
     provider::mock::MockProvider,
-    query::ChatQuery,
+    query::{ChatQuery, QueryContext, QueryStream, ToolExecution},
 };
 use jp_mcp::{
     Client,
@@ -1400,6 +1401,7 @@ async fn two_client_replies_during_a_tool_both_reach_the_conversation() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -2638,6 +2640,7 @@ async fn test_tool_interrupt_menu_cancel_escalates() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -2787,6 +2790,7 @@ async fn test_tool_stop_on_interrupt_commits_responses_without_follow_up() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: Some(CUSTOM_CANCELLATION_RESPONSE.to_string()),
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3037,6 +3041,7 @@ async fn test_interrupt_during_tool_prompt_completes_turn_early() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3374,6 +3379,7 @@ async fn test_tool_restart_on_interrupt() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3530,6 +3536,7 @@ async fn test_merged_stream_exits_after_tool_response() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3644,6 +3651,7 @@ async fn test_tool_call_with_run_mode_ask_approves() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3758,6 +3766,277 @@ async fn test_tool_call_with_run_mode_ask_approves() {
     assert!(test_result.is_ok(), "Test timed out");
 }
 
+fn sized_tool_config(size_threshold: &str) -> ToolConfig {
+    ToolConfig {
+        source: ToolSource::Local { tool: None },
+        command: None,
+        run: Some(RunMode::Allow),
+        format: None,
+        enable: None,
+        summary: None,
+        description: None,
+        examples: None,
+        parameters: IndexMap::new().into(),
+        result: None,
+        style: None,
+        questions: IndexMap::new().into(),
+        options: IndexMap::default().into(),
+        access: None,
+        cancellation_response: None,
+        size_threshold: Some(size_threshold.parse().unwrap()),
+        fan_out: None,
+    }
+}
+
+/// A [`SequentialMockProvider`] whose requests report a tool response ceiling,
+/// the way a provider does when a credential switch moves a turn to another
+/// route.
+///
+/// Each request `n` returns `ceilings[n]` as its `tool_response_ceiling`.
+struct RoutedMockProvider {
+    inner: SequentialMockProvider,
+    ceilings: Vec<Option<ByteSize>>,
+    starts: AtomicUsize,
+}
+
+impl RoutedMockProvider {
+    /// The assistant calls `mock_tool` once per entry in `ceilings`, then
+    /// answers.
+    fn calling_once_per_request(ceilings: Vec<Option<ByteSize>>) -> Self {
+        let mut responses = (0..ceilings.len())
+            .map(|n| {
+                vec![
+                    Event::tool_call_start(0, format!("call_{n}"), "mock_tool".to_owned()),
+                    Event::flush(0),
+                    Event::Finished(FinishReason::Completed),
+                ]
+            })
+            .collect::<Vec<_>>();
+        responses.push(final_message_events("Read them."));
+
+        Self {
+            inner: SequentialMockProvider {
+                responses,
+                call_index: AtomicUsize::new(0),
+                model: ModelDetails::empty(id::ModelIdConfig {
+                    provider: ProviderId::Test,
+                    name: "routed-mock".parse().expect("valid name"),
+                }),
+            },
+            ceilings,
+            starts: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl jp_llm::Provider for RoutedMockProvider {
+    async fn model_details(&self, name: &id::Name) -> Result<ModelDetails, LlmError> {
+        jp_llm::Provider::model_details(&self.inner, name).await
+    }
+
+    async fn models(&self) -> Result<Vec<ModelDetails>, LlmError> {
+        jp_llm::Provider::models(&self.inner).await
+    }
+
+    async fn chat_completion_stream(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+    ) -> Result<EventStream, LlmError> {
+        jp_llm::Provider::chat_completion_stream(&self.inner, model, query).await
+    }
+
+    async fn start_query(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+        _context: QueryContext,
+    ) -> Result<QueryStream, LlmError> {
+        let index = self.starts.fetch_add(1, Ordering::SeqCst);
+        Ok(QueryStream {
+            events: jp_llm::Provider::chat_completion_stream(&self.inner, model, query).await?,
+            execution: ToolExecution::Caller,
+            tool_response_ceiling: self.ceilings.get(index).copied().flatten(),
+        })
+    }
+}
+
+/// Run one turn against `provider`, with `mock_tool` configured with
+/// `size_threshold` and returning `"a"` repeated `bytes` times on every call.
+///
+/// Returns the tool responses the conversation recorded, and the truncation
+/// notices printed to stderr.
+async fn run_turn_with_tool_output(
+    provider: Arc<dyn DynProvider>,
+    size_threshold: &str,
+    bytes: usize,
+) -> (Vec<ToolCallResponse>, Vec<String>) {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let storage = root.join(".jp");
+
+    let mut config = AppConfig::new_test();
+    config
+        .conversation
+        .tools
+        .insert("mock_tool".to_owned(), sized_tool_config(size_threshold));
+    let executor_source = TestExecutorSource::new().with_executor("mock_tool", move |req| {
+        Box::new(MockExecutor::completed(
+            &req.id,
+            &req.name,
+            &"a".repeat(bytes),
+        ))
+    });
+
+    let fs = Arc::new(FsStorageBackend::new(&storage).expect("failed to create backend"));
+    let mut workspace = Workspace::in_memory(root).with_backend(fs.clone());
+    let lock = workspace
+        .create_and_lock_conversation(Conversation::default(), Arc::new(config.clone()), None)
+        .unwrap();
+
+    let model = provider
+        .model_details(&"test-model".parse().unwrap())
+        .await
+        .unwrap();
+
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = Arc::new(printer);
+    let router = detached_router();
+    let tool_defs = executor_source.tool_definitions();
+
+    let result = run_turn_loop(
+        Arc::clone(&provider),
+        &model,
+        &config,
+        &router,
+        Utf8Path::new("/tmp"),
+        InvocationContext::default(),
+        false,
+        &[],
+        &lock,
+        ToolChoice::Auto,
+        &tool_defs,
+        printer.clone(),
+        Arc::new(MockPromptBackend::new()),
+        ToolCoordinator::new(config.conversation.tools.clone(), Box::new(executor_source)),
+        ChatRequest::from("Please use mock_tool"),
+        PendingStreamTrim::default(),
+        router.turn_interrupt(),
+        TurnInterrupts::none(),
+    )
+    .await;
+    assert!(result.is_ok(), "Turn loop should complete: {result:?}");
+
+    let responses = lock
+        .events()
+        .clone()
+        .into_iter()
+        .filter_map(|e| e.event.into_tool_call_response())
+        .collect();
+
+    // Filter stderr to truncation notices, ignoring the tool header and output.
+    printer.flush();
+    let notices = err
+        .lock()
+        .lines()
+        .filter(|line| line.contains(" to the assistant ("))
+        .map(str::to_owned)
+        .collect();
+
+    (responses, notices)
+}
+
+/// The conversation records the truncated response, since that is what every
+/// later request re-sends to the provider.
+#[tokio::test]
+async fn an_oversized_tool_response_is_persisted_truncated() {
+    let (responses, notices) = Box::pin(timeout(
+        Duration::from_secs(5),
+        run_turn_with_tool_output(
+            Arc::new(SequentialMockProvider::with_tool_then_message(
+                "call_big",
+                "mock_tool",
+                "Read the start of it.",
+            )),
+            "1KB",
+            5000,
+        ),
+    ))
+    .await
+    .expect("Test timed out");
+
+    let marker = "\n... [truncated, 4.8 KB → 1.0 KB]";
+    assert_eq!(responses.len(), 1);
+    assert_eq!(
+        responses[0].content(),
+        format!("{}{marker}", "a".repeat(1024 - marker.len()))
+    );
+    assert_eq!(notices, vec![
+        "mock_tool: sent 1.0 KB of 4.8 KB to the assistant (size_threshold)"
+    ]);
+}
+
+/// A credential switch mid-turn can move the turn from a route with a ceiling
+/// to one without: the responses after the switch are no longer held to the
+/// ceiling the turn started with.
+#[tokio::test]
+async fn a_route_without_a_ceiling_lifts_the_previous_requests_ceiling() {
+    let provider =
+        RoutedMockProvider::calling_once_per_request(vec![Some(ByteSize::from_bytes(2048)), None]);
+
+    let (responses, notices) = Box::pin(timeout(
+        Duration::from_secs(5),
+        run_turn_with_tool_output(Arc::new(provider), "unlimited", 5000),
+    ))
+    .await
+    .expect("Test timed out");
+
+    let marker = "\n... [truncated, 4.8 KB → 2.0 KB]";
+    assert_eq!(
+        responses
+            .iter()
+            .map(ToolCallResponse::content)
+            .collect::<Vec<_>>(),
+        vec![
+            format!("{}{marker}", "a".repeat(2048 - marker.len())),
+            "a".repeat(5000),
+        ]
+    );
+    assert_eq!(notices, vec![
+        "mock_tool: sent 2.0 KB of 4.8 KB to the assistant (provider limit)"
+    ]);
+}
+
+/// The reverse switch: a turn that started on a route without a ceiling and
+/// moves to one with a ceiling is held to it from the next request on.
+#[tokio::test]
+async fn a_route_with_a_ceiling_applies_from_its_first_request() {
+    let provider =
+        RoutedMockProvider::calling_once_per_request(vec![None, Some(ByteSize::from_bytes(2048))]);
+
+    let (responses, notices) = Box::pin(timeout(
+        Duration::from_secs(5),
+        run_turn_with_tool_output(Arc::new(provider), "unlimited", 5000),
+    ))
+    .await
+    .expect("Test timed out");
+
+    let marker = "\n... [truncated, 4.8 KB → 2.0 KB]";
+    assert_eq!(
+        responses
+            .iter()
+            .map(ToolCallResponse::content)
+            .collect::<Vec<_>>(),
+        vec![
+            "a".repeat(5000),
+            format!("{}{marker}", "a".repeat(2048 - marker.len())),
+        ]
+    );
+    assert_eq!(notices, vec![
+        "mock_tool: sent 2.0 KB of 4.8 KB to the assistant (provider limit)"
+    ]);
+}
+
 /// Tests: LLM returns tool call → Ask prompt → user presses 'n' → tool
 /// skipped Uses `MockExecutor` to avoid shell commands.
 #[tokio::test]
@@ -3790,6 +4069,7 @@ async fn test_tool_call_with_run_mode_ask_skips() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -3947,6 +4227,7 @@ async fn test_permission_prompt_follows_interactive_not_is_tty() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -4076,6 +4357,7 @@ async fn test_tool_call_with_run_mode_allow() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -4216,6 +4498,7 @@ async fn test_tool_call_with_run_mode_skip() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -4373,6 +4656,7 @@ async fn test_multiple_tools_with_different_run_modes() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
         // tool_unattended runs automatically
@@ -4395,6 +4679,7 @@ async fn test_multiple_tools_with_different_run_modes() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -4584,6 +4869,7 @@ async fn test_tool_call_returns_error() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -5881,6 +6167,7 @@ async fn test_parallel_tool_calls_rendered_atomically() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
         config
@@ -5902,6 +6189,7 @@ async fn test_parallel_tool_calls_rendered_atomically() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -6075,6 +6363,7 @@ async fn test_single_tool_call_rendered_with_args() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -6567,6 +6856,7 @@ fn talking_tool_config(names: &[&str]) -> AppConfig {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
     }
@@ -7074,6 +7364,7 @@ async fn a_tool_can_opt_out_of_the_progress_window() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -7810,6 +8101,7 @@ fn inquiry_tool_config(questions: &[&str]) -> ToolConfig {
         options: IndexMap::default().into(),
         access: None,
         cancellation_response: None,
+        size_threshold: None,
         fan_out: None,
     }
 }
@@ -8941,6 +9233,7 @@ async fn test_parallel_tools_one_with_inquiry() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -9363,6 +9656,7 @@ async fn test_unavailable_tool_before_approved_does_not_panic() {
                 options: IndexMap::default().into(),
                 access: None,
                 cancellation_response: None,
+                size_threshold: None,
                 fan_out: None,
             });
 
@@ -9793,6 +10087,7 @@ async fn reasoning_before_a_tool_call_shades_the_tool_chrome() {
             options: IndexMap::default().into(),
             access: None,
             cancellation_response: None,
+            size_threshold: None,
             fan_out: None,
         });
 
@@ -9919,6 +10214,7 @@ async fn a_tool_that_does_not_join_reasoning_renders_unshaded_live() {
             options: IndexMap::default().into(),
             access: None,
             cancellation_response: None,
+            size_threshold: None,
             fan_out: None,
         });
 

@@ -60,3 +60,33 @@ Once the stream takes its time from an injected clock, a test can build one with
       clock
 - [ ] Remove the RUSTSEC-2026-0542 and RUSTSEC-2026-0543 entries from
       `deny.toml`
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-07T19:41:51Z
+
+`humantime::parse_duration` can panic, and the jiff migration should close that
+path (found reviewing #1430).
+
+`add_current` in humantime's `duration.rs` normalizes the nanosecond carry only
+when `nsec > 1_000_000_000`.
+When the sub-second parts add up to exactly one second, `Duration::new(sec,
+1_000_000_000)` carries it itself, and that panics when `sec` is already
+`u64::MAX`.
+Example input: `"18446744073709551615s 500ms 500ms"`.
+The bug is in 2.3.0 (pinned) and 2.4.0 (latest), so upgrading humantime doesn't
+fix it.
+
+Every caller is reachable from user input:
+`jp_config::types::duration::DurationUnit::parse` (all `*_secs` / `*_ms`
+settings and Ollama's `keep_alive_secs`), `style.typewriter.*`,
+`assistant.request.cache`, the compaction `keep_first` / `keep_last` bounds, `jp
+query --tmp`, the turn-selection and time parsers in `jp_cli`, and serve-chat's
+`conversation_ttl` and `checkout.pull_interval`.
+
+When replacing humantime, add a regression test that this input (and the same
+overflow through whatever jiff parser replaces it) returns an error instead of
+panicking.
