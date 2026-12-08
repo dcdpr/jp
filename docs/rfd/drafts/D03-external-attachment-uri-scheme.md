@@ -38,9 +38,9 @@ pollutes the project directory with unrelated files.
 ### Why not allow absolute paths?
 
 Conversations are shared across team members via Git.
-An absolute path like `/Users/jean/Downloads/report.pdf` is meaningless on a
-teammate's machine and leaks the author's filesystem structure (username and
-directory layout) into shared conversation state, creating both privacy and
+An absolute path like `/Users/bartsimpson/Downloads/report.pdf` is meaningless
+on a teammate's machine and leaks the author's filesystem structure (username
+and directory layout) into shared conversation state, creating both privacy and
 portability problems.
 
 Although [RFD 065]'s snapshot model captures file content at attachment time so
@@ -72,11 +72,11 @@ component and the original filename:
 external:<sha256-of-canonical-parent-directory>/<filename>
 ```
 
-| Original path                            | Canonical parent        | URI                             |
-| ---------------------------------------- | ----------------------- | ------------------------------- |
-| `~/Downloads/report.pdf`                 | `/Users/jean/Downloads` | `external:a1b2c3.../report.pdf` |
-| `~/Desktop/report.pdf`                   | `/Users/jean/Desktop`   | `external:f4e5d6.../report.pdf` |
-| `~/Downloads/report.pdf` (same as first) | `/Users/jean/Downloads` | `external:a1b2c3.../report.pdf` |
+| Original path                            | Canonical parent               | URI                             |
+| ---------------------------------------- | ------------------------------ | ------------------------------- |
+| `~/Downloads/report.pdf`                 | `/Users/bartsimpson/Downloads` | `external:a1b2c3.../report.pdf` |
+| `~/Desktop/report.pdf`                   | `/Users/bartsimpson/Desktop`   | `external:f4e5d6.../report.pdf` |
+| `~/Downloads/report.pdf` (same as first) | `/Users/bartsimpson/Downloads` | `external:a1b2c3.../report.pdf` |
 
 The directory component is the SHA-256 digest of the canonicalized parent
 directory path (with `~` expanded, symlinks resolved, and `..` collapsed),
@@ -182,7 +182,7 @@ conversation.
 ### Store the original absolute path
 
 Use the raw filesystem path as the canonical URI (e.g.
-`file:///Users/jean/Downloads/report.pdf`).
+`file:///Users/bartsimpson/Downloads/report.pdf`).
 
 Rejected because raw host paths leak potentially sensitive filesystem structure
 into shared conversation state and are meaningless on teammates' machines.
