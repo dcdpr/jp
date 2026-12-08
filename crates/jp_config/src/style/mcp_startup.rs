@@ -8,6 +8,7 @@ use crate::{
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
     style::window_rows::WindowRows,
+    types::duration::{DurationUnit, deserialize_millis, deserialize_secs, duration_input_shapes},
 };
 
 /// Progress indicator shown while MCP servers are starting.
@@ -33,16 +34,21 @@ pub struct McpStartupConfig {
     /// Delay in seconds before showing the startup indicator.
     ///
     /// Defaults to `4`.
+    /// Accepts a number of seconds or a duration such as `"30s"` or `"2m"`.
     /// Servers that finish starting within this period never trigger the
     /// indicator.
     /// Set to 0 to show the indicator immediately.
-    #[setting(default = 4)]
+    #[setting(default = 4, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub delay_secs: u32,
 
     /// Interval in milliseconds between timer updates.
     ///
     /// Defaults to `100`.
-    #[setting(default = 100)]
+    /// Accepts a number of milliseconds or a duration such as `"250ms"` or
+    /// `"1s"`.
+    #[setting(default = 100, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_millis")]
     pub interval_ms: u32,
 
     /// Rows of the starting servers' stderr to show above the timer.
@@ -73,8 +79,8 @@ impl AssignKeyValue for PartialMcpStartupConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             "show" => self.show = kv.try_some_bool()?,
-            "delay_secs" => self.delay_secs = kv.try_some_u32()?,
-            "interval_ms" => self.interval_ms = kv.try_some_u32()?,
+            "delay_secs" => self.delay_secs = kv.try_some_duration(DurationUnit::Seconds)?,
+            "interval_ms" => self.interval_ms = kv.try_some_duration(DurationUnit::Milliseconds)?,
             "stderr_rows" => self.stderr_rows = kv.try_some_bool_number_or_from_str()?,
             _ => return missing_key(&kv),
         }
