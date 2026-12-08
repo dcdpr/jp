@@ -407,12 +407,7 @@ async fn drive_turn(
                 // Rebuild thread from workspace events to ensure latest context.
                 let events_stream = lock.events().clone();
 
-                let thread = build_thread(
-                    events_stream,
-                    attachments.to_vec(),
-                    &cfg.assistant,
-                    !tools.is_empty(),
-                )?;
+                let thread = build_thread(events_stream, attachments.to_vec(), &cfg.assistant)?;
 
                 let query = ChatQuery {
                     thread,
@@ -1247,7 +1242,7 @@ async fn build_inquiry_backend(
     // `AppConfig::from_partial_with_defaults`, so an unset inquiry key carries
     // the assistant's value rather than a placeholder to fall back from.
     let inquiry_cfg = &cfg.conversation.inquiry.assistant;
-    let sections = build_sections(inquiry_cfg, !tools.is_empty());
+    let sections = build_sections(inquiry_cfg);
     let default_system_prompt = inquiry_cfg.system_prompt.clone();
     let default_max_response_bytes = inquiry_cfg.request.max_response_bytes.bytes();
 

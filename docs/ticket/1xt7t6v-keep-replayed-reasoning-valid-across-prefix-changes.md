@@ -58,7 +58,7 @@ Decided on 2026-12-08:
 | An attachment whose content changes, or one added later                   | RFD 065 phase 3                              |
 | System prompt text added or removed with `--cfg` or `jp config set`       | RFD D71 phase 3                              |
 | A tool enabled or disabled                                                | RFD D71 phase 4                              |
-| The `Tool Usage` section appearing or disappearing                        | T-1zgv8kv and RFD 105 phase 1                |
+| The `Tool Usage` section appearing or disappearing                        | T-1zgv8kv, which removes the section         |
 | A compaction, a JP release that rewords a tool, a model or account switch | Not fixed: the API drops the reasoning       |
 | A forced tool call (`-u`)                                                 | T-1zha805 (RFD D71 phase 5)                  |
 | A response continued after a stream error or an interrupt                 | T-1zha804                                    |
@@ -73,7 +73,7 @@ The items of an RFD start once that RFD is Accepted.
 | --------------------------------------------------- | --------- | ------------------------------------------ |
 | Let the API drop thinking that no longer matches    | T-1xtdncy | Nothing                                    |
 | Test helper: a request extends the previous one     | T-1zgv8kt | Nothing                                    |
-| Neutral `Tool Usage` wording                        | T-1zgv8kv | Nothing                                    |
+| Remove the `Tool Usage` section                     | T-1zgv8kv | Nothing                                    |
 | A continued response's reasoning                    | T-1zha804 | Nothing                                    |
 | Read `format` entries (RFD 144 step 1)              | T-1zgv72t | Nothing                                    |
 | The `jp_content` crate (RFD 149 phase 1)            | T-1zgv72v | Nothing                                    |

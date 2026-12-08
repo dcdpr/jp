@@ -381,7 +381,7 @@ impl TurnInputs {
             }
         };
 
-        let thread = build_thread(stream, self.attachments, &cfg.assistant, !tools.is_empty())?;
+        let thread = build_thread(stream, self.attachments, &cfg.assistant)?;
         debug!(
             events = thread.events.len(),
             attachments = thread.attachments.len(),
