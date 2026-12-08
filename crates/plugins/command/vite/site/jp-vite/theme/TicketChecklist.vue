@@ -2,8 +2,10 @@
 import { onContentUpdated, useRoute } from 'vitepress'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
-import { isDev, postBoard } from './board.mjs'
+import { editable, postBoard } from './board.mjs'
 import { documentAt } from './documents.mjs'
+
+const isDev = editable('ticket')
 
 // Enable interactive checklist items on ticket pages when the dev server
 // accepts edits.

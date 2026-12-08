@@ -661,9 +661,9 @@ overwritten.
 
 ### Version Skew
 
-Because the synced VitePress loaders parse files written by `jp ticket` and `jp
-rfd`, running plugins built from different git revisions can cause format
-mismatches.
+Because the synced VitePress loaders parse files written by `jp ticket`, `jp
+rfd`, and `jp wiki`, running plugins built from different git revisions can
+cause format mismatches.
 Installing all plugins in a single command at the same revision avoids skew (see
 [Installation](#installation)).
 
@@ -673,19 +673,21 @@ Before spawning `vitepress dev`, `jp vite serve` runs two checks:
 
 - For each workflow whose document directory exists and whose plugin binary is
   installed, it compares its own build revision against the revision reported
-  by `jp ticket` or `jp rfd`.
+  by `jp ticket`, `jp rfd`, or `jp wiki`.
   A workflow whose plugin isn't installed is shown without the check, so the
   site runs with whichever of the plugins a machine has: someone who installs
   only `jp ticket` can read the tickets of a repository that also keeps RFDs.
+  The site doesn't edit that workflow's documents, since no checked plugin
+  would write them, and `jp` downloads no plugin for the site.
   An installed plugin that doesn't answer fails the check, which prints the
   installation command.
 - It compares every `jp-vite`-owned file (except `settings.json`) against the
   embedded version in the binary, catching stale loaders left behind after
   upgrading `jp-vite`.
 
-If either check fails, `vitepress dev` still starts, but the RFD and ticket
-pages render the error message and remediation command in place of their normal
-content, and the dev-server middleware rejects all write requests.
+If either check fails, `vitepress dev` still starts, but the RFD, ticket, and
+wiki pages render the error message and remediation command in place of their
+normal content, and the dev-server middleware rejects all write requests.
 
 ### Validation
 

@@ -6,7 +6,12 @@
 // production bundle never pulls in SortableJS and both boards render read-only
 // everywhere else.
 
-export const isDev = import.meta.env.DEV && __JP_VITE_EDITABLE__
+// Whether a page may edit the documents of the workflow `kind` (`rfd`,
+// `ticket`, or `wiki`): only on a dev server `jp vite serve` started, whose
+// checks passed, and which checked that workflow's plugin.
+export function editable(kind) {
+    return import.meta.env.DEV && __JP_VITE_EDITABLE__.includes(kind)
+}
 
 /// Drag behaviour both boards want: hold briefly to drag on touch so a swipe
 /// still scrolls, immediate on desktop, and interactive elements stay clickable.

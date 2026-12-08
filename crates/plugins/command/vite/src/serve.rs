@@ -9,8 +9,9 @@
 //! - For each enabled workflow whose plugin is installed, `jp ticket`, `jp
 //!   rfd`, and `jp wiki` report the site revision embedded in this binary, so
 //!   the site loaders match the formats those plugins write.
-//!   A workflow whose plugin isn't installed is shown without the check: the
-//!   site is for whichever of the plugins a machine has.
+//!   A workflow whose plugin isn't installed is shown without the check, and
+//!   without editing ([`unchecked`]): the site is for whichever of the plugins
+//!   a machine has, and it edits only documents a checked plugin writes.
 //! - Every `jp-vite`-owned file other than the settings snapshot matches the
 //!   embedded copy, so no loader is left over from another release.
 //!
@@ -19,7 +20,8 @@
 //! display it in place of their content, and the dev server refuses write
 //! requests.
 //! Writes are accepted only under `JP_VITE_SERVE`, which names the workspace
-//! root the middleware runs `jp` in.
+//! root the middleware runs `jp` in, and never for a workflow named in
+//! `JP_VITE_UNCHECKED`.
 //!
 //! While the site runs, `serve` polls the host for configuration changes every
 //! [`POLL`] and rewrites the snapshot when the relevant settings change, so a
@@ -29,6 +31,7 @@
 
 use std::{
     env::{self, consts::EXE_SUFFIX},
+    ffi::OsStr,
     fmt, fs,
     io::{self, BufRead, BufReader, Read, Write},
     process::{Child, Command, ExitStatus, Stdio},
@@ -108,15 +111,9 @@ where
     }
 
     let remote = git::remote(root);
-    let (mut settings, problem) = prepare(stdout, root, options, config, &remote, plugin_dirs)?;
+    let (mut settings, checks) = prepare(stdout, root, options, config, &remote, plugin_dirs)?;
 
-    let mut child = start(
-        root,
-        &site_dir,
-        &flags.vitepress,
-        problem.as_deref(),
-        &events,
-    )?;
+    let mut child = start(root, &site_dir, &flags.vitepress, &checks, &events)?;
 
     let mut last_read = Instant::now();
     let mut reading = false;
@@ -187,7 +184,7 @@ where
 /// Bring the snapshot up to date and check the site, telling the user what was
 /// found.
 ///
-/// Returns the settings, and the problem the site has to show, if any.
+/// Returns the settings, and what the checks found.
 fn prepare(
     stdout: &mut impl Write,
     root: &Utf8Path,
@@ -195,7 +192,7 @@ fn prepare(
     config: &Value,
     remote: &git::Remote,
     plugin_dirs: &[Utf8PathBuf],
-) -> Result<(Settings, Option<String>), String> {
+) -> Result<(Settings, Checks), String> {
     let settings = snapshot(root, options, config, remote)?;
     if let Some(note) = write_snapshot(root, &settings, None)? {
         print_to(stdout, &note, "chrome")?;
@@ -216,7 +213,21 @@ fn prepare(
         )?;
     }
 
-    Ok((settings, problem))
+    let unchecked = unchecked(&settings, &revisions);
+    if let Some(note) = unchecked_note(&unchecked) {
+        print_to(stdout, &note, "chrome")?;
+    }
+
+    Ok((settings, Checks { problem, unchecked }))
+}
+
+/// What the checks before starting the site found.
+struct Checks {
+    /// Why the site can't be trusted to read its documents, if it can't.
+    problem: Option<String>,
+
+    /// The workflows shown without their plugin's check ([`unchecked`]).
+    unchecked: Vec<&'static str>,
 }
 
 /// Write the settings a reloaded configuration gives, when they changed,
@@ -317,7 +328,7 @@ fn start(
     root: &Utf8Path,
     site_dir: &Utf8Path,
     vitepress: &[String],
-    problem: Option<&str>,
+    checks: &Checks,
     events: &Sender<Event>,
 ) -> Result<Child, String> {
     let runner = runner(site_dir);
@@ -329,11 +340,15 @@ fn start(
         .current_dir(site_dir)
         .env("JP_VITE_SERVE", root.as_str())
         .env_remove("JP_VITE_PROBLEM")
+        .env_remove("JP_VITE_UNCHECKED")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(problem) = problem {
+    if let Some(problem) = &checks.problem {
         command.env("JP_VITE_PROBLEM", problem);
+    }
+    if !checks.unchecked.is_empty() {
+        command.env("JP_VITE_UNCHECKED", checks.unchecked.join(","));
     }
 
     let mut child = command
@@ -791,8 +806,8 @@ pub(crate) struct Revisions {
 /// What the plugins of the workflows the project has report through `ask`,
 /// asking only those with a binary in `plugin_dirs`.
 ///
-/// A plugin that isn't installed is not asked: `jp` would fail to run it, or
-/// download it.
+/// A plugin that isn't installed is not asked: `jp` would fail to run it, and
+/// the site shows its workflow without the check ([`unchecked`]).
 fn revisions(
     settings: &Settings,
     plugin_dirs: &[Utf8PathBuf],
@@ -809,11 +824,92 @@ fn revisions(
     }
 }
 
+/// The workflows the project has whose plugin wasn't asked for its revision,
+/// because it isn't installed.
+///
+/// The site shows their documents, and refuses to edit them: no checked plugin
+/// would write the edit.
+pub(crate) fn unchecked(settings: &Settings, revisions: &Revisions) -> Vec<&'static str> {
+    [
+        ("rfd", settings.rfd.is_some(), &revisions.rfd),
+        ("ticket", settings.ticket.is_some(), &revisions.ticket),
+        ("wiki", settings.wiki.is_some(), &revisions.wiki),
+    ]
+    .into_iter()
+    .filter(|(_, has_workflow, reported)| *has_workflow && reported.is_none())
+    .map(|(plugin, ..)| plugin)
+    .collect()
+}
+
+/// What the user is told about the [`unchecked`] workflows, when there are any.
+pub(crate) fn unchecked_note(unchecked: &[&str]) -> Option<String> {
+    if unchecked.is_empty() {
+        return None;
+    }
+
+    let commands: Vec<String> = unchecked
+        .iter()
+        .map(|plugin| format!("`jp {plugin}`"))
+        .collect();
+    let kinds: Vec<String> = unchecked
+        .iter()
+        .map(|plugin| documents(plugin).to_owned())
+        .collect();
+    let verb = if unchecked.len() == 1 {
+        "isn't"
+    } else {
+        "aren't"
+    };
+
+    Some(format!(
+        "{} {verb} installed, so the site shows the {} but doesn't edit them. To edit them, \
+         install the plugins from one JP revision and run `jp vite serve` again:\n  {}\n",
+        listed(&commands),
+        listed(&kinds),
+        install_command()
+    ))
+}
+
+/// What the workflow of `plugin` calls its documents.
+fn documents(plugin: &str) -> &'static str {
+    match plugin {
+        "rfd" => "RFDs",
+        "ticket" => "tickets",
+        _ => "wiki pages",
+    }
+}
+
+/// `items` as a sentence lists them: `a`, `a and b`, or `a, b, and c`.
+fn listed(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
 /// Where `jp` looks for plugin binaries: its plugin install directory below
-/// `user_data`, then each directory on `PATH`.
-pub(crate) fn plugin_dirs(user_data: Option<&Utf8Path>) -> Vec<Utf8PathBuf> {
-    let path = env::var_os("PATH").unwrap_or_default();
-    let on_path = env::split_paths(&path).filter_map(|dir| Utf8PathBuf::from_path_buf(dir).ok());
+/// `user_data`, then each directory on `path`, the value of `PATH`.
+///
+/// A relative `PATH` entry is resolved against `root`, where every `jp` this
+/// plugin starts runs, so it names the directory that `jp` searches.
+/// An empty entry names no directory, and is left out.
+pub(crate) fn plugin_dirs(
+    user_data: Option<&Utf8Path>,
+    path: &OsStr,
+    root: &Utf8Path,
+) -> Vec<Utf8PathBuf> {
+    let on_path = env::split_paths(path)
+        .filter_map(|dir| Utf8PathBuf::from_path_buf(dir).ok())
+        .filter(|dir| !dir.as_str().is_empty())
+        .map(|dir| {
+            if dir.is_absolute() {
+                dir
+            } else {
+                root.join(dir)
+            }
+        });
 
     user_data
         .map(|dir| dir.join(PLUGIN_DIR))
@@ -822,20 +918,51 @@ pub(crate) fn plugin_dirs(user_data: Option<&Utf8Path>) -> Vec<Utf8PathBuf> {
         .collect()
 }
 
-/// Whether one of `dirs` holds `jp-<plugin>`, the binary `jp <plugin>` runs.
+/// Whether one of `dirs` holds `jp-<plugin>`, the binary `jp <plugin>` runs, as
+/// a file `jp` would run.
 pub(crate) fn installed(plugin: &str, dirs: &[Utf8PathBuf]) -> bool {
     let binary = format!("jp-{plugin}{EXE_SUFFIX}");
 
-    dirs.iter().any(|dir| dir.join(&binary).is_file())
+    dirs.iter().any(|dir| is_executable(&dir.join(&binary)))
+}
+
+/// Whether `path` is a file this user can run.
+///
+/// `jp` passes over a plugin binary that isn't, so it doesn't count as
+/// installed.
+fn is_executable(path: &Utf8Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+
+    if !meta.is_file() {
+        return false;
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        /// The execute bits of a file's mode: its owner's, group's, and
+        /// everyone else's.
+        const EXECUTE: u32 = 0o111;
+
+        meta.permissions().mode() & EXECUTE != 0
+    }
+
+    #[cfg(not(unix))]
+    true
 }
 
 /// Ask `jp <plugin> --version` what it prints.
 ///
 /// Run where the host runs, with no terminal, so a plugin that needs approval
-/// is refused rather than asked about.
+/// is refused rather than asked about, and without downloads, so a plugin that
+/// isn't installed is reported rather than installed.
 fn ask_revision(root: &Utf8Path, plugin: &str) -> Result<String, String> {
     let output = Command::new("jp")
         .args(["--no-interactive", plugin, "--version"])
+        .env("JP_NO_PLUGIN_DOWNLOAD", "1")
         .current_dir(root)
         .stdin(Stdio::null())
         .output()
@@ -907,10 +1034,15 @@ pub(crate) fn problems(
     (!problems.is_empty()).then(|| problems.join("\n\n"))
 }
 
+/// The command that installs every plugin the site works with from one JP
+/// revision.
+fn install_command() -> String {
+    format!("cargo install --git {REPOSITORY} --rev <rev> jp-ticket jp-rfd jp-wiki jp-vite")
+}
+
 /// Why the site may misread what `jp <plugin>` writes, given what it reported.
 fn revision_problem(plugin: &str, kind: &str, reported: &Result<String, String>) -> Option<String> {
-    let install =
-        format!("cargo install --git {REPOSITORY} --rev <rev> jp-ticket jp-rfd jp-wiki jp-vite");
+    let install = install_command();
 
     let output = match reported {
         Ok(output) => output,

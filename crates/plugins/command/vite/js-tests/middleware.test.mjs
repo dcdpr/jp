@@ -1,7 +1,42 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { ticketCommands, wikiCommands } from '../site/jp-vite/middleware.mjs'
+import {
+    editableWorkflows,
+    ticketCommands,
+    wikiCommands,
+    writeRefusal,
+} from '../site/jp-vite/middleware.mjs'
+
+const SERVED = { JP_VITE_SERVE: '/workspace' }
+
+test('a dev server jp vite serve started writes every workflow it checked', () => {
+    assert.equal(writeRefusal('ticket', SERVED), null)
+    assert.deepEqual(editableWorkflows(SERVED), ['rfd', 'ticket', 'wiki'])
+})
+
+// A workflow whose plugin isn't installed is shown, but nothing checked would
+// write its documents.
+test('a workflow jp vite serve could not check is shown but not written', () => {
+    const env = { ...SERVED, JP_VITE_UNCHECKED: 'rfd,wiki' }
+
+    assert.equal(writeRefusal('ticket', env), null)
+    assert.equal(
+        writeRefusal('wiki', env),
+        '`jp wiki` isn\'t installed, so the site shows the wiki pages but doesn\'t edit them. ' +
+            'Install it from the JP revision `jp-vite` came from, then run `jp vite serve` again.',
+    )
+    assert.deepEqual(editableWorkflows(env), ['ticket'])
+})
+
+test('a failed check or a dev server started another way writes nothing', () => {
+    assert.equal(writeRefusal('ticket', { ...SERVED, JP_VITE_PROBLEM: 'skew' }), 'skew')
+    assert.equal(
+        writeRefusal('ticket', {}),
+        'This dev server is read-only. Start the site with `jp vite serve` to edit it.',
+    )
+    assert.deepEqual(editableWorkflows({}), [])
+})
 
 const edit = (fields) => ticketCommands({ action: 'edit', id: 'T-02wt0kx', ...fields })
 

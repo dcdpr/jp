@@ -15,7 +15,8 @@ import { pageId, parsePage } from './wiki.mjs'
 // `jp vite serve`, which names the workspace root in `JP_VITE_SERVE`, and only
 // when the checks it ran before starting the site passed: a failure is in
 // `JP_VITE_PROBLEM`, and a site that may misread its documents must not write
-// them either.
+// them either. A workflow named in `JP_VITE_UNCHECKED` has no installed plugin
+// that `jp vite serve` checked, so its documents are shown but not written.
 //
 // Every write but the priority board's goes through `jp`, the one
 // implementation of the document formats, with the directories the site shows
@@ -24,13 +25,28 @@ import { pageId, parsePage } from './wiki.mjs'
 // writes its file itself, because it posts the whole layout, milestones
 // included, which no `jp rfd` command takes.
 
-// Why this dev server refuses writes, or `null` when it accepts them.
-export function writeRefusal() {
-    if (process.env.JP_VITE_PROBLEM) return process.env.JP_VITE_PROBLEM
-    if (!process.env.JP_VITE_SERVE) {
+// The workflows the site shows, and what each calls its documents.
+const DOCUMENTS = { rfd: 'RFDs', ticket: 'tickets', wiki: 'wiki pages' }
+
+// Why this dev server refuses to write the documents of the workflow `kind`
+// (`rfd`, `ticket`, or `wiki`), or `null` when it accepts the write.
+export function writeRefusal(kind, env = process.env) {
+    if (env.JP_VITE_PROBLEM) return env.JP_VITE_PROBLEM
+    if (!env.JP_VITE_SERVE) {
         return 'This dev server is read-only. Start the site with `jp vite serve` to edit it.'
     }
+    if ((env.JP_VITE_UNCHECKED ?? '').split(',').includes(kind)) {
+        return `\`jp ${kind}\` isn't installed, so the site shows the ${DOCUMENTS[kind]} but ` +
+            'doesn\'t edit them. Install it from the JP revision `jp-vite` came from, then run ' +
+            '`jp vite serve` again.'
+    }
     return null
+}
+
+// The workflows whose documents this dev server writes, for the pages to offer
+// editing on.
+export function editableWorkflows(env = process.env) {
+    return Object.keys(DOCUMENTS).filter(kind => writeRefusal(kind, env) === null)
 }
 
 // How long a `jp` command a request waits on may run. None of them waits on a
@@ -42,6 +58,9 @@ const COMMAND_TIMEOUT = 15 * 1000
 //
 // It runs in the workspace root `jp vite serve` named, or in the VitePress
 // source directory on a dev server started another way, which only reads.
+//
+// It never downloads a plugin: one that isn't installed fails the command
+// rather than being installed unchecked by a page that only wanted to read.
 //
 // It runs in a session of its own, with no terminal. `jp vite serve` runs in a
 // background process group of the user's terminal, so a `jp` that kept that
@@ -82,6 +101,7 @@ function jp(args) {
 
         const child = spawn('jp', [...pinned, ...args], {
             cwd: process.env.JP_VITE_SERVE || SRC_DIR,
+            env: { ...process.env, JP_NO_PLUGIN_DOWNLOAD: '1' },
             detached: true,
             stdio: ['ignore', 'pipe', 'pipe'],
             windowsHide: true,
@@ -205,7 +225,7 @@ const rfdPriorityWriter = {
 
             if (req.method !== 'POST') return next()
 
-            const refusal = writeRefusal()
+            const refusal = writeRefusal('rfd')
             if (refusal) return refuse(res, 403, refusal)
 
             const parsed = await readJson(req, res, 256 * 1024)
@@ -267,7 +287,7 @@ const ticketBoardWriter = {
 
             if (req.method !== 'POST') return next()
 
-            const refusal = writeRefusal()
+            const refusal = writeRefusal('ticket')
             if (refusal) return refuse(res, 403, refusal)
 
             const parsed = await readJson(req, res, 4 * 1024)
@@ -327,7 +347,7 @@ const ticketWriter = {
 
             if (req.method !== 'POST') return next()
 
-            const refusal = writeRefusal()
+            const refusal = writeRefusal('ticket')
             if (refusal) return reply(res, 403, { ok: false, output: refusal })
 
             const parsed = await readJson(req, res, 256 * 1024)
@@ -447,7 +467,7 @@ const wikiWriter = {
 
             if (req.method !== 'POST') return next()
 
-            const refusal = writeRefusal()
+            const refusal = writeRefusal('wiki')
             if (refusal) return reply(res, 403, { ok: false, output: refusal })
 
             const parsed = await readJson(req, res, 256 * 1024)
