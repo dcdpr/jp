@@ -244,7 +244,7 @@ of tool returned it.
 An image that passes the record-time checks is recorded with the rest of the
 result.
 One that fails them fails the whole call: JP records an error that names the
-check and none of the tool's blocks, so text the tool returned with the image is
+check and none of the tool's blocks, so any text returned alongside the image is
 not recorded either.
 A placeholder is for a recorded image that a later request cannot deliver, and
 it gives the reason.

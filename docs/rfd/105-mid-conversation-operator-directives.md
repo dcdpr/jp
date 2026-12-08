@@ -157,13 +157,13 @@ pub struct OperatorState {
 pub struct Directive {
     /// Operator state from this position on.
     pub state: OperatorState,
-    /// Units of `state.system` that the state before lacks, in order.
+    /// Units in `state.system` that were absent from the preceding state, in order.
     pub system_added: Vec<SystemUnit>,
-    /// Units of the state before that `state.system` lacks, in order.
+    /// Units from the preceding state that are absent from `state.system`, in order.
     pub system_removed: Vec<SystemUnit>,
-    /// Tools in `state.tools` that the state before lacks.
+    /// Tools in `state.tools` that were absent from the preceding state.
     pub tools_offered: Vec<String>,
-    /// Tools of the state before that `state.tools` lacks.
+    /// Tools from the preceding state that are absent from `state.tools`.
     pub tools_withdrawn: Vec<String>,
 }
 ```
@@ -184,9 +184,9 @@ changes alone lose two things:
   In `state.parameters` a cleared `max_tokens` reads as unset.
 
 Parameters therefore have no change list.
-A provider that appends a parameter compares `state.parameters` with the state
-before, so supporting a new appendable parameter in a provider requires no
-boundary change.
+A provider that appends a parameter compares `state.parameters` with the
+preceding state, so supporting a new appendable parameter in a provider requires
+no boundary change.
 
 ### Provider boundary
 
@@ -247,12 +247,12 @@ directly after the summary.
 When the summary covers the conversation from its first turn, that directive is
 folded into `initial`.
 The state a provider starts from is then the state at the end of the summarized
-turns, and the changes made in those turns are no longer handed over one by one.
+turns, and the changes made in those turns are not emitted individually.
 The directive also holds a change recorded for the first turn kept after the
 summary, since a delta is recorded before its turn's first event.
 
 For a provider that appends, this is where its top-level values catch up with
-the config, and where system text that a change removed leaves the request.
+the config, and where removed system text is dropped from the request.
 It costs replayed reasoning nothing beyond what the summary costs: the summary
 rewrites the conversation from its first message, so the reasoning of the turns
 kept after it no longer matches either way.
@@ -295,8 +295,8 @@ Four rules keep an appended request an extension of the one before it:
    The provider never retracts or mutates previously sent content.
 3. The top-level values come from `initial`, not `current()`.
    Otherwise the start of the request changes anyway.
-4. What the provider sends for a directive depends on that directive and the
-   states before it.
+4. What the provider sends for a directive depends only on that directive and
+   preceding states.
    A later directive never changes the wording or the place of an earlier one.
 
 There is no shared capability registry.

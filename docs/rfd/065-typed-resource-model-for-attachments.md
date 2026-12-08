@@ -145,7 +145,7 @@ uses the same URI space, computes checksums against raw `content` rather than
 
 ### Declarations and resource URIs
 
-An attachment has two identifiers, and they are kept apart:
+An attachment has two distinct identifiers:
 
 | Identifier      | Names                                   | Computed by                               |
 | --------------- | --------------------------------------- | ----------------------------------------- |
@@ -434,11 +434,12 @@ left to [RFD 067] and to compaction.
 > It replaces a resource with a placeholder that keeps its URI, MIME type, and
 > size, in a user message or in a tool call response.
 
-#### Resolving chosen declarations
+#### Resolving selected declarations
 
 Handlers resolve every URL they hold in one call today.
 The resolution logic resolves only the declarations that no recorded resource
-names, so the handler trait must support resolving a chosen set of declarations.
+names, so the handler trait must support resolving a selected set of
+declarations.
 A declaration can resolve to several resources or to none, so the method returns
 a list.
 For the current trait, this means adding a method:
@@ -452,7 +453,7 @@ async fn resolve_one(
 ```
 
 For the [RFD 015] trait, which already takes `&[Url]`, passing the slice of
-chosen declarations to `resolve()` is sufficient.
+selected declarations to `resolve()` is sufficient.
 
 > [!TIP]
 > [RFD 015] currently defines the handler return type as `Vec<Attachment>`.
@@ -577,7 +578,7 @@ A Bear search yields `bear://get/<id>` resources, so the search would run and
 record every note again on each invocation, and a pattern has no single URI at
 all.
 An absolute file URI also differs between two checkouts of one workspace, so a
-conversation continued from the second one would read its files again.
+conversation continued from a second checkout would resolve its files again.
 
 ### Refresh changed resources automatically
 
@@ -612,8 +613,8 @@ layer.
   model (`Resource`, canonical URIs, MIME types); [RFD 067] defines the
   deduplication algorithm.
 - **Handler trait redesign.** [RFD 015] redesigns the handler trait structure.
-  This RFD changes the return type from `Attachment` to `Resource`, and adds the
-  resolution of chosen declarations.
+  This RFD changes the return type from `Attachment` to `Resource`, and adds
+  resolving selected declarations.
 - **Attachment config syntax changes.** The `conversation.attachments` config
   field and `--attach` CLI flag are unchanged; only resolution timing and
   placement change.
@@ -689,9 +690,8 @@ Depends on [RFD 142] Phase 1.
 
 Update the handler trait to return `Vec<Resource>` instead of `Vec<Attachment>`,
 and update all built-in handlers to produce resource URIs and MIME types.
-Add the resolution of chosen declarations (`resolve_one`, or a slice to
-`resolve` if [RFD 015] has landed), which returns every resource a declaration
-resolves to.
+Add resolving selected declarations (`resolve_one`, or a slice to `resolve` if
+[RFD 015] has landed), which returns every resource a declaration resolves to.
 Providers keep reading `ThreadParts::attachments`, filled from the resources.
 
 Depends on Phase 1 and can be merged independently.
@@ -745,8 +745,8 @@ Depends on all previous phases.
   about stale resources.
 - [RFD 015: Simplified Attachment Handler Trait][RFD 015]: Redesigns the handler
   trait to stateless `validate`/`resolve`.
-  This RFD changes the return type and adds the resolution of chosen
-  declarations; RFD 015 changes the trait structure.
+  This RFD changes the return type and adds resolving selected declarations; RFD
+  015 changes the trait structure.
   Both can proceed independently.
 - [RFD 058: Typed Content Blocks for Tool Responses][RFD 058]: Defines the
   format tools write, including `resource` blocks.

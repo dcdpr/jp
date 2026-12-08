@@ -503,8 +503,8 @@ In each root, the action:
    and ones JP cannot load.
 4. For a blob that nothing there references and that the other store does not
    hold, looks in the other root's conversations as well.
-5. Removes the blobs that are left: those nothing in the root references, apart
-   from a last copy that a conversation in the other root references.
+5. Removes the remaining unreferenced blobs, except when a blob is the last copy
+   on the machine and is referenced by a conversation in the other root.
 
 Most writes drop nothing and stop after step 2.
 
@@ -518,7 +518,7 @@ Most writes drop nothing and stop after step 2.
   user-local copy, for example, until its first write copies the blob over.
   Removing that copy with the last reference in its own root would leave the
   other conversation with a placeholder, which is why step 4 looks in the other
-  root before a last copy goes.
+  root before deleting the last copy on the machine.
 - **A file that cannot be read stops the removal.** If an `events.json` in step
   3 or 4 is not valid JSON, the action removes no blob in that root.
 - **A crash leaves a blob, never a dangling reference.** The change comes before

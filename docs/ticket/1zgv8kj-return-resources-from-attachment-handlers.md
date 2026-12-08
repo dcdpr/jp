@@ -21,7 +21,7 @@ URI and a MIME type.
 Providers keep reading `ThreadParts::attachments`, filled from the resources, so
 no request changes.
 
-RFD 065 keeps two identifiers apart:
+RFD 065 separates two identifiers:
 
 - **The declaration URL** is what `Handler::canonical` returns today, without
   I/O.

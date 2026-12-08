@@ -286,7 +286,7 @@ reject a variant it can never legitimately receive.
 
 Create `jp_content`, and move into it the content types that do not depend on
 `jp_tool`: `Resource`, `ResourceContent`, `ImageContent`, `ResourceLink`,
-`Annotations`, `Role`, and the types those are built from.
+`Annotations`, `Role`, and their supporting types.
 Re-export them from `jp_tool`.
 `ContentBlock` stays in `jp_tool` for this phase: its `Question` variant holds
 `InputRequest`, which is built from `jp_tool`'s `QuestionId` and `AnswerType`,

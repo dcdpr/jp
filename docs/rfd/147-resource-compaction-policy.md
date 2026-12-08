@@ -223,8 +223,7 @@ A conversation whose compactions carry the policy names the requirement in a
 `format` entry, and a build that does not implement it refuses to load the
 conversation.
 
-JP writes the policy only on a compaction whose range holds a resource the
-policy matches.
+JP writes the policy only on a compaction whose range holds a matching resource.
 On any other compaction the policy would change nothing, and the compaction is
 written without it.
 A rule or a flag that asks for the policy in a conversation without resources
@@ -339,7 +338,7 @@ build instead of on what the stream records, which [RFD 141] also rejects.
 
 Add `ResourcePolicy` to `Compaction`, apply it when the Compacted View is built,
 and write the policy and the `resource-compaction` requirement when the range
-holds a resource the policy matches.
+holds a matching resource.
 Add a fixture of a text-only conversation compacted with a resource policy: it
 is written without the field, and a build from before this RFD loads it and
 writes it back unchanged.

@@ -140,10 +140,10 @@ adds the declaration to `conversation.attachments`.
 The Host declares only what it recorded.
 A response that no longer holds the resource declares nothing:
 
-- A result the user edited is recorded as text, without the resource ([RFD
+- A result edited by the user is recorded as text, without the resource ([RFD
   143]).
-- A denied, skipped, or rejected call is recorded as one text block the Host
-  wrote.
+- A denied, skipped, or rejected call is recorded as one text block written by
+  the Host.
 
 Declaring the file in those cases would make the next query resolve it, and
 bring back content the user edited out of the result.
@@ -392,7 +392,7 @@ built-in tool, and resolve `file` URIs through the file handler.
 Refuse a directory and a glob pattern.
 Record the resources in the tool call response, and the declaration in a
 `ConfigDelta` when the recorded response holds the resource.
-Test that a value edited out of the result is not read back by the next query.
+Test that content edited out of the result is not re-attached by the next query.
 Text files work from here.
 An image is delivered once [RFD 141] Phase 3 lands, and reads as a placeholder
 until then.

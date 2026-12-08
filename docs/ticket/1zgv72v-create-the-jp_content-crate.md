@@ -32,7 +32,7 @@ RFD 065 phase 3 stores resources as `resource` blocks, so this phase adds the
 form.
 
 - [ ] Create `jp_content` with `Resource`, `ResourceContent`, `ImageContent`,
-      `ResourceLink`, `Annotations`, `Role`, and the types those are built from
+      `ResourceLink`, `Annotations`, `Role`, and their supporting types
 - [ ] Re-export the types from `jp_tool`
 - [ ] Give `Resource` the JSON form of an MCP `resource` block, with JP's fields
       omitted when absent

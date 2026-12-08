@@ -72,7 +72,7 @@ start with the first one's.
 Only `messages` may grow: a tool appended to `tools`, or a block appended to
 `system`, precedes every earlier message.
 The one difference the helper accepts in `tools` is a deferred tool that no
-message refers to, which Anthropic leaves out of its check.
+message refers to, which Anthropic excludes from its check.
 Recorded tests send `thinking.block_binding.prefix_mismatch_behavior = "error"`,
 so a request that breaks the rule fails the test with Anthropic's own 400.
 
@@ -133,11 +133,11 @@ The sentence names the unit by its tag, else its title, else its opening words:
 
 - The opening words are the first 60 characters of the unit's content, truncated
   at a word boundary.
-- When another unit of the state before the directive has the same tag or title,
-  the sentence adds the opening words.
+- When another unit in the preceding state has the same tag or title, the
+  sentence adds the opening words.
 - A directive that removes a unit and adds one under the same tag or title says
   that the section is replaced by the text that follows.
-- A sentence is built from its directive and the state before it, as [RFD 105]
+- A sentence is built from its directive and the preceding state, as [RFD 105]
   requires of everything a provider appends.
   A section that reuses the tag later leaves the sentence as it was sent.
 
@@ -280,7 +280,7 @@ Each conversation keeps working.
 
 A summary that opens the conversation also brings top-level `system` and `tools`
 up to the state at the end of the turns it covers ([RFD 105]).
-That is where removed system text leaves the request.
+That is where removed system text is dropped from the request.
 
 ## Drawbacks
 

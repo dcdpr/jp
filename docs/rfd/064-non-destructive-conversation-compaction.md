@@ -888,8 +888,8 @@ Composable rules with per-type policies handle both.
 
 - **Config changes inside a summarized range.** The deltas of a range that a
   summary replaces pass through after the summary.
-  [RFD 105] hands providers the changes they hold as part of the starting state,
-  when the summary starts at the first turn.
+  When a summary starts at the first turn, [RFD 105] folds those deltas into the
+  initial operator state handed to providers.
 
 - **Summary injection and provider expectations.** The synthetic
   `ChatRequest`/`ChatResponse` pair injected for summaries must preserve the

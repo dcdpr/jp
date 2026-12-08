@@ -41,7 +41,7 @@ A comparison that lets either field grow at its end would pass both.
 - The helper compares requests JP builds, so it needs no recording.
 
 - T-1zgv8ks later lets `tools` differ by a deferred tool that no message refers
-  to, which Anthropic leaves out of its check.
+  to, which Anthropic excludes from its check.
   Until then `tools` has to be equal.
 
 - [ ] Add the helper
