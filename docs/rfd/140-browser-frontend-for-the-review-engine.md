@@ -86,6 +86,8 @@ Desktop browsers run the same application in a wider layout.
   discarded: its kind (new comment, edit, or reply), its target (file, captured
   version, and byte range, or comment number), and its body and replacement
   text.
+  A draft with nothing written in it is not persisted, so a reload closes a
+  composer opened and left empty.
   Because `sessionStorage` is scoped per tab, two tabs open on the same review
   do not overwrite each other's drafts.
   A restored composer submits against the version it originally captured.
@@ -225,6 +227,19 @@ On a wide screen, the comments sit beside the file:
   version shows `last seen in version M`, linking to version `M` (using the
   `resolved` anchor projection from the API) with the original range
   highlighted.
+  In the displayed version, the comment is anchored to the change range from the
+  latest reply (`change`), or else to the replacement lines from the diff
+  (`replaced`): that range is highlighted with a distinct style, the card is
+  ordered and scrolled to at that position, and clicking either highlights the
+  other, just like an active comment.
+  The card states when the text changed (`Changed in pass 2` or `Removed in pass
+  2`) and renders a diff from the original commented text to the reply's change
+  text or the replacement lines.
+  A comment whose text was deleted with no replacement is listed alongside
+  review-level and file-level comments.
+  When a reply's change targets a different file than the comment, the reply
+  renders a link below its body (`Changed in docs/b.md, line 3`) pointing to
+  that file in the version where the change resolves.
 - **Working-tree changes notice.** When any tracked file on disk differs from
   the review's latest recorded version and no pass is running, a banner above
   the file offers to snapshot the working tree as a new version and switch the
@@ -253,6 +268,11 @@ selection with **Comment** and **Suggest**:
   insufficient space below.
   These offsets match the measurements used by [Plannotator] on iOS.
 - Clearing the selection or pressing Escape dismisses the popover.
+- The popover is offered while a composer is open elsewhere (under **Send**, in
+  the comments panel, or in a bottom sheet), but not while one sits in the
+  document.
+  Choosing **Comment** or **Suggest** then replaces the open composer, after
+  confirming when something was written in it.
 - The client maps the DOM selection to half-open UTF-8 source byte offsets using
   the `data-s` and `data-e` spans produced by `md-html` ([RFD 124]), snapping
   `data-atom` spans to their boundaries.
@@ -292,6 +312,8 @@ On wide viewports, the composer for **Add comment** opens directly below that
 button, and the pass-message composer opens below **Send**.
 While a selection is active or the composer is open, the file pane does not
 automatically switch versions.
+Escape closes the composer, after confirming when something was written in it,
+once there is no selection popover or picked comment for it to dismiss first.
 
 ### Approving and Reading
 

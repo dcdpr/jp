@@ -46,7 +46,7 @@ The doc comment reads "Parameters JP does not model are collected into
 parameter block."
 No provider forwards the map.
 Each reads named keys out of it: `verbosity` and `reasoning_mode` (`openai.rs`),
-`keep_alive` (`ollama.rs`), `context_management` (`anthropic.rs`).
+`context_window` (`ollama.rs`), `context_management` (`anthropic.rs`).
 Anything else a user writes there is dropped in silence.
 
 This one carries a decision rather than a fix.
@@ -62,3 +62,30 @@ friends are a provider's job or the map's.
 Found while reviewing #1174, which added the `vllm` provider.
 `top_k` was wired there as part of that review; the rest is untouched and
 predates it.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-07T20:11:02Z
+
+Decision for the third section, from the review of #1430: `parameters.other`
+stops being a passthrough.
+
+- `assistant.model.parameters` keeps a curated set of keys that are genuinely
+  per-request model parameters.
+  A setting that belongs to one provider's server moves to that provider's
+  block, as Ollama's keep-alive did in #1430
+  (`providers.llm.ollama.keep_alive_secs`).
+- A provider with a fixed contract (OpenAI, Anthropic, Google) gets no free-form
+  map: there, an unknown key can only be a typo.
+- A free-form passthrough for server-specific request fields belongs on a
+  compatible provider's own block (the `openai-chat-completions` source in D24),
+  not on the model parameters.
+  RFD 125 lists arbitrary request body fields as a non-goal, so that design is
+  still open; D24 is the natural place for it.
+
+Providers read `other` through `ParametersConfig::parameter`, which treats
+`null` as unset, so a cleared parameter reads the same from a file layer and
+from `--cfg KEY:=null`.

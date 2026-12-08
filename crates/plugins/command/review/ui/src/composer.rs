@@ -286,6 +286,34 @@ pub fn decode(text: &str) -> Option<Draft> {
     serde_json::from_str(text).ok()
 }
 
+/// Serialize `draft` for `sessionStorage` when it contains user edits, or
+/// return `None` when empty or unedited.
+///
+/// An unedited composer is not restored after a page reload.
+#[must_use]
+pub fn encode_edited(draft: Option<&Draft>) -> Option<String> {
+    draft.filter(|draft| has_user_edits(draft)).map(encode)
+}
+
+/// Deserialize a [`Draft`] from `sessionStorage`, returning `None` if `text` is
+/// invalid or the draft has no user edits.
+#[must_use]
+pub fn decode_edited(text: &str) -> Option<Draft> {
+    decode(text).filter(has_user_edits)
+}
+
+/// Return `true` if `draft` has user edits: a non-empty body, or a suggestion
+/// replacement that differs from the original excerpt.
+#[must_use]
+pub fn has_user_edits(draft: &Draft) -> bool {
+    let suggested = draft
+        .replacement
+        .as_deref()
+        .is_some_and(|replacement| Some(replacement) != draft.kind.excerpt());
+
+    !draft.body.trim().is_empty() || suggested
+}
+
 #[cfg(test)]
 #[path = "composer_tests.rs"]
 mod tests;

@@ -71,6 +71,7 @@
   --jp-mark-open: rgba(100, 108, 255, 0.18);
   --jp-mark-resolved: rgba(110, 110, 115, 0.18);
   --jp-mark-approved: rgba(24, 121, 78, 0.16);
+  --jp-mark-replaced: rgba(234, 140, 8, 0.2);
   --jp-mark-changed: rgba(48, 170, 80, 0.28);
   --jp-mark-pending: rgba(175, 82, 222, 0.28);
   --jp-mark-focus: rgba(100, 108, 255, 0.42);
@@ -97,6 +98,7 @@
     --jp-mark-open: rgba(100, 108, 255, 0.3);
     --jp-mark-resolved: rgba(161, 161, 166, 0.2);
     --jp-mark-approved: rgba(61, 214, 140, 0.18);
+    --jp-mark-replaced: rgba(250, 160, 40, 0.22);
     --jp-mark-changed: rgba(76, 200, 110, 0.28);
     --jp-mark-pending: rgba(191, 90, 242, 0.32);
     --jp-mark-focus: rgba(100, 108, 255, 0.55);
@@ -211,6 +213,14 @@
       font-size: 14px;
       text-align: left;
       vertical-align: top;
+      /*
+       * `anywhere`, inherited from the block, counts a break between every
+       * character toward a cell's minimum width, and the table layout then
+       * narrows a column of short text to one character. A column is at
+       * least as wide as its widest word; a table wider than the page
+       * scrolls.
+       */
+      overflow-wrap: normal;
     }
 
     &:where(th) {
@@ -391,6 +401,14 @@
 
 ::highlight(jp-approved) {
   background-color: var(--jp-mark-approved);
+}
+
+/* The lines that took the place of a comment's text, which is not the text the
+   comment was written on: tinted apart, and underlined where the browser draws
+   decorations in highlights. */
+::highlight(jp-replaced) {
+  background-color: var(--jp-mark-replaced);
+  text-decoration: underline dotted var(--jp-muted);
 }
 
 ::highlight(jp-changed) {

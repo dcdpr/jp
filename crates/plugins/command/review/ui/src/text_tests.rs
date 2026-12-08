@@ -54,6 +54,60 @@ fn comment_counts_name_each_status_there_is() {
 }
 
 #[test]
+fn the_change_to_an_outdated_comments_text_says_when_and_how() {
+    let rewritten = Replaced {
+        version: 3,
+        pass: Some(2),
+        range: Some("5-6".to_owned()),
+        bytes: [28, 57],
+        text: Some("New.".to_owned()),
+    };
+    let removed = Replaced {
+        range: None,
+        text: None,
+        bytes: [21, 21],
+        ..rewritten.clone()
+    };
+    let edited = Replaced {
+        pass: None,
+        ..rewritten.clone()
+    };
+
+    assert_eq!(changed(&rewritten), "Changed in pass 2");
+    assert_eq!(changed(&removed), "Removed in pass 2");
+    assert_eq!(changed(&edited), "Changed in version 3");
+}
+
+#[test]
+fn a_change_in_another_file_says_where() {
+    assert_eq!(
+        change_at("docs/b.md", Some("3:21-3:29")),
+        "Changed in docs/b.md, line 3"
+    );
+    assert_eq!(
+        change_at("docs/b.md", Some("3")),
+        "Changed in docs/b.md, line 3"
+    );
+    assert_eq!(
+        change_at("docs/b.md", Some("3-5")),
+        "Changed in docs/b.md, lines 3-5"
+    );
+    assert_eq!(
+        change_at("docs/b.md", Some("3:2-5:4")),
+        "Changed in docs/b.md, lines 3-5"
+    );
+    assert_eq!(change_at("docs/b.md", None), "Changed in docs/b.md");
+}
+
+#[test]
+fn the_conversation_a_review_is_bound_to_is_named() {
+    assert_eq!(
+        conversation("jp-c17629384710"),
+        "Passes run in jp-c17629384710"
+    );
+}
+
+#[test]
 fn a_pass_says_where_it_runs_and_how_it_ended() {
     let running_here = Running {
         number: 2,
