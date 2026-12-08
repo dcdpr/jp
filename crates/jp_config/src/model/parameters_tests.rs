@@ -298,6 +298,49 @@ fn stop_words_append_across_layers() {
     );
 }
 
+/// A parameter cleared by a later file layer reads as unset, the same as one
+/// cleared with `--cfg KEY:=null`.
+#[test]
+fn a_parameter_cleared_in_a_file_or_by_assignment_reads_as_unset() {
+    use schematic::PartialConfig as _;
+
+    let lower = || {
+        let mut p = PartialParametersConfig::default();
+        p.assign(KvAssignment::try_from_cli("verbosity", "low").unwrap())
+            .unwrap();
+        p.assign(KvAssignment::try_from_cli("seed", "42").unwrap())
+            .unwrap();
+        p
+    };
+
+    let mut from_file = lower();
+    let overlay: PartialParametersConfig =
+        serde_json::from_value(json!({ "verbosity": null })).unwrap();
+    from_file.merge(&(), overlay).unwrap();
+
+    let mut from_cfg = lower();
+    from_cfg
+        .assign(KvAssignment::try_from_cli("verbosity:", "null").unwrap())
+        .unwrap();
+
+    for partial in [from_file, from_cfg] {
+        let config = ParametersConfig {
+            other: partial.other.unwrap_or_default(),
+            ..ParametersConfig::default()
+        };
+
+        assert_eq!(config.parameter("verbosity"), None);
+        assert_eq!(config.parameter("seed"), Some(&JsonValue(json!("42"))));
+        assert_eq!(
+            config
+                .parameters()
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>(),
+            ["seed"]
+        );
+    }
+}
+
 #[test]
 fn assign_known_keys_not_routed_to_other() {
     let mut p = PartialParametersConfig::default();

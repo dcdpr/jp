@@ -23,6 +23,7 @@ use crate::{
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
+    types::duration::{DurationUnit, deserialize_secs, duration_input_shapes},
 };
 
 /// Behavior of Ctrl-C during a query.
@@ -32,12 +33,14 @@ pub struct InterruptConfig {
     /// Seconds the Ctrl-C escalation counter survives without a new press.
     ///
     /// Defaults to `2`.
+    /// Accepts a number of seconds or a duration such as `"3s"`.
     /// Presses within the window escalate: the first opens an interrupt menu
     /// (or begins a graceful shutdown when nothing can show one), the second
     /// begins a graceful shutdown, and any press after shutdown has begun exits
     /// immediately.
     /// A press arriving after the window counts as a fresh first press.
-    #[setting(default = 2)]
+    #[setting(default = 2, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub escalation_cooldown_secs: u32,
 
     /// Ctrl-C behavior while the assistant is generating content.
@@ -320,7 +323,7 @@ impl AssignKeyValue for PartialInterruptConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             "escalation_cooldown_secs" => {
-                self.escalation_cooldown_secs = kv.try_some_u32()?;
+                self.escalation_cooldown_secs = kv.try_some_duration(DurationUnit::Seconds)?;
             }
             _ if kv.p("streaming") => self.streaming.assign(kv)?,
             _ if kv.p("tool_call") => self.tool_call.assign(kv)?,

@@ -4,6 +4,7 @@ pub mod api_key_env;
 pub mod byte_size;
 pub mod color;
 pub mod command;
+pub mod duration;
 pub mod extending_path;
 pub mod json_value;
 pub mod map;

@@ -277,6 +277,7 @@ expression: "AppConfig::fields()"
     "providers.llm.openai.codex_base_url",
     "providers.llm.openai.codex_base_url_env",
     "providers.llm.ollama.base_url",
+    "providers.llm.ollama.keep_alive_secs",
     "providers.llm.llamacpp.base_url",
     "providers.llm.google.api_key_env",
     "providers.llm.google.auth",
