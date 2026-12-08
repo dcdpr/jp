@@ -73,11 +73,18 @@ fn the_acp_route_caps_tool_responses_at_the_size_it_advertises() {
     let provider = provider_with_flow(SubscriptionFlow::Acp);
     let model = model_served_by_subscription(true);
 
+    let metadata = Provider::mcp_tool_metadata(&provider, &model);
+    let stream = acp_query_stream(Box::pin(stream::empty()));
+
     assert_eq!(
-        Provider::mcp_tool_metadata(&provider, &model),
+        metadata,
         Map::from_iter([("anthropic/maxResultSizeChars".into(), 500_000.into())])
     );
-    assert_eq!(ACP_TOOL_RESPONSE_CEILING, ByteSize::from_bytes(500_000));
+    let advertised = metadata["anthropic/maxResultSizeChars"].as_u64().unwrap();
+    assert_eq!(
+        stream.tool_response_ceiling,
+        Some(ByteSize::from_bytes(advertised))
+    );
 }
 
 #[test]

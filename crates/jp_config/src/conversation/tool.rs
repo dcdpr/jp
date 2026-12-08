@@ -433,7 +433,8 @@ pub struct ToolsDefaultsConfig {
     /// content are not measured, and are dropped when the text is truncated.
     ///
     /// Responses exceeding this limit are truncated with a marker showing the
-    /// original size, and a notice is printed to stderr.
+    /// original size and, unless the tool is hidden, a notice is printed to
+    /// stderr.
     /// Terminal output is unaffected: the tool's `style` settings control how
     /// much of the original response is shown or linked.
     /// If the provider enforces a lower limit, that limit applies instead.

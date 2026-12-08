@@ -97,6 +97,20 @@ const ACP_MAX_RESULT_CHARS: u64 = 500_000;
 /// [`ACP_MAX_RESULT_CHARS`] guarantees at most that many characters.
 const ACP_TOOL_RESPONSE_CEILING: ByteSize = ByteSize::from_bytes(ACP_MAX_RESULT_CHARS);
 
+/// Wrap `events` from the ACP flow with that route's tool-dispatch contract.
+///
+/// Claude Code submits the tool calls, and each response is capped at
+/// [`ACP_TOOL_RESPONSE_CEILING`].
+fn acp_query_stream(events: EventStream) -> QueryStream {
+    QueryStream {
+        events,
+        execution: ToolExecution::Agent {
+            correlation_key: "claudecode/toolUseId",
+        },
+        tool_response_ceiling: Some(ACP_TOOL_RESPONSE_CEILING),
+    }
+}
+
 /// Fallback `max_tokens` sent when neither configuration nor [`ModelDetails`]
 /// specifies an output limit.
 ///
@@ -452,13 +466,9 @@ impl Provider for Anthropic {
         if let Route::Acp(directory) = &attempt.route {
             acp::inspect(directory.as_deref()).await?;
             let stream = acp::stream(model, query, context, directory.clone())?;
-            return Ok(QueryStream {
-                events: self.with_acp_fallback(model, attempt, stream),
-                execution: ToolExecution::Agent {
-                    correlation_key: "claudecode/toolUseId",
-                },
-                tool_response_ceiling: Some(ACP_TOOL_RESPONSE_CEILING),
-            });
+            return Ok(acp_query_stream(
+                self.with_acp_fallback(model, attempt, stream),
+            ));
         }
         Ok(QueryStream {
             events: self.chat_completion_stream(model, query).await?,

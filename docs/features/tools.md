@@ -307,7 +307,8 @@ and truncated sizes:
 
 Terminal output is unaffected: the tool's `style` settings control how much of
 the original response is shown or linked.
-JP prints a notice to stderr showing how much was sent:
+For visible tools, JP prints a notice to stderr showing how much was sent; a
+tool with `style.hidden = true` is truncated without one:
 
 ```text
 fs_list_files: sent 256.0 KB of 3.1 MB to the assistant (size_threshold)
@@ -337,6 +338,9 @@ from a subscription to an API key, responses after the switch are held to the
 new route's limit.
 On the Anthropic subscription ACP flow, Claude Code keeps at most 500,000
 characters inline per tool result, so JP enforces a 500,000-byte ceiling.
+If a turn starts on an API key and switches to the subscription mid-turn, Claude
+Code applies its default limit of 50,000 characters for the rest of that turn,
+and a larger result ends the turn with a file-reference error.
 The stderr notice identifies which limit applied: `size_threshold` or `provider
 limit`.
 

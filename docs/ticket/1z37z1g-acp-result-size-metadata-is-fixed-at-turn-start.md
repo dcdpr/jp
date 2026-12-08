@@ -52,3 +52,6 @@ Options to weigh:
       after the switch.
 
 - [ ] Make the advertised metadata follow the route serving the request.
+
+- [ ] Remove the sentence about the 50,000-character limit after a mid-turn
+      switch from the "Response Size" section of `docs/features/tools.md`.
