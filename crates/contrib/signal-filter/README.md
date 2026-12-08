@@ -45,7 +45,7 @@ From the command to the program:
 
 - A JSON-RPC response.
 - A `receive` notification whose envelope holds a `dataMessage` from a served
-  chat.
+  chat, including text, attachments, polls, votes, and poll terminations.
 
 Every other line is dropped: messages from other chats, edits, messages the
 account sent from its other devices, receipts, typing indicators, other sync
@@ -58,17 +58,36 @@ Removal is best-effort; files saved outside `--attachments-dir` remain on disk.
 
 From the program to the command, a request passes only when:
 
-- its method is `send` or `sendTyping`;
+- its method is `send`, `sendTyping`, `sendPollCreate`, `sendPollVote`, or
+  `sendPollTerminate`;
 - every parameter is in `signal-filter`'s allowlist for that method;
 - it specifies at least one target in `recipient` or `groupId` (each a string or
-  an array of strings), and every target is a served chat.
+  an array of strings), and every target is a served chat;
+- `attachments`, when present, is an array of base64 data URIs.
 
-`send` allows `recipient`, `groupId`, `message`, `textStyle`, `mention`,
-`quoteTimestamp`, `quoteAuthor`, and `quoteMessage`.
+`send` allows `recipient`, `groupId`, `attachments`, `message`, `textStyle`,
+`mention`, `quoteTimestamp`, `quoteAuthor`, and `quoteMessage`.
 `sendTyping` allows `recipient`, `groupId`, and `stop`.
+`sendPollCreate` allows `recipient`, `groupId`, `question`, `options`, and
+`noMulti`.
+`sendPollVote` allows `recipient`, `groupId`, `pollAuthor`, `pollTimestamp`,
+`options`, and `voteCount`.
+`sendPollTerminate` allows `recipient`, `groupId`, and `pollTimestamp`.
 Parameters are allowlisted rather than denylisted because `signal-cli` accepts
-targets under multiple aliases: `groupIds`, `group-id`, `username`, and
-`noteToSelf` are all refused.
+parameters under multiple aliases: `groupIds`, `group-id`, `username`, and
+`noteToSelf` are all refused, as are `attachment` and `option`.
+
+Each attachment must have the form
+`data:<type>/<subtype>[;filename=<name>];base64,<data>`, with lowercase `data:`
+and `;base64`, and a non-empty, padded base64 payload.
+File paths are refused because `signal-cli` would read any file accessible to
+its OS user, whereas inline data only sends bytes the program already has.
+Use `signal-cli` 0.14.9 or later when sending attachments.
+When an upload fails, older versions include the full attachment URI, including
+its base64 payload, in the JSON-RPC error response.
+`signal-filter` forwards responses back to the program, so a program that logs
+error responses would write the file contents into its log.
+
 A refused request never reaches the command and is answered with a JSON-RPC
 error carrying its `id`.
 
@@ -76,7 +95,7 @@ error carrying its `id`.
 
 On stderr, `signal-filter` logs one line for each dropped message (noting
 whether its chat was a group or direct chat) and one line for each refused
-request (including the method name only when it is `send` or `sendTyping`).
+request (including the method name only when it is an allowed method).
 The first time none of a dropped message's attachments is found in
 `--attachments-dir`, it logs a warning naming the directory it checked.
 It never logs a chat ID, sender, name, message text, attachment filename, or
@@ -87,6 +106,9 @@ Because `signal-cli` can log sender identifiers at its default verbosity, run it
 with `--scrub-log` to mask phone numbers, account UUIDs, and group IDs.
 Note that `--scrub-log` does not mask file paths, and `signal-cli` logs the path
 of an attachment it fails to save, which includes the original file extension.
+At trace verbosity (`-vv` or higher), `signal-cli` logs every request in full,
+including message text and attachment data; `--scrub-log` does not mask this
+content, so keep trace logging off when sending private files.
 
 ## Process lifecycle
 

@@ -42,8 +42,8 @@ use crate::{
         execute,
         http::Endpoint,
         service::{
-            Admission, CallRequest, ConfiguredTool, HostReceiver, Interaction, ReleaseDecision,
-            Service,
+            Admission, CallRequest, ConfiguredTool, HostReceiver, Interaction, Recorded,
+            ReleaseDecision, Service,
         },
         tests::test_support::no_commands,
         tool_definitions,
@@ -258,7 +258,7 @@ async fn shutting_down_one_service_leaves_shared_upstream_servers_running() {
         let Interaction::Record { reply, .. } = host.recv().await.unwrap().interaction else {
             panic!("expected recording")
         };
-        reply.send(Ok(())).unwrap();
+        reply.send(Ok(Recorded::Unchanged)).unwrap();
 
         assert_eq!(call.finish().await.unwrap().to_text(), "alpha\n\nresource");
         assert_eq!(count.load(Ordering::SeqCst), 1);
@@ -438,7 +438,7 @@ async fn native_upstream_result_survives_host_projection_and_http_delivery() {
         // assertion below worth making.
         assert_eq!(recording.result.to_text(), "alpha\n\nresource");
         assert!(!reply.is_closed());
-        reply.send(Ok(())).unwrap();
+        reply.send(Ok(Recorded::Unchanged)).unwrap();
 
         assert_eq!(
             serde_json::to_value(result.await.unwrap()).unwrap(),

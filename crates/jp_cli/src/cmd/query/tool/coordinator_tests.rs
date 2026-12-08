@@ -2132,6 +2132,183 @@ async fn a_remembered_no_withdraws_a_later_calls_question_to_the_assistant() {
     assert_eq!(terminal, "Calling tool example(n: 0)\n");
 }
 
+fn sized_tools(result: ResultMode, size_threshold: &str) -> ToolsConfig {
+    sized_tools_with_style(result, size_threshold, PartialDisplayStyleConfig {
+        parameters: Some(ParametersStyle::FunctionCall),
+        inline_results: Some(jp_config::conversation::tool::style::InlineResults::Off),
+        results_file_link: Some(jp_config::conversation::tool::style::LinkStyle::Off),
+        ..Default::default()
+    })
+}
+
+fn sized_tools_with_style(
+    result: ResultMode,
+    size_threshold: &str,
+    style: PartialDisplayStyleConfig,
+) -> ToolsConfig {
+    let tool_config = ToolConfig::from_partial(
+        jp_config::conversation::tool::PartialToolConfig {
+            source: Some(ToolSource::Builtin { tool: None }),
+            run: Some(RunMode::Allow),
+            result: Some(result),
+            size_threshold: Some(size_threshold.parse().unwrap()),
+            style: Some(style),
+            ..Default::default()
+        },
+        vec![],
+    )
+    .expect("valid tool config");
+    let mut tools_config = jp_config::AppConfig::new_test().conversation.tools;
+    tools_config.insert("big_tool".to_string(), tool_config);
+    tools_config
+}
+
+async fn drive_big_tool(
+    mut coordinator: ToolCoordinator,
+    prompts: MockPromptBackend,
+) -> (ExecutionResult, String) {
+    let (printer, _stdout, stderr) = Printer::memory(OutputFormat::TextPretty);
+    let printer = Arc::new(printer);
+    let mut turn_state = TurnState::default();
+    let (_workspace, lock) = test_lock();
+
+    let result = drive(
+        &mut coordinator,
+        vec![ToolCallRequest {
+            id: "call_1".into(),
+            name: "big_tool".into(),
+            arguments: Map::new(),
+        }],
+        Arc::new(prompts),
+        Arc::new(MockInquiryBackend::new(HashMap::new())),
+        &mut turn_state,
+        &mut lock.as_mut(),
+        &printer,
+    )
+    .await;
+
+    printer.flush();
+    let stderr = strip_ansi(&stderr.lock());
+    (result, stderr)
+}
+
+fn big_tool_returning(output: String) -> TestExecutorSource {
+    TestExecutorSource::new().with_executor("big_tool", move |request| {
+        Box::new(MockExecutor::completed(&request.id, &request.name, &output))
+    })
+}
+
+/// Verify truncation applies on the default unreviewed (`result = "allow"`)
+/// path.
+#[tokio::test]
+async fn an_oversized_unreviewed_result_is_truncated_to_the_tools_threshold() {
+    let coordinator = ToolCoordinator::new(
+        sized_tools(ResultMode::Allow, "1KB"),
+        Box::new(big_tool_returning("a".repeat(5000))),
+    );
+
+    let (result, stderr) = drive_big_tool(coordinator, MockPromptBackend::new()).await;
+
+    let marker = "\n... [truncated, 4.8 KB → 1.0 KB]";
+    let review = &result.reviews["call_1"];
+    assert_eq!(
+        review.response.result,
+        Ok(format!("{}{marker}", "a".repeat(1024 - marker.len())))
+    );
+    assert!(review.edited, "the caller must receive the truncated text");
+    assert_eq!(
+        stderr,
+        "Calling tool big_tool\nbig_tool: sent 1.0 KB of 4.8 KB to the assistant \
+         (size_threshold)\n"
+    );
+}
+
+/// User-edited responses under `result = "edit"` are subject to the same
+/// `size_threshold`.
+#[tokio::test]
+async fn an_oversized_edited_result_is_truncated_to_the_tools_threshold() {
+    let coordinator = ToolCoordinator::new(
+        sized_tools(ResultMode::Edit, "1KB"),
+        Box::new(big_tool_returning("short".to_owned())),
+    );
+    let prompts =
+        MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Submit("b".repeat(5000))]);
+
+    let (result, stderr) = drive_big_tool(coordinator, prompts).await;
+
+    let marker = "\n... [truncated, 4.8 KB → 1.0 KB]";
+    assert_eq!(
+        result.reviews["call_1"].response.result,
+        Ok(format!("{}{marker}", "b".repeat(1024 - marker.len())))
+    );
+    assert_eq!(
+        stderr,
+        "Calling tool big_tool\nbig_tool: sent 1.0 KB of 4.8 KB to the assistant \
+         (size_threshold)\n"
+    );
+}
+
+#[tokio::test]
+async fn a_result_within_the_threshold_is_delivered_whole() {
+    let coordinator = ToolCoordinator::new(
+        sized_tools(ResultMode::Allow, "1KB"),
+        Box::new(big_tool_returning("a".repeat(1024))),
+    );
+
+    let (result, stderr) = drive_big_tool(coordinator, MockPromptBackend::new()).await;
+
+    let review = &result.reviews["call_1"];
+    assert_eq!(review.response.result, Ok("a".repeat(1024)));
+    assert!(!review.edited);
+    assert_eq!(stderr, "Calling tool big_tool\n");
+}
+
+/// `size_threshold = "unlimited"` disables JP's limit, not the provider's
+/// ceiling.
+#[tokio::test]
+async fn an_unlimited_tool_is_held_to_the_providers_ceiling() {
+    let mut coordinator = ToolCoordinator::new(
+        sized_tools(ResultMode::Allow, "unlimited"),
+        Box::new(big_tool_returning("a".repeat(5000))),
+    );
+    coordinator.set_response_ceiling(Some(ByteSize::from_bytes(2048)));
+
+    let (result, stderr) = drive_big_tool(coordinator, MockPromptBackend::new()).await;
+
+    let marker = "\n... [truncated, 4.8 KB → 2.0 KB]";
+    assert_eq!(
+        result.reviews["call_1"].response.result,
+        Ok(format!("{}{marker}", "a".repeat(2048 - marker.len())))
+    );
+    assert_eq!(
+        stderr,
+        "Calling tool big_tool\nbig_tool: sent 2.0 KB of 4.8 KB to the assistant (provider \
+         limit)\n"
+    );
+}
+
+/// A hidden tool renders no chrome, so its truncation prints no notice either,
+/// while the assistant still receives the truncated response.
+#[tokio::test]
+async fn a_hidden_tools_truncation_prints_no_notice() {
+    let coordinator = ToolCoordinator::new(
+        sized_tools_with_style(ResultMode::Allow, "1KB", PartialDisplayStyleConfig {
+            hidden: Some(true),
+            ..Default::default()
+        }),
+        Box::new(big_tool_returning("a".repeat(5000))),
+    );
+
+    let (result, stderr) = drive_big_tool(coordinator, MockPromptBackend::new()).await;
+
+    let marker = "\n... [truncated, 4.8 KB → 1.0 KB]";
+    assert_eq!(
+        result.reviews["call_1"].response.result,
+        Ok(format!("{}{marker}", "a".repeat(1024 - marker.len())))
+    );
+    assert_eq!(stderr, "");
+}
+
 /// A prompter whose inline editor submits `submitted`.
 fn prompter_submitting(submitted: &str) -> ToolPrompter {
     ToolPrompter::with_prompt_backend(

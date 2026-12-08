@@ -365,6 +365,9 @@ async fn a_family_scoped_refusal_switches_a_model_with_a_display_name() {
         .await
         .unwrap();
     assert!(matches!(stream.execution, ToolExecution::Caller));
+    // The ceiling follows the route serving this request: the API key route has
+    // none, whatever the refused ACP login reported.
+    assert_eq!(stream.tool_response_ceiling, None);
 }
 
 #[tokio::test]

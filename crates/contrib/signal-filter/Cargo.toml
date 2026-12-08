@@ -19,6 +19,7 @@ default = ["cli"]
 cli = ["dep:clap", "dep:tokio"]
 
 [dependencies]
+base64 = { workspace = true, features = ["alloc"] }
 camino = { workspace = true }
 serde_json = { workspace = true, features = ["std"] }
 
