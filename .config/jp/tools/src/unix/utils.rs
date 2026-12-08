@@ -99,8 +99,14 @@ fn unix_utils_impl<R: ProcessRunner>(
         status,
     } = runner.run_with_opts(&program, &arg_refs, &ctx.root, &opts)?;
 
+    // Trailing whitespace on the last line of stdout can be content (a blank
+    // context line in a unified diff is a single space), so only the final
+    // line terminator is dropped.
+    let stdout = stdout.strip_suffix('\n').unwrap_or(&stdout);
+    let stdout = stdout.strip_suffix('\r').unwrap_or(stdout);
+
     let output = CommandOutput {
-        stdout: truncate(stdout.trim_end(), MAX_OUTPUT_BYTES),
+        stdout: truncate(stdout, MAX_OUTPUT_BYTES),
         stderr: truncate(stderr.trim_end(), MAX_OUTPUT_BYTES),
         status: status.to_string(),
     };

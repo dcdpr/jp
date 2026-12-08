@@ -139,6 +139,41 @@ fn does_not_truncate_small_output() {
     assert!(!content.contains("[Truncated:"), "got: {content}");
 }
 
+/// A unified diff writes a blank context line as a single space, so the last
+/// line of a hunk can be nothing but whitespace.
+/// Only the final line terminator may be dropped, or the hunk loses a line.
+#[cfg(unix)]
+#[test]
+fn keeps_trailing_whitespace_in_stdout() {
+    let (_dir, ctx) = temp_context();
+    let runner = MockProcessRunner::builder()
+        .expect_any()
+        .returns(ProcessOutput {
+            stdout: "@@ -1,2 +1,2 @@\n-a\n+b\n \n".into(),
+            stderr: String::new(),
+            status: ExitCode::from_code(1),
+        });
+
+    let args = Some(OneOrMany::Many(vec![
+        "-u".into(),
+        "-".into(),
+        "b.txt".into(),
+    ]));
+    let result = unix_utils_impl(&ctx, "diff", args, Some("a\n\n"), &runner);
+    let content = result.unwrap().unwrap_content();
+
+    pretty_assertions::assert_eq!(content, indoc::indoc! {"
+        ```xml
+        <CommandOutput>
+          <stdout>@@ -1,2 +1,2 @@
+        -a
+        +b
+         </stdout>
+          <status>1</status>
+        </CommandOutput>
+        ```"});
+}
+
 #[test]
 fn validate_args_cases() {
     let root = Utf8Path::new("/workspace");

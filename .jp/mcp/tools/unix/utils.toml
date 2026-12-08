@@ -75,7 +75,8 @@ Compare two files as a unified diff (exit status 1 means they differ):
 {"util": "diff", "args": ["-u", "old.txt", "new.txt"]}
 ```
 
-Compare text against a file without writing it to disk, by passing `-` for stdin:
+Compare text against a file without creating a file for it first, by passing `-`
+for stdin:
 ```json
 {"util": "diff", "args": ["-u", "-", "expected.txt"], "stdin": "one\\ntwo\\n"}
 ```

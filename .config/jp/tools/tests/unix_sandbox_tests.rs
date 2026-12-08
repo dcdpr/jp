@@ -14,7 +14,7 @@
     reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
 )]
 
-use std::fs;
+use std::{fs, path::Path};
 
 use camino_tempfile::Utf8TempDir;
 use jp_tool::{Action, Context, Outcome};
@@ -138,11 +138,25 @@ async fn sandbox_allows_date() {
     }
 }
 
-/// `diff` copies a non-seekable input such as stdin into a temp file before
-/// comparing it, so it needs somewhere it may write outside the workspace.
+/// Apple's `diff` copies a non-seekable input such as stdin into a temp file
+/// under `/tmp` before comparing it, so it needs somewhere it may write outside
+/// the workspace.
+///
+/// The tool runs the first `diff` on `PATH`.
+/// Another implementation (GNU diffutils from Homebrew or Nix) reads stdin
+/// without a temp file, and would pass without exercising the sandbox rule, so
+/// the test skips it.
 #[tokio::test]
 async fn sandbox_allows_diff_against_stdin() {
     if !has_sandbox_exec() {
+        return;
+    }
+
+    let diff = which::which("diff")
+        .ok()
+        .and_then(|path| fs::canonicalize(path).ok());
+    if diff.as_deref() != Some(Path::new("/usr/bin/diff")) {
+        eprintln!("skipping: `diff` on PATH is {diff:?}, not Apple's /usr/bin/diff");
         return;
     }
 
