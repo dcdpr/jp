@@ -5,8 +5,8 @@
 //! `review.json` holds it.
 //! [`detail`] and [`comment`] place each comment's anchor in the version being
 //! shown, the way `text::LineMap` carries a range from one version to another,
-//! or mark it outdated there, and render each comment's and reply's body as
-//! HTML.
+//! or mark it outdated there, with what took its text's place, and render each
+//! comment's and reply's body as HTML.
 //! [`approval`] places an approved passage the same way, and [`read_until`] the
 //! last line read of a file.
 
@@ -21,7 +21,7 @@ use crate::{
     model::{Comment, Reply, Review, Role, Status, Version},
     pass::{Ended, Pass},
     progress::{Approval, ReadUntil},
-    text::{self, LineMap, Range, Text, hunks},
+    text::{self, LineMap, Range, Successor, Text, hunks},
 };
 
 /// File contents, by the name of the blob holding them.
@@ -150,8 +150,15 @@ pub(crate) fn comment(
         body: content.body.clone(),
         body_html: html(&content.body),
         suggestion: content.suggestion.clone(),
-        replies: found.replies.iter().map(reply).collect(),
-        draft_reply: found.draft_reply.as_ref().map(reply),
+        replies: found
+            .replies
+            .iter()
+            .map(|sent| reply(review, sent, shown, texts))
+            .collect(),
+        draft_reply: found
+            .draft_reply
+            .as_ref()
+            .map(|draft| reply(review, draft, shown, texts)),
         resolved_at: found.resolved_at,
     }
 }
@@ -163,6 +170,9 @@ fn anchor_view(review: &Review, anchor: &Anchor, shown: u32, texts: &Texts) -> w
         .is_none()
         .then(|| last_resolved(review, anchor, shown, texts))
         .flatten();
+    let replaced = resolved
+        .as_ref()
+        .and_then(|stood| replaced(review, anchor, stood.version, shown, texts));
     let (path, range) = match &anchor.target {
         Target::Review => (None, None),
         Target::File(path) => (Some(path.clone()), None),
@@ -176,7 +186,75 @@ fn anchor_view(review: &Review, anchor: &Anchor, shown: u32, texts: &Texts) -> w
         outdated: projected.is_none(),
         projected,
         resolved,
+        replaced,
     }
+}
+
+/// Build [`wire::Replaced`] for an outdated range `anchor` in version `shown`,
+/// given the last version `stood` in which `anchor` resolved cleanly.
+///
+/// Returns `None` if `anchor` is not a range anchor or its file is absent from
+/// `shown`.
+/// Diffs the anchor's original version directly against `shown` so intermediate
+/// versions do not affect the successor lines.
+fn replaced(
+    review: &Review,
+    anchor: &Anchor,
+    stood: u32,
+    shown: u32,
+    texts: &Texts,
+) -> Option<wire::Replaced> {
+    let Target::Range(path, range) = &anchor.target else {
+        return None;
+    };
+    let old = Text::new(text_at(review, anchor.version, path, texts)?);
+    let new = Text::new(text_at(review, shown, path, texts)?);
+    let version = review
+        .versions
+        .iter()
+        .map(|version| version.number)
+        .find(|number| *number > stood)?;
+
+    let (range, bytes, text) = match LineMap::new(&old, &new).successor(*range) {
+        Successor::Lines(lines) => {
+            let bytes = new.bytes(lines)?;
+            let text = new.excerpt(lines).map(ToOwned::to_owned);
+            (Some(lines.to_string()), [bytes.start, bytes.end], text)
+        }
+        Successor::Removed { before } => {
+            let at = new.line_start(before);
+            (None, [at, at], None)
+        }
+    };
+
+    Some(wire::Replaced {
+        version,
+        pass: pass_for_version(review, version),
+        range,
+        bytes,
+        text,
+    })
+}
+
+/// Return the pass number whose turn recorded `version`: a pass submitted
+/// against an earlier version that either ended at or after `version` or is
+/// still running.
+///
+/// Returns `None` for versions recorded outside a pass turn (such as edits
+/// snapshotted before a pass starts).
+fn pass_for_version(review: &Review, version: u32) -> Option<u32> {
+    review
+        .passes
+        .list
+        .iter()
+        .find(|pass| {
+            pass.version < version
+                && match &pass.ended {
+                    None => true,
+                    Some(ended) => ended.version.is_some_and(|end| version <= end),
+                }
+        })
+        .map(|pass| pass.number)
 }
 
 /// `found`, an approval in `review`, with its passage placed in version
@@ -243,15 +321,21 @@ fn read_line(
     })
 }
 
-fn reply(reply: &Reply) -> wire::Reply {
+/// Convert `found` into a [`wire::Reply`], projecting its change anchor onto
+/// version `shown`.
+fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Reply {
     wire::Reply {
-        role: reply.role,
-        author: reply.author.clone(),
-        created_at: reply.created_at,
-        body: reply.body.clone(),
-        body_html: html(&reply.body),
-        verdict: reply.verdict,
-        pass: reply.pass,
+        role: found.role,
+        author: found.author.clone(),
+        created_at: found.created_at,
+        body: found.body.clone(),
+        body_html: html(&found.body),
+        verdict: found.verdict,
+        pass: found.pass,
+        change: found.change.as_ref().map(|change| wire::ChangeSite {
+            anchor: anchor_view(review, change, shown, texts),
+            excerpt: excerpt(review, change, texts).map(ToOwned::to_owned),
+        }),
     }
 }
 
@@ -271,9 +355,19 @@ pub(crate) fn blobs_needed(review: &Review, shown: u32) -> BTreeSet<&str> {
         .collect()
 }
 
-/// The blobs [`comment`] reads to place `found` in version `shown`.
+/// Return the blob hashes required by [`comment`] to project `found` and its
+/// replies' change anchors onto version `shown`.
 pub(crate) fn blobs_of<'a>(review: &'a Review, found: &Comment, shown: u32) -> Vec<&'a str> {
+    let changes = found
+        .replies
+        .iter()
+        .filter_map(|reply| reply.change.as_ref())
+        .flat_map(|change| anchor_blobs(review, change, shown));
+
     anchor_blobs(review, &found.content.anchor, shown)
+        .into_iter()
+        .chain(changes)
+        .collect()
 }
 
 /// The blobs [`approval`] and [`read_until`] read to place what the reviewer of

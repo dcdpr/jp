@@ -7,7 +7,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 use jp_review_api::{AnchorRequest, Comment, Draft as Drafted, Recorded, State, StopRequest};
 use leptos_dom::helpers::{TimeoutHandle, set_timeout, window_event_listener_untyped};
 use reactive_graph::{
-    effect::Effect, owner::on_cleanup, prelude::*, signal::RwSignal, spawn_local,
+    computed::Memo, effect::Effect, owner::on_cleanup, prelude::*, signal::RwSignal, spawn_local,
 };
 use serde_json::Value;
 use tachys::{
@@ -28,7 +28,8 @@ use crate::{
     compose::{Mark, PLAIN, Pending, SETTLE},
     composer::{Draft, Target},
     dom::{self, document_listener},
-    layout, link,
+    layout::{self, Site},
+    link,
     popover::{Anchor, Point, Rect},
     route::{ReviewView, Route},
     seat, selection, text,
@@ -567,7 +568,8 @@ pub(super) fn follow_history(page: Page) {
 }
 
 /// Take back, on Escape, the nearest thing the reader was offered or shown: the
-/// actions for a selection, then the comment picked, then the comments' sheet.
+/// actions for a selection, then the comment picked, then the composer, asking
+/// first when something was written in it, then the comments' sheet.
 pub(super) fn follow_keys(page: Page) {
     let listening = window_event_listener_untyped("keydown", move |event| {
         let escape = event
@@ -583,7 +585,7 @@ pub(super) fn follow_keys(page: Page) {
             capture::clear();
         } else if page.picked.get_untracked().is_some() {
             page.picked.set(None);
-        } else {
+        } else if !compose.dismiss() {
             page.panel.set(false);
         }
     });
@@ -596,7 +598,10 @@ pub(super) fn follow_keys(page: Page) {
 /// where it did.
 /// Any other, made with a touch screen's handles or the keyboard, is read once
 /// it stays as it is for [`SETTLE`].
-pub(super) fn follow_selection(page: Page) {
+///
+/// No selection is read while the composer sits in the file's text, which
+/// `site` says ([`layout::offers_selection`]).
+pub(super) fn follow_selection(page: Page, site: Memo<Option<Site>>) {
     let waiting = Rc::new(Cell::new(None::<TimeoutHandle>));
     let dragging = Rc::new(Cell::new(false));
     // Where along the line a mouse last let go of a selection, and when.
@@ -609,7 +614,8 @@ pub(super) fn follow_selection(page: Page) {
                 handle.clear();
             }
             let released = Rc::clone(&released);
-            waiting.set(set_timeout(move || take_selection(page, released.get()), after).ok());
+            waiting
+                .set(set_timeout(move || take_selection(page, site, released.get()), after).ok());
         })
     };
 
@@ -661,18 +667,19 @@ fn in_pane(page: Page, event: &Event) -> bool {
 }
 
 /// Take the selection in the file as what a comment is offered for, in the file
-/// view while the composer is closed.
+/// view while the composer is not in the file's text, which `site` says.
 ///
 /// `released` is where along the line, and when, a mouse last let go of a
 /// selection in the file.
-fn take_selection(page: Page, released: Option<(f64, f64)>) {
+fn take_selection(page: Page, site: Memo<Option<Site>>, released: Option<(f64, f64)>) {
     // The page may be gone by the time the selection settles.
     let Some(compose) = page.compose.try_get_value() else {
         return;
     };
-    if compose.draft.with_untracked(Option::is_some)
-        || page.view.with_untracked(|view| view.changes.is_some())
-    {
+    let offered = site
+        .try_get_untracked()
+        .is_some_and(layout::offers_selection);
+    if !offered || page.view.with_untracked(|view| view.changes.is_some()) {
         return;
     }
     let Some(element) = page.pane.get_untracked() else {

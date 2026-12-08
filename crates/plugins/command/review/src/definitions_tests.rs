@@ -95,10 +95,11 @@ fn tools_init_writes_one_file_per_tool() {
     assert_eq!(
         output.text,
         format!(
-            "Wrote {}\nWrote {}\nLoad the directory from the workspace configuration to offer the \
-             tools.\n",
+            "Wrote {}\nWrote {}\nWrote {}\nLoad the directory from the workspace configuration to \
+             offer the tools.\n",
             target.join("comment.toml"),
-            target.join("reply.toml")
+            target.join("reply.toml"),
+            target.join("start.toml")
         )
     );
     assert_eq!(
