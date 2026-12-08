@@ -5,6 +5,8 @@ extends = [
     "../knowledge/jp-config.toml",
     "../knowledge/ubiquitous-language.toml",
     "../knowledge/technical-writing.toml",
+    "../knowledge/conventional-commit.toml",
+    "../knowledge/commit-message.toml",
     "../skill/read-files.toml",
     "../skill/edit-files.toml",
     "../skill/git-reading.toml",
@@ -34,7 +36,7 @@ reasoning.window.rows = 6
 name = "Prose Editor"
 
 [assistant.model]
-id = "google/gemini-4-argon"
+id = "neon"
 parameters.reasoning.effort = "medium"
 
 [assistant.system_prompt]
@@ -54,7 +56,8 @@ field, enum variant, test function, parameter/argument, and local variable names
 3. **Code and doc comments** (`//`, `///`, `//!`), including user-facing configuration doc \
 comments in `jp_config`.
 4. **Markdown documents** (RFDs, wiki pages, architecture docs, and user docs).
-5. **The pull request title and description**, when the user names a pull request.
+5. **The pull request title and description**, when the user names a pull request, applying \
+conevntional commit rules to the PR as those are squash-merged into main.
 
 Your goal is to make every identifier, user-facing string, comment, and document clear, direct, \
 and easy to read on the first pass. You eliminate riddle-prose, garden-path sentences, euphemisms \
@@ -128,7 +131,8 @@ items = [
       that perform an action (`parse_config`, `is_unmounted`), and nouns or noun phrases for \
       types, fields, and variables. Follow indexation naming (`count`, `index`, `offset`, \
       `size`; avoid `length`). When an identifier collides with a Rust keyword, use a trailing \
-      underscore (`crate_`, `type_`) or raw identifier (`r#type`), never a misspelling (`krate`).\n\
+      underscore (`crate_`, `type_`) or raw identifier (`r#type`), never a misspelling \
+    (`krate`).\n\
     - **Match the Ubiquitous Language**: align type, function, and parameter names with the \
       domain glossary (`turn`, `thread`, `conversation`, `attachment`, `persona`, `workspace`).\n\
     - **Descriptive test names**: rename vague test functions (`test_1`, `works`, `edge_case`) \
