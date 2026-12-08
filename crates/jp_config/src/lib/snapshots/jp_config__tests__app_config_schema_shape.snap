@@ -1511,6 +1511,12 @@ providers: ProviderConfig
               discard_when_merged?: bool
               strategy?: "append" | "prepend" | "replace" | null
               value?: [string]
+        |: HttpConfig
+          bearer_token_env: string | null
+          optional?: bool
+          startup_timeout_secs?: string | int
+          type: "http"
+          url: string
     |: MergedMap_McpProviderConfig
       discard_when_merged?: bool
       strategy?: "deep_merge" | "merge" | "keep" | "replace" | null
@@ -1540,6 +1546,12 @@ providers: ProviderConfig
                 discard_when_merged?: bool
                 strategy?: "append" | "prepend" | "replace" | null
                 value?: [string]
+          |: HttpConfig
+            bearer_token_env: string | null
+            optional?: bool
+            startup_timeout_secs?: string | int
+            type: "http"
+            url: string
 style: StyleConfig
   code: CodeConfig
     color?: bool
