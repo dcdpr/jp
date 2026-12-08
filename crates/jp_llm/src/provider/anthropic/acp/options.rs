@@ -193,6 +193,14 @@ const CONTEXT_SWITCHES: &[(&str, &str)] = &[
     // The variable is undocumented; the recorded cross-turn test fails if a
     // Claude Code release stops honoring it.
     ("CLAUDE_CODE_MODEL_CAPABILITIES", "-mid_conv_system"),
+    // Without this, Claude Code appends "The user hasn't heard from you in a
+    // while..." after the tool results of consecutive tool calls with no
+    // visible text. JP's transcript omits that reminder, so on the next turn
+    // every thinking block written after the reminder is replayed against a
+    // changed prefix. The variable is undocumented
+    // (anthropics/claude-code#112908) and has no automated test, so verify it
+    // manually when updating the runtime (W-00dxybe#context-switches).
+    ("CLAUDE_CODE_SILENT_TURN_REMINDER", "0"),
 ];
 
 pub(super) fn environment(
