@@ -138,6 +138,47 @@ async fn sandbox_allows_date() {
     }
 }
 
+/// `diff` copies a non-seekable input such as stdin into a temp file before
+/// comparing it, so it needs somewhere it may write outside the workspace.
+#[tokio::test]
+async fn sandbox_allows_diff_against_stdin() {
+    if !has_sandbox_exec() {
+        return;
+    }
+
+    let (dir, ctx) = setup();
+    fs::write(dir.path().join("expected.txt"), "one\ntwo\n").unwrap();
+
+    let outcome = run_tool(
+        ctx,
+        tool(
+            "unix_utils",
+            &json!({
+                "util": "diff",
+                "args": ["-", "expected.txt"],
+                "stdin": "one\nthree\n"
+            }),
+        ),
+    )
+    .await;
+
+    match outcome {
+        Outcome::Success { content } => {
+            pretty_assertions::assert_eq!(content, indoc::indoc! {"
+                    ```xml
+                    <CommandOutput>
+                      <stdout>2c2
+                    &lt; three
+                    ---
+                    &gt; two</stdout>
+                      <status>1</status>
+                    </CommandOutput>
+                    ```"});
+        }
+        other => panic!("expected success, got: {other:?}"),
+    }
+}
+
 // --- Blocked reads ---
 
 #[tokio::test]
