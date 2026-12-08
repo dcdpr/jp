@@ -750,7 +750,7 @@ Questions about code changes should pipe the actual diff on stdin as `input`.
 3. **Assistant rendering and display.** Convert `Decision` events into
    `Resource` entries in `Thread::into_parts`, include decisions in turn
    transcripts, and render `Decision` events in `jp conversation print`.
-   This phase depends on Phase 1 and [RFD 065] Phase 4.
+   This phase depends on Phase 1 and [RFD 065] Phase 3.
 4. **Compaction.** Add the `decisions` policy to `Compaction`, the compaction
    rule configuration, the `d` selector in the `--compact` DSL, and
    `affected_items` accounting.

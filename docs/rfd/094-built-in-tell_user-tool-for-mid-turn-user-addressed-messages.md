@@ -98,8 +98,8 @@ natively.
 
 JP filters content blocks by `audience` at two boundaries:
 
-- **Provider view** ([RFD 058]'s shared block-to-string conversion): keeps
-  blocks whose `audience` is absent or includes `assistant`.
+- **Provider view** ([RFD 143]'s content mapping): keeps blocks whose `audience`
+  is absent or includes `assistant`.
   For `tell_user`, the `ToolCallResponse` sent to the provider carries only the
   acknowledgement, avoiding duplicating the message in the tool result.
   The `ToolCallRequest` retains the assistant's `message` argument in the
@@ -376,7 +376,7 @@ Formalizing that taxonomy is left to a future RFD.
   acknowledgement, so divergence is not a concern.
 - **Consumers must adopt the user view.** Consumers that pattern-match raw event
   kinds will miss user-addressed tool blocks.
-  Because [RFD 058] already requires consumers to handle content blocks, the
+  Because [RFD 143] already requires consumers to handle content blocks, the
   canonical user-view accessor gives chat-style consumers a single entry point.
 
 ## Alternatives
@@ -405,7 +405,7 @@ Filtering by `audience` computes the same view on read without duplicate state.
 Another option is to rewrite `tell_user` request/response pairs into synthetic
 `ChatResponse` events at view boundaries.
 Its only advantage, keeping downstream consumers unchanged, disappears once [RFD
-058] changes the serialized `ToolCallResponse` shape and requires every consumer
+143] changes the serialized `ToolCallResponse` shape and requires every consumer
 to handle content blocks anyway.
 Audience filtering achieves the same result without synthesizing events.
 
@@ -516,8 +516,8 @@ available out of the box until a tool registry exists for bundled tools.
 
 ### Phase 1: Audience filtering and the user view
 
-Depends on [RFD 058] phases 1 and 2 (types, `ToolCallResponse` migration, and
-MCP passthrough).
+Depends on [RFD 143], which records content blocks in `ToolCallResponse` with
+their annotations and `mimeType`.
 
 - Add the user-view accessor to `jp_conversation` and the *Audience* and *User
   View* glossary entries.
@@ -551,6 +551,8 @@ temporary streaming line when disabled, including `PartialConfigDelta`,
 `FillDefaults`, `ToPartial`, and config snapshot tests.
 
 ### Phase 4: The `tell_user` builtin
+
+Depends on built-in tools returning content blocks ([RFD 142] Phase 2).
 
 Implement the `tell_user` executor, registration, description, and parameter
 schema, and document in the module comment that the tool uses only generic
@@ -588,3 +590,5 @@ filtering, turn-loop continuation, and live-versus-replay rendering equivalence.
 [RFD 081]: 081-decompose-tool-enable-into-state-and-allow_toggle.md
 [RFD 082]: 082-unified-inquiry-event-recording.md
 [RFD 083]: 083-built-in-ask_user-tool-for-assistant-initiated-inquiries.md
+[RFD 142]: 142-shared-content-model.md
+[RFD 143]: 143-content-blocks-in-the-conversation-stream.md

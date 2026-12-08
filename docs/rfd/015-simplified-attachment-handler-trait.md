@@ -38,6 +38,15 @@ The current attachment system has two problems:
    Eager loading may return as an opt-in feature, but it does not belong in the
    core handler model.
 
+   > [!TIP]
+   > [RFD 065] revisits this trade-off: it records a snapshot of each resource
+   > at the turn that attached it, and fresh content is an explicit act.
+   > Handlers stay stateless; what changes is when the host asks them to
+   > resolve.
+   > [RFD 065] also asks the trait for a canonical URI computed without content,
+   > and for the resolution of chosen declarations; the shape that hosts both is
+   > this RFD's to choose.
+
 2. **Handlers are hardcoded into the binary.** Adding a new handler requires
    writing a Rust crate, wiring it into the workspace, and recompiling.
    Users cannot add custom attachment types without forking the project.
@@ -293,3 +302,4 @@ complexity when all handler state is already derivable from the URL list.
 [RFD 014]: 014-attachment-handler-guide.md
 [RFD 016]: 016-wasm-plugin-architecture.md
 [RFD 017]: 017-wasm-attachment-handlers.md
+[RFD 065]: 065-typed-resource-model-for-attachments.md

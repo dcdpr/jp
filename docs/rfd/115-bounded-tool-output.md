@@ -321,6 +321,11 @@ thresholds.
   JP itself, so its internal truncation markers are unchanged.
   Phase 5 updates only the byte limit in `cargo_expand`.
 
+> [!TIP]
+> [RFD 143] records non-text blocks in `ToolCallResponse` and keeps them when a
+> response's text is truncated.
+> [RFD 141] bounds the size of each image.
+
 ## Risks and Open Questions
 
 - **Default `size_threshold` value.** 256 KB (roughly 64k tokens) is large
@@ -430,3 +435,5 @@ Depends on phase 3.
 [RFD 066]: 066-content-addressable-blob-store.md
 [RFD 109]: 109-in-process-jp-mcp-server.md
 [RFD 110]: 110-anthropic-subscription-queries-via-acp.md
+[RFD 141]: 141-images-in-tool-call-responses.md
+[RFD 143]: 143-content-blocks-in-the-conversation-stream.md

@@ -4,533 +4,836 @@
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2025-07-17
-- **Requires**: [RFD 065], [RFD 058]
-- **Required by**: [RFD 067]
-- **Summary**: Stores attachment and tool-response payloads in a gzip-compressed
-  SHA-256 blob store and keeps compact references in `events.json`.
+- **Required by**: [RFD 067], [RFD 143]
+- **Requires**: [RFD 142], [RFD 144], [RFD 065]
+- **Summary**: Moves payloads that configurable rules select into a
+  content-addressed blob store, leaving references in `events.json`.
 
 ## Summary
 
-This RFD introduces a content-addressable blob store that moves attachment and
-tool-response payloads out of `events.json` into gzip-compressed files keyed by
-SHA-256 checksum.
-`events.json` retains only compact blob references and structural metadata, and
-a background task garbage-collects unreferenced blobs.
+This RFD adds a content-addressable blob store to JP's storage layer.
+Payloads that configurable rules select move out of `events.json` into
+immutable, gzip-compressed files named by the SHA-256 digest of their content,
+and the event that owned a payload keeps a reference to it.
+Blobs follow conversations: the user-local store holds every blob, and the
+workspace store is a projection of it.
+A blob is removed by the action that drops its last reference, and `jp doctor`
+lists what is left over.
+The store does not know what a payload means: the RFD that records a piece of
+content says which of its fields are payloads.
 
 ## Motivation
 
-[RFD 065] stores resource content inline in `events.json`, both on
-`ChatRequest.resources` (attachments) and in `ToolCallResponse` content blocks
-(tool results).
-As conversations grow, inline payloads cause four problems.
+`events.json` holds every payload a conversation records, inline.
+That causes six problems:
 
-### Readability and editability of `events.json`
+- **Every persist rewrites every payload.** `persist_conversation_to` in
+  `jp_storage` serializes the whole stream and rewrites `events.json`, and a
+  conversation is flushed after each batch of tool responses.
+  A payload recorded once is encoded and written again on every later flush.
+- **Binary content does not fit.** An image is base64 text in a JSON file JP
+  parses on every load.
+  Fifty 1 MB screenshots are about 67 MB of it.
+- **The file stops being readable.** JP designs `events.json` to be read and
+  edited by hand.
+  A single attached source file adds thousands of characters of encoded text
+  between the lines that describe the conversation.
+- **Content is duplicated.** The same file attached twice, or read by two tool
+  calls, or attached in two conversations, is stored each time.
+- **Loading parses everything.** Listing and metadata commands skip the events,
+  but anything that reads the stream parses megabytes of payload to reach its
+  structure.
+- **History search would return payloads.** A tool that searches past
+  conversations needs URIs, MIME types, and timestamps, and should fetch content
+  only when it is relevant.
 
-JP designs `events.json` to be read and hand-edited directly.
-Large base64-encoded payloads obscure that structure: a single attached source
-file adds thousands of base64 characters, making the file hard to navigate and
-unwieldy when copy-pasting excerpts into a new conversation.
+Other coding-agent harnesses show where inline storage leads.
+W-0g0vtm1 records a 98 GB session file in Codex and an OpenCode database that is
+92% base64 images; OpenCode has since added a content-addressed blob table
+behind a flag.
 
-### Disk space and duplication
-
-Running `--attach ./src` on a modest project can serialize hundreds of files
-into `events.json`.
-Repeated snapshots of the same resource (from re-attachments, refreshes, or
-multiple tool calls reading the same file) multiply the stored bytes.
-When team members share conversations via Git, they transfer this bulk content
-inline without deduplication across conversations that reference the same files.
-
-### Context window pollution for future tools
-
-When LLMs gain a tool to search conversation history (a planned feature), inline
-payloads would pull raw file contents wholesale into the context window.
-An LLM searching for a past design decision only needs metadata (URIs, MIME
-types, timestamps) and should fetch file content separately when relevant.
-
-### Parse time
-
-Every `jp query` invocation deserializes `events.json`.
-Fast-path operations like conversation listing and metadata display use
-`serde_json::RawValue` to skip full deserialization, but operations that read
-the full event stream (building the LLM request, forking, compaction) still
-parse megabytes of inline content.
+Several RFDs name this store as where their payloads go: resource snapshots
+([RFD 065]), checksums for deduplication ([RFD 067]), full tool output behind a
+truncated response ([RFD 115]), provider replay payloads ([RFD 118]), and images
+([RFD 141]).
+The store therefore depends on nothing but the content types of [RFD 142], so
+each of them can build on it.
 
 ## Design
 
-### Overview
+### What the user sees
 
-All content payloads (attachment resources, tool response text, and tool
-response resource blocks) live in a workspace-scoped, content-addressable blob
-store at `.jp/blobs/`, which deduplicates content across conversations.
-Blobs are gzip-compressed on disk and loaded lazily when building an LLM
-request; `events.json` stores only compact references (checksum and byte size).
+- `events.json` holds a reference where a payload was moved out.
 
-### Blob storage
+- A `blobs/` directory sits beside `conversations/`, in `.jp/` and in the
+  User-Workspace Directory.
 
-Blobs are stored under a two-level directory prefix (2 + 2 hex characters)
-derived from the SHA-256 checksum of the raw content bytes:
+- Rules decide which payloads move, by content type and size.
+  They sit in the configuration of the tool whose output they store, beside the
+  size limit of [RFD 115]:
 
-```
-.jp/
-  blobs/
-    a1/
-      b2/
-        c3d4e5f6789...abc.blob.gz
-    fe/
-      dc/
-        0123456789...xyz.blob.gz
-```
+  ```toml
+  [conversation.tools.'*'.blobs]
+  store = [
+    { types = ["image/*"], over = "10KB" },
+    { types = ["text/*"], over = "20KB" },
+  ]
+  
+  [conversation.tools.fs_read_file.blobs]
+  store = [{ over = "64KB" }]
+  ```
 
-The 4-character prefix provides 65,536 directory buckets (256 × 256), giving
-headroom for long-lived workspaces with heavy tool use.
-Each `.blob.gz` file holds the gzip-compressed raw bytes without base64 encoding
-or JSON wrapping.
-The filename checksum is also the integrity check: verifying a blob only
-requires hashing its decompressed bytes and comparing the digest.
+- With no rule set, a payload over 4 KiB becomes a blob, whatever its type.
 
-### Gzip compression
+- A `--local` conversation keeps its blobs in the user-local store, as it keeps
+  its other files.
 
-Gzip-compressing blobs on disk serves two purposes:
+- A projected conversation committed to a VCS needs its blobs in `.jp/blobs/`
+  committed with it.
+  `jp conversation show --files <id>` prints every path the conversation depends
+  on, `events.json` and its blob files, for the user to pass to their VCS:
 
-1. **Search opacity.** Compressed files do not match plain-text searches in
-   `rg`, `grep`, or editor search-and-replace.
-   Base64 encoding in `events.json` served the same purpose; gzip preserves that
-   property when payloads live in standalone files.
+  ```sh
+  git add $(jp conversation show --files <id>)
+  ```
 
-2. **Size reduction.** Text payloads such as source code and tool output
-   typically compress by 60-80% with gzip, which reduces repository growth when
-   blobs are committed to Git for team sharing.
+- `jp doctor` lists references whose blob is missing and blobs that nothing
+  references.
 
-### Always external
+- Commands that show content, such as `jp conversation print`, behave as before.
 
-Every content payload is written to the blob store regardless of size: a 16-byte
-`"check succeeded"` tool response is stored as a blob just like a 500KB source
-file.
+### Blobs and references
 
-Externalizing all payloads avoids size-threshold branching in serialization and
-keeps inline content out of `events.json` entirely:
-
-- **Copy-pasting conversation history.** Shared excerpts never include inline
-  payloads that waste space or leak sensitive file contents.
-- **Future search-over-history tools.** History searches never pull raw payload
-  bytes into the LLM context window when only metadata is needed.
-
-A gzip-compressed 16-byte string takes ~36 bytes on disk and one inode, so a
-single unconditional code path outweighs the negligible storage overhead.
-
-### Content representation in `events.json`
-
-Content payloads in `events.json` are wrapped in a `content` object that
-supports three variants:
-
-**Blob reference** (JP's default for all writes):
-
-```json
-{
-  "type": "resource",
-  "resource": {
-    "uri": "file:///project/src/main.rs",
-    "mimeType": "text/x-rust",
-    "content": {
-      "$blob": "a1b2c3d4e5f6789...abc",
-      "size": 12345
-    }
-  }
-}
-```
-
-The `$blob` field contains the SHA-256 hex digest.
-The `size` field records the uncompressed content size in bytes, enabling
-display and token estimation without reading the blob.
-
-**Inline text** (for user hand-edits):
-
-```json
-{
-  "type": "resource",
-  "resource": {
-    "uri": "file:///project/src/main.rs",
-    "mimeType": "text/x-rust",
-    "content": {
-      "text": "fn main() {}"
-    }
-  }
-}
-```
-
-**Inline binary** (base64-encoded, for user hand-edits of binary content):
-
-```json
-{
-  "type": "resource",
-  "resource": {
-    "uri": "file:///project/logo.png",
-    "mimeType": "image/png",
-    "content": {
-      "blob": "<base64-encoded data>"
-    }
-  }
-}
-```
-
-The same three variants apply to `ContentBlock::Text` tool responses:
-
-```json
-{
-  "type": "text",
-  "content": {
-    "$blob": "fe98dc0123456789...xyz",
-    "size": 847
-  }
-}
-```
-
-Or after a user hand-edit:
-
-```json
-{
-  "type": "text",
-  "content": {
-    "text": "cargo check returned without errors"
-  }
-}
-```
-
-The `content` object always contains exactly one discriminant key: `$blob`,
-`text`, or `blob`.
-Deserialization maps these to `BlobContent::Ref`, `ResourceContent::Text`, and
-`ResourceContent::Blob` respectively.
-
-#### Why inline variants matter
-
-Users hand-edit `events.json` to repair conversations; for example, turning a
-failed tool call into a success requires editing both `is_error` and the
-response payload.
-Without inline variants, the user would have to gzip-compress the replacement
-payload and name the file after its SHA-256 digest.
-The `text` and `blob` variants let users write payloads directly in
-`events.json`.
-
-Inline variants are an input convenience, not an output format: JP deserializes
-them normally and externalizes them to `$blob` references on the next write
-(such as when the conversation advances).
-For backward compatibility, the deserializer also accepts pre-blob-store events
-without a `content` wrapper, reading bare `text` strings and base64 `blob`
-fields as inline content.
-
-### What stays in `events.json`
-
-`events.json` remains the source of truth for conversation structure.
-It retains all metadata (URIs, MIME types, checksums, tool call IDs, question
-blocks, annotations, config deltas, and turn boundaries), omitting only raw
-content payloads so the file stays small and fast to parse regardless of
-referenced payload volume.
-
-### Cross-conversation sharing
-
-All conversations in a storage location share a single blob store.
-Because blobs are content-addressed, two conversations that attach the same file
-(identical bytes and SHA-256 digest) share one blob on disk without extra
-deduplication logic.
-
-JP maintains an independent blob store in each of its two storage locations:
-
-- **Workspace storage** (`.jp/` in the project directory): conversations shared
-  with the team via Git, with blobs at `.jp/blobs/`.
-  Blobs must be committed alongside `events.json`; without them, `$blob`
-  references dangle and teammates cannot read, continue, or fork the
-  conversation.
-
-- **User-local storage** (`~/.local/share/jp/workspace/<project>/` or the
-  platform equivalent): private conversations not committed to Git, with blobs
-  in that directory's `blobs/` subdirectory.
-
-Deduplication happens within each store, not across them.
-Sharing blobs between workspace and user-local storage is a non-goal because the
-two locations have different visibility and ownership rules.
-
-#### Viewing content
-
-`jp conversation print` resolves `$blob` references transparently and renders
-file contents and tool responses inline rather than printing checksums.
-
-#### Selective VCS staging
-
-Because workspace conversations share `.jp/blobs/`, staging a single
-conversation requires knowing which blobs it references.
-`jp conversation show --files <id>` prints every filesystem path a conversation
-depends on (`events.json` and its referenced blob files) so users can pipe the
-list to their VCS:
-
-```sh
-git add $(jp conversation show --files <id>)
-hg add $(jp conversation show --files <id>)
-```
-
-JP stays VCS-agnostic: it outputs paths, and the user's toolchain consumes them.
-
-### Lazy loading
-
-Blob content is read from disk only when needed, primarily when building the LLM
-request for the provider.
-Metadata-only operations (listing conversations, displaying titles, forking,
-inspecting event structure, or reading a resource's URI, MIME type, and
-checksum) use `events.json` alone and never touch the blob store.
-
-Deserialization produces a lazy wrapper instead of eagerly reading blobs:
+A **blob** is an immutable sequence of bytes stored under the SHA-256 digest of
+those bytes.
+A **blob reference** is that digest and the size of the content:
 
 ```rust
-/// Content that may be loaded lazily from the blob store.
-pub enum BlobContent {
-    /// Content loaded in memory.
-    Loaded(Vec<u8>),
-    /// Reference to content in the blob store, not yet loaded.
-    Ref {
-        checksum: String,
-        size: u32,
-    },
+// jp_content
+pub struct BlobRef {
+    /// SHA-256 of the content.
+    pub digest: Digest,
+    /// Size of the content in bytes, uncompressed.
+    pub size: u64,
 }
 ```
 
-`ResourceContent` and `ContentBlock::Text` wrap `BlobContent` internally.
-The SHA-256 checksum is computed once on write and exposed on `BlobContent::Ref`
-for any consumer that needs content identity; callers that need the raw bytes
-call a `resolve` method, which reads and decompresses the blob on first access.
+In stored JSON, a payload field holds either its inline value or a reference:
 
-### Writing blobs
+```json
+[
+  {
+    "type": "text",
+    "text": "<base64 text>"
+  },
+  {
+    "type": "text",
+    "text": {
+      "$blob": "fe98dc0123456789...",
+      "size": 48211
+    }
+  },
+  {
+    "type": "image",
+    "mimeType": "image/png",
+    "data": {
+      "$blob": "a1b2c3d4e5f67890...",
+      "size": 1204331
+    }
+  }
+]
+```
 
-When JP writes an event with content payloads (a `ChatRequest` with resources or
-a `ToolCallResponse` with content blocks):
+The field keeps the name MCP gives it (`text`, `data`, `blob`) in both forms.
+The inline form is the JSON that [RFD 142] defines, and a reference replaces
+only the value.
+`size` lets display and size estimates work without reading the blob.
 
-1. Compute the SHA-256 digest of each payload's raw bytes.
-2. Check whether `blobs/<prefix>/<hash>.blob.gz` already exists in the
-   conversation's blob store (workspace or user-local); if so, skip the blob
-   write.
-3. If the blob is missing, gzip-compress the raw bytes to a temporary file in
-   the target leaf directory and atomically rename it to
-   `blobs/<prefix>/<hash>.blob.gz`.
-   Because POSIX rename is atomic, readers never observe a partially written
-   blob.
-4. Write `events.json` with `$blob` references.
+### Which payloads become blobs
 
-If JP crashes after step 3 but before step 4, the unreferenced file is an
-orphaned blob that the garbage collector cleans up on a later run.
+Rules decide, one payload at a time.
+A rule selects payloads by type and names a size:
 
-### Lock-free concurrency
+| Key     | Selects                                                         |
+| ------- | --------------------------------------------------------------- |
+| `types` | Payloads whose MIME type matches a pattern, as in [RFD 147] |
+| `over`  | Payloads larger than this size                                  |
 
-Because blobs are immutable and content-addressed, the store needs no locks:
+A rule without `types` matches every type.
+A payload becomes a blob when it is larger than the `over` of the rule that
+decides for it, and stays inline otherwise.
 
-- **Concurrent writes of the same checksum** produce identical bytes.
-  One process wins the atomic rename and the other cleans up its temporary file,
-  leaving a valid blob either way.
-- **Reads during writes** either miss the path before the atomic rename or read
-  the complete file after it, never partial bytes.
-- **GC races** are the only hazard: a garbage-collection sweep can delete a
-  newly written blob before `events.json` records its reference.
-  To prevent data loss, the write path verifies that the blob still exists after
-  writing `events.json` and re-creates it if the sweep removed it.
-  At worst, a race causes one redundant write.
+Rules live in the configuration of what produces the content, and there is no
+list for the conversation as a whole:
 
-### Garbage collection
+| List                                    | Applies to                                     |
+| --------------------------------------- | ---------------------------------------------- |
+| `conversation.tools.<name>.blobs.store` | Responses to calls of that tool                |
+| `conversation.tools.'*'.blobs.store`    | Responses to calls of a tool that sets no list |
 
-Orphaned blobs accumulate when conversations are deleted, forked (dropping
-earlier references), or compacted (removing turns).
-On every invocation, JP runs a background task on its existing task
-infrastructure to sweep each storage location (workspace and user-local)
-independently:
+A tool that sets no list inherits the `'*'` list, as it inherits `run`.
+The first rule in the list whose `types` match decides.
+A payload no rule matches becomes a blob when it is over 4 KiB, whatever its
+type.
 
-1. Scan every conversation's `events.json` in the storage location and collect
-   all referenced checksums into a `HashSet`.
-2. List all blob files in that location's `blobs/` directory.
-3. Delete any blob whose checksum is not in the `HashSet`.
+- **Types.** A payload has the MIME type its block declares.
+  A block that declares none is `text/plain` when it holds text and
+  `application/octet-stream` otherwise, as under [RFD 147].
+- **Tools of every kind.** Storing a response is the Host's decision, so the
+  rules apply to built-in, local, MCP, and command plugin tools alike.
+  The file that defines a tool can carry its rules with the rest of its
+  configuration.
+- **Finding the tool.** A tool call response does not name its tool; the request
+  with the same ID does.
+  A tool the configuration no longer names follows the `'*'` list.
+- **Small binary payloads stay inline.** An icon or a short PDF under the limit
+  is base64 in `events.json`, and is written wherever `events.json` is.
+- **Inline text keeps the base64 encoding it has today**, so a script that
+  decodes `events.json` reads it as before.
+  A payload behind a reference is in a blob file.
+- **Attachment handlers have no configuration of their own yet**, so an attached
+  resource follows the defaults.
+  A handler that gains configuration gains a `blobs.store` list for the
+  resources it resolved; a resource's URI scheme names its handler.
+  A reference does not record which rule produced it, so that changes no stored
+  format.
 
-Because `events.json` holds only metadata, a full sweep is cheap: in a workspace
-with 100 conversations and 1,000 blobs, reading 100 small JSON files and
-scanning 1,000 filenames takes only milliseconds and finishes in the background
-during an LLM query.
-This avoids a manual `jp gc` command, reference-count state, or incremental
-cursor tracking.
+The default trades files against bytes, and applies to every type: size is what
+makes a payload costly inline, not its kind.
+Text is resolved every time a conversation loads (see below), so each stored
+text payload costs a file read per load.
+Short tool responses are most payloads by count and almost none of the bytes;
+keeping them inline keeps a load to one file plus the large payloads.
+
+#### The stored form follows the configuration
+
+Every write stores each payload in the form the rules select at that moment.
+After a rule changes, the next write of a conversation moves its payloads:
+
+| Stored as | Rules select | The write                                                        |
+| --------- | ------------ | ---------------------------------------------------------------- |
+| Inline    | A blob       | Stores the blob and writes a reference                           |
+| A blob    | Inline       | Writes the content inline, when a store on this machine holds it |
+| A blob    | Inline       | Writes the reference back, when none does                        |
+
+The write then removes a blob it no longer references, unless another
+conversation references it (see [Removing blobs](#removing-blobs)).
+JP does not change what a VCS has already recorded.
+
+The RFD that defines an event says which of its fields are payloads.
+`jp_conversation` exposes one visitor over the payload fields of a stream entry,
+and `jp_storage` uses it in both directions.
+The visitor is exhaustive over `EventKind`, as the field table in
+`jp_conversation::storage` is today, so adding an event kind forces a decision
+about its payloads.
+
+### Text loads with the stream, bytes load on demand
+
+A payload is in one of two states in memory:
+
+```rust
+// jp_content
+pub enum Payload<T> {
+    /// The content is in memory.
+    Loaded(T),
+    /// The content is in the blob store.
+    Stored(BlobRef),
+}
+```
+
+Text is a `Payload<String>` and binary content a `Payload<Vec<u8>>`.
+The two have different consumers, and the store treats them differently:
+
+- **Text** is resolved by the storage layer while it loads a conversation.
+  A text payload is `Loaded` whenever a store on this machine holds its blob,
+  and stays `Stored` only when none does.
+  Code that needs text as a string uses the text projection of [RFD 143], which
+  handles both states.
+- **Bytes** behind a reference stay `Stored` after a load, and inline bytes are
+  `Loaded`.
+  A consumer that needs bytes asks the storage layer to hydrate the payloads it
+  is about to use.
+  The consumers are few: building a provider request (after compaction is
+  applied, so only for content the request still holds), writing a file for the
+  user to open, exporting a conversation, and answering a plugin.
+
+`Payload` has no method that reads from disk.
+A reference is data, and reading it is an operation of the storage layer, which
+keeps `jp_content`, `jp_conversation`, and the provider adapters free of I/O.
+A payload that is still `Stored` after hydration is content this machine does
+not have (see [Missing blobs](#missing-blobs)).
+
+### The storage backend
+
+`jp_storage` gains a `BlobBackend` trait beside the backend traits of [RFD 073]:
+
+```rust
+pub trait BlobBackend: Send + Sync + Debug {
+    /// Store `bytes` where `placement` says, and return their digest.
+    fn put(&self, bytes: &[u8], placement: Placement) -> Result<Digest>;
+
+    /// Make an existing blob present where `placement` says, copying it from
+    /// the other store when needed. `false` when no store holds it.
+    fn place(&self, digest: &Digest, placement: Placement) -> Result<bool>;
+
+    /// Read a blob: the user-local store first, then the workspace store.
+    /// `None` when neither holds it.
+    fn get(&self, digest: &Digest) -> Result<Option<Vec<u8>>>;
+
+    /// Remove a blob from one store.
+    fn remove(&self, digest: &Digest, store: Store) -> Result<()>;
+
+    /// The digests one store holds.
+    fn list(&self, store: Store) -> Result<Vec<Digest>>;
+}
+
+/// The stores that hold a blob.
+pub enum Placement {
+    /// The user-local store.
+    Local,
+    /// The user-local store and the workspace store.
+    LocalAndWorkspace,
+}
+
+/// One blob store.
+pub enum Store {
+    /// The store in the User-Workspace Directory.
+    Local,
+    /// The store in `.jp/blobs/`.
+    Workspace,
+}
+```
+
+| Backend    | Behavior                                                     |
+| ---------- | ------------------------------------------------------------ |
+| Filesystem | The layout below                                             |
+| In-memory  | A map from digest to bytes; used by tests and `--no-persist` |
+| Null       | Stores nothing; `get` finds nothing                          |
+
+`PersistBackend::write` settles the blobs before it writes `events.json`:
+
+1. For each payload, choose its stored form from the rules.
+2. For each payload that is a blob, choose its placement: `Local` when the
+   conversation is written with `Projection::LocalOnly`, and `LocalAndWorkspace`
+   otherwise.
+3. `put` a loaded payload, and `place` a blob that is already referenced.
+4. Write `events.json` to each root the projection selects, with the same bytes.
+5. Remove the blobs the write no longer references (see [Removing
+   blobs](#removing-blobs)).
+
+A crash between the steps leaves an unreferenced blob, never a dangling
+reference.
+
+### On disk
+
+A blob lives under a two-level prefix taken from its digest:
+
+```txt
+blobs/
+  a1/
+    b2/
+      c3d4e5f6789...abc.blob.gz
+```
+
+The file holds the gzip-compressed content, with no base64 and no JSON around
+it.
+The file name is the integrity check: hash the decompressed bytes and compare.
+
+Blobs are gzip-compressed for two reasons:
+
+- **Search opacity.** A compressed file does not match a text search in `rg`,
+  `grep`, or an editor, which is what base64 in `events.json` is for today.
+- **Size.** Source code and tool output shrink by more than half.
+
+Binary payloads take the same path, so there is one file format.
+
+A blob is written to a temporary file in its directory and renamed into place.
+A `put` of content that already exists writes nothing.
+
+### Blobs follow conversations
+
+A conversation's durable copy is the user-local one, and its copy in `.jp/` is a
+Workspace Projection ([RFD 031]).
+Blobs work the same way: the user-local store holds every blob this machine has,
+and `.jp/blobs/` is a projection of the blobs that projected conversations
+reference.
+
+| Event                                   | Blob stores                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------- |
+| Read                                    | The user-local store, then `.jp/blobs/`                                         |
+| Write, `Projection::LocalOnly`          | Every referenced blob is present in the user-local store                        |
+| Write, `Projection::Projected`          | The same, and in `.jp/blobs/`                                                   |
+| Import of a workspace-only conversation | Its blobs are copied from `.jp/blobs/` to the user-local store                  |
+| `Storage::sync_projection`              | The same copy, for the blobs the synced files reference                         |
+| Projection turned off                   | Its blobs leave `.jp/blobs/`, unless another conversation there references them |
+| Conversation removed                    | Its blobs leave each root, unless another conversation there references them    |
+| Archive or unarchive                    | Nothing; references from archived conversations count                           |
+
+- **A read needs no rule for which copy is newer.** A digest names one content,
+  so either store's copy is the blob.
+- **Blobs reach the user-local store when their conversation does.** JP reads a
+  conversation from `.jp/` while that copy is the newer one or the only one
+  (`Storage::stream_dir`), and copies it to the user-local root on its first
+  write.
+  Until then its blobs are read from `.jp/blobs/`.
+- **A write copies in both directions.** A blob that arrived in `.jp/blobs/`
+  through a VCS is copied to the user-local store.
+  A blob `.jp/blobs/` lacks, as in a checkout that ignores the directory, is
+  copied back from the user-local store.
+- **A blob leaves a root with its last reference there.** [Removing
+  blobs](#removing-blobs) has the rule.
+- **A blob no store holds is skipped.** Its reference is written back unchanged.
+- **A workspace without user-local storage has one store**, `.jp/blobs/`.
+  Every blob is placed there.
+
+Content is deduplicated within a store, across all conversations in it.
+
+### Missing blobs
+
+A blob is missing when no store on this machine holds it: it was not committed,
+or it was deleted.
+
+- **The conversation still loads.** The payload stays `Stored`, text or bytes.
+
+- **Its reader gets a placeholder.** The text projection and the content mapping
+  of [RFD 143] give the payload one line of text: the block's placeholder with a
+  reason, and `[text: ...]` for text.
+
+  | Payload | Placeholder                                               |
+  | ------- | --------------------------------------------------------- |
+  | Image   | `[image: image/png, 1.2 MB, missing from the blob store]` |
+  | Text    | `[text: 48 KB, missing from the blob store]`              |
+
+- **A placeholder is never stored.** It is computed for a request or for display
+  and exists nowhere else.
+  The stored event keeps its reference, and a write puts the reference back
+  unchanged.
+
+- **The content returns with the blob.** The next load that finds the blob
+  resolves it.
+
+- **JP says so.** A command that reads a missing blob reports it once, on
+  stderr, and points at `jp doctor`, which lists every missing blob with its
+  conversation, its digest, and the path it was expected at.
+
+What the model writes after it reads a placeholder is recorded as any response
+is.
+A missing blob is not a validation failure: the conversation stays in the
+conversation index.
+
+### Readers outside the CLI
+
+- **Command plugins.** The host's `read_events` response carries text resolved
+  where this machine holds its blob, and references otherwise.
+  A new `read_blob` request takes a conversation and a digest and returns the
+  bytes; the host answers only for a digest that conversation references.
+- **`jp_ffi`.** The native app loads conversations through `jp_storage`, so text
+  arrives resolved, and `jp_ffi` exposes the same blob read.
+- **Hand edits.** A user repairing `events.json` writes a payload inline.
+  JP reads it and moves it into the store on the next write if the rule selects
+  it.
+
+### Compatibility
+
+**Existing conversations need no migration.** A payload written inline is always
+valid, whatever its size.
+A conversation with no references loads without the store being read.
+Its payloads take the form its rules select the next time it is written, for the
+fields its events declare as payloads; until then it stays as it is.
+
+**An older build refuses a conversation that has references.** Blob references
+are a required addition under [RFD 144], named `blobs`.
+A conversation that holds a reference names `blobs` in a `format` entry, and a
+build that does not implement it stops with a message that says so.
+A build from before [RFD 144] fails on the reference itself, which is an object
+where it expects a string.
+Either way, it cannot write the conversation back, so it cannot drop a reference
+or leave one without its blob.
+
+**Finding references never requires understanding an event.** A removal and `jp
+doctor` find references by walking the stored JSON for `$blob` objects, without
+loading events.
+A reference inside an entry this build cannot read, such as one a newer `jp`
+wrote, still protects its blob.
+
+### Concurrency
+
+Blobs are immutable and named by their content.
+Two writers of the same content produce the same bytes, and one rename wins.
+A reader sees no file or the whole file.
+
+Removal is the one operation that needs a lock.
+A write that re-uses a blob finds it present, stores nothing, and then writes
+its reference; a removal between those two steps would delete a blob that is
+about to be referenced.
+A workspace's blob stores therefore share one lock on a machine, named `blobs`
+and taken through the store-wide lock of `jp_storage` (`Storage::lock_store`):
+
+- A write holds it shared from its first `put` or `place` until its
+  `events.json` is on disk.
+- A removal holds it exclusively while it looks for references and deletes.
+
+Writes do not wait for each other.
+`Storage::lock_store` is exclusive today, so this adds a shared mode to it.
+
+### Removing blobs
+
+A blob is removed by the action that drops the last reference to it.
+Nothing removes blobs in the background.
+
+| Action                                              | Blobs it considers                     | Roots                       |
+| --------------------------------------------------- | -------------------------------------- | --------------------------- |
+| A conversation is removed                           | Every blob the conversation references | Each root that held it      |
+| A conversation's projection is turned off           | Every blob the conversation references | The workspace root          |
+| A write leaves out a reference the stored copy held | The blobs behind those references      | Each root the write reaches |
+
+The last row covers turns that were removed, events changed through `jp
+conversation edit`, and a payload that a rule moved inline.
+
+In each root, the action:
+
+1. Collects the references the conversation's stored copy holds before the
+   change.
+2. Makes the change: it writes `events.json`, or removes the conversation's
+   directory.
+3. Looks for each reference the change dropped in every other `events.json`
+   under the root's `conversations/` directory: live and archived conversations,
+   and ones JP cannot load.
+4. Removes the blobs that nothing references.
+
+Most writes drop nothing and stop after step 2.
+
+- **A root keeps a blob while any conversation in it references the blob.**
+  Turning projection off removes copies from `.jp/blobs/` only, and the
+  user-local store keeps them.
+- **A file that cannot be read stops the removal.** If an `events.json` in step
+  3 is not valid JSON, the action removes no blob in that root.
+- **A crash leaves a blob, never a dangling reference.** The change comes before
+  the removal, as `put` comes before `events.json` in a write.
+- **A change made outside JP is not seen.** A hand edit of `events.json`, or a
+  conversation directory that a VCS or the user deleted, leaves its blobs
+  behind.
+
+#### `jp doctor`
+
+`jp doctor` finds what those cases leave.
+It gains a blob section with two findings:
+
+| Finding              | Meaning                                                              | Fix                                                                      |
+| -------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| An unreferenced blob | A store holds a blob that no conversation in its root references     | `jp doctor --fix remove-unreferenced-blobs`                              |
+| A missing blob       | A conversation references a blob that no store on this machine holds | None; the report names the conversation, the digest, and the blob's path |
+
+Plain `jp doctor` reads and reports.
+A blob is removed only when the fix is named, as with its other fixes, and the
+fix removes nothing in a root that holds an `events.json` it cannot read.
+The checks live in `jp_storage` behind `RecoveryBackend`, beside the
+conversation checks.
 
 ## Drawbacks
 
-**Every content access requires a filesystem read.** Reading even a 16-byte
-`"check succeeded"` response requires opening and decompressing a file.
-Because blobs are resolved only when building LLM requests (not when listing
-conversations or reading metadata), this adds only microseconds per blob.
-
-**Inode overhead for small blobs.** Each unique payload consumes one inode and
-one directory entry, so a conversation with 500 distinct tool responses creates
-500 files.
-Modern filesystems handle this easily, though it uses more directory entries
-than a single `events.json`.
-
-**Git repository size.** Sharing workspace conversations requires committing
-`.jp/blobs/` to Git.
-Gzip compression (60-80% smaller for text) and cross-conversation deduplication
-reduce growth, but `.jp/blobs/` still grows over time in active workspaces.
-Teams that hit repository size limits can use Git LFS, though Git LFS
-integration is outside the scope of this RFD.
-
-**Full GC sweep scales linearly.** Every invocation reads `events.json` for all
-conversations in the store.
-That cost is negligible for typical workspaces (tens to a few hundred
-conversations), and if workspaces with thousands of conversations ever make the
-sweep slow, a reference-count index can be added without changing the on-disk
-blob format.
+- **Shared conversations carry binary files in a VCS.** A workspace that commits
+  conversations commits `.jp/blobs/` too, and a conversation with screenshots
+  adds them to the repository.
+  A `--local` conversation keeps all of its content out.
+- **Removing a blob changes files a VCS tracks.** A blob removed from
+  `.jp/blobs/` is a deletion for the user to commit, as the conversation's
+  directory is.
+- **Leftover blobs wait for the user.** A crash, a change made outside JP, or a
+  removal that was skipped leaves blobs that stay until `jp doctor --fix`
+  removes them.
+- **The blob stores have a lock.** A removal makes writes wait while it reads
+  the other conversations in its root.
+- **A load opens one file per stored text payload.** A long conversation with
+  hundreds of large tool responses reads hundreds of small files.
+- **Text lives in two places and has two states.** A reader of the stored format
+  handles an inline string and a reference in the same field, and code that
+  reads text in memory handles a payload that was not resolved.
+- **A projected conversation stores its blobs twice,** once in each root.
+- **The storage layer grows a trait** with three implementations.
 
 ## Alternatives
 
-### Size threshold for externalization
+### Store every payload as a blob
 
-Externalize only payloads above a size threshold (such as 4KB) and keep smaller
-payloads inline in `events.json`.
+An earlier version of this RFD stored every payload, down to a 16-byte tool
+response, so that `events.json` held no content and serialization had one path.
+Rejected because text is needed on every load: each small response becomes a
+file to open, and a conversation with two thousand tool calls becomes two
+thousand files.
+The objection to a threshold was a branch at every serialization site; with one
+place that moves payloads into the store, there is one branch.
 
-**Rejected because:** A threshold requires branching at every serialization and
-deserialization site, and small inline payloads still pollute copy-pasted
-excerpts and history searches.
-The minor storage savings do not justify the extra code paths.
+### Store only binary payloads
 
-### Uncompressed blob storage
+Rejected because large text has the same costs: a directory of attached source
+files is megabytes that every persist rewrites.
 
-Store blobs as uncompressed raw bytes.
+### Read through the content types
 
-**Rejected because:** Uncompressed text blobs match workspace-wide searches in
-`rg`, `grep`, and editor find-and-replace unless ignore rules are configured
-everywhere.
-Gzip keeps blobs opaque to text search tools at negligible CPU cost.
+The content types could hold a handle that reads its blob when first used.
+Rejected because it puts file I/O behind a method call in crates that have none,
+and makes every function that touches content fallible in a new way.
 
-### SQLite blob store
+### Resolve everything on load
 
-Store blobs in a SQLite database (such as `.jp/blobs.db`) with a `(checksum,
-content)` table.
+Rejected because image bytes would be read by every command that loads a
+conversation, and almost none of them use the bytes.
 
-**Rejected because:** The filesystem already provides deterministic O(1) lookup
-by checksum, atomic writes via temporary-file rename, and Git-friendly per-blob
-files.
-SQLite adds a dependency and a monolithic binary file that is harder to inspect,
-debug, and merge in Git, while the store only needs lookup by checksum.
+### Wrap payloads in a `content` object
 
-### Refcount-based garbage collection
+An earlier version wrote every payload as `"content": { "$blob": ... }`,
+`"content": { "text": ... }`, or `"content": { "blob": ... }`.
+Rejected because it changes the JSON of every content block away from the form
+[RFD 142] shares with MCP, for inline payloads as well as stored ones.
 
-Maintain a reference-count index tracking which conversations reference each
-blob, decrementing counts on deletion and removing blobs that reach zero.
+### Uncompressed blobs
 
-**Rejected for now because:** Metadata-only `events.json` files are small enough
-that a full sweep is fast without the crash-consistency complexity of keeping a
-separate reference-count index synchronized with `events.json`.
-A reference-count index can be added later if workspaces grow to thousands of
-conversations.
+Rejected because text blobs would match workspace-wide searches unless every
+tool is configured to ignore them.
 
-### Sidecar file per conversation
+### SQLite
 
-Store an append-only sidecar file alongside each conversation mapping checksums
-to payloads.
+Rejected because the filesystem already gives lookup by name, atomic writes, and
+one file per blob that Git can track and merge.
 
-**Rejected because:** Lookups require an O(n) linear scan, identical payloads
-are duplicated across conversations, and a text-framed sidecar still requires
-escaping or base64-encoding binary data.
+### Reference counting
+
+Rejected for now because a count has to be kept consistent with `events.json`
+across crashes, and reading the other conversations when a reference is dropped
+needs no state.
+OpenCode keeps a reference table and deletes a blob when its last reference is
+released (W-0g0vtm1); it does both in one database transaction, which JP does
+not have across `events.json` and the store.
+
+### A periodic sweep
+
+An earlier version of this RFD removed unreferenced blobs with a background task
+that ran at most once a day in each root.
+Rejected for three reasons:
+
+- It deleted files at a time unrelated to any command, some of them tracked by a
+  VCS.
+  JP changes stored data only when the user names the change (T-1n2tnwv).
+- A blob stayed for up to a day after the action that made it unneeded.
+- It protected a blob that was just written with an age rule, which did not
+  cover a write that re-uses an older blob.
+  The lock covers both.
+
+### A directory for each kind of blob
+
+`.jp/blobs/` could hold text and binary blobs in separate directories, for a VCS
+ignore rule to target.
+Rejected because it separates only those two kinds, leaves ignored copies on
+disk, and puts the choice in VCS configuration.
+A `--local` conversation keeps its content out of the workspace today, and
+[Future Work](#future-work) describes rules that select by type and size.
+
+### One rule list with a `tools` selector
+
+An earlier version kept every store rule in `conversation.blobs.store` and gave
+a rule a `tools` key.
+Rejected for three reasons:
+
+- Per-tool settings already live under `conversation.tools.<name>` and inherit
+  from `'*'`, as the size limit of [RFD 115] does.
+  A selector is a second way to name a tool.
+- The file that defines a tool could not carry the tool's own rule.
+- The first matching rule decides, and a list assembled from several
+  configuration files depends on the order they load in.
+
+### A rule list for the whole conversation
+
+`conversation.blobs.store` could hold rules for every payload, read after the
+lists of the payload's source.
+Rejected because nothing needs it: `conversation.tools.'*'` covers every tool,
+and the defaults cover attached resources until their handlers have
+configuration.
+It is a third place to look for one answer.
+The list can be added without a format change, when content is stored that has
+no source to configure, or when one rule has to cover tools and attachments
+together.
+
+### Always store binary payloads as blobs
+
+An earlier version did, whatever their size.
+Rejected because the store holds content with a type, and size is what makes a
+payload costly inline: a small icon, a short PDF, or a 100-byte file costs less
+in `events.json` than as a file to open.
+A rule with a lower `over` moves a type out of `events.json` from any size the
+user picks.
+
+### Fail the load when a text blob is missing
+
+An earlier version did, because text was a plain string in memory and a stand-in
+could have been written back over its reference.
+Rejected because it makes text that was not committed fatal on every other
+machine.
+A text payload that stays a reference in memory cannot be overwritten by its
+placeholder.
 
 ## Non-Goals
 
-- **Blob encryption.** Blobs are gzip-compressed without encryption;
-  workspace-level encryption is a separate concern.
+- **Deciding what is a payload.** Each RFD that defines an event names its
+  payload fields.
+- **Rules for attachment handlers.** Handlers have no configuration of their own
+  yet, and attached resources follow the defaults until they do.
+- **Removing content from VCS history.** JP changes its own files, and the
+  user's VCS is theirs to clean.
+- **Encryption.** Blobs are compressed, not encrypted.
+- **Git LFS.** Routing `.jp/blobs/` through large-file storage is left to the
+  user's repository configuration.
+- **Deduplication across stores or workspaces.**
+- **Streaming access.** A blob is read into memory whole.
+- **Files for terminal links.** A blob is compressed and has no file extension;
+  the link files of [RFD 137] remain a separate, disposable copy.
 
-- **Git LFS integration.** Integrating `.jp/blobs/` with Git LFS or other
-  large-file storage is deferred.
+## Future Work
 
-- **Deduplication across stores or workspaces.** Content addressing deduplicates
-  blobs within a single store; deduplicating across separate workspaces or
-  between workspace and user-local stores is out of scope.
+### Keeping part of a conversation out of the workspace
 
-- **Streaming blob access.** Blobs are read into memory in full, which fits
-  source files and tool output; streaming very large blobs (such as video or
-  large datasets) is out of scope.
+A projected conversation's blobs are all written to `.jp/blobs/`.
+A user who wants content kept out of the workspace makes the conversation local,
+with `--local`, `conversation.start_local`, or `jp conversation edit --local`.
+That keeps the whole conversation out.
+
+A later RFD can keep part of one out: rules that select payloads by type and
+size, whose blobs are written to the user-local store and not to `.jp/blobs/`.
+A machine that holds such a blob uses the content, and any other machine reads a
+placeholder, as it does for a missing blob.
+The reasons to want it are repository size and privacy: a screenshot can show a
+secret, and nothing scans images.
+W-0g0vtm1 describes the setting Entire has for this.
+
+It is left out because a local conversation covers the need, and three questions
+are open:
+
+- Whether the rules are set once for the conversation, per tool, or both.
+- Whether a reference records that its blob is kept local, so that removal and
+  other readers need not evaluate rules.
+- What a teammate's model is told in place of the content.
+
+It adds to this design without changing it:
+
+- **Reads and writes already handle a blob the workspace lacks**: the read finds
+  it in the user-local store, a machine without it reads a placeholder, and a
+  write puts the reference back unchanged.
+- **A mark on a reference is a required addition under [RFD 144]**, named in a
+  `format` entry.
+  Every build that reads references reads `format` entries, so a build without
+  the addition refuses the conversation and cannot copy the blob into the
+  workspace.
 
 ## Risks and Open Questions
 
-### Blob file count on resource-constrained filesystems
-
-Heavy tool use creates many small blob files, which on filesystems with tight
-inode limits (such as some ext4 configurations) could exhaust inodes before disk
-space.
-Default inode counts suffice for typical development workspaces; if inode
-pressure becomes a problem, a packed blob format (multiple blobs per file with
-an index) can replace individual files.
-
-### Concurrent writes from parallel conversations
-
-Parallel conversations ([RFD 020]) may write blobs concurrently.
-Content addressing and atomic POSIX renames from temporary files make concurrent
-writes safe: identical checksums produce identical files, and the 65,536-bucket
-directory fanout minimizes contention across distinct checksums.
-
-### GC race with in-progress writes
-
-A background GC sweep can delete a newly written blob before `events.json`
-records its `$blob` reference.
-To mitigate this, the write path verifies that the blob exists on disk and
-re-creates it if missing; because blobs are immutable and content-addressed,
-re-creating the file produces identical bytes.
-
-### Migration from inline conversations
-
-Because the deserializer accepts both inline payloads and `$blob` references,
-existing conversations continue to work without an upfront migration.
-Payloads can be extracted into the blob store either automatically on the next
-conversation write or via a dedicated `jp migrate-blobs` command, while both
-formats coexist on disk.
+- **The 4 KiB default** is a starting value.
+  It trades files per load against bytes left in `events.json`.
+- **Key names and the fix name are provisional.**
+- **Text outside the text projection.** Code that reads a text payload directly
+  has to handle a reference.
+- **Uncommitted blobs and branch switches.** A conversation committed without
+  its blobs loads on every machine, with placeholders where the author had
+  content.
+  `jp conversation show --files` and `jp doctor` are the guards; a check at
+  commit time is possible later.
+- **A write checks each referenced blob's presence** in the stores its placement
+  names.
+  A reference index can replace the checks if measurements call for it.
+- **A removal reads every other conversation in its root**, to find which blobs
+  one of them still references, and holds the lock while it does.
+  Most writes drop no reference and skip it.
+  A reference index can replace the scan.
+- **An unreadable conversation stops removals in its root.** Unreferenced blobs
+  accumulate until it is repaired or removed, which costs disk space and cannot
+  lose content.
+- **File counts.** Heavy use creates many small files.
+  A packed format can replace one file per blob without changing references.
+- **Existing conversations** load as they are and move their payloads on their
+  next write, which is one large write per conversation.
 
 ## Implementation Plan
 
-### Phase 1: Blob store and write path
+### Phase 1: References in the content types
 
-Create the `.jp/blobs/` directory layout, implement gzip-compressed SHA-256 blob
-writes to `<prefix>/<hash>.blob.gz`, introduce the `BlobContent` lazy type, and
-update `events.json` serialization to emit `$blob` references for all content
-payloads.
+Add `BlobRef` and `Payload` to `jp_content`, give text and binary payload fields
+the two states, and read and write the reference form in stored JSON.
+Nothing produces a reference yet.
+Depends on [RFD 142] Phase 3.
 
-This phase can merge independently; existing conversations with inline content
-continue to load through the backward-compatible deserializer.
+### Phase 2: The backend
 
-### Phase 2: Lazy deserialization
+Add `BlobBackend` with its filesystem, in-memory, and null implementations: the
+directory layout, compression, atomic writes, and placement.
+This phase can be merged independently.
 
-Update `events.json` deserialization to parse `$blob` fields into
-`BlobContent::Ref` values, and implement the `resolve` method to read and
-decompress blobs on first access.
+### Phase 3: Persist and load
 
-Depends on Phase 1.
+Add the payload visitor to `jp_conversation`, and store payloads by the default
+rules in `PersistBackend::write`.
+Resolve text in `LoadBackend`, add hydration for bytes, and add the placeholder
+for a missing blob.
+Place blobs on every write, and copy them when a workspace-only conversation is
+imported and in `Storage::sync_projection`.
+Write the `blobs` requirement ([RFD 144]) when a conversation gains its first
+reference.
+Depends on Phases 1 and 2.
 
-### Phase 3: Background garbage collection
+### Phase 4: Rules
 
-Implement the background GC sweep (scan conversations, build the referenced
-checksum set, delete orphaned blobs) and register it in JP's task infrastructure
-to run on every invocation.
+Add the `blobs.store` list on a tool's configuration and on the `'*'` defaults.
+Depends on Phase 3.
 
-Depends on Phase 2.
+### Phase 5: Removal and `jp doctor`
 
-### Phase 4: Migration tooling
+Add `remove` and `list` to `BlobBackend`, a shared mode to the store-wide lock,
+and the `blobs` lock.
+Remove blobs when a conversation is removed, when its projection is turned off,
+and when a write drops a reference.
+Add the two blob findings and the `remove-unreferenced-blobs` fix to `jp
+doctor`.
+Depends on Phase 3.
 
-Implement optional migration that extracts inline payloads from existing
-`events.json` files into the blob store and rewrites them as `$blob` references,
-either automatically on the next conversation write or via `jp conversation
-migrate`.
+### Phase 6: Other readers
 
-Depends on Phase 2.
+Add the plugin `read_blob` request, the `jp_ffi` blob read, and `jp conversation
+show --files`.
+Depends on Phase 3.
+
+### Phase 7: Attached resources
+
+Declare the payload fields of a chat request's resources to the payload visitor,
+so the snapshots [RFD 065] records inline follow the default rules.
+A snapshot stored inline takes the form the rules select the next time its
+conversation is written.
+Depends on Phase 3 and [RFD 065] Phase 3.
 
 ## References
 
-- [RFD 065: Typed Resource Model for Attachments][RFD 065]: defines the
-  `Resource` type whose payloads this RFD externalizes, and identifies inline
-  payload bloat as the motivating problem.
-- [RFD 058: Typed Content Blocks for Tool Responses][RFD 058]: defines the
-  `ContentBlock` and `Resource` types whose payloads this RFD externalizes.
-- [RFD 036: Conversation Compaction][RFD 036]: drops old turns during
-  compaction, which can orphan blobs that garbage collection cleans up.
-- [RFD 020: Parallel Conversations][RFD 020]: introduces concurrent conversation
-  writes, which remain safe in a content-addressed blob store.
+- [RFD 031]: Durable conversation storage and workspace projection.
+- [RFD 065]: Resource snapshots, whose content is a payload.
+- [RFD 067]: Resource deduplication, which matches on blob digests.
+- [RFD 073]: The storage backend traits.
+- [RFD 115]: Bounded tool output, which wants full output kept somewhere.
+- [RFD 118]: Provider replay payloads.
+- [RFD 137]: Link files.
+- [RFD 141]: Images in tool call responses.
+- [RFD 142]: The content types that hold payloads.
+- [RFD 144]: Stored format compatibility, and the `format` entry.
+- [RFD 147]: Resource compaction, whose `types` and `over` selectors the rules
+  reuse.
+- W-0g0vtm1: How other harnesses store image bytes and share sessions.
+- T-1n2tnwv: Why JP changes stored data only when the user names the change, and
+  where `jp doctor` comes from.
 
-[RFD 020]: 020-parallel-conversations.md
-[RFD 036]: 036-conversation-compaction.md
-[RFD 058]: 058-typed-content-blocks-for-tool-responses.md
+[RFD 031]: 031-durable-conversation-storage-with-workspace-projection.md
 [RFD 065]: 065-typed-resource-model-for-attachments.md
 [RFD 067]: 067-resource-deduplication-for-token-efficiency.md
+[RFD 073]: 073-layered-storage-backend-for-workspaces.md
+[RFD 115]: 115-bounded-tool-output.md
+[RFD 118]: 118-provider-response-artifacts.md
+[RFD 137]: 137-stable-storage-for-link-files.md
+[RFD 141]: 141-images-in-tool-call-responses.md
+[RFD 142]: 142-shared-content-model.md
+[RFD 143]: 143-content-blocks-in-the-conversation-stream.md
+[RFD 144]: 144-stored-conversation-format-compatibility.md
+[RFD 147]: 147-resource-compaction-policy.md

@@ -5,6 +5,7 @@
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2025-07-17
 - **Supersedes**: [RFD 036]
+- **Extended by**: [RFD 147]
 - **Summary**: Compacts conversations non-destructively by appending overlay
   events that project a reduced view to the LLM without mutating stored history.
 
@@ -865,6 +866,21 @@ Composable rules with per-type policies handle both.
   conversations, turns without tool calls, and interrupted turns, following the
   existing `fork --last` implementation.
 
+- **Attached resources and the compacted view.** [RFD 065] resolves a declared
+  attachment only if its URI is absent from the conversation stream, and checks
+  the stored stream.
+  A resource that a compaction summarized or stripped is therefore not resolved
+  again, although the LLM no longer sees it.
+  Checking the compacted view instead is the intended end state.
+
+- **Replayed reasoning in kept turns.** Claude models with preserved thinking
+  check each replayed `thinking` block against the content before it ([prefix
+  checks][anthropic-prefix]).
+  A summary or a stripped tool call changes that content, so the reasoning of
+  the turns after it is no longer accepted.
+  Reasoning before the first affected turn stays valid.
+  Anthropic's advice is to compact rarely and in large steps.
+
 - **Config delta preservation.** `ConversationStream` interleaves `ConfigDelta`
   events with conversation events.
   The projection layer must preserve config deltas so compacting a range never
@@ -963,6 +979,9 @@ Can proceed in parallel with Phases 3 and 4.
 [RFD 011]: 011-system-notification-queue.md
 [RFD 034]: 034-inquiry-specific-assistant-configuration.md
 [RFD 036]: 036-conversation-compaction.md
+[RFD 065]: 065-typed-resource-model-for-attachments.md
+[RFD 147]: 147-resource-compaction-policy.md
 [anthropic-compaction]: https://docs.anthropic.com/en/docs/build-with-claude/compaction.md
+[anthropic-prefix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
 [openai-compaction]: https://developers.openai.com/api/docs/guides/compaction.md
 [paper]: https://arxiv.org/abs/2505.06120

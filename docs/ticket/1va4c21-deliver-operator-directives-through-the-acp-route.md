@@ -9,6 +9,7 @@
 - **Label**: relevant-rfd=105
 - **Label**: relevant-rfd=110
 - **Label**: type=task
+- **Parent**: T-1xt7t6v
 
 RFD 105 delivers system prompt and tool changes as positional directives so the
 prompt cache survives them.
