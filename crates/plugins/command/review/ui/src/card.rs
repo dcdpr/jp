@@ -179,6 +179,11 @@ where
             .child(format!("Resolved {}.", text::time(at)))
     });
     let buttons = act.map(|act| buttons(&comment, act));
+    let changes: Vec<Option<AnyView>> = comment
+        .replies
+        .iter()
+        .map(|sent| change_link(nav, here, &comment, sent))
+        .collect();
 
     (
         header()
@@ -197,9 +202,10 @@ where
         comment
             .replies
             .into_iter()
-            .map(|sent| reply(sent, false))
+            .zip(changes)
+            .map(|(sent, change)| reply(sent, false, change))
             .collect::<Vec<_>>(),
-        comment.draft_reply.map(|draft| reply(draft, true)),
+        comment.draft_reply.map(|draft| reply(draft, true, None)),
         resolved,
         buttons,
     )
@@ -313,9 +319,33 @@ fn on(comment: &Comment, quoted: bool) -> Option<AnyView> {
     }
 }
 
-/// A reply under a comment; `draft` for the reviewer's reply the next pass
-/// sends.
-fn reply(reply: Reply, draft: bool) -> impl RenderHtml {
+/// Where `sent`, a reply to `comment`, says it made its change, as a link to
+/// that file in the version it stands in; `None` when the change is in the
+/// comment's own file, which draws it in place ([`layout::changed_elsewhere`]).
+fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> Option<AnyView> {
+    let change = sent.change.as_ref()?;
+    let path = layout::changed_elsewhere(comment, change)?;
+    let placed = change.anchor.projected.as_ref();
+    let range = placed
+        .and_then(|placed| placed.range.as_deref())
+        .or(change.anchor.range.as_deref());
+    let to = Route::Review(ReviewView {
+        file: Some(path.to_owned()),
+        version: Some(placed.map_or(change.anchor.version, |placed| placed.version)),
+        changes: None,
+        ..here.clone()
+    });
+
+    Some(
+        p().class("mt-1 text-xs text-muted")
+            .child(link(nav, to, widget::LINK, text::change_at(path, range)))
+            .into_any(),
+    )
+}
+
+/// A reply under a comment, with where it says its change is, `change`; `draft`
+/// for the reviewer's reply the next pass sends.
+fn reply(reply: Reply, draft: bool, change: Option<AnyView>) -> impl RenderHtml {
     let role = match reply.role {
         Role::Reviewer => "reviewer",
         Role::Assistant => "assistant",
@@ -339,6 +369,7 @@ fn reply(reply: Reply, draft: bool) -> impl RenderHtml {
                     draft.then(|| span().class(status_mark(Status::Draft)).child("draft")),
                 )),
             div().class("jp-body").inner_html(reply.body_html),
+            change,
         ))
 }
 

@@ -7,12 +7,9 @@
 # carries it into a conversation that holds no entry for the plugin. A pass the
 # review server starts has no terminal to ask for approval at, so a conversation
 # without this setting runs its passes without the review tools.
+#
+# It holds the run policy alone. The plugin's options live in `.jp/config.toml`:
+# a pass forwards the options its server runs with, and options here would
+# override them in every conversation the skill reaches.
 [plugins.command.review]
 run = "allow"
-
-# Replies and comments the assistant writes through the `review_*` tools are
-# attributed to `jp`. Every pass runs under `skill/review.toml`, which holds the
-# instructions for a review and enables its tools.
-[plugins.command.review.options]
-assistant = "jp"
-cfg = ["skill/review"]

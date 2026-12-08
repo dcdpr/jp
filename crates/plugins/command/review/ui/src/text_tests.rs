@@ -79,6 +79,27 @@ fn the_change_to_an_outdated_comments_text_says_when_and_how() {
 }
 
 #[test]
+fn a_change_in_another_file_says_where() {
+    assert_eq!(
+        change_at("docs/b.md", Some("3:21-3:29")),
+        "Changed in docs/b.md, line 3"
+    );
+    assert_eq!(
+        change_at("docs/b.md", Some("3")),
+        "Changed in docs/b.md, line 3"
+    );
+    assert_eq!(
+        change_at("docs/b.md", Some("3-5")),
+        "Changed in docs/b.md, lines 3-5"
+    );
+    assert_eq!(
+        change_at("docs/b.md", Some("3:2-5:4")),
+        "Changed in docs/b.md, lines 3-5"
+    );
+    assert_eq!(change_at("docs/b.md", None), "Changed in docs/b.md");
+}
+
+#[test]
 fn the_conversation_a_review_is_bound_to_is_named() {
     assert_eq!(
         conversation("jp-c17629384710"),

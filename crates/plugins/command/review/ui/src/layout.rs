@@ -30,7 +30,7 @@
 
 use std::ops::RangeInclusive;
 
-use jp_review_api::{Approval, Comment, Heading, ReadUntil, Status};
+use jp_review_api::{Approval, ChangeSite, Comment, Heading, ReadUntil, Status};
 
 use crate::{
     actions,
@@ -127,6 +127,18 @@ pub fn pointed<'a>(comment: &'a Comment, file: &str) -> Option<([usize; 2], &'a 
 
         Some((bytes, change.excerpt.as_deref().unwrap_or_default()))
     })
+}
+
+/// The file a reply's change is in, when the card of `comment` has to say so:
+/// the change is in another file than the comment's, where the comment's page
+/// can't draw it in place.
+///
+/// `None` for a reply naming no change, or a change in the comment's own file.
+#[must_use]
+pub fn changed_elsewhere<'a>(comment: &Comment, change: &'a ChangeSite) -> Option<&'a str> {
+    let path = change.anchor.path.as_deref()?;
+
+    (comment.anchor.path.as_deref() != Some(path)).then_some(path)
 }
 
 /// The comments the panel lists on the page of `file`, by their index in

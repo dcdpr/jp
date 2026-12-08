@@ -217,6 +217,20 @@ fn a_comment_on_changed_text_sits_where_its_reply_points() {
     assert_eq!(passage(&stale, "a.md"), Some([20, 80]));
 }
 
+/// A change in the comment's own file is drawn in place, and one in another
+/// file, where the comment's page can't draw it, is named on the card.
+#[test]
+fn a_change_in_another_file_is_named_on_the_card() {
+    let here = pointing(comment(Some("a.md"), Some("2"), None), Some([22, 26]));
+    let there = pointing(comment(Some("b.md"), Some("2"), None), Some([22, 26]));
+    let review = pointing(comment(None, None, None), None);
+    let change = |comment: &Comment| comment.replies[0].change.clone().unwrap();
+
+    assert_eq!(changed_elsewhere(&here, &change(&here)), None);
+    assert_eq!(changed_elsewhere(&there, &change(&there)), Some("a.md"));
+    assert_eq!(changed_elsewhere(&review, &change(&review)), Some("a.md"));
+}
+
 /// The message box under Send, or a composer in the comments or a sheet, leaves
 /// the file's text to select and comment on.
 #[test]

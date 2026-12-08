@@ -7,10 +7,12 @@
 //!
 //! A [`Range`] is the part of a file a comment is about, and [`Text`] reads it
 //! out of one version of the file.
-//! Every diff here compares lines by [`compared`]: runs of whitespace between
-//! two words count as one space, so a table whose columns were padded again to
-//! a new width keeps every row whose cells didn't change.
-//! Indentation and trailing whitespace compare exactly.
+//! Every diff here compares lines by [`compared`]: on a table row, a line that
+//! starts and ends with `|`, runs of whitespace between two words count as one
+//! space, so a table whose columns were padded again to a new width keeps every
+//! row whose cells didn't change.
+//! Every other line, and the indentation and trailing whitespace of a row,
+//! compare exactly: a change of spacing inside a string literal is an edit.
 //!
 //! [`LineMap`] carries a range from one version to another through a line diff:
 //! the range moves with its lines when every line it covers is unchanged, line
@@ -330,9 +332,14 @@ fn occurrences(haystack: &str, needle: &str) -> Vec<usize> {
     found
 }
 
-/// `line` as the diffs compare it: each run of whitespace between two words as
-/// one space, its indentation, trailing whitespace, and line ending as written.
+/// `line` as the diffs compare it: on a table row, a line whose text starts and
+/// ends with `|`, each run of whitespace between two words as one space, its
+/// indentation, trailing whitespace, and line ending as written; any other line
+/// as written.
 ///
+/// Only table rows are relaxed because a Markdown formatter pads them again
+/// whenever a column widens, while spacing elsewhere, in code above all, can be
+/// what changed.
 /// Trailing whitespace is kept because two trailing spaces end a Markdown line
 /// with a hard break.
 fn compared(line: &str) -> Cow<'_, str> {
@@ -343,7 +350,9 @@ fn compared(line: &str) -> Cow<'_, str> {
         return Cow::Borrowed(line);
     }
     let middle = &body[start..end];
-    if !middle.contains("  ") && !middle.contains(|c: char| c.is_whitespace() && c != ' ') {
+    let row = middle.len() >= 2 && middle.starts_with('|') && middle.ends_with('|');
+    let spaced = middle.contains("  ") || middle.contains(|c: char| c.is_whitespace() && c != ' ');
+    if !row || !spaced {
         return Cow::Borrowed(line);
     }
 

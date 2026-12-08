@@ -537,6 +537,52 @@ fn a_store_inside_the_workspace_is_held_to_the_access_policy() {
     );
 }
 
+/// A reply saying where its change is records the working tree as a version,
+/// whose blobs are new files in the store, so it needs `create` there.
+#[test]
+fn a_reply_that_records_a_version_needs_to_create_in_the_store() {
+    let (root, id, pass) = reviewed();
+    let inside = root.path().join("reviews");
+    drop(pass);
+    fs::rename(root.path().join(".user/review"), &inside).unwrap();
+    let _pass = Store::new(inside.clone()).lock_pass(id).unwrap().unwrap();
+    fs::write(
+        root.path().join("docs/a.md"),
+        "# Title\n\nThe server binds to loopback.\nBy default.\n",
+    )
+    .unwrap();
+    let without_create = |arguments: Value| {
+        let mut reply = call("reply", arguments, CONVERSATION);
+        reply.access = Some(json!({
+            "fs": [
+                { "lexical_path": "reviews", "read": true, "update": true },
+                { "lexical_path": "docs", "read": true }
+            ]
+        }));
+        run_with(root.path(), json!({ "dir": "reviews" }), &reply)
+    };
+
+    let pointing = without_create(json!({
+        "comment": format!("{id}#1"),
+        "verdict": "accept",
+        "body": "Fixed.",
+        "lines": "3"
+    }));
+    assert!(
+        matches!(&pointing, Outcome::Error { message, .. }
+            if message.starts_with("`reply` can't write to the review store: ")),
+        "{pointing:?}"
+    );
+    let review = Store::new(inside.clone()).peek(id).unwrap();
+    assert_eq!(review.latest().map(|latest| latest.number), Some(1));
+    assert_eq!(comment_of(&review, 1).replies, [] as [Reply; 0]);
+
+    let plain = without_create(
+        json!({ "comment": format!("{id}#1"), "verdict": "accept", "body": "Fixed." }),
+    );
+    assert_eq!(plain, success(&format!("Replied to {id}#1, accept.")));
+}
+
 /// A workspace holding `docs/a.md`, with no review.
 fn unreviewed() -> Utf8TempDir {
     let root = Utf8TempDir::new().unwrap();

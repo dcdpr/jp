@@ -191,14 +191,43 @@ const TABLE: &str = "| a | x |\n| - | - |\n| b | y |\n";
 const REPADDED: &str = "| a   | x |\n| --- | - |\n| bcd | y |\n";
 
 #[test]
-fn lines_compare_with_the_spacing_between_words_as_one_space() {
+fn table_rows_compare_with_the_spacing_between_words_as_one_space() {
     assert_eq!(compared("| a   | x |\n"), "| a | x |\n");
-    assert_eq!(compared("a\t\tb\r\n"), "a b\r\n");
+    assert_eq!(compared("|\ta\t\t|\r\n"), "| a |\r\n");
     assert!(matches!(compared("| a | x |\n"), Cow::Borrowed(_)));
-    // Indentation, trailing whitespace, and blank lines compare as written.
-    assert_eq!(compared("    a  b\n"), "    a b\n");
-    assert_eq!(compared("a  b  \n"), "a b  \n");
-    assert_eq!(compared("   \n"), "   \n");
+    // A row's indentation and trailing whitespace compare as written.
+    assert_eq!(compared("  | a   | x |  \n"), "  | a | x |  \n");
+}
+
+/// Spacing inside code can be what changed, so only a table row is relaxed.
+#[test]
+fn other_lines_compare_as_written() {
+    for line in [
+        "a\t\tb\r\n",
+        "    a  b\n",
+        "a  b  \n",
+        "   \n",
+        "let s = \"a  b\";\n",
+        "|x|  x + 1\n",
+        "|\n",
+    ] {
+        assert!(matches!(compared(line), Cow::Borrowed(_)), "{line:?}");
+    }
+}
+
+/// The edit the relaxed comparison must not hide: a string literal losing a
+/// space changes what the program prints.
+#[test]
+fn a_change_of_spacing_in_code_is_a_change() {
+    let old = "fn main() {\n    let s = \"a  b\";\n}\n";
+    let new = "fn main() {\n    let s = \"a b\";\n}\n";
+
+    assert_eq!(project(old, new, "2"), None);
+    assert_eq!(changes(old, new).added, [[12, 30]]);
+    assert_eq!(
+        hunks(old, new),
+        "@@ -1,3 +1,3 @@\n fn main() {\n-    let s = \"a  b\";\n+    let s = \"a b\";\n }\n"
+    );
 }
 
 #[test]

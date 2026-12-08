@@ -237,6 +237,9 @@ On a wide screen, the comments sit beside the file:
   the change, or of the lines that replaced it.
   A comment whose text was removed with nothing in its place is listed with the
   comments on no passage.
+  A reply whose change is in another file than its comment's says so under its
+  body (`Changed in docs/b.md, line 3`), linking to that file in the version the
+  change stands in.
 - **Working-tree changes notice.** When any tracked file on disk differs from
   the review's latest recorded version and no pass is running, a banner above
   the file offers to snapshot the working tree as a new version and switch the

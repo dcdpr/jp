@@ -168,10 +168,13 @@ referenced version.
 **Carrying anchors across versions.** To project a comment onto a newer version,
 the core computes a line diff of the file between the anchor's version and the
 target version.
-The diff compares lines with each run of whitespace between two words counted as
-one space, keeping indentation and trailing whitespace exact, so a Markdown
-table whose columns were padded again to a new width changes only the rows whose
-cells changed.
+On a table row, a line whose text starts and ends with `|`, the diff counts each
+run of whitespace between two words as one space, keeping indentation and
+trailing whitespace exact, so a Markdown table whose columns were padded again
+to a new width changes only the rows whose cells changed.
+Every other line compares exactly: a change of spacing in code, such as inside a
+string literal, is an edit.
+The test is lexical, so the core stays free of Markdown parsing.
 If every line spanned by the anchor is unchanged, the anchor shifts to the
 corresponding line numbers in the target version.
 A column on a line whose spacing changed carries to the same character of the
@@ -454,8 +457,12 @@ it, replace it, or layer a persona on top of it.
 (`prepare_turn` in `jp_cli`): terminal output is routed to a sink, tools that
 would normally prompt for interactive approval execute without prompting, and
 interrupts stop the turn.
-Consequently, the tool set enabled by the review's configuration is the primary
-boundary on what a pass can modify.
+Consequently, the tools enabled in the conversation a pass runs in are the
+primary boundary on what the pass can modify.
+For a review in a conversation of its own, that is the review's configuration;
+for a review bound to the conversation that drafted the files, it is that
+conversation's whole tool set, its persona's included.
+Asking the reviewer to approve a pass's tool calls is tracked in T-1hetcnt.
 
 ### Tools
 
@@ -794,9 +801,11 @@ example, an untracked file), that file starts without a base version.
 ## Drawbacks
 
 - **Passes edit files without interactive prompts.** Delegated plugin turns
-  auto-approve tool calls that would otherwise prompt at a terminal.
-  Reviewers must rely on the review configuration's enabled tool set as the
-  boundary on what a pass can do.
+  auto-approve tool calls that would otherwise prompt at a terminal, including
+  tools a conversation set to `run = "ask"`.
+  Reviewers must rely on the tool set enabled in the conversation a pass runs in
+  as the boundary on what the pass can do, which for a review bound to a
+  drafting conversation is that conversation's whole tool set.
 - **Merge conflicts on committed stores.** If two checkouts concurrently modify
   the same review in a git-tracked store, both rewrite `review.json` and produce
   a merge conflict.

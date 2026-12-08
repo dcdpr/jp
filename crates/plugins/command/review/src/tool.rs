@@ -118,9 +118,11 @@ fn check_access(
         |error: FsAccessError| format!("`{}` can't write to the review store: {error}", call.name);
     policy.check_read(store).map_err(refused)?;
     policy.check_update(store).map_err(refused)?;
-    // A comment can record a new version, whose contents are new blobs, and a
-    // review started is a new directory.
-    if call.name != "reply" {
+    // A comment, and a reply saying where its change is, can record a new
+    // version, whose contents are new blobs; a review started is a new
+    // directory.
+    let records = call.name != "reply" || call.arguments.contains_key("lines");
+    if records {
         policy.check_create(store).map_err(refused)?;
     }
 

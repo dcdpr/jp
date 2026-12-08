@@ -174,6 +174,25 @@ pub fn changed(replaced: &Replaced) -> String {
     }
 }
 
+/// Where a reply says it made its change, in another file than the comment's:
+/// `Changed in docs/b.md, line 3`, `lines 3-5` for a range of lines, or the
+/// file alone when the reply named no range.
+///
+/// `range` is written as an anchor's is: `3`, `3-5`, or `3:21-5:4`.
+#[must_use]
+pub fn change_at(path: &str, range: Option<&str>) -> String {
+    let line = |end: &str| end.split(':').next().unwrap_or(end).to_owned();
+    let lines = range.map(|range| match range.split_once('-') {
+        Some((first, last)) if line(first) != line(last) => {
+            format!(", lines {}-{}", line(first), line(last))
+        }
+        Some((first, _)) => format!(", line {}", line(first)),
+        None => format!(", line {}", line(range)),
+    });
+
+    format!("Changed in {path}{}", lines.unwrap_or_default())
+}
+
 /// The conversation a review's passes run in, as its header says it.
 #[must_use]
 pub fn conversation(conversation: &str) -> String {
