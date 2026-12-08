@@ -754,19 +754,19 @@ mod prefix_mismatch {
         }
     }
 
-    /// A model JP does not know to have preserved thinking, as one absent from
-    /// the override table is.
+    /// A model JP does not know to have preserved thinking, such as a model
+    /// absent from the override table.
     ///
     /// Requests then carry no `block_binding`, so a thinking block that fails
     /// the prefix check is rejected and repaired by `thinking_repair`.
     const NO_BINDING: Option<types::PrefixMismatchBehavior> = None;
 
     /// Run `scenario` against `model` on the API route, recording or replaying
-    /// cassette `name`, and return what `scenario` returned.
+    /// cassette `name`, and return its output.
     ///
-    /// `binding` is the `prefix_mismatch_behavior` the provider's requests ask
-    /// for.
-    /// [`NO_BINDING`] takes the preserved-thinking flag off `model` instead.
+    /// `binding` sets the `prefix_mismatch_behavior` sent in requests.
+    /// [`NO_BINDING`] removes `PRESERVED_THINKING` from `model.features`
+    /// instead.
     ///
     /// The cassette records each request's `anthropic-beta` header, so a replay
     /// fails when the provider sends different beta features.
@@ -824,8 +824,8 @@ mod prefix_mismatch {
         Ok(output.expect("the scenario ran"))
     }
 
-    /// The `input_transformations` list of each streamed response in cassette
-    /// `name`, in request order.
+    /// Return the `input_transformations` list from each streamed response in
+    /// cassette `name`, in request order.
     ///
     /// The provider logs these and yields no event for them, so the recorded
     /// responses are the only place a test can read what the API reported.
@@ -987,8 +987,8 @@ mod prefix_mismatch {
 
     /// Replace the second prompt in `stream` with [`SECOND_PROMPT_EDITED`].
     ///
-    /// The edit changes what precedes the second answer's thinking, and leaves
-    /// what precedes the first answer's thinking as it was.
+    /// This invalidates the prefix for the second answer's thinking while
+    /// leaving the first answer's prefix unchanged.
     fn edit_second_prompt(stream: &mut ConversationStream) {
         let second_prompt = stream
             .iter_mut()

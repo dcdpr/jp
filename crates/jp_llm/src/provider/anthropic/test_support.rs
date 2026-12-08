@@ -52,7 +52,7 @@ impl Anthropic {
         }
     }
 
-    /// Make every `block_binding` this provider sends ask for `behavior`.
+    /// Override the `prefix_mismatch_behavior` sent in `block_binding`.
     pub(crate) fn with_prefix_mismatch(mut self, behavior: PrefixMismatchBehavior) -> Self {
         self.prefix_mismatch = behavior;
         self
@@ -264,11 +264,11 @@ static API_ROUTE: StrictApiTestRoute = StrictApiTestRoute(ApiTestRoute {
     },
 });
 
-/// The metered API route.
+/// The metered API test route.
 ///
-/// Its provider asks for `prefix_mismatch_behavior = "error"`: a recorded test
-/// that changes `system`, `tools`, or an earlier message of a request is then
-/// rejected by the API, where `drop_block` would answer without the reasoning.
+/// Configures the provider with `prefix_mismatch_behavior = "error"` so that a
+/// recorded test modifying `system`, `tools`, or an earlier message fails with
+/// HTTP 400 instead of silently dropping thinking blocks.
 pub(crate) struct StrictApiTestRoute(ApiTestRoute);
 
 impl ProviderTestRoute for StrictApiTestRoute {

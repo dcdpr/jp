@@ -128,15 +128,16 @@ It had put the header in the default of `beta_headers`, and named seven models.
 - **Every recorded Anthropic test sends `error`**, through the API and
   subscription test routes.
   A test names `drop_block` to get the production setting.
-- **A list that says `replace` keeps saying it.** Found on the way, and not
-  needed by this ticket any more.
-  `vec_with_strategy` returned a plain list when a later layer appended to a
-  list that said `replace`.
+- **`vec_with_strategy` preserves `strategy = "replace"` across later appends.**
+  Found during implementation and kept as a general fix, though no longer needed
+  by this ticket.
+  `vec_with_strategy` previously returned a plain list when a later layer
+  appended to a list with `strategy = "replace"`.
   It now returns `replace [a, b]` for `replace [a]` followed by `append [b]`.
   This holds for every list merged with `vec_with_strategy`: a `replace` inside
   an `extends` tree, followed by an append in the same tree, also replaces the
   layers below that tree.
-  `map_with_strategy` and `string_with_strategy` still forget `replace` the same
+  `map_with_strategy` and `string_with_strategy` still drop `replace` the same
   way.
 
 What the recordings show:
@@ -154,7 +155,8 @@ What the recordings show:
   That recording is not kept: the header no longer reaches a model without
   preserved thinking.
 
-The list a `message_delta` carries after a mid-stream fallback is never logged.
+The `input_transformations` list on a `message_delta` after a mid-stream
+fallback is never logged.
 The provider ends a response at its `fallback` block, before that
 `message_delta` arrives.
 JP names no fallback models in its requests, deliberately: the user picks the

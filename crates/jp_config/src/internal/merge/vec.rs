@@ -82,8 +82,8 @@ where
         dedup_in_place(&mut value);
     }
 
-    // A list that replaced the layers below it still does after a later layer
-    // adds to it: `replace [a]` then `append [b]` is `replace [a, b]`.
+    // Preserve `replace` when a later layer appends or prepends:
+    // `replace [a]` followed by `append [b]` remains `replace [a, b]`.
     let strategy = prev_replaces
         .then_some(MergedVecStrategy::Replace)
         .or(strategy);

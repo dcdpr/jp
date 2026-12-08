@@ -250,10 +250,11 @@ pub struct Anthropic {
     /// Test seam: the real check runs the installed adapter.
     check_login: acp::CheckLogin,
 
-    /// What a request's `block_binding` asks for: `drop_block` in production.
+    /// Prefix-mismatch behavior sent in `thinking.block_binding` (`drop_block`
+    /// in production).
     ///
-    /// Test seam: recorded tests send `error`, so a test that changes an
-    /// earlier part of a request fails with the API's 400.
+    /// Test seam: recorded tests override this to `error` so prefix changes
+    /// fail with HTTP 400 instead of silently dropping thinking blocks.
     prefix_mismatch: types::PrefixMismatchBehavior,
 }
 
@@ -1390,8 +1391,8 @@ fn apply_service_tier(
         }
 
         // Nothing else sets betas on the builder, so this can set the list
-        // wholesale rather than appending to it. `create_request` adds any
-        // other beta to the request it builds.
+        // wholesale rather than appending to it. `create_request` appends any
+        // other request-scoped betas after building the request.
         ServiceTier::Priority => {
             builder.speed(types::Speed::Fast);
             builder.betas(vec![FAST_MODE_BETA.to_owned()]);
@@ -2133,8 +2134,8 @@ struct ModelOverrides {
     /// Only meaningful together with `always_on`.
     between_tools: bool,
 
-    /// Whether the model has preserved thinking, and so checks each replayed
-    /// thinking block against the content that preceded it.
+    /// Whether the model supports preserved thinking and validates replayed
+    /// `thinking` blocks against the preceding prefix.
     preserved_thinking: bool,
 
     /// Snapshot of capabilities from `/v1/models/{id}`, used when the live
@@ -3065,13 +3066,13 @@ fn map_content_start(
 
 /// Convert a `fallback` block into a refusal finish reason.
 ///
-/// JP never switches models mid-request, and names no fallback models in its
-/// requests.
+/// JP never switches models mid-request and does not specify fallback models in
+/// its requests.
 /// This is deliberate: when the requested model declines, the user decides
 /// which model to try next, rather than JP or the provider deciding for them.
-/// When the provider hands a response to a fallback model anyway, the request
-/// ends as a refusal from the requested model and names the suggested fallback
-/// model in the explanation.
+/// If the provider routes a response to a fallback model anyway, the request
+/// ends as a refusal from the requested model and includes the suggested
+/// fallback model in the explanation.
 fn fallback_refusal(fallback: &types::Fallback) -> FinishReason {
     FinishReason::Refused {
         category: fallback

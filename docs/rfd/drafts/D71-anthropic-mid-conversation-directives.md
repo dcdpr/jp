@@ -93,13 +93,13 @@ A model without the flag gets the current state, as today.
 | Tool changes      | `mid_conversation_system` | `inline-tools-2026-09-15`              |
 | Dropped reasoning | preserved thinking        | `thinking-binding-controls-2026-08-01` |
 
-JP adds each header itself, to the requests that depend on it, as it does for
-fast mode.
+JP adds each beta header automatically to the requests that require it, just as
+it does for fast mode.
 A request that carries `block_binding` adds
 `thinking-binding-controls-2026-08-01`, and a request built with the tool forms
 below adds `inline-tools-2026-09-15`.
-Neither header is in `providers.llm.anthropic.beta_headers`, which holds the
-extra headers a user asks for, and no setting turns either off.
+Neither header is in `providers.llm.anthropic.beta_headers`, which holds extra
+user-configured headers, and no setting disables either header.
 
 The model and the flag are the same on every request of a conversation, as [RFD
 105] requires.
@@ -200,7 +200,7 @@ Such a request sends only the thinking of the turn in progress, so it holds no
 earlier block that could fail (T-0q1k0j4).
 
 The repair for a rejected request stays for the cases that remain: thinking off
-inside a turn, and a model the override table does not flag.
+inside a turn, and a model not flagged in the override table.
 The position in Anthropic's error counts a system message as part of the message
 before it, so once a request holds system messages the repair omits every
 thinking block, as Anthropic advises.
@@ -290,8 +290,8 @@ description are part of what later reasoning is checked against.
 tool forms fail until JP is updated.
 
 **The beta headers cannot be switched off.** A gateway behind `base_url` that
-refuses one fails every request that carries it.
-The same holds for every other field JP sends.
+rejects a beta header fails every request that carries it.
+The same holds for every other protocol field JP sends.
 
 **The request carries every catalogue tool.** Deferred definitions cost bytes,
 not context.
@@ -327,14 +327,15 @@ the same request again.
 **Requiring users to opt in through `beta_headers`.** Rejected: the fix would be
 off until each user finds the headers.
 
-**The headers in the default of `beta_headers`.** Rejected: a configured list
-replaces a default, and a conversation stores its list, so the fix would be off
-for every user with a header of their own and for every existing conversation.
-Keeping the default under a configured list makes this the one list whose
-default survives being set.
+**Including the headers in the default `beta_headers`.** Rejected: a configured
+list replaces a default, and a conversation stores its list, so the fix would be
+off for every user with a header of their own and for every existing
+conversation.
+Preserving the default beneath a user-configured list would make `beta_headers`
+the only list field whose default survives being overridden.
 
-**A setting that switches the headers off.** Rejected for now: no other field JP
-sends has one.
+**A setting to disable the headers.** Rejected for now: no other protocol field
+JP sends has a toggle.
 
 **Record the forced tool on the `ChatRequest`.** Every later request then
 repeats the instruction.

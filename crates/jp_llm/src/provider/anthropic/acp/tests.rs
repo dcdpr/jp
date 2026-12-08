@@ -400,9 +400,8 @@ fn model_names_are_not_restricted_to_the_probe_model() {
     }
 }
 
-/// A credential switch mid-turn sends the rest of the turn over HTTP with the
-/// details resolved for this route, so they must carry the flag that makes an
-/// HTTP request send `block_binding`.
+/// A mid-turn credential switch sends the rest of the turn over HTTP using the
+/// `ModelDetails` resolved here, so they must carry `PRESERVED_THINKING`.
 #[test]
 fn model_details_carry_the_preserved_thinking_flag() {
     let flagged = |name: &str| {

@@ -513,9 +513,9 @@ pub(super) fn model_details(name: &Name) -> ModelDetails {
         if overrides.between_tools {
             model.features.push(BETWEEN_TOOLS_THINKING);
         }
-        // The request this route builds carries no `block_binding`, but a
-        // credential switch mid-turn sends the rest of the turn over HTTP with
-        // these same details.
+        // The ACP route does not send `block_binding`, but a mid-turn
+        // credential switch sends the rest of the turn over HTTP using these
+        // `ModelDetails`.
         if overrides.preserved_thinking {
             model.features.push(PRESERVED_THINKING);
         }

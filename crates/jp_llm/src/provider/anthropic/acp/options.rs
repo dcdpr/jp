@@ -97,8 +97,8 @@ impl From<&ExtendedThinking> for Thinking {
                 budget_tokens: *budget_tokens,
                 display: display.clone(),
             },
-            // Claude Code builds the Anthropic request on this route, so a
-            // `block_binding` has no request to travel in.
+            // Claude Code builds the Anthropic API request on this route and
+            // does not expose a `block_binding` option.
             ExtendedThinking::Adaptive {
                 display,
                 block_binding: _,

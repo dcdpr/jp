@@ -150,14 +150,15 @@ pub struct ThinkingBlockBinding {
 pub enum PrefixMismatchBehavior {
     /// Reject the request with a 400 that names the first failing block.
     Error,
-    /// Omit the failing blocks from this request and answer.
+    /// Omit failing blocks from this request and continue processing.
     DropBlock,
 }
 
-/// A change the API made to, or allowed in, the thinking blocks of a request.
+/// A transformation the API applied to, or permitted on, the request's
+/// `thinking` blocks.
 ///
 /// `kind` and `reason` are open sets: Anthropic adds values over time, so both
-/// are kept as text.
+/// are stored as strings.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InputTransformation {
     /// `thinking_dropped` or `thinking_mismatch_allowed`.
@@ -1195,8 +1196,8 @@ pub enum MessagesStreamEvent {
         delta: MessageDelta,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<Usage>,
-        /// Sent after a mid-stream fallback, and then replaces the list
-        /// `message_start` carried.
+        /// Present after a mid-stream fallback, replacing the list from
+        /// `message_start`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_transformations: Option<Vec<InputTransformation>>,
     },
@@ -1215,8 +1216,8 @@ pub struct MessageStart {
     pub stop_sequence: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
-    /// Present with the `thinking-binding-controls-2026-08-01` beta; empty when
-    /// no thinking block was dropped or let through.
+    /// Present when the `thinking-binding-controls-2026-08-01` beta is enabled;
+    /// empty when no thinking blocks were dropped or allowed with a mismatch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_transformations: Option<Vec<InputTransformation>>,
 }

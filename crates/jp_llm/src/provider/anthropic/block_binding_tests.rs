@@ -96,8 +96,8 @@ fn a_model_without_preserved_thinking_gets_no_block_binding() {
     assert_eq!(request.betas, Vec::<String>::new());
 }
 
-// `between_tools` and `disabled` take no other field: `block_binding` beside
-// either is a 400 on every model.
+// `between_tools` and `disabled` take no other field: `block_binding` with
+// either returns HTTP 400 on every model.
 #[test]
 fn between_tools_thinking_carries_no_block_binding() {
     let request = request("claude-sonnet-5-5", reasoning_off());
@@ -120,8 +120,8 @@ fn disabled_thinking_carries_no_block_binding() {
     assert_eq!(request.betas, Vec::<String>::new());
 }
 
-/// A live lookup can report no thinking capability for a model the override
-/// table flags, which sends the request down the inferred-adaptive path.
+/// A live lookup can report no thinking capability for a model flagged in the
+/// override table, which sends the request down the inferred-adaptive path.
 #[test]
 fn inferred_adaptive_thinking_carries_the_block_binding() {
     let mut model = ModelDetails::empty((PROVIDER, "claude-fable-5-2").try_into().unwrap());
@@ -224,7 +224,6 @@ fn replacing_the_behavior_adds_no_block_binding() {
     );
 }
 
-/// A streamed response that completes with one text block.
 fn completed_sse_body() -> String {
     [
         r"event: message_start",

@@ -91,8 +91,8 @@ fn adaptive_thinking_serializes_a_block_binding_only_when_set() {
         })
     );
 
-    // Sending `block_binding` without the beta header is a 400, so an unset
-    // one must leave no key behind.
+    // Sending `block_binding` without the beta header returns HTTP 400, so
+    // `None` must omit the key.
     let unbound = ExtendedThinking::Adaptive {
         display: None,
         block_binding: None,
@@ -199,8 +199,8 @@ fn message_delta_carries_input_transformations() {
     );
 }
 
-// Anthropic adds entry types over time and asks clients to ignore the ones
-// they do not know, so an entry of an unknown shape must still deserialize.
+// Anthropic adds entry types over time and asks clients to ignore unknown
+// types, so unrecognized shapes must still deserialize.
 #[test]
 fn an_unknown_input_transformation_deserializes() {
     let entry = json!({ "type": "something_new", "detail": { "count": 2 } });
