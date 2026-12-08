@@ -1,14 +1,17 @@
 //! Validates outbound JSON-RPC requests before forwarding them to `signal-cli`.
 //!
 //! [`check`] allows a request only when its method is in [`ALLOWED_METHODS`],
-//! every parameter is allowed for that method, and every target (`recipient` or
-//! `groupId`) belongs to a served chat.
+//! every parameter is allowed for that method, every target (`recipient` or
+//! `groupId`) belongs to a served chat, and every attachment is inline data.
 //! Parameters are allowlisted rather than denylisted because `signal-cli`
 //! accepts targets under multiple aliases (`groupId`, `group-id`, `groupIds`,
 //! `group-ids`, `username`, and `noteToSelf`).
+//! Attachments are accepted only as base64 `data:` URIs, never as file paths,
+//! so a forwarded request cannot make `signal-cli` read a file.
 //! Refused requests never reach `signal-cli`; [`Refusal::error_response`]
 //! builds the JSON-RPC error response to return to the caller.
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Map, Value, json};
 
 use crate::served::ServedChats;
@@ -18,6 +21,7 @@ pub const ALLOWED_METHODS: &[(&str, &[&str])] = &[
     ("send", &[
         RECIPIENT_PARAM,
         GROUP_PARAM,
+        ATTACHMENTS_PARAM,
         "message",
         "textStyle",
         "mention",
@@ -26,6 +30,26 @@ pub const ALLOWED_METHODS: &[(&str, &[&str])] = &[
         "quoteMessage",
     ]),
     ("sendTyping", &[RECIPIENT_PARAM, GROUP_PARAM, "stop"]),
+    ("sendPollCreate", &[
+        RECIPIENT_PARAM,
+        GROUP_PARAM,
+        "question",
+        "options",
+        "noMulti",
+    ]),
+    ("sendPollVote", &[
+        RECIPIENT_PARAM,
+        GROUP_PARAM,
+        "pollAuthor",
+        "pollTimestamp",
+        "options",
+        "voteCount",
+    ]),
+    ("sendPollTerminate", &[
+        RECIPIENT_PARAM,
+        GROUP_PARAM,
+        "pollTimestamp",
+    ]),
 ];
 
 /// Parameter name for direct chat recipients.
@@ -33,6 +57,9 @@ const RECIPIENT_PARAM: &str = "recipient";
 
 /// Parameter name for group chat targets.
 const GROUP_PARAM: &str = "groupId";
+
+/// Parameter name for attachments sent with a message.
+const ATTACHMENTS_PARAM: &str = "attachments";
 
 /// Top-level fields allowed on a JSON-RPC request object.
 const ALLOWED_MEMBERS: [&str; 4] = ["jsonrpc", "id", "method", "params"];
@@ -81,6 +108,9 @@ pub enum Reason {
 
     /// At least one target is not a served chat.
     UnservedTarget(&'static str),
+
+    /// `attachments` is not an array of base64 `data:` URIs.
+    InvalidAttachment,
 }
 
 impl Reason {
@@ -93,7 +123,8 @@ impl Reason {
             | Self::UnknownParameter(_)
             | Self::InvalidTarget(_)
             | Self::NoTarget
-            | Self::UnservedTarget(_) => INVALID_PARAMS,
+            | Self::UnservedTarget(_)
+            | Self::InvalidAttachment => INVALID_PARAMS,
         }
     }
 
@@ -108,6 +139,7 @@ impl Reason {
             Self::InvalidTarget(_) => "target must be a string or array of strings",
             Self::NoTarget => "missing target",
             Self::UnservedTarget(_) => "target is not a served chat",
+            Self::InvalidAttachment => "attachment must be a base64 data URI",
         }
     }
 }
@@ -143,6 +175,10 @@ impl Refusal {
                 format!("request must specify at least one `{RECIPIENT_PARAM}` or `{GROUP_PARAM}`")
             }
             Reason::UnservedTarget(name) => format!("`{name}` contains an unserved chat"),
+            Reason::InvalidAttachment => format!(
+                "`{ATTACHMENTS_PARAM}` must be an array of \
+                 `data:<type>/<subtype>[;filename=<name>];base64,<data>` URIs"
+            ),
         };
 
         json!({
@@ -179,7 +215,8 @@ impl Refusal {
 ///
 /// Returns a [`Refusal`] if the line is not a valid request object, uses a
 /// method or parameter outside [`ALLOWED_METHODS`], has a malformed target
-/// parameter, specifies no target, or targets an unserved chat.
+/// parameter, specifies no target, targets an unserved chat, or has an
+/// attachment that is not a base64 `data:` URI.
 pub fn check(line: &str, served: &ServedChats) -> Result<(), Refusal> {
     let refuse = |id: &Value, method, reason| Refusal {
         id: id.clone(),
@@ -215,7 +252,7 @@ pub fn check(line: &str, served: &ServedChats) -> Result<(), Refusal> {
 }
 
 /// Validates that `params` is a JSON object containing only `allowed`
-/// parameters and at least one served chat target.
+/// parameters, at least one served chat target, and only inline attachments.
 fn check_params(
     params: Option<&Value>,
     allowed: &[&str],
@@ -252,7 +289,94 @@ fn check_params(
         return Err(Reason::NoTarget);
     }
 
+    // `signal-cli` accepts a single string only under the singular `attachment`
+    // alias (which is not allowlisted); `attachments` must be an array.
+    if let Some(value) = params.get(ATTACHMENTS_PARAM) {
+        let Value::Array(attachments) = value else {
+            return Err(Reason::InvalidAttachment);
+        };
+        if !attachments
+            .iter()
+            .all(|uri| uri.as_str().is_some_and(is_base64_data_uri))
+        {
+            return Err(Reason::InvalidAttachment);
+        }
+    }
+
     Ok(())
+}
+
+/// Returns whether `uri` is
+/// `data:<type>/<subtype>[;filename=<name>];base64,<data>` with a non-empty,
+/// padded standard base64 payload.
+///
+/// Accepts only the subset of RFC 2397 that `signal-cli` parses as inline data.
+fn is_base64_data_uri(uri: &str) -> bool {
+    // Up to `signal-cli` 0.14.8, an unparseable `data:` value falls back to
+    // being opened as a file path, so validate the full grammar rather than
+    // just the `data:` prefix.
+    let Some((header, payload)) = uri
+        .strip_prefix("data:")
+        .and_then(|rest| rest.split_once(','))
+    else {
+        return false;
+    };
+    let Some(header) = header.strip_suffix(";base64") else {
+        return false;
+    };
+    let (media_type, filename) = match header.split_once(';') {
+        None => (header, None),
+        Some((media_type, parameter)) => {
+            let Some(filename) = parameter.strip_prefix("filename=") else {
+                return false;
+            };
+            (media_type, Some(filename))
+        }
+    };
+
+    is_media_type(media_type)
+        && filename.is_none_or(is_filename)
+        && !payload.is_empty()
+        && STANDARD.decode(payload).is_ok()
+}
+
+/// Returns whether `value` is a `<type>/<subtype>` media type where each part
+/// is a non-empty sequence of ASCII letters, digits, `-`, `+`, or `.`.
+fn is_media_type(value: &str) -> bool {
+    let is_token = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '+' | '.'))
+    };
+
+    value
+        .split_once('/')
+        .is_some_and(|(type_, subtype)| is_token(type_) && is_token(subtype))
+}
+
+/// Returns whether `value` is a non-empty `filename` parameter value.
+///
+/// Rejects `;`, `,`, and `=` (which alter how `signal-cli` splits the URI),
+/// control characters (which terminate its match early), and a `%` not followed
+/// by two hex digits (which `signal-cli` fails to percent-decode).
+fn is_filename(value: &str) -> bool {
+    /// Hex digits that follow `%` in a percent-escape.
+    const ESCAPE_DIGITS: usize = 2;
+
+    let bytes = value.as_bytes();
+    let escapes_are_valid = bytes.iter().enumerate().all(|(index, &byte)| {
+        byte != b'%'
+            || bytes
+                .get(index + 1..=index + ESCAPE_DIGITS)
+                .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+    });
+
+    !value.is_empty()
+        && escapes_are_valid
+        && !value
+            .chars()
+            .any(|c| c.is_control() || matches!(c, ';' | ',' | '='))
 }
 
 /// Extracts a single string or an array of strings from `value`.
