@@ -1,15 +1,12 @@
 pub(crate) mod conversation;
 pub(crate) mod datetime;
+pub(crate) mod markdown;
 pub(crate) mod workspace;
 
 use crossterm::style::Stylize as _;
 use indexmap::IndexSet;
-use jp_config::{
-    style::{Sanitization, markdown::MarkdownConfig},
-    types::color::Color,
-};
+use jp_config::style::Sanitization;
 use jp_conversation::{ByteSize, Compaction, Labels, ToolCallPolicy};
-use jp_md::style::{Color as MdColor, MarkdownStyleSheet, Style as MdStyle};
 use jp_term::{sanitize::SanitizeMode, table::DetailItem};
 use serde_json::json;
 use url::Url;
@@ -216,14 +213,6 @@ pub(crate) fn compaction_policy_label(compaction: &Compaction) -> Option<String>
     }
 }
 
-/// Convert a [`Color`] to an SGR background parameter string.
-pub(crate) fn color_to_bg_param(color: Color) -> String {
-    match color {
-        Color::Ansi256(n) => format!("48;5;{n}"),
-        Color::Rgb { r, g, b } => format!("48;2;{r};{g};{b}"),
-    }
-}
-
 /// The note that ends the output of a command that ran under `--no-persist`.
 pub(crate) fn no_persist_note() -> String {
     format!(
@@ -238,25 +227,6 @@ pub(crate) const fn sanitize_mode(setting: Sanitization) -> SanitizeMode {
         Sanitization::Strip => SanitizeMode::Strip,
         Sanitization::Visualize => SanitizeMode::Visualize,
         Sanitization::Off => SanitizeMode::Off,
-    }
-}
-
-/// Convert a [`Color`] into a [`jp_md::style::Color`].
-pub(crate) const fn to_md_color(color: Color) -> MdColor {
-    match color {
-        Color::Ansi256(n) => MdColor::Ansi256(n),
-        Color::Rgb { r, g, b } => MdColor::Rgb { r, g, b },
-    }
-}
-
-/// Build a [`MarkdownStyleSheet`] from the markdown style configuration.
-pub(crate) fn markdown_style_sheet(markdown: &MarkdownConfig) -> MarkdownStyleSheet {
-    let math = &markdown.elements.math;
-    MarkdownStyleSheet {
-        math: MdStyle {
-            fg: math.fg.map(to_md_color),
-            bg: math.bg.map(to_md_color),
-        },
     }
 }
 

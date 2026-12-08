@@ -629,6 +629,54 @@ fn an_unset_naming_no_field_does_not_stop_the_replay() {
     assert!(!stream.config().unwrap().style.code.color);
 }
 
+/// A stored conversation set a key that was since renamed, then cleared it.
+/// Both the value and the clear are read under the key that replaced it, so the
+/// replay ends with the key cleared.
+#[test]
+fn a_cleared_key_that_was_since_renamed_stays_cleared_on_replay() {
+    let set = serde_json::json!({
+        "timestamp": "2020-01-01 00:00:00.0",
+        "delta": { "style": { "inline_code": { "background": 240 } } },
+    });
+    let cleared = serde_json::json!({
+        "timestamp": "2020-01-01 00:00:01.0",
+        "delta": {},
+        "unsets": ["style.inline_code.background"],
+    });
+
+    let mut stream = ConversationStream::new_test();
+    stream.append(EventPayload::ConfigDelta(
+        config_delta::deserialize(&set).unwrap(),
+    ));
+    assert_eq!(
+        stream
+            .config()
+            .unwrap()
+            .style
+            .markdown
+            .elements
+            .inline_code
+            .bg,
+        Some(jp_config::types::color::Color::Ansi256(240).into()),
+        "the stored value is read under the key that replaced it"
+    );
+
+    stream.append(EventPayload::ConfigDelta(
+        config_delta::deserialize(&cleared).unwrap(),
+    ));
+    assert_eq!(
+        stream
+            .config()
+            .unwrap()
+            .style
+            .markdown
+            .elements
+            .inline_code
+            .bg,
+        None
+    );
+}
+
 #[test]
 fn test_sanitize_orphaned_tool_calls_injects_directly_after_request() {
     let mut stream = ConversationStream::new_test();

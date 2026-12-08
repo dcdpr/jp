@@ -1,7 +1,10 @@
 use serde_json::from_str;
 
 use super::*;
-use crate::{AppConfig, PartialAppConfig, assignment::KvAssignment, types::color::Color};
+use crate::{
+    AppConfig, PartialAppConfig, assignment::KvAssignment, style::markdown::MarkdownDisplay,
+    types::color::Color,
+};
 
 #[test]
 fn test_link_style_deserialization() {
@@ -220,6 +223,48 @@ fn an_unset_sanitize_is_filled_from_the_defaults() {
 }
 
 #[test]
+fn markdown_display_is_source_unless_configured() {
+    assert_eq!(
+        AppConfig::new_test().style.markdown.display,
+        MarkdownDisplay::Source
+    );
+}
+
+#[test]
+fn markdown_display_is_assigned_from_the_command_line_and_from_toml() {
+    let mut partial = PartialAppConfig::default();
+
+    let kv = KvAssignment::try_from_cli("style.markdown.display", "source").unwrap();
+    partial.assign(kv).unwrap();
+    assert_eq!(
+        partial.style.markdown.display,
+        Some(MarkdownDisplay::Source)
+    );
+
+    let parsed: PartialAppConfig = toml::from_str(
+        r#"
+        [style.markdown]
+        display = "rendered"
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.style.markdown.display,
+        Some(MarkdownDisplay::Rendered)
+    );
+}
+
+#[test]
+fn markdown_display_rejects_an_unknown_value() {
+    let mut partial = PartialAppConfig::default();
+
+    let kv = KvAssignment::try_from_cli("style.markdown.display", "pretty").unwrap();
+
+    assert!(partial.assign(kv).is_err());
+    assert_eq!(partial.style.markdown.display, None);
+}
+
+#[test]
 fn test_markdown_elements_math_assign_and_toml() {
     let mut partial = PartialAppConfig::default();
 
@@ -227,14 +272,14 @@ fn test_markdown_elements_math_assign_and_toml() {
     partial.assign(kv).unwrap();
     assert_eq!(
         partial.style.markdown.elements.math.fg,
-        Some(Color::Ansi256(3))
+        Some(Color::Ansi256(3).into())
     );
 
     let kv = KvAssignment::try_from_cli("style.markdown.elements.math.bg", "236").unwrap();
     partial.assign(kv).unwrap();
     assert_eq!(
         partial.style.markdown.elements.math.bg,
-        Some(Color::Ansi256(236))
+        Some(Color::Ansi256(236).into())
     );
 
     let parsed: PartialAppConfig = toml::from_str(
@@ -247,14 +292,32 @@ fn test_markdown_elements_math_assign_and_toml() {
     .unwrap();
     assert_eq!(
         parsed.style.markdown.elements.math.fg,
-        Some(Color::Ansi256(3))
+        Some(Color::Ansi256(3).into())
     );
     assert_eq!(
         parsed.style.markdown.elements.math.bg,
-        Some(Color::Rgb {
-            r: 0x3c,
-            g: 0x38,
-            b: 0x36,
-        })
+        Some(
+            Color::Rgb {
+                r: 0x3c,
+                g: 0x38,
+                b: 0x36,
+            }
+            .into()
+        )
     );
+}
+
+#[test]
+fn the_removed_inline_code_background_key_is_rejected() {
+    // `style.inline_code.background` was replaced by
+    // `style.markdown.elements.inline_code.bg`. Only stored conversations still
+    // carry the old key, and those are migrated when they are read.
+    let kv = KvAssignment::try_from_cli("style.inline_code.background", "240").unwrap();
+    assert!(PartialAppConfig::default().assign(kv).is_err());
+
+    let toml = r"
+        [style.inline_code]
+        background = 240
+    ";
+    assert!(toml::from_str::<PartialAppConfig>(toml).is_err());
 }

@@ -87,7 +87,7 @@ impl<W: Write> ShadedWriter<W> {
     pub fn new(output: W, background: &DefaultBackground) -> Self {
         Self {
             output,
-            background_escape: format!("\x1b[{}m", background.param),
+            background_escape: format!("\x1b[{}m", background.param()),
             fill: background.fill,
             column: 0,
             content: AnsiState::default(),
