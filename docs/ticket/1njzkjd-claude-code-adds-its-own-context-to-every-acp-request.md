@@ -195,8 +195,8 @@ an error.
 Without the `thinking-binding-controls-2026-08-01` header there is no
 `input_transformations`, so whether the API detected a mismatch, and whether the
 blocks reached the model, is unknown.
-The reminder was sent as a `role: system` message; whether it carried
-`clear_at` is unchecked.
+The reminder was sent as a `role: system` message; whether it carried `clear_at`
+is unchecked.
 The 66,946-token cache read on an Opus 5.5 follow-up turn came from a `jp` that
 predates 8787742a5 (#1403), which misses the cache for its own reason, so it is
 not evidence for this.

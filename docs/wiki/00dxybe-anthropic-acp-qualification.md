@@ -148,8 +148,7 @@ Check each of them when the pinned runtime changes:
 - `CLAUDE_CODE_SILENT_TURN_REMINDER=0`: check by hand, as below.
 
 The silent-turn reminder fires only on a run of tool-calling steps with no
-visible text, and the live tests above run without tools, so neither catches
-it.
+visible text, and the live tests above run without tools, so neither catches it.
 The check needs a control run, because the threshold is a server flag
 (`tengu_hushed_lark`, five steps by default) and the reminder may not fire at
 all.
@@ -166,6 +165,7 @@ variable set in the shell does not override it.
    The newest session transcript under `projects/` in the login's config
    directory must hold at least one `silent_turn_reminder` record.
    If it holds none, the check proves nothing; stop here.
+
 2. Run the same task through JP, with the login pinned so an auth fallback
    cannot write the transcript under another login:
 
