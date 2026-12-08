@@ -22,7 +22,7 @@ Add a helper to the Anthropic provider tests: given two `CreateMessagesRequest`s
 of one conversation, it fails unless the second one's `system`, `tools`, and
 `messages` start with the first one's, and it names the first difference.
 
-- `cache_control` markers are left out of the comparison: they move between
+- `cache_control` markers are excluded from the comparison: they move between
   requests and are not content.
 
 - A last message that gains blocks at its end counts as extended.

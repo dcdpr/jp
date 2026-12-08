@@ -78,7 +78,7 @@ pub struct ToolCallResponse {
     pub content: Vec<ContentBlock>,
     /// Whether the tool reported a failure.
     pub is_error: bool,
-    /// Structured data the tool supplied beside its content.
+    /// Structured data supplied by the tool alongside its content.
     pub structured_content: Option<Value>,
     /// Result-level MCP metadata, such as `computer.jp/error`.
     pub metadata: Option<Map<String, Value>>,
@@ -297,7 +297,7 @@ The Host's result modes work on text:
 | Recorded unedited                                                 | The tool's blocks                                               |
 | Edited under `result = "edit"`                                    | The edited text as one text block, then the blocks without text |
 | Written by the Host (denied, skipped, lost call, rejected result) | One text block                                                  |
-| Truncated ([RFD 115])                                         | Text shortened from the end; blocks without text kept           |
+| Truncated ([RFD 115])                                         | Text truncated from the end; non-text blocks preserved          |
 
 The editor holds the response's text, without placeholders.
 The limits of [RFD 115] measure text, as they do today.
@@ -403,7 +403,7 @@ such as citations on Anthropic, stays possible.
 
 The adapters without a document form wrap attached text in an XML `<documents>`
 block today.
-Rejected because it would be a third form for one kind of content, beside the
+Rejected because it would be a third form for one kind of content, alongside the
 document block and the fenced text that file tools return, and because an XML
 wrapper has to escape its content or wrap it in CDATA.
 

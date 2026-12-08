@@ -23,7 +23,7 @@ then rejected, or reaches the model unnoticed.
 ## Rule
 
 A request with thinking off sends the thinking blocks of the turn in progress,
-and leaves out those of earlier turns.
+and omits those of earlier turns.
 The request then holds no earlier block that could fail the check.
 
 - The stored conversation is unchanged.
@@ -33,14 +33,14 @@ The request then holds no earlier block that could fail the check.
 - With thinking off, the model does not read the reasoning of earlier turns.
 
 Not run against the API yet.
-Anthropic allows leaving out the oldest blocks of a run; the recording has to
-show that the blocks of the turn in progress are accepted when every earlier one
-is left out.
+Anthropic allows omitting the oldest blocks of a run; the recording has to show
+that the blocks of the turn in progress are accepted when every earlier block is
+omitted.
 
 ## Work
 
-- [ ] Leave the thinking of earlier turns out of `BetweenTools` and `Disabled`
-      requests, and log the count at `debug`
+- [ ] Omit earlier turns' thinking from `BetweenTools` and `Disabled` requests,
+      and log the count at `debug`
 - [ ] Record on Sonnet 5.5: a conversation with thinking, a changed `system`,
       then `reasoning = off`, answered without a rejected request
 - [ ] Record the request after that with reasoning on again

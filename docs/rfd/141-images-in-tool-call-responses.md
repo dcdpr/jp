@@ -164,7 +164,7 @@ model can read.
 
 ### Model capability
 
-`ModelDetails` gains `image_input: Option<bool>`, beside `structured_output`.
+`ModelDetails` gains `image_input: Option<bool>`, alongside `structured_output`.
 Provider model tables set it.
 `None` means unknown, and an adapter delivers images only for `Some(true)`.
 
@@ -237,8 +237,8 @@ the stored block is left as it is.
 - **Oversized images are lost.** JP does not resize.
   A capture over the record limit fails its tool call, one over a provider limit
   reaches the model as a placeholder, and either has to be taken again.
-- **A failed check fails the whole result.** Text the tool returned beside the
-  image is not recorded, and the tool's side effects have happened.
+- **A failed check fails the whole result.** Text returned by the tool alongside
+  the image is not recorded, and the tool's side effects have happened.
 - **The 21st image can break the prompt cache.** When a request first holds more
   than 20 images, earlier images over 3000 px turn into placeholders, which
   changes the request from the first of them onward.

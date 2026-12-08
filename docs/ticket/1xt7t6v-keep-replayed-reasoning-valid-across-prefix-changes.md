@@ -35,7 +35,7 @@ Decided on 2026-12-08:
 - **Each Anthropic request extends the one before it.** Config changes are
   appended as messages (RFD 105, RFD D31), and attachments are recorded on the
   turn that attached them (RFD 065).
-- **Removed system text is not taken back.** It stays in the request, followed
+- **Removed system text is never retracted.** It stays in the request, followed
   by a sentence that says it was removed.
   There is no setting for this.
 - **What still fails Anthropic's check is dropped by the API** (T-1xtdncy).
@@ -125,7 +125,7 @@ the one before it, and the API reports no dropped reasoning (T-1zgv8kw).
 
 - #920: bounded the provider rebuild loop.
 - #1040, #1041: repair patches recorded as overlays.
-- #1311: stripped reasoning is left out of the request instead of sent as text.
+- #1311: stripped reasoning is omitted from the request instead of sent as text.
 - #1371, #1396: OpenAI reports the reasoning it removed (T-1mnmqbx).
 - #1416: Anthropic repairs a mismatch in one rejected request (T-1p4mce7).
 

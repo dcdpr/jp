@@ -24,10 +24,10 @@ They are committed to Git, opened from other checkouts and machines, and read by
 builds of different ages, by command plugins, and by the macOS app.
 
 JP has no rule for changing what `events.json` holds.
-A build that meets something it does not know does one of three things,
-depending on where it meets it:
+A build that encounters something it does not know does one of three things,
+depending on where it encounters it:
 
-| A build meets                                        | It                                       | When it saves                       |
+| A build encounters                                   | It                                       | When it saves                       |
 | ---------------------------------------------------- | ---------------------------------------- | ----------------------------------- |
 | An entry with a `type` it does not know              | Keeps the raw JSON and ignores the entry | The entry is written back unchanged |
 | A `chat_response` with no content key it knows       | The same                                 | The same                            |
@@ -60,7 +60,8 @@ written; it may not require that before loading.
 
 ### 2. A build never saves less than it loaded
 
-A build that meets stored data it does not understand does one of two things:
+A build that encounters stored data it does not understand does one of two
+things:
 
 - **Preserve**: keep the data unread, and write it back unchanged.
 - **Refuse**: fail to load the conversation, so that it cannot save it.

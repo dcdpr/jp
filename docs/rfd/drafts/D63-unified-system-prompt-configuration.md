@@ -167,8 +167,8 @@ messages).
 Splitting entries into separate blocks is what makes them individually diffable,
 but it means provider requests are not byte-identical across the migration.
 A running conversation sees the start of its request change once, which misses
-the prompt cache and, on Claude models with preserved thinking, leaves its
-earlier reasoning out from then on.
+the prompt cache and, on Claude models with preserved thinking, invalidates its
+earlier reasoning.
 
 **The alias keeps two spellings alive.** Supporting both `system_prompts` and
 `system_prompt` leaves two names for one concept, which partially undercuts the
@@ -251,8 +251,8 @@ configurations.
 - [RFD 105]: Mid-conversation operator directives, which hand a changed prompt
   to providers one unit at a time.
 - [RFD 054]: Config deltas positioned in the conversation stream.
-- [RFD 035]: Multi-root config load path resolution, which resolves the file a
-  `--cfg` argument names.
+- [RFD 035]: Multi-root config load path resolution, which resolves the file
+  named by a `--cfg` argument.
 
 [RFD 035]: ../035-multi-root-config-load-path-resolution.md
 [RFD 054]: ../054-split-conversation-config-and-events.md

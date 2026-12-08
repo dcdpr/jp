@@ -105,8 +105,8 @@ The policy covers a resource wherever it sits:
 
 ### The policy
 
-`Compaction` gains a fourth policy, beside the summary, reasoning, and tool call
-policies:
+`Compaction` gains a fourth policy, alongside the summary, reasoning, and tool
+call policies:
 
 ```rust
 pub struct Compaction {
@@ -250,7 +250,7 @@ array form, which no build from before [RFD 144] can load.
 An earlier version of this RFD covered the resources the user and the assistant
 attached, and left other tool output to the tool call policy.
 Rejected because the selection is by kind of content, not by how it arrived: a
-request to compact every PDF should not pass over a PDF a tool returned.
+request to compact every PDF should not skip a PDF returned by a tool.
 
 ### Split the tool call policy into text and resources
 
@@ -275,8 +275,8 @@ and a pattern that ends in a policy's name would be split without an error.
 An earlier version of this RFD stored resource compaction as a separate stream
 entry that named a range of events, so that it could end inside the turn in
 progress.
-Rejected because it is a second compaction mechanism beside `Compaction`, with
-its own ranges, its own entry, and its own rule.
+Rejected because it is a second compaction mechanism alongside `Compaction`,
+with its own ranges, its own entry, and its own rule.
 If compaction has to reach into a running turn, that is a change to the ranges a
 `Compaction` covers, for every policy.
 

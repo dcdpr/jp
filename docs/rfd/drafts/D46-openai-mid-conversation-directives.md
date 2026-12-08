@@ -119,13 +119,13 @@ OpenAI rejects a history that holds `configuration_update` items when
 `truncation` is `auto`, and JP sends `auto` on every chat request.
 A request that carries an update sends `truncation: disabled`.
 A conversation that outgrows the context window then fails with
-`ContextWindowExceeded`, where its input was shortened before (T-0n0pex2).
+`ContextWindowExceeded`, where its input was truncated before (T-0n0pex2).
 
 ### Pro mode
 
 OpenAI supports configuration updates only in standard mode.
-A request with `reasoning.mode = "pro"` leaves every `configuration_update` item
-out and sends the current effort and format as request-level values.
+A request with `reasoning.mode = "pro"` omits every `configuration_update` item
+and sends the current effort and format as request-level values.
 That request edits the earlier part of the conversation, so the reasoning after
 the first update is dropped for it.
 The next standard-mode request sends the items again in their places.

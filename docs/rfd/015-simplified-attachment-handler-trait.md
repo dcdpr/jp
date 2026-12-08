@@ -40,12 +40,12 @@ The current attachment system has two problems:
 
    > [!TIP]
    > [RFD 065] revisits this trade-off: it records a snapshot of each resource
-   > at the turn that attached it, and fresh content is an explicit act.
+   > at the turn that attached it, and refreshing content is an explicit action.
    > Handlers stay stateless; what changes is when the host asks them to
    > resolve.
-   > [RFD 065] also asks the trait for a canonical URI computed without content,
-   > and for the resolution of chosen declarations; the shape that hosts both is
-   > this RFD's to choose.
+   > [RFD 065] also requires the trait to compute a canonical URI without
+   > reading content and to resolve selected declarations; this RFD defines the
+   > trait methods for both.
 
 2. **Handlers are hardcoded into the binary.** Adding a new handler requires
    writing a Rust crate, wiring it into the workspace, and recompiling.

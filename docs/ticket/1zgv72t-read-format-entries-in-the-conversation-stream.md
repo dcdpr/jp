@@ -12,7 +12,7 @@
 RFD 144, step 1.
 
 **Starts**: once RFD 144 is Accepted.
-Needs nothing else, and can run beside any other item of T-1xt7t6v.
+Needs nothing else, and can run in parallel with any other item of T-1xt7t6v.
 
 Recognize the `format` stream entry, check the names it requires against the
 requirements this build implements (none yet), and stop with the message RFD 144

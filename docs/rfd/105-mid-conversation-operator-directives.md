@@ -44,7 +44,7 @@ Two hosted APIs charge for it:
   replayed `thinking` block to the `system`, `tools`, and messages before it
   ([prefix checks][anthropic-prefix]).
   Claude Fable 5.2 rejects a request that fails that check, and JP's repair
-  leaves the reasoning after the change out of the conversation (T-1p4mce7).
+  omits the reasoning after the change from the conversation (T-1p4mce7).
   From GPT-6.2 on, OpenAI removes every replayed reasoning item that follows an
   edit ([keep the prefix unchanged][openai-prefix]).
 
@@ -95,8 +95,8 @@ position, and the difference between consecutive positions is the directive.
 `ConversationStream::iter()` already yields the accumulated `PartialAppConfig`
 per event.
 
-A directive is anchored where its `ConfigDelta` sits: after the event before it
-and before the event after it.
+A directive is anchored where its `ConfigDelta` sits: after the preceding event
+and before the following event.
 Consecutive deltas with no provider-visible event between them collapse into one
 directive.
 Derivation runs on the projected, provider-visible stream, so an internal event
@@ -160,8 +160,8 @@ One directive carries every kind that changed at its position.
 It is not shaped after any provider's wire format: a provider splits it into
 whatever messages or blocks its API needs, including sending different kinds in
 different places.
-Parameters are carried as a partial config, so a parameter a provider learns to
-append needs no boundary change.
+Parameters are carried as a partial config, so supporting a new appendable
+parameter in a provider requires no boundary change.
 
 ### Provider boundary
 
@@ -222,12 +222,12 @@ Three rules keep an appended request an extension of the one before it:
 
 1. The provider chooses per kind from the model, its settings, and `initial`,
    which are the same on every request of a conversation.
-   It never chooses from the directives a thread holds: a later change must not
+   It never chooses from the directives in the thread: a later change must not
    alter how an earlier one was sent.
 2. A provider that appends a kind renders every change to it.
    A change its API has no form for, such as the removal of system text, is
    stated in text.
-   Nothing the provider sent is taken back.
+   The provider never retracts or mutates previously sent content.
 3. The top-level values come from `initial`, not `current()`.
    Otherwise the start of the request changes anyway.
 
@@ -275,8 +275,9 @@ the whole request as soon as one of them has no native form.
 Rejected for two reasons.
 A later change would remove messages the provider already sent, and on an API
 that checks replayed reasoning that invalidates the reasoning after them.
-And the change APIs most often lack a form for, removing system text, would send
-every conversation that makes it back to rewriting its start.
+Furthermore, removing system text is the change APIs most often lack a native
+form for; falling back to the current state would force every conversation that
+removes system text to rewrite its prefix.
 
 **System content as first-class stream events.** An `EventKind::SystemMessage`
 would make ordering intrinsic.
@@ -284,9 +285,9 @@ Rejected: it duplicates config as a source of truth for the same content,
 changes the durable on-disk format, and collides with `jp config set
 --conversation`.
 
-**Remove `assistant.system_prompt` in favour of sections.** As a single unit,
-any edit to the prompt is a removal plus an addition, so a config file that
-appends one paragraph to it sends the whole prompt again.
+**Remove `assistant.system_prompt` in favor of sections.** As a single unit, any
+edit to the prompt is a removal plus an addition, so a config file that appends
+one paragraph to it sends the whole prompt again.
 Finer units would send only what changed.
 This needs a config migration, so it is deferred.
 Deferring costs tokens in the request, not correctness.
@@ -305,7 +306,7 @@ Deferring costs tokens in the request, not correctness.
 ## Risks and Open Questions
 
 **Catalogue reproducibility.** A provider that sends the catalogue ahead of its
-messages needs it identical across requests.
+messages needs the catalogue to remain identical across requests.
 Tool definitions come from three tiers:
 
 | Source    | Definition lives in                                    | Reproducible from stream?  |
@@ -323,8 +324,8 @@ verbatim and in position, and `assign_turn_indices` gives it the current turn
 index without opening a turn, so a directive survives compaction ([RFD 064]).
 A directive anchored inside a range that a summary replaces is anchored before
 the summary.
-A summary that starts at the first turn therefore moves the changes of the turns
-it covers into `initial`.
+A summary that starts at the first turn therefore moves the directives from the
+summarized turns into `initial`.
 The invariant to test: absent a new compaction, repeated derivations are
 identical.
 

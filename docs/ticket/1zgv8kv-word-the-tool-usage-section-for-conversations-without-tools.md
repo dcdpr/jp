@@ -13,8 +13,8 @@
 RFD 105 phase 1 builds on it.
 
 `build_sections` (`crates/jp_cli/src/cmd/query/thread.rs`) adds a `Tool Usage`
-section to the system prompt when at least one tool is enabled, and leaves it
-out otherwise.
+section to the system prompt when at least one tool is enabled, and omits it
+otherwise.
 Disabling the last tool of a conversation therefore removes text from the system
 prompt.
 

@@ -219,8 +219,8 @@ without opting out of deduplication.
 
 #### `image`
 
-An `image` block carries a picture for the model to look at, such as a
-screenshot or a rendered chart.
+An `image` block carries an image for the model to inspect, such as a screenshot
+or a rendered chart.
 It matches MCP's `ImageContent`: base64 `data` and a `mimeType`.
 
 ```json
@@ -253,10 +253,11 @@ the response is recorded.
 
 `image` blocks accept the MCP annotations that `text` blocks accept.
 
-A picture can also travel as a `resource` block whose `blob` is an image.
+An image can also be carried in a `resource` block whose `blob` has an image
+`mimeType`.
 [RFD 141] delivers both to the model the same way.
-Use `image` for a picture that has no identity of its own, such as a screenshot,
-and `resource` for a file that has a URI.
+Use `image` for an image without a persistent URI, such as a screenshot, and
+`resource` for a file or entity that has a URI.
 
 #### `question`
 
@@ -530,8 +531,8 @@ pub struct InputRequest {
 ```
 
 Local commands, built-in tools, and MCP tools all produce this sequence.
-Built-in tools return it directly ([RFD 142]); this RFD adds the format a local
-command writes it in.
+Built-in tools return it directly ([RFD 142]); this RFD defines the JSON format
+that local commands write to stdout.
 
 ### Recording blocks in the conversation
 
@@ -595,8 +596,8 @@ None of them has to change when the block format arrives:
   error that names the block format.
   It is not handed to the model as text.
 - **Upstream MCP tools keep the envelope.** MCP has no content block for a
-  question, and JP does not implement MCP elicitation: [RFD 109] leaves it out,
-  and no phase of this RFD adds it.
+  question, and JP does not implement MCP elicitation: [RFD 109] omits it, and
+  no phase of this RFD adds it.
   A JP-aware MCP tool therefore has no other way to ask a question.
   This RFD does not remove the bridge of [RFD 111], and the `Outcome` type
   remains for as long as that bridge does.
@@ -713,8 +714,8 @@ three completed `resource` blocks followed by a `question` about the fourth).
   This RFD does not add it to the format that local and built-in tools write;
   the format can be extended with it later.
 
-- **A tool that returns a file as an image.** The assistant attaches a file it
-  names with the `add_attachment` tool of [RFD 145], which records it as a
+- **A tool that returns a file as an image.** The assistant attaches a named
+  file using the `add_attachment` tool ([RFD 145]), which records the file as a
   `resource` block.
 
 - **Replacing the `Outcome` bridge for MCP tools.** [RFD 111] stays.
@@ -796,7 +797,7 @@ layout, and the delivery of `formatted` text.
 
 ### Phase 2: Local tool parsing
 
-Update `parse_command_output` to read the content block format beside the
+Update `parse_command_output` to read the content block format alongside the
 `Outcome` envelope.
 No tool has to change.
 Parsed `image` blocks are recorded by [RFD 143] and delivered by [RFD 141], so

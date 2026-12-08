@@ -23,8 +23,8 @@ system` message placed after the first user message at or after the change.
 - [ ] Render added units and the sentences for removed units
 - [ ] Place messages on the messages as sent, and merge those that land on one
       user message
-- [ ] Leave out every thinking block in the repair when the rejected request
-      holds system messages
+- [ ] Omit every thinking block in the repair when the rejected request holds
+      system messages
 - [ ] Measure the cache read of the request after a system message that ended
       the previous one (anthropics/anthropic-sdk-python#2080)
 

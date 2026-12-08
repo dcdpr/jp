@@ -28,14 +28,14 @@ harnesses store image bytes.
 - [x] `Storage::sync_projection` and the import of a workspace-only conversation
       (`import_external_copy`) copy the referenced blobs to the user-local store
 - [x] A workspace without user-local storage has one store, `.jp/blobs/`
-- [x] A blob no store holds is skipped, and its reference is written back
+- [x] A blob that no store holds is skipped, and its reference is written back
       unchanged
 
 ## Removal
 
 - [x] A blob is removed by the action that drops its last reference in a root:
       removing the conversation, turning its projection off (`jp conversation
-      edit --local`), or a write that leaves the reference out.
+      edit --local`), or a write that drops the reference.
       There is no background sweep
 - [x] `jp doctor` lists what those actions leave: blobs nothing references, with
       a named fix, and references whose blob is missing

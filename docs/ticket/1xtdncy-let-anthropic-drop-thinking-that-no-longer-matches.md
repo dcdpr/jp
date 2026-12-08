@@ -25,7 +25,7 @@ then reads reasoning about content that has since changed.
 
 With the beta header `thinking-binding-controls-2026-08-01`, the request setting
 `thinking.block_binding.prefix_mismatch_behavior = "drop_block"` makes each of
-those models leave the failing blocks out of that request and answer.
+those models omit the failing blocks from that request and answer.
 The stored conversation keeps the blocks, so a request that matches again sends
 them.
 The response lists each dropped block in `input_transformations`.

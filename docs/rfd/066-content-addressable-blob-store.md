@@ -6,7 +6,7 @@
 - **Date**: 2025-07-17
 - **Required by**: [RFD 067], [RFD 143]
 - **Requires**: [RFD 142], [RFD 144], [RFD 065]
-- **Summary**: Moves payloads that configurable rules select into a
+- **Summary**: Moves payloads selected by configurable rules into a
   content-addressed blob store, leaving references in `events.json`.
 
 ## Summary
@@ -65,12 +65,12 @@ each of them can build on it.
 
 - `events.json` holds a reference where a payload was moved out.
 
-- A `blobs/` directory sits beside `conversations/`, in `.jp/` and in the
+- A `blobs/` directory sits alongside `conversations/`, in `.jp/` and in the
   User-Workspace Directory.
 
 - Rules decide which payloads move, by content type and size.
-  They sit in the configuration of the tool whose output they store, beside the
-  size limit of [RFD 115]:
+  They sit in the configuration of the tool whose output they store, alongside
+  the size limit of [RFD 115]:
 
   ```toml
   [conversation.tools.'*'.blobs]
@@ -173,8 +173,8 @@ list for the conversation as a whole:
 
 A tool that sets no list inherits the `'*'` list, as it inherits `run`.
 The first rule in the list whose `types` match decides.
-A payload no rule matches becomes a blob when it is over 4 KiB, whatever its
-type.
+A payload that no rule matches becomes a blob when it is over 4 KiB, whatever
+its type.
 
 - **Types.** A payload has the MIME type its block declares.
   A block that declares none is `text/plain` when it holds text and
@@ -185,7 +185,7 @@ type.
   configuration.
 - **Finding the tool.** A tool call response does not name its tool; the request
   with the same ID does.
-  A tool the configuration no longer names follows the `'*'` list.
+  A tool that is no longer present in configuration follows the `'*'` list.
 - **Small binary payloads stay inline.** An icon or a short PDF under the limit
   is base64 in `events.json`, and is written wherever `events.json` is.
 - **Inline text keeps the base64 encoding it has today**, so a script that
@@ -207,7 +207,7 @@ keeping them inline keeps a load to one file plus the large payloads.
 
 #### The stored form follows the configuration
 
-Every write stores each payload in the form the rules select at that moment.
+Every write stores each payload in the form selected by the active rules.
 After a rule changes, the next write of a conversation moves its payloads:
 
 | Stored as | Rules select | The write                                                        |
@@ -265,7 +265,8 @@ not have (see [Missing blobs](#missing-blobs)).
 
 ### The storage backend
 
-`jp_storage` gains a `BlobBackend` trait beside the backend traits of [RFD 073]:
+`jp_storage` gains a `BlobBackend` trait alongside the backend traits of [RFD
+073]:
 
 ```rust
 pub trait BlobBackend: Send + Sync + Debug {
@@ -318,7 +319,7 @@ pub enum Store {
    otherwise.
 3. `put` a loaded payload, and `place` a blob that is already referenced.
 4. Write `events.json` to each root the projection selects, with the same bytes.
-5. Remove the blobs the write no longer references (see [Removing
+5. Remove any blobs that the write no longer references (see [Removing
    blobs](#removing-blobs)).
 
 A crash between the steps leaves an unreferenced blob, never a dangling
@@ -378,11 +379,12 @@ reference.
   Until then its blobs are read from `.jp/blobs/`.
 - **A write copies in both directions.** A blob that arrived in `.jp/blobs/`
   through a VCS is copied to the user-local store.
-  A blob `.jp/blobs/` lacks, as in a checkout that ignores the directory, is
-  copied back from the user-local store.
+  A blob missing from `.jp/blobs/`, as in a checkout that ignores the directory,
+  is copied back from the user-local store.
 - **A blob leaves a root with its last reference there.** [Removing
   blobs](#removing-blobs) has the rule.
-- **A blob no store holds is skipped.** Its reference is written back unchanged.
+- **A blob that no store holds is skipped.** Its reference is written back
+  unchanged.
 - **A workspace without user-local storage has one store**, `.jp/blobs/`.
   Every blob is placed there.
 
@@ -414,7 +416,7 @@ or it was deleted.
 
 - **JP says so.** A command that reads a missing blob reports it once, on
   stderr, and points at `jp doctor`, which lists every missing blob with its
-  conversation, its digest, and the path it was expected at.
+  conversation, its digest, and the expected path.
 
 What the model writes after it reads a placeholder is recorded as any response
 is.
@@ -485,7 +487,7 @@ Nothing removes blobs in the background.
 | --------------------------------------------------- | -------------------------------------- | --------------------------- |
 | A conversation is removed                           | Every blob the conversation references | Each root that held it      |
 | A conversation's projection is turned off           | Every blob the conversation references | The workspace root          |
-| A write leaves out a reference the stored copy held | The blobs behind those references      | Each root the write reaches |
+| A write drops a reference that the stored copy held | The blobs behind those references      | Each root the write reaches |
 
 The last row covers turns that were removed, events changed through `jp
 conversation edit`, and a payload that a rule moved inline.
@@ -527,7 +529,7 @@ It gains a blob section with two findings:
 Plain `jp doctor` reads and reports.
 A blob is removed only when the fix is named, as with its other fixes, and the
 fix removes nothing in a root that holds an `events.json` it cannot read.
-The checks live in `jp_storage` behind `RecoveryBackend`, beside the
+The checks live in `jp_storage` behind `RecoveryBackend`, alongside the
 conversation checks.
 
 ## Drawbacks
@@ -705,7 +707,7 @@ The reasons to want it are repository size and privacy: a screenshot can show a
 secret, and nothing scans images.
 W-0g0vtm1 describes the setting Entire has for this.
 
-It is left out because a local conversation covers the need, and three questions
+It is deferred because a local conversation covers the need, and three questions
 are open:
 
 - Whether the rules are set once for the conversation, per tool, or both.

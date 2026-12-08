@@ -11,7 +11,7 @@
 
 ## Summary
 
-This RFD fixes one set of content types (`ContentBlock`, `Resource`, and their
+This RFD defines one set of content types (`ContentBlock`, `Resource`, and their
 parts) for everything JP holds as content: tool results, tool call responses in
 the conversation stream, and attached resources.
 The types move from `jp_tool` to a leaf crate, `jp_content`, follow MCP's
@@ -238,7 +238,7 @@ toward `ContentBlock`.
 
 ### A stream event for each resource
 
-A resource could be an event of its own, placed beside the message it arrived
+A resource could be an event of its own, placed alongside the message it arrived
 with, for the user and for tools alike.
 Rejected for four reasons:
 
@@ -277,7 +277,7 @@ reject a variant it can never legitimately receive.
   gets its whole result rejected.
   That matches how [RFD 109] treats malformed envelopes, and it is stricter than
   carrying the string through.
-- **The name `OutputItem`.** It has to read well beside `ToolResult` and
+- **The name `OutputItem`.** It has to read well alongside `ToolResult` and
   `ContentBlock`; the implementation may find a better one.
 
 ## Implementation Plan

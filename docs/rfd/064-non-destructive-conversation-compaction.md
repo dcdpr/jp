@@ -876,8 +876,8 @@ Composable rules with per-type policies handle both.
 - **Replayed reasoning in kept turns.** Claude models with preserved thinking
   check each replayed `thinking` block against the content before it ([prefix
   checks][anthropic-prefix]).
-  A summary or a stripped tool call changes that content, so the reasoning of
-  the turns after it is no longer accepted.
+  A summary or a stripped tool call changes that content, so the reasoning for
+  subsequent turns is no longer accepted.
   Reasoning before the first affected turn stays valid.
   Anthropic's advice is to compact rarely and in large steps.
 

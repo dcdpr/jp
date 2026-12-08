@@ -158,8 +158,8 @@ The functions are in [OpenCode blob.ts].
   converted to an `InputImage` with an inline data URL ([Codex mcp_content.rs]).
 - **The persistence policy keeps these records whole.** `persisted_rollout_item`
   returns a `ResponseItem` unchanged.
-  It shortens only command output and MCP results inside `ItemCompleted` events,
-  to 64 KiB each ([Codex policy.rs]).
+  It truncates only command output and MCP results inside `ItemCompleted`
+  events, to 64 KiB each ([Codex policy.rs]).
   The local store's writer runs items through that policy before recording them
   ([Codex live_writer.rs]).
 - **Truncating tool output keeps images.** `truncate_measured_output_iter`
@@ -228,7 +228,7 @@ CLI repository]).
   SpecStory's format notes say "Resume reads this SQLite store, not the
   transcript", tested by moving each file aside in turn ([SpecStory Antigravity
   format], third-party source).
-- **A JSONL transcript is written beside it.**
+- **A JSONL transcript is written alongside it.**
   `brain/<id>/.system_generated/logs/transcript_full.jsonl` holds one step per
   line ([SpecStory Antigravity format], third-party source).
 - **A step's `content` is a string.** Two independent parsers read it as one
@@ -318,8 +318,8 @@ Other agents were not checked.
 - **RFD 066 arrives where OpenCode did.** Both name a blob by the SHA-256 of its
   raw bytes, leave a reference in the record, and read a missing binary blob as
   a line of text.
-- **They differ in what moves and how blobs die.** OpenCode moves media only and
-  deletes a blob when its last reference is released, inside a database
+- **They differ in what moves and how blobs are deleted.** OpenCode moves media
+  only and deletes a blob when its last reference is released, inside a database
   transaction.
   RFD 066 moves what its rules select, by default any payload over 4 KiB, and
   stores files.

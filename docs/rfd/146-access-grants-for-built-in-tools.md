@@ -21,11 +21,11 @@ applies to built-in tools as it does to local ones.
 
 [RFD 076] gives a tool an access policy, such as which paths it may read or
 change and which environment variables it may see.
-It applies the policy to local tools and command plugin tools, and leaves
-built-in tools out:
+It applies the policy to local tools and command plugin tools, and excludes
+built-in tools:
 
 - An `access` block on a named built-in tool is a configuration error.
-- The `'*'` block passes over built-in tools.
+- The `'*'` block skips built-in tools.
 - "Host-side enforcement for builtin or MCP tools is left to a follow-up RFD."
 
 That was free while no built-in tool touched anything a policy covers.
@@ -39,8 +39,8 @@ Without this RFD such a tool has two options, and both are wrong:
   block has one tool that reads the whole workspace, and no setting to change
   that.
 - **A check of its own.** The tool gets its own rule syntax, its own path
-  matching, and its own answers for symlinks and `..`, beside the ones [RFD 076]
-  defines.
+  matching, and its own answers for symlinks and `..`, alongside the rules [RFD
+  076] defines.
 
 A user should not have to know whether a tool is built in to know which rules it
 follows.
@@ -183,18 +183,18 @@ providers.
 
 Two rules of [RFD 076] change, for built-in tools only:
 
-| Rule in [RFD 076]                             | With this RFD      |
-| ------------------------------------------------- | ------------------ |
-| `access` on a named built-in tool is an error     | It is accepted     |
-| The `'*'` access block passes over built-in tools | It applies to them |
+| Rule in [RFD 076]                         | With this RFD      |
+| --------------------------------------------- | ------------------ |
+| `access` on a named built-in tool is an error | It is accepted     |
+| The `'*'` access block skips built-in tools   | It applies to them |
 
 Both stay as they are for MCP tools.
 
 The second row reverses a decision [RFD 076] made on purpose.
-Its `'*'` block passes over built-in tools because they could not consume a
-policy: applying it would have promised a restriction nothing enforced.
+Its `'*'` block skips built-in tools because they could not consume a policy:
+applying it would have promised a restriction nothing enforced.
 With this RFD a built-in tool consumes the policy, so that reason is gone, and
-passing over would leave the opposite gap: a workspace that confines every tool
+skipping them would leave the opposite gap: a workspace that confines every tool
 to `src/` through the `'*'` block would still have one tool that reads the whole
 workspace.
 
@@ -215,8 +215,8 @@ its own uses its own block and ignores the `'*'` block.
 
 - **Nothing forces a built-in tool to check.** A built-in tool that forgets the
   check ignores the policy, and no sandbox catches it.
-  What stands in for the sandbox is review and a test for each built-in tool
-  that touches a resource.
+  Enforcement relies on code review and a test for each built-in tool that
+  touches a resource.
 - **A `'*'` block written for local tools restricts built-in tools too.** A
   workspace that limits every tool to `src/` leaves `add_attachment` unable to
   read `tmp/screenshots`, though nobody configured that tool.
@@ -227,7 +227,7 @@ its own uses its own block and ignores the `'*'` block.
 
 ## Alternatives
 
-### Keep the `'*'` block passing over built-in tools
+### Keep the `'*'` block skipping built-in tools
 
 [RFD 076] decided this, and a built-in tool would then follow only a block
 declared on it.
@@ -235,10 +235,10 @@ A `'*'` block written for local tools could never break a built-in tool.
 
 Rejected because of which mistake each choice leaves room for:
 
-| The `'*'` block            | What goes wrong                                  | How it shows               |
-| -------------------------- | ------------------------------------------------ | -------------------------- |
-| Applies to built-in tools  | A built-in tool is restricted further than meant | An error on its first call |
-| Passes over built-in tools | A built-in tool is not restricted at all         | It does not                |
+| The `'*'` block           | What goes wrong                                  | How it shows               |
+| ------------------------- | ------------------------------------------------ | -------------------------- |
+| Applies to built-in tools | A built-in tool is restricted further than meant | An error on its first call |
+| Skips built-in tools      | A built-in tool is not restricted at all         | It does not                |
 
 The choice reverses if built-in tools appear whose access a user cannot
 reasonably be expected to configure.

@@ -13,7 +13,7 @@
 RFD 142, phase 1.
 
 **Starts**: once RFD 142 is Accepted.
-Needs nothing else, and can run beside any other item of T-1xt7t6v.
+Needs nothing else, and can run in parallel with any other item of T-1xt7t6v.
 
 Create the leaf crate `jp_content`, move the content types out of
 `jp_tool::content` into it, and re-export them from `jp_tool`, so a tool

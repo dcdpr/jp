@@ -51,8 +51,8 @@ Against `claude-fable-5-2` on 2026-12-08, with
   models runs the check.
 - Record the reasoning of the answer to such a request, and of each retry,
   without its signature.
-  `convert_event` leaves reasoning without a signature out of every request, so
-  it is shown and stored, and not sent back.
+  `convert_event` omits unsigned reasoning from every request, so it is shown
+  and stored, and not sent back.
 
 The request that returns the tool result is then sent without the reasoning that
 led to the call.

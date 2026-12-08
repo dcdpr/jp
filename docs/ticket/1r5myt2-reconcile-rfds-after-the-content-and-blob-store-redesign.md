@@ -18,18 +18,18 @@
 
 The work on images in tool call responses reordered the RFDs around content:
 
-| Order | RFD     | Role                                                                  |
-| ----- | ------- | --------------------------------------------------------------------- |
-| 1     | RFD 144 | Stored format compatibility rule and the `format` entry               |
-| 1     | RFD 142 | Shared content model: the types, the crate, the superset rule         |
-| 2     | RFD 065 | Attachments as resources; requires 142 and 144                        |
-| 3     | RFD 066 | Blob store; requires 142, 144, and 065                                |
+| Order | RFD     | Role                                                                   |
+| ----- | ------- | ---------------------------------------------------------------------- |
+| 1     | RFD 144 | Stored format compatibility rule and the `format` entry                |
+| 1     | RFD 142 | Shared content model: the types, the crate, the superset rule          |
+| 2     | RFD 065 | Attachments as resources; requires 142 and 144                         |
+| 3     | RFD 066 | Blob store; requires 142, 144, and 065                                 |
 | 4     | RFD 143 | `ToolCallResponse` records content blocks; requires 142, 066, 144, 065 |
-| 5     | RFD 141 | Image validation and delivery; requires 143                           |
-| 5     | RFD 058 | Tool output format; requires 143                                      |
-| 5     | RFD 146 | Access grants for built-in tools; extends 076                         |
-| 6     | RFD 145 | `add_attachment` tool; requires 141, 065, and 146                     |
-| 7     | RFD 147 | Resource compaction policy; requires 065, extends 064                 |
+| 5     | RFD 141 | Image validation and delivery; requires 143                            |
+| 5     | RFD 058 | Tool output format; requires 143                                       |
+| 5     | RFD 146 | Access grants for built-in tools; extends 076                          |
+| 6     | RFD 145 | `add_attachment` tool; requires 141, 065, and 146                      |
+| 7     | RFD 147 | Resource compaction policy; requires 065, extends 064                  |
 
 RFD 065 moved ahead of the blob store on 2026-12-08, so that attachments stop
 changing the first user message without waiting for it (T-1xt7t6v).
@@ -59,8 +59,8 @@ T-1r5myt3 (a tool for ranking RFDs).
 - [ ] D49: exports a conversation as one JSON envelope; with RFD 066 an export
       carries the conversation's blobs
 - [ ] RFD 137: defines link files as plain text; RFD 141 links an image file
-- [ ] D12: say how the attachment size policy treats images, beside RFD 141's 5
-      MB limit for tool-returned images
+- [ ] D12: say how the attachment size policy treats images, alongside RFD 141's
+      5 MB limit for tool-returned images
 - [x] RFD 094: Phase 4 depends on built-in tools returning content blocks, which
       RFD 142 Phase 2 adds
 - [ ] RFD 078: adds `config` and `unset` to `Outcome::Success` and keeps a
@@ -71,8 +71,8 @@ T-1r5myt3 (a tool for ranking RFDs).
       message; say how the content mapping (RFD 143) and the resource compaction
       policy (RFD 147) reach them
 - [ ] RFD 078: says built-in tools receive no context; RFD 146 gives them one
-- [ ] RFD 107: lists RFD 066's garbage collection sweep among its users; 066
-      has no background sweep
+- [ ] RFD 107: lists RFD 066's garbage collection sweep among its users; 066 has
+      no background sweep
 - [ ] D03, D55, and D56: refer to RFD 066's garbage collection; 066 removes a
       blob with its last reference and leaves the rest to `jp doctor`
 
@@ -152,8 +152,8 @@ It was not pushed then, so none of it was checked against its files:
 - Every compiled access policy carries RFD 075's `.jp` rule.
 - `access.runtime` and `access.sandbox` exist there.
 
-RFD 146 reverses RFD 076's rule that the `'*'` access block passes over built-in
-tools ("Declared versus inherited grants" in 076, commit `4060b4446`).
+RFD 146 reverses RFD 076's rule that the `'*'` access block skips built-in tools
+("Declared versus inherited grants" in 076, commit `4060b4446`).
 RFD 076 points at that with a TIP, placed after the paragraph that ends "see
 Declared versus inherited grants":
 

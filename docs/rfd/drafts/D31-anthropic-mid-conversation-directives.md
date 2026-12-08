@@ -35,8 +35,8 @@ in a running conversation changes both for every earlier block:
 - `jp config set --conversation ...`
 - `jp q --tool c` / `--no-tool c`
 
-On Fable 5.2 each of these costs a rejected request, and JP's repair leaves the
-reasoning after the change out of the conversation for good (T-1p4mce7).
+On Fable 5.2 each of these costs a rejected request, and JP's repair omits the
+reasoning after the change from the conversation permanently (T-1p4mce7).
 Each also misses the prompt cache for the whole conversation.
 
 Anthropic's fix is to build `system` and `tools` once per conversation and to
@@ -113,7 +113,7 @@ Top-level `system` holds the units of `initial.system`.
 Each directive's system changes become text blocks in one `role: system`
 message: first a sentence for each removed unit, then each added unit's text.
 
-Anthropic has no form that takes system text back, so a removal is stated.
+Anthropic has no form for removing system text, so a removal is stated.
 The sentence names the unit by its tag, else its title, else its opening words:
 
 | Unit has | Sentence                                                                        |
@@ -122,8 +122,8 @@ The sentence names the unit by its tag, else its title, else its opening words:
 | A title  | `The "Tool Usage" section of the system prompt has been removed.`               |
 | Neither  | `The system prompt text that begins "You are an expert code" has been removed.` |
 
-- The opening words are the first 60 characters of the unit's content, cut at a
-  word boundary.
+- The opening words are the first 60 characters of the unit's content, truncated
+  at a word boundary.
 - When another unit in the conversation has the same tag or title, the sentence
   adds the opening words.
 - A directive that removes a unit and adds one under the same tag or title says
@@ -169,8 +169,8 @@ Directives that land on the same user message share one system message, in
 order.
 A directive anchored before the first user message is part of `initial`.
 
-Placement is computed on the messages as they are sent, after events without
-content are left out and messages of one role are merged.
+Placement is computed on the messages as they are sent, after empty events are
+omitted and messages of one role are merged.
 A user message that is not sent cannot carry a system message after it.
 
 The position depends only on the events up to that user message, so a message
@@ -181,8 +181,7 @@ lands in the same place on every later request.
 Some changes still alter an earlier part of the request (see the table below).
 On every request with adaptive thinking to a model with preserved thinking, JP
 sends `thinking.block_binding.prefix_mismatch_behavior = "drop_block"`.
-The API then leaves the blocks that fail its check out of that request and
-answers.
+The API then omits the blocks that fail its check from that request and answers.
 The stored conversation keeps them.
 
 The response lists each dropped block in `input_transformations`.
@@ -196,7 +195,7 @@ earlier block that could fail (T-0q1k0j4).
 The repair for a rejected request stays for the cases that remain: thinking off
 inside a turn, and a `beta_headers` list without the header.
 The position in Anthropic's error counts a system message as part of the message
-before it, so once a request holds system messages the repair leaves out every
+before it, so once a request holds system messages the repair omits every
 thinking block, as Anthropic advises.
 
 ### Text JP adds for one request
@@ -223,8 +222,8 @@ Two rules keep that from costing more than the one response:
   is checked against, for that one request.
 - **Reasoning produced by such a request is recorded without its signature**,
   and so is the reasoning of a forced-tool retry.
-  JP leaves reasoning without a signature out of every request, so that
-  reasoning is shown and stored, and not sent back.
+  JP omits unsigned reasoning from every request, so that reasoning is shown and
+  stored, and not sent back.
 
 This gives up one piece of reasoning per case:
 
@@ -233,8 +232,8 @@ This gives up one piece of reasoning per case:
   Anthropic may answer such a request without thinking.
 - After a continued response, the reasoning the model did when asked to continue
   is not sent back.
-  The reasoning the interrupted response completed before it was cut keeps its
-  signature.
+  The reasoning the interrupted response completed before it was interrupted
+  keeps its signature.
 
 Checked against `claude-fable-5-2` on 2026-12-08, with `prefix_mismatch_behavior
 = "error"`:
@@ -298,7 +297,7 @@ built up before it.
 
 **A setting that chooses between appending and rewriting.** Rejected for now:
 the choice has to hold for every later request of a conversation, and one
-behaviour is simpler to reason about.
+behavior is simpler to reason about.
 A later RFD can add an explicit rebuild at a compaction from the first turn,
 which drops the reasoning anyway.
 
@@ -326,9 +325,9 @@ rest of the conversation.
 
 **Record where a response was continued.** Every later request then repeats the
 `Continue` message, which keeps the continuation's reasoning.
-Rejected: later requests would also have to leave out the reasoning the
-interrupted response completed, as the continuation request does, so the marker
-trades one block for another.
+Rejected: later requests would also have to omit the reasoning the interrupted
+response completed, as the continuation request does, so the marker trades one
+block for another.
 
 **Define every tool by value in a `tool_addition` block.** Rejected for tools
 known at the first request: Anthropic recommends declaring them up front.

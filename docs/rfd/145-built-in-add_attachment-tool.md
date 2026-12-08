@@ -217,7 +217,7 @@ The assistant attaches several files with several calls.
 An attachment is a snapshot.
 The assistant gets the current content of something already attached by
 attaching it again: the declaration stays as it is, and a new resource is
-recorded beside the old one.
+recorded in addition to the old one.
 `--attach` on a URI that is already attached does the same for the user.
 
 ### Compatibility
@@ -239,7 +239,7 @@ and the declaration is the `ConfigDelta` that `--attach` writes.
   Saving over one path adds one.
 - **A grant is a whole directory.** The tool can attach any file in a granted
   directory, whatever its type.
-  A screenshot tool that writes beside other files exposes those files to it.
+  A screenshot tool that writes alongside other files exposes those files to it.
 - **Two ways to read a text file.** A workspace that has `fs_read_file` now has
   a second tool that reads files, without line ranges.
 - **The assistant has to call it.** A model that does not think to look reads
@@ -293,14 +293,14 @@ through a pattern in an `access.fs` rule, such as `tmp/screenshots/*.png`.
   sandbox, and Linux's Landlock grants file hierarchies, not patterns
   ([Landlock]).
 
-Left out to start.
+Deferred for now.
 A dedicated directory does the job, and a filter can be designed for `access.fs`
 as a whole when a tool needs one.
 
 ### Accept a directory or a glob
 
 `--attach` takes both, and the file handler expands them.
-Left out because the handler expands and reads in one step, so the tool could
+Deferred because the handler expands and reads in one step, so the tool could
 only check a file after it was read.
 A step in the handler interface that lists the files before reading them makes
 this possible, and [RFD 065] is already changing that interface.
