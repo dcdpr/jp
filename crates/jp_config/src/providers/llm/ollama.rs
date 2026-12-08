@@ -23,9 +23,9 @@ use crate::{
     validate::Validator,
 };
 
-/// The longest keep-alive Ollama accepts, in seconds.
+/// Maximum keep-alive duration Ollama accepts, in seconds.
 ///
-/// Ollama reads a keep-alive as a signed 64-bit count of nanoseconds.
+/// Ollama represents keep-alive durations as a signed 64-bit nanosecond count.
 pub const MAX_KEEP_ALIVE_SECS: u64 = i64::MAX.unsigned_abs() / 1_000_000_000;
 
 /// Ollama API configuration.
@@ -59,14 +59,15 @@ pub struct OllamaConfig {
 }
 
 impl Validator for OllamaConfig {
-    /// Rejects a `keep_alive_secs` longer than Ollama can represent.
+    /// Rejects a `keep_alive_secs` value exceeding Ollama's maximum.
     fn validate(&self) -> Result<(), ConfigError> {
         if let Some(KeepAlive::Secs(secs)) = self.keep_alive_secs
             && secs > MAX_KEEP_ALIVE_SECS
         {
             return Err(HandlerError::new(format!(
-                "providers.llm.ollama.keep_alive_secs is {secs} seconds, more than the \
-                 {MAX_KEEP_ALIVE_SECS} Ollama accepts; use \"forever\" to keep the model loaded"
+                "providers.llm.ollama.keep_alive_secs is {secs} seconds, which exceeds Ollama's \
+                 maximum of {MAX_KEEP_ALIVE_SECS} seconds; use \"forever\" to keep the model \
+                 loaded"
             ))
             .into());
         }
@@ -131,9 +132,9 @@ impl ToPartial for OllamaConfig {
 
 /// How long Ollama keeps a model loaded after a request.
 ///
-/// Written as a number of seconds, a duration string such as `"24h"`,
-/// `"forever"`, or `"unload"`.
-/// `0` reads as `"unload"`.
+/// Accepts a number of seconds, a duration string such as `"24h"`, `"forever"`,
+/// or `"unload"`.
+/// `0` is treated as `"unload"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeepAlive {
     /// Keep the model loaded until the server stops.
@@ -144,12 +145,12 @@ pub enum KeepAlive {
 
     /// Keep the model loaded for this many seconds after the request.
     ///
-    /// Never `0`, which is [`Self::Unload`].
+    /// Never `0`, which is represented as [`Self::Unload`].
     Secs(u64),
 }
 
 impl KeepAlive {
-    /// A keep-alive of `secs` seconds, where `0` unloads the model.
+    /// Converts `secs` into a [`KeepAlive`], mapping `0` to [`Self::Unload`].
     const fn from_secs(secs: u64) -> Self {
         match secs {
             0 => Self::Unload,
@@ -158,14 +159,14 @@ impl KeepAlive {
     }
 }
 
-/// A keep-alive value that is not a duration, `"forever"`, or `"unload"`.
+/// Error returned when parsing a [`KeepAlive`] value fails.
 #[derive(Debug, thiserror::Error)]
 pub enum KeepAliveParseError {
-    /// A negative number, which Ollama reads as "forever".
+    /// Negative numbers are rejected in favor of `"forever"`.
     #[error("`{0}` is negative; use \"forever\" to keep the model loaded")]
     Negative(String),
 
-    /// Not a whole number of seconds or a duration string.
+    /// The value is not a whole number of seconds or a valid duration string.
     #[error(transparent)]
     Duration(#[from] DurationSettingError),
 }
@@ -215,7 +216,7 @@ impl<'de> Deserialize<'de> for KeepAlive {
                 Ok(KeepAlive::from_secs(v))
             }
 
-            // TOML hands every integer to `visit_i64`, whatever its sign.
+            // TOML passes all integers to `visit_i64`, regardless of sign.
             fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
                 u64::try_from(v)
                     .map(KeepAlive::from_secs)

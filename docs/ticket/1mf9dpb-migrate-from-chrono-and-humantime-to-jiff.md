@@ -82,7 +82,7 @@ fix it.
 
 Every caller is reachable from user input:
 `jp_config::types::duration::DurationUnit::parse` (all `*_secs` / `*_ms`
-settings and Ollama's `keep_alive_secs` / `keep_alive`), `style.typewriter.*`,
+settings and Ollama's `keep_alive_secs`), `style.typewriter.*`,
 `assistant.request.cache`, the compaction `keep_first` / `keep_last` bounds, `jp
 query --tmp`, the turn-selection and time parsers in `jp_cli`, and serve-chat's
 `conversation_ttl` and `checkout.pull_interval`.

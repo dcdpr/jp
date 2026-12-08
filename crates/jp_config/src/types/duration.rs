@@ -29,8 +29,8 @@ impl DurationUnit {
         }
     }
 
-    /// One of this unit.
-    const fn length(self) -> Duration {
+    /// Duration of a single unit.
+    const fn as_duration(self) -> Duration {
         match self {
             Self::Seconds => Duration::from_secs(1),
             Self::Milliseconds => Duration::from_millis(1),
@@ -52,7 +52,7 @@ impl DurationUnit {
 
         let count = match value.parse::<u64>() {
             Ok(count) => count,
-            Err(_) => self.count(value, humantime::parse_duration(value))?,
+            Err(_) => self.convert_duration(value, humantime::parse_duration(value))?,
         };
 
         T::try_from(count).map_err(|_| DurationSettingError::OutOfRange {
@@ -62,7 +62,7 @@ impl DurationUnit {
     }
 
     /// Convert a parsed duration to a whole count of this unit.
-    fn count(
+    fn convert_duration(
         self,
         value: &str,
         parsed: Result<Duration, humantime::DurationError>,
@@ -73,7 +73,7 @@ impl DurationUnit {
             error,
         })?;
 
-        let unit = self.length().as_nanos();
+        let unit = self.as_duration().as_nanos();
         let nanos = duration.as_nanos();
         if nanos % unit != 0 {
             return Err(DurationSettingError::Fractional {
@@ -94,7 +94,7 @@ impl DurationUnit {
 pub enum DurationSettingError {
     /// The value is neither an integer nor a duration string.
     #[error(
-        "`{value}` is not a number of {unit} or a duration such as `90s`, `5m` or `24h`: {error}"
+        "`{value}` is not a number of {unit} or a duration such as `90s`, `5m`, or `24h`: {error}"
     )]
     Invalid {
         /// The value as written.
@@ -134,7 +134,7 @@ pub enum DurationSettingError {
 /// The integer is described by the field's own type.
 pub(crate) fn duration_input_shapes(schema: &SchemaBuilder) -> Vec<Schema> {
     let mut string = schema.nest().string(StringType::default());
-    string.set_description("A duration such as \"90s\", \"5m\", \"24h\" or \"1h 30m\".");
+    string.set_description("A duration such as \"90s\", \"5m\", \"24h\", or \"1h 30m\".");
     vec![string]
 }
 

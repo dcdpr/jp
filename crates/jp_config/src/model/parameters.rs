@@ -212,16 +212,18 @@ where
 }
 
 impl ParametersConfig {
-    /// A provider parameter JP does not model, by name.
+    /// Returns an unmodeled provider parameter from [`Self::other`] by name.
     ///
-    /// A parameter set to `null` counts as unset, so a layer that cleared it
-    /// reads the same as one that never set it.
+    /// Returns `None` when the parameter is absent or set to `null`, so a
+    /// parameter cleared in a later layer reads the same as one that was never
+    /// set.
     #[must_use]
     pub fn parameter(&self, name: &str) -> Option<&JsonValue> {
         self.other.get(name).filter(|value| !value.is_null())
     }
 
-    /// The provider parameters JP does not model, skipping any set to `null`.
+    /// Iterates over unmodeled provider parameters in [`Self::other`], skipping
+    /// any set to `null`.
     pub fn parameters(&self) -> impl Iterator<Item = (&str, &JsonValue)> {
         self.other
             .iter()

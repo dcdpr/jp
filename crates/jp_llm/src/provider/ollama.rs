@@ -347,7 +347,7 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
     }
 
     if let Some(keep_alive) = config.providers.llm.ollama.keep_alive_secs {
-        request = request.keep_alive(keep_alive_request(keep_alive));
+        request = request.keep_alive(map_keep_alive(keep_alive));
     }
 
     request = request.options(options);
@@ -370,8 +370,8 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
     Ok((request, is_structured))
 }
 
-/// The `keep_alive` Ollama receives for `providers.llm.ollama.keep_alive_secs`.
-const fn keep_alive_request(keep_alive: KeepAliveConfig) -> KeepAlive {
+/// Converts JP's [`KeepAliveConfig`] to the Ollama API [`KeepAlive`] value.
+const fn map_keep_alive(keep_alive: KeepAliveConfig) -> KeepAlive {
     match keep_alive {
         KeepAliveConfig::Forever => KeepAlive::Indefinitely,
         KeepAliveConfig::Unload => KeepAlive::UnloadOnCompletion,

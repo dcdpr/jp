@@ -24,7 +24,7 @@ use syn::{DeriveInput, parse_macro_input};
 
 // #[derive(Config)]
 //
-// `serde` is a helper here too: field-level `#[serde(...)]` is read into
+// `serde` is a helper attribute here: field-level `#[serde(...)]` is read into
 // `FieldSerdeArgs` and applied to the partial, so it is valid on a struct
 // that derives `Config` without also deriving serde's traits.
 #[cfg(feature = "config")]

@@ -62,7 +62,7 @@ fn an_unknown_unit_is_rejected() {
 
     assert_eq!(
         error.to_string(),
-        "`5 parsecs` is not a number of seconds or a duration such as `90s`, `5m` or `24h`: \
+        "`5 parsecs` is not a number of seconds or a duration such as `90s`, `5m`, or `24h`: \
          unknown time unit \"parsecs\", supported units: ns, us/µs, ms, sec, min, hours, days, \
          weeks, months, years (and few variations)"
     );

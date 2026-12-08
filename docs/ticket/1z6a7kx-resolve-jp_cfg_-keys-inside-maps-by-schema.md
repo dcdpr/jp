@@ -16,14 +16,14 @@ Typed config sections are safe: each matches its own field names in full
 checks every path `AppConfig::fields()` names.
 Maps are not.
 Once dispatch reaches a map, `KvAssignment::assign_to_entry` takes the entry
-name with `trim_prefix_any`, which cuts at the first `_`, and `fields()` names
-each map only once, so the test never tries a key inside one.
+name with `trim_prefix_any`, which splits at the first `_`, and `fields()` names
+each map only once, so the test never exercises a key inside a map.
 
 Two cases, found reviewing #1430:
 
-- **Map keys.** `JP_CFG_CONVERSATION_TOOLS_FS_READ_FILE_ENABLE=false` takes `fs`
-  as the tool name and `read_file_enable` as a key of it, which should fail as
-  unknown (read from the code, not run).
+- **Map keys.** `JP_CFG_CONVERSATION_TOOLS_FS_READ_FILE_ENABLE=false` treats
+  `fs` as the tool name and `read_file_enable` as a key under it, which fails as
+  an unknown key (verified from the code, not run).
   MCP servers (`providers.mcp`) and model aliases go through the same path.
 - **Free-form values.** `JsonValue::assign` nests whatever remains, so a
   provider parameter or plugin option named `foo_bar` silently becomes
@@ -47,7 +47,7 @@ workaround today.
   declares the schema of its `options` in its manifest; a provider can declare
   the parameters it reads.
   The env key is then matched against the paths that schema names, and a schema
-  with ambiguous paths (`foo_bar` beside `foo.bar`) is rejected where it is
+  with ambiguous paths (`foo_bar` alongside `foo.bar`) is rejected where it is
   declared.
 - **Failing loudly is the alternative to flat keys** for a map with no schema:
   reject an env key whose remainder still contains `_`, pointing at the raw-JSON
