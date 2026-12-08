@@ -65,12 +65,12 @@ assistant: AssistantConfig
       top_p: float | null
   name: string | null
   request: RequestConfig
-    base_backoff_ms?: int
+    base_backoff_ms?: string | int
     cache?: bool | "off" | "short" | "long" | string
-    max_backoff_secs?: int
+    max_backoff_secs?: string | int
     max_response_bytes?: int | "disabled" | "off" | bool
     max_retries?: int
-    stream_idle_timeout_secs?: int
+    stream_idle_timeout_secs?: string | int
   system_prompt?: MergeableString
     |: string
     |: MergedString
@@ -307,12 +307,12 @@ conversation: ConversationConfig
           top_p: float | null
       name: string | null
       request: RequestConfig
-        base_backoff_ms?: int
+        base_backoff_ms?: string | int
         cache?: bool | "off" | "short" | "long" | string
-        max_backoff_secs?: int
+        max_backoff_secs?: string | int
         max_response_bytes?: int | "disabled" | "off" | bool
         max_retries?: int
-        stream_idle_timeout_secs?: int
+        stream_idle_timeout_secs?: string | int
       system_prompt?: MergeableString
         |: string
         |: MergedString
@@ -474,6 +474,7 @@ conversation: ConversationConfig
       format: "ask" | "allow" | null
       result?: "allow" | "ask" | "edit" | "skip"
       run: "ask" | "allow" | "edit" | "skip"
+      size_threshold?: int | string
       style: DisplayStyleConfig
         error: ErrorStyleConfig
           inline_results: "off" | "full" | string | null
@@ -688,12 +689,12 @@ conversation: ConversationConfig
                     name?: string | null
                     request?:
                       |: PartialRequestConfig
-                        base_backoff_ms?: int | null
+                        base_backoff_ms?: string | int | null
                         cache?: bool | "off" | "short" | "long" | string | null
-                        max_backoff_secs?: int | null
+                        max_backoff_secs?: string | int | null
                         max_response_bytes?: int | "disabled" | "off" | bool | null
                         max_retries?: int | null
-                        stream_idle_timeout_secs?: int | null
+                        stream_idle_timeout_secs?: string | int | null
                       |: null
                     system_prompt?:
                       |: PartialMergeableString
@@ -817,12 +818,12 @@ conversation: ConversationConfig
                       name?: string | null
                       request?:
                         |: PartialRequestConfig
-                          base_backoff_ms?: int | null
+                          base_backoff_ms?: string | int | null
                           cache?: bool | "off" | "short" | "long" | string | null
-                          max_backoff_secs?: int | null
+                          max_backoff_secs?: string | int | null
                           max_response_bytes?: int | "disabled" | "off" | bool | null
                           max_retries?: int | null
-                          stream_idle_timeout_secs?: int | null
+                          stream_idle_timeout_secs?: string | int | null
                         |: null
                       system_prompt?:
                         |: PartialMergeableString
@@ -858,6 +859,7 @@ conversation: ConversationConfig
                       tool_choice?: "auto" | "none" | "required" | string | null
           result: "allow" | "ask" | "edit" | "skip" | null
           run: "ask" | "allow" | "edit" | "skip" | null
+          size_threshold: int | string | null
           source: string(/^(builtin|local)(\..+)?$|^(mcp|plugin\.command)\.[^.]+(\..+)?$/)
           style:
             |: DisplayStyleConfig
@@ -1078,12 +1080,12 @@ conversation: ConversationConfig
                       name?: string | null
                       request?:
                         |: PartialRequestConfig
-                          base_backoff_ms?: int | null
+                          base_backoff_ms?: string | int | null
                           cache?: bool | "off" | "short" | "long" | string | null
-                          max_backoff_secs?: int | null
+                          max_backoff_secs?: string | int | null
                           max_response_bytes?: int | "disabled" | "off" | bool | null
                           max_retries?: int | null
-                          stream_idle_timeout_secs?: int | null
+                          stream_idle_timeout_secs?: string | int | null
                         |: null
                       system_prompt?:
                         |: PartialMergeableString
@@ -1207,12 +1209,12 @@ conversation: ConversationConfig
                         name?: string | null
                         request?:
                           |: PartialRequestConfig
-                            base_backoff_ms?: int | null
+                            base_backoff_ms?: string | int | null
                             cache?: bool | "off" | "short" | "long" | string | null
-                            max_backoff_secs?: int | null
+                            max_backoff_secs?: string | int | null
                             max_response_bytes?: int | "disabled" | "off" | bool | null
                             max_retries?: int | null
-                            stream_idle_timeout_secs?: int | null
+                            stream_idle_timeout_secs?: string | int | null
                           |: null
                         system_prompt?:
                           |: PartialMergeableString
@@ -1248,6 +1250,7 @@ conversation: ConversationConfig
                         tool_choice?: "auto" | "none" | "required" | string | null
             result: "allow" | "ask" | "edit" | "skip" | null
             run: "ask" | "allow" | "edit" | "skip" | null
+            size_threshold: int | string | null
             source: string(/^(builtin|local)(\..+)?$|^(mcp|plugin\.command)\.[^.]+(\..+)?$/)
             style:
               |: DisplayStyleConfig
@@ -1333,7 +1336,7 @@ extends?:
       strategy?: "before" | "after"
 inherit: bool
 interrupt: InterruptConfig
-  escalation_cooldown_secs?: int
+  escalation_cooldown_secs?: string | int
   streaming: StreamingInterruptConfig
     action?: "prompt" | "continue" | "stop" | "abort" | "reply"
     compose_in_editor?: bool | "always" | "never"
@@ -1346,7 +1349,7 @@ plugins: PluginsConfig
   command: CommandPluginsConfig
     *: CommandPluginDefaultsConfig
       run?: "ask" | "allow" | "deny"
-      shutdown_timeout_secs?: int
+      shutdown_timeout_secs?: string | int
     plugins (flattened): MergeableMap_CommandPluginConfig
       |:
         *: CommandPluginConfig
@@ -1364,7 +1367,7 @@ plugins: PluginsConfig
               value?:
                 *: unknown
           run: "ask" | "allow" | "deny" | null
-          shutdown_timeout_secs: int | null
+          shutdown_timeout_secs: string | int | null
       |: MergedMap_CommandPluginConfig
         discard_when_merged?: bool
         strategy?: "deep_merge" | "merge" | "keep" | "replace" | null
@@ -1384,7 +1387,7 @@ plugins: PluginsConfig
                 value?:
                   *: unknown
             run: "ask" | "allow" | "deny" | null
-            shutdown_timeout_secs: int | null
+            shutdown_timeout_secs: string | int | null
 providers: ProviderConfig
   llm: LlmProviderConfig
     aliases: MergeableMap_ModelIdOrAliasConfig
@@ -1446,11 +1449,12 @@ providers: ProviderConfig
           *: string | [string]
       auth?: [string]
       base_url?: string
-      silence_allowance_secs?: int
+      silence_allowance_secs?: string | int
     llamacpp: LlamacppConfig
       base_url?: string
     ollama: OllamaConfig
       base_url?: string
+      keep_alive_secs: "forever" | "unload" | int | string | null
     openai: OpenaiConfig
       api_key_env?: ApiKeyEnv
         |: string
@@ -1498,7 +1502,7 @@ providers: ProviderConfig
             |: null
           command: string
           optional?: bool
-          startup_timeout_secs?: int
+          startup_timeout_secs?: string | int
           type: "stdio"
           variables?: MergeableVec
             |: [string]
@@ -1527,7 +1531,7 @@ providers: ProviderConfig
               |: null
             command: string
             optional?: bool
-            startup_timeout_secs?: int
+            startup_timeout_secs?: string | int
             type: "stdio"
             variables?: MergeableVec
               |: [string]
@@ -1543,10 +1547,10 @@ style: StyleConfig
     file_link?: bool | "off" (aka false) | "full" (aka true) | "osc8"
     line_numbers?: bool
   lock_wait: LockWaitConfig
-    delay_secs?: int
-    interval_ms?: int
+    delay_secs?: string | int
+    interval_ms?: string | int
     show?: bool
-    timeout_secs?: int
+    timeout_secs?: string | int
   markdown: MarkdownConfig
     display?: "source" | "rendered"
     elements: ElementsConfig
@@ -1799,8 +1803,8 @@ style: StyleConfig
     theme?: string | null
     wrap_width?: int
   mcp_startup: McpStartupConfig
-    delay_secs?: int
-    interval_ms?: int
+    delay_secs?: string | int
+    interval_ms?: string | int
     show?: bool
     stderr_rows?: "off" (aka false) | "auto" (aka true) | bool | int
   reasoning: ReasoningConfig
@@ -1837,17 +1841,17 @@ style: StyleConfig
   sanitize?: bool | "strip" (aka true) | "visualize" | "off" (aka false)
   streaming: StreamingConfig
     progress: ProgressConfig
-      delay_secs?: int
-      interval_ms?: int
+      delay_secs?: string | int
+      interval_ms?: string | int
       show?: bool
   tool_call: ToolCallConfig
     preparing: PreparingConfig
-      delay_secs?: int
-      interval_ms?: int
+      delay_secs?: string | int
+      interval_ms?: string | int
       show?: bool
     progress: ToolProgressConfig
-      delay_secs?: int
-      interval_ms?: int
+      delay_secs?: string | int
+      interval_ms?: string | int
       show?: bool
       stderr_rows?: "off" (aka false) | "auto" (aka true) | bool | int
     show?: bool

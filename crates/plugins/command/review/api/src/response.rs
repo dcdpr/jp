@@ -268,6 +268,22 @@ pub struct Reply {
     /// its reply during.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<u32>,
+
+    /// Anchor for the change made by the assistant's reply, projected onto the
+    /// displayed version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<ChangeSite>,
+}
+
+/// Anchor and excerpt for a change made by an assistant's reply, projected onto
+/// the displayed version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeSite {
+    pub anchor: AnchorView,
+
+    /// Excerpt of the change from the version in which the reply was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
 }
 
 /// What a comment is on, as written, and where that falls in the version shown.
@@ -296,6 +312,41 @@ pub struct AnchorView {
     /// it that still holds the anchor's text unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved: Option<Placed>,
+
+    /// For an outdated range anchor, the successor lines standing in its place
+    /// in the displayed version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced: Option<Replaced>,
+}
+
+/// Successor lines standing in the displayed version where an outdated range's
+/// text was, computed from the line diff between the anchor's version and the
+/// displayed version.
+///
+/// The anchor itself remains outdated: `Replaced` identifies the lines that
+/// replaced the original text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Replaced {
+    /// First version in which the anchored text changed.
+    pub version: u32,
+
+    /// Pass whose turn modified the text; `None` when modified outside a pass
+    /// turn (for example, by an edit saved before submitting a pass).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<u32>,
+
+    /// 1-based line range standing in place of the original text; `None` when
+    /// the lines were deleted with no replacement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<String>,
+
+    /// Half-open UTF-8 byte range of `range`, excluding the final line ending;
+    /// empty at the start of the following line when the text was deleted.
+    pub bytes: [usize; 2],
+
+    /// Source text covered by `range`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 /// Where an anchor falls in a version.

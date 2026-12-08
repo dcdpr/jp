@@ -267,6 +267,24 @@ fn test_active_cooldown_scoping() {
     );
 }
 
+// A family's usage window, as Claude Code reports it, leaves the login's other
+// families available.
+#[test]
+fn test_a_family_window_cools_down_only_that_family() {
+    let mut credential = token_credential("sk-a");
+    let now = datetime!(2026-07-03 12:00:00 Z);
+    let future = datetime!(2026-07-03 13:00:00 Z);
+    credential
+        .cooldowns
+        .insert("seven_day_fable".to_owned(), future);
+
+    assert_eq!(
+        credential.active_cooldown("claude-fable-5-2", now),
+        Some(("seven_day_fable", future))
+    );
+    assert_eq!(credential.active_cooldown("claude-opus-5-5", now), None);
+}
+
 #[test]
 fn test_cooldown_until_policy() {
     let now = datetime!(2026-07-03 12:00:00 Z);

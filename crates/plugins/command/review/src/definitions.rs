@@ -15,6 +15,7 @@ pub(crate) const DEFINITIONS: Definitions = Definitions {
     files: &[
         ("comment.toml", include_str!("../tools/comment.toml")),
         ("reply.toml", include_str!("../tools/reply.toml")),
+        ("start.toml", include_str!("../tools/start.toml")),
     ],
     offers: None,
 };

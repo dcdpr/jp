@@ -1,4 +1,4 @@
-use jp_review_api::{AnchorView, Placed, Role};
+use jp_review_api::{AnchorView, ChangeSite, Placed, Replaced, Reply, Role};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -32,6 +32,7 @@ fn comment_with(
             }),
             outdated,
             resolved: None,
+            replaced: None,
         },
         excerpt: None,
         body: "Body.".to_owned(),
@@ -122,6 +123,123 @@ fn the_passages_of_a_file_are_those_highlighted_in_it() {
         (1, [0, 3]),
         (3, [7, 9])
     ]);
+}
+
+/// A comment on text that changed since, the lines that took its place being
+/// `bytes`, or none for text removed.
+fn replaced(status: Status, bytes: Option<[usize; 2]>) -> Comment {
+    let mut comment = comment_with(status, Some("a.md"), Some("2"), None);
+    comment.anchor.replaced = Some(Replaced {
+        version: 2,
+        pass: Some(1),
+        range: bytes.map(|_| "4-5".to_owned()),
+        bytes: bytes.unwrap_or([30, 30]),
+        text: bytes.map(|_| "New.".to_owned()),
+    });
+
+    comment
+}
+
+/// The lines that replaced a comment's text are where it sits: its card is
+/// listed there, picking either brings out the other, and they are highlighted
+/// apart from text a comment still stands on.
+#[test]
+fn a_comment_on_changed_text_sits_on_the_lines_that_replaced_it() {
+    let comments = [
+        numbered(1, comment(Some("a.md"), Some("6"), Some([40, 45]))),
+        numbered(2, replaced(Status::Open, Some([20, 28]))),
+        numbered(3, replaced(Status::Open, None)),
+        numbered(4, replaced(Status::Resolved, Some([0, 5]))),
+    ];
+
+    assert_eq!(passage(&comments[1], "a.md"), Some([20, 28]));
+    assert_eq!(passage(&comments[2], "a.md"), None, "removed");
+    assert_eq!(order(&comments, "a.md", false), [2, 1, 0]);
+    assert_eq!(passages(&comments, "a.md", false), [
+        (1, [40, 45]),
+        (2, [20, 28])
+    ]);
+    assert_eq!(highlights(&comments, "a.md", false), [
+        (OPEN, [40, 45]),
+        (REPLACED, [20, 28])
+    ]);
+    assert_eq!(
+        highlights(&comments, "a.md", true).last(),
+        Some(&(REPLACED, [0, 5]))
+    );
+}
+
+/// `comment`, answered by a reply that points at `bytes` of `a.md`, or at text
+/// that changed since when `None`.
+fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
+    comment.replies.push(Reply {
+        role: Role::Assistant,
+        author: "jp".to_owned(),
+        created_at: "2026-11-17T10:04:00Z".parse().unwrap(),
+        body: "Done.".to_owned(),
+        body_html: String::new(),
+        verdict: None,
+        pass: Some(1),
+        change: Some(ChangeSite {
+            anchor: AnchorView {
+                version: 2,
+                path: Some("a.md".to_owned()),
+                range: Some("4:3-4:7".to_owned()),
+                projected: bytes.map(|bytes| Placed {
+                    version: 2,
+                    range: Some("4:3-4:7".to_owned()),
+                    bytes: Some(bytes),
+                }),
+                outdated: bytes.is_none(),
+                resolved: None,
+                replaced: None,
+            },
+            excerpt: Some("word".to_owned()),
+        }),
+    });
+
+    comment
+}
+
+/// The three words a reply points at stand for the comment, not the whole table
+/// the diff rewrote, until those words change too.
+#[test]
+fn a_comment_on_changed_text_sits_where_its_reply_points() {
+    let precise = pointing(replaced(Status::Open, Some([20, 80])), Some([22, 26]));
+    let stale = pointing(replaced(Status::Open, Some([20, 80])), None);
+
+    assert_eq!(passage(&precise, "a.md"), Some([22, 26]));
+    assert_eq!(reply_change(&precise, "a.md"), Some(([22, 26], "word")));
+    assert_eq!(reply_change(&precise, "b.md"), None, "another file's");
+    assert_eq!(highlights(&[precise], "a.md", false), [(REPLACED, [
+        22, 26
+    ])]);
+    assert_eq!(passage(&stale, "a.md"), Some([20, 80]));
+}
+
+/// A change in the comment's own file is drawn in place, and one in another
+/// file, where the comment's page can't draw it, is named on the card.
+#[test]
+fn a_change_in_another_file_is_named_on_the_card() {
+    let here = pointing(comment(Some("a.md"), Some("2"), None), Some([22, 26]));
+    let there = pointing(comment(Some("b.md"), Some("2"), None), Some([22, 26]));
+    let review = pointing(comment(None, None, None), None);
+    let change = |comment: &Comment| comment.replies[0].change.clone().unwrap();
+
+    assert_eq!(changed_elsewhere(&here, &change(&here)), None);
+    assert_eq!(changed_elsewhere(&there, &change(&there)), Some("a.md"));
+    assert_eq!(changed_elsewhere(&review, &change(&review)), Some("a.md"));
+}
+
+/// The message box under Send, or a composer in the comments or a sheet, leaves
+/// the file's text to select and comment on.
+#[test]
+fn only_a_composer_in_the_file_takes_away_the_selection_offer() {
+    assert!(offers_selection(None));
+    assert!(offers_selection(Some(Site::Send)));
+    assert!(offers_selection(Some(Site::Comments)));
+    assert!(offers_selection(Some(Site::Sheet)));
+    assert!(!offers_selection(Some(Site::File)));
 }
 
 /// A comment on a word inside a commented paragraph is reached through the
@@ -288,6 +406,7 @@ fn approval(number: u32, path: &str, version: u32, bytes: Option<[usize; 2]>) ->
             }),
             outdated: bytes.is_none(),
             resolved: None,
+            replaced: None,
         },
         excerpt: Some("Approved text.".to_owned()),
     }

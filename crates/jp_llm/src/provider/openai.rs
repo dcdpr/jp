@@ -1081,8 +1081,7 @@ fn create_request(
 
     // Parse verbosity from the catch-all parameters map.
     let verbosity = parameters
-        .other
-        .get("verbosity")
+        .parameter("verbosity")
         .and_then(|v| v.as_str())
         .and_then(|s| match s {
             "low" => Some(types::TextVerbosity::Low),
@@ -1098,8 +1097,7 @@ fn create_request(
     // parameters map. `pro` performs more model work before returning a
     // single final answer, at the cost of latency and token usage.
     let reasoning_mode = parameters
-        .other
-        .get("reasoning_mode")
+        .parameter("reasoning_mode")
         .and_then(|v| v.as_str())
         .and_then(|s| parse_reasoning_mode(s, model));
 

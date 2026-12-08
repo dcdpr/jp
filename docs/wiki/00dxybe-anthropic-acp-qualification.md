@@ -134,6 +134,52 @@ stability, repeated SDK message IDs, runtime helper totals, configuration
 mapping, and unchanged model-visible history across native bookkeeping changes.
 The live test does not qualify arbitrary tool inventories or tool-result sizes.
 
+## Context switches
+
+JP launches Claude Code with environment variables that keep Claude Code's own
+additions out of the model request (`CONTEXT_SWITCHES` in
+`crates/jp_llm/src/provider/anthropic/acp/options.rs`).
+Some are undocumented, so a newer runtime can stop honoring them silently.
+Verify each undocumented switch when updating the pinned runtime:
+
+- `CLAUDE_CODE_MODEL_CAPABILITIES=-mid_conv_system`: run
+  `a_follow_up_turn_reads_the_previous_turn_from_cache` with `RECORD=1`.
+- `CLAUDE_CODE_SILENT_TURN_REMINDER=0`: verify manually using the steps below.
+
+The silent-turn reminder fires only after consecutive tool calls with no visible
+text.
+Because the live tests above run without tools, they do not cover it.
+The check requires a control run, because the step threshold is controlled by a
+server flag (`tengu_hushed_lark`, five steps by default) and the reminder may
+not fire at all.
+JP cannot be the control: it always sets `CLAUDE_CODE_SILENT_TURN_REMINDER=0`,
+and setting the variable in the shell does not override it.
+
+1. From the repository root, run the pinned runtime directly on a task that
+   makes seven consecutive file reads without intermediate text:
+
+   ```sh
+   claude-agent-acp --cli -p "Read Cargo.toml, justfile, README.md, deny.toml, bacon.toml, .clippy.toml and .rustfmt.toml, one tool call per step and no text between the calls. Then reply with each file's line count."
+   ```
+
+   The newest session transcript under `projects/` in the login's config
+   directory must contain at least one `silent_turn_reminder` record.
+   If it contains none, the check is inconclusive; stop here.
+
+2. Run the same task through JP with `--auth` set explicitly so an auth fallback
+   cannot write the transcript under another login:
+
+   ```sh
+   JP_DEBUG=1 jp query --auth <login> -n -E -t fs_read_file "<the same task>"
+   ```
+
+   Read the transcript path from the trace log's `Keeping the derived Claude
+   transcript` line rather than picking the newest file on disk.
+   That transcript must contain no `silent_turn_reminder` records.
+
+Setting `CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS` in the shell does not reliably
+lower the threshold during a JP run, so do not use it to force the reminder.
+
 ## Subscription observations
 
 Record plan usage immediately before and after a controlled run, with other

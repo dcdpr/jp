@@ -6,8 +6,9 @@ use std::{
 
 use serde_json::json;
 use tracing::{
-    Event as TracingEvent, Subscriber,
+    Event as TracingEvent, Level, Subscriber,
     field::{Field, Visit},
+    subscriber::with_default,
 };
 use tracing_subscriber::{
     Layer,
@@ -77,6 +78,111 @@ fn subscription_quota_notification_preserves_scope_and_reset() {
     assert_eq!(error.quota_reset.unwrap().timestamp(), 1_783_080_000);
     assert_eq!(error.message(), "Claude Code subscription limit reached");
     assert!(!error.is_retryable());
+}
+
+// Any model family can have its own window; the scope keeps the cooldown to
+// that family.
+#[test]
+fn a_family_window_rejection_is_scoped_to_that_family() {
+    for scope in ["seven_day_fable", "five_hour_fable", "seven_day_haiku"] {
+        let mut state = state();
+        let error = state
+            .sdk(notification(json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":scope,"resetsAt":1_783_080_000}})))
+            .unwrap_err();
+
+        assert_eq!(
+            error.kind,
+            StreamErrorKind::SubscriptionExhausted,
+            "{scope}"
+        );
+        assert_eq!(error.quota_scope.as_deref(), Some(scope));
+    }
+}
+
+// A Fable limit reached mid-prompt arrives as an assistant error followed by
+// the rejected usage window that triggers a credential switch.
+#[test]
+fn a_fable_limit_reached_while_prompting_exhausts_the_family() {
+    let mut state = state();
+    assert_eq!(state.sdk(notification(json!({"type":"assistant","error":"rate_limit","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've reached your Fable limit. Switch to another model, or manage usage credits to continue."}]}}))).unwrap(), vec![]);
+
+    let error = state
+        .sdk(notification(json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_fable","resetsAt":1_783_080_000}})))
+        .unwrap_err();
+
+    assert_eq!(error.kind, StreamErrorKind::SubscriptionExhausted);
+    assert_eq!(error.quota_scope.as_deref(), Some("seven_day_fable"));
+    assert_eq!(error.quota_reset.unwrap().timestamp(), 1_783_080_000);
+}
+
+// An `overage` rejection without `credits_required` names no usage window and no
+// exhausted allowance, so it does not switch credentials.
+#[test]
+fn a_rejection_outside_a_usage_window_does_not_exhaust_the_subscription() {
+    let mut state = state();
+
+    let events = state
+        .sdk(notification(json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"overage"}})))
+        .unwrap();
+
+    assert_eq!(events, vec![]);
+}
+
+/// Captures `(level, message)` pairs from this module's tracing events.
+#[derive(Clone, Default)]
+struct MessageCapture(Arc<Mutex<Vec<(Level, String)>>>);
+
+struct MessageVisitor(String);
+
+impl Visit for MessageVisitor {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        if field.name() == "message" {
+            self.0 = format!("{value:?}");
+        }
+    }
+}
+
+impl<S: Subscriber> Layer<S> for MessageCapture {
+    fn on_event(&self, event: &TracingEvent<'_>, _: Context<'_, S>) {
+        if event.metadata().target() != "jp_llm::provider::anthropic::acp::protocol" {
+            return;
+        }
+        let mut visitor = MessageVisitor(String::new());
+        event.record(&mut visitor);
+        self.0
+            .lock()
+            .unwrap()
+            .push((*event.metadata().level(), visitor.0));
+    }
+}
+
+// JP's trace log keeps this module's debug events and drops its trace events,
+// which carry whole SDK messages.
+#[test]
+fn rate_limit_diagnostics_are_logged_at_debug() {
+    let capture = MessageCapture::default();
+    let subscriber = registry().with(capture.clone());
+    with_default(subscriber, || {
+        let mut state = state();
+        state.sdk(notification(json!({"type":"assistant","error":"rate_limit","message":{"model":"<synthetic>","content":[{"type":"text","text":"You've reached your Fable limit."}]}}))).unwrap();
+        state.sdk(notification(json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_fable"}}))).unwrap_err();
+    });
+
+    let diagnostics = capture
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(level, _)| *level != Level::TRACE)
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(diagnostics, vec![
+        (
+            Level::DEBUG,
+            "Claude Code reported a rate limit; waiting for its usage window".to_owned()
+        ),
+        (Level::DEBUG, "Claude Code rate limit event".to_owned()),
+    ]);
 }
 
 #[test]

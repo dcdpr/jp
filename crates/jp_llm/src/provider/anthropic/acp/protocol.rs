@@ -10,7 +10,7 @@ use indexmap::IndexSet;
 use jp_config::model::id::Name;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use tracing::trace;
+use tracing::{debug, trace};
 
 use super::{
     Error,
@@ -145,12 +145,7 @@ impl RateLimitInfo {
         if self.status != "rejected" {
             return None;
         }
-        let scope = self.rate_limit_type.filter(|scope| {
-            matches!(
-                scope.as_str(),
-                "five_hour" | "seven_day" | "seven_day_opus" | "seven_day_sonnet"
-            )
-        });
+        let scope = self.rate_limit_type.filter(|scope| is_usage_window(scope));
         if scope.is_none() && self.error_code.as_deref() != Some("credits_required") {
             return None;
         }
@@ -160,6 +155,18 @@ impl RateLimitInfo {
             scope,
         ))
     }
+}
+
+/// Return whether `scope` names a subscription usage window: `five_hour`,
+/// `seven_day`, or a per-family variant such as `seven_day_fable`.
+fn is_usage_window(scope: &str) -> bool {
+    let family = |window: &str| {
+        scope
+            .strip_prefix(window)
+            .and_then(|rest| rest.strip_prefix('_'))
+            .is_some_and(|family| !family.is_empty())
+    };
+    matches!(scope, "five_hour" | "seven_day") || family("five_hour") || family("seven_day")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -464,10 +471,13 @@ impl State {
             return Ok(vec![]);
         }
         match notification.message {
-            SdkMessage::RateLimitEvent { rate_limit_info } => match rate_limit_info.rejection() {
-                Some(error) => Err(error),
-                None => Ok(vec![]),
-            },
+            SdkMessage::RateLimitEvent { rate_limit_info } => {
+                debug!(?rate_limit_info, "Claude Code rate limit event");
+                match rate_limit_info.rejection() {
+                    Some(error) => Err(error),
+                    None => Ok(vec![]),
+                }
+            }
             SdkMessage::System { subtype, tools } if subtype == "init" => {
                 let expected: HashSet<_> = self.tools.keys().map(String::as_str).collect();
                 let actual: HashSet<_> = tools
@@ -522,6 +532,10 @@ impl State {
                         .collect::<Vec<_>>()
                         .join("\n");
                     if error == "rate_limit" {
+                        debug!(
+                            detail,
+                            "Claude Code reported a rate limit; waiting for its usage window"
+                        );
                         self.rate_limit_error = Some(format!("Claude Code rate_limit: {detail}"));
                         return Ok(vec![]);
                     }

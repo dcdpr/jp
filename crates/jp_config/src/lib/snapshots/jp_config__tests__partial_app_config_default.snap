@@ -68,6 +68,7 @@ PartialAppConfig {
                 format: None,
                 result: None,
                 cancellation_response: None,
+                size_threshold: None,
                 style: PartialDisplayStyleConfig {
                     hidden: None,
                     joins_reasoning: None,
@@ -545,6 +546,7 @@ PartialAppConfig {
             },
             ollama: PartialOllamaConfig {
                 base_url: None,
+                keep_alive_secs: None,
             },
             openai: PartialOpenaiConfig {
                 auth: None,

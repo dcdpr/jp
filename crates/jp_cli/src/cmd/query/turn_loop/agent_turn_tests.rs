@@ -139,6 +139,7 @@ impl jp_llm::Provider for AgentProvider {
             execution: ToolExecution::Agent {
                 correlation_key: "test/agentId",
             },
+            tool_response_ceiling: None,
         })
     }
 }
@@ -191,6 +192,7 @@ impl jp_llm::Provider for SwitchingAgentProvider {
             return Ok(QueryStream {
                 events: Box::pin(events),
                 execution: started.execution,
+                tool_response_ceiling: started.tool_response_ceiling,
             });
         }
         assert_eq!(index, 1, "a restart must not rerun the original tools");
@@ -230,6 +232,7 @@ impl jp_llm::Provider for SwitchingAgentProvider {
                 Ok(Event::Finished(FinishReason::Completed)),
             ])),
             execution: self.next_execution,
+            tool_response_ceiling: None,
         })
     }
 }
@@ -368,6 +371,7 @@ impl jp_llm::Provider for UnrecordedCallProvider {
             execution: ToolExecution::Agent {
                 correlation_key: "test/agentId",
             },
+            tool_response_ceiling: None,
         })
     }
 }

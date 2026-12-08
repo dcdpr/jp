@@ -12,6 +12,7 @@ use std::{
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
+use futures::future::BoxFuture;
 use jp_config::model::id::{ModelIdConfig, Name, ProviderId};
 use serde::Deserialize;
 use serde_json::from_slice;
@@ -170,6 +171,21 @@ pub enum Error {
     FlowChanged,
 }
 
+impl Error {
+    /// Return whether this error is a login rejection that signing in again can
+    /// fix: signed out, not a Claude account, or no subscription plan.
+    ///
+    /// Returns `false` for rejections that require changing Claude Code's
+    /// settings (an API key or a third-party provider) and for all other
+    /// errors.
+    pub(super) fn needs_relogin(&self) -> bool {
+        matches!(self, Self::LoginRejected {
+            reason: Rejection::SignedOut | Rejection::NotClaudeAccount | Rejection::NoPlan,
+            ..
+        })
+    }
+}
+
 /// The Claude Code login a status check inspected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Login {
@@ -319,6 +335,16 @@ enum Plan {
     Ultra,
     #[serde(other)]
     Other,
+}
+
+/// A check that the login in a directory can serve subscription requests.
+pub(super) type CheckLogin = fn(Option<Utf8PathBuf>) -> BoxFuture<'static, Result<(), Error>>;
+
+/// Run [`inspect`] for the login in `directory`.
+pub(super) fn inspect_login(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, Result<(), Error>> {
+    Box::pin(async move { inspect(directory.as_deref()).await })
 }
 
 /// Verify the installed adapter/runtime pair and its active subscription login.
