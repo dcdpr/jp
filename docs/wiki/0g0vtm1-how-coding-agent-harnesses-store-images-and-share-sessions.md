@@ -7,7 +7,7 @@
 - **Label**: domain=conversation
 - **Label**: domain=storage
 - **Label**: relevant-rfd=066
-- **Label**: relevant-rfd=141
+- **Label**: relevant-rfd=148
 - **Summary**: How Pi, OpenCode, Codex, Claude Code, and Antigravity stored
   image bytes and shared sessions in November 2026, with pinned source
   references, compared with JP's blob store design.
@@ -344,12 +344,12 @@ Other agents were not checked.
 - **Resizing is common.** Pi resizes to 2000 by 2000 pixels, OpenCode does the
   same by default, and Codex resizes to fit unless the image's `detail` is
   `original` ([Codex local_media.rs]).
-  RFD 141 does not resize and replaces an oversized image with a placeholder.
+  RFD 148 does not resize and replaces an oversized image with a placeholder.
 - **Anthropic's many-image limit is not a documented constant.** The docs say
   the error "states the current limit in pixels" and advise that neither
   dimension exceed 3,000 px ([Anthropic vision docs]).
   A report from June 2026 quotes 2000 pixels ([Claude Code #66141]).
-  RFD 141 uses 3000 pixels.
+  RFD 148 uses 3000 pixels.
 
 ## What could not be checked
 

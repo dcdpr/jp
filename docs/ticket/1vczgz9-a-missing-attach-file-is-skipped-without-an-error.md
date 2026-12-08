@@ -38,6 +38,6 @@ A file that a directory or a glob pattern matched can still be skipped.
 - [ ] Make a concrete path that is missing, unreadable, or outside the working
       directory an error, and keep the skip for files a pattern matched
 
-RFD 141 makes a named image that fails its format check the same kind of error,
+RFD 148 makes a named image that fails its format check the same kind of error,
 and RFD 065 Phase 2 rewrites the handler's return type; the fix has to hold
 through both.

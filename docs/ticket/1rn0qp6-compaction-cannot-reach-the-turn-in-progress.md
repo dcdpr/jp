@@ -21,7 +21,7 @@ Where it shows:
 - **Resources**, once RFD 147 lands.
   A screenshot loop attaches many images inside one turn, and the resource
   policy cannot strip the older ones until the turn ends.
-  Until then only the provider limits of RFD 141 apply, which keep a request
+  Until then only the provider limits of RFD 148 apply, which keep a request
   valid, not small.
 
 This needs a design before it needs code.

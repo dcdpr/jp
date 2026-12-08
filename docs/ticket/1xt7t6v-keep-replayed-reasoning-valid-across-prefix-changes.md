@@ -76,7 +76,7 @@ The items of an RFD start once that RFD is Accepted.
 | Neutral `Tool Usage` wording                        | T-1zgv8kv | Nothing                                    |
 | A continued response's reasoning                    | T-1zha804 | Nothing                                    |
 | Read `format` entries (RFD 144 step 1)              | T-1zgv72t | Nothing                                    |
-| The `jp_content` crate (RFD 142 phase 1)            | T-1zgv72v | Nothing                                    |
+| The `jp_content` crate (RFD 149 phase 1)            | T-1zgv72v | Nothing                                    |
 | Fork: system role and tool blocks (RFD D31 phase 1) | T-1zgv8kp | Nothing                                    |
 | Model flag and header (RFD D31 phase 2)             | T-1zgv8kq | Nothing                                    |
 | Thinking off: only the current turn's thinking      | T-0q1k0j4 | T-1xtdncy                                  |
@@ -90,7 +90,7 @@ The items of an RFD start once that RFD is Accepted.
 | Record the end-to-end scenario on Fable 5.2         | T-1zgv8kw | T-1xtdncy, T-1zgv8kk, T-1zgv8kr, T-1zgv8ks |
 
 The RFD items sit under their RFD's tracking ticket: T-1zgtyw2 (RFD 144),
-T-1zgtyw3 (RFD 142), T-1zgtyw4 (RFD 065), T-1zgtyw5 (RFD 105), and T-1zgtyw6
+T-1zgtyw3 (RFD 149), T-1zgtyw4 (RFD 065), T-1zgtyw5 (RFD 105), and T-1zgtyw6
 (RFD D31).
 
 ### Not at the same time

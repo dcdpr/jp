@@ -297,7 +297,7 @@ says the same thing.
 
 ## Risks and Open Questions
 
-- **Two RFDs change `BuiltinTool::execute`.** [RFD 142] changes what it returns
+- **Two RFDs change `BuiltinTool::execute`.** [RFD 149] changes what it returns
   and this RFD changes what it receives.
   They can land in either order.
 - **Paths reached through another component.** `add_attachment` reads files
@@ -335,7 +335,7 @@ Depends on Phase 1.
 - [RFD 075]: The OS sandbox for tool subprocesses.
 - [RFD 076]: Tool access grants.
 - [RFD 078]: Tool config mutation.
-- [RFD 142]: The content types, and what built-in tools return.
+- [RFD 149]: The content types, and what built-in tools return.
 - [RFD 145]: The `add_attachment` tool, the first built-in tool that reads
   files.
 
@@ -343,5 +343,5 @@ Depends on Phase 1.
 [RFD 075]: 075-tool-sandbox-and-access-policy.md
 [RFD 076]: 076-tool-access-grants.md
 [RFD 078]: 078-tool-config-mutation.md
-[RFD 142]: 142-shared-content-model.md
 [RFD 145]: 145-built-in-add_attachment-tool.md
+[RFD 149]: 149-shared-content-model.md

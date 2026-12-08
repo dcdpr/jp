@@ -273,7 +273,7 @@ compaction.
   Logging the firing and recording the `Auto` source marker are sufficient
   initially.
 - **Images are not counted**: The estimate divides characters by four, and an
-  image delivered to the model ([RFD 141]) has no characters.
+  image delivered to the model ([RFD 148]) has no characters.
   A conversation of screenshots never reaches the trigger until the estimate
   counts them.
 - **Removing automatic compactions**: Setting `auto.enabled = false` stops
@@ -322,4 +322,4 @@ This phase depends on Phases 1 and 2.
 - [RFD 064], Non-Destructive Conversation Compaction
 
 [RFD 064]: ../064-non-destructive-conversation-compaction.md
-[RFD 141]: ../141-images-in-tool-call-responses.md
+[RFD 148]: ../148-images-in-tool-call-responses.md

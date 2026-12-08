@@ -79,7 +79,7 @@ the resources back.
 
 ### What the policy covers
 
-The policy covers every resource ([RFD 142]): content brought in from outside
+The policy covers every resource ([RFD 149]): content brought in from outside
 the conversation, whatever it is.
 Three kinds of block hold one:
 
@@ -305,7 +305,7 @@ does not touch.
 Deliver only the most recent resources and turn the rest into placeholders while
 projecting the stream, with nothing recorded.
 Rejected because the Compacted View would depend on constants in the running
-build instead of on what the stream records, which [RFD 141] also rejects.
+build instead of on what the stream records, which [RFD 148] also rejects.
 
 ## Non-Goals
 
@@ -357,8 +357,8 @@ Depends on Phase 1.
 - [RFD 064]: Compaction and its policies.
 - [RFD 065]: The user's attachments, as resources in the user message.
 - [RFD 135]: Decisions, which store resource snapshots.
-- [RFD 141]: Image delivery and provider limits.
-- [RFD 142]: The content types, and where content sits.
+- [RFD 148]: Image delivery and provider limits.
+- [RFD 149]: The content types, and where content sits.
 - [RFD 143]: Content blocks in tool call responses.
 - [RFD 144]: Stored format compatibility, and the `format` entry.
 - [RFD 145]: The `add_attachment` tool.
@@ -366,8 +366,8 @@ Depends on Phase 1.
 [RFD 064]: 064-non-destructive-conversation-compaction.md
 [RFD 065]: 065-typed-resource-model-for-attachments.md
 [RFD 135]: 135-jp-decide.md
-[RFD 141]: 141-images-in-tool-call-responses.md
-[RFD 142]: 142-shared-content-model.md
 [RFD 143]: 143-content-blocks-in-the-conversation-stream.md
 [RFD 144]: 144-stored-conversation-format-compatibility.md
 [RFD 145]: 145-built-in-add_attachment-tool.md
+[RFD 148]: 148-images-in-tool-call-responses.md
+[RFD 149]: 149-shared-content-model.md

@@ -4,7 +4,7 @@
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-11-24
-- **Requires**: [RFD 141], [RFD 065], [RFD 146]
+- **Requires**: [RFD 148], [RFD 065], [RFD 146]
 - **Summary**: Adds a built-in `add_attachment` tool with which the assistant
   attaches files its access grants allow, as `--attach` does.
 
@@ -31,7 +31,7 @@ Some tools write their result to a file and report where it is:
   Its summary says: "The image reaches the assistant only when a human attaches
   the file on a following turn."
 
-[RFD 141] delivers the images a tool returns as content.
+[RFD 148] delivers the images a tool returns as content.
 A path is text, and nothing turns it into content except the user, with `jp
 query -a <path>` on the next turn.
 
@@ -112,7 +112,7 @@ Attaching has the two parts it has for `--attach` under [RFD 065]:
    `conversation.attachments` with a `ConfigDelta`.
 
 A resource is a content block, and a block sits in the message that brought it
-into the conversation ([RFD 142]): the user message when the user attaches, the
+into the conversation ([RFD 149]): the user message when the user attaches, the
 tool call response when a tool returns it.
 `add_attachment` is a tool that returns a resource, so nothing that happens to
 the resource is specific to this tool:
@@ -121,7 +121,7 @@ the resource is specific to this tool:
 | --------------------------------------------- | ------------------------------------ |
 | It is recorded                                | [RFD 143]                        |
 | It is delivered to the provider               | The content mapping of [RFD 143] |
-| An image is checked and delivered as an image | [RFD 141]                        |
+| An image is checked and delivered as an image | [RFD 148]                        |
 | Its text is bounded                           | [RFD 115]                        |
 | It is a snapshot, and is not resolved again   | [RFD 065]                        |
 
@@ -273,7 +273,7 @@ resources the user attached sit.
 Rejected because that message is already recorded and was already sent.
 Changing it rewrites history, and changes the provider request from the start of
 the turn.
-A block sits in the message that brought it in ([RFD 142]), and here that is the
+A block sits in the message that brought it in ([RFD 149]), and here that is the
 tool call response.
 
 ### Through tool config mutation
@@ -287,7 +287,7 @@ The record is the same either way: a `ConfigDelta`.
 
 ### Name it `add_resource` or `read_resource`
 
-`Resource` is the type that holds the content ([RFD 142]).
+`Resource` is the type that holds the content ([RFD 149]).
 The word the user types and configures is attachment: `--attach`, `jp
 attachment`, `conversation.attachments`.
 The tool does what `jp attachment add` does, and is named after it.
@@ -363,7 +363,7 @@ It works as a stopgap.
 - **How Safari's tool behaves.** That it saves to a path the caller names comes
   from use in this project; Apple's documentation does not list the tool's
   parameters.
-  If it also returns an `image` block, [RFD 141] alone covers Safari, and this
+  If it also returns an `image` block, [RFD 148] alone covers Safari, and this
   tool still serves tools that only write files.
 - **Where the file is written.** The file has to be inside the workspace and
   under a granted directory.
@@ -394,10 +394,10 @@ Record the resources in the tool call response, and the declaration in a
 `ConfigDelta` when the recorded response holds the resource.
 Test that content edited out of the result is not re-attached by the next query.
 Text files work from here.
-An image is delivered once [RFD 141] Phase 3 lands, and reads as a placeholder
+An image is delivered once [RFD 148] Phase 3 lands, and reads as a placeholder
 until then.
 
-Depends on [RFD 142] Phase 2, [RFD 143] Phase 3, [RFD 065] Phase 3, and [RFD
+Depends on [RFD 149] Phase 2, [RFD 143] Phase 3, [RFD 065] Phase 3, and [RFD
 146] Phase 2.
 
 ### Phase 2: Attaching again across schemes
@@ -414,8 +414,8 @@ Depends on Phase 1.
 - [RFD 076]: Tool access grants, which supply the directory rules.
 - [RFD 078]: Tool config mutation.
 - [RFD 115]: Bounded tool output.
-- [RFD 141]: Image checks and delivery.
-- [RFD 142]: The content types, and where content sits.
+- [RFD 148]: Image checks and delivery.
+- [RFD 149]: The content types, and where content sits.
 - [RFD 143]: Content blocks in tool call responses, and the content mapping.
 - [RFD 146]: Access grants for built-in tools.
 - [Landlock]: the filesystem rules of Linux's Landlock.
@@ -428,8 +428,8 @@ Depends on Phase 1.
 [RFD 076]: 076-tool-access-grants.md
 [RFD 078]: 078-tool-config-mutation.md
 [RFD 115]: 115-bounded-tool-output.md
-[RFD 141]: 141-images-in-tool-call-responses.md
-[RFD 142]: 142-shared-content-model.md
 [RFD 143]: 143-content-blocks-in-the-conversation-stream.md
 [RFD 146]: 146-access-grants-for-built-in-tools.md
+[RFD 148]: 148-images-in-tool-call-responses.md
+[RFD 149]: 149-shared-content-model.md
 [Safari MCP server]: https://developer.apple.com/documentation/safari-developer-tools/connecting-an-ai-agent-to-safari

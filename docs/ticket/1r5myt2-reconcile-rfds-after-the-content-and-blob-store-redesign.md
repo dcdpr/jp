@@ -7,8 +7,8 @@
 - **Label**: domain=storage
 - **Label**: domain=tooling
 - **Label**: relevant-rfd=066
-- **Label**: relevant-rfd=141
-- **Label**: relevant-rfd=142
+- **Label**: relevant-rfd=148
+- **Label**: relevant-rfd=149
 - **Label**: relevant-rfd=143
 - **Label**: relevant-rfd=144
 - **Label**: relevant-rfd=145
@@ -21,14 +21,14 @@ The work on images in tool call responses reordered the RFDs around content:
 | Order | RFD     | Role                                                                   |
 | ----- | ------- | ---------------------------------------------------------------------- |
 | 1     | RFD 144 | Stored format compatibility rule and the `format` entry                |
-| 1     | RFD 142 | Shared content model: the types, the crate, the superset rule          |
-| 2     | RFD 065 | Attachments as resources; requires 142 and 144                         |
-| 3     | RFD 066 | Blob store; requires 142, 144, and 065                                 |
-| 4     | RFD 143 | `ToolCallResponse` records content blocks; requires 142, 066, 144, 065 |
-| 5     | RFD 141 | Image validation and delivery; requires 143                            |
+| 1     | RFD 149 | Shared content model: the types, the crate, the superset rule          |
+| 2     | RFD 065 | Attachments as resources; requires 149 and 144                         |
+| 3     | RFD 066 | Blob store; requires 149, 144, and 065                                 |
+| 4     | RFD 143 | `ToolCallResponse` records content blocks; requires 149, 066, 144, 065 |
+| 5     | RFD 148 | Image validation and delivery; requires 143                            |
 | 5     | RFD 058 | Tool output format; requires 143                                       |
 | 5     | RFD 146 | Access grants for built-in tools; extends 076                          |
-| 6     | RFD 145 | `add_attachment` tool; requires 141, 065, and 146                      |
+| 6     | RFD 145 | `add_attachment` tool; requires 148, 065, and 146                      |
 | 7     | RFD 147 | Resource compaction policy; requires 065, extends 064                  |
 
 RFD 065 moved ahead of the blob store on 2026-12-08, so that attachments stop
@@ -58,11 +58,11 @@ T-1r5myt3 (a tool for ranking RFDs).
       is a string or an array
 - [ ] D49: exports a conversation as one JSON envelope; with RFD 066 an export
       carries the conversation's blobs
-- [ ] RFD 137: defines link files as plain text; RFD 141 links an image file
-- [ ] D12: say how the attachment size policy treats images, alongside RFD 141's
+- [ ] RFD 137: defines link files as plain text; RFD 148 links an image file
+- [ ] D12: say how the attachment size policy treats images, alongside RFD 148's
       5 MB limit for tool-returned images
 - [x] RFD 094: Phase 4 depends on built-in tools returning content blocks, which
-      RFD 142 Phase 2 adds
+      RFD 149 Phase 2 adds
 - [ ] RFD 078: adds `config` and `unset` to `Outcome::Success` and keeps a
       string `ToolCallResponse`; align with RFD 058 and RFD 143
 - [ ] D17 and D50 each add a field to `Compaction`; say how under RFD 144, as
@@ -75,11 +75,11 @@ T-1r5myt3 (a tool for ranking RFDs).
       no background sweep
 - [ ] D03, D55, and D56: refer to RFD 066's garbage collection; 066 removes a
       blob with its last reference and leaves the rest to `jp doctor`
-- [ ] RFDs 141, 143, and 147: a placeholder or a stripped resource changes an
+- [ ] RFDs 148, 143, and 147: a placeholder or a stripped resource changes an
       earlier message of a request, which each RFD weighs as a prompt cache
       cost; on Claude models with preserved thinking it also drops the reasoning
       after that message (T-1xt7t6v)
-- [ ] RFDs 058, 142, and 143: the example URI `file:///project/src/main.rs`
+- [ ] RFDs 058, 149, and 143: the example URI `file:///project/src/main.rs`
       reads as an absolute path; a file URI is rooted at the workspace (RFD 065)
 
 ## Needs a decision
@@ -102,7 +102,7 @@ T-1r5myt3 (a tool for ranking RFDs).
 - [x] Stored format compatibility: RFD 144 holds the rule, and RFDs 066, 143,
       065, and 147 name their requirements (`blobs`, `response-blocks`,
       `request-blocks`, `resource-compaction`)
-- [x] RFD 065 requires only 142 and 144; RFDs 066 and 143 require 065 and each
+- [x] RFD 065 requires only 149 and 144; RFDs 066 and 143 require 065 and each
       take over attached resources in a phase of their own
 - [x] RFD 065: attached resources are stored as content blocks in the request's
       `content`, with no `resources` key, so an older build fails to load such a
@@ -116,9 +116,9 @@ T-1r5myt3 (a tool for ranking RFDs).
       either root references it
 - [x] RFD 147 writes the policy only on a compaction whose range holds a
       resource it matches, so a text-only conversation never carries it
-- [x] RFD 142 Phase 1 moves `Resource` and gives it a JSON form; `ContentBlock`
+- [x] RFD 149 Phase 1 moves `Resource` and gives it a JSON form; `ContentBlock`
       moves in Phase 2, once questions are out of it
-- [x] RFD 141 keeps a request under the provider's request size limit
+- [x] RFD 148 keeps a request under the provider's request size limit
 - [x] RFD 143 Phase 5 keeps each adapter's native forms for attached binary
       content, such as a PDF
 - [x] RFD 058: both output formats are read, tools move one at a time, and the
@@ -153,13 +153,13 @@ T-1r5myt3 (a tool for ranking RFDs).
 - [ ] Trace one Safari MCP `screenshot` call.
       As this project uses the tool, the caller names a path and the tool saves
       the PNG there; nobody has traced a call to confirm it.
-      If it also returns an `image` block, RFD 141 alone covers Safari (RFD
+      If it also returns an `image` block, RFD 148 alone covers Safari (RFD
       145's open question)
 
 ## After the RFD 076 split merges
 
 Another branch splits `access.net` out of RFD 076 into an RFD of its own.
-The branch that adds RFDs 141 to 147 merges first, and the branch that splits
+The branch that adds RFDs 143 to 149 merges first, and the branch that splits
 076 handles the overlap when it follows.
 RFD 076, its tracking ticket T-0gm2pey, and 076's place on the board are left to
 that branch.

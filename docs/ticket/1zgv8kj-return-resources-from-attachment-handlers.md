@@ -14,7 +14,7 @@
 
 RFD 065, phases 1 and 2.
 
-**Starts**: after `jp_content` exists (RFD 142 phase 1).
+**Starts**: after `jp_content` exists (RFD 149 phase 1).
 
 Handlers return `Vec<Resource>` in place of `Vec<Attachment>`, with a resource
 URI and a MIME type.

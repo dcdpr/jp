@@ -6,13 +6,13 @@
 - **Label**: domain=tooling
 - **Label**: package=jp_mcp
 - **Label**: package=jp_tool
-- **Label**: relevant-rfd=142
+- **Label**: relevant-rfd=149
 - **Label**: type=task
 - **Parent**: T-1zgtyw3
 
-RFD 142, phase 1.
+RFD 149, phase 1.
 
-**Starts**: once RFD 142 is Accepted.
+**Starts**: once RFD 149 is Accepted.
 Needs nothing else, and can run in parallel with any other item of T-1xt7t6v.
 
 Create the leaf crate `jp_content`, and move the content types that do not

@@ -552,7 +552,7 @@ temporary streaming line when disabled, including `PartialConfigDelta`,
 
 ### Phase 4: The `tell_user` builtin
 
-Depends on built-in tools returning content blocks ([RFD 142] Phase 2).
+Depends on built-in tools returning content blocks ([RFD 149] Phase 2).
 
 Implement the `tell_user` executor, registration, description, and parameter
 schema, and document in the module comment that the tool uses only generic
@@ -590,5 +590,5 @@ filtering, turn-loop continuation, and live-versus-replay rendering equivalence.
 [RFD 081]: 081-decompose-tool-enable-into-state-and-allow_toggle.md
 [RFD 082]: 082-unified-inquiry-event-recording.md
 [RFD 083]: 083-built-in-ask_user-tool-for-assistant-initiated-inquiries.md
-[RFD 142]: 142-shared-content-model.md
 [RFD 143]: 143-content-blocks-in-the-conversation-stream.md
+[RFD 149]: 149-shared-content-model.md

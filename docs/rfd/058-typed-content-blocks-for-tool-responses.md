@@ -67,7 +67,7 @@ resource-level features such as deduplication or JP-controlled formatting.
 ## Design
 
 > [!TIP]
-> [RFD 142] defines the content types this format serializes and the
+> [RFD 149] defines the content types this format serializes and the
 > MCP-compatible superset rule that governs them.
 > [RFD 143] records the blocks a tool returns in the conversation.
 > This RFD defines the format local and built-in tools write.
@@ -119,7 +119,7 @@ Text blocks may carry an optional `mimeType` describing the format of the text:
 ```
 
 `mimeType` on `text` is a JP extension following the MCP-compatible superset
-rule of [RFD 142] (MCP's `TextContent` has no `mimeType`).
+rule of [RFD 149] (MCP's `TextContent` has no `mimeType`).
 MCP tools never set it, and omitting it means plain text.
 The field is defined for future JP-side presentation; JP does not act on it
 initially, and LLM delivery always passes the text through unchanged.
@@ -191,7 +191,7 @@ does not define a fetch mechanism for stateful local tools.
 
 Resource blocks also accept MCP's optional annotations (`audience`, `priority`,
 `lastModified`) and the optional JP extension fields (`name`, `title`,
-`description`) defined in [RFD 142].
+`description`) defined in [RFD 149].
 Extension fields are `Option<T>` on the internal `Resource` type and default to
 `None` when omitted (such as in MCP tool responses).
 
@@ -239,7 +239,7 @@ It matches MCP's `ImageContent`: base64 `data` and a `mimeType`.
 }
 ```
 
-JP checks, records, and delivers the image as [RFD 141] defines, whichever kind
+JP checks, records, and delivers the image as [RFD 148] defines, whichever kind
 of tool returned it.
 An image that passes the record-time checks is recorded with the rest of the
 result.
@@ -248,7 +248,7 @@ check and none of the tool's blocks, so any text returned alongside the image is
 not recorded either.
 A placeholder is for a recorded image that a later request cannot deliver, and
 it gives the reason.
-The limits of [RFD 141] apply unchanged, so a tool keeps a capture within them,
+The limits of [RFD 148] apply unchanged, so a tool keeps a capture within them,
 for example by capturing one window instead of the whole screen.
 
 A tool embeds the image bytes in the block.
@@ -260,7 +260,7 @@ the response is recorded.
 
 An image can also be carried in a `resource` block whose `blob` has an image
 `mimeType`.
-[RFD 141] delivers both to the model the same way.
+[RFD 148] delivers both to the model the same way.
 Use `image` for an image without a persistent URI, such as a screenshot, and
 `resource` for a file or entity that has a URI.
 
@@ -507,7 +507,7 @@ actions, and one-shot wrapping).
 
 ### Internal representation
 
-A tool's output parses into the content types of [RFD 142], which serialize to
+A tool's output parses into the content types of [RFD 149], which serialize to
 the block format above.
 A `question` block is not content: it parses into an `InputRequest`, and a
 tool's output is a sequence of items that are each content or a question.
@@ -536,7 +536,7 @@ pub struct InputRequest {
 ```
 
 Local commands, built-in tools, and MCP tools all produce this sequence.
-Built-in tools return it directly ([RFD 142]); this RFD defines the JSON format
+Built-in tools return it directly ([RFD 149]); this RFD defines the JSON format
 that local commands write to stdout.
 
 ### Recording blocks in the conversation
@@ -755,7 +755,7 @@ explanation followed by a resource).
 ### Image bytes on stdout
 
 A local tool writes an image as base64 inside the JSON on its stdout, so an
-image at [RFD 141]'s 5 MB limit is about 6.7 MB of output that JP buffers and
+image at [RFD 148]'s 5 MB limit is about 6.7 MB of output that JP buffers and
 parses.
 A tool that returns a larger image pays that cost before JP replaces the image
 with a placeholder.
@@ -808,7 +808,7 @@ layout, and the delivery of `formatted` text.
 Update `parse_command_output` to read the content block format alongside the
 `Outcome` envelope.
 No tool has to change.
-Parsed `image` blocks are recorded by [RFD 143] and delivered by [RFD 141], so
+Parsed `image` blocks are recorded by [RFD 143] and delivered by [RFD 148], so
 this phase adds no image handling of its own.
 
 This phase can be merged independently.
@@ -867,9 +867,9 @@ one-shot tools work through Phases 1 to 5 without it.
   tools, and parses their output.
 - [RFD 111: Transitional JP Protocol Bridge for MCP Tools][RFD 111]: Reads the
   `Outcome` envelope from upstream MCP tools.
-- [RFD 141: Images in Tool Call Responses][RFD 141]: Checks and delivers the
+- [RFD 148: Images in Tool Call Responses][RFD 148]: Checks and delivers the
   images tools return.
-- [RFD 142: Shared Content Model][RFD 142]: Defines the content types and the
+- [RFD 149: Shared Content Model][RFD 149]: Defines the content types and the
   MCP-compatible superset rule.
 - [RFD 143: Content Blocks in the Conversation Stream][RFD 143]: Records the
   blocks a tool returns.
@@ -886,7 +886,7 @@ one-shot tools work through Phases 1 to 5 without it.
 [RFD 094]: 094-built-in-tell_user-tool-for-mid-turn-user-addressed-messages.md
 [RFD 109]: 109-in-process-jp-mcp-server.md
 [RFD 111]: 111-transitional-jp-protocol-bridge-for-mcp-tools.md
-[RFD 141]: 141-images-in-tool-call-responses.md
-[RFD 142]: 142-shared-content-model.md
 [RFD 143]: 143-content-blocks-in-the-conversation-stream.md
 [RFD 145]: 145-built-in-add_attachment-tool.md
+[RFD 148]: 148-images-in-tool-call-responses.md
+[RFD 149]: 149-shared-content-model.md

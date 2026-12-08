@@ -5,7 +5,7 @@
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2025-07-17
 - **Required by**: [RFD 067], [RFD 143]
-- **Requires**: [RFD 142], [RFD 144], [RFD 065]
+- **Requires**: [RFD 149], [RFD 144], [RFD 065]
 - **Summary**: Moves payloads selected by configurable rules into a
   content-addressed blob store, leaving references in `events.json`.
 
@@ -55,8 +55,8 @@ behind a flag.
 Several RFDs name this store as where their payloads go: resource snapshots
 ([RFD 065]), checksums for deduplication ([RFD 067]), full tool output behind a
 truncated response ([RFD 115]), provider replay payloads ([RFD 118]), and images
-([RFD 141]).
-The store therefore depends on nothing but the content types of [RFD 142], so
+([RFD 148]).
+The store therefore depends on nothing but the content types of [RFD 149], so
 each of them can build on it.
 
 ## Design
@@ -145,7 +145,7 @@ In stored JSON, a payload field holds either its inline value or a reference:
 ```
 
 The field keeps the name MCP gives it (`text`, `data`, `blob`) in both forms.
-The inline form is the JSON that [RFD 142] defines, and a reference replaces
+The inline form is the JSON that [RFD 149] defines, and a reference replaces
 only the value.
 `size` lets display and size estimates work without reading the blob.
 
@@ -600,7 +600,7 @@ conversation, and almost none of them use the bytes.
 An earlier version wrote every payload as `"content": { "$blob": ... }`,
 `"content": { "text": ... }`, or `"content": { "blob": ... }`.
 Rejected because it changes the JSON of every content block away from the form
-[RFD 142] shares with MCP, for inline payloads as well as stored ones.
+[RFD 149] shares with MCP, for inline payloads as well as stored ones.
 
 ### Uncompressed blobs
 
@@ -773,7 +773,7 @@ It adds to this design without changing it:
 Add `BlobRef` and `Payload` to `jp_content`, give text and binary payload fields
 the two states, and read and write the reference form in stored JSON.
 Nothing produces a reference yet.
-Depends on [RFD 142] Phase 3.
+Depends on [RFD 149] Phase 3.
 
 ### Phase 2: The backend
 
@@ -834,8 +834,8 @@ Depends on Phase 3 and [RFD 065] Phase 3.
 - [RFD 115]: Bounded tool output, which wants full output kept somewhere.
 - [RFD 118]: Provider replay payloads.
 - [RFD 137]: Link files.
-- [RFD 141]: Images in tool call responses.
-- [RFD 142]: The content types that hold payloads.
+- [RFD 148]: Images in tool call responses.
+- [RFD 149]: The content types that hold payloads.
 - [RFD 144]: Stored format compatibility, and the `format` entry.
 - [RFD 147]: Resource compaction, whose `types` and `over` selectors the rules
   reuse.
@@ -850,8 +850,8 @@ Depends on Phase 3 and [RFD 065] Phase 3.
 [RFD 115]: 115-bounded-tool-output.md
 [RFD 118]: 118-provider-response-artifacts.md
 [RFD 137]: 137-stable-storage-for-link-files.md
-[RFD 141]: 141-images-in-tool-call-responses.md
-[RFD 142]: 142-shared-content-model.md
 [RFD 143]: 143-content-blocks-in-the-conversation-stream.md
 [RFD 144]: 144-stored-conversation-format-compatibility.md
 [RFD 147]: 147-resource-compaction-policy.md
+[RFD 148]: 148-images-in-tool-call-responses.md
+[RFD 149]: 149-shared-content-model.md

@@ -14,7 +14,7 @@ No tool exposes it: `.jp/mcp/tools/rfd/` has `draft`, `promote`, `rename`,
 
 An assistant asked to rank RFDs can only edit `docs/rfd/.priority.json` by hand,
 which skips the order check.
-That happened on 2026-11-24 for RFDs 142, 066, 143, 141, and 147.
+That happened on 2026-11-24 for RFDs 149, 066, 143, 148, and 147.
 
 `rfd_require` and `rfd_extend` have the matching gap from the other side.
 They record a dependency without looking at the board, so a new link can leave

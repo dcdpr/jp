@@ -6,14 +6,14 @@
 - **Date**: 2026-03-20
 - **Required by**: [RFD 067], [RFD 135], [RFD 145], [RFD 147], [RFD 066], [RFD
   143]
-- **Requires**: [RFD 142], [RFD 144]
+- **Requires**: [RFD 149], [RFD 144]
 - **Summary**: Replaces opaque attachments with typed MCP-aligned `Resource`
   snapshots, recorded as content blocks of the user message that attached them.
 
 ## Summary
 
 This RFD replaces the opaque `Attachment` type with the typed `Resource` of [RFD
-142], which carries a canonical URI, a MIME type, and MCP annotations.
+149], which carries a canonical URI, a MIME type, and MCP annotations.
 An attached resource is recorded once, as a content block of the user message of
 the turn where it is attached, instead of being resolved again for the start of
 every request.
@@ -101,7 +101,7 @@ includes a timestamp.
 The `Attachment` type is replaced by a `Resource` type aligned with MCP's
 resource specification: canonical URI, MIME type, annotations, and typed
 content.
-A resource is a content block ([RFD 142]), and an attached resource is recorded
+A resource is a content block ([RFD 149]), and an attached resource is recorded
 in the user message of the turn where it was attached.
 The `conversation.attachments` config field continues to declare what should be
 attached, and attaching a resource again records a fresh snapshot through its
@@ -109,7 +109,7 @@ original handler.
 
 ### MCP-compatible superset
 
-[RFD 142] defines the content types, `Resource` among them, and the rule they
+[RFD 149] defines the content types, `Resource` among them, and the rule they
 follow: every type is constructible from the fields MCP provides alone, and a
 field JP adds is optional.
 Attachment handlers and local tools may fill in the fields JP adds when they
@@ -118,7 +118,7 @@ have the data.
 ### The `Resource` type
 
 Handlers return `Vec<Resource>` instead of `Vec<Attachment>`.
-`Resource` is the type [RFD 142] defines: a URI, content as text or bytes, a
+`Resource` is the type [RFD 149] defines: a URI, content as text or bytes, a
 MIME type, MCP annotations, and the optional JP fields `name`, `title`,
 `description`, and `formatted`.
 This RFD says how attachment handlers fill it in.
@@ -129,7 +129,7 @@ This RFD says how attachment handlers fill it in.
 The `name` field replaces `Attachment.source`, and `uri` gives a resolved
 resource the identifier it lacks today.
 
-Following [RFD 142]'s superset rule, the fields split into two tiers:
+Following [RFD 149]'s superset rule, the fields split into two tiers:
 
 - **MCP core (`uri`, `content`, `mime_type`, `annotations`):** Sufficient to
   construct a `Resource` from any MCP tool response or resource read.
@@ -186,7 +186,7 @@ command string for `cmd`), even though the type leaves `name` as
 ### Resources in the user message
 
 A resource is a content block, and a block sits in the message that brought it
-into the conversation ([RFD 142]).
+into the conversation ([RFD 149]).
 For an attachment the user declares, that is the user message of the turn where
 it is attached.
 
@@ -231,7 +231,7 @@ is today:
 
 A request with resources is written in the **array form**: the message as one
 `text` block, followed by one `resource` block for each resource, in the content
-block JSON of [RFD 142].
+block JSON of [RFD 149].
 
 ```json
 {
@@ -261,7 +261,7 @@ block JSON of [RFD 142].
 - The stored event has no `resources` key.
 - Each resource block names the declarations it was resolved for, by their URLs,
   in `_meta` under `computer.jp/attachments`.
-  [RFD 142] puts JP data that has no field of its own there.
+  [RFD 149] puts JP data that has no field of its own there.
 - The message text is stored as it is today.
   Resource text is base64-encoded at rest, as tool response text is, so the
   contents of attached files stay out of text searches.
@@ -679,12 +679,12 @@ requests.
 
 ### Phase 1: The shared `Resource` type
 
-Use `Resource` from `jp_content` ([RFD 142]) in `jp_attachment` and
+Use `Resource` from `jp_content` ([RFD 149]) in `jp_attachment` and
 `jp_conversation`.
 This RFD defines no type of its own.
 
 This phase introduces no behavioral changes.
-Depends on [RFD 142] Phase 1.
+Depends on [RFD 149] Phase 1.
 
 ### Phase 2: Handler return type migration
 
@@ -760,7 +760,7 @@ Depends on all previous phases.
 - [RFD 105: Mid-Conversation Operator Directives][RFD 105]: Keeps `system` and
   `tools` unchanged across configuration changes.
   This RFD does the same for the first user message.
-- [RFD 142: Shared Content Model][RFD 142]: Defines `Resource`, where content
+- [RFD 149: Shared Content Model][RFD 149]: Defines `Resource`, where content
   sits, and the MCP-compatible superset rule.
 - [RFD 143: Content Blocks in the Conversation Stream][RFD 143]: Defines the
   content mapping that later delivers a request's resources.
@@ -781,9 +781,9 @@ Depends on all previous phases.
 [RFD 067]: 067-resource-deduplication-for-token-efficiency.md
 [RFD 105]: 105-mid-conversation-operator-directives.md
 [RFD 135]: 135-jp-decide.md
-[RFD 142]: 142-shared-content-model.md
 [RFD 143]: 143-content-blocks-in-the-conversation-stream.md
 [RFD 144]: 144-stored-conversation-format-compatibility.md
 [RFD 145]: 145-built-in-add_attachment-tool.md
 [RFD 147]: 147-resource-compaction-policy.md
+[RFD 149]: 149-shared-content-model.md
 [anthropic-prefix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks

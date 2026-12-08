@@ -4,9 +4,9 @@
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-11-24
-- **Requires**: [RFD 142], [RFD 066], [RFD 144], [RFD 065]
+- **Requires**: [RFD 149], [RFD 066], [RFD 144], [RFD 065]
 - **Extends**: [RFD 109]
-- **Required by**: [RFD 058], [RFD 141]
+- **Required by**: [RFD 058], [RFD 148]
 - **Summary**: Records the content blocks a tool returned in `ToolCallResponse`
   and delivers content through one provider mapping per adapter.
 
@@ -46,7 +46,7 @@ It has three costs:
   query` replays the turn without it.
 - **Work that needs typed stored responses is blocked.** Audience filtering
   ([RFD 094]) reads annotations on stored blocks, resource deduplication ([RFD
-  067]) matches stored resource blocks, image delivery ([RFD 141]) needs a
+  067]) matches stored resource blocks, image delivery ([RFD 148]) needs a
   stored image, and truncation ([RFD 115]) drops non-text content because the
   stored form cannot hold it.
 
@@ -85,9 +85,9 @@ pub struct ToolCallResponse {
 }
 ```
 
-`ContentBlock` is the type [RFD 142] defines, so a response holds text, images,
+`ContentBlock` is the type [RFD 149] defines, so a response holds text, images,
 audio, resources, and resource links, with their annotations and metadata.
-It cannot hold a question, because [RFD 142] takes questions out of content.
+It cannot hold a question, because [RFD 149] takes questions out of content.
 
 The Host records a result as it arrived: `executor::response()` maps content one
 to one and no longer flattens.
@@ -111,7 +111,7 @@ This is the form every stored response has today:
 ```
 
 Every other response is written in the **array form**, with the content blocks
-[RFD 142] defines:
+[RFD 149] defines:
 
 ```json
 {
@@ -287,7 +287,7 @@ line and the fence, on the other adapters.
 
 #### Other blocks
 
-The RFD for a block kind adds its native form to the mapping; [RFD 141] adds
+The RFD for a block kind adds its native form to the mapping; [RFD 148] adds
 images.
 [RFD 065] records the user's attachments as blocks of the user message, and
 Phase 5 moves them onto the mapping, in the user-message position.
@@ -365,7 +365,7 @@ in its section as a placeholder.
 ### A narrower stored type
 
 A small enum of the block kinds JP acts on.
-[RFD 142] rejects it: it is a second vocabulary that later RFDs grow back toward
+[RFD 149] rejects it: it is a second vocabulary that later RFDs grow back toward
 `ContentBlock`.
 
 ### Keep the string and add a field for other blocks
@@ -396,7 +396,7 @@ The reader needs the string form regardless.
 ### Record only the kinds JP acts on
 
 Rejected because the record would still differ from what was delivered, and [RFD
-142] says to carry what MCP defines.
+149] says to carry what MCP defines.
 
 ### The text layout on every provider
 
@@ -405,7 +405,7 @@ Rejected for a provider that has a document form.
 There the text is a field of the request, so no delimiter can collide with the
 content, the name travels as a title, and what the provider builds on the form,
 such as citations on Anthropic, stays possible.
-[RFD 141] makes the same choice for images.
+[RFD 148] makes the same choice for images.
 
 ### Keep the XML form where there is no document form
 
@@ -417,7 +417,7 @@ wrapper has to escape its content or wrap it in CDATA.
 
 ## Non-Goals
 
-- **Native delivery of non-text content.** Each kind has its own RFD; [RFD 141]
+- **Native delivery of non-text content.** Each kind has its own RFD; [RFD 148]
   covers images.
 - **The format local tools write.** [RFD 058] defines it.
   Until then, local commands return text.
@@ -462,7 +462,7 @@ success and a failure, with tests that pin three things: they load, they produce
 the same provider payloads and terminal output, and they are written back byte
 for byte.
 
-Depends on [RFD 142] Phase 2.
+Depends on [RFD 149] Phase 2.
 This phase can be merged independently.
 
 ### Phase 2: Payload fields
@@ -522,8 +522,8 @@ Depends on Phase 3 and [RFD 065] Phase 3.
 - [RFD 110]: The Anthropic ACP flow.
 - [RFD 115]: Bounded tool output.
 - [RFD 117]: Tool call fan-out.
-- [RFD 141]: Images in tool call responses.
-- [RFD 142]: The content types.
+- [RFD 148]: Images in tool call responses.
+- [RFD 149]: The content types.
 - [RFD 144]: Stored format compatibility, and the `format` entry.
 - [Anthropic tool results]: `document` blocks in the content of a tool result.
 
@@ -539,6 +539,6 @@ Depends on Phase 3 and [RFD 065] Phase 3.
 [RFD 110]: 110-anthropic-subscription-queries-via-acp.md
 [RFD 115]: 115-bounded-tool-output.md
 [RFD 117]: 117-transparent-tool-call-fan-out.md
-[RFD 141]: 141-images-in-tool-call-responses.md
-[RFD 142]: 142-shared-content-model.md
 [RFD 144]: 144-stored-conversation-format-compatibility.md
+[RFD 148]: 148-images-in-tool-call-responses.md
+[RFD 149]: 149-shared-content-model.md

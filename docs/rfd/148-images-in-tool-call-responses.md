@@ -1,4 +1,4 @@
-# RFD 141: Images in Tool Call Responses
+# RFD 148: Images in Tool Call Responses
 
 - **Status**: Discussion
 - **Category**: Design
@@ -73,7 +73,7 @@ file and links it, so the user can open what the assistant saw.
 ### Image content
 
 **Image content** is a `ContentBlock::Image`, or a `Resource` whose content is
-bytes and whose MIME type is an image type ([RFD 142]).
+bytes and whose MIME type is an image type ([RFD 149]).
 This RFD treats both the same way, in whichever event holds them: a
 `ToolCallResponse`, and a `ChatRequest` once [RFD 065] records attachments
 there.
@@ -276,7 +276,7 @@ line of text in place of an image that failed a check.
 Rejected because the call then reads as a success with a stand-in inside it,
 which is easy to miss, and because that line would be stored where every other
 placeholder is computed ([RFD 143]).
-A result that fails conversion is already a failed call ([RFD 142]).
+A result that fails conversion is already a failed call ([RFD 149]).
 
 ### A window applied when the request is built
 
@@ -405,7 +405,7 @@ Depends on Phase 1.
 - [RFD 115]: Bounded tool output for text.
 - [RFD 125]: Configured model details.
 - [RFD 137]: Link files.
-- [RFD 142]: The content types.
+- [RFD 149]: The content types.
 - [RFD 143]: Content blocks in the conversation stream.
 - [RFD 145]: The `add_attachment` tool, with which the assistant attaches a
   saved file.
@@ -427,7 +427,7 @@ Depends on Phase 1.
 [RFD 115]: 115-bounded-tool-output.md
 [RFD 125]: 125-configured-model-details-per-provider.md
 [RFD 137]: 137-stable-storage-for-link-files.md
-[RFD 142]: 142-shared-content-model.md
 [RFD 143]: 143-content-blocks-in-the-conversation-stream.md
 [RFD 145]: 145-built-in-add_attachment-tool.md
+[RFD 149]: 149-shared-content-model.md
 [Safari MCP server]: https://developer.apple.com/documentation/safari-developer-tools/connecting-an-ai-agent-to-safari
