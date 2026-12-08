@@ -23,7 +23,9 @@ use jp_config::{
     AppConfig, Config as _, PartialAppConfig,
     assistant::{
         PartialAssistantConfig,
+        instructions::InstructionsConfig,
         request::{CachePolicy, MaxResponseBytes, PartialRequestConfig},
+        sections::SectionConfig,
     },
     conversation::tool::{
         CommandConfigOrString, PartialToolConfig, QuestionConfig, QuestionTarget, RunMode,
@@ -1259,6 +1261,79 @@ async fn a_client_stop_taken_between_phases_ends_the_turn_as_stopped() {
         1,
         "the request was appended before the stop was taken"
     );
+}
+
+/// A turn that offers a tool sends the provider the configured sections and
+/// nothing else, so enabling or disabling tools never changes the system
+/// content of a request.
+#[tokio::test]
+async fn a_turn_that_offers_a_tool_sends_only_the_configured_sections() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    let mut config = AppConfig::new_test();
+    config.assistant.system_prompt_sections = vec![];
+    config.assistant.instructions = vec![
+        InstructionsConfig::default()
+            .with_title("Configured")
+            .with_item("item"),
+    ];
+    let mut workspace = Workspace::in_memory(root);
+    let lock = workspace
+        .create_and_lock_conversation(Conversation::default(), config.clone().into(), None)
+        .unwrap();
+
+    let (provider, requests) = MockProvider::with_message("ok").capturing_requests();
+    let provider: Arc<dyn DynProvider> = Arc::new(provider);
+    let model = provider
+        .model_details(&"test-model".parse().unwrap())
+        .await
+        .unwrap();
+    let tools = vec![ToolDefinition {
+        name: "describe_tools".into(),
+        docs: ToolDocs::default(),
+        parameters: json!({ "type": "object", "properties": {} }),
+    }];
+
+    let router = detached_router();
+    let (_client, interrupts) = TurnInterrupts::channel();
+
+    run_turn_loop(
+        Arc::clone(&provider),
+        &model,
+        &config,
+        &router,
+        Utf8Path::new("/tmp"),
+        InvocationContext::default(),
+        false, // interactive
+        &[],
+        &lock,
+        ToolChoice::Auto,
+        &tools,
+        Arc::new(Printer::sink()),
+        Arc::new(MockPromptBackend::new()),
+        ToolCoordinator::new(config.conversation.tools.clone(), empty_executor_source()),
+        ChatRequest::from("Hello"),
+        PendingStreamTrim::default(),
+        router.turn_interrupt(),
+        interrupts,
+    )
+    .await
+    .unwrap();
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    let tool_names: Vec<_> = requests[0].tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(tool_names, ["describe_tools"]);
+    let sections: Vec<_> = requests[0]
+        .thread
+        .sections
+        .iter()
+        .map(SectionConfig::render)
+        .collect();
+    assert_eq!(sections, [
+        "<instruction title=\"Configured\">\n- item\n</instruction>"
+    ]);
 }
 
 #[tokio::test]

@@ -55,3 +55,17 @@ The request builder renders it as a `role: system` text block, with
 `output_config` when the record carries one.
 Whether Claude Code loads such a record from a resumed transcript, rather than
 only creating it in-process, is the first thing to test.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T19:50:06Z
+
+The ACP route appends `TOOL_NAME_NOTE` to the system prompt only while it
+advertises tools (`acp/transcript.rs`, `system_prompt`).
+The note appears and disappears in the same request as the advertised tool set
+goes from empty to non-empty, so it costs no reasoning the tool change does not
+already cost.
+Whatever this ticket does with tool changes has to carry the note with them: a
+route that appends tool changes and keeps the note conditional still rewrites
+the system prompt.

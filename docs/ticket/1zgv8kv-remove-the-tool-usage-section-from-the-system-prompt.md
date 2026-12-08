@@ -19,9 +19,18 @@ Disabling the last tool of a conversation therefore removes text from the system
 prompt.
 
 Remove the section.
-The system prompt of a conversation then holds `assistant.system_prompt` and the
-sections and instructions of the config, and nothing JP adds on its own.
+The system content JP builds for a request (`build_thread`) then holds
+`assistant.system_prompt` and the sections and instructions of the config, and
+nothing else.
+A provider may still add text of its own: the ACP route appends a note on the
+`mcp__jp__` tool prefix while it advertises tools, so `-U` changes the system
+prompt on that route (T-1va4c21).
+
 A config that wants this guidance declares it under `assistant.instructions`.
+New conversations take it from the config files.
+An existing conversation keeps its stored instructions, so apply it there once
+with `jp query --cfg @file.toml`, which appends it and records it in the
+conversation.
 
 Removing the section changes the system prompt of running conversations once.
 
