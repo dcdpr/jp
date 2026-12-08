@@ -26,8 +26,11 @@ use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use comfy_table::{Cell, Row};
 use crossterm::style::{Color, Stylize as _};
 use jp_config::{
-    FillDefaults as _, PartialAppConfig, PartialConfig as _, fs::user_data_dir,
-    model::id::ProviderId, providers::llm::AuthEntry, types::api_key_env::ApiKeyEnv,
+    FillDefaults as _, PartialAppConfig, PartialConfig as _,
+    fs::user_data_dir,
+    model::id::ProviderId,
+    providers::llm::{AuthEntry, PartialLlmProviderConfig},
+    types::api_key_env::ApiKeyEnv,
 };
 use jp_credentials::{
     CATEGORY_LLM, CredentialSecret, CredentialStore, StoreError, StoredCredential,
@@ -52,6 +55,7 @@ use crate::{
     cmd::{Error, Output},
     error::error_chain,
     output::print_table,
+    runtime::build_runtime,
 };
 
 /// `jp provider` subcommand group.
@@ -406,7 +410,7 @@ impl Provider {
             ));
         }
         let store = CredentialStore::file_default().map_err(|error| store_error(&error))?;
-        let runtime = crate::build_runtime(None, "jp-provider-auth").map_err(Error::from)?;
+        let runtime = build_runtime(None, "jp-provider-auth").map_err(Error::from)?;
         runtime.block_on(async {
             match &auth.command {
                 AuthCmd::Login(args) => args.run(&store, printer).await,
@@ -445,7 +449,16 @@ impl Login {
         let auth = provider_auth(self.target.provider)
             .expect("AuthTarget parsing guarantees stored-credential support");
         self.run_with_auth(store, printer, auth.as_ref(), user_data_dir().as_deref())
-            .await
+            .await?;
+
+        // An unreadable configuration cannot show the chain already selects
+        // this login, so the guidance is printed regardless.
+        let llm = read_llm_config().ok();
+        if let Some(hint) = selection_hint(self.target, &self.name, llm.as_ref()) {
+            printer.println(hint);
+        }
+
+        Ok(())
     }
 
     async fn run_with_auth(
@@ -1059,18 +1072,7 @@ fn configured_api_keys(printer: &Printer) -> Vec<(String, String, String)> {
 ///
 /// [`AppConfig`]: jp_config::AppConfig
 fn read_api_keys() -> Result<Vec<(String, String, String)>, crate::Error> {
-    let cwd = env::current_dir().map_err(|error| {
-        crate::Error::CliConfig(format!("cannot read the current directory: {error}"))
-    })?;
-    let cwd = Utf8PathBuf::from_path_buf(cwd).map_err(|path| {
-        crate::Error::CliConfig(format!("path is not UTF-8: {}", path.display()))
-    })?;
-
-    let partial = crate::load_base_partial(None, cwd)?;
-    let defaults = PartialAppConfig::default_values(&())
-        .map_err(|error| crate::Error::CliConfig(error.to_string()))?
-        .unwrap_or_default();
-    let config = partial.fill_from(defaults).providers.llm;
+    let config = read_llm_config()?;
 
     // `llamacpp` and `ollama` are absent: they are reached over a local socket
     // and have no key to name.
@@ -1113,6 +1115,59 @@ fn read_api_keys() -> Result<Vec<(String, String, String)>, crate::Error> {
             }
         })
         .collect())
+}
+
+/// Read the model provider configuration, with defaults filled in.
+///
+/// Reads the user-global config and the `.jp.toml` chain, but not a workspace's
+/// own config: credential commands run before workspace discovery.
+fn read_llm_config() -> Result<PartialLlmProviderConfig, crate::Error> {
+    let cwd = env::current_dir().map_err(|error| {
+        crate::Error::CliConfig(format!("cannot read the current directory: {error}"))
+    })?;
+    let cwd = Utf8PathBuf::from_path_buf(cwd).map_err(|path| {
+        crate::Error::CliConfig(format!("path is not UTF-8: {}", path.display()))
+    })?;
+
+    let partial = crate::load_base_partial(None, cwd)?;
+    let defaults = PartialAppConfig::default_values(&())
+        .map_err(|error| crate::Error::CliConfig(error.to_string()))?
+        .unwrap_or_default();
+
+    Ok(partial.fill_from(defaults).providers.llm)
+}
+
+/// Where selecting a credential through the `auth` chain is described.
+const AUTH_GUIDE: &str = "https://jp.computer/help/auth";
+
+/// How to route requests through the subscription a login registered.
+///
+/// Returns `None` when `llm` shows the `auth` chain already names the
+/// subscription.
+/// Without a configuration to check, the guidance is always returned.
+fn selection_hint(
+    target: AuthTarget,
+    name: &str,
+    llm: Option<&PartialLlmProviderConfig>,
+) -> Option<String> {
+    let chain = match (target.provider, llm) {
+        (ProviderId::Anthropic, Some(llm)) => llm.anthropic.auth.as_deref(),
+        (ProviderId::Openai, Some(llm)) => llm.openai.auth.as_deref(),
+        _ => None,
+    };
+
+    let named = chain.into_iter().flatten().any(|entry| match entry {
+        AuthEntry::Subscription(Some(entry)) | AuthEntry::Named(entry) => entry == name,
+        AuthEntry::ApiKey(_) | AuthEntry::Subscription(None) => false,
+    });
+    if named {
+        return None;
+    }
+
+    Some(format!(
+        "\nTo configure:\n1. see {AUTH_GUIDE}\n2. this conversation: `--auth=sub:{name}`\n3. \
+         config:\n\n```toml\n[providers.llm.{target}]\nauth = [\"sub:{name}\"]\n```"
+    ))
 }
 
 impl Logout {

@@ -22,13 +22,14 @@ use clap::{ArgMatches, Command, error::ErrorKind, value_parser};
 use crossterm::style::Stylize as _;
 use jp_config::PartialAppConfig;
 use jp_conversation::ConversationId;
+use jp_printer::Printer;
 use jp_workspace::Workspace;
 use serde_json::Value;
 pub(crate) use target::ConversationLoadRequest;
 
 use super::cmd::conversation_id::format_target_help;
 use crate::{
-    Ctx, Spelling,
+    Ctx, KeyValueOrPath, Spelling,
     bootstrap::WorkspaceRequirement,
     cli::{
         CommandArgs,
@@ -243,6 +244,32 @@ impl<S: Stage> Commands<S> {
         }
     }
 
+    /// Run a command that declared [`WorkspaceRequirement::Optional`] when no
+    /// workspace was found.
+    ///
+    /// `cfg_args` are the raw `--cfg` arguments.
+    pub(crate) fn run_without_workspace(
+        &self,
+        printer: &Printer,
+        cfg_args: &[KeyValueOrPath],
+    ) -> Output {
+        match self {
+            Commands::Config(args) => args.run_without_workspace(printer, cfg_args),
+            Commands::Query(_)
+            | Commands::Init(_)
+            | Commands::Attachment(_)
+            | Commands::AttachmentAdd(_)
+            | Commands::Conversation(_)
+            | Commands::Plugin(_)
+            | Commands::Workspace(_)
+            | Commands::Provider(_)
+            | Commands::Doctor(_)
+            | Commands::External(_) => {
+                Err(format!("`jp {}` needs a workspace", self.name()).into())
+            }
+        }
+    }
+
     /// Declare what this command needs from the workspace bootstrap (RFD 087).
     ///
     /// The workspace-level analog of [`Self::conversation_load_request`]: the
@@ -255,10 +282,10 @@ impl<S: Stage> Commands<S> {
             Commands::Init(_) | Commands::Plugin(_) | Commands::Provider(_) => {
                 WorkspaceRequirement::None
             }
+            Commands::Config(args) => args.workspace_requirement(),
             Commands::Workspace(_) => WorkspaceRequirement::Subject,
             Commands::Doctor(_) => WorkspaceRequirement::Diagnose,
             Commands::Query(_)
-            | Commands::Config(_)
             | Commands::Conversation(_)
             | Commands::Attachment(_)
             | Commands::AttachmentAdd(_)

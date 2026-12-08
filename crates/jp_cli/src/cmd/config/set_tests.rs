@@ -8,13 +8,21 @@ use jp_config::{
 use jp_conversation::{Conversation, ConversationId};
 use jp_printer::{OutputFormat, Printer};
 use jp_storage::backend::FsStorageBackend;
+use jp_test::env_var::EnvVarGuard;
 use jp_workspace::Workspace;
+use serde_json::Value;
+use serial_test::serial;
 use tokio::runtime::Runtime;
 
 use super::*;
 use crate::{
     Globals, KeyValueOrPath,
-    cmd::{conversation_id::FlagIds, target::ConversationTarget},
+    bootstrap::WorkspaceRequirement,
+    cmd::{
+        config::{Commands, Config},
+        conversation_id::FlagIds,
+        target::ConversationTarget,
+    },
     config_pipeline::build_partial_from_cfg_args,
     ctx::Ctx,
     tests::test_support::make_id,
@@ -375,6 +383,196 @@ fn set_in_file_preserves_existing_formatting() {
     assert!(
         content.contains(r#"copy_link = "osc8""#),
         "style preserved: {content}"
+    );
+}
+
+/// The command `jp provider llm auth login` suggests for selecting a
+/// subscription writes only the `auth` chain, keeping comments and the rest of
+/// the file as they were.
+#[test]
+fn set_auth_chain_in_file_preserves_the_rest_of_the_file() {
+    let (mut ctx, tmp) = setup(vec![kv("providers.llm.anthropic.auth=sub:default")], &[]);
+    let rt = ctx.handle().clone();
+
+    let config_path = tmp.path().join(".jp/config.toml");
+    let original = indoc::indoc! {r#"
+        # My settings.
+        [providers.llm.aliases]
+        sonnet = "anthropic/claude-sonnet-4-6" # the usual one
+
+        [providers.llm.anthropic]
+        # Keep the key in the keychain.
+        api_key_env = "MY_ANTHROPIC_KEY"
+    "#};
+    fs::write(&config_path, original).unwrap();
+
+    let set = Set {
+        file_target: Target::default(),
+        conversation: FlagIds::default(),
+    };
+    rt.block_on(set.run(&mut ctx, vec![])).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&config_path).unwrap(),
+        indoc::indoc! {r#"
+        # My settings.
+        [providers.llm.aliases]
+        sonnet = "anthropic/claude-sonnet-4-6" # the usual one
+
+        [providers.llm.anthropic]
+        # Keep the key in the keychain.
+        api_key_env = "MY_ANTHROPIC_KEY"
+        auth = ["subscription:default"]
+    "#}
+    );
+}
+
+fn delta(assignment: &str) -> PartialAppConfig {
+    build_partial_from_cfg_args(&[kv(assignment)], &PartialAppConfig::default(), None, None)
+        .unwrap()
+}
+
+#[test]
+fn write_user_global_creates_the_directory_and_file() {
+    let tmp = tempdir().unwrap();
+    let directory = tmp.path().join("config/jp");
+
+    let path = write_user_global(
+        &directory,
+        &delta("providers.llm.anthropic.auth=sub:default,api_key"),
+    )
+    .unwrap();
+
+    assert_eq!(path, directory.join("config.toml"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), indoc::indoc! {r#"
+        [providers.llm.anthropic]
+        auth = [
+            "subscription:default",
+            "api_key",
+        ]
+    "#});
+}
+
+#[test]
+fn write_user_global_creates_the_file_in_an_existing_directory() {
+    let tmp = tempdir().unwrap();
+
+    let path = write_user_global(tmp.path(), &delta("conversation.start_local=true")).unwrap();
+
+    assert_eq!(path, tmp.path().join("config.toml"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), indoc::indoc! {"
+        [conversation]
+        start_local = true
+    "});
+}
+
+#[test]
+fn write_user_global_merges_into_the_existing_file() {
+    let tmp = tempdir().unwrap();
+    let existing = tmp.path().join("config.toml");
+    fs::write(
+        &existing,
+        "# Mine.\n[conversation]\nstart_local = false # for now\n",
+    )
+    .unwrap();
+
+    let path = write_user_global(
+        tmp.path(),
+        &delta("providers.llm.anthropic.auth=sub:default"),
+    )
+    .unwrap();
+
+    assert_eq!(path, existing);
+    assert_eq!(fs::read_to_string(&path).unwrap(), indoc::indoc! {r#"
+        # Mine.
+        [conversation]
+        start_local = false # for now
+        [providers.llm.anthropic]
+        auth = ["subscription:default"]
+    "#});
+}
+
+/// A path that exists but is not a directory is reported, not overwritten.
+#[test]
+fn write_user_global_rejects_a_file_in_place_of_the_directory() {
+    let tmp = tempdir().unwrap();
+    let directory = tmp.path().join("jp");
+    fs::write(&directory, "not a directory").unwrap();
+
+    let error = write_user_global(&directory, &delta("conversation.start_local=true")).unwrap_err();
+
+    assert_eq!(error.message.as_deref(), Some("Config loader error"));
+    // The temporary directory's path varies per run, so the expected cause is
+    // built from it.
+    assert_eq!(error.metadata, vec![(
+        String::new(),
+        Value::String(format!("{directory} is not a directory"))
+    )]);
+    assert_eq!(fs::read_to_string(&directory).unwrap(), "not a directory");
+}
+
+/// Inside a workspace, `--user-global` writes the user-global file, creating it
+/// when missing, and leaves the workspace's own file alone.
+#[test]
+#[serial(env_vars)]
+fn set_user_global_inside_a_workspace_creates_the_file() {
+    let (mut ctx, tmp) = setup(vec![kv("providers.llm.anthropic.auth=sub:default")], &[]);
+    let rt = ctx.handle().clone();
+    let global = tmp.path().join("global");
+    let _global = EnvVarGuard::set("JP_GLOBAL_CONFIG_DIR", global.as_str());
+    let workspace_config = tmp.path().join(".jp/config.toml");
+    fs::write(&workspace_config, "").unwrap();
+
+    let set = Set {
+        file_target: Target {
+            user_global: true,
+            ..Target::default()
+        },
+        conversation: FlagIds::default(),
+    };
+    rt.block_on(set.run(&mut ctx, vec![])).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(global.join("config.toml")).unwrap(),
+        indoc::indoc! {r#"
+            [providers.llm.anthropic]
+            auth = ["subscription:default"]
+        "#}
+    );
+    assert_eq!(fs::read_to_string(&workspace_config).unwrap(), "");
+}
+
+fn config_set(file_target: Target) -> Config {
+    Config {
+        command: Commands::Set(Set {
+            file_target,
+            conversation: FlagIds::default(),
+        }),
+    }
+}
+
+#[test]
+fn only_user_global_set_runs_with_or_without_a_workspace() {
+    let user_global = Target {
+        user_global: true,
+        ..Target::default()
+    };
+    let user_workspace = Target {
+        user_workspace: true,
+        ..Target::default()
+    };
+
+    assert_eq!(
+        config_set(user_global).workspace_requirement(),
+        WorkspaceRequirement::Optional
+    );
+    assert_eq!(
+        config_set(Target::default()).workspace_requirement(),
+        WorkspaceRequirement::Load
+    );
+    assert_eq!(
+        config_set(user_workspace).workspace_requirement(),
+        WorkspaceRequirement::Load
     );
 }
 

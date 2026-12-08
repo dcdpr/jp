@@ -1,4 +1,3 @@
-// qual:allow(srp, file_length=1000) reason: "run entry point, config loading, workspace loading, logging, and runtime setup in one file; split in T-1rp06gh"
 mod access;
 mod bootstrap;
 mod cli;
@@ -10,34 +9,31 @@ mod editor;
 mod error;
 mod format;
 mod load_failure;
+mod logging;
 mod output;
 mod parser;
 mod render;
+mod runtime;
 mod schema;
 mod session;
 mod shared;
 mod shutdown;
 mod signals;
 mod trash_restore;
+mod workspace_load;
 
 use std::{
-    env, fmt, fs,
-    io::{self, IsTerminal as _, stderr, stdout},
-    num::{self, NonZeroUsize},
+    env, fmt,
+    io::{self, IsTerminal as _, stdout},
     process::ExitCode,
     str::FromStr,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
-    thread,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
-use camino::{Utf8Path, Utf8PathBuf};
-use camino_tempfile::NamedUtf8TempFile;
+use camino::Utf8PathBuf;
 use cmd::Commands;
-use crossterm::{style::Stylize as _, terminal};
+use crossterm::terminal;
 use ctx::{Ctx, IntoPartialAppConfig, recovery_backend};
 use error::{Error, Result};
 use jp_clock::SystemClock;
@@ -52,26 +48,27 @@ use jp_config::{
 };
 use jp_inquire::prompt::TerminalPromptBackend;
 use jp_printer::{Chrome, OutputFormat, OutputWidth, Printer, RegionStyle};
-use jp_storage::backend::{FsStorageBackend, RecoveryBackend};
+use jp_storage::backend::FsStorageBackend;
 use jp_term::table::{DetailRow, Details, details, details_markdown};
-use jp_workspace::{
-    DEFAULT_STORAGE_DIR, Workspace, roots, session_store::WorkspaceSessionStore, user_data_dir,
-};
+use jp_workspace::{DEFAULT_STORAGE_DIR, Workspace};
 use relative_path::RelativePath;
 use serde_json::Value;
-use tokio::runtime::{self, Runtime};
-use tracing::{debug, info, trace, warn};
+use tracing::trace;
 
 pub(crate) use crate::cli::{Cli, Globals, Spelling};
+pub use crate::runtime::{num_threads, worker_threads};
 use crate::{
     bootstrap::WorkspaceRequirement,
     cli::flag::{ArgPrompts, Parsed},
     cmd::{plugin::help::print_root_section, target::resolve_request},
     config_pipeline::{ConfigPipeline, ConfigReset, ConfigResetEvents, build_partial_over},
+    logging::{TracingGuard, configure_logging, logs_to_stderr},
+    runtime::build_runtime,
     shutdown::{on_shutdown, until_shutdown},
+    workspace_load::{
+        LoadIntent, cleanup_workspace_session_records, load_workspace, prepare_conversation_store,
+    },
 };
-
-static WORKER_THREADS: AtomicUsize = AtomicUsize::new(0);
 
 /// The per-user data subdirectory holding one directory per known workspace
 /// (`<slug>-<id>`), each with its roots registry (RFD 087).
@@ -82,20 +79,6 @@ const DEFAULT_VARIABLE_PREFIX: &str = "JP_";
 
 /// The prefix used to parse a CLI argument as a path instead of a string.
 const PATH_STRING_PREFIX: char = '@';
-
-/// The format used for log output on stderr.
-#[derive(Debug, Default, Clone, Copy, clap::ValueEnum)]
-pub(crate) enum LogFormat {
-    /// Automatically detect: use "text" for terminals, "json" otherwise.
-    #[default]
-    Auto,
-
-    /// Human-readable compact text format with ANSI colors.
-    Text,
-
-    /// Machine-readable JSON format, one object per line.
-    Json,
-}
 
 /// A reserved UPPERCASE `--cfg` keyword naming a config reset point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -423,7 +406,7 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     // a command declaring a requirement its arm does not handle panics at
     // that arm's `unreachable!`.
     let requirement = cli.command.workspace_requirement();
-    match requirement {
+    let (session, exec) = match requirement {
         // Nothing to resolve: `jp init` creates the workspace another command
         // would need selected, and `jp provider` and `jp plugin` work on
         // user-global credentials and plugins, so the consumers that assume a
@@ -509,23 +492,32 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
                 .map_err(Into::into);
         }
 
-        // Resolves a root below, then constructs the workspace and loads the
-        // conversation index.
-        WorkspaceRequirement::Load => {}
-    }
+        // The pre-workspace bootstrap (RFD 087): session identity and the
+        // execution context — launch cwd, selected checkout root, child cwd —
+        // are resolved once, before any `Workspace` is constructed, and passed
+        // explicitly to their consumers below.
+        //
+        // An `Optional` command that finds no workspace runs without one.
+        WorkspaceRequirement::Load | WorkspaceRequirement::Optional => {
+            trace!("Resolving session identity.");
+            let session = session::resolve();
+            let exec = bootstrap::resolve_for(
+                requirement,
+                cli.globals.workspace.as_ref(),
+                session.as_ref(),
+                cli.globals.no_interactive,
+            )?;
+            let Some(exec) = exec else {
+                return cli
+                    .command
+                    .run_without_workspace(&printer, &cli.globals.config)
+                    .map_err(Into::into);
+            };
 
-    // The pre-workspace bootstrap (RFD 087): session identity and the
-    // execution context — launch cwd, selected checkout root, child cwd —
-    // are resolved once, before any `Workspace` is constructed, and passed
-    // explicitly to their consumers below.
-    trace!("Resolving session identity.");
-    let session = session::resolve();
+            (session, exec)
+        }
+    };
 
-    let exec = bootstrap::resolve(
-        cli.globals.workspace.as_ref(),
-        session.as_ref(),
-        cli.globals.no_interactive,
-    )?;
     // A run that went somewhere other than the directory the user is standing
     // in says so, rather than leaving a days-old `jp w use` to redirect the
     // command silently.
@@ -674,30 +666,6 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     cleanup_workspace_session_records();
 
     output.map_err(Into::into)
-}
-
-/// Source-split cleanup of the user-global session → active-workspace store.
-///
-/// A selection stays live while its own recorded checkout still holds the
-/// workspace, or while any registered checkout of that workspace ID does;
-/// expanding an ID also prunes its dead registry entries opportunistically (RFD
-/// 087).
-///
-/// Checking the recorded checkout directly is what keeps a selection of a
-/// checkout the roots registry has not seen yet from being pruned in the same
-/// invocation that wrote it.
-fn cleanup_workspace_session_records() {
-    let Ok(data_dir) = user_data_dir() else {
-        return;
-    };
-
-    let workspaces_dir = data_dir.join(USER_WORKSPACES_DIR);
-    WorkspaceSessionStore::at_user_data_dir(&data_dir).cleanup(&|entry| {
-        entry.id().is_some_and(|id| {
-            roots::is_live(&entry.root, &id, DEFAULT_STORAGE_DIR)
-                || !roots::resolve_live_roots(&workspaces_dir, &id, DEFAULT_STORAGE_DIR).is_empty()
-        })
-    });
 }
 
 /// Drain background tasks at end of run, with interrupt-aware cancellation.
@@ -1112,418 +1080,6 @@ fn load_partial_configs_from_files(
     }
 
     Ok(partials)
-}
-
-/// What a workspace load is allowed to change about the workspace it opens.
-///
-/// Opening a workspace is not free of side effects: user-local storage is
-/// materialized on first setup, and the checkout announces itself to the roots
-/// registry.
-/// Both are correct for the workspace a command *runs against*, and wrong for
-/// one it merely *reports on*.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LoadIntent {
-    /// The workspace the command runs against.
-    ///
-    /// Materializes user-local storage (creating the user-workspace directory,
-    /// merging legacy siblings, importing conversations on first setup),
-    /// records the checkout in the roots registry, and repairs the stored
-    /// workspace ID.
-    Run,
-
-    /// A workspace the command only reads.
-    ///
-    /// Reuses an existing user-workspace directory read-only and writes
-    /// nothing: no directory creation, no migration, no import, no registry
-    /// entry, no ID write.
-    /// Inspecting a workspace therefore cannot change which checkout `recent`
-    /// resolves to, nor mint user-local state for a workspace the user never
-    /// ran a command in.
-    Inspect,
-}
-
-/// End-of-run stderr report guards for the conversation store, dropped in field
-/// order after command output.
-struct StoreReports {
-    _trash: Option<deferred_report::DeferredReport>,
-    _load_failures: load_failure::LoadFailureNotice,
-}
-
-/// Restore any legacy `.trash/` entries (when `fs` is `Some`), scan for
-/// conversations that fail validation, and return the deferred stderr report
-/// guards.
-fn prepare_conversation_store(
-    fs: Option<&FsStorageBackend>,
-    recovery: Arc<dyn RecoveryBackend>,
-    config_cwd: &Utf8Path,
-    printer: &Printer,
-) -> Result<StoreReports> {
-    // Before the scan, so a restored conversation that still fails to load is
-    // reported below.
-    let trash = fs.map(|fs| {
-        let leftovers = trash_restore::restore_trash(fs, || {
-            load_base_partial(Some(fs), config_cwd.to_owned())
-                .and_then(|partial| Ok(build(partial)?))
-                .map(Arc::new)
-                .inspect_err(|error| warn!(%error, "Not restoring drafts from the trash."))
-                .ok()
-        });
-        trash_restore::notice(printer.clone(), &leftovers)
-    });
-
-    trace!("Scanning for conversations that do not load.");
-    let invalid = recovery.scan().map_err(cmd::Error::from)?;
-    let failures: Vec<_> = invalid
-        .iter()
-        .map(load_failure::LoadFailure::from)
-        .collect();
-
-    Ok(StoreReports {
-        _trash: trash,
-        _load_failures: load_failure::notice(printer.clone(), recovery, &failures),
-    })
-}
-
-/// Construct the workspace at the given, bootstrap-selected checkout root.
-///
-/// Root selection lives in [`bootstrap::resolve`]; this only builds the storage
-/// backend and [`Workspace`] on top of it.
-/// `intent` decides what the load may write — see [`LoadIntent`].
-///
-/// When `persist` is `false` (`--no-persist`), the workspace is opened [without
-/// persistence]: ephemeral queries never write to disk and never block on lock
-/// contention, and the run still reads which conversation the session is on
-/// without recording one it never persisted.
-///
-/// [without persistence]: Workspace::without_persistence
-fn load_workspace(
-    root: &Utf8Path,
-    persist: bool,
-    intent: LoadIntent,
-) -> Result<(Workspace, Option<Arc<FsStorageBackend>>)> {
-    trace!(root = %root, ?intent, "Opening workspace.");
-
-    // The intent picks the access mode: a command that merely reports on a
-    // workspace must not create its user-local storage or repair its stored ID.
-    let mut workspace = match intent {
-        LoadIntent::Run => Workspace::open(root),
-        LoadIntent::Inspect => Workspace::open_read_only(root),
-    }
-    .map_err(|error| match error {
-        jp_workspace::Error::WorkspaceNotFound(_) => Error::Command(cmd::Error::from(format!(
-            "Could not locate workspace. Use `{}` to create a new workspace.",
-            "jp init".bold().yellow()
-        ))),
-        error => Error::Workspace(error),
-    })?;
-
-    let fs = workspace.fs_storage().cloned();
-
-    if intent == LoadIntent::Run
-        && let Some(dir) = fs.as_ref().and_then(|fs| fs.user_storage_path())
-    {
-        register_checkout(dir, root, workspace.id());
-    }
-
-    if !persist {
-        workspace = workspace.without_persistence();
-    }
-    info!(workspace = %workspace.root(), "Using existing workspace.");
-
-    Ok((workspace, fs))
-}
-
-/// Announce a checkout in the workspace's roots registry.
-///
-/// Folds in any pre-registry `storage` symlink and records the checkout so `-w
-/// <id>` and `jp w ls` can reach it from anywhere (RFD 087).
-/// `user_dir` is the workspace's user-workspace directory, which the caller has
-/// already materialized.
-fn register_checkout(user_dir: &Utf8Path, root: &Utf8Path, id: &jp_workspace::Id) {
-    roots::migrate_legacy_symlink(user_dir, id, DEFAULT_STORAGE_DIR);
-    if let Err(error) = roots::upsert_root(user_dir, root) {
-        warn!(%error, "Failed to record the checkout in the workspace roots registry.");
-    }
-}
-
-/// Register a checkout without constructing a [`Workspace`].
-///
-/// `jp w use` records a selection that later runs resolve by ID from anywhere,
-/// which only works once the checkout is in the registry.
-/// Selecting a checkout no workspace-loading command has run inside yet is
-/// exactly the case that needs it.
-pub(crate) fn register_workspace_checkout(
-    workspaces_dir: &Utf8Path,
-    root: &Utf8Path,
-    id: &jp_workspace::Id,
-) -> Result<()> {
-    let storage = root.join(DEFAULT_STORAGE_DIR);
-    let fs = FsStorageBackend::new(&storage)
-        .map_err(jp_workspace::Error::from)?
-        .with_user_storage(workspaces_dir, root.file_name(), id.to_string())
-        .map_err(jp_workspace::Error::from)?;
-
-    if let Some(dir) = fs.user_storage_path() {
-        register_checkout(dir, root, id);
-    }
-    Ok(())
-}
-
-const JP_CRATES: &[&str] = &[
-    "attachment",
-    "attachment_bear_note",
-    "attachment_cmd_output",
-    "attachment_file_content",
-    "attachment_http_content",
-    "attachment_internal",
-    "attachment_mcp_resources",
-    "cli",
-    "config",
-    "conversation",
-    "format",
-    "id",
-    "inquire",
-    "llm",
-    "macro",
-    "mcp",
-    "md",
-    "openrouter",
-    "printer",
-    "serde",
-    "storage",
-    "task",
-    "term",
-    "test",
-    "tombmap",
-    "tool",
-    "workspace",
-];
-
-pub struct TracingGuard {
-    sink: Option<TraceSink>,
-}
-
-/// Where the full trace log is written.
-enum TraceSink {
-    /// A delete-on-drop temp file, kept only when [`TracingGuard::persist`] is
-    /// called for a failed run or under `JP_DEBUG=1`.
-    Temp(NamedUtf8TempFile),
-    /// A caller-chosen path (`--log-file <path>`).
-    /// The file always persists.
-    Path(Utf8PathBuf),
-}
-
-impl TracingGuard {
-    fn path(&self) -> Option<&Utf8Path> {
-        match self.sink.as_ref()? {
-            TraceSink::Temp(file) => Some(file.path()),
-            TraceSink::Path(path) => Some(path),
-        }
-    }
-
-    fn persist(mut self) -> Option<Utf8PathBuf> {
-        match self.sink.take()? {
-            TraceSink::Temp(file) => file.keep().ok().map(|(_file, path)| path),
-            TraceSink::Path(path) => Some(path),
-        }
-    }
-}
-
-/// Whether a tracing layer writes to stderr for this invocation.
-///
-/// `-v` implies stderr output (the user wants to see logs), `--log-file=-` and
-/// `--log` are explicit opt-ins (otherwise `--log` would silently do nothing
-/// without also passing `-v`), and `--quiet` suppresses it regardless.
-///
-/// By default tracing goes only to the log file: stderr is reserved for chrome
-/// (progress indicators, tool headers), which keeps `2> chrome.log` clean of
-/// tracing noise and leaves the printer free to own ephemeral rows there.
-fn logs_to_stderr(
-    verbose: u8,
-    quiet: bool,
-    log_file: Option<&str>,
-    log_filter: Option<&str>,
-) -> bool {
-    !quiet && (verbose > 0 || log_filter.is_some() || log_file.is_some_and(|f| f == "-"))
-}
-
-/// Default tracing directives for third-party crates and noisy JP modules.
-const REASONABLE_MORE: &[&str] = &[
-    "trace",
-    "h2=off",
-    "hyper_util=off",
-    "ignore=off",
-    "mio=off",
-    "reqwest=off",
-    "rustls=off",
-    "tokio=off",
-    "process_wrap=off",
-    "rmcp=off",
-    "schematic=off",
-    // Keep debug events from the ACP protocol module while suppressing its
-    // full SDK message trace dump.
-    "jp_llm::provider::anthropic::acp::protocol=debug",
-];
-
-/// Build the trace log file filter: JP crates and plugins at `trace`, plus
-/// [`REASONABLE_MORE`].
-fn file_log_filter() -> String {
-    let mut directives = vec![REASONABLE_MORE.join(",")];
-    for krate in JP_CRATES {
-        directives.push(format!("jp_{krate}=trace"));
-    }
-    // Plugin stderr and protocol log messages.
-    directives.push("plugin=trace".to_owned());
-    directives.join(",")
-}
-
-fn configure_logging(
-    verbose: u8,
-    quiet: bool,
-    log_format: LogFormat,
-    output_format: OutputFormat,
-    log_file: Option<&str>,
-    log_filter: Option<&str>,
-) -> Option<TracingGuard> {
-    use tracing::level_filters::LevelFilter;
-    use tracing_subscriber::{fmt, prelude::*};
-
-    let (mut level, more) = match verbose {
-        0 => (LevelFilter::ERROR, 0),
-        1 => (LevelFilter::WARN, 0),
-        2 => (LevelFilter::INFO, 0),
-        3 => (LevelFilter::DEBUG, 0),
-        4 => (LevelFilter::TRACE, 0),
-        5 => (LevelFilter::TRACE, 1),
-        _ => (LevelFilter::TRACE, 2),
-    };
-
-    if quiet {
-        level = LevelFilter::OFF;
-    }
-
-    // File layer: always captures full trace for post-mortem debugging.
-    let file_env_filter = tracing_subscriber::EnvFilter::new(file_log_filter());
-
-    // An explicit `--log-file <path>` pins the trace log to that path;
-    // otherwise it goes to a delete-on-drop temp file that is only kept when the
-    // run fails or `JP_DEBUG=1` is set. (`-` selects the stderr layer below, not
-    // a file path.)
-    let (file_writer, sink) = match log_file {
-        Some(path) if path != "-" => {
-            let file = fs::File::create(path).ok()?;
-            (file, TraceSink::Path(Utf8PathBuf::from(path)))
-        }
-        _ => {
-            let file = NamedUtf8TempFile::new().ok()?;
-            let writer = file.as_file().try_clone().ok()?;
-            (writer, TraceSink::Temp(file))
-        }
-    };
-
-    let file_layer = fmt::layer()
-        .json()
-        .with_ansi(false)
-        .with_writer(Mutex::new(file_writer))
-        .with_filter(file_env_filter);
-
-    let registry = tracing_subscriber::registry().with(file_layer);
-
-    // Stderr layer: only enabled when the user asks for it.
-    let log_to_stderr = logs_to_stderr(verbose, quiet, log_file, log_filter);
-
-    if log_to_stderr {
-        let mut term_filter: Vec<_> = match more {
-            0 => vec!["off".to_owned()],
-            1 => vec![REASONABLE_MORE.join(",")],
-            _ => vec!["trace".to_owned()],
-        };
-        for krate in JP_CRATES {
-            term_filter.push(format!("jp_{krate}={level}"));
-        }
-        // Plugin stderr and protocol log messages.
-        term_filter.push(format!("plugin={level}"));
-        // User-supplied directives come last so they override the baseline
-        // for any targets they mention.
-        if let Some(directive) = log_filter {
-            term_filter.push(directive.to_owned());
-        }
-        let term_env_filter = tracing_subscriber::EnvFilter::new(term_filter.join(","));
-
-        let use_json = match log_format {
-            LogFormat::Json => true,
-            LogFormat::Text => false,
-            // When stdout is JSON, force stderr logging to JSON too so
-            // consumers can parse both streams reliably.
-            LogFormat::Auto => output_format.is_json() || !stderr().is_terminal(),
-        };
-
-        if use_json {
-            let layer = fmt::layer().json().with_ansi(false).with_writer(io::stderr);
-            let layer = if level < LevelFilter::DEBUG {
-                layer.without_time().boxed()
-            } else {
-                layer.boxed()
-            };
-            registry.with(layer.with_filter(term_env_filter)).init();
-        } else {
-            let format = fmt::format().with_target(more > 0).compact();
-            let layer = fmt::layer()
-                .event_format(format)
-                .with_ansi(true)
-                .with_writer(io::stderr);
-
-            if level < LevelFilter::DEBUG {
-                registry
-                    .with(layer.without_time().with_filter(term_env_filter))
-                    .init();
-            } else {
-                registry.with(layer.with_filter(term_env_filter)).init();
-            }
-        }
-    } else {
-        // No stderr layer. Logs go only to the file.
-        registry.init();
-    }
-
-    Some(TracingGuard { sink: Some(sink) })
-}
-
-/// Get the number of worker threads to use.
-pub fn worker_threads() -> Option<NonZeroUsize> {
-    NonZeroUsize::new(WORKER_THREADS.load(Ordering::Relaxed))
-}
-
-/// Build an async runtime.
-///
-/// # Panics
-///
-/// Panics if called twice.
-pub(crate) fn build_runtime(threads: Option<NonZeroUsize>, thread_name: &str) -> Result<Runtime> {
-    let mut rt_builder = runtime::Builder::new_multi_thread();
-    rt_builder.max_blocking_threads(1024);
-    rt_builder.enable_all().thread_name(thread_name);
-
-    let worker_threads = threads.unwrap_or_else(num_threads).get();
-    WORKER_THREADS
-        .compare_exchange(0, worker_threads, Ordering::Acquire, Ordering::Relaxed)
-        .expect("double thread initialization");
-    rt_builder.worker_threads(worker_threads);
-
-    debug!(worker_threads, "Building runtime.");
-    rt_builder.build().map_err(Into::into)
-}
-
-/// Returns an estimate of the number of recommended threads that JP should
-/// spawn.
-pub fn num_threads() -> NonZeroUsize {
-    match thread::available_parallelism() {
-        Ok(count) => count,
-        Err(error) => {
-            warn!(%error, "Failed to determine available parallelism for thread count, defaulting to 1.");
-            num::NonZeroUsize::MIN
-        }
-    }
 }
 
 #[cfg(feature = "dhat")]

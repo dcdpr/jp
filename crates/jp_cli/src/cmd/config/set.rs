@@ -1,15 +1,21 @@
-use std::fs;
+use std::{env, fs};
 
+use camino::{Utf8Path, Utf8PathBuf};
 use clap::{ArgMatches, Command};
-use jp_config::PartialAppConfig;
+use jp_config::{
+    PartialAppConfig,
+    fs::{ConfigFile, ConfigLoader, ConfigLoaderError, Format, user_global_config_dir},
+};
 use jp_conversation::stream::ApplyDelta;
+use jp_printer::Printer;
 use jp_workspace::ConversationHandle;
 
 use super::Target;
 use crate::{
+    KeyValueOrPath,
     cli::CommandArgs,
     cmd::{
-        ConversationLoadRequest, Output,
+        ConversationLoadRequest, Error, Output,
         conversation_id::FlagIds,
         lock::{LockOutcome, LockRequest, acquire_lock},
     },
@@ -102,25 +108,100 @@ impl Set {
     }
 
     fn set_in_file(self, ctx: &mut Ctx, config_delta: &PartialAppConfig) -> Output {
-        let Some(mut config) = self.file_target.config_file(ctx)? else {
-            return Err("No configuration file found for the given target.".into());
+        let path = if self.targets_user_global() {
+            write_user_global(&user_global_directory()?, config_delta)?
+        } else {
+            let Some(config) = self.file_target.config_file(ctx)? else {
+                return Err("No configuration file found for the given target.".into());
+            };
+
+            write_delta(config, config_delta)?
         };
 
-        config.merge_delta(&config_delta)?;
+        ctx.printer.println(format!("Set configuration in {path}"));
+        Ok(())
+    }
 
-        if let Some(parent) = config.path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&config.path, &config.content)?;
+    /// Whether this run writes the user-global configuration file.
+    ///
+    /// That file belongs to no workspace, so writing it works without one.
+    pub(crate) fn targets_user_global(&self) -> bool {
+        self.file_target.user_global
+    }
 
-        ctx.printer
-            .println(format!("Set configuration in {}", config.path));
+    /// Write `cfg_args` to the user-global configuration file, from outside
+    /// every workspace.
+    ///
+    /// A bare `--cfg` path is searched for in the user-global config directory
+    /// only.
+    pub(crate) fn run_user_global(&self, printer: &Printer, cfg_args: &[KeyValueOrPath]) -> Output {
+        debug_assert!(self.targets_user_global());
+
+        let cwd = env::current_dir()?;
+        let cwd = Utf8PathBuf::from_path_buf(cwd)
+            .map_err(|path| format!("path is not UTF-8: {}", path.display()))?;
+        let base = crate::load_base_partial(None, cwd)?;
+        let config_delta =
+            config_pipeline::build_partial_from_cfg_args(cfg_args, &base, None, None)?;
+
+        let path = write_user_global(&user_global_directory()?, &config_delta)?;
+        printer.println(format!("Set configuration in {path}"));
         Ok(())
     }
 
     pub(crate) fn conversation_load_request(&self) -> ConversationLoadRequest {
         ConversationLoadRequest::explicit_or_none(&self.conversation)
     }
+}
+
+/// The directory holding the user-global configuration file.
+fn user_global_directory() -> Result<Utf8PathBuf, Error> {
+    let home = env::home_dir().and_then(|home| Utf8PathBuf::from_path_buf(home).ok());
+
+    Ok(user_global_config_dir(home.as_deref())
+        .ok_or("cannot locate the user-global configuration directory")?)
+}
+
+/// Merge `delta` into the user-global configuration file in `directory`.
+///
+/// Creates `config.toml`, and `directory` with it, when no configuration file
+/// exists there yet.
+/// Returns the path written.
+fn write_user_global(directory: &Utf8Path, delta: &PartialAppConfig) -> Result<Utf8PathBuf, Error> {
+    let config = match ConfigLoader::default().load(directory) {
+        Ok(config) => config,
+        Err(ConfigLoaderError::NotFound { .. }) => new_toml_file(directory),
+        Err(ConfigLoaderError::PathIsNotADirectory { .. }) if !directory.exists() => {
+            new_toml_file(directory)
+        }
+        Err(error) => return Err(error.into()),
+    };
+
+    write_delta(config, delta)
+}
+
+/// An empty `config.toml` in `directory`, not yet written to disk.
+fn new_toml_file(directory: &Utf8Path) -> ConfigFile {
+    ConfigFile {
+        path: directory.join("config.toml"),
+        format: Format::Toml,
+        content: String::new(),
+    }
+}
+
+/// Merge `delta` into `config`, keeping its other content as written, and write
+/// the result to disk.
+///
+/// Returns the path written.
+fn write_delta(mut config: ConfigFile, delta: &PartialAppConfig) -> Result<Utf8PathBuf, Error> {
+    config.merge_delta(delta)?;
+
+    if let Some(parent) = config.path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&config.path, &config.content)?;
+
+    Ok(config.path)
 }
 
 #[cfg(test)]

@@ -203,7 +203,7 @@ short_aliases: None
 index: None
 action: Set
 num_args: Some(1)
-value_type: jp_cli::LogFormat
+value_type: jp_cli::logging::LogFormat
 possible_values: ["auto", "text", "json"]
 value_names: Some(["LOG_FORMAT"])
 value_delimiter: None

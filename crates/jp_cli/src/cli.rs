@@ -30,8 +30,9 @@ use clap::{
 pub(crate) use self::spelling::Spelling;
 use self::{flag::Parsed, spelling::attach_from_end_values};
 use crate::{
-    CliFormat, KeyValueOrPath, LogFormat,
+    CliFormat, KeyValueOrPath,
     cmd::{Commands, workspace::target::WorkspaceTarget},
+    logging::LogFormat,
 };
 
 /// The heading the options accepted by every command are listed under.

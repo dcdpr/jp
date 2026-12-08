@@ -1,10 +1,13 @@
 use camino::Utf8Path;
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
 use jp_config::fs::{ConfigFile, ConfigLoader, ConfigLoaderError, user_global_config_dir};
+use jp_printer::Printer;
 use jp_workspace::ConversationHandle;
 
 use super::{ConversationLoadRequest, Output};
 use crate::{
+    KeyValueOrPath,
+    bootstrap::WorkspaceRequirement,
     cli::{CommandArgs, subcommand_of, unread_subcommand},
     ctx::Ctx,
 };
@@ -61,6 +64,31 @@ impl Config {
         match &self.command {
             Commands::Set(args) => args.conversation_load_request(),
             Commands::Show(_) | Commands::Fmt(_) => ConversationLoadRequest::none(),
+        }
+    }
+
+    /// Writing the user-global file works with or without a workspace;
+    /// everything else reads or writes one.
+    pub(crate) fn workspace_requirement(&self) -> WorkspaceRequirement {
+        match &self.command {
+            Commands::Set(args) if args.targets_user_global() => WorkspaceRequirement::Optional,
+            Commands::Set(_) | Commands::Show(_) | Commands::Fmt(_) => WorkspaceRequirement::Load,
+        }
+    }
+
+    /// Run a command that declared [`WorkspaceRequirement::Optional`], when no
+    /// workspace was found.
+    pub(crate) fn run_without_workspace(
+        &self,
+        printer: &Printer,
+        cfg_args: &[KeyValueOrPath],
+    ) -> Output {
+        match &self.command {
+            Commands::Set(args) => args.run_user_global(printer, cfg_args),
+            // Declared `Load` by `workspace_requirement`, so never routed here.
+            Commands::Show(_) | Commands::Fmt(_) => {
+                Err("`jp config show` and `jp config fmt` need a workspace".into())
+            }
         }
     }
 }
