@@ -1,9 +1,10 @@
 //! Test-only support for the Anthropic provider: a constructor that bypasses
-//! the credential chain, the request-building seam, and the recorded-test
-//! routes.
+//! the credential chain, the request-building seam, the recorded-test routes,
+//! and the check that a request extends the one sent before it.
 
-use std::result;
+use std::{fmt, result};
 
+use async_anthropic::types::{CreateMessagesRequest, Message, System};
 use jp_config::{
     model::id::ProviderId,
     providers::llm::{
@@ -12,7 +13,8 @@ use jp_config::{
     },
 };
 use jp_credentials::PROVIDER_ANTHROPIC;
-use serde_json::Value;
+use serde::Serialize;
+use serde_json::{Value, json};
 
 use crate::{
     credential::Credential,
@@ -58,6 +60,200 @@ impl Anthropic {
         let bearer = matches!(self.fixed_credential, Some(Credential::Bearer(_)));
         let (request, ..) = create_request(model, query, true, &self.beta, bearer)?;
         Ok(serde_json::to_value(request)?)
+    }
+}
+
+/// The first place where a request differs from the request sent before it, in
+/// content the earlier request already sent.
+#[derive(Debug, PartialEq)]
+pub(crate) struct RequestDifference {
+    /// Location in the request body: `system[1]`, `tools[0]`, `messages[2]`,
+    /// `messages[2].role`, or `messages[2].content[1]`.
+    pub path: String,
+
+    /// The value at `path` in the earlier request, or `None` if it has none.
+    pub earlier: Option<Value>,
+
+    /// The value at `path` in the later request, or `None` if it has none.
+    pub later: Option<Value>,
+}
+
+impl fmt::Display for RequestDifference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let show = |value: &Option<Value>| {
+            value
+                .as_ref()
+                .map_or_else(|| "nothing".to_owned(), Value::to_string)
+        };
+
+        write!(
+            f,
+            "`{}` differs: the earlier request has {}, the later request has {}",
+            self.path,
+            show(&self.earlier),
+            show(&self.later)
+        )
+    }
+}
+
+/// Panic unless `later` extends `earlier`, naming the first difference.
+///
+/// See [`extension_difference`] for what extending a request means.
+#[track_caller]
+pub(crate) fn assert_extends(earlier: &CreateMessagesRequest, later: &CreateMessagesRequest) {
+    if let Some(difference) = extension_difference(earlier, later) {
+        panic!("the request does not extend the one before it: {difference}");
+    }
+}
+
+/// Find the first place where `later` does not extend `earlier`.
+///
+/// Claude models with preserved thinking check each replayed thinking block
+/// against the `system`, `tools`, and messages that preceded it, so a request
+/// of a conversation has to be the previous request plus new messages at the
+/// end.
+/// `later` extends `earlier` when:
+///
+/// - its `system` equals `earlier`'s,
+/// - its `tools` equal `earlier`'s, in the same order, and
+/// - its `messages` start with `earlier`'s, where `earlier`'s last message may
+///   have gained content blocks at its end.
+///
+/// `system` and `tools` precede every message, so a block or a tool appended to
+/// either is a difference.
+/// `cache_control` markers are not compared: they are not content, and they
+/// move between requests.
+///
+/// The three fields are compared in the order listed.
+/// Returns `None` when `later` extends `earlier`.
+pub(crate) fn extension_difference(
+    earlier: &CreateMessagesRequest,
+    later: &CreateMessagesRequest,
+) -> Option<RequestDifference> {
+    first_difference(
+        "system",
+        &system_blocks(earlier),
+        &system_blocks(later),
+        false,
+    )
+    .or_else(|| {
+        first_difference(
+            "tools",
+            &comparable(&earlier.tools),
+            &comparable(&later.tools),
+            false,
+        )
+    })
+    .or_else(|| message_difference(&earlier.messages, &later.messages))
+}
+
+/// Find the first message of `earlier` that `later` does not start with.
+fn message_difference(earlier: &[Message], later: &[Message]) -> Option<RequestDifference> {
+    earlier.iter().enumerate().find_map(|(index, message)| {
+        let path = format!("messages[{index}]");
+
+        let Some(counterpart) = later.get(index) else {
+            return Some(RequestDifference {
+                path,
+                earlier: Some(json!({
+                    "role": message.role,
+                    "content": comparable(&message.content.0),
+                })),
+                later: None,
+            });
+        };
+
+        if message.role != counterpart.role {
+            return Some(RequestDifference {
+                path: format!("{path}.role"),
+                earlier: Some(json!(message.role)),
+                later: Some(json!(counterpart.role)),
+            });
+        }
+
+        // Blocks appended to the last message follow everything `earlier`
+        // sent. Blocks appended to any other message precede a later message.
+        let is_last = index + 1 == earlier.len();
+
+        first_difference(
+            &format!("{path}.content"),
+            &comparable(&message.content.0),
+            &comparable(&counterpart.content.0),
+            is_last,
+        )
+    })
+}
+
+/// Find the first index at which `earlier` and `later` hold different values.
+///
+/// With `may_grow`, values of `later` past the end of `earlier` are not a
+/// difference.
+fn first_difference(
+    path: &str,
+    earlier: &[Value],
+    later: &[Value],
+    may_grow: bool,
+) -> Option<RequestDifference> {
+    let count = if may_grow {
+        earlier.len()
+    } else {
+        earlier.len().max(later.len())
+    };
+
+    (0..count).find_map(|index| {
+        let (earlier, later) = (earlier.get(index), later.get(index));
+
+        (earlier != later).then(|| RequestDifference {
+            path: format!("{path}[{index}]"),
+            earlier: earlier.cloned(),
+            later: later.cloned(),
+        })
+    })
+}
+
+/// The blocks of `request`'s top-level `system`, for comparison.
+///
+/// A `system` given as a string is one value, distinct from a text block with
+/// the same text: whether Anthropic's check treats the two forms alike is not
+/// documented.
+fn system_blocks(request: &CreateMessagesRequest) -> Vec<Value> {
+    match &request.system {
+        None => vec![],
+        Some(System::Content(blocks)) => comparable(blocks),
+        Some(System::String(text)) => vec![json!(text)],
+    }
+}
+
+/// Serialize system blocks, tools, or message content blocks for comparison,
+/// without their `cache_control` markers.
+///
+/// A marker is removed only where the Messages API defines one: on the block
+/// itself, and on the blocks of a document's `content` source.
+/// A `cache_control` key anywhere else, such as a tool parameter of that name,
+/// is content and is compared.
+fn comparable<T: Serialize>(blocks: &[T]) -> Vec<Value> {
+    blocks
+        .iter()
+        .map(|block| {
+            let mut value =
+                serde_json::to_value(block).expect("a request block serializes to JSON");
+            remove_cache_control(&mut value);
+
+            if let Some(nested) = value
+                .pointer_mut("/source/content")
+                .and_then(Value::as_array_mut)
+            {
+                nested.iter_mut().for_each(remove_cache_control);
+            }
+
+            value
+        })
+        .collect()
+}
+
+fn remove_cache_control(block: &mut Value) {
+    if let Some(block) = block.as_object_mut() {
+        block.remove("cache_control");
     }
 }
 

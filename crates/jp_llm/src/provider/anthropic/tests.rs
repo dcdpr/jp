@@ -28,6 +28,9 @@ use crate::{
 #[path = "fallback_tests.rs"]
 mod fallback_tests;
 
+#[path = "request_extension_tests.rs"]
+mod request_extension_tests;
+
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
