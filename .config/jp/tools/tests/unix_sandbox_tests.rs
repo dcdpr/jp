@@ -138,14 +138,14 @@ async fn sandbox_allows_date() {
     }
 }
 
-/// Apple's `diff` copies a non-seekable input such as stdin into a temp file
-/// under `/tmp` before comparing it, so it needs somewhere it may write outside
+/// Apple's `diff` copies a non-seekable input such as stdin to a temporary file
+/// under `/tmp` before comparing, so the sandbox must allow that path outside
 /// the workspace.
 ///
 /// The tool runs the first `diff` on `PATH`.
-/// Another implementation (GNU diffutils from Homebrew or Nix) reads stdin
-/// without a temp file, and would pass without exercising the sandbox rule, so
-/// the test skips it.
+/// Other implementations (such as GNU diffutils from Homebrew or Nix) read
+/// stdin without a temporary file and would pass without exercising the sandbox
+/// rule, so this test skips them.
 #[tokio::test]
 async fn sandbox_allows_diff_against_stdin() {
     if !has_sandbox_exec() {

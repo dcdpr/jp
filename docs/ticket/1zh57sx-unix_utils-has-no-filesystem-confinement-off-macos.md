@@ -7,29 +7,30 @@
 - **Label**: type=bug
 
 `unix_utils` confines its utilities with a Seatbelt profile on macOS only.
-Elsewhere `sandbox_profile` in `.config/jp/tools/src/unix/utils.rs` returns
-`None`, and the utility runs with the parent's filesystem access.
-The one check left is `validate_args`, which inspects argument strings lexically
-(`clean_path::clean` plus `starts_with(root)`) and never resolves symlinks.
+On other platforms, `sandbox_profile` in `.config/jp/tools/src/unix/utils.rs`
+returns `None`, and the utility runs with the parent's filesystem access.
+The only remaining check is `validate_args`, which inspects argument strings
+lexically (`clean_path::clean` plus `starts_with(root)`) and never resolves
+symlinks.
 
-Two reads reach outside the workspace on Linux:
+On Linux, two kinds of reads can escape the workspace:
 
 - **A symlinked operand.** `{"util": "head", "args": ["link/secret"]}`, where
   `link` is a symlink in the workspace pointing outside it.
   The argument stays inside the root lexically, so validation passes, and
   `open()` follows the link.
-  Every read utility has this (`head`, `tail`, `wc`, `sort`, `jq`, `file`,
+  This affects every read utility (`head`, `tail`, `wc`, `sort`, `jq`, `file`,
   `diff`).
-- **A symlink found while walking.** `diff -r a b` follows symlinks it finds
-  inside the compared trees (GNU `diff` dereferences by default), which no
-  argument check can see.
+- **A symlink found while walking.** `diff -r a b` follows symlinks inside the
+  compared directories (GNU `diff` dereferences symlinks by default), which
+  argument validation cannot catch.
 
-The contents end up in the tool result.
+In both cases, the target file's contents are returned in the tool result.
 Raised in review of #1434.
 
-- [ ] Confine utilities on Linux to the workspace (Landlock, or `bwrap`), so
-      walked symlinks are covered too
+- [ ] Confine utilities on Linux to the workspace (Landlock or `bwrap`),
+      covering traversed symlinks as well
 - [ ] Resolve existing operands with `canonicalize` in `validate_args` before
       the workspace check
-- [ ] Integration test with a workspace symlink pointing outside, run on Linux
-      CI
+- [ ] Add an integration test with a workspace symlink pointing outside the
+      workspace, run on Linux CI

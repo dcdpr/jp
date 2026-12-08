@@ -395,14 +395,14 @@ fn extra_read_paths(util: &str) -> &'static [&'static str] {
     }
 }
 
-/// The Seatbelt regex matching the temp files a utility creates at a fixed
-/// path, if it creates any.
+/// Seatbelt regex for temporary files a utility creates at a hardcoded path.
 ///
-/// Apple's `diff` copies an operand that is not a regular file (stdin as `-`)
-/// to `/tmp/diff.XXXXXXXX` from `mkstemp`, unlinks it, and reads the copy back.
-/// The path is compiled in, so `TMPDIR` cannot move it.
-/// `/tmp` is a symlink to `/private/tmp`, and Seatbelt matches the canonical
-/// path.
+/// Apple's `diff` copies any non-regular-file operand (such as stdin via `-`)
+/// into a `mkstemp` file at `/tmp/diff.XXXXXXXX`, unlinks it, and reads the
+/// copy back.
+/// The path is hardcoded in the binary, so `TMPDIR` does not relocate it.
+/// Because `/tmp` is a symlink to `/private/tmp` and Seatbelt matches canonical
+/// paths, the regex targets `/private/tmp`.
 fn temp_file_pattern(util: &str) -> Option<&'static str> {
     match util {
         "diff" => Some(r"^/private/tmp/diff\.[A-Za-z0-9]+$"),

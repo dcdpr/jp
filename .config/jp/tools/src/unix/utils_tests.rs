@@ -140,8 +140,8 @@ fn does_not_truncate_small_output() {
 }
 
 /// A unified diff writes a blank context line as a single space, so the last
-/// line of a hunk can be nothing but whitespace.
-/// Only the final line terminator may be dropped, or the hunk loses a line.
+/// line of a hunk can contain only whitespace.
+/// Stripping more than the final line terminator drops that line from the hunk.
 #[cfg(unix)]
 #[test]
 fn keeps_trailing_whitespace_in_stdout() {
