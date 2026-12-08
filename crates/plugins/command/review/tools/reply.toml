@@ -18,12 +18,23 @@ A reply to the reviewer's comment carries your verdict on it:
 - `ask`: you need an answer before changing anything; ask it.
 
 A reply to a comment you opened yourself carries no verdict.
+
+When you changed the files for the comment, say where with `lines`, counted in
+the file as it is now, after your edits, and narrow them with `quote` to the
+text you wrote. The reviewer is shown that text in place of the passage the
+comment was on, so name the change itself, not the paragraph or table around
+it. `path` names another of the review's files; the comment's own when left out.
 """
 
 examples = """
 Accept a comment, after making the change:
 ```json
 {"comment": "R-1h4k2m9#1", "verdict": "accept", "body": "Fixed: it binds to loopback."}
+```
+
+Accept a comment, saying where the change is:
+```json
+{"comment": "R-1h4k2m9#2", "verdict": "accept", "body": "Renamed it.", "lines": "14", "quote": "review store"}
 ```
 
 Answer the reviewer's reply to a comment you opened:
@@ -56,3 +67,18 @@ summary = "Your verdict on the reviewer's comment; leave it out on a comment you
 type = "string"
 required = true
 summary = "The reply, as markdown: what you changed, or why not."
+
+[conversation.tools.review_reply.parameters.path]
+type = "string"
+required = false
+summary = "The file you made the change in; the comment's own file when left out."
+
+[conversation.tools.review_reply.parameters.lines]
+type = "string"
+required = false
+summary = "The line, `42`, or lines, `42-45`, of your change, in the file as it is now."
+
+[conversation.tools.review_reply.parameters.quote]
+type = "string"
+required = false
+summary = "Text of your change that occurs exactly once in `lines`, to point at it alone."

@@ -140,6 +140,11 @@ pub struct Reply {
     /// its reply during.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<u32>,
+
+    /// Where the assistant made the change the reply is about, as the files
+    /// stood when it replied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<Anchor>,
 }
 
 /// A comment to add to a review.
@@ -467,6 +472,7 @@ impl Review {
             body,
             verdict: None,
             pass: None,
+            change: None,
         });
 
         Ok(match replaced {

@@ -27,6 +27,7 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
             projected: None,
             outdated: false,
             resolved: None,
+            replaced: None,
         },
         excerpt: range.map(|_| "is **bold**".to_owned()),
         body: "Name it.".to_owned(),
@@ -41,6 +42,7 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
             body_html: String::new(),
             verdict: None,
             pass: None,
+            change: None,
         }),
         resolved_at: None,
     }
@@ -197,6 +199,35 @@ fn a_draft_round_trips_through_storage() {
     assert_eq!(decode(&stored), Some(draft));
     assert_eq!(decode(r#"{"kind":"poem"}"#), None);
     assert_eq!(key("R-1h4k2m9"), "jp-review:composer:R-1h4k2m9");
+}
+
+/// A composer opened and left empty, as the Send button's is until the reviewer
+/// types, is gone after a reload rather than open again.
+#[test]
+fn only_a_draft_something_was_written_in_is_kept() {
+    let empty = Draft::pass();
+    let message = Draft {
+        body: "Focus on the intro.".to_owned(),
+        ..Draft::pass()
+    };
+    let untouched = Draft::suggestion(range());
+    let suggested = Draft {
+        replacement: Some("is bold".to_owned()),
+        ..Draft::suggestion(range())
+    };
+
+    assert_eq!(kept(None), None);
+    assert_eq!(kept(Some(&empty)), None);
+    assert_eq!(
+        kept(Some(&untouched)),
+        None,
+        "the suggestion is its excerpt"
+    );
+    assert_eq!(kept(Some(&message)), Some(encode(&message)));
+    assert_eq!(kept(Some(&suggested)), Some(encode(&suggested)));
+
+    assert_eq!(restored(&encode(&empty)), None, "stored by an older build");
+    assert_eq!(restored(&encode(&message)), Some(message));
 }
 
 #[test]

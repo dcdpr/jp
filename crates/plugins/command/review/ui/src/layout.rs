@@ -2,10 +2,13 @@
 //! what of the file's text they mark.
 //!
 //! The comments panel lists the comments on the review as a whole, on the whole
-//! file, and on text that changed since they were written first, in the order
-//! they were written, and then the comments on a range of the file, in the
-//! order their ranges start in it.
+//! file, and on text removed since they were written first, in the order they
+//! were written, and then the comments on a range of the file, in the order
+//! their ranges start in it.
 //! A comment on a range has that range highlighted in the file: its passage.
+//! When the range's text changed since, its passage is where the assistant's
+//! latest reply says it made the change, or else the lines the diff puts in the
+//! text's place, highlighted apart ([`REPLACED`]).
 //! Picking a card brings out its passage, and picking a passage its card; where
 //! several comments are on the same text, picking it again brings out the next
 //! ([`next`]).
@@ -46,6 +49,10 @@ pub const RESOLVED: &str = "jp-resolved";
 /// The highlight drawn over the passages the reviewer approved.
 pub const APPROVED: &str = "jp-approved";
 
+/// The highlight drawn over the lines that took the place of a comment's text,
+/// once that text changed.
+pub const REPLACED: &str = "jp-replaced";
+
 /// The highlight drawn over lines a changes view shows as changed.
 pub const CHANGED: &str = "jp-changed";
 
@@ -58,7 +65,9 @@ pub const FOCUS: &str = "jp-focus";
 
 /// Every highlight the UI draws, a later one over an earlier one where two
 /// cover the same text.
-pub const HIGHLIGHTS: [&str; 7] = [RESOLVED, APPROVED, OPEN, DRAFT, CHANGED, PENDING, FOCUS];
+pub const HIGHLIGHTS: [&str; 8] = [
+    RESOLVED, APPROVED, REPLACED, OPEN, DRAFT, CHANGED, PENDING, FOCUS,
+];
 
 /// Whether `comment` shows on the page of `file`: it is on the review as a
 /// whole, or on `file`.
@@ -70,8 +79,9 @@ fn on_page(comment: &Comment, file: &str) -> bool {
         .is_none_or(|path| path == file)
 }
 
-/// The bytes of `file` that `comment` is on, in the version shown; `None` for a
-/// comment on another file, on no range, or on text that changed since.
+/// The bytes of `file` that `comment` is on, in the version shown, or the lines
+/// that took their place once the text changed ([`replacement`]); `None` for a
+/// comment on another file, on no range, or on text removed since.
 #[must_use]
 pub fn passage(comment: &Comment, file: &str) -> Option<[usize; 2]> {
     let anchor = &comment.anchor;
@@ -79,7 +89,44 @@ pub fn passage(comment: &Comment, file: &str) -> Option<[usize; 2]> {
         return None;
     }
 
-    anchor.projected.as_ref()?.bytes
+    anchor
+        .projected
+        .as_ref()
+        .and_then(|projected| projected.bytes)
+        .or_else(|| replacement(comment, file))
+}
+
+/// The bytes of `file` that took the place of the text `comment` is on, in the
+/// version shown: where the latest reply saying so made the change, or else the
+/// lines the diff puts there; `None` while the text stands, or once it was
+/// removed with nothing in its place.
+#[must_use]
+pub fn replacement(comment: &Comment, file: &str) -> Option<[usize; 2]> {
+    let anchor = &comment.anchor;
+    if !anchor.outdated {
+        return None;
+    }
+
+    pointed(comment, file).map(|(bytes, _)| bytes).or_else(|| {
+        let replaced = anchor.replaced.as_ref()?;
+        replaced.range.is_some().then_some(replaced.bytes)
+    })
+}
+
+/// Where in `file` the latest reply to `comment` that says where it made its
+/// change made it, and the text of the change; `None` when no reply says, or
+/// the change has itself changed since.
+#[must_use]
+pub fn pointed<'a>(comment: &'a Comment, file: &str) -> Option<([usize; 2], &'a str)> {
+    comment.replies.iter().rev().find_map(|reply| {
+        let change = reply.change.as_ref()?;
+        if change.anchor.path.as_deref() != Some(file) {
+            return None;
+        }
+        let bytes = change.anchor.projected.as_ref()?.bytes?;
+
+        Some((bytes, change.excerpt.as_deref().unwrap_or_default()))
+    })
 }
 
 /// The comments the panel lists on the page of `file`, by their index in
@@ -312,6 +359,17 @@ pub fn site(kind: &Kind, in_file: bool, wide: bool) -> Site {
     }
 }
 
+/// Whether a selection in the file is offered a comment while the composer is
+/// drawn at `site`, or closed when `None`.
+///
+/// Only a composer in the file's text takes the offer away, since the text it
+/// sits in is what the reader writes about; one under a button or in a sheet
+/// leaves the file to comment on.
+#[must_use]
+pub fn offers_selection(site: Option<Site>) -> bool {
+    site != Some(Site::File)
+}
+
 /// The levels of the headings a file's outline lists: its sections and their
 /// subsections, as the documentation site's outline does.
 const OUTLINED: RangeInclusive<u8> = 2..=3;
@@ -349,8 +407,11 @@ pub fn scroll_for([top, bottom]: [f64; 2], [from, until]: [f64; 2]) -> f64 {
 }
 
 /// The ranges of `file` to highlight, and the highlight of each: every comment
-/// on a range of it that stands in the version shown, those resolved only when
-/// `resolved` says so.
+/// on a range of it with a passage in the version shown, those resolved only
+/// when `resolved` says so.
+///
+/// A passage that took the place of changed text is highlighted as
+/// [`REPLACED`], whatever its comment's status.
 #[must_use]
 pub fn highlights(
     comments: &[Comment],
@@ -362,10 +423,11 @@ pub fn highlights(
         .filter_map(|comment| {
             let bytes = passage(comment, file)?;
             let name = match comment.status {
+                Status::Resolved if !resolved => return None,
+                _ if replacement(comment, file).is_some() => REPLACED,
                 Status::Draft => DRAFT,
                 Status::Open => OPEN,
-                Status::Resolved if resolved => RESOLVED,
-                Status::Resolved => return None,
+                Status::Resolved => RESOLVED,
             };
             Some((name, bytes))
         })

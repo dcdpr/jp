@@ -286,6 +286,34 @@ pub fn decode(text: &str) -> Option<Draft> {
     serde_json::from_str(text).ok()
 }
 
+/// What `sessionStorage` keeps of the open composer's `draft`: the draft, once
+/// the reader wrote something in it, and nothing otherwise.
+///
+/// A composer opened and left empty is not restored by a reload.
+#[must_use]
+pub fn kept(draft: Option<&Draft>) -> Option<String> {
+    draft.filter(|draft| written(draft)).map(encode)
+}
+
+/// The draft `sessionStorage` holds in `text`, when it holds one the reader
+/// wrote something in.
+#[must_use]
+pub fn restored(text: &str) -> Option<Draft> {
+    decode(text).filter(written)
+}
+
+/// Whether `draft` holds something the reader wrote: a body, or a suggestion
+/// that isn't the text it started from.
+#[must_use]
+pub fn written(draft: &Draft) -> bool {
+    let suggested = draft
+        .replacement
+        .as_deref()
+        .is_some_and(|replacement| Some(replacement) != draft.kind.excerpt());
+
+    !draft.body.trim().is_empty() || suggested
+}
+
 #[cfg(test)]
 #[path = "composer_tests.rs"]
 mod tests;

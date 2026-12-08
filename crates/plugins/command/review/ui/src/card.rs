@@ -22,6 +22,7 @@ use crate::{
     actions::{self, Action},
     compose::INLINE,
     dom::{Nav, link},
+    layout,
     route::{ReviewView, Route},
     text::{self, Line},
     widget::{self, Tone},
@@ -166,7 +167,11 @@ where
     let number = actions::number(&comment);
     let status = comment.status;
     let outdated = outdated(nav, &comment, here);
-    let on = on(&comment, close.is_none());
+    // A comment whose text changed shows that text in the diff of the change.
+    let on = on(
+        &comment,
+        close.is_none() && comment.anchor.replaced.is_none(),
+    );
     let body = (!comment.body.is_empty())
         .then(|| div().class("jp-body").inner_html(comment.body_html.clone()));
     let resolved = comment.resolved_at.map(|at| {
@@ -226,7 +231,9 @@ where
 }
 
 /// That the text `comment` is on changed since it was written, with a link to
-/// the latest version still holding it; `None` while the text stands.
+/// the latest version still holding it, and, where the version shown says what
+/// took its place, when that changed and the diff from one to the other; `None`
+/// while the text stands.
 fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
     if !comment.anchor.outdated {
         return None;
@@ -247,19 +254,43 @@ fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
         changes: None,
         ..here.clone()
     });
+    let seen = link(
+        nav,
+        to,
+        widget::LINK,
+        format!("last seen in version {}", last.version),
+    );
+    let replaced = comment.anchor.replaced.as_ref();
+    let when = replaced.map_or_else(|| "The text changed since".to_owned(), text::changed);
+    // Where a reply says it made the change, that text is what the comment's
+    // text became; the diff's lines can hold far more around it.
+    let pointed = comment
+        .anchor
+        .path
+        .as_deref()
+        .and_then(|file| layout::pointed(comment, file))
+        .map(|(_, text)| text);
+    let change = replaced
+        .zip(comment.excerpt.as_deref())
+        .map(|(replaced, excerpt)| {
+            let became = pointed.or(replaced.text.as_deref()).unwrap_or_default();
+            pre()
+                .class(format!("{DIFF} max-h-48 overflow-y-auto"))
+                .attr("aria-label", "What the text became")
+                .child(
+                    text::suggestion(excerpt, became)
+                        .into_iter()
+                        .map(|(kind, line)| line_view(kind, line))
+                        .collect::<Vec<_>>(),
+                )
+        });
 
     Some(
-        p().class("mb-1.5 text-xs text-muted")
-            .child((
-                "The text changed since; ",
-                link(
-                    nav,
-                    to,
-                    widget::LINK,
-                    format!("last seen in version {}", last.version),
-                ),
-                ".",
-            ))
+        (
+            p().class("mb-1.5 text-xs text-muted")
+                .child((when, "; ", seen, ".")),
+            change,
+        )
             .into_any(),
     )
 }

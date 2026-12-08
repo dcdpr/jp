@@ -1,5 +1,6 @@
 extends = [
     "config/personas/default.toml",
+    "config/plugins/review.toml",
     "mcp/tools/**/*.toml",
 ]
 

@@ -62,6 +62,15 @@ impl<'a> Context<'a> {
         })
     }
 
+    /// [`Context::new`], with paths resolved against the workspace root alone,
+    /// as a tool call names them.
+    pub(crate) fn at_root(init: &'a InitMessage, options: &'a Options) -> Result<Self, String> {
+        let mut ctx = Self::new(init, options)?;
+        ctx.cwd = ctx.root.clone();
+
+        Ok(ctx)
+    }
+
     /// Return `root` and `cwd` with symlinks resolved so relative paths between
     /// them can be computed reliably.
     pub(crate) fn bases(&self) -> (Utf8PathBuf, Utf8PathBuf) {
@@ -90,14 +99,17 @@ pub(crate) fn to_json(value: &impl Serialize) -> Result<String, String> {
 /// Start a new review of `files`, snapshotting the working tree (and the
 /// optional `base` command output as version 1), returning its id and what the
 /// command prints.
+///
+/// With `conversation`, the review's passes run there, its first pass included.
 pub(crate) fn start(
     ctx: &Context<'_>,
     files: &[String],
     title: Option<&str>,
     base: Option<&[String]>,
+    conversation: Option<&str>,
 ) -> Result<(ReviewId, Output), String> {
     let paths = resolve_files(ctx, files)?;
-    let (id, review) = create(ctx, paths, title, base)?;
+    let (id, review) = create(ctx, paths, title, base, conversation)?;
 
     if ctx.format.is_json() {
         return Ok((id, json(&view::summary(id, &review))?));
@@ -108,9 +120,16 @@ pub(crate) fn start(
     let base = review
         .base()
         .map_or_else(String::new, |base| format!(" (version {base} is the base)"));
+    let bound = review
+        .passes
+        .conversation
+        .as_ref()
+        .map_or_else(String::new, |conversation| {
+            format!(", passes run in {conversation}")
+        });
     Ok((
         id,
-        format!("{id}: {files}, version {latest}{base}\n").into(),
+        format!("{id}: {files}, version {latest}{base}{bound}\n").into(),
     ))
 }
 
@@ -155,11 +174,16 @@ pub(crate) fn open(
 
 /// Create and persist a new review of workspace-relative `paths`, recording the
 /// working tree (and the optional `base` command output as version 1).
+///
+/// With `conversation`, the review is bound to it: every pass runs there, and
+/// tool calls from it are accepted before the first pass.
+/// Without, the first pass binds it.
 pub(crate) fn create(
     ctx: &Context<'_>,
     paths: Vec<String>,
     title: Option<&str>,
     base: Option<&[String]>,
+    conversation: Option<&str>,
 ) -> Result<(ReviewId, Review), String> {
     let title = title
         .map(str::trim)
@@ -180,6 +204,7 @@ pub(crate) fn create(
         review.record(store::manifest(base), Some(BASE_LABEL), at);
     }
     review.record(store::manifest(&tree), None, at);
+    review.passes.conversation = conversation.map(ToOwned::to_owned);
     let contents: Vec<&str> = base
         .iter()
         .flat_map(BTreeMap::values)

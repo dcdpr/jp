@@ -1,0 +1,18 @@
+# `jp review` is served by a plugin in this repository, installed with
+# `just install-plugin review`. The binary is rebuilt often, and an approval is
+# pinned to its contents, so it is allowed by name.
+#
+# In a file of its own because two configurations extend it: `.jp/config.toml`,
+# for conversations started in this workspace, and `skill/review.toml`, which
+# carries it into a conversation that holds no entry for the plugin. A pass the
+# review server starts has no terminal to ask for approval at, so a conversation
+# without this setting runs its passes without the review tools.
+[plugins.command.review]
+run = "allow"
+
+# Replies and comments the assistant writes through the `review_*` tools are
+# attributed to `jp`. Every pass runs under `skill/review.toml`, which holds the
+# instructions for a review and enables its tools.
+[plugins.command.review.options]
+assistant = "jp"
+cfg = ["skill/review"]

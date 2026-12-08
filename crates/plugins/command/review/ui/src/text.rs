@@ -1,7 +1,7 @@
 //! The words the UI shows for what the API answers.
 
 use chrono::{DateTime, Utc};
-use jp_review_api::{Counts, Ended, Pass, Running, Version};
+use jp_review_api::{Counts, Ended, Pass, Replaced, Running, Version};
 
 use crate::route::Showing;
 
@@ -155,6 +155,29 @@ pub fn resolved(count: usize, shown: bool) -> String {
     }
 
     format!("Show {count} resolved")
+}
+
+/// When the text an outdated comment is on changed, and how: `Changed in pass
+/// 2`, `Removed in pass 2`, or, for an edit outside a pass's turn, `Changed in
+/// version 3`.
+#[must_use]
+pub fn changed(replaced: &Replaced) -> String {
+    let how = if replaced.range.is_some() {
+        "Changed"
+    } else {
+        "Removed"
+    };
+
+    match replaced.pass {
+        Some(pass) => format!("{how} in pass {pass}"),
+        None => format!("{how} in version {}", replaced.version),
+    }
+}
+
+/// The conversation a review's passes run in, as its header says it.
+#[must_use]
+pub fn conversation(conversation: &str) -> String {
+    format!("Passes run in {conversation}")
 }
 
 /// The pass running on a review, as its header says it.

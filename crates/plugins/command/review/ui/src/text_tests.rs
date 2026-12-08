@@ -54,6 +54,39 @@ fn comment_counts_name_each_status_there_is() {
 }
 
 #[test]
+fn the_change_to_an_outdated_comments_text_says_when_and_how() {
+    let rewritten = Replaced {
+        version: 3,
+        pass: Some(2),
+        range: Some("5-6".to_owned()),
+        bytes: [28, 57],
+        text: Some("New.".to_owned()),
+    };
+    let removed = Replaced {
+        range: None,
+        text: None,
+        bytes: [21, 21],
+        ..rewritten.clone()
+    };
+    let edited = Replaced {
+        pass: None,
+        ..rewritten.clone()
+    };
+
+    assert_eq!(changed(&rewritten), "Changed in pass 2");
+    assert_eq!(changed(&removed), "Removed in pass 2");
+    assert_eq!(changed(&edited), "Changed in version 3");
+}
+
+#[test]
+fn the_conversation_a_review_is_bound_to_is_named() {
+    assert_eq!(
+        conversation("jp-c17629384710"),
+        "Passes run in jp-c17629384710"
+    );
+}
+
+#[test]
 fn a_pass_says_where_it_runs_and_how_it_ended() {
     let running_here = Running {
         number: 2,

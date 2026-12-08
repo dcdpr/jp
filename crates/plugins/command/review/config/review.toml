@@ -1,9 +1,10 @@
 # The configuration a review pass runs under, as `jp review init` writes it.
 #
 # Add it to `plugins.command.review.options.cfg`, the way `--cfg` takes it, for
-# every pass to run under it. It belongs to the workspace once written: change
-# the instructions to fit how the project reviews. The tools it enables come
-# from the definitions `jp review tools init` writes.
+# every pass to run under it, and pass it to `jp query --cfg` for a conversation
+# to start a review whose passes run there. It belongs to the workspace once
+# written: change the instructions to fit how the project reviews. The tools it
+# enables come from the definitions `jp review tools init` writes.
 
 [[assistant.system_prompt_sections]]
 tag = "review"
@@ -23,7 +24,9 @@ say why instead of making a change you don't agree with. A suggestion proposes \
 replacement text for its range; apply it, adapt it, or decline it.
 
 Make the changes you agree with in the files before replying. Keep each reply \
-to a few sentences: what you changed, or why not.
+to a few sentences: what you changed, or why not. When you changed the files, \
+point `review_reply` at the change itself with `lines` and `quote`: the \
+reviewer is shown that text where the comment's passage was.
 
 A pass may say how far the reviewer has read each file, under `Read so far`, \
 and which passages they approved, under `Approved`. The lines after the last \
@@ -32,9 +35,15 @@ don't take them as settled. Leave an approved passage as it is unless acting on 
 a comment needs it changed, and say so in your reply when it does.
 
 When you notice a problem the reviewer missed, open a comment on it with \
-`review_comment` rather than changing the files unasked.\
+`review_comment` rather than changing the files unasked.
+
+When asked to start a review, call `review_start` with the files, give the \
+reviewer the address it answers with, and end your turn. The review's passes \
+run in this conversation, so the reviewer's comments arrive here as the next \
+turns.\
 """
 
 [conversation.tools]
 review_reply = { enable = true, run = "allow", result = "allow" }
 review_comment = { enable = true, run = "allow", result = "allow" }
+review_start = { enable = true, run = "allow", result = "allow" }

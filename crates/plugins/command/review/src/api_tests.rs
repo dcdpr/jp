@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::*;
 use crate::{
+    model::{self, Verdict},
     pass::{Ended, NewPass, Outcome},
     snapshot,
 };
@@ -893,12 +894,170 @@ fn an_approval_is_outdated_once_a_line_of_its_passage_changes() {
             "path": "docs/a.md",
             "range": "3",
             "outdated": true,
-            "resolved": { "version": 1, "range": "3", "bytes": [9, 20] }
+            "resolved": { "version": 1, "range": "3", "bytes": [9, 20] },
+            "replaced": {
+                "version": 2,
+                "range": "3",
+                "bytes": [9, 29],
+                "text": "First line, changed."
+            }
         })
     );
     assert_eq!(
         approvals[1]["anchor"]["projected"],
         json!({ "version": 2, "range": "4", "bytes": [30, 42] })
+    );
+}
+
+/// Comment `#1` on `Second` in line 4, sent in pass 1, whose turn writes
+/// `after` to `docs/a.md` and records it as version 2.
+fn rewritten_by_a_pass(after: &str) -> (Utf8TempDir, Workspace, ReviewId) {
+    let (tmp, workspace) = workspace();
+    let id = started(&workspace);
+    comment(
+        &workspace.context(),
+        id,
+        new_comment(
+            &json!({ "version": 1, "path": "docs/a.md", "range": "4:1-4:7" }),
+            "Say which.",
+        ),
+    )
+    .unwrap();
+    let pass = send(&workspace, id);
+    fs::write(workspace.root.join("docs/a.md"), after).unwrap();
+    record_tree(&workspace, id);
+    workspace
+        .store
+        .update(id, |review, _| {
+            review.passes.end(1, Ended {
+                outcome: Outcome::Completed,
+                at: now(),
+                version: Some(2),
+                error: None,
+                answer: None,
+            });
+            Ok::<_, String>(())
+        })
+        .unwrap();
+    drop(pass);
+
+    (tmp, workspace, id)
+}
+
+/// The comment's text is gone, and the lines the pass wrote in its place say
+/// where to look and what it became.
+#[test]
+fn an_outdated_comment_names_the_lines_that_replaced_its_text() {
+    let (_tmp, workspace, id) =
+        rewritten_by_a_pass("# Title\n\nAdded.\nFirst line.\nThe second line.\nAnd a third.\n");
+
+    assert_eq!(
+        shown(&workspace, id)["comments"][0]["anchor"],
+        json!({
+            "version": 1,
+            "path": "docs/a.md",
+            "range": "4:1-4:7",
+            "outdated": true,
+            "resolved": { "version": 1, "range": "4:1-4:7", "bytes": [21, 27] },
+            "replaced": {
+                "version": 2,
+                "pass": 1,
+                "range": "5-6",
+                "bytes": [28, 57],
+                "text": "The second line.\nAnd a third."
+            }
+        })
+    );
+}
+
+/// A cell of another row growing pads this row again, and the comment on it
+/// stays on its word.
+#[test]
+fn a_comment_on_a_table_cell_survives_the_table_being_padded_again() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    fs::write(
+        workspace.root.join("docs/a.md"),
+        "| a | x |\n| - | - |\n| b | y |\n",
+    )
+    .unwrap();
+    record_tree(&workspace, id);
+    comment(
+        &workspace.context(),
+        id,
+        new_comment(
+            &json!({ "version": 2, "path": "docs/a.md", "range": "1:7-1:8" }),
+            "Why x?",
+        ),
+    )
+    .unwrap();
+    fs::write(
+        workspace.root.join("docs/a.md"),
+        "| a   | x |\n| --- | - |\n| bcd | y |\n",
+    )
+    .unwrap();
+    record_tree(&workspace, id);
+
+    assert_eq!(
+        shown(&workspace, id)["comments"][0]["anchor"],
+        json!({
+            "version": 2,
+            "path": "docs/a.md",
+            "range": "1:7-1:8",
+            "projected": { "version": 3, "range": "1:9-1:10", "bytes": [8, 9] },
+            "outdated": false
+        })
+    );
+}
+
+/// A reply pointing at the word it wrote is placed in the version shown, with
+/// that word, beside the lines the diff names.
+#[test]
+fn a_reply_carries_where_its_change_was_made() {
+    let (_tmp, workspace, id) =
+        rewritten_by_a_pass("# Title\n\nAdded.\nFirst line.\nThe second line.\nAnd a third.\n");
+    workspace
+        .store
+        .update(id, |review, _| {
+            review
+                .answer(1, model::Reply {
+                    role: Role::Assistant,
+                    author: "jp".to_owned(),
+                    created_at: now(),
+                    body: "Named it.".to_owned(),
+                    verdict: Some(Verdict::Accept),
+                    pass: None,
+                    change: Some(Anchor {
+                        version: 2,
+                        target: Target::Range("docs/a.md".to_owned(), "5:5-5:11".parse().unwrap()),
+                    }),
+                })
+                .map_err(|refusal| refusal.message(id))
+        })
+        .unwrap();
+
+    assert_eq!(
+        shown(&workspace, id)["comments"][0]["replies"][0]["change"],
+        json!({
+            "anchor": {
+                "version": 2,
+                "path": "docs/a.md",
+                "range": "5:5-5:11",
+                "projected": { "version": 2, "range": "5:5-5:11", "bytes": [32, 38] },
+                "outdated": false
+            },
+            "excerpt": "second"
+        })
+    );
+}
+
+#[test]
+fn an_outdated_comment_whose_text_was_removed_names_where_it_was() {
+    let (_tmp, workspace, id) = rewritten_by_a_pass("# Title\n\nFirst line.\n");
+
+    assert_eq!(
+        shown(&workspace, id)["comments"][0]["anchor"]["replaced"],
+        json!({ "version": 2, "pass": 1, "bytes": [21, 21] })
     );
 }
 
