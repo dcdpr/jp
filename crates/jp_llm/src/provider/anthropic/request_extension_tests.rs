@@ -1,5 +1,5 @@
-//! Tests that each request of a conversation extends the request sent before
-//! it, and of the helper that checks it.
+//! Tests for [`assert_extends`] and [`extension_difference`], and for whether
+//! consecutive Anthropic requests in a conversation extend each other.
 
 use jp_attachment::Attachment;
 use jp_conversation::{
@@ -76,8 +76,8 @@ fn a_request_with_messages_appended_extends_the_previous_one() {
     assert_eq!(extension_difference(&earlier, &later), None);
 }
 
-/// Consecutive events of one role share a message, so a user reply that follows
-/// an interrupted response joins the message of the prompt before it.
+/// Consecutive events with the same role share a message, so a user reply after
+/// an interrupted response appends to the preceding prompt's message.
 #[test]
 fn a_last_message_that_gains_blocks_extends_the_previous_request() {
     let earlier = request(vec![], vec![], vec![user(vec![text("What is 2 + 2?")])]);
@@ -137,9 +137,9 @@ fn cache_control_markers_are_not_compared() {
     assert_eq!(extension_difference(&unmarked, &marked), None);
 }
 
-/// Only the markers the Messages API defines are ignored.
-/// A tool parameter that happens to be named `cache_control` is part of the
-/// tool's definition.
+/// Only `cache_control` markers defined by the Messages API are ignored.
+/// A tool parameter named `cache_control` is part of the tool's schema and must
+/// be compared.
 #[test]
 fn a_tool_parameter_named_cache_control_is_compared() {
     let tool_with_parameter = |kind: &str| {
@@ -184,8 +184,8 @@ fn a_tool_parameter_named_cache_control_is_compared() {
     );
 }
 
-/// `tools` precedes every message, so a tool appended at its end changes what
-/// every earlier thinking block is checked against.
+/// `tools` precedes every message, so appending a tool changes the prefix that
+/// every earlier thinking block is verified against.
 #[test]
 fn a_tool_appended_to_tools_is_a_difference() {
     let messages = || vec![user(vec![text("What is 2 + 2?")])];
@@ -206,8 +206,8 @@ fn a_tool_appended_to_tools_is_a_difference() {
     );
 }
 
-/// `system` precedes every message, so a block appended at its end changes what
-/// every earlier thinking block is checked against.
+/// `system` precedes every message, so appending a block changes the prefix
+/// that every earlier thinking block is verified against.
 #[test]
 fn a_block_appended_to_system_is_a_difference() {
     let messages = || vec![user(vec![text("What is 2 + 2?")])];
@@ -362,7 +362,7 @@ fn a_missing_message_is_a_difference() {
 
 #[test]
 #[should_panic(
-    expected = "the request does not extend the one before it: `system[0]` differs: the earlier \
+    expected = "request does not extend the previous request: `system[0]` differs: the earlier \
                 request has {\"type\":\"text\",\"text\":\"Be brief.\"}, the later request has \
                 nothing"
 )]
@@ -375,7 +375,6 @@ fn assert_extends_panics_with_the_first_difference() {
 
 const SYSTEM_PROMPT: &str = "You are a careful assistant. Show your working.";
 
-/// A tool taking one `city` argument.
 fn city_tool(name: &str) -> ToolDefinition {
     ToolDefinition {
         name: name.to_owned(),
@@ -387,7 +386,6 @@ fn city_tool(name: &str) -> ToolDefinition {
     }
 }
 
-/// Build the request JP sends to Claude Fable 5.2 for `events`.
 fn fable_request(
     system_prompt: &str,
     attachments: Vec<Attachment>,
@@ -411,8 +409,7 @@ fn fable_request(
     request
 }
 
-/// Append an answer with signed thinking to `events`.
-fn answer(events: &mut ConversationStream, signature: &str, message: &str) {
+fn append_signed_answer(events: &mut ConversationStream, signature: &str, message: &str) {
     events.extend([
         ConversationEvent::now(ChatResponse::reasoning("Working it out."))
             .with_metadata_field(THINKING_SIGNATURE_KEY, signature),
@@ -420,8 +417,8 @@ fn answer(events: &mut ConversationStream, signature: &str, message: &str) {
     ]);
 }
 
-/// The requests of a turn with a tool call, and the first request of the turn
-/// after it, built with the same system prompt, attachment, and tool.
+/// Covers a turn with a tool call followed by a second turn, keeping the system
+/// prompt, attachment, and tools unchanged.
 #[test]
 fn consecutive_requests_of_an_unchanged_conversation_extend_each_other() {
     let attachments = || vec![Attachment::text("notes.md", "The trip starts in Paris.")];
@@ -445,7 +442,7 @@ fn consecutive_requests_of_an_unchanged_conversation_extend_each_other() {
     ]);
     let second = fable_request(SYSTEM_PROMPT, attachments(), tools(), &events);
 
-    answer(&mut events, "sig_2", "It is sunny in Paris.");
+    append_signed_answer(&mut events, "sig_2", "It is sunny in Paris.");
     events.start_turn("And tomorrow?");
     let third = fable_request(SYSTEM_PROMPT, attachments(), tools(), &events);
 
@@ -486,13 +483,12 @@ fn consecutive_requests_of_an_unchanged_conversation_extend_each_other() {
     assert_extends(&second, &third);
 }
 
-/// An attachment is resolved again for every request, and its content is sent
-/// in the first user message, so new content rewrites a message the
-/// conversation already sent.
+/// Attachments are re-resolved on every request and placed in the first user
+/// message, so updated attachment content rewrites an earlier message.
 ///
-/// RFD 065 phase 3 removes this exception: it records the resolved resources on
-/// the chat request that attached them.
-/// The requests then extend each other, and this test asserts that instead.
+/// RFD 065 phase 3 removes this exception by recording resolved resources on
+/// the chat request that attached them; once that lands, update this test to
+/// assert that the requests extend each other.
 #[test]
 fn a_changed_attachment_is_a_difference() {
     let mut events = ConversationStream::new_test().with_turn("What day is it?");
@@ -503,7 +499,7 @@ fn a_changed_attachment_is_a_difference() {
         &events,
     );
 
-    answer(&mut events, "sig_1", "It is Monday.");
+    append_signed_answer(&mut events, "sig_1", "It is Monday.");
     events.start_turn("And now?");
     let second = fable_request(
         SYSTEM_PROMPT,
@@ -538,18 +534,19 @@ fn a_changed_attachment_is_a_difference() {
     );
 }
 
-/// The system prompt is sent in top-level `system` as it reads when the request
-/// is built, so a change to it rewrites what precedes every message.
+/// Top-level `system` is rebuilt from the current system prompt on every
+/// request, so changing the system prompt rewrites `system` ahead of all
+/// messages.
 ///
-/// RFD D71 phase 3 removes this exception: top-level `system` keeps the text of
-/// the first request, and a change is appended as a system message.
-/// The requests then extend each other, and this test asserts that instead.
+/// RFD D71 phase 3 removes this exception by keeping the initial text in
+/// top-level `system` and appending changes as system messages; once that
+/// lands, update this test to assert that the requests extend each other.
 #[test]
 fn a_system_prompt_change_is_a_difference() {
     let mut events = ConversationStream::new_test().with_turn("What is 2 + 2?");
     let first = fable_request(SYSTEM_PROMPT, vec![], vec![], &events);
 
-    answer(&mut events, "sig_1", "2 + 2 = 4.");
+    append_signed_answer(&mut events, "sig_1", "2 + 2 = 4.");
     events.start_turn("And 3 + 3?");
     let second = fable_request(
         "You are a careful assistant. Show your working, and keep your answers short.",
@@ -575,12 +572,13 @@ fn a_system_prompt_change_is_a_difference() {
     );
 }
 
-/// `tools` holds the tools enabled when the request is built, so enabling a
-/// tool rewrites what precedes every message.
+/// Top-level `tools` contains the tools enabled when the request is built, so
+/// enabling a new tool rewrites `tools` ahead of all messages.
 ///
-/// RFD D71 phase 4 removes this exception: `tools` declares the tool deferred
-/// from the first request on, and enabling it is appended as a system message.
-/// The requests then extend each other, and this test asserts that instead.
+/// RFD D71 phase 4 removes this exception by declaring deferred tools in
+/// `tools` from the first request onward and appending activation notices as
+/// system messages; once that lands, update this test to assert that the
+/// requests extend each other.
 #[test]
 fn an_enabled_tool_is_a_difference() {
     let mut events = ConversationStream::new_test().with_turn("What is 2 + 2?");
@@ -591,7 +589,7 @@ fn an_enabled_tool_is_a_difference() {
         &events,
     );
 
-    answer(&mut events, "sig_1", "2 + 2 = 4.");
+    append_signed_answer(&mut events, "sig_1", "2 + 2 = 4.");
     events.start_turn("And 3 + 3?");
     let second = fable_request(
         SYSTEM_PROMPT,
