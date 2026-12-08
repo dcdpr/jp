@@ -14,6 +14,8 @@ use crate::{Client, Error, id::McpServerId};
 #[cfg(feature = "server")]
 #[path = "protocol_tests.rs"]
 mod protocol_tests;
+#[path = "remote_tests.rs"]
+mod remote_tests;
 
 fn stdio_config(command: &str, optional: bool) -> McpProviderConfig {
     McpProviderConfig::Stdio(StdioConfig {

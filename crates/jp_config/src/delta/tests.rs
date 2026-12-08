@@ -105,7 +105,9 @@ fn map_delta_diffs_a_surviving_entry() {
 
 /// The `arguments` of a server entry, for asserting on a computed delta.
 fn arguments(entry: &PartialMcpProviderConfig) -> Option<&Vec<String>> {
-    let PartialMcpProviderConfig::Stdio(config) = entry;
+    let PartialMcpProviderConfig::Stdio(config) = entry else {
+        return None;
+    };
     config.arguments.as_deref()
 }
 

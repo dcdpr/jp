@@ -109,7 +109,9 @@ fn resolved_arguments(stream: &ConversationStream) -> Vec<String> {
     use jp_config::providers::mcp::McpProviderConfig;
 
     let config = stream.config().expect("the stream resolves");
-    let McpProviderConfig::Stdio(stdio) = &config.providers.mcp["bookworm"];
+    let McpProviderConfig::Stdio(stdio) = &config.providers.mcp["bookworm"] else {
+        panic!("bookworm is a stdio server");
+    };
     stdio.arguments.clone()
 }
 

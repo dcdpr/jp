@@ -1422,7 +1422,7 @@ where
 }
 
 /// Create a [`KvAssignmentError`] error from a boxed error.
-fn assignment_error<T>(
+pub(crate) fn assignment_error<T>(
     key: &KvKey,
     value: Value,
     error: BoxedError,
