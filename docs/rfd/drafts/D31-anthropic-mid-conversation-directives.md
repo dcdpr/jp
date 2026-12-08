@@ -56,7 +56,8 @@ the earlier reasoning or the cached conversation.
 
 System text that a change removes stays in the request, followed by a sentence
 that says it was removed.
-It is billed until a compaction from the first turn, or a new conversation.
+It is billed until a compaction summarizes the conversation from its first turn
+([RFD 105]), or until a new conversation.
 
 ### Each request extends the one before it
 
@@ -66,7 +67,12 @@ This is a rule of this provider, for the models that check it.
 Other providers build their request from the current state, and keep doing so.
 
 A test helper asserts the rule: given two requests of one conversation, the
-second one's `system`, `tools`, and messages start with the first one's.
+second one's `system` and `tools` equal the first one's, and its `messages`
+start with the first one's.
+Only `messages` may grow: a tool appended to `tools`, or a block appended to
+`system`, precedes every earlier message.
+The one difference the helper accepts in `tools` is a deferred tool that no
+message refers to, which Anthropic leaves out of its check.
 Recorded tests send `thinking.block_binding.prefix_mismatch_behavior = "error"`,
 so a request that breaks the rule fails the test with Anthropic's own 400.
 
@@ -111,7 +117,10 @@ conversation, as [RFD 105] requires.
 
 Top-level `system` holds the units of `initial.system`.
 Each directive's system changes become text blocks in one `role: system`
-message: first a sentence for each removed unit, then each added unit's text.
+message: first a sentence for each removed unit, then each added unit's text, in
+the order the units have in the directive's state.
+A directive that only changes the order of units sends nothing: text the model
+has read cannot be moved.
 
 Anthropic has no form for removing system text, so a removal is stated.
 The sentence names the unit by its tag, else its title, else its opening words:
@@ -124,10 +133,13 @@ The sentence names the unit by its tag, else its title, else its opening words:
 
 - The opening words are the first 60 characters of the unit's content, truncated
   at a word boundary.
-- When another unit in the conversation has the same tag or title, the sentence
-  adds the opening words.
+- When another unit of the state before the directive has the same tag or title,
+  the sentence adds the opening words.
 - A directive that removes a unit and adds one under the same tag or title says
   that the section is replaced by the text that follows.
+- A sentence is built from its directive and the state before it, as [RFD 105]
+  requires of everything a provider appends.
+  A section that reuses the tag later leaves the sentence as it was sent.
 
 `assistant.system_prompt` is one unit without a tag or title.
 A config file that appends to it therefore sends the whole prompt again, with a
@@ -146,6 +158,9 @@ depend on enablement:
 - Any other catalogue tool is declared with `defer_loading: true`.
   Anthropic keeps a deferred definition out of the model's context, and out of
   its check, until a message refers to it.
+- A tool that joins the catalogue later is declared with `defer_loading: true`
+  as well.
+  It changes the `tools` array, and not what Anthropic checks.
 
 `tools_offered` becomes `tool_addition` blocks and `tools_withdrawn` becomes
 `tool_removal` blocks, each naming the tool with a `tool_reference`.
@@ -167,7 +182,8 @@ The provider places each directive's message directly after the first user
 message at or after the directive's anchor.
 Directives that land on the same user message share one system message, in
 order.
-A directive anchored before the first user message is part of `initial`.
+A directive anchored before the first user message is part of `initial`, and so
+is the one that directly follows a summary opening the conversation ([RFD 105]).
 
 Placement is computed on the messages as they are sent, after empty events are
 omitted and messages of one role are merged.
@@ -262,10 +278,15 @@ Checked against `claude-fable-5-2` on 2026-12-08, with `prefix_mismatch_behavior
 
 Each conversation keeps working.
 
+A summary that opens the conversation also brings top-level `system` and `tools`
+up to the state at the end of the turns it covers ([RFD 105]).
+That is where removed system text leaves the request.
+
 ## Drawbacks
 
 **Context grows.** Removed text stays in the request, and a config file applied,
 replaced, and applied again sends its text twice.
+A compaction that only strips reasoning or tool calls leaves that text in place.
 
 **A removal is advice.** The model still reads the removed text and a sentence
 that asks it to disregard it.
@@ -298,8 +319,8 @@ built up before it.
 **A setting that chooses between appending and rewriting.** Rejected for now:
 the choice has to hold for every later request of a conversation, and one
 behavior is simpler to reason about.
-A later RFD can add an explicit rebuild at a compaction from the first turn,
-which drops the reasoning anyway.
+A summary that opens the conversation already rebuilds `system` and `tools`
+([RFD 105]), at a point where the earlier reasoning is dropped anyway.
 
 **Reject and repair on every model** (`prefix_mismatch_behavior = "error"`).
 Rejected: each change costs a rejected request, and the repair removes the
@@ -417,6 +438,8 @@ Independently mergeable.
 **Phase 3: System text.** Top-level `system` from `initial`, the system
 messages, the removal sentences, placement on the messages as sent, and the
 repair's rule for requests that hold system messages.
+Tests pin that a section reusing a tag later leaves an earlier removal sentence
+as it was sent, and that a change of order sends nothing.
 Done when the scenario of `test_prefix_mismatch_after_a_system_prompt_change`,
 with the change made through a config delta, extends its first request and keeps
 both answers' thinking.
@@ -425,6 +448,8 @@ Depends on [RFD 105] phase 1 and phases 1 and 2.
 **Phase 4: Tools.** The catalogue array with deferral, the tool blocks, the
 current state for a conversation that starts without tools, and the breakpoint
 move.
+From this phase on the test helper accepts a deferred tool that no message
+refers to.
 Done when the scenario of `test_prefix_mismatch_after_a_tool_is_added`, with the
 tool enabled through a config delta, extends its first request and keeps both
 answers' thinking.

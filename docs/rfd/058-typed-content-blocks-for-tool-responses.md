@@ -241,8 +241,13 @@ It matches MCP's `ImageContent`: base64 `data` and a `mimeType`.
 
 JP checks, records, and delivers the image as [RFD 141] defines, whichever kind
 of tool returned it.
-An image that passes the record-time checks reaches the model with the tool
-result; one that fails them is replaced by a placeholder that gives the reason.
+An image that passes the record-time checks is recorded with the rest of the
+result.
+One that fails them fails the whole call: JP records an error that names the
+check and none of the tool's blocks, so text the tool returned with the image is
+not recorded either.
+A placeholder is for a recorded image that a later request cannot deliver, and
+it gives the reason.
 The limits of [RFD 141] apply unchanged, so a tool keeps a capture within them,
 for example by capturing one window instead of the whole screen.
 
@@ -737,6 +742,9 @@ Cross-tool and cross-attachment matching requires canonical file URIs so that
 to the same identity.
 JP canonicalizes URIs on receipt by resolving `.` and `..`, normalizing trailing
 slashes, and resolving paths relative to the project root.
+A file URI is rooted at the workspace, as the URI of an attached file is ([RFD
+065]), so the two match and neither depends on where the workspace is checked
+out.
 
 ### Content block ordering
 

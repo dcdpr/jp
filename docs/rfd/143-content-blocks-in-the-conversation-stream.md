@@ -242,6 +242,14 @@ tool returned it.
 The position decides only what the provider accepts there, and a block the
 provider does not accept in a position takes the form JP defines.
 
+Binary resources are the exception for now.
+Adapters already deliver some attached binary content natively: a PDF as a
+`document` on Anthropic and as a file on OpenAI, and any binary file inline on
+Google.
+Those forms stay in the user-message position (Phase 5).
+In a tool result a binary resource is a placeholder until an RFD adds its native
+form there.
+
 #### A resource holding text
 
 | Adapter            | The provider receives                                      |
@@ -493,6 +501,11 @@ user-message position, in place of each adapter's own attachment rendering.
 Remove `text_attachments_to_xml`.
 This changes the user messages of running conversations that hold attached text
 on adapters without a document form, once.
+
+Carry the native forms an adapter has today for attached binary content into the
+mapping unchanged, in the user-message position.
+A fixture of a request with an attached PDF, taken before the move, pins that
+the request is the same after it.
 
 Depends on Phase 3 and [RFD 065] Phase 3.
 

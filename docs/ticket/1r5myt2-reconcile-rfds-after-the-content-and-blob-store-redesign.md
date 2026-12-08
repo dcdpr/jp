@@ -75,6 +75,12 @@ T-1r5myt3 (a tool for ranking RFDs).
       no background sweep
 - [ ] D03, D55, and D56: refer to RFD 066's garbage collection; 066 removes a
       blob with its last reference and leaves the rest to `jp doctor`
+- [ ] RFDs 141, 143, and 147: a placeholder or a stripped resource changes an
+      earlier message of a request, which each RFD weighs as a prompt cache
+      cost; on Claude models with preserved thinking it also drops the reasoning
+      after that message (T-1xt7t6v)
+- [ ] RFDs 058, 142, and 143: the example URI `file:///project/src/main.rs`
+      reads as an absolute path; a file URI is rooted at the workspace (RFD 065)
 
 ## Needs a decision
 
@@ -101,6 +107,20 @@ T-1r5myt3 (a tool for ranking RFDs).
 - [x] RFD 065: attached resources are stored as content blocks in the request's
       `content`, with no `resources` key, so an older build fails to load such a
       request and cannot drop them on save
+- [x] RFD 065: a declaration is identified by its canonical URL, each recorded
+      resource names the declarations it was resolved for, and file URIs are
+      rooted at the workspace
+- [x] RFD 145 declares an attachment only when the recorded response still holds
+      the resource, so content edited out of a result is not read back
+- [x] RFD 066 keeps the last copy of a blob on a machine while a conversation in
+      either root references it
+- [x] RFD 147 writes the policy only on a compaction whose range holds a
+      resource it matches, so a text-only conversation never carries it
+- [x] RFD 142 Phase 1 moves `Resource` and gives it a JSON form; `ContentBlock`
+      moves in Phase 2, once questions are out of it
+- [x] RFD 141 keeps a request under the provider's request size limit
+- [x] RFD 143 Phase 5 keeps each adapter's native forms for attached binary
+      content, such as a PDF
 - [x] RFD 058: both output formats are read, tools move one at a time, and the
       `Outcome` envelope is retired for local tools in a later release
 - [x] RFD 145 holds the tool RFD 065 once described in a phase of its own:

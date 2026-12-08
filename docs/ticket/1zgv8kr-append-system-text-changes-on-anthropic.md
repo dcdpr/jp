@@ -20,7 +20,10 @@ Top-level `system` holds `initial.system`, and each later change is a `role:
 system` message placed after the first user message at or after the change.
 
 - [ ] Take top-level `system` from `initial`
-- [ ] Render added units and the sentences for removed units
+- [ ] Render added units, in the order of the directive's state, and the
+      sentences for removed units; a change of order alone sends nothing
+- [ ] Build each removal sentence from its directive and the state before it,
+      and test that a section reusing a tag later leaves the sentence as sent
 - [ ] Place messages on the messages as sent, and merge those that land on one
       user message
 - [ ] Omit every thinking block in the repair when the rejected request holds

@@ -180,8 +180,15 @@ For Anthropic:
 | An image is over 10 MB once base64-encoded                      | That image becomes a placeholder                          |
 | The request holds more than 20 images                           | Each image with a side over 3000 px becomes a placeholder |
 | The request holds more images than the model allows per request | The oldest images become placeholders                     |
+| The serialized request is over the request size limit           | The oldest images become placeholders, until it fits      |
 
-The count includes attached images.
+The count and the request size include attached images.
+
+The request size limit is 128 MB on the Claude API, and it counts the whole
+request.
+Images can reach it before they reach a count: thirty images of 4 MB each, none
+with a side over 3000 px, pass every other row of the table, and their base64
+alone is 160 MB.
 
 These rules keep a request valid.
 They do not decide how many images a conversation should carry; that is a
@@ -203,6 +210,7 @@ The reasons are:
 - `exceeds the provider's dimension limit`
 - `exceeds the provider's size limit`
 - `exceeds the provider's image count for one request`
+- `exceeds the provider's request size`
 
 A placeholder is computed for the request being built and is never stored ([RFD
 143]).
@@ -359,6 +367,8 @@ Depends on Phase 1.
 ### Phase 3: Anthropic delivery
 
 Map image content in the Anthropic adapter and enforce its limits.
+Test a request that reaches the request size limit before it reaches an image
+count.
 The ACP flow keeps placeholders.
 
 Depends on Phase 2.

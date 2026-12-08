@@ -188,10 +188,10 @@ query -a`.
 When recording into a conversation, `-a` follows [RFD 065]: the resolved
 `Resource` snapshot is stored on the `Decision` event, and a config delta adds
 the attachment declaration to `conversation.attachments`.
-Because [RFD 065] skips re-resolving any declared attachment whose URI already
-appears in the stream, counting snapshots on `Decision` events ensures the next
-`jp query` reuses the snapshot rather than resolving the attachment a second
-time.
+Because [RFD 065] does not resolve a declared attachment that a recorded
+snapshot names, a snapshot on a `Decision` event names its declaration as well,
+and the next `jp query` reuses the snapshot rather than resolving the attachment
+a second time.
 When running without a conversation, `-a` applies only to that invocation.
 
 Existing attachments on the conversation (whether declared in
@@ -767,7 +767,7 @@ Questions about code changes should pipe the actual diff on stdin as `input`.
    This phase depends on Phases 2 and 5.
 7. **Remaining CLI flags.** Add `--choice`, `--score`, `-s`, `--threshold`, and
    `-a` (storing `Resource` snapshots on `Decision`, recording the attachment
-   config delta, counting `Decision` snapshots during [RFD 065] deduplication,
+   config delta, counting `Decision` snapshots in [RFD 065]'s resolution logic,
    and passing binary resources on the `jp_decision` request with the
    `systemone` source's rejection error).
    This phase depends on Phase 5 and [RFD 065] Phase 3.

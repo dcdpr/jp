@@ -42,7 +42,7 @@ diff --cached"`).
 
 [RFD 067] needs to match resources across tool calls and attachments, which is
 the primary use case in its Motivation section.
-When a tool returns `resource { uri: "file:///project/src/main.rs" }` and a file
+When a tool returns `resource { uri: "file:///src/main.rs" }` and a file
 attachment has `source: "src/main.rs"`, both refer to the same file, but JP has
 no reliable way to connect them.
 Without a canonical URI on both types, deduplication cannot work across the tool
@@ -126,9 +126,8 @@ This RFD says how attachment handlers fill it in.
 `Resource` is the single canonical type for resource content across JP:
 `ChatRequest.resources` carries `Vec<Resource>` for attachments, and
 `ContentBlock::Resource` wraps `Resource` for tool responses.
-The `name` field replaces `Attachment.source`, and `uri` exposes the canonical
-identifier that was previously available at the config layer but discarded
-during resolution.
+The `name` field replaces `Attachment.source`, and `uri` gives a resolved
+resource the identifier it lacks today.
 
 Following [RFD 142]'s superset rule, the fields split into two tiers:
 
@@ -144,32 +143,40 @@ variants, [RFD 067]'s content tagging works identically regardless of source: it
 uses the same URI space, computes checksums against raw `content` rather than
 `formatted`, and applies the same matching algorithm.
 
-### Canonical URIs
+### Declarations and resource URIs
 
-Each attachment handler produces the canonical URI and metadata for its scheme:
+An attachment has two identifiers, and they are kept apart:
 
-- **File handler:** Resolves relative paths against the workspace root to
-  produce `file:///absolute/path`, normalizes `.` and `..` segments, and infers
-  the MIME type from the file extension.
-- **HTTP handler:** Normalizes the URL (lowercases scheme and host, resolves the
-  path), uses the `Content-Type` header for the MIME type, and populates
-  `annotations` from `Last-Modified` when present.
-- **Command handler:** Uses the original `cmd://...` URL as the canonical URI.
+| Identifier      | Names                                   | Computed by                               |
+| --------------- | --------------------------------------- | ----------------------------------------- |
+| Declaration URL | One entry of `conversation.attachments` | `Handler::canonical`, without I/O         |
+| Resource URI    | One resolved resource                   | The handler, when it resolves the content |
 
-The canonical URI is computed from the declaration alone.
-The [resolution logic](#resolution-logic) has to know a declaration's URI before
-it decides whether to resolve it, so canonicalization reads no content, starts
-no process, and makes no network request:
+The two are often not one to one.
+A glob pattern or a directory resolves to one resource per file.
+A Bear search resolves to one `bear://get/<id>` resource per note, none of which
+carries the search's URL.
+A declaration can also resolve to no resource at all.
 
-```rust
-/// Canonical URI for a declaration, computed without fetching content.
-fn canonicalize(&self, url: &Url, workspace_root: &Utf8Path) -> Result<String>;
-```
+**The declaration URL** is the canonical form of the entry, which
+`Handler::canonical` returns today.
+Equivalent spellings of a declaration give one URL, and computing it reads no
+content, starts no process, and makes no network request.
+A file declaration is rooted at the workspace (`file:///src/main.rs`), so its
+URL is the same in every checkout.
+The [resolution logic](#resolution-logic) identifies a declaration by this URL.
 
-A glob pattern is the one case that touches the filesystem: it is expanded to
-the file URIs it matches, without reading any file.
-[RFD 015] redesigns the handler trait and chooses the trait method signature for
-this contract; the capability is an additive change to either trait.
+**The resource URI** identifies the content.
+Each handler produces it, with the metadata for its scheme:
+
+- **File handler:** A `file:///` URI rooted at the workspace, like its
+  declarations, with `.` and `..` segments resolved, and the MIME type inferred
+  from the file extension.
+- **HTTP handler:** The normalized URL (lowercase scheme and host, resolved
+  path), the `Content-Type` header for the MIME type, and `annotations` from
+  `Last-Modified` when present.
+- **Command handler:** The original `cmd://...` URL.
+- **Bear handler:** `bear://get/<id>` for each note.
 
 Handlers are expected to populate `name` with the most human-readable identifier
 for their scheme (relative path for files, URL for HTTP, note title for Bear,
@@ -237,9 +244,14 @@ block JSON of [RFD 142].
     {
       "type": "resource",
       "resource": {
-        "uri": "file:///project/src/main.rs",
+        "uri": "file:///src/main.rs",
         "mimeType": "text/x-rust",
         "text": "<base64 text>"
+      },
+      "_meta": {
+        "computer.jp/attachments": [
+          "file:///src/main.rs"
+        ]
       }
     }
   ]
@@ -247,6 +259,9 @@ block JSON of [RFD 142].
 ```
 
 - The stored event has no `resources` key.
+- Each resource block names the declarations it was resolved for, by their URLs,
+  in `_meta` under `computer.jp/attachments`.
+  [RFD 142] puts JP data that has no field of its own there.
 - The message text is stored as it is today.
   Resource text is base64-encoded at rest, as tool response text is, so the
   contents of attached files stay out of text searches.
@@ -301,26 +316,25 @@ is an explicit action.
 At each `jp query` invocation, JP decides which declared attachments to resolve
 with one rule:
 
-> Resolve a declared attachment for the current turn only if its canonical URI
-> is not present in the conversation stream, or if this invocation attaches it
-> explicitly with `--attach`.
+> Resolve a declared attachment for the current turn only if no recorded
+> resource names it, or if this invocation attaches it explicitly with
+> `--attach`.
 
-**Present** means a resource block with that URI in a user message of the stored
-stream.
-A resource that a tool returned does not count: a declaration asks for the
-resource as its handler resolves it, with the name and description a tool
-response lacks.
-Presence is computed on the stored stream, not on a compacted view of it (see
-[Interaction with conversation
-compaction](#interaction-with-conversation-compaction)).
+A recorded resource **names** the declarations it was resolved for: JP writes
+their URLs on the resource block when it records the snapshot (see [Stored
+format](#stored-format)).
+A resource that a tool returned names no declaration, so a tool that read the
+same file does not stand in for the attachment.
+The rule reads the stored stream, not a compacted view of it (see [Interaction
+with conversation compaction](#interaction-with-conversation-compaction)).
 
 An explicit `--attach` always resolves, because the user asked for the current
 content, and records a `ConfigDelta` as before.
 The planner therefore receives two sets: the effective
 `conversation.attachments`, into which the command line's values are already
 merged, and the declarations passed to `--attach` in this invocation.
-Without the second set, attaching a URI that is already in the stream would be
-skipped.
+Without the second set, attaching a declaration that a recorded resource already
+names would be skipped.
 
 The rule gives:
 
@@ -330,39 +344,51 @@ The rule gives:
 - **`--attach foo.rs` at turn 10, attached before at turn 0:** `foo.rs` resolves
   again at turn 10.
   The LLM sees both snapshots.
-- **Turn 6 with no `--attach`:** `bar.rs` is still declared, its URI is in the
-  stream from turn 5, and it is not resolved.
-- **An attachment added to the config before a follow-up:** Its URI is absent,
-  so it resolves on the next turn, and declarations already present are skipped.
-- **A glob declaration:** The pattern is expanded on every invocation, and each
-  file is judged by its own URI.
-  A file that started matching since the last invocation resolves on the next
-  turn.
-- **`--attach foo.rs` alongside a declared pattern that matches `foo.rs`:** URIs
-  are deduplicated within one invocation, so one snapshot is recorded.
+- **Turn 6 with no `--attach`:** `bar.rs` is still declared, the snapshot of
+  turn 5 names it, and it is not resolved.
+- **An attachment added to the config before a follow-up:** No resource names
+  it, so it resolves on the next turn, and the declarations that are named are
+  skipped.
+- **A glob pattern or a directory:** The declaration resolves once, to the files
+  it matches then, and every snapshot names it.
+  A file that starts matching later is not attached; `--attach` with the pattern
+  resolves it again.
+- **A search:** A Bear search is one declaration, and each note it finds is a
+  resource that names it.
+  The search is not run again.
+- **A declaration that resolves to nothing:** No resource names it, so it is
+  resolved again on the next invocation.
+- **Two declarations that resolve to one resource in the same invocation:** One
+  snapshot is recorded, and it names both.
+- **A second checkout:** A declaration URL does not depend on where the
+  workspace is checked out, so a conversation continued from another checkout
+  finds its snapshots and reads no file.
 - **`jp conversation fork`:** A fork that copies turns copies their snapshots,
-  so those URIs are present.
+  so their declarations stay named.
   A fork that omits the turns carrying a resource resolves the declaration on
   its first query.
 
+The file handler's exclude patterns produce no resource of their own.
+They narrow what the patterns resolved in the same invocation match.
+
 An attachment named directly that fails to resolve aborts the query before a
-turn is written, so its URI stays absent and the next invocation tries again.
+turn is written, so no resource names it and the next invocation tries again.
 Two cases are skipped with a warning instead: an unreadable file matched by a
 pattern, and a `jp://` attachment whose conversation was archived or removed.
 
 > [!TIP]
 > [RFD 135] also stores `Resource` snapshots on `Decision` events when `jp
 > decide -a` resolves an attachment in a conversation.
-> A resource URI on a `Decision` event counts as present in the stream, so the
-> next `jp query` reuses it without resolving the attachment again.
+> A snapshot on a `Decision` event names its declaration as well, so the next
+> `jp query` reuses it without resolving the attachment again.
 
 > [!TIP]
 > [RFD 145] adds an `add_attachment` tool with which the assistant attaches.
 > The tool returns the resource in its tool call response, which is the message
 > that brings it into the conversation, and declares the attachment in
 > `conversation.attachments` as `--attach` does.
-> The resource in that tool call response counts as present for the declaration
-> added by that call.
+> The resource in that tool call response names the declaration added by that
+> call.
 
 ### Config and `--attach`
 
@@ -370,8 +396,9 @@ pattern, and a `jp://` attachment whose conversation was archived or removed.
 a follow-up query continues to record a `ConfigDelta` that adds the declaration:
 
 - `jp attachment add` records the declaration on the conversation.
-  The resource resolves on the next query, and only if its URI is absent, so
-  adding a URI that is already attached does not refresh it.
+  The resource resolves on the next query, and only if no recorded resource
+  names the declaration, so adding one that is already attached does not refresh
+  it.
   `add` has no turn to record a snapshot in; `--attach` on a query does.
 - `jp attachment ls` lists the declarations.
 - `jp attachment print` resolves a resource and prints its content.
@@ -407,11 +434,13 @@ left to [RFD 067] and to compaction.
 > It replaces a resource with a placeholder that keeps its URI, MIME type, and
 > size, in a user message or in a tool call response.
 
-#### Resolving one declaration
+#### Resolving chosen declarations
 
 Handlers resolve every URL they hold in one call today.
-The resolution logic resolves only the declarations whose URI is absent, so the
-handler trait must support resolving a specific set of declarations.
+The resolution logic resolves only the declarations that no recorded resource
+names, so the handler trait must support resolving a chosen set of declarations.
+A declaration can resolve to several resources or to none, so the method returns
+a list.
 For the current trait, this means adding a method:
 
 ```rust
@@ -419,12 +448,11 @@ async fn resolve_one(
     &self,
     uri: &Url,
     cwd: &Utf8Path,
-    mcp: Client,
-) -> Result<Resource>;
+) -> Result<Vec<Resource>>;
 ```
 
 For the [RFD 015] trait, which already takes `&[Url]`, passing the slice of
-absent declarations to `resolve()` is sufficient.
+chosen declarations to `resolve()` is sufficient.
 
 > [!TIP]
 > [RFD 015] currently defines the handler return type as `Vec<Attachment>`.
@@ -442,7 +470,7 @@ today:
 
 - **Anthropic:** A `MessageContent::Text` for the user's query followed by one
   `document` block per resource, titled with the resource's `name`.
-  An image keeps the form it has today.
+  A PDF and an image keep the forms they have today.
   The cache breakpoint on the last attachment of the first message goes away
   with that block: resources are cached with the message history.
 - **The other providers:** The XML `<documents>` wrapper they build with
@@ -493,9 +521,15 @@ inquiry sees the context the turn sees.
   evolution at the risk of confusion.
 - **Snapshots sit inline in `events.json`.** Until [RFD 066], the file holds the
   content of every attached resource.
-- **Canonical URI correctness is critical.** If a handler produces an incorrect
-  canonical URI, a declaration is resolved again on every invocation or never,
-  and deduplication fails silently.
+- **A pattern is resolved once.** A file that starts matching a declared glob
+  pattern or directory later is not attached until the user attaches the pattern
+  again.
+  Today it is picked up on the next invocation.
+- **A declaration that resolves to nothing is resolved on every invocation**,
+  until it yields a resource.
+- **The declaration URL decides what is resolved.** If a release changes what
+  `Handler::canonical` returns for a declaration, no recorded resource names the
+  new URL, and the declaration is resolved once more.
 
 ## Alternatives
 
@@ -533,6 +567,18 @@ field when it writes the conversation back.
 The snapshot is lost without an error, and the next query from a newer build
 resolves the attachment again, at a later turn and possibly with other content.
 
+### Identify a declaration by the URI of its resource
+
+Treat a declaration as attached when a recorded resource has the declaration's
+own URI, and give files absolute `file:///` URIs.
+
+**Rejected because:** A declaration and its resources are not one to one.
+A Bear search yields `bear://get/<id>` resources, so the search would run and
+record every note again on each invocation, and a pattern has no single URI at
+all.
+An absolute file URI also differs between two checkouts of one workspace, so a
+conversation continued from the second one would read its files again.
+
 ### Refresh changed resources automatically
 
 Resolve every declared attachment on each invocation, and record a new snapshot
@@ -566,8 +612,8 @@ layer.
   model (`Resource`, canonical URIs, MIME types); [RFD 067] defines the
   deduplication algorithm.
 - **Handler trait redesign.** [RFD 015] redesigns the handler trait structure.
-  This RFD changes the return type from `Attachment` to `Resource`, and adds
-  canonicalization and the resolution of chosen declarations.
+  This RFD changes the return type from `Attachment` to `Resource`, and adds the
+  resolution of chosen declarations.
 - **Attachment config syntax changes.** The `conversation.attachments` config
   field and `--attach` CLI flag are unchanged; only resolution timing and
   placement change.
@@ -580,32 +626,36 @@ layer.
 - **A refresh setting on a declaration.** A declaration could ask to be resolved
   on every invocation, with a new snapshot recorded in the current request only
   when the content differs from the last one.
-  A date attachment would then follow the day.
+  A date attachment would then follow the day, and a declared pattern would pick
+  up files that start matching it.
   The snapshot could be the full content or a diff against the last one.
 - **Telling the assistant that a snapshot is stale.** JP could compare a
   declared attachment with its last snapshot at the start of a turn and tell the
   assistant that it changed ([RFD 011]), leaving the decision to attach again to
   the assistant.
-- **Presence on the compacted view.** See [Interaction with conversation
+- **Resolving against the compacted view.** See [Interaction with conversation
   compaction](#interaction-with-conversation-compaction).
 
 ## Risks and Open Questions
 
-### URI canonicalization edge cases
+### One file under two URIs
 
-File URIs require careful handling of symlinks, case-insensitive filesystems,
-Unicode normalization, and Windows path separators.
-The file handler needs thorough test coverage for these cases because a
-malformed canonical URI silently breaks the presence check and deduplication.
+A declaration URL and a file's resource URI are computed from the path as
+written.
+A file reached through a symlink, or spelled in another case on a
+case-insensitive filesystem, gets a second URI.
+For the resolution logic that costs a duplicate snapshot at worst: no
+declaration is resolved on every invocation because of it, and none is skipped.
+[RFD 067] matches resources by URI, so it does not deduplicate the two.
 
 ### Interaction with conversation compaction
 
 A resource attached at turn 3 and later summarized or stripped from the view
-([RFD 064]) is still present by URI in the stored stream.
-Its declaration is therefore not resolved again, and the LLM no longer sees
+([RFD 064]) still names its declaration in the stored stream.
+The declaration is therefore not resolved again, and the LLM no longer sees
 content the config says is attached.
-Until presence is computed on the compacted view, the user's recourse is an
-explicit `--attach`.
+Until the rule reads the compacted view, the user's recourse is an explicit
+`--attach`.
 
 > [!TIP]
 > [RFD 147] adds a resource policy to compaction.
@@ -616,8 +666,8 @@ explicit `--attach`.
 
 Existing conversations have no resources recorded on their requests: attachments
 were prepended to turn 0 without being stored.
-If the conversation config still declares those attachments, the resolution
-logic sees no matching URIs in the stream and resolves them on the next turn.
+If the conversation config still declares those attachments, no recorded
+resource names them, and the resolution logic resolves them on the next turn.
 The first message of that conversation's requests loses its attachments at the
 same time, which changes the start of the request once.
 The conversation keeps working: the prompt cache is rebuilt, and on Claude
@@ -638,9 +688,10 @@ Depends on [RFD 142] Phase 1.
 ### Phase 2: Handler return type migration
 
 Update the handler trait to return `Vec<Resource>` instead of `Vec<Attachment>`,
-and update all built-in handlers to produce canonical URIs and MIME types.
-Add canonicalization without content and resolving selected declarations
-(`resolve_one`, or a slice to `resolve` if [RFD 015] has landed).
+and update all built-in handlers to produce resource URIs and MIME types.
+Add the resolution of chosen declarations (`resolve_one`, or a slice to
+`resolve` if [RFD 015] has landed), which returns every resource a declaration
+resolves to.
 Providers keep reading `ThreadParts::attachments`, filled from the resources.
 
 Depends on Phase 1 and can be merged independently.
@@ -655,7 +706,10 @@ Before the type changes, add fixtures of requests as they are stored today, with
 tests that they load and are written back byte for byte.
 
 Implement the resolution logic, with the merged and the explicit set of
-declarations, and record the resolved resources on the current `ChatRequest`.
+declarations, and record the resolved resources on the current `ChatRequest`,
+each naming the declarations it was resolved for.
+Test a declaration that resolves to several resources, one that resolves to
+none, and a conversation continued from a second checkout.
 Update `build_thread` and `register_attachment` to use it instead of building a
 separate `Vec<Attachment>`.
 
@@ -691,13 +745,13 @@ Depends on all previous phases.
   about stale resources.
 - [RFD 015: Simplified Attachment Handler Trait][RFD 015]: Redesigns the handler
   trait to stateless `validate`/`resolve`.
-  This RFD changes the return type and adds canonicalization; RFD 015 changes
-  the trait structure.
+  This RFD changes the return type and adds the resolution of chosen
+  declarations; RFD 015 changes the trait structure.
   Both can proceed independently.
 - [RFD 058: Typed Content Blocks for Tool Responses][RFD 058]: Defines the
   format tools write, including `resource` blocks.
 - [RFD 064: Non-Destructive Conversation Compaction][RFD 064]: The compacted
-  view that the presence check does not read.
+  view, which the resolution logic does not read.
 - [RFD 066: Content-Addressable Blob Store][RFD 066]: Stores resource content
   outside `events.json`.
 - [RFD 067: Resource Deduplication for Token Efficiency][RFD 067]: Defines

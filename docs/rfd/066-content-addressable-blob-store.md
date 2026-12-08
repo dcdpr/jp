@@ -501,15 +501,26 @@ In each root, the action:
 3. Looks for each reference the change dropped in every other `events.json`
    under the root's `conversations/` directory: live and archived conversations,
    and ones JP cannot load.
-4. Removes the blobs that nothing references.
+4. For a blob that nothing there references and that the other store does not
+   hold, looks in the other root's conversations as well.
+5. Removes the blobs that are left: those nothing in the root references, apart
+   from a last copy that a conversation in the other root references.
 
 Most writes drop nothing and stop after step 2.
 
 - **A root keeps a blob while any conversation in it references the blob.**
   Turning projection off removes copies from `.jp/blobs/` only, and the
   user-local store keeps them.
+- **The last copy on a machine stays while either root needs it.** A read falls
+  back from one store to the other, so a conversation can be reading a blob that
+  only the other store holds.
+  A conversation that arrived in `.jp/` through a VCS without its blob reads the
+  user-local copy, for example, until its first write copies the blob over.
+  Removing that copy with the last reference in its own root would leave the
+  other conversation with a placeholder, which is why step 4 looks in the other
+  root before a last copy goes.
 - **A file that cannot be read stops the removal.** If an `events.json` in step
-  3 is not valid JSON, the action removes no blob in that root.
+  3 or 4 is not valid JSON, the action removes no blob in that root.
 - **A crash leaves a blob, never a dangling reference.** The change comes before
   the removal, as `put` comes before `events.json` in a write.
 - **A change made outside JP is not seen.** A hand edit of `events.json`, or a
@@ -529,6 +540,8 @@ It gains a blob section with two findings:
 Plain `jp doctor` reads and reports.
 A blob is removed only when the fix is named, as with its other fixes, and the
 fix removes nothing in a root that holds an `events.json` it cannot read.
+The fix follows the removal rule above: it keeps a blob that is the machine's
+last copy and that a conversation in the other root references.
 The checks live in `jp_storage` behind `RecoveryBackend`, alongside the
 conversation checks.
 
@@ -793,6 +806,9 @@ Remove blobs when a conversation is removed, when its projection is turned off,
 and when a write drops a reference.
 Add the two blob findings and the `remove-unreferenced-blobs` fix to `jp
 doctor`.
+Test the two-root case: a conversation in `.jp/` whose blob only the user-local
+store holds keeps that blob when the last user-local reference is removed, and
+when the fix runs.
 Depends on Phase 3.
 
 ### Phase 6: Other readers

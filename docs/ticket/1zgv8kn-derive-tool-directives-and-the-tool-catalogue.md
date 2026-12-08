@@ -25,8 +25,8 @@ Which tools are offered comes from `initial.tools` and the tool directives.
 - [ ] Build the catalogue, including the tools of MCP servers whose tools are
       all disabled
 - [ ] Derive `tools_offered` and `tools_withdrawn`
-- [ ] Remove names absent from the catalogue from `initial` and every directive,
-      and log them
+- [ ] Remove names absent from the catalogue from every state and every
+      directive, and log them
 - [ ] Filter the catalogue to `current().tools` in all eight providers
 - [ ] Test tool directives across compaction and turn pruning
 

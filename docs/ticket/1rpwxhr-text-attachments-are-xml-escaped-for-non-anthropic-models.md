@@ -7,6 +7,7 @@
 - **Label**: package=jp_conversation
 - **Label**: package=jp_llm
 - **Label**: relevant-rfd=065
+- **Label**: relevant-rfd=143
 - **Label**: type=bug
 
 `text_attachments_to_xml` (`crates/jp_conversation/src/thread.rs`) wraps
@@ -31,6 +32,7 @@ Not reproduced, and no test pins the output for content with `&`.
 - [ ] If the content is altered, write every document's content as CDATA, and
       handle content that contains `]]>`
 
-RFD 065 Phase 3 removes this function: the adapters deliver the text layout of
-RFD 143 in its place.
-This ticket covers the time until then.
+RFD 143 Phase 5 removes this function: the adapters deliver the text layout in
+its place.
+RFD 065 Phase 3 keeps it, and calls it once for each request that has text
+resources, so this ticket stays open through that phase.

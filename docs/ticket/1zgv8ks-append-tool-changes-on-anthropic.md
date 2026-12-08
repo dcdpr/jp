@@ -27,6 +27,9 @@ deferred, and each later change is a `tool_addition` or `tool_removal` block.
 - [ ] Render tool directives as blocks in the directive's system message
 - [ ] Send the current state for tools in a conversation that starts with none
       enabled
+- [ ] Declare a tool that joins the catalogue later with `defer_loading: true`
+- [ ] Let the helper of T-1zgv8kt accept a deferred tool that no message refers
+      to
 
 Done when the scenario of `test_prefix_mismatch_after_a_tool_is_added`, with the
 tool enabled through a config delta, extends its first request and keeps both

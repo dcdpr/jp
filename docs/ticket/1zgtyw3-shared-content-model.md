@@ -16,6 +16,6 @@ starts once RFD 142 is Accepted.
 Phase 1 has a ticket of its own under this one.
 RFD 065 phases 1 and 2 depend on it, which makes it part of T-1xt7t6v.
 
-- [ ] Phase 2: take questions out of `ContentBlock`, and return output items
-      from built-in tools
+- [ ] Phase 2: take questions out of `ContentBlock`, move it to `jp_content`,
+      and return output items from built-in tools
 - [ ] Phase 3: hold binary payloads as decoded bytes

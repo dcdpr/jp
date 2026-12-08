@@ -284,15 +284,27 @@ reject a variant it can never legitimately receive.
 
 ### Phase 1: The crate
 
-Create `jp_content`, move the content types into it, and re-export them from
-`jp_tool`.
+Create `jp_content`, and move into it the content types that do not depend on
+`jp_tool`: `Resource`, `ResourceContent`, `ImageContent`, `ResourceLink`,
+`Annotations`, `Role`, and the types those are built from.
+Re-export them from `jp_tool`.
+`ContentBlock` stays in `jp_tool` for this phase: its `Question` variant holds
+`InputRequest`, which is built from `jp_tool`'s `QuestionId` and `AnswerType`,
+and a leaf crate cannot depend on the crate that re-exports it.
+
+Give `Resource` the serialized form of a `resource` block (see [One serialized
+form](#one-serialized-form)).
+It has none today, and [RFD 065] stores a resource in that form before any phase
+here writes a `ContentBlock`.
+
 No behavior changes.
 This phase can be merged independently.
 
 ### Phase 2: Questions out of `ContentBlock`
 
-Remove `ContentBlock::Question`, add the output item type to `jp_tool`, and
-change the functions that handle final results to take `ContentBlock`.
+Remove `ContentBlock::Question`, add the output item type to `jp_tool`, and move
+`ContentBlock` to `jp_content`.
+Change the functions that handle final results to take `ContentBlock`.
 `ResultError::UnansweredQuestion` and the check behind it are removed.
 Change `BuiltinTool::execute` to return output items, with `Outcome` converting
 into them.

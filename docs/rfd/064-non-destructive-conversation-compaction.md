@@ -867,8 +867,8 @@ Composable rules with per-type policies handle both.
   existing `fork --last` implementation.
 
 - **Attached resources and the compacted view.** [RFD 065] resolves a declared
-  attachment only if its URI is absent from the conversation stream, and checks
-  the stored stream.
+  attachment only if no resource recorded in the conversation stream names it,
+  and checks the stored stream.
   A resource that a compaction summarized or stripped is therefore not resolved
   again, although the LLM no longer sees it.
   Checking the compacted view instead is the intended end state.
@@ -885,6 +885,11 @@ Composable rules with per-type policies handle both.
   events with conversation events.
   The projection layer must preserve config deltas so compacting a range never
   alters the active configuration for events outside that range.
+
+- **Config changes inside a summarized range.** The deltas of a range that a
+  summary replaces pass through after the summary.
+  [RFD 105] hands providers the changes they hold as part of the starting state,
+  when the summary starts at the first turn.
 
 - **Summary injection and provider expectations.** The synthetic
   `ChatRequest`/`ChatResponse` pair injected for summaries must preserve the
@@ -980,6 +985,7 @@ Can proceed in parallel with Phases 3 and 4.
 [RFD 034]: 034-inquiry-specific-assistant-configuration.md
 [RFD 036]: 036-conversation-compaction.md
 [RFD 065]: 065-typed-resource-model-for-attachments.md
+[RFD 105]: 105-mid-conversation-operator-directives.md
 [RFD 147]: 147-resource-compaction-policy.md
 [anthropic-compaction]: https://docs.anthropic.com/en/docs/build-with-claude/compaction.md
 [anthropic-prefix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks

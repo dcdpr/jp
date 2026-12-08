@@ -133,12 +133,23 @@ not only tool output:
 - A fork carries it.
 
 The MCP Host records both parts in one write.
-When it records the response to an `add_attachment` call that succeeded, it also
-appends the `ConfigDelta` that adds the URI the call named to
-`conversation.attachments`.
+When it records the response to an `add_attachment` call, it writes the
+declaration's URL on the resource ([RFD 065]) and appends the `ConfigDelta` that
+adds the declaration to `conversation.attachments`.
 
-A declared attachment whose URI is already in the stream is skipped on later
-invocations ([RFD 065]), and the resource in the tool call response counts.
+The Host declares only what it recorded.
+A response that no longer holds the resource declares nothing:
+
+- A result the user edited is recorded as text, without the resource ([RFD
+  143]).
+- A denied, skipped, or rejected call is recorded as one text block the Host
+  wrote.
+
+Declaring the file in those cases would make the next query resolve it, and
+bring back content the user edited out of the result.
+
+A declaration that a recorded resource names is not resolved on later
+invocations ([RFD 065]).
 The `ConfigDelta` therefore changes nothing for the turn in progress.
 
 Compaction treats the call as it treats any tool call: a policy that strips or
@@ -379,8 +390,9 @@ It works as a stopgap.
 Register the tool, check `access.fs` through the context [RFD 146] gives a
 built-in tool, and resolve `file` URIs through the file handler.
 Refuse a directory and a glob pattern.
-Record the resources in the tool call response and the declaration in a
-`ConfigDelta`.
+Record the resources in the tool call response, and the declaration in a
+`ConfigDelta` when the recorded response holds the resource.
+Test that a value edited out of the result is not read back by the next query.
 Text files work from here.
 An image is delivered once [RFD 141] Phase 3 lands, and reads as a placeholder
 until then.

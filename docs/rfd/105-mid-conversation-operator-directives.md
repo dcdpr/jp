@@ -129,6 +129,12 @@ Editing a unit is a removal plus an addition.
 A removed unit carries its tag, title, and text, so a provider that appends can
 name what was removed.
 
+The units of a state are in the order JP renders them today:
+`assistant.system_prompt` first, then the sections and instructions sorted by
+their `position`.
+A change can therefore put a new unit between two existing ones, or reorder
+units without changing any text.
+
 The `Tool Usage` section is a unit like any other, with one rule of its own: it
 is part of the state from the first position at which a tool is enabled, and it
 stays when the last tool is disabled.
@@ -139,20 +145,26 @@ Its text holds whether or not a tool is offered.
 ```rust
 /// Operator-level state at one position in the stream.
 pub struct OperatorState {
-    /// System content units, in order.
+    /// System content units, in the order they are rendered.
     pub system: Vec<SystemUnit>,
     /// Names of the tools offered to the model.
     pub tools: BTreeSet<String>,
+    /// Request parameters, resolved from the config at this position.
     pub parameters: ParametersConfig,
 }
 
 /// The change in operator state at one position.
 pub struct Directive {
+    /// Operator state from this position on.
+    pub state: OperatorState,
+    /// Units of `state.system` that the state before lacks, in order.
     pub system_added: Vec<SystemUnit>,
+    /// Units of the state before that `state.system` lacks, in order.
     pub system_removed: Vec<SystemUnit>,
+    /// Tools in `state.tools` that the state before lacks.
     pub tools_offered: Vec<String>,
+    /// Tools of the state before that `state.tools` lacks.
     pub tools_withdrawn: Vec<String>,
-    pub parameters: PartialParametersConfig,
 }
 ```
 
@@ -160,14 +172,30 @@ One directive carries every kind that changed at its position.
 It is not shaped after any provider's wire format: a provider splits it into
 whatever messages or blocks its API needs, including sending different kinds in
 different places.
-Parameters are carried as a partial config, so supporting a new appendable
-parameter in a provider requires no boundary change.
+
+A directive carries the state it leads to as well as the changes, because the
+changes alone lose two things:
+
+- **Order.** `system_added` does not say where a unit sits among the others, and
+  a change of `position` alone adds and removes nothing.
+  `state.system` holds the resulting order.
+- **A cleared parameter.** A partial config cannot tell a field that a delta
+  cleared from one it left alone.
+  In `state.parameters` a cleared `max_tokens` reads as unset.
+
+Parameters therefore have no change list.
+A provider that appends a parameter compares `state.parameters` with the state
+before, so supporting a new appendable parameter in a provider requires no
+boundary change.
 
 ### Provider boundary
 
 ```rust
 pub struct ThreadParts {
     /// Operator state at the first event.
+    ///
+    /// Under a summary that opens the conversation, the state at the end of
+    /// the turns it covers.
     pub initial: OperatorState,
     /// Events, with the directives anchored between them.
     pub items: Vec<ThreadItem>,
@@ -175,22 +203,30 @@ pub struct ThreadParts {
 }
 
 pub enum ThreadItem {
-    Event(ConversationEvent),
+    /// An event, with the config in effect when it was recorded.
+    Event(ConversationEventWithConfig),
     Directive(Directive),
 }
 
 impl ThreadParts {
-    /// `initial` with every directive applied in order.
-    pub fn current(&self) -> OperatorState;
+    /// The state of the last directive, or `initial` when there is none.
+    pub fn current(&self) -> &OperatorState;
 }
 ```
+
+An event keeps the config it was recorded under, as the events of `ThreadParts`
+do today.
+A provider reads more from that config than operator state.
+The Anthropic provider, for example, reads each event's model to decide whether
+its reasoning can be sent back, which a conversation continued after a turn from
+another provider depends on.
 
 `ChatQuery::tools` becomes the **catalogue**: every tool configured for the
 conversation, enabled or not, with its definition.
 Which tools are offered, and from where, comes from `initial.tools` and the
 directives.
 Names that are absent from the catalogue, such as tools of an MCP server that
-failed to start, are removed from `initial` and every directive before a
+failed to start, are removed from every state and every directive before a
 provider sees them, and logged.
 
 Deciding *what* changed and *where* happens once, in `jp_conversation`.
@@ -199,6 +235,31 @@ Deciding *how* to send it is each provider's choice.
 > [!TIP]
 > [RFD 065] records attached resources on the `ChatRequest` of the turn that
 > attached them, and removes `attachments` from `ThreadParts`.
+
+### A summary that opens the conversation
+
+A summary ([RFD 064]) replaces the turns it covers with one synthetic request
+and response.
+`projection::apply` inserts that pair at the first event of the range and passes
+the config deltas of the range through after it, so their directive is anchored
+directly after the summary.
+
+When the summary covers the conversation from its first turn, that directive is
+folded into `initial`.
+The state a provider starts from is then the state at the end of the summarized
+turns, and the changes made in those turns are no longer handed over one by one.
+The directive also holds a change recorded for the first turn kept after the
+summary, since a delta is recorded before its turn's first event.
+
+For a provider that appends, this is where its top-level values catch up with
+the config, and where system text that a change removed leaves the request.
+It costs replayed reasoning nothing beyond what the summary costs: the summary
+rewrites the conversation from its first message, so the reasoning of the turns
+kept after it no longer matches either way.
+The top-level values are cached again once.
+
+A summary that starts at a later turn folds nothing, and neither does a
+compaction that only strips reasoning or tool calls.
 
 ### Two ways to send a kind
 
@@ -218,18 +279,25 @@ position stays there.
 
 **It appends.** The provider takes the kind's top-level values from `initial`,
 and renders each directive at or after its anchor.
-Three rules keep an appended request an extension of the one before it:
+Four rules keep an appended request an extension of the one before it:
 
-1. The provider chooses per kind from the model, its settings, and `initial`,
-   which are the same on every request of a conversation.
+1. The provider chooses per kind from the model, its settings, and `initial`.
+   These stay the same from one request to the next; `initial` changes only with
+   a summary that opens the conversation, which rewrites the start of the
+   request anyway.
    It never chooses from the directives in the thread: a later change must not
    alter how an earlier one was sent.
-2. A provider that appends a kind renders every change to it.
+2. A provider that appends a kind renders every addition to it and every removal
+   from it.
    A change its API has no form for, such as the removal of system text, is
    stated in text.
+   A change of order alone has no content to append, and is not rendered.
    The provider never retracts or mutates previously sent content.
 3. The top-level values come from `initial`, not `current()`.
    Otherwise the start of the request changes anyway.
+4. What the provider sends for a directive depends on that directive and the
+   states before it.
+   A later directive never changes the wording or the place of an earlier one.
 
 There is no shared capability registry.
 Each provider checks its own model and header gates.
@@ -249,7 +317,9 @@ The cost is linear in the number of config deltas, which is small next to
 rendering the events themselves.
 
 **An appended change stays.** A provider that appends keeps every earlier change
-in its request, including text that a later change removed.
+in its request, including text that a later change removed, and keeps units in
+the order it sent them.
+Only a summary that opens the conversation clears both.
 That is the provider's trade, and each provider RFD weighs it.
 
 ## Alternatives
@@ -268,6 +338,11 @@ message and not in `content`, so every new form would change the boundary.
 Simpler to match on.
 Rejected for the same reason.
 Revisit if two parameter fields ever need different anchoring.
+
+**A directive that carries only what changed.** The added and removed units, the
+offered and withdrawn tools, and a partial config for parameters.
+Rejected: the changes do not say where a new unit sits among the others, or that
+a parameter was cleared, so the current state cannot be rebuilt from them.
 
 **Append a kind only when every change in the thread can be appended.** A
 provider would look at all directives of a kind, and send the current state for
@@ -322,10 +397,9 @@ This RFD does not record definitions, so providers own the consequences.
 **Anchoring under compaction.** `projection::apply` passes `ConfigDelta` through
 verbatim and in position, and `assign_turn_indices` gives it the current turn
 index without opening a turn, so a directive survives compaction ([RFD 064]).
-A directive anchored inside a range that a summary replaces is anchored before
-the summary.
-A summary that starts at the first turn therefore moves the directives from the
-summarized turns into `initial`.
+A delta inside a range that a summary replaces lands after the summary, as [A
+summary that opens the conversation](#a-summary-that-opens-the-conversation)
+describes.
 The invariant to test: absent a new compaction, repeated derivations are
 identical.
 
@@ -338,9 +412,14 @@ sees a removal plus an addition.
 **Phase 1: System and parameter directives.** `SystemUnit`, `OperatorState`,
 `Directive`, `ThreadItem`, and `ThreadParts::current()` in `jp_conversation`;
 derive system and parameter directives.
+`build_sections` moves from `jp_cli` to `jp_conversation`, so the state at each
+position comes from the function that builds the system content today.
 All eight providers send `current()`.
 Requests are byte-identical, with one exception: the `Tool Usage` section stays
 once a tool was enabled.
+Before the providers move, tests pin today's requests for four cases: a unit
+inserted between two others, a change of `position` alone, a parameter that is
+set and later cleared, and a conversation with turns from two providers.
 Independently mergeable.
 
 **Phase 2: Tool catalogue and tool directives.** `ChatQuery::tools` carries the
@@ -351,6 +430,8 @@ Depends on phase 1.
 
 **Phase 3: Derivation tests.** Anchoring, collapse of consecutive deltas, deltas
 that change nothing, and stability across compaction and turn pruning.
+A config change inside a summarized range is tested twice: under a summary that
+opens the conversation, and under one that starts at a later turn.
 Can land alongside either phase.
 
 ## References

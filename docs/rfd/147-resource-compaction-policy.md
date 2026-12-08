@@ -223,10 +223,19 @@ A conversation whose compactions carry the policy names the requirement in a
 `format` entry, and a build that does not implement it refuses to load the
 conversation.
 
-The `format` entry is enough on its own.
-The policy has an effect only where its range holds a resource, and a
-conversation that holds one stores a user message or a tool call response in the
-array form, which no build from before [RFD 144] can load.
+JP writes the policy only on a compaction whose range holds a resource the
+policy matches.
+On any other compaction the policy would change nothing, and the compaction is
+written without it.
+A rule or a flag that asks for the policy in a conversation without resources
+therefore adds neither the field nor the requirement.
+
+That makes the `format` entry enough on its own.
+A conversation that carries the policy holds a resource, and so it stores a user
+message or a tool call response in the array form, which no build from before
+[RFD 144] can load.
+Without this rule, such a build would load a text-only conversation that carries
+the policy, ignore the field, and drop it on save.
 
 ## Drawbacks
 
@@ -329,7 +338,11 @@ build instead of on what the stream records, which [RFD 141] also rejects.
 ### Phase 1: The policy
 
 Add `ResourcePolicy` to `Compaction`, apply it when the Compacted View is built,
-and write the `resource-compaction` requirement.
+and write the policy and the `resource-compaction` requirement when the range
+holds a resource the policy matches.
+Add a fixture of a text-only conversation compacted with a resource policy: it
+is written without the field, and a build from before this RFD loads it and
+writes it back unchanged.
 It applies to tool call responses ([RFD 143] Phase 3) and to user messages ([RFD
 065] Phase 3).
 
