@@ -1,3 +1,5 @@
+use std::{cell::RefCell, env::consts::EXE_SUFFIX};
+
 use camino::Utf8PathBuf;
 use camino_tempfile::Utf8TempDir;
 use serde_json::json;
@@ -126,10 +128,10 @@ fn a_wiki_plugin_built_from_other_site_files_is_named() {
     );
 }
 
-/// "A plugin missing for an existing directory fails the check, naming the
-/// command that installs it."
+/// An installed plugin that can't say which site files it was built with fails
+/// the check, naming the command that installs it again.
 #[test]
-fn a_missing_plugin_is_named_with_how_to_install_it() {
+fn a_plugin_that_does_not_answer_is_named_with_how_to_install_it() {
     let revisions = Revisions {
         rfd: Some(Err("unknown command `rfd`".to_owned())),
         ticket: None,
@@ -143,6 +145,49 @@ fn a_missing_plugin_is_named_with_how_to_install_it() {
          command with the others:\n  cargo install --git https://github.com/dcdpr/jp --rev \
          <rev> jp-ticket jp-rfd jp-wiki jp-vite"
     );
+}
+
+/// A project may keep RFDs or a wiki that this machine has no plugin for, such
+/// as someone who installed only `jp ticket` to read the tickets: the site
+/// serves them without asking a `jp rfd` or `jp wiki` that isn't there, which
+/// would fail, or download it.
+#[test]
+fn only_the_installed_plugins_are_asked_for_their_revision() {
+    let root = Utf8TempDir::new().unwrap();
+    for dir in ["docs/rfd", "docs/ticket", "docs/wiki"] {
+        fs::create_dir_all(root.path().join(dir)).unwrap();
+    }
+    let bin = root.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join(format!("jp-ticket{EXE_SUFFIX}")), "").unwrap();
+
+    let asked = RefCell::new(vec![]);
+    let revisions = revisions(&settings(&root), &[bin], |plugin| {
+        asked.borrow_mut().push(plugin.to_owned());
+        Ok(current(plugin))
+    });
+
+    assert_eq!(asked.into_inner(), ["ticket"]);
+    assert!(revisions.rfd.is_none());
+    assert!(revisions.wiki.is_none());
+    assert_eq!(problems(&[], Utf8Path::new(SNAPSHOT), &revisions), None);
+}
+
+/// `jp` finds a plugin in its own install directory as well as on `PATH`.
+#[test]
+fn a_plugin_is_installed_when_any_directory_holds_its_binary() {
+    let root = Utf8TempDir::new().unwrap();
+    let first = root.path().join("first");
+    let second = root.path().join("second");
+    fs::create_dir_all(&first).unwrap();
+    fs::create_dir_all(second.join(format!("jp-wiki{EXE_SUFFIX}"))).unwrap();
+    fs::write(second.join(format!("jp-rfd{EXE_SUFFIX}")), "").unwrap();
+    let dirs = [first, second];
+
+    assert!(installed("rfd", &dirs));
+    assert!(!installed("ticket", &dirs));
+    // A directory by the binary's name is no binary.
+    assert!(!installed("wiki", &dirs));
 }
 
 #[test]

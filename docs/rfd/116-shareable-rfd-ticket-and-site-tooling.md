@@ -671,11 +671,14 @@ When a mismatch occurs, `jp vite serve` surfaces the error instead of misreading
 files.
 Before spawning `vitepress dev`, `jp vite serve` runs two checks:
 
-- For each workflow whose document directory exists, it compares its own build
-  revision against the revision reported by `jp ticket` or `jp rfd`.
-  If the corresponding plugin binary is missing for an existing directory, the
-  check fails and prints the installation command; a tickets-only repository
-  does not require `jp rfd`.
+- For each workflow whose document directory exists and whose plugin binary is
+  installed, it compares its own build revision against the revision reported
+  by `jp ticket` or `jp rfd`.
+  A workflow whose plugin isn't installed is shown without the check, so the
+  site runs with whichever of the plugins a machine has: someone who installs
+  only `jp ticket` can read the tickets of a repository that also keeps RFDs.
+  An installed plugin that doesn't answer fails the check, which prints the
+  installation command.
 - It compares every `jp-vite`-owned file (except `settings.json`) against the
   embedded version in the binary, catching stale loaders left behind after
   upgrading `jp-vite`.

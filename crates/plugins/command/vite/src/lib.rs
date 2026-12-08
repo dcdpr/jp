@@ -280,7 +280,16 @@ where
         Command::Serve { offline, vitepress } => {
             let Session { stdin, mut stdout } = session;
             let flags = serve::Flags { offline, vitepress };
-            let result = serve::serve(stdin, &mut stdout, root, &options, &init.config, &flags);
+            let plugin_dirs = serve::plugin_dirs(init.paths.user_data.as_deref());
+            let result = serve::serve(
+                stdin,
+                &mut stdout,
+                root,
+                &options,
+                &init.config,
+                &plugin_dirs,
+                &flags,
+            );
             return finish(&mut stdout, result.map(|()| String::new()));
         }
     };

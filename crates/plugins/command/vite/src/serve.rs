@@ -6,9 +6,11 @@
 //! It then updates the settings snapshot and checks the site for version skew
 //! ([`problems`]):
 //!
-//! - For each enabled workflow, `jp ticket`, `jp rfd`, and `jp wiki` report the
-//!   site revision embedded in this binary, so the site loaders match the
-//!   formats those plugins write.
+//! - For each enabled workflow whose plugin is installed, `jp ticket`, `jp
+//!   rfd`, and `jp wiki` report the site revision embedded in this binary, so
+//!   the site loaders match the formats those plugins write.
+//!   A workflow whose plugin isn't installed is shown without the check: the
+//!   site is for whichever of the plugins a machine has.
 //! - Every `jp-vite`-owned file other than the settings snapshot matches the
 //!   embedded copy, so no loader is left over from another release.
 //!
@@ -26,6 +28,7 @@
 //! dirty-file checks `sync` performs before overwriting a file.
 
 use std::{
+    env::{self, consts::EXE_SUFFIX},
     fmt, fs,
     io::{self, BufRead, BufReader, Read, Write},
     process::{Child, Command, ExitStatus, Stdio},
@@ -34,7 +37,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use camino::Utf8Path;
+use camino::{Utf8Path, Utf8PathBuf};
 use jp_plugin::{
     message::{HostToPlugin, PluginToHost, ReadConfigRequest},
     stdio::{self, print_to, send},
@@ -59,6 +62,9 @@ const TICK: Duration = Duration::from_millis(200);
 /// Where `cargo install` finds the plugins.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
+/// Where `jp` installs command plugins, below its user data directory.
+const PLUGIN_DIR: &str = "plugins/command";
+
 /// CLI flags for `jp vite serve`.
 pub(crate) struct Flags {
     /// Install the site's dependencies without network access.
@@ -71,6 +77,7 @@ pub(crate) struct Flags {
 /// Run the dev server for the project at `root` until the host sends a shutdown
 /// message or the server exits.
 ///
+/// `plugin_dirs` are where `jp` finds plugin binaries ([`plugin_dirs`]).
 /// Spawns a background reader on `stdin` so host messages are received while
 /// dependencies install and the server runs.
 /// All messages to the host are written to `stdout` on the current thread.
@@ -80,6 +87,7 @@ pub(crate) fn serve<R, W>(
     root: &Utf8Path,
     options: &Options,
     config: &Value,
+    plugin_dirs: &[Utf8PathBuf],
     flags: &Flags,
 ) -> Result<(), String>
 where
@@ -100,7 +108,7 @@ where
     }
 
     let remote = git::remote(root);
-    let (mut settings, problem) = prepare(stdout, root, options, config, &remote)?;
+    let (mut settings, problem) = prepare(stdout, root, options, config, &remote, plugin_dirs)?;
 
     let mut child = start(
         root,
@@ -186,6 +194,7 @@ fn prepare(
     options: &Options,
     config: &Value,
     remote: &git::Remote,
+    plugin_dirs: &[Utf8PathBuf],
 ) -> Result<(Settings, Option<String>), String> {
     let settings = snapshot(root, options, config, remote)?;
     if let Some(note) = write_snapshot(root, &settings, None)? {
@@ -193,14 +202,7 @@ fn prepare(
     }
 
     let changes = sync::plan(root, site::owned(&settings), &site::owned_dir(&settings))?;
-    let revisions = Revisions {
-        rfd: settings.rfd.as_ref().map(|_| ask_revision(root, "rfd")),
-        ticket: settings
-            .ticket
-            .as_ref()
-            .map(|_| ask_revision(root, "ticket")),
-        wiki: settings.wiki.as_ref().map(|_| ask_revision(root, "wiki")),
-    };
+    let revisions = revisions(&settings, plugin_dirs, |plugin| ask_revision(root, plugin));
 
     let problem = problems(&changes, &site::settings_path(&settings), &revisions);
     if let Some(problem) = &problem {
@@ -784,6 +786,47 @@ pub(crate) struct Revisions {
     pub rfd: Option<Result<String, String>>,
     pub ticket: Option<Result<String, String>>,
     pub wiki: Option<Result<String, String>>,
+}
+
+/// What the plugins of the workflows the project has report through `ask`,
+/// asking only those with a binary in `plugin_dirs`.
+///
+/// A plugin that isn't installed is not asked: `jp` would fail to run it, or
+/// download it.
+fn revisions(
+    settings: &Settings,
+    plugin_dirs: &[Utf8PathBuf],
+    ask: impl Fn(&str) -> Result<String, String>,
+) -> Revisions {
+    let revision = |has_workflow: bool, plugin: &str| {
+        (has_workflow && installed(plugin, plugin_dirs)).then(|| ask(plugin))
+    };
+
+    Revisions {
+        rfd: revision(settings.rfd.is_some(), "rfd"),
+        ticket: revision(settings.ticket.is_some(), "ticket"),
+        wiki: revision(settings.wiki.is_some(), "wiki"),
+    }
+}
+
+/// Where `jp` looks for plugin binaries: its plugin install directory below
+/// `user_data`, then each directory on `PATH`.
+pub(crate) fn plugin_dirs(user_data: Option<&Utf8Path>) -> Vec<Utf8PathBuf> {
+    let path = env::var_os("PATH").unwrap_or_default();
+    let on_path = env::split_paths(&path).filter_map(|dir| Utf8PathBuf::from_path_buf(dir).ok());
+
+    user_data
+        .map(|dir| dir.join(PLUGIN_DIR))
+        .into_iter()
+        .chain(on_path)
+        .collect()
+}
+
+/// Whether one of `dirs` holds `jp-<plugin>`, the binary `jp <plugin>` runs.
+pub(crate) fn installed(plugin: &str, dirs: &[Utf8PathBuf]) -> bool {
+    let binary = format!("jp-{plugin}{EXE_SUFFIX}");
+
+    dirs.iter().any(|dir| dir.join(&binary).is_file())
 }
 
 /// Ask `jp <plugin> --version` what it prints.
