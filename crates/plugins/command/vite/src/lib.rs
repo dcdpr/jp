@@ -279,17 +279,22 @@ where
             &mut session,
         ),
         Command::Serve { offline, vitepress } => {
-            return serve_site(init, &options, &serve::Flags { offline, vitepress }, session);
+            return serve_site(
+                init,
+                &options,
+                &serve::Flags { offline, vitepress },
+                session,
+            );
         }
     };
 
     finish(&mut session.stdout, result)
 }
 
-/// Run the dev server until it stops, and exit saying how it ended.
+/// Run the dev server until it stops and write the final result to the host.
 ///
-/// The session's stdin goes to the server, which reads host messages while the
-/// site runs.
+/// Forwards `session.stdin` to the dev server so it can receive host messages
+/// while running.
 fn serve_site<R, W>(
     init: &InitMessage,
     options: &Options,

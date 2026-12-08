@@ -9,8 +9,7 @@ use serde_json::json;
 use super::*;
 use crate::{git::Remote, site::Owned};
 
-/// Write a plugin binary `jp` would run at `path`.
-fn binary(path: &Utf8Path) {
+fn create_executable(path: &Utf8Path) {
     fs::write(path, "").unwrap();
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -137,8 +136,8 @@ fn a_wiki_plugin_built_from_other_site_files_is_named() {
     );
 }
 
-/// An installed plugin that can't say which site files it was built with fails
-/// the check, naming the command that installs it again.
+/// An installed plugin that fails its version check reports an error with the
+/// install command.
 #[test]
 fn a_plugin_that_does_not_answer_is_named_with_how_to_install_it() {
     let revisions = Revisions {
@@ -156,10 +155,8 @@ fn a_plugin_that_does_not_answer_is_named_with_how_to_install_it() {
     );
 }
 
-/// A project may keep RFDs or a wiki that this machine has no plugin for, such
-/// as someone who installed only `jp ticket` to read the tickets: the site
-/// serves them without asking a `jp rfd` or `jp wiki` that isn't there, which
-/// would fail, or download it.
+/// Skip revision checks for enabled workflows whose plugins are not installed,
+/// and mark those workflows as unchecked (read-only).
 #[test]
 fn only_the_installed_plugins_are_asked_for_their_revision() {
     let root = Utf8TempDir::new().unwrap();
@@ -168,11 +165,11 @@ fn only_the_installed_plugins_are_asked_for_their_revision() {
     }
     let bin = root.path().join("bin");
     fs::create_dir_all(&bin).unwrap();
-    binary(&bin.join(format!("jp-ticket{EXE_SUFFIX}")));
+    create_executable(&bin.join(format!("jp-ticket{EXE_SUFFIX}")));
 
     let settings = settings(&root);
     let asked = RefCell::new(vec![]);
-    let revisions = revisions(&settings, &[bin], |plugin| {
+    let revisions = query_revisions(&settings, &[bin], |plugin| {
         asked.borrow_mut().push(plugin.to_owned());
         Ok(current(plugin))
     });
@@ -181,11 +178,11 @@ fn only_the_installed_plugins_are_asked_for_their_revision() {
     assert!(revisions.rfd.is_none());
     assert!(revisions.wiki.is_none());
     assert_eq!(problems(&[], Utf8Path::new(SNAPSHOT), &revisions), None);
-    // Shown, but not edited: no checked plugin would write the edit.
-    assert_eq!(unchecked(&settings, &revisions), ["rfd", "wiki"]);
+    // Rendered read-only because no verified plugin is available to write edits.
+    assert_eq!(unchecked_workflows(&settings, &revisions), ["rfd", "wiki"]);
 }
 
-/// A workflow the project doesn't have is neither checked nor unchecked.
+/// Workflows disabled in the project are omitted from the unchecked list.
 #[test]
 fn only_the_workflows_the_project_has_go_unchecked() {
     let root = Utf8TempDir::new().unwrap();
@@ -196,7 +193,9 @@ fn only_the_workflows_the_project_has_go_unchecked() {
         wiki: None,
     };
 
-    assert_eq!(unchecked(&settings(&root), &revisions), ["ticket"]);
+    assert_eq!(unchecked_workflows(&settings(&root), &revisions), [
+        "ticket"
+    ]);
 }
 
 #[test]
@@ -204,28 +203,28 @@ fn the_unchecked_workflows_are_named_with_how_to_edit_them() {
     assert_eq!(unchecked_note(&[]), None);
     assert_eq!(
         unchecked_note(&["wiki"]).unwrap(),
-        "`jp wiki` isn't installed, so the site shows the wiki pages but doesn't edit them. To \
-         edit them, install the plugins from one JP revision and run `jp vite serve` again:\n  \
-         cargo install --git https://github.com/dcdpr/jp --rev <rev> jp-ticket jp-rfd jp-wiki \
-         jp-vite\n"
+        "`jp wiki` is not installed, so wiki pages are read-only. To enable editing, install the \
+         plugins from the same JP revision and restart `jp vite serve`:\n  cargo install --git \
+         https://github.com/dcdpr/jp --rev <rev> jp-ticket jp-rfd jp-wiki jp-vite\n"
     );
     assert_eq!(
         unchecked_note(&["rfd", "wiki"]).unwrap(),
-        "`jp rfd` and `jp wiki` aren't installed, so the site shows the RFDs and wiki pages but \
-         doesn't edit them. To edit them, install the plugins from one JP revision and run `jp \
-         vite serve` again:\n  cargo install --git https://github.com/dcdpr/jp --rev <rev> \
-         jp-ticket jp-rfd jp-wiki jp-vite\n"
+        "`jp rfd` and `jp wiki` are not installed, so RFDs and wiki pages are read-only. To \
+         enable editing, install the plugins from the same JP revision and restart `jp vite \
+         serve`:\n  cargo install --git https://github.com/dcdpr/jp --rev <rev> jp-ticket jp-rfd \
+         jp-wiki jp-vite\n"
     );
     assert_eq!(
         unchecked_note(&["rfd", "ticket", "wiki"]).unwrap(),
-        "`jp rfd`, `jp ticket`, and `jp wiki` aren't installed, so the site shows the RFDs, \
-         tickets, and wiki pages but doesn't edit them. To edit them, install the plugins from \
-         one JP revision and run `jp vite serve` again:\n  cargo install --git \
-         https://github.com/dcdpr/jp --rev <rev> jp-ticket jp-rfd jp-wiki jp-vite\n"
+        "`jp rfd`, `jp ticket`, and `jp wiki` are not installed, so RFDs, tickets, and wiki pages \
+         are read-only. To enable editing, install the plugins from the same JP revision and \
+         restart `jp vite serve`:\n  cargo install --git https://github.com/dcdpr/jp --rev <rev> \
+         jp-ticket jp-rfd jp-wiki jp-vite\n"
     );
 }
 
-/// `jp` finds a plugin in its own install directory as well as on `PATH`.
+/// A plugin is considered installed if any searched directory contains its
+/// executable binary.
 #[test]
 fn a_plugin_is_installed_when_any_directory_holds_its_binary() {
     let root = Utf8TempDir::new().unwrap();
@@ -233,17 +232,16 @@ fn a_plugin_is_installed_when_any_directory_holds_its_binary() {
     let second = root.path().join("second");
     fs::create_dir_all(&first).unwrap();
     fs::create_dir_all(second.join(format!("jp-wiki{EXE_SUFFIX}"))).unwrap();
-    binary(&second.join(format!("jp-rfd{EXE_SUFFIX}")));
+    create_executable(&second.join(format!("jp-rfd{EXE_SUFFIX}")));
     let dirs = [first, second];
 
-    assert!(installed("rfd", &dirs));
-    assert!(!installed("ticket", &dirs));
-    // A directory by the binary's name is no binary.
-    assert!(!installed("wiki", &dirs));
+    assert!(is_plugin_installed("rfd", &dirs));
+    assert!(!is_plugin_installed("ticket", &dirs));
+    // A directory with the binary's name does not count as an executable.
+    assert!(!is_plugin_installed("wiki", &dirs));
 }
 
-/// `jp` passes over a binary it can't run, so it would download the plugin
-/// rather than run that one.
+/// Non-executable files are skipped by `jp` and do not count as installed.
 #[cfg(unix)]
 #[test]
 fn a_plugin_binary_that_cannot_run_is_not_installed() {
@@ -252,12 +250,11 @@ fn a_plugin_binary_that_cannot_run_is_not_installed() {
     fs::write(&path, "").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
 
-    assert!(!installed("rfd", &[root.path().to_path_buf()]));
+    assert!(!is_plugin_installed("rfd", &[root.path().to_path_buf()]));
 }
 
-/// `jp` searches its own install directory first, then `PATH`, resolving a
-/// relative entry against the workspace root it runs in rather than the
-/// directory `jp vite serve` was started from.
+/// Search JP's plugin install directory first, then `PATH`, resolving relative
+/// entries against the workspace root and skipping empty entries.
 #[test]
 fn plugins_are_looked_for_where_jp_looks() {
     let root = Utf8TempDir::new().unwrap();

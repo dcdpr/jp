@@ -92,10 +92,9 @@ export function withJpVite(config = {}) {
         vite: {
             ...vite,
             plugins: [redirectServer, ...devServer, ...(vite.plugins ?? [])],
-            // What `jp vite serve` found before starting the site, for the
-            // pages to show and the boards to obey: the workflows the dev
-            // server writes, and the problem it found. Always read-only and
-            // trusted in a build.
+            // Preflight state from `jp vite serve`: which workflows accept
+            // writes, and any blocking version-skew or stale-file error.
+            // Static builds are always read-only with no error.
             define: {
                 ...vite.define,
                 __JP_VITE_EDITABLE__: JSON.stringify(editableWorkflows()),

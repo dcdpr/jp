@@ -10,26 +10,24 @@ import {
 
 const SERVED = { JP_VITE_SERVE: '/workspace' }
 
-test('a dev server jp vite serve started writes every workflow it checked', () => {
+test('allows writes for all verified workflows under jp vite serve', () => {
     assert.equal(writeRefusal('ticket', SERVED), null)
     assert.deepEqual(editableWorkflows(SERVED), ['rfd', 'ticket', 'wiki'])
 })
 
-// A workflow whose plugin isn't installed is shown, but nothing checked would
-// write its documents.
-test('a workflow jp vite serve could not check is shown but not written', () => {
+test('refuses writes for workflows in JP_VITE_UNCHECKED', () => {
     const env = { ...SERVED, JP_VITE_UNCHECKED: 'rfd,wiki' }
 
     assert.equal(writeRefusal('ticket', env), null)
     assert.equal(
         writeRefusal('wiki', env),
-        '`jp wiki` isn\'t installed, so the site shows the wiki pages but doesn\'t edit them. ' +
-            'Install it from the JP revision `jp-vite` came from, then run `jp vite serve` again.',
+        '`jp wiki` is not installed, so wiki pages are read-only. ' +
+            'Install it from the same JP revision as `jp-vite`, then restart `jp vite serve`.',
     )
     assert.deepEqual(editableWorkflows(env), ['ticket'])
 })
 
-test('a failed check or a dev server started another way writes nothing', () => {
+test('refuses all writes when JP_VITE_PROBLEM is set or JP_VITE_SERVE is unset', () => {
     assert.equal(writeRefusal('ticket', { ...SERVED, JP_VITE_PROBLEM: 'skew' }), 'skew')
     assert.equal(
         writeRefusal('ticket', {}),

@@ -6,9 +6,9 @@
 // production bundle never pulls in SortableJS and both boards render read-only
 // everywhere else.
 
-// Whether a page may edit the documents of the workflow `kind` (`rfd`,
-// `ticket`, or `wiki`): only on a dev server `jp vite serve` started, whose
-// checks passed, and which checked that workflow's plugin.
+// Return whether the dev server allows editing documents for workflow `kind`
+// (`rfd`, `ticket`, or `wiki`). True only when started by `jp vite serve`,
+// preflight checks passed, and the workflow's plugin is installed.
 export function editable(kind) {
     return import.meta.env.DEV && __JP_VITE_EDITABLE__.includes(kind)
 }

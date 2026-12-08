@@ -15,8 +15,8 @@ import { pageId, parsePage } from './wiki.mjs'
 // `jp vite serve`, which names the workspace root in `JP_VITE_SERVE`, and only
 // when the checks it ran before starting the site passed: a failure is in
 // `JP_VITE_PROBLEM`, and a site that may misread its documents must not write
-// them either. A workflow named in `JP_VITE_UNCHECKED` has no installed plugin
-// that `jp vite serve` checked, so its documents are shown but not written.
+// them either. Workflows listed in `JP_VITE_UNCHECKED` have no installed
+// plugin verified by `jp vite serve`, so they are rendered read-only.
 //
 // Every write but the priority board's goes through `jp`, the one
 // implementation of the document formats, with the directories the site shows
@@ -25,26 +25,24 @@ import { pageId, parsePage } from './wiki.mjs'
 // writes its file itself, because it posts the whole layout, milestones
 // included, which no `jp rfd` command takes.
 
-// The workflows the site shows, and what each calls its documents.
+// Plural display names for the documents managed by each workflow.
 const DOCUMENTS = { rfd: 'RFDs', ticket: 'tickets', wiki: 'wiki pages' }
 
-// Why this dev server refuses to write the documents of the workflow `kind`
-// (`rfd`, `ticket`, or `wiki`), or `null` when it accepts the write.
+// Return the reason the dev server refuses writes for workflow `kind`
+// (`rfd`, `ticket`, or `wiki`), or `null` when writes are allowed.
 export function writeRefusal(kind, env = process.env) {
     if (env.JP_VITE_PROBLEM) return env.JP_VITE_PROBLEM
     if (!env.JP_VITE_SERVE) {
         return 'This dev server is read-only. Start the site with `jp vite serve` to edit it.'
     }
     if ((env.JP_VITE_UNCHECKED ?? '').split(',').includes(kind)) {
-        return `\`jp ${kind}\` isn't installed, so the site shows the ${DOCUMENTS[kind]} but ` +
-            'doesn\'t edit them. Install it from the JP revision `jp-vite` came from, then run ' +
-            '`jp vite serve` again.'
+        return `\`jp ${kind}\` is not installed, so ${DOCUMENTS[kind]} are read-only. ` +
+            'Install it from the same JP revision as `jp-vite`, then restart `jp vite serve`.'
     }
     return null
 }
 
-// The workflows whose documents this dev server writes, for the pages to offer
-// editing on.
+// Return the workflows that accept writes on this dev server.
 export function editableWorkflows(env = process.env) {
     return Object.keys(DOCUMENTS).filter(kind => writeRefusal(kind, env) === null)
 }
@@ -59,8 +57,8 @@ const COMMAND_TIMEOUT = 15 * 1000
 // It runs in the workspace root `jp vite serve` named, or in the VitePress
 // source directory on a dev server started another way, which only reads.
 //
-// It never downloads a plugin: one that isn't installed fails the command
-// rather than being installed unchecked by a page that only wanted to read.
+// Plugin downloads are disabled so a missing plugin fails the command rather
+// than being downloaded without a revision check.
 //
 // It runs in a session of its own, with no terminal. `jp vite serve` runs in a
 // background process group of the user's terminal, so a `jp` that kept that

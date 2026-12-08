@@ -672,15 +672,15 @@ files.
 Before spawning `vitepress dev`, `jp vite serve` runs two checks:
 
 - For each workflow whose document directory exists and whose plugin binary is
-  installed, it compares its own build revision against the revision reported
-  by `jp ticket`, `jp rfd`, or `jp wiki`.
-  A workflow whose plugin isn't installed is shown without the check, so the
-  site runs with whichever of the plugins a machine has: someone who installs
-  only `jp ticket` can read the tickets of a repository that also keeps RFDs.
-  The site doesn't edit that workflow's documents, since no checked plugin
-  would write them, and `jp` downloads no plugin for the site.
-  An installed plugin that doesn't answer fails the check, which prints the
-  installation command.
+  installed, it compares its own build revision against the revision reported by
+  `jp ticket`, `jp rfd`, or `jp wiki`.
+  Workflows without an installed plugin skip the check and are rendered
+  read-only, so the site works with any subset of installed plugins (for
+  example, a contributor with only `jp ticket` installed can still browse a
+  repository that also contains RFDs).
+  `jp vite serve` disables automatic plugin downloads when running these checks.
+  If an installed plugin fails to report its revision, the check fails and
+  prints the installation command.
 - It compares every `jp-vite`-owned file (except `settings.json`) against the
   embedded version in the binary, catching stale loaders left behind after
   upgrading `jp-vite`.
