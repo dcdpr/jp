@@ -188,16 +188,17 @@ The engine never uses fuzzy text matching: an anchor either resolves to exact
 unchanged lines or is marked outdated.
 
 An outdated range anchor still has a **successor** in each later version: the
-whole lines the same line diff puts where the anchor's lines were.
-Lines kept count where they moved to, lines replaced count as the lines
-replacing them, and lines inserted between two of the anchor's lines count too.
-When the diff leaves nothing in their place, the successor is the position where
-they were removed.
-The successor is reported beside the outdated anchor, together with the first
-version that no longer held the anchor's text and the pass whose turn recorded
-that version; the anchor itself stays outdated and is never moved onto it.
-Where a reply names the change it made (see `review_reply`), that change takes
-the successor's place in the browser UI.
+whole lines the line diff places where the anchor's lines stood.
+Unchanged lines map to their new positions, replaced lines map to their
+replacements, and lines inserted strictly between two of the anchor's lines are
+included as well.
+When all lines in the range were deleted with no replacement, the successor is
+the deletion point.
+The successor is reported alongside the outdated anchor, together with the first
+version in which the anchored text changed and the pass whose turn recorded that
+version; the anchor itself remains outdated and is not moved onto the successor.
+When a reply specifies a change anchor (see `review_reply`), the browser UI
+displays that change range in place of the diff successor.
 Projected positions and successors are computed on read and never persisted.
 
 **Comment.** A comment consists of an author, an anchor, a Markdown body, and an
@@ -705,9 +706,10 @@ The server converts between byte offsets and `line:column` positions with
   either its projection onto the version named by `version` (the latest by
   default), as both `range` and `bytes`, or a flag saying it is outdated there.
   An outdated range anchor also carries `replaced`: its successor in that
-  version, as `range`, `bytes`, and the text of those lines, the version its
-  text first changed in, and the pass that changed it; `bytes` is an empty range
-  at the position of text removed with nothing in its place.
+  version (`range`, `bytes`, and the source `text` of those lines), the version
+  in which the anchored text first changed, and the pass that changed it; when
+  the text was deleted with no replacement, `bytes` is an empty range at the
+  deletion point.
   A line-only range projects to the bytes from the start of its first line to
   the end of its last, without the line ending.
 

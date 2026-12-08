@@ -9,11 +9,11 @@
 - **Label**: package=jp_plugin
 - **Label**: type=feature
 
-A delegated turn drops the tools of a command plugin it can't admit, and of an
-MCP server that didn't start, and tells the plugin that asked for the turn
-nothing.
-The turn runs without them and ends with `outcome = "finished"`.
-From reading the code; not yet reproduced.
+A delegated turn omits tools from command plugins that fail admission and from
+MCP servers that fail to start, without reporting those omissions to the plugin
+that requested the turn.
+The turn runs without those tools and finishes with `outcome = "finished"`.
+Identified by reading the code; not yet reproduced.
 
 ## What happens
 
@@ -39,9 +39,12 @@ binary's checksum.
 ## Proposal
 
 Add `unavailable` to `QueryCompleteResponse`: one entry per refused plugin or
-skipped MCP server, with its name, the reason, and the tools that went with it.
-The field is absent when nothing was left out, and from an older host.
-It is a new protocol version, so a plugin that needs it can require it.
+skipped MCP server, carrying its name, the refusal or failure reason, and the
+omitted tool names.
+The field is omitted when all configured plugins and servers are available, and
+on older hosts.
+Introduce a new protocol version so plugins that depend on this field can
+require it.
 
 `jp-review` records it on the pass's `Ended` record and shows it beside the
 outcome.

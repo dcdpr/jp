@@ -79,9 +79,10 @@ fn on_page(comment: &Comment, file: &str) -> bool {
         .is_none_or(|path| path == file)
 }
 
-/// The bytes of `file` that `comment` is on, in the version shown, or the lines
-/// that took their place once the text changed ([`replacement`]); `None` for a
-/// comment on another file, on no range, or on text removed since.
+/// Return the byte range in `file` that `comment` targets in the displayed
+/// version, falling back to its [`replacement`] when the original text changed;
+/// returns `None` for comments on another file, without a range, or whose text
+/// was deleted.
 #[must_use]
 pub fn passage(comment: &Comment, file: &str) -> Option<[usize; 2]> {
     let anchor = &comment.anchor;
@@ -96,10 +97,11 @@ pub fn passage(comment: &Comment, file: &str) -> Option<[usize; 2]> {
         .or_else(|| replacement(comment, file))
 }
 
-/// The bytes of `file` that took the place of the text `comment` is on, in the
-/// version shown: where the latest reply saying so made the change, or else the
-/// lines the diff puts there; `None` while the text stands, or once it was
-/// removed with nothing in its place.
+/// Return the byte range in `file` standing in place of an outdated `comment`'s
+/// text in the displayed version: prefers the change anchor from the latest
+/// reply ([`reply_change`]), falling back to the diff successor lines; returns
+/// `None` if the comment is not outdated or its text was deleted with no
+/// replacement.
 #[must_use]
 pub fn replacement(comment: &Comment, file: &str) -> Option<[usize; 2]> {
     let anchor = &comment.anchor;
@@ -107,17 +109,19 @@ pub fn replacement(comment: &Comment, file: &str) -> Option<[usize; 2]> {
         return None;
     }
 
-    pointed(comment, file).map(|(bytes, _)| bytes).or_else(|| {
-        let replaced = anchor.replaced.as_ref()?;
-        replaced.range.is_some().then_some(replaced.bytes)
-    })
+    reply_change(comment, file)
+        .map(|(bytes, _)| bytes)
+        .or_else(|| {
+            let replaced = anchor.replaced.as_ref()?;
+            replaced.range.is_some().then_some(replaced.bytes)
+        })
 }
 
-/// Where in `file` the latest reply to `comment` that says where it made its
-/// change made it, and the text of the change; `None` when no reply says, or
-/// the change has itself changed since.
+/// Return the projected byte range and excerpt in `file` from the latest reply
+/// to `comment` that specifies a change anchor; returns `None` if no reply
+/// specifies a change in `file` or that change anchor is itself outdated.
 #[must_use]
-pub fn pointed<'a>(comment: &'a Comment, file: &str) -> Option<([usize; 2], &'a str)> {
+pub fn reply_change<'a>(comment: &'a Comment, file: &str) -> Option<([usize; 2], &'a str)> {
     comment.replies.iter().rev().find_map(|reply| {
         let change = reply.change.as_ref()?;
         if change.anchor.path.as_deref() != Some(file) {
@@ -129,11 +133,9 @@ pub fn pointed<'a>(comment: &'a Comment, file: &str) -> Option<([usize; 2], &'a 
     })
 }
 
-/// The file a reply's change is in, when the card of `comment` has to say so:
-/// the change is in another file than the comment's, where the comment's page
-/// can't draw it in place.
-///
-/// `None` for a reply naming no change, or a change in the comment's own file.
+/// Return the file path of `change` when it differs from `comment`'s file so
+/// the comment card can render a cross-file link; returns `None` when `change`
+/// has no path or targets the same file as `comment`.
 #[must_use]
 pub fn changed_elsewhere<'a>(comment: &Comment, change: &'a ChangeSite) -> Option<&'a str> {
     let path = change.anchor.path.as_deref()?;
@@ -371,12 +373,13 @@ pub fn site(kind: &Kind, in_file: bool, wide: bool) -> Site {
     }
 }
 
-/// Whether a selection in the file is offered a comment while the composer is
-/// drawn at `site`, or closed when `None`.
+/// Return `true` when selecting text in the file pane should offer the comment
+/// popover, given the active composer `site` (`None` when the composer is
+/// closed).
 ///
-/// Only a composer in the file's text takes the offer away, since the text it
-/// sits in is what the reader writes about; one under a button or in a sheet
-/// leaves the file to comment on.
+/// Only an inline composer in the file pane (`Some(Site::File)`) suppresses the
+/// selection popover; composers open under **Send**, in the comments panel, or
+/// in a bottom sheet leave the file text available for selection.
 #[must_use]
 pub fn offers_selection(site: Option<Site>) -> bool {
     site != Some(Site::File)

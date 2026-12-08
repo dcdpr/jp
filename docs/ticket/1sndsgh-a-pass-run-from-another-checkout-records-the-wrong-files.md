@@ -7,11 +7,11 @@
 - **Label**: relevant-rfd=136
 - **Label**: type=bug
 
-Every checkout of a workspace shares one review store, and a review doesn't
-record which checkout it was started in.
-A pass run from another checkout records that checkout's files as the review's
-next version, and its turn edits them there.
-From reading the code; not yet reproduced.
+Every checkout of a workspace shares a single review store, and a review does
+not record which checkout created it.
+Running a pass from another checkout snapshots that checkout's working tree as
+the review's next version and edits the files in that checkout.
+Identified by reading the code; not yet reproduced.
 
 ## What happens
 

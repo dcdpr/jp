@@ -209,8 +209,8 @@ fn a_comment_on_changed_text_sits_where_its_reply_points() {
     let stale = pointing(replaced(Status::Open, Some([20, 80])), None);
 
     assert_eq!(passage(&precise, "a.md"), Some([22, 26]));
-    assert_eq!(pointed(&precise, "a.md"), Some(([22, 26], "word")));
-    assert_eq!(pointed(&precise, "b.md"), None, "another file's");
+    assert_eq!(reply_change(&precise, "a.md"), Some(([22, 26], "word")));
+    assert_eq!(reply_change(&precise, "b.md"), None, "another file's");
     assert_eq!(highlights(&[precise], "a.md", false), [(REPLACED, [
         22, 26
     ])]);

@@ -157,9 +157,9 @@ pub fn resolved(count: usize, shown: bool) -> String {
     format!("Show {count} resolved")
 }
 
-/// When the text an outdated comment is on changed, and how: `Changed in pass
-/// 2`, `Removed in pass 2`, or, for an edit outside a pass's turn, `Changed in
-/// version 3`.
+/// Format when and how an outdated comment's anchored text changed: `"Changed
+/// in pass 2"`, `"Removed in pass 2"`, or `"Changed in version 3"` for an edit
+/// recorded outside a pass turn.
 #[must_use]
 pub fn changed(replaced: &Replaced) -> String {
     let how = if replaced.range.is_some() {
@@ -174,11 +174,11 @@ pub fn changed(replaced: &Replaced) -> String {
     }
 }
 
-/// Where a reply says it made its change, in another file than the comment's:
-/// `Changed in docs/b.md, line 3`, `lines 3-5` for a range of lines, or the
-/// file alone when the reply named no range.
+/// Format a cross-file change label for a reply: `"Changed in docs/b.md, line
+/// 3"`, `"Changed in docs/b.md, lines 3-5"`, or `"Changed in docs/b.md"` when
+/// `range` is `None`.
 ///
-/// `range` is written as an anchor's is: `3`, `3-5`, or `3:21-5:4`.
+/// `range` uses anchor range syntax (`"3"`, `"3-5"`, or `"3:21-5:4"`).
 #[must_use]
 pub fn change_at(path: &str, range: Option<&str>) -> String {
     let line = |end: &str| end.split(':').next().unwrap_or(end).to_owned();
@@ -193,7 +193,7 @@ pub fn change_at(path: &str, range: Option<&str>) -> String {
     format!("Changed in {path}{}", lines.unwrap_or_default())
 }
 
-/// The conversation a review's passes run in, as its header says it.
+/// Format the header badge naming the conversation a review's passes run in.
 #[must_use]
 pub fn conversation(conversation: &str) -> String {
     format!("Passes run in {conversation}")

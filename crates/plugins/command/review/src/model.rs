@@ -141,8 +141,8 @@ pub struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<u32>,
 
-    /// Where the assistant made the change the reply is about, as the files
-    /// stood when it replied.
+    /// Anchor in the version recorded when the assistant replied, pointing to
+    /// the change made for this comment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<Anchor>,
 }

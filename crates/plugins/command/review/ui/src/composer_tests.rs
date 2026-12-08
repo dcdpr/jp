@@ -216,18 +216,22 @@ fn only_a_draft_something_was_written_in_is_kept() {
         ..Draft::suggestion(range())
     };
 
-    assert_eq!(kept(None), None);
-    assert_eq!(kept(Some(&empty)), None);
+    assert_eq!(encode_edited(None), None);
+    assert_eq!(encode_edited(Some(&empty)), None);
     assert_eq!(
-        kept(Some(&untouched)),
+        encode_edited(Some(&untouched)),
         None,
         "the suggestion is its excerpt"
     );
-    assert_eq!(kept(Some(&message)), Some(encode(&message)));
-    assert_eq!(kept(Some(&suggested)), Some(encode(&suggested)));
+    assert_eq!(encode_edited(Some(&message)), Some(encode(&message)));
+    assert_eq!(encode_edited(Some(&suggested)), Some(encode(&suggested)));
 
-    assert_eq!(restored(&encode(&empty)), None, "stored by an older build");
-    assert_eq!(restored(&encode(&message)), Some(message));
+    assert_eq!(
+        decode_edited(&encode(&empty)),
+        None,
+        "stored by an older build"
+    );
+    assert_eq!(decode_edited(&encode(&message)), Some(message));
 }
 
 #[test]

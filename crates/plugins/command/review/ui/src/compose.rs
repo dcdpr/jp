@@ -15,8 +15,8 @@
 //! The active composer draft is persisted in the tab's `sessionStorage` as the
 //! user types so that an iOS tab reload restores it and submits against the
 //! captured file, version, and byte range.
-//! A draft nothing was written in is not persisted, so a reload closes a
-//! composer left empty.
+//! An unedited draft is not persisted, so reloading closes a composer left
+//! empty.
 //! Because `sessionStorage` is isolated per tab, saving or discarding in one
 //! tab does not affect drafts in other tabs.
 
@@ -178,9 +178,14 @@ impl Compose {
     /// from `sessionStorage` and syncing subsequent edits back to storage.
     pub(crate) fn new(id: &str) -> Self {
         let key = composer::key(id);
-        let draft = RwSignal::new(dom::stored(&key).as_deref().and_then(composer::restored));
+        let draft = RwSignal::new(
+            dom::stored(&key)
+                .as_deref()
+                .and_then(composer::decode_edited),
+        );
         Effect::new(move |_| {
-            draft.with(|draft| dom::store(&key, composer::kept(draft.as_ref()).as_deref()));
+            draft
+                .with(|draft| dom::store(&key, composer::encode_edited(draft.as_ref()).as_deref()));
         });
         let pending = RwSignal::new(None);
 
@@ -239,10 +244,10 @@ impl Compose {
         self.draft.set(None);
     }
 
-    /// Close the composer, asking first when it holds something the reader
-    /// wrote; a draft being saved is left to finish.
+    /// Close the composer, prompting for confirmation if the draft has user
+    /// edits; leaves an in-flight save to finish.
     ///
-    /// Returns whether the composer was open.
+    /// Returns `true` if the composer was open.
     pub(crate) fn dismiss(self) -> bool {
         if !self.draft.with_untracked(Option::is_some) {
             return false;
@@ -254,12 +259,12 @@ impl Compose {
         true
     }
 
-    /// Whether the open draft may be dropped: it holds nothing the reader
-    /// wrote, or they said so.
+    /// Return `true` if the open draft has no user edits or the user confirms
+    /// discarding it.
     fn may_discard(self) -> bool {
         let written = self
             .draft
-            .with_untracked(|draft| draft.as_ref().is_some_and(composer::written));
+            .with_untracked(|draft| draft.as_ref().is_some_and(composer::has_user_edits));
 
         !written || dom::confirm("Discard what you are writing?")
     }

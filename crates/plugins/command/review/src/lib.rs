@@ -378,8 +378,8 @@ struct StartArgs {
     #[arg(long)]
     no_base: bool,
 
-    /// Run the review's passes in this conversation, `jp-c17629384710`, its
-    /// first pass included; the first pass starts a new one when not given.
+    /// Bind the review to an existing conversation (`jp-c17629384710`) so every
+    /// pass runs there; when omitted, the first pass starts a new conversation.
     #[arg(long = "id", value_name = "CONVERSATION")]
     conversation: Option<Conversation>,
 

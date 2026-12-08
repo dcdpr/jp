@@ -236,10 +236,9 @@ where
     div().class("mt-2.5 flex flex-wrap gap-1.5").child(buttons)
 }
 
-/// That the text `comment` is on changed since it was written, with a link to
-/// the latest version still holding it, and, where the version shown says what
-/// took its place, when that changed and the diff from one to the other; `None`
-/// while the text stands.
+/// Render the outdated notice for `comment`, linking to the latest version in
+/// which its text resolved cleanly and showing the diff to the replacement text
+/// when available; returns `None` when the anchor is not outdated.
 fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
     if !comment.anchor.outdated {
         return None;
@@ -268,13 +267,13 @@ fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
     );
     let replaced = comment.anchor.replaced.as_ref();
     let when = replaced.map_or_else(|| "The text changed since".to_owned(), text::changed);
-    // Where a reply says it made the change, that text is what the comment's
-    // text became; the diff's lines can hold far more around it.
+    // Prefer the change range reported by the assistant's reply over the
+    // coarser diff successor lines.
     let pointed = comment
         .anchor
         .path
         .as_deref()
-        .and_then(|file| layout::pointed(comment, file))
+        .and_then(|file| layout::reply_change(comment, file))
         .map(|(_, text)| text);
     let change = replaced
         .zip(comment.excerpt.as_deref())
@@ -319,9 +318,9 @@ fn on(comment: &Comment, quoted: bool) -> Option<AnyView> {
     }
 }
 
-/// Where `sent`, a reply to `comment`, says it made its change, as a link to
-/// that file in the version it stands in; `None` when the change is in the
-/// comment's own file, which draws it in place ([`layout::changed_elsewhere`]).
+/// Render a link to the file and version where `sent` (a reply to `comment`)
+/// made its change; returns `None` when the change is in `comment`'s own file,
+/// which renders the change inline ([`layout::changed_elsewhere`]).
 fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> Option<AnyView> {
     let change = sent.change.as_ref()?;
     let path = layout::changed_elsewhere(comment, change)?;
@@ -343,8 +342,8 @@ fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> 
     )
 }
 
-/// A reply under a comment, with where it says its change is, `change`; `draft`
-/// for the reviewer's reply the next pass sends.
+/// Render a reply under a comment with its optional cross-file `change` link;
+/// `draft` marks an unsent reviewer reply.
 fn reply(reply: Reply, draft: bool, change: Option<AnyView>) -> impl RenderHtml {
     let role = match reply.role {
         Role::Reviewer => "reviewer",

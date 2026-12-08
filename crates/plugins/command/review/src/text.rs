@@ -5,22 +5,23 @@
 //! has an empty last line after it.
 //! Columns count Unicode code points from 1.
 //!
-//! A [`Range`] is the part of a file a comment is about, and [`Text`] reads it
-//! out of one version of the file.
-//! Every diff here compares lines by [`compared`]: on a table row, a line that
-//! starts and ends with `|`, runs of whitespace between two words count as one
-//! space, so a table whose columns were padded again to a new width keeps every
-//! row whose cells didn't change.
-//! Every other line, and the indentation and trailing whitespace of a row,
-//! compare exactly: a change of spacing inside a string literal is an edit.
+//! A [`Range`] identifies the portion of a file a comment targets, and [`Text`]
+//! extracts it from one version of the file.
+//! Every diff in this module compares lines via [`comparison_key`]: on a table
+//! row (a line whose trimmed content starts and ends with `|`), runs of
+//! whitespace between words collapse to a single space, so re-padding a
+//! Markdown table's columns does not mark unchanged rows as modified.
+//! Every other line, along with a row's leading and trailing whitespace, is
+//! compared verbatim so spacing edits in code remain visible.
 //!
-//! [`LineMap`] carries a range from one version to another through a line diff:
-//! the range moves with its lines when every line it covers is unchanged, line
-//! endings included, and still adjacent; otherwise it does not carry at all.
-//! A column on a line whose spacing changed carries to the same character of
-//! the same word ([`carry_column`]).
-//! A range that doesn't carry still has a successor ([`LineMap::successor`]):
-//! the lines the same diff puts where its lines were.
+//! [`LineMap`] projects a range from one version to another across a line diff:
+//! the range moves with its lines when every covered line is unchanged
+//! (ignoring line-ending conversions) and contiguous; otherwise it does not
+//! project.
+//! A column on a table row whose internal spacing changed maps to the same
+//! character of the same word ([`carry_column`]).
+//! A range that does not project still has a [`LineMap::successor`]: the lines
+//! the diff places where the original lines stood.
 //! Nothing here matches text fuzzily.
 
 use std::{borrow::Cow, fmt, ops, str::FromStr};
@@ -251,8 +252,8 @@ impl<'a> Text<'a> {
         self.text.get(self.bytes(range)?)
     }
 
-    /// The offset line `line` starts at; the end of the text for a line after
-    /// the last.
+    /// Return the byte offset where 1-based `line` starts, or `self.text.len()`
+    /// if `line` is past the end of the text.
     pub fn line_start(&self, line: usize) -> usize {
         self.lines
             .line_range(line)
@@ -332,17 +333,19 @@ fn occurrences(haystack: &str, needle: &str) -> Vec<usize> {
     found
 }
 
-/// `line` as the diffs compare it: on a table row, a line whose text starts and
-/// ends with `|`, each run of whitespace between two words as one space, its
-/// indentation, trailing whitespace, and line ending as written; any other line
-/// as written.
+/// Return the normalized key used to compare `line` in line diffs.
 ///
-/// Only table rows are relaxed because a Markdown formatter pads them again
-/// whenever a column widens, while spacing elsewhere, in code above all, can be
-/// what changed.
-/// Trailing whitespace is kept because two trailing spaces end a Markdown line
-/// with a hard break.
-fn compared(line: &str) -> Cow<'_, str> {
+/// For a Markdown table row (whose trimmed body starts and ends with `|`),
+/// collapses runs of whitespace between words to a single space while
+/// preserving leading indentation, trailing whitespace, and the line ending.
+/// Returns all other lines unchanged.
+///
+/// Only table rows are normalized because Markdown formatters re-pad every row
+/// when a column width changes, whereas spacing changes elsewhere (especially
+/// in code) are meaningful edits.
+/// Trailing whitespace is preserved because two trailing spaces encode a
+/// Markdown hard line break.
+fn comparison_key(line: &str) -> Cow<'_, str> {
     let (body, ending) = split_ending(line);
     let start = body.len() - body.trim_start().len();
     let end = body.trim_end().len();
@@ -370,7 +373,7 @@ fn compared(line: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// `line` and its line ending, which is empty for a line without one.
+/// Split `line` into its body and trailing line ending (`""` if none).
 fn split_ending(line: &str) -> (&str, &str) {
     let body = line
         .strip_suffix("\r\n")
@@ -381,22 +384,22 @@ fn split_ending(line: &str) -> (&str, &str) {
     line.split_at(body.len())
 }
 
-/// `lines` as the diffs compare them.
-fn keys<'a>(lines: &[&'a str]) -> Vec<Cow<'a, str>> {
-    lines.iter().map(|line| compared(line)).collect()
+fn comparison_keys<'a>(lines: &[&'a str]) -> Vec<Cow<'a, str>> {
+    lines.iter().map(|line| comparison_key(line)).collect()
 }
 
-/// The line diff from `old` to `new`, comparing lines by [`compared`].
+/// Compute the line diff operations from `old` to `new`, comparing lines by
+/// [`comparison_key`].
 fn line_ops(old: &[&str], new: &[&str]) -> Vec<DiffOp> {
-    capture_diff_slices(ALGORITHM, &keys(old), &keys(new))
+    capture_diff_slices(ALGORITHM, &comparison_keys(old), &comparison_keys(new))
 }
 
-/// The column of `new` holding what column `column` of `old` holds, the two
-/// lines comparing equal ([`compared`]).
+/// Map 1-based `column` from `old` to the corresponding 1-based column in `new`
+/// for two lines that compare equal under [`comparison_key`].
 ///
-/// A column in a word carries to the same character of the same word; one in a
-/// run of whitespace carries as far into the matching run as that run reaches,
-/// and otherwise to the start of the word after it.
+/// A column inside a word maps to the same character of that word; a column
+/// inside a whitespace run maps to the same offset within the corresponding
+/// run, clamped to the start of the following word.
 fn carry_column(old: &str, new: &str, column: usize) -> usize {
     if old == new {
         return column;
@@ -415,8 +418,8 @@ fn carry_column(old: &str, new: &str, column: usize) -> usize {
     before_new + (target - before_old) + 1
 }
 
-/// The code points in each run of `line` that is all whitespace or holds none,
-/// in order.
+/// Return the code-point counts of alternating whitespace and non-whitespace
+/// runs in `line`.
 fn runs(line: &str) -> Vec<usize> {
     let mut runs: Vec<usize> = vec![];
     let mut last = None;
@@ -481,9 +484,12 @@ impl<'a> LineMap<'a> {
         })
     }
 
-    /// `moved`, the position `from` of the old version moved to its line in the
-    /// new one, with its column carried there; a position after line `last`,
-    /// the end of a span at the start of the next line, keeps its column.
+    /// Map `from` (a position in the old version) to `moved` (its shifted line
+    /// in the new version) with its column adjusted for inter-word whitespace
+    /// changes.
+    ///
+    /// If `from.line > last` (a span endpoint at column 1 of the line following
+    /// the last covered line), the column is unchanged.
     fn carried(&self, from: LineColumn, moved: LineColumn, last: usize) -> Option<LineColumn> {
         if from.line > last {
             return Some(moved);
@@ -497,13 +503,14 @@ impl<'a> LineMap<'a> {
         })
     }
 
-    /// What stands in the new version where the lines `range` covers in the old
-    /// one were, taken from the diff alone.
+    /// Return the lines in the new version that stand where `range` in the old
+    /// version stood, derived from the line diff.
     ///
-    /// Lines kept count where they moved to, lines replaced count as the lines
-    /// replacing them, and lines added between two of the range's lines count
-    /// too; lines added before or after the range don't.
-    /// [`Successor::Removed`] when the diff leaves nothing in their place.
+    /// Includes unchanged lines at their new positions, replacement lines, and
+    /// lines inserted strictly between two lines of `range`, but excludes lines
+    /// inserted before or after `range`.
+    /// Returns [`Successor::Removed`] when all lines in `range` were deleted
+    /// with no replacement.
     pub fn successor(&self, range: Range) -> Successor {
         // `DiffOp` counts lines from 0, and a range from 1.
         let (first, last) = range.covered();
@@ -570,15 +577,15 @@ impl<'a> LineMap<'a> {
     }
 }
 
-/// What stands in a new version where a range of an old one was
-/// ([`LineMap::successor`]).
+/// Lines or deletion point in a new version corresponding to an old version's
+/// range ([`LineMap::successor`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Successor {
-    /// These whole lines of the new version.
+    /// Whole lines in the new version standing in place of the old range.
     Lines(Range),
 
-    /// Nothing: the lines were removed, and line `before` of the new version is
-    /// the one after where they were.
+    /// All lines in the old range were deleted; `before` is the 1-based line in
+    /// the new version immediately following the deletion point.
     Removed { before: usize },
 }
 
@@ -653,12 +660,13 @@ pub fn changes(old: &str, new: &str) -> Changes {
     changes
 }
 
-/// The unified diff hunks from `old` to `new`, with three lines of context.
+/// Return unified diff hunks from `old` to `new` with three lines of context.
 ///
-/// Lines compare by [`compared`], so a line whose only change is its spacing
-/// between words is context, shown as `old` holds it.
-/// Empty when the two hold the same lines.
-/// A last line without a line ending is marked `\ No newline at end of file`.
+/// Lines are compared using [`comparison_key`], so table rows whose only change
+/// is inter-word spacing appear as context lines using `old`'s text.
+/// Returns an empty string when no lines differ.
+/// A final line without a line ending is followed by `\ No newline at end of
+/// file`.
 pub fn hunks(old: &str, new: &str) -> String {
     let (old, new) = (Text::new(old).shown(), Text::new(new).shown());
     let ops = line_ops(&old, &new);

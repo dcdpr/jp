@@ -1,15 +1,16 @@
 # `jp review` is served by a plugin in this repository, installed with
-# `just install-plugin review`. The binary is rebuilt often, and an approval is
-# pinned to its contents, so it is allowed by name.
+# `just install-plugin review`. Because the binary is rebuilt often and each
+# approval is pinned to a binary checksum, allow it by name.
 #
-# In a file of its own because two configurations extend it: `.jp/config.toml`,
-# for conversations started in this workspace, and `skill/review.toml`, which
-# carries it into a conversation that holds no entry for the plugin. A pass the
-# review server starts has no terminal to ask for approval at, so a conversation
-# without this setting runs its passes without the review tools.
+# Kept in a separate file because two configurations extend it:
+# `.jp/config.toml` (for conversations started in this workspace) and
+# `skill/review.toml` (which carries it into conversations that lack an entry
+# for the plugin). Delegated pass turns started by the review server run
+# non-interactively and cannot prompt for approval, so a conversation without
+# this setting would run its passes without the review tools.
 #
-# It holds the run policy alone. The plugin's options live in `.jp/config.toml`:
-# a pass forwards the options its server runs with, and options here would
-# override them in every conversation the skill reaches.
+# This file holds only the run policy. Plugin options live in `.jp/config.toml`
+# because a pass forwards the options its server runs with, and options here
+# would override them in every conversation that loads the skill.
 [plugins.command.review]
 run = "allow"

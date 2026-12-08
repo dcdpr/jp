@@ -92,7 +92,6 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
     );
 }
 
-/// The reviewer's draft reply `Thanks.`, which no pass has sent yet.
 fn draft_thanks() -> Reply {
     Reply {
         role: Role::Reviewer,
@@ -144,7 +143,6 @@ fn a_reply_carries_where_it_says_the_change_was_made() {
     );
 }
 
-/// Pass 1, sent against version 2, which completed with version 3.
 fn completed_pass() -> Pass {
     Pass {
         number: 1,

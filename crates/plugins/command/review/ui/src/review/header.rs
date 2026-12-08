@@ -52,8 +52,8 @@ pub(super) fn top(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
     ))
 }
 
-/// The conversation the review's passes run in, once it has one; left out on a
-/// narrow screen, where the bar has no room for it.
+/// Render the bound conversation badge in the header when the review is bound
+/// to a conversation; hidden on narrow viewports.
 fn bound(page: Page) -> Option<impl RenderHtml> {
     let conversation = page
         .review

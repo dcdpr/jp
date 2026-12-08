@@ -269,19 +269,19 @@ pub struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<u32>,
 
-    /// Where the assistant says it made the change the reply is about.
+    /// Anchor for the change made by the assistant's reply, projected onto the
+    /// displayed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<ChangeSite>,
 }
 
-/// Where an assistant's reply says it made its change, placed in the version
-/// shown as a comment's anchor is.
+/// Anchor and excerpt for a change made by an assistant's reply, projected onto
+/// the displayed version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangeSite {
     pub anchor: AnchorView,
 
-    /// The text of the change, as the version the reply was written in holds
-    /// it.
+    /// Excerpt of the change from the version in which the reply was recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
 }
@@ -313,38 +313,38 @@ pub struct AnchorView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved: Option<Placed>,
 
-    /// For a range outdated in the version shown, what stands there in its
-    /// place.
+    /// For an outdated range anchor, the successor lines standing in its place
+    /// in the displayed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaced: Option<Replaced>,
 }
 
-/// What stands in the version shown where an outdated range's text was, as the
-/// line diff from the range's version places it.
+/// Successor lines standing in the displayed version where an outdated range's
+/// text was, computed from the line diff between the anchor's version and the
+/// displayed version.
 ///
-/// The anchor itself stays outdated: this names the lines that took its place,
-/// whose text is not the text the comment was written on.
+/// The anchor itself remains outdated: `Replaced` identifies the lines that
+/// replaced the original text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Replaced {
-    /// The first version in which the text no longer stood.
+    /// First version in which the anchored text changed.
     pub version: u32,
 
-    /// The pass whose turn changed the text; absent when it changed outside a
-    /// turn, such as an edit the reviewer saved before sending a pass.
+    /// Pass whose turn modified the text; `None` when modified outside a pass
+    /// turn (for example, by an edit saved before submitting a pass).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<u32>,
 
-    /// The whole lines standing in the text's place; absent when it was removed
-    /// with nothing in its place.
+    /// 1-based line range standing in place of the original text; `None` when
+    /// the lines were deleted with no replacement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<String>,
 
-    /// The half-open UTF-8 byte range of `range`, without the last line's line
-    /// ending; empty, at the start of the line after where the text was, when
-    /// it was removed.
+    /// Half-open UTF-8 byte range of `range`, excluding the final line ending;
+    /// empty at the start of the following line when the text was deleted.
     pub bytes: [usize; 2],
 
-    /// What the lines of `range` hold.
+    /// Source text covered by `range`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }

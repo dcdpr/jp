@@ -190,12 +190,13 @@ fn anchor_view(review: &Review, anchor: &Anchor, shown: u32, texts: &Texts) -> w
     }
 }
 
-/// What stands in version `shown` where the range `anchor` is on was, the range
-/// having stood last in version `stood`; `None` for an anchor on no range, or
-/// on a file absent from `shown`.
+/// Build [`wire::Replaced`] for an outdated range `anchor` in version `shown`,
+/// given the last version `stood` in which `anchor` resolved cleanly.
 ///
-/// The range's own version is diffed against `shown` directly, so the lines
-/// found don't depend on the versions between.
+/// Returns `None` if `anchor` is not a range anchor or its file is absent from
+/// `shown`.
+/// Diffs the anchor's original version directly against `shown` so intermediate
+/// versions do not affect the successor lines.
 fn replaced(
     review: &Review,
     anchor: &Anchor,
@@ -228,19 +229,20 @@ fn replaced(
 
     Some(wire::Replaced {
         version,
-        pass: changed_by(review, version),
+        pass: pass_for_version(review, version),
         range,
         bytes,
         text,
     })
 }
 
-/// The pass whose turn recorded `version`: one sent against an earlier version
-/// that ended with this one or a later one, or that is still running.
+/// Return the pass number whose turn recorded `version`: a pass submitted
+/// against an earlier version that either ended at or after `version` or is
+/// still running.
 ///
-/// A version recorded as a pass is sent holds the reviewer's own edits, and is
-/// no pass's.
-fn changed_by(review: &Review, version: u32) -> Option<u32> {
+/// Returns `None` for versions recorded outside a pass turn (such as edits
+/// snapshotted before a pass starts).
+fn pass_for_version(review: &Review, version: u32) -> Option<u32> {
     review
         .passes
         .list
@@ -319,8 +321,8 @@ fn read_line(
     })
 }
 
-/// `found`, a reply in `review`, with where it says the change was made placed
-/// in version `shown`.
+/// Convert `found` into a [`wire::Reply`], projecting its change anchor onto
+/// version `shown`.
 fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Reply {
     wire::Reply {
         role: found.role,
@@ -353,8 +355,8 @@ pub(crate) fn blobs_needed(review: &Review, shown: u32) -> BTreeSet<&str> {
         .collect()
 }
 
-/// The blobs [`comment`] reads to place `found` in version `shown`, and where
-/// its replies say the changes were made.
+/// Return the blob hashes required by [`comment`] to project `found` and its
+/// replies' change anchors onto version `shown`.
 pub(crate) fn blobs_of<'a>(review: &'a Review, found: &Comment, shown: u32) -> Vec<&'a str> {
     let changes = found
         .replies

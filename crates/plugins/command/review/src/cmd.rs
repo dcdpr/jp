@@ -62,8 +62,8 @@ impl<'a> Context<'a> {
         })
     }
 
-    /// [`Context::new`], with paths resolved against the workspace root alone,
-    /// as a tool call names them.
+    /// Construct a [`Context`] that resolves all paths relative to the
+    /// workspace root, matching tool call arguments.
     pub(crate) fn at_root(init: &'a InitMessage, options: &'a Options) -> Result<Self, String> {
         let mut ctx = Self::new(init, options)?;
         ctx.cwd = ctx.root.clone();
@@ -97,10 +97,11 @@ pub(crate) fn to_json(value: &impl Serialize) -> Result<String, String> {
 }
 
 /// Start a new review of `files`, snapshotting the working tree (and the
-/// optional `base` command output as version 1), returning its id and what the
-/// command prints.
+/// optional `base` command output as version 1), and return its ID and rendered
+/// output.
 ///
-/// With `conversation`, the review's passes run there, its first pass included.
+/// When `conversation` is provided, binds the review to that conversation so
+/// all passes run there.
 pub(crate) fn start(
     ctx: &Context<'_>,
     files: &[String],
@@ -175,9 +176,10 @@ pub(crate) fn open(
 /// Create and persist a new review of workspace-relative `paths`, recording the
 /// working tree (and the optional `base` command output as version 1).
 ///
-/// With `conversation`, the review is bound to it: every pass runs there, and
-/// tool calls from it are accepted before the first pass.
-/// Without, the first pass binds it.
+/// When `conversation` is `Some`, binds the review to that conversation at
+/// creation so every pass runs there and tool calls from it are accepted before
+/// the first pass.
+/// When `None`, the first pass binds the conversation.
 pub(crate) fn create(
     ctx: &Context<'_>,
     paths: Vec<String>,

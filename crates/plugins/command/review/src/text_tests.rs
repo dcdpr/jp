@@ -192,11 +192,11 @@ const REPADDED: &str = "| a   | x |\n| --- | - |\n| bcd | y |\n";
 
 #[test]
 fn table_rows_compare_with_the_spacing_between_words_as_one_space() {
-    assert_eq!(compared("| a   | x |\n"), "| a | x |\n");
-    assert_eq!(compared("|\ta\t\t|\r\n"), "| a |\r\n");
-    assert!(matches!(compared("| a | x |\n"), Cow::Borrowed(_)));
+    assert_eq!(comparison_key("| a   | x |\n"), "| a | x |\n");
+    assert_eq!(comparison_key("|\ta\t\t|\r\n"), "| a |\r\n");
+    assert!(matches!(comparison_key("| a | x |\n"), Cow::Borrowed(_)));
     // A row's indentation and trailing whitespace compare as written.
-    assert_eq!(compared("  | a   | x |  \n"), "  | a | x |  \n");
+    assert_eq!(comparison_key("  | a   | x |  \n"), "  | a | x |  \n");
 }
 
 /// Spacing inside code can be what changed, so only a table row is relaxed.
@@ -211,7 +211,7 @@ fn other_lines_compare_as_written() {
         "|x|  x + 1\n",
         "|\n",
     ] {
-        assert!(matches!(compared(line), Cow::Borrowed(_)), "{line:?}");
+        assert!(matches!(comparison_key(line), Cow::Borrowed(_)), "{line:?}");
     }
 }
 

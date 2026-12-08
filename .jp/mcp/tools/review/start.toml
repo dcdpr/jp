@@ -1,16 +1,16 @@
-# Off unless the configuration a review runs under, `review.toml`, turns it on.
+# Disabled by default; enabled by `review.toml`.
 [conversation.tools.review_start]
 source = "plugin.command.review.start"
 enable = false
-summary = "Start a review of workspace files, whose passes run in this conversation."
+summary = "Start a review of workspace files bound to this conversation."
 description = """
-Start a review of files you wrote or changed, for the reviewer to comment on in
-the browser. The review is bound to this conversation: each pass the reviewer
-sends runs here, as a turn of its own, with this conversation's history.
+Start a review of files you wrote or modified so the reviewer can comment on
+them in the browser. The review is bound to this conversation: each pass the
+reviewer submits runs here as a new turn with this conversation's history.
 
-Name the files relative to the workspace root. The answer gives the review's
-id, and the address the reviewer opens it at, or the command that starts the
-server when none runs; pass it on to the reviewer.
+Pass file paths relative to the workspace root. The tool returns the review ID
+and its URL on the running review server (or the command to start one); share
+that with the reviewer.
 """
 
 examples = """
@@ -33,7 +33,7 @@ results_file_link = "off"
 [conversation.tools.review_start.parameters.files]
 type = "array"
 required = true
-summary = "The files to review, relative to the workspace root."
+summary = "Files to review, relative to the workspace root."
 
 [conversation.tools.review_start.parameters.files.items]
 type = "string"
@@ -41,4 +41,4 @@ type = "string"
 [conversation.tools.review_start.parameters.title]
 type = "string"
 required = false
-summary = "What to call the review; its files when left out."
+summary = "Review title; defaults to the file names when omitted."

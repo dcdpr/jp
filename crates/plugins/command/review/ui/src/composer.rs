@@ -286,26 +286,26 @@ pub fn decode(text: &str) -> Option<Draft> {
     serde_json::from_str(text).ok()
 }
 
-/// What `sessionStorage` keeps of the open composer's `draft`: the draft, once
-/// the reader wrote something in it, and nothing otherwise.
+/// Serialize `draft` for `sessionStorage` when it contains user edits, or
+/// return `None` when empty or unedited.
 ///
-/// A composer opened and left empty is not restored by a reload.
+/// An unedited composer is not restored after a page reload.
 #[must_use]
-pub fn kept(draft: Option<&Draft>) -> Option<String> {
-    draft.filter(|draft| written(draft)).map(encode)
+pub fn encode_edited(draft: Option<&Draft>) -> Option<String> {
+    draft.filter(|draft| has_user_edits(draft)).map(encode)
 }
 
-/// The draft `sessionStorage` holds in `text`, when it holds one the reader
-/// wrote something in.
+/// Deserialize a [`Draft`] from `sessionStorage`, returning `None` if `text` is
+/// invalid or the draft has no user edits.
 #[must_use]
-pub fn restored(text: &str) -> Option<Draft> {
-    decode(text).filter(written)
+pub fn decode_edited(text: &str) -> Option<Draft> {
+    decode(text).filter(has_user_edits)
 }
 
-/// Whether `draft` holds something the reader wrote: a body, or a suggestion
-/// that isn't the text it started from.
+/// Return `true` if `draft` has user edits: a non-empty body, or a suggestion
+/// replacement that differs from the original excerpt.
 #[must_use]
-pub fn written(draft: &Draft) -> bool {
+pub fn has_user_edits(draft: &Draft) -> bool {
     let suggested = draft
         .replacement
         .as_deref()

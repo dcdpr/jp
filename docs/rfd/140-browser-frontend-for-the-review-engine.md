@@ -227,19 +227,19 @@ On a wide screen, the comments sit beside the file:
   version shows `last seen in version M`, linking to version `M` (using the
   `resolved` anchor projection from the API) with the original range
   highlighted.
-  In the version shown, the comment sits where the latest reply naming its
-  change made it (the reply's `change`), or else on the lines that took its
-  text's place (the `replaced` successor from the API): that text is highlighted
-  in a style of its own, the card is listed and scrolled to there, and picking
-  either brings out the other, as for a comment whose text stands.
-  The card says when the text changed (`Changed in pass 2`, or `Removed in pass
-  2`) and shows the diff from the text the comment was written on to the text of
-  the change, or of the lines that replaced it.
-  A comment whose text was removed with nothing in its place is listed with the
-  comments on no passage.
-  A reply whose change is in another file than its comment's says so under its
-  body (`Changed in docs/b.md, line 3`), linking to that file in the version the
-  change stands in.
+  In the displayed version, the comment is anchored to the change range from the
+  latest reply (`change`), or else to the replacement lines from the diff
+  (`replaced`): that range is highlighted with a distinct style, the card is
+  ordered and scrolled to at that position, and clicking either highlights the
+  other, just like an active comment.
+  The card states when the text changed (`Changed in pass 2` or `Removed in pass
+  2`) and renders a diff from the original commented text to the reply's change
+  text or the replacement lines.
+  A comment whose text was deleted with no replacement is listed alongside
+  review-level and file-level comments.
+  When a reply's change targets a different file than the comment, the reply
+  renders a link below its body (`Changed in docs/b.md, line 3`) pointing to
+  that file in the version where the change resolves.
 - **Working-tree changes notice.** When any tracked file on disk differs from
   the review's latest recorded version and no pass is running, a banner above
   the file offers to snapshot the working tree as a new version and switch the

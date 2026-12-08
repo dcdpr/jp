@@ -12,7 +12,7 @@
 //! When the review store is inside the workspace root, filesystem access checks
 //! are enforced against [`ToolCall::access`]; stores in user-local data outside
 //! the workspace root are accessed directly.
-//! The files `review_start` reads are always checked against it.
+//! Files read by `review_start` are always checked against the access policy.
 
 use camino::Utf8Path;
 use chrono::{DateTime, Utc};
@@ -129,11 +129,11 @@ fn check_access(
     Ok(())
 }
 
-/// Start a review of the files `args` names, bound to the conversation the call
-/// comes from, and say where the reviewer reads it.
+/// Start a review of the files in `args`, bound to the calling conversation,
+/// and return the confirmation message and review URL or server instructions.
 ///
-/// The files are named relative to the workspace root, and each has to be
-/// readable under the call's access policy.
+/// File paths are resolved relative to the workspace root and must be readable
+/// under the tool call's access policy.
 fn start(
     init: &InitMessage,
     call: &ToolCall,
@@ -178,11 +178,11 @@ fn start(
     ))
 }
 
-/// Where the reviewer opens the review `id`: at the running server's address,
-/// or once they start one.
+/// Format instructions for opening review `id` at the running server's URL, or
+/// for starting a server if none is running.
 ///
-/// A store whose server can't be asked about reads as having none: the review
-/// exists either way, and `jp review open` finds it later.
+/// If querying the store's server state fails, falls back to the no-server
+/// instructions because the review has already been persisted.
 fn where_to_read(store: &Store, id: ReviewId) -> String {
     match store.server() {
         Ok(Some(base)) if !base.is_empty() => {
@@ -214,8 +214,8 @@ struct ReplyArguments {
 
     body: String,
 
-    /// Where the change the reply is about was made: a tracked file, the
-    /// comment's own when left out.
+    /// Tracked file containing the change; defaults to the comment's file when
+    /// omitted.
     #[serde(default)]
     path: Option<String>,
 
@@ -265,11 +265,11 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    /// Post the assistant's reply to a comment.
+    /// Record the assistant's reply to a comment.
     ///
-    /// With `lines`, the reply says where the change it is about was made,
-    /// counted in the working tree, which is recorded as a new version first
-    /// when it changed since the latest.
+    /// When `lines` is provided, snapshots the working tree as a new version if
+    /// it differs from the latest version and anchors the reply's change to
+    /// those lines.
     fn reply(&self, args: ReplyArguments) -> Result<String, String> {
         let comment: CommentRef = args.comment.parse()?;
         let body = bounded(&args.body, self.options.max_chars)?;
@@ -323,10 +323,10 @@ impl Writer<'_> {
         Ok(format!("Replied to {comment}{verdict}{change}."))
     }
 
-    /// Where `place` puts the change a reply to `comment` is about, in the
-    /// working tree as it is now, recorded as a version of `review`.
+    /// Snapshot the working tree (if modified) and resolve `place` to an
+    /// [`Anchor`] for the change made by a reply to `comment`.
     ///
-    /// Without a path, the change is in the comment's own file.
+    /// Defaults `place.path` to `comment`'s file when omitted.
     fn change_at(
         &self,
         review: &mut Review,

@@ -54,10 +54,10 @@ workspace root, and its access policy.
 `source = "plugin.command.review.start"`, off unless the skill enables it, as
 the other two are.
 
-| Parameter | Type             | Meaning                                           |
-| --------- | ---------------- | ------------------------------------------------- |
-| `files`   | array of strings | Files to review, relative to the workspace root.  |
-| `title`   | string, optional | What to call the review; its files when left out. |
+| Parameter | Type             | Meaning                                                |
+| --------- | ---------------- | ------------------------------------------------------ |
+| `files`   | array of strings | Files to review, relative to the workspace root.       |
+| `title`   | string, optional | Review title; defaults to the file names when omitted. |
 
 - It starts the review as `jp review start` does, with the reviewer as its
   author and the `base` option applied, bound to the call's conversation.
