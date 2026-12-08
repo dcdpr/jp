@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use jp_config::assistant::tool_choice::ToolChoice;
 use jp_conversation::{
-    event::{ChatRequest, ChatResponse, ToolCallRequest, ToolCallResponse},
+    event::{ChatRequest, ToolCallRequest},
     stream::ConversationEventWithConfig,
 };
 use jp_test::{Result, function_name};
@@ -208,46 +208,6 @@ fn requested(response: &[TestEvent]) -> Vec<&ToolCallRequest> {
         .collect()
 }
 
-/// Answer every tool call request in the history with `result`, and require the
-/// model to answer with a message.
-///
-/// [`TestRequest::tool_call_response`] answers the last request only, which
-/// leaves the other calls of a response unanswered.
-fn answer_every_tool_call(
-    provider: ProviderId,
-    result: std::result::Result<&'static str, &'static str>,
-) -> TestRequest {
-    TestRequest::func(move |history| {
-        let mut request = TestRequest::chat(provider);
-        for call in tool_calls(history) {
-            request = request.event(ToolCallResponse {
-                id: call.id.clone(),
-                result: result.map(str::to_owned).map_err(str::to_owned),
-            });
-        }
-
-        // Assert on the raw response events rather than the conversation
-        // history so a failure shows everything the provider returned,
-        // including the finish reason.
-        Some(request.assert_chat(|responses| {
-            let response = last_response(responses);
-            let answer = response
-                .iter()
-                .rev()
-                .find_map(|event| match event {
-                    TestEvent::Flushed(event) => Some(event),
-                    TestEvent::Finished(_) => None,
-                })
-                .and_then(|event| event.as_chat_response());
-            assert!(
-                matches!(answer, Some(ChatResponse::Message { message }) if !message.trim().is_empty()),
-                "expected the model to answer once every tool call had a result, got: \
-                 {response:#?}"
-            );
-        }))
-    })
-}
-
 /// Providers whose test model only emits one tool call per response.
 ///
 /// Cerebras's `gpt-oss-120b` only emits one tool call per turn even though
@@ -296,7 +256,7 @@ async fn tool_call_parallel(
                      {response:#?}"
                 );
             }),
-        answer_every_tool_call(provider, Ok("18 degrees and sunny")),
+        TestRequest::answer_tool_calls(Ok("18 degrees and sunny")),
     ];
 
     run_test_mode(provider, test_name, requests, mode).await
@@ -368,7 +328,7 @@ async fn tool_call_nested_arguments(
                     "an omitted `start_line` arrived as null: {ops:?}"
                 );
             }),
-        answer_every_tool_call(provider, Ok("a.txt: alpha\nb.txt: beta")),
+        TestRequest::answer_tool_calls(Ok("a.txt: alpha\nb.txt: beta")),
     ];
 
     run_test_mode(provider, test_name, requests, mode).await
@@ -385,7 +345,7 @@ async fn tool_call_error(provider: ProviderId, test_name: &str, mode: ProviderTe
             "Please run the tool, providing whatever arguments you want, then tell me how it went.",
         )
         .tool_choice_fn("run_me"),
-        answer_every_tool_call(provider, Err("`run_me` failed: the disk is full.")),
+        TestRequest::answer_tool_calls(Err("`run_me` failed: the disk is full.")),
     ];
 
     run_test_mode(provider, test_name, requests, mode).await
@@ -454,7 +414,7 @@ const SERVES_ANY_MODEL: &[ProviderId] = &[ProviderId::Llamacpp];
 async fn unknown_model(provider: ProviderId, test_name: &str, mode: ProviderTestMode) -> Result {
     let support = provider_test_support(provider);
     let mut details = match mode {
-        ProviderTestMode::Subscription => support.subscription().map(ProviderTestRoute::model),
+        ProviderTestMode::Subscription => support.subscription().map(|route| route.model()),
         ProviderTestMode::Api => None,
     }
     .unwrap_or_else(|| support.api().model());
@@ -640,18 +600,26 @@ fn preflight_passes_when_credentials_present() {
 /// supposed to exist are asserted here.
 #[test]
 fn providers_offer_the_routes_their_suites_record() {
-    // Anthropic's subscription goes through Claude Code's ACP adapter, which
-    // records through its own cassettes rather than this suite.
-    let support = crate::provider::provider_test_support(ProviderId::Openai);
-    assert!(
-        support.subscription().is_some(),
-        "openai sells a ChatGPT plan, so its subscription suite must run"
-    );
+    for (id, plan) in [
+        (ProviderId::Anthropic, "Claude Pro/Max"),
+        (ProviderId::Openai, "a ChatGPT plan"),
+    ] {
+        let support = crate::provider::provider_test_support(id);
+        assert!(
+            support.subscription().is_some(),
+            "{id} sells {plan}, so its subscription suite must run"
+        );
+    }
 }
 
 // Recording a subscription suite authenticates through the credential store,
 // so `jp provider llm auth login <provider>` once is the whole setup and nothing
 // has to be exported into the environment.
+//
+// Anthropic's subscription suite runs through Claude Code, so recording it also
+// needs the qualified `claude-agent-acp` on `PATH`. It records each case's
+// JSON-RPC traffic into a `.jsonl` cassette, and answers the agent's tool calls
+// from a local stub server.
 //
 // Record through `just test`, serially (`-j1`) so each fixture captures one
 // isolated exchange, and with `--no-fail-fast` so one failing provider does not

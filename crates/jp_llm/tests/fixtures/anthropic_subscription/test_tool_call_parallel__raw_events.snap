@@ -1,0 +1,251 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+    [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        ToolCallPending {
+            id: "toolu_01J9tTMc3fkZ2doY6g4k6W4M",
+            name: "get_weather",
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 1,
+            part: ToolCall(
+                Start {
+                    id: "toolu_01J9tTMc3fkZ2doY6g4k6W4M",
+                    name: "get_weather",
+                    decoding: None,
+                },
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 1,
+            part: ToolCall(
+                ArgumentChunk(
+                    "{\"city\":\"Paris\"}",
+                ),
+            ),
+            metadata: {},
+        },
+        Flush {
+            index: 1,
+            metadata: {},
+        },
+        Finished(
+            Completed,
+        ),
+        KeepAlive,
+        ToolCallPending {
+            id: "toolu_01WyX4eVsFpW2hFCqCtVZ7u8",
+            name: "get_weather",
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 2,
+            part: ToolCall(
+                Start {
+                    id: "toolu_01WyX4eVsFpW2hFCqCtVZ7u8",
+                    name: "get_weather",
+                    decoding: None,
+                },
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 2,
+            part: ToolCall(
+                ArgumentChunk(
+                    "{\"city\":\"Tokyo\"}",
+                ),
+            ),
+            metadata: {},
+        },
+        Flush {
+            index: 2,
+            metadata: {},
+        },
+        Finished(
+            Completed,
+        ),
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "Both cities are",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " re",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "porting the",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " same conditions:",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "\n\n- **Paris:",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "** 18 degrees and",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " sunny\n- **T",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "okyo:** 18 ",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "degrees and sunny",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "\n\nThe tool doesn't say",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " wh",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "ether the tem",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "perature is",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " Celsius or Fahr",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "enheit.",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Flush {
+            index: 3,
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Finished(
+            Completed,
+        ),
+    ],
+]

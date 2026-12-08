@@ -1,0 +1,141 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+    [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        ToolCallPending {
+            id: "toolu_01T9XANhrDtL4pAHZnUN47sp",
+            name: "run_me",
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 1,
+            part: ToolCall(
+                Start {
+                    id: "toolu_01T9XANhrDtL4pAHZnUN47sp",
+                    name: "run_me",
+                    decoding: None,
+                },
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 1,
+            part: ToolCall(
+                ArgumentChunk(
+                    "{\"bar\":\"foo\"}",
+                ),
+            ),
+            metadata: {},
+        },
+        Flush {
+            index: 1,
+            metadata: {},
+        },
+        Finished(
+            Completed,
+        ),
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "I ran the tool with",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " `bar` set to `\"",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "foo\"` and left",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " `foo` at its default.",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " It",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " returned \"",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "working!\".",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Flush {
+            index: 2,
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Finished(
+            Completed,
+        ),
+    ],
+]

@@ -1,18 +1,26 @@
 //! Test-only support for the Anthropic provider: a constructor that bypasses
 //! the credential chain, the request-building seam, and the recorded-test
-//! route.
+//! routes.
 
-use jp_config::{model::id::ProviderId, providers::llm::anthropic::AnthropicConfig};
+use std::{path::Path, result};
+
+use jp_config::{
+    model::id::ProviderId,
+    providers::llm::{
+        LlmProviderConfig,
+        anthropic::{AnthropicConfig, AuthEntry},
+    },
+};
 use serde_json::Value;
 
-use super::{Anthropic, BetaFeatures, create_request, http};
+use super::{Anthropic, BetaFeatures, acp, create_request, http};
 use crate::{
     credential::Credential,
     error::Result,
     model::{ModelDetails, ReasoningDetails},
     provider::{
-        ApiTestRoute, ProviderTestRoute, ProviderTestSupport, notices::SeenNotices,
-        replay_credential_env,
+        AgentTestRoute, ApiTestRoute, DynProvider, ProviderTestRoute, ProviderTestSupport,
+        TestRoute, notices::SeenNotices, replay_credential_env,
     },
     query::ChatQuery,
 };
@@ -30,6 +38,7 @@ impl Anthropic {
             fixed_credential: Some(credential),
             client_cache: http::Clients::default(),
             seen_notices: SeenNotices::default(),
+            acp: acp::Runtime::default(),
         }
     }
 
@@ -43,11 +52,8 @@ impl Anthropic {
     }
 }
 
-/// Anthropic's recorded-test route.
-///
-/// Subscription requests go through Claude Code's ACP adapter, which the
-/// HTTP-recording harness cannot reach, so only the metered API is recorded
-/// here.
+/// Anthropic's recorded-test routes: the metered API over HTTP, and the
+/// subscription through Claude Code.
 pub(crate) static TEST_SUPPORT: AnthropicTestSupport = AnthropicTestSupport;
 
 pub(crate) struct AnthropicTestSupport;
@@ -55,6 +61,62 @@ pub(crate) struct AnthropicTestSupport;
 impl ProviderTestSupport for AnthropicTestSupport {
     fn api(&self) -> &'static dyn ProviderTestRoute {
         &API_ROUTE
+    }
+
+    fn subscription(&self) -> Option<TestRoute> {
+        Some(TestRoute::Agent(&SUBSCRIPTION_ROUTE))
+    }
+}
+
+/// The name a recording selects its Claude Code login by.
+const RECORDING_LOGIN: &str = "recording";
+
+static SUBSCRIPTION_ROUTE: SubscriptionTestRoute = SubscriptionTestRoute;
+
+/// The subscription route, through Claude Code's ACP adapter.
+///
+/// Requests take the production path, `start_query`, with only the provider's
+/// ACP runtime swapped: recording reaches the installed adapter and writes its
+/// JSON-RPC traffic into the cassette, and replay answers from that traffic
+/// without spawning anything.
+struct SubscriptionTestRoute;
+
+impl AgentTestRoute for SubscriptionTestRoute {
+    fn provider(
+        &self,
+        config: &LlmProviderConfig,
+        cassette: &Path,
+        recording: bool,
+    ) -> result::Result<Box<dyn DynProvider>, String> {
+        let cassette = cassette.with_extension("jsonl");
+        let mut config = config.anthropic.clone();
+
+        let runtime = if recording {
+            // A registered login is selected by name, the way `--auth
+            // sub:<name>` selects one; without one, Claude Code's inherited
+            // login is used.
+            config.auth = match acp::recording_login() {
+                Some(directory) => {
+                    config
+                        .acp_config_dirs
+                        .insert(RECORDING_LOGIN.to_owned(), directory.into_string());
+                    vec![AuthEntry::Subscription(Some(RECORDING_LOGIN.to_owned()))]
+                }
+                None => vec![AuthEntry::Subscription(None)],
+            };
+            acp::Runtime::recording(cassette)
+        } else {
+            config.auth = vec![AuthEntry::Subscription(None)];
+            acp::Runtime::replaying(&cassette)?
+        };
+
+        let mut provider = Anthropic::new(&config).map_err(|error| error.to_string())?;
+        provider.acp = runtime;
+        Ok(Box::new(provider))
+    }
+
+    fn model(&self) -> ModelDetails {
+        acp::model_details(&"claude-haiku-5-5".parse().unwrap())
     }
 }
 

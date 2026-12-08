@@ -177,6 +177,9 @@ pub struct Anthropic {
     /// request a turn sends, so each is shown once rather than on every
     /// tool-call cycle.
     seen_notices: SeenNotices,
+
+    /// The Claude Code installation subscription requests go through.
+    acp: acp::Runtime,
 }
 
 impl Anthropic {
@@ -207,6 +210,7 @@ impl Anthropic {
             fixed_credential: None,
             client_cache: http::Clients::default(),
             seen_notices: SeenNotices::default(),
+            acp: acp::Runtime::default(),
         };
 
         // No model is named at construction, so only account-scoped cooldowns
@@ -325,7 +329,7 @@ impl Anthropic {
         attempt: resolve::Attempt,
         directory: Option<Utf8PathBuf>,
     ) -> Result<EventStream> {
-        acp::inspect(directory.as_deref()).await?;
+        self.acp.inspect(directory.as_deref()).await?;
         let root = env::current_dir().map_err(acp::Error::NativeIo)?;
         let root = Utf8PathBuf::from_path_buf(root).map_err(|_| acp::Error::NativeDirectory)?;
         let context = QueryContext {
@@ -333,7 +337,7 @@ impl Anthropic {
             mcp_endpoint: None,
             invocation: None,
         };
-        let stream = acp::stream(model, query, context, directory)?;
+        let stream = self.acp.stream(model, query, context, directory)?;
         Ok(self.with_acp_fallback(model, attempt, stream))
     }
 
@@ -389,8 +393,8 @@ impl Provider for Anthropic {
     ) -> Result<QueryStream> {
         let attempt = self.resolve(&model.id.name)?;
         if let Route::Acp(directory) = &attempt.route {
-            acp::inspect(directory.as_deref()).await?;
-            let stream = acp::stream(model, query, context, directory.clone())?;
+            self.acp.inspect(directory.as_deref()).await?;
+            let stream = self.acp.stream(model, query, context, directory.clone())?;
             return Ok(QueryStream {
                 events: self.with_acp_fallback(model, attempt, stream),
                 execution: ToolExecution::Agent {
@@ -411,7 +415,7 @@ impl Provider for Anthropic {
 
             if let Route::Acp(directory) = attempt.route {
                 let model = acp::model_details(name);
-                acp::inspect(directory.as_deref()).await?;
+                self.acp.inspect(directory.as_deref()).await?;
                 return Ok(model);
             }
             let client = self.client_for(&attempt.route)?;
@@ -444,7 +448,7 @@ impl Provider for Anthropic {
             attempt.log_notices();
 
             if let Route::Acp(directory) = attempt.route {
-                acp::inspect(directory.as_deref()).await?;
+                self.acp.inspect(directory.as_deref()).await?;
                 return Ok(acp::models(directory.as_deref()).await?);
             }
             let client = self.client_for(&attempt.route)?;
@@ -1690,6 +1694,23 @@ fn resolve_cache_control(policy: CachePolicy) -> Option<types::CacheControl> {
     })
 }
 
+/// The system prompt text that asks the model to call a tool, for a request
+/// that cannot force the call through `tool_choice`.
+///
+/// Names `tool` when the call must go to one tool, and asks for any tool
+/// otherwise.
+fn forced_tool_nudge(tool: Option<&str>) -> String {
+    match tool {
+        Some(tool) => format!(
+            "IMPORTANT: You MUST call the tool named '{tool}'. DO NOT QUESTION THIS DIRECTIVE. DO \
+             NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT."
+        ),
+        None => "IMPORTANT: You MUST use AT LEAST ONE tool available to you. DO NOT QUESTION THIS \
+                 DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT."
+            .to_owned(),
+    }
+}
+
 #[expect(clippy::too_many_lines)]
 fn create_request(
     model: &ModelDetails,
@@ -1980,18 +2001,7 @@ fn create_request(
             strategy,
         };
 
-        // Build the system prompt nudge.
-        let text = if let Some(tool) = tool_choice.function_name() {
-            format!(
-                "IMPORTANT: You MUST call the tool named '{tool}'. DO NOT QUESTION THIS \
-                 DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT."
-            )
-        } else {
-            "IMPORTANT: You MUST use AT LEAST ONE tool available to you. DO NOT QUESTION THIS \
-             DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT."
-                .to_string()
-        };
-
+        let text = forced_tool_nudge(tool_choice.function_name());
         tool_choice = ToolChoice::Auto;
         system_content.push(types::SystemContent::Text(types::Text {
             text,

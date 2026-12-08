@@ -1,0 +1,293 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+{
+  "base_config": {
+    "inherit": false,
+    "config_load_paths": [],
+    "extends": [
+      "config.d/**/*"
+    ],
+    "assistant": {
+      "system_prompt": "You are a helpful assistant.",
+      "system_prompt_sections": {
+        "value": [],
+        "strategy": "replace",
+        "discard_when_merged": false
+      },
+      "instructions": {
+        "value": [],
+        "strategy": "replace",
+        "discard_when_merged": false
+      },
+      "tool_choice": "auto",
+      "model": {
+        "id": {
+          "provider": "anthropic",
+          "name": "test"
+        },
+        "parameters": {
+          "reasoning": "off",
+          "stop_words": []
+        }
+      },
+      "request": {
+        "max_retries": 5,
+        "base_backoff_ms": 1000,
+        "max_backoff_secs": 60,
+        "stream_idle_timeout_secs": 60,
+        "max_response_bytes": 1048576,
+        "cache": true
+      }
+    },
+    "conversation": {
+      "title": {
+        "generate": {
+          "auto": false
+        },
+        "from_heading": true
+      },
+      "turn_summary": {
+        "generate": {
+          "auto": false,
+          "batch_size": 5
+        }
+      },
+      "tools": {
+        "*": {
+          "run": "ask",
+          "result": "allow",
+          "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "style": {
+            "hidden": false,
+            "joins_reasoning": true,
+            "inline_results": {
+              "truncate": {
+                "lines": 10
+              }
+            },
+            "results_file_link": "full",
+            "parameters": "json",
+            "print_stderr": true
+          }
+        }
+      },
+      "compaction": {
+        "rules": {
+          "value": [
+            {
+              "keep_first": "1",
+              "keep_last": "1",
+              "reasoning": "strip",
+              "tool_calls": "strip"
+            }
+          ],
+          "strategy": "replace",
+          "discard_when_merged": false
+        }
+      },
+      "attachments": {
+        "value": [],
+        "strategy": "replace",
+        "discard_when_merged": false
+      },
+      "start_local": false
+    },
+    "style": {
+      "sanitize": "strip",
+      "code": {
+        "color": true,
+        "line_numbers": false,
+        "file_link": "osc8",
+        "copy_link": "off"
+      },
+      "markdown": {
+        "wrap_width": 80,
+        "table_max_column_width": 40,
+        "table_continuation_edge": true,
+        "theme": "gruvbox-dark",
+        "hr_style": "line"
+      },
+      "mcp_startup": {
+        "show": true,
+        "delay_secs": 4,
+        "interval_ms": 100,
+        "stderr_rows": "auto"
+      },
+      "reasoning": {
+        "display": "full",
+        "background": 236,
+        "extend_across_tool_calls": true,
+        "window": {
+          "rows": "off",
+          "timer": true
+        }
+      },
+      "streaming": {
+        "progress": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100
+        }
+      },
+      "lock_wait": {
+        "show": true,
+        "delay_secs": 1,
+        "interval_ms": 100,
+        "timeout_secs": 10
+      },
+      "tool_call": {
+        "show": true,
+        "progress": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100,
+          "stderr_rows": "auto"
+        },
+        "preparing": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100
+        }
+      },
+      "typewriter": {
+        "text_delay": "3ms",
+        "code_delay": "500us",
+        "max_latency": "0s"
+      }
+    },
+    "interrupt": {
+      "escalation_cooldown_secs": 2,
+      "streaming": {
+        "action": "prompt",
+        "compose_in_editor": false
+      },
+      "tool_call": {
+        "action": "prompt",
+        "compose_in_editor": false
+      }
+    },
+    "editor": {
+      "envs": [
+        "JP_EDITOR",
+        "VISUAL",
+        "EDITOR"
+      ],
+      "inline": {
+        "edit_mode": "emacs"
+      }
+    },
+    "providers": {
+      "llm": {
+        "anthropic": {
+          "auth": [
+            "api_key"
+          ],
+          "acp_config_dirs": {},
+          "api_key_env": "ANTHROPIC_API_KEY",
+          "base_url": "https://api.anthropic.com",
+          "chain_on_max_tokens": true,
+          "beta_headers": []
+        },
+        "cerebras": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "CEREBRAS_API_KEY",
+          "base_url": "https://api.cerebras.ai"
+        },
+        "deepseek": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "DEEPSEEK_API_KEY",
+          "base_url": "https://api.deepseek.com"
+        },
+        "google": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "GEMINI_API_KEY",
+          "base_url": "https://generativelanguage.googleapis.com/v1beta",
+          "silence_allowance_secs": 300
+        },
+        "llamacpp": {
+          "base_url": "http://127.0.0.1:8080"
+        },
+        "ollama": {
+          "base_url": "http://localhost:11434"
+        },
+        "openai": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "OPENAI_API_KEY",
+          "base_url": "https://api.openai.com",
+          "base_url_env": "OPENAI_BASE_URL",
+          "codex_base_url": "https://chatgpt.com/backend-api/codex",
+          "codex_base_url_env": "JP_OPENAI_CODEX_BASE_URL"
+        },
+        "openrouter": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "OPENROUTER_API_KEY",
+          "app_name": "JP",
+          "base_url": "https://openrouter.ai"
+        },
+        "vllm": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "VLLM_API_KEY",
+          "base_url": "http://127.0.0.1:8000"
+        }
+      }
+    },
+    "plugins": {
+      "command": {
+        "*": {
+          "run": "ask",
+          "shutdown_timeout_secs": 5
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_request",
+      "content": "Please run the tool, providing whatever arguments you want, then tell me how it went."
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_request",
+      "id": "toolu_01AfwRL5edfXaeYunS27KQDA",
+      "name": "run_me",
+      "arguments": {
+        "bar": "Zm9v"
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_response",
+      "id": "toolu_01AfwRL5edfXaeYunS27KQDA",
+      "content": "YHJ1bl9tZWAgZmFpbGVkOiB0aGUgZGlzayBpcyBmdWxsLg==",
+      "is_error": true
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU2pBWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NERkRaa1pucG9VbTJGRWF3Z1JvTWZwOW1jdlRlU1F0ZlR4TWxJakJLK0NEeGFrdmxEV09jNzJZZldvSEt6TUlIRWxlaUtUTUVKY0lkNHV1Y0NSQWtobE5wUzlXWExmamZ3dTRkcGdzcXFRVWpSbDFaOHA0QnQ1LzNtS0VaczVqQUVlU0x1ek41MGcwR2ZZcGpmMWx4MVFrY2RLbEY2aS9QdnF1MTAyOTkwSDBqQUVGU2pDSDJ2bjNya2tXZEhtRnBoNnpCQmhGaFNMeXhWaUw5bjNhWVlEYnIzT1JQUWorWDIrQzM0MDdMMTdrVmlXa2pPZmMrZ0pmb253OTFSRzlnWlJpZnFBbUY0R3krL3dDeFhCRzF6WFJVa2srcUtxVmpRVWNhUVJHcWI0Qy8wUGxFRlM3T2MyWHV5UDVzRlZpdlRvcUNhcVl6YUJhclE2N1NORkhZOVE2c1RyU0xYVUt5U1dDelhQdERtOFgybmtBdEs4UnpoNXlYWno4ZWxVRGJjejBuTkFhV3ozQ0NEU2Vnc1ludFFXYnpEMDV5Si9qd29HR3BiMVBwK1BHSG9aVFplKzZ6ZXUwQk1MK0RySk80OXJxbDB4b3ZuWXlqU0hnanJ3ODRpb09ORURMMXRVcFBGQUxMc2VuWUl0VTZWQlpSQW1XVFcxY1RhVDJmSW9kMzhDNVJsNFFwQzkwUllMODdVZ1JKTzhyKzdSVWZZMTZhSUs2a2JSblhmbWxoYVMxYmFXZzVLbzltQW5CdFZyNlNmL2prenZkYld1L3J0V2JPS3JtbnpnSjh4R2J0bU1QOERmdk5TRGIvRnZWdTNuTExPc2JHTWxQbTY2ZEdNRGY5a0t5R0hwRmd0Mlc2cUhqRURkbldVQjUyVHEyNmR3TEdnOFgvaHFDMG1ZR2ljaWhEZmM0MktENFRoc2JuYnNkREJ2bkNEVmRiWXdPUHNCM094MmxSRndFNFZ3KzluaUh2Y0djZnUrM0NoOHVsNGt4VFhUVzFwY2dDb1FhVzArYkcxWVcrNWUrQldIWjZtNTA4ZEZ2Zk5CVkwzbXFmK1orNjRyWHlRODQ1TFdzZU5ZMU9FcERlSFpob1F3YVdyUVoya2dDNW9vSWpiT0l0bTlaZS9KaWROSUYzV01YS1RUeWhjS3U5dU4vSnBkOFhBY1M3Mi9PdEpxcFp4UW8rUmtzL3VoRXFEYWw5dE9hOWhGV00rSHVWWHA1STZmY3pHSnV4R0RpblNtOG42RFk1TnU1bFJwZ0lsRk5YTzZSWStHenRTQUV5ZEhpR3JWUWgyQlF2b0hWaFJJNmk2MG15ODgvelQ2b2hJUmVqTEVOZThzVkFjSU5ZWUpRWUFRPT0="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "message": "I ran the tool with `bar` set to `\"foo\"` and left `foo` at its default. It failed with the error: **\"the disk is full.\"**\n\nThe tool didn't run, so I have no output from it. The failure is on the machine's storage, not in the tool's inputs. Freeing some disk space and running it again should work. I can retry once you've done that."
+    }
+  ]
+}

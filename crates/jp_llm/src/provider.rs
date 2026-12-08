@@ -14,6 +14,8 @@ pub(crate) mod openai_compat;
 pub mod openrouter;
 pub mod vllm;
 
+#[cfg(test)]
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anthropic::Anthropic;
@@ -324,6 +326,53 @@ pub(crate) trait ProviderTestRoute: Sync {
     fn model(&self) -> ModelDetails;
 }
 
+/// A billing route served through an agent the provider runs, such as Claude
+/// Code.
+///
+/// The agent talks to its upstream over a channel the HTTP recorder cannot see,
+/// so the route records and replays that channel itself.
+/// It also executes tool calls on its own, through the MCP endpoint in the
+/// query's context, instead of handing them back to the caller.
+#[cfg(test)]
+pub(crate) trait AgentTestRoute: Sync {
+    /// Build the provider for this route, recording into `cassette` or
+    /// replaying it.
+    ///
+    /// `cassette` names the recording without its extension, which the route
+    /// chooses.
+    fn provider(
+        &self,
+        config: &LlmProviderConfig,
+        cassette: &Path,
+        recording: bool,
+    ) -> std::result::Result<Box<dyn DynProvider>, String>;
+
+    /// The model this route records against.
+    fn model(&self) -> ModelDetails;
+}
+
+/// One billing route, as the recorded test harness reaches it.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(crate) enum TestRoute {
+    /// Reached over HTTP, and recorded by proxying it.
+    Http(&'static dyn ProviderTestRoute),
+
+    /// Reached through an agent that runs the tool loop itself.
+    Agent(&'static dyn AgentTestRoute),
+}
+
+#[cfg(test)]
+impl TestRoute {
+    /// The model this route records against.
+    pub(crate) fn model(&self) -> ModelDetails {
+        match self {
+            Self::Http(route) => route.model(),
+            Self::Agent(route) => route.model(),
+        }
+    }
+}
+
 /// A provider's integration with the recorded test harness.
 ///
 /// Implemented once per provider, beside that provider's implementation.
@@ -336,7 +385,7 @@ pub(crate) trait ProviderTestSupport: Sync {
     /// The provider's subscription route, when it sells one.
     ///
     /// `None` skips the subscription suite for this provider.
-    fn subscription(&self) -> Option<&'static dyn ProviderTestRoute> {
+    fn subscription(&self) -> Option<TestRoute> {
         None
     }
 

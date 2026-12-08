@@ -2,7 +2,7 @@
 
 use std::{
     collections::BTreeMap,
-    env, fs,
+    env, fmt, fs,
     io::{self, Write as _},
     mem,
     sync::{Arc, Mutex, PoisonError},
@@ -49,11 +49,14 @@ use crate::{
 /// the Host is processing their events.
 /// Dropping the stream closes the channel and cancels the connection, including
 /// the SDK-owned process group.
-pub(crate) fn stream(
+///
+/// `connector` opens the connection: [`Installed`] in production.
+pub(super) fn stream(
     model: &ModelDetails,
     query: ChatQuery,
     context: QueryContext,
     directory: Option<Utf8PathBuf>,
+    connector: Arc<dyn Connector>,
 ) -> crate::error::Result<EventStream> {
     let cache = query.thread.events.config()?.assistant.request.cache;
     let tools = if query.tool_choice == ToolChoice::None {
@@ -75,7 +78,7 @@ pub(crate) fn stream(
         let result = tokio::select! {
             biased;
             () = sender.closed() => return,
-            result = run(prepared, context, tools, cache, directory, sender.clone()) => result,
+            result = run(prepared, context, tools, cache, directory, &*connector, sender.clone()) => result,
         };
         if let Err(error) = result {
             let error = match error {
@@ -154,6 +157,74 @@ where
 /// The request sequence JP drives once the connection is up.
 pub(super) type Foreground =
     Box<dyn FnOnce(Peer) -> BoxFuture<'static, Result<(), RpcError>> + Send>;
+
+/// Reaches Claude Code: checks its installation, and prepares one connection
+/// per request.
+///
+/// [`Installed`] is the adapter on `PATH`.
+/// A test supplies one that records the adapter's traffic or replays it, so a
+/// request takes the same path through the provider either way.
+pub(super) trait Connector: Send + Sync + fmt::Debug {
+    /// Check the adapter and runtime versions, and that `login` serves
+    /// subscription requests.
+    fn inspect<'a>(&'a self, login: Option<&'a Utf8Path>) -> BoxFuture<'a, Result<(), Error>>;
+
+    /// Prepare the connection for `prepared` under `login`.
+    fn connect(
+        &self,
+        prepared: &PreparedRequest,
+        context: &QueryContext,
+        cache: CachePolicy,
+        login: Option<&Utf8Path>,
+    ) -> Result<Connection, Error>;
+}
+
+/// One prepared connection, ready for [`drive`].
+pub(super) struct Connection {
+    /// The transcript the connection resumes from.
+    pub(super) artifact: NativeArtifact,
+
+    /// The adapter's environment, from which the session options derive.
+    pub(super) environment: BTreeMap<String, String>,
+
+    /// What carries the conversation.
+    pub(super) transport: Box<dyn Transport>,
+}
+
+/// The installed `claude-agent-acp`, spawned once per request.
+///
+/// Records under `RECORD` into `tests/fixtures/acp/live.jsonl`.
+#[derive(Debug)]
+pub(super) struct Installed;
+
+impl Connector for Installed {
+    fn inspect<'a>(&'a self, login: Option<&'a Utf8Path>) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(super::inspect(login))
+    }
+
+    fn connect(
+        &self,
+        prepared: &PreparedRequest,
+        context: &QueryContext,
+        cache: CachePolicy,
+        login: Option<&Utf8Path>,
+    ) -> Result<Connection, Error> {
+        let Launch {
+            artifact,
+            environment,
+            command,
+        } = launch(prepared, context, cache, login)?;
+
+        Ok(Connection {
+            artifact,
+            environment,
+            transport: Box::new(Spawned {
+                command,
+                tap: cassette::tap("live"),
+            }),
+        })
+    }
+}
 
 /// Spawn the adapter and speak ACP over its stdio.
 ///
@@ -263,13 +334,14 @@ async fn run(
     tools: Vec<String>,
     cache: CachePolicy,
     login_directory: Option<Utf8PathBuf>,
+    connector: &dyn Connector,
     sender: mpsc::Sender<Result<Event, StreamError>>,
 ) -> Result<(), Error> {
-    let Launch {
+    let Connection {
         artifact,
         environment,
-        command,
-    } = launch(&prepared, &context, cache, login_directory.as_deref())?;
+        transport,
+    } = connector.connect(&prepared, &context, cache, login_directory.as_deref())?;
 
     drive(
         prepared,
@@ -277,10 +349,7 @@ async fn run(
         tools,
         environment,
         artifact,
-        Box::new(Spawned {
-            command,
-            tap: cassette::tap("live"),
-        }),
+        transport,
         sender,
     )
     .await

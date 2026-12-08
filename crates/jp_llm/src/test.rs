@@ -1,6 +1,9 @@
-use std::{env, panic, path::Path, sync::Arc};
+pub(crate) mod tool_host;
 
-use chrono::{TimeZone as _, Utc};
+use std::{collections::VecDeque, env, fs, mem, panic, path::Path, sync::Arc};
+
+use camino::Utf8PathBuf;
+use chrono::{DateTime, TimeZone as _, Utc};
 use futures::TryStreamExt as _;
 use jp_attachment::Attachment;
 use jp_config::{
@@ -15,11 +18,15 @@ use jp_config::{
 };
 use jp_conversation::{
     ConversationEvent, ConversationStream,
-    event::{ChatRequest, EventKind, ToolCallResponse},
+    event::{ChatRequest, ChatResponse, EventKind, ToolCallResponse},
     stream::ConversationEventWithConfig,
     thread::{Thread, ThreadBuilder},
 };
-use jp_test::mock::{Snap, Vcr};
+use jp_test::{
+    PrivateDirectory, fixtures_dir,
+    mock::{Snap, Vcr, verify_snapshots},
+    private_directories,
+};
 use jp_tool::{ToolDefinition, ToolDocs};
 
 use crate::{
@@ -27,8 +34,11 @@ use crate::{
     event::{Event, FinishReason},
     event_builder::EventBuilder,
     model::ModelDetails,
-    provider::{ProviderTestRoute, provider_test_support},
-    query::{ChatQuery, Truncation},
+    provider::{
+        DynProvider, ProviderTestRoute, ProviderTestSupport, TestRoute, provider_test_support,
+    },
+    query::{ChatQuery, QueryContext, Truncation},
+    stream::EventStream,
 };
 
 /// Fail when a model calls a tool with arguments its schema does not declare.
@@ -166,6 +176,13 @@ pub enum TestRequest {
         panic_on_missing_request: bool,
     },
 
+    /// A result for every tool call in the stream, after which the model has to
+    /// answer with a message.
+    ///
+    /// [`Self::ToolCallResponse`] answers the last call only, which leaves the
+    /// other calls of a response unanswered.
+    AnswerToolCalls { result: Result<String, String> },
+
     /// A generic closure that takes a list of current events in the
     /// conversation stream, and returns a new request.
     #[expect(clippy::type_complexity)]
@@ -216,6 +233,12 @@ impl TestRequest {
         Self::ToolCallResponse {
             result: result.map(Into::into).map_err(Into::into),
             panic_on_missing_request,
+        }
+    }
+
+    pub fn answer_tool_calls(result: Result<&str, &str>) -> Self {
+        Self::AnswerToolCalls {
+            result: result.map(Into::into).map_err(Into::into),
         }
     }
 
@@ -444,6 +467,10 @@ impl std::fmt::Debug for TestRequest {
                 .field("panic_on_missing_request", &panic_on_missing_request)
                 .field("result", &result)
                 .finish(),
+            Self::AnswerToolCalls { result } => f
+                .debug_struct("AnswerToolCalls")
+                .field("result", &result)
+                .finish(),
             Self::Func(_) => f.debug_struct("Fn").finish(),
         }
     }
@@ -541,7 +568,11 @@ fn record_upstream(
     env::var(upstream_env(provider, mode)).unwrap_or_else(|_| route.base_url(config))
 }
 
-#[expect(clippy::too_many_lines)]
+/// Run a recorded provider test through one billing route.
+///
+/// An HTTP route records by proxying its requests through a [`Vcr`].
+/// An agent route records its own traffic, and its requests go through
+/// `start_query` with an MCP endpoint the agent executes tool calls against.
 pub async fn run_chat_completion_mode(
     test_name: impl AsRef<str>,
     provider_id: ProviderId,
@@ -549,24 +580,59 @@ pub async fn run_chat_completion_mode(
     requests: Vec<TestRequest>,
     mode: ProviderTestMode,
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let test_name = test_name.as_ref();
     let support = provider_test_support(provider_id);
-    let subscription = mode == ProviderTestMode::Subscription;
 
     // A provider billed one way has no second route to record, so its
     // subscription suite is skipped rather than failed.
-    let route: &dyn ProviderTestRoute = match mode {
-        ProviderTestMode::Api => support.api(),
+    let route = match mode {
+        ProviderTestMode::Api => TestRoute::Http(support.api()),
         ProviderTestMode::Subscription => match support.subscription() {
             Some(route) => route,
             None => return Ok(()),
         },
     };
 
-    let vcr = Vcr::new(record_upstream(provider_id, mode, route, &config))
-        .with_fixture_suffix(&fixture_dir(provider_id, mode));
+    // A second billing route reaches its own model catalog, so its fixtures
+    // record against the model that route serves.
+    let route_model = (mode == ProviderTestMode::Subscription).then(|| route.model());
+    let fixtures = fixture_dir(provider_id, mode);
 
+    let route = match route {
+        TestRoute::Http(route) => route,
+        TestRoute::Agent(route) => {
+            let recording = env::var("RECORD").is_ok();
+            let fixtures = fixtures_dir().join(&fixtures);
+            let provider = route
+                .provider(&config, &fixtures.join(test_name), recording)
+                .unwrap_or_else(|error| panic!("{error}"));
+            let outputs = Session {
+                provider: provider.as_ref(),
+                provider_id,
+                support,
+                route_model,
+                agent: true,
+                recording,
+                redact: &|text: String| text,
+            }
+            .run(requests)
+            .await;
+            verify_snapshots(&fixtures, test_name, outputs);
+
+            if recording {
+                assert_no_private_paths(&fixtures, test_name);
+            }
+
+            return Ok(());
+        }
+    };
+
+    let vcr =
+        Vcr::new(record_upstream(provider_id, mode, route, &config)).with_fixture_suffix(&fixtures);
+
+    let recording = env::var("RECORD").is_ok();
     vcr.cassette(
-        test_name.as_ref(),
+        test_name,
         |rule| {
             rule.filter(|when| {
                 when.any_request();
@@ -582,332 +648,706 @@ pub async fn run_chat_completion_mode(
             let provider = route
                 .provider(&config, recording)
                 .unwrap_or_else(|error| panic!("{error}"));
-            let has_chat_request = requests
-                .iter()
-                .any(|v| matches!(v, TestRequest::Chat { .. }));
-            let has_model_details_request = requests
-                .iter()
-                .any(|v| matches!(v, TestRequest::ModelDetails { .. }));
-            let has_models_request = requests
-                .iter()
-                .any(|v| matches!(v, TestRequest::Models { .. }));
-
-            // Tracked to save in a snapshot at the end of the test for easier
-            // debugging.
-            let mut conversation_stream = None;
-
-            let mut all_events = vec![];
-            let mut raw_events: Vec<Vec<Event>> = vec![];
-            let mut history = vec![];
-            let mut model_details = vec![];
-            let mut models = vec![];
-            let mut refusals = vec![];
-            let mut model_lookups = vec![];
             let redact = |text: String| text.replace(&url, "[base_url]");
 
-            for (index, mut request) in requests.into_iter().enumerate() {
-                all_events.push(vec![]);
-                raw_events.push(vec![]);
-
-                if let TestRequest::ToolCallResponse {
-                    result,
-                    panic_on_missing_request,
-                } = request
-                {
-                    request = TestRequest::func(move |history| {
-                        let last = match history.last() {
-                            Some(event) => event,
-                            None if panic_on_missing_request => {
-                                panic!(
-                                    "`ToolCallResponse` must be preceded by a `ToolCallRequest`: \
-                                     {history:#?}"
-                                )
-                            }
-                            None => return None,
-                        };
-
-                        let tool_call = match last.as_tool_call_request() {
-                            Some(tool_call) => tool_call,
-                            None if panic_on_missing_request => {
-                                panic!(
-                                    "`ToolCallResponse` must be preceded by a `ToolCallRequest`: \
-                                     {history:#?}. Last: {last:#?}"
-                                )
-                            }
-                            None => return None,
-                        };
-
-                        Some(TestRequest::chat(provider_id).event(ToolCallResponse {
-                            id: tool_call.id.clone(),
-                            result,
-                        }))
-                    });
-                }
-
-                let mut maybe_request = Some(request);
-                while let Some(TestRequest::Func(func)) = maybe_request {
-                    maybe_request = func(&history);
-                }
-
-                request = match maybe_request {
-                    Some(request) => request,
-                    // If the request is `None`, The user decided not to execute
-                    // this test request, so we skip it.
-                    None => continue,
-                };
-
-                // A second billing route reaches its own model catalog, so its
-                // fixtures record against the model that route serves.
-                if subscription && matches!(&request, TestRequest::Chat { .. }) {
-                    let model = route.model();
-                    request = request.model(model.id.clone()).model_details(model);
-                }
-
-                if let TestRequest::Chat { model, query, .. } = &request {
-                    support.assert_rewrite_preserves_meaning(model, query.clone());
-                }
-
-                let config = Arc::new(match &request {
-                    TestRequest::Chat { query, .. } | TestRequest::Refused { query, .. } => {
-                        query.thread.events.config().unwrap().to_partial()
-                    }
-                    TestRequest::Models { .. }
-                    | TestRequest::ModelDetails { .. }
-                    | TestRequest::ModelLookup { .. } => PartialAppConfig::empty(),
-                    TestRequest::ToolCallResponse { .. } | TestRequest::Func(_) => {
-                        unreachable!("resolved at start of loop")
-                    }
-                });
-
-                // 1. First, we append the new conversation events to the
-                //    history.
-                if let Some(thread) = request.as_thread() {
-                    history.extend(
-                        thread
-                            .events
-                            .clone()
-                            .into_iter()
-                            .map(|mut v| {
-                                v.event.timestamp =
-                                    Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
-                                v
-                            })
-                            .collect::<Vec<_>>(),
-                    );
-                }
-
-                // 2. Then, we create a new eventstream with the history.
-                if let Some(thread) = request.as_thread_mut() {
-                    thread.events.clear();
-                    thread.events.extend(history.clone());
-                    conversation_stream = Some(thread.events.clone());
-                }
-
-                // 3. Then we run the query, and collect the new events.
-                match request {
-                    TestRequest::Chat {
-                        model,
-                        query,
-                        assert,
-                        assert_history,
-                    } => {
-                        let tools = query.tools.clone();
-                        let events: Vec<Event> = provider
-                            .chat_completion_stream(&model, query)
-                            .await
-                            .unwrap()
-                            .try_collect()
-                            .await
-                            .unwrap();
-
-                        // Capture the raw provider event stream before it's
-                        // consumed by EventBuilder. This makes provider-level
-                        // misbehavior (duplicate flushes, mis-ordered events)
-                        // visible in snapshots — the `all_events` output
-                        // below only sees what `handle_flush` produced and
-                        // therefore filters out idempotent duplicates.
-                        raw_events[index] = events.clone();
-
-                        let stream = conversation_stream
-                            .as_mut()
-                            .expect("Chat request always sets conversation_stream");
-                        let mut builder = EventBuilder::new();
-
-                        for llm_event in events {
-                            match llm_event {
-                                Event::Part {
-                                    index: idx,
-                                    part,
-                                    metadata,
-                                } => {
-                                    builder.handle_part(idx, part, metadata);
-                                }
-                                Event::Flush {
-                                    index: idx,
-                                    metadata,
-                                } => {
-                                    let flushed = builder
-                                        .handle_flush(idx, metadata)
-                                        .expect("tool call arguments are a JSON object");
-                                    if let Some(mut event) = flushed {
-                                        // Normalize timestamp for deterministic snapshots.
-                                        event.timestamp =
-                                            Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
-
-                                        all_events[index].push(TestEvent::Flushed(event.clone()));
-
-                                        history.push(ConversationEventWithConfig {
-                                            event_id: stream.push_event(event.clone()),
-                                            event,
-                                            config: Arc::clone(&config),
-                                        });
-                                    }
-                                }
-                                Event::Patch(_)
-                                | Event::KeepAlive
-                                | Event::ToolCallPending { .. }
-                                | Event::ToolCallPendingEnd { .. }
-                                | Event::Notice(_) => {}
-                                Event::Finished(reason) => {
-                                    for mut event in builder.drain() {
-                                        event.timestamp =
-                                            Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
-
-                                        all_events[index].push(TestEvent::Flushed(event.clone()));
-
-                                        history.push(ConversationEventWithConfig {
-                                            event_id: stream.push_event(event.clone()),
-                                            event,
-                                            config: Arc::clone(&config),
-                                        });
-                                    }
-
-                                    all_events[index].push(TestEvent::Finished(reason));
-                                }
-                            }
-                        }
-
-                        // A turn that decodes no events satisfies every
-                        // per-event assertion vacuously, so it would pass
-                        // whatever the provider sent. A provider answering a
-                        // chat request owes at least one event.
-                        assert!(
-                            !all_events[index].is_empty(),
-                            "request {index} produced no events; the provider answered with \
-                             nothing this build could decode"
-                        );
-
-                        if recording {
-                            assert_tool_calls_match_schema(&tools, &all_events[index]);
-                        }
-                        assert(&all_events);
-                        assert_history(&history);
-                    }
-                    TestRequest::Models { assert } => {
-                        let value = provider.models().await.unwrap();
-                        models.extend(value);
-                        assert(&models);
-                    }
-                    TestRequest::ModelDetails { name, assert } => {
-                        let name: Name = name.parse().unwrap();
-                        let value = provider.model_details(&name).await.unwrap();
-                        model_details.push(value);
-                        assert(&model_details);
-                    }
-                    TestRequest::Refused {
-                        model,
-                        query,
-                        assert,
-                    } => {
-                        let refusal = match provider.chat_completion_stream(&model, query).await {
-                            Err(error) => TestRefusal::Request(redact(error.to_string())),
-                            Ok(stream) => match stream.try_collect::<Vec<_>>().await {
-                                Err(error) => TestRefusal::Stream {
-                                    kind: error.kind,
-                                    message: redact(error.message().to_owned()),
-                                },
-                                Ok(_) => TestRefusal::Answered,
-                            },
-                        };
-                        assert(&refusal);
-                        refusals.push(refusal);
-                    }
-                    TestRequest::ModelLookup { name, assert } => {
-                        let name: Name = name.parse().unwrap();
-                        let result = provider
-                            .model_details(&name)
-                            .await
-                            .map_err(|error| redact(error.to_string()));
-                        assert(&result);
-                        model_lookups.push(result);
-                    }
-                    TestRequest::ToolCallResponse { .. } | TestRequest::Func(_) => {
-                        unreachable!("resolved at start of loop")
-                    }
-                }
+            Session {
+                provider: provider.as_ref(),
+                provider_id,
+                support,
+                route_model,
+                agent: false,
+                recording,
+                redact: &redact,
             }
-
-            let mut outputs = vec![];
-            if has_chat_request {
-                outputs.extend(vec![
-                    ("", Snap::debug(all_events)),
-                    ("raw_events", Snap::debug(raw_events)),
-                    ("conversation_stream", {
-                        // ConversationStream doesn't implement Serialize directly;
-                        // decompose it via to_parts for the snapshot.
-                        let snap_value = conversation_stream.as_ref().map(|s| {
-                            let (config, mut events) = s.to_parts().unwrap();
-                            // An entry ID is host-assigned randomness rather than
-                            // anything the provider returned, so it is dropped
-                            // instead of recorded: a placeholder would add a line
-                            // per entry that only ever reads `[event_id]`.
-                            //
-                            // What the snapshot would have checked is asserted
-                            // here instead, which is stricter than a placeholder
-                            // — the redaction that produced one could not tell a
-                            // missing key from a present one.
-                            for event in &mut events {
-                                let event =
-                                    event.as_object_mut().expect("stored entry is an object");
-                                let event_id = event.shift_remove("event_id");
-                                assert!(
-                                    event_id
-                                        .as_ref()
-                                        .and_then(|id| id.as_str())
-                                        .is_some_and(|id| !id.is_empty()),
-                                    "every stored entry carries a non-empty `event_id`, got \
-                                     {event_id:?}"
-                                );
-                            }
-                            serde_json::json!({ "base_config": config, "events": events })
-                        });
-                        Snap::json(snap_value)
-                    }),
-                ]);
-            }
-
-            if has_model_details_request {
-                outputs.push(("model_details", Snap::debug(model_details)));
-            }
-
-            if has_models_request {
-                outputs.push(("models", Snap::debug(models)));
-            }
-
-            if !refusals.is_empty() {
-                outputs.push(("refusal", Snap::debug(refusals)));
-            }
-
-            if !model_lookups.is_empty() {
-                outputs.push(("model_lookup", Snap::debug(model_lookups)));
-            }
-
-            outputs
+            .run(requests)
+            .await
         },
     )
     .await?;
 
+    if recording {
+        assert_no_private_paths(&fixtures_dir().join(&fixtures), test_name);
+    }
+
     Ok(())
+}
+
+/// The provider one recorded test runs against, and how its route behaves.
+struct Session<'a> {
+    provider: &'a dyn DynProvider,
+    provider_id: ProviderId,
+    support: &'static dyn ProviderTestSupport,
+
+    /// The model a subscription route records against, in place of the one each
+    /// chat request names.
+    route_model: Option<ModelDetails>,
+
+    /// Whether the provider's agent executes tool calls itself, through the
+    /// query's MCP endpoint, rather than handing them back.
+    agent: bool,
+
+    recording: bool,
+
+    /// Removes what differs between runs, such as the recorder's address, from
+    /// an error message.
+    redact: &'a dyn Fn(String) -> String,
+}
+
+/// The result an agent's tool calls get, read from the request after the one
+/// that called them.
+///
+/// An agent finishes the whole tool loop within one request, so the follow-up
+/// that answers its calls on any other route is folded into the request
+/// instead: its result is what the tool host answers, and its expectations are
+/// checked against the same turn.
+struct ToolResult {
+    result: Result<String, String>,
+
+    /// Whether the turn has to call a tool.
+    expect_call: bool,
+
+    /// Whether the turn has to end with the model's answer.
+    expect_answer: bool,
+}
+
+impl ToolResult {
+    /// Assert what the turn owed the follow-up request it stands in for.
+    fn check(&self, responses: &[Vec<TestEvent>]) {
+        if self.expect_call {
+            let response = responses.last().map_or(&[][..], Vec::as_slice);
+            assert!(
+                response.iter().any(|event| matches!(
+                    event,
+                    TestEvent::Flushed(event) if event.as_tool_call_request().is_some()
+                )),
+                "expected the agent to call a tool, got: {response:#?}"
+            );
+        }
+
+        if self.expect_answer {
+            assert_answered(responses);
+        }
+    }
+
+    /// Take the request at the front of `requests` when it answers tool calls.
+    fn take(requests: &mut VecDeque<TestRequest>) -> Option<Self> {
+        let tool_result = match requests.front()? {
+            TestRequest::ToolCallResponse {
+                result,
+                panic_on_missing_request,
+            } => Self {
+                result: result.clone(),
+                expect_call: *panic_on_missing_request,
+                expect_answer: false,
+            },
+            TestRequest::AnswerToolCalls { result } => Self {
+                result: result.clone(),
+                expect_call: false,
+                expect_answer: true,
+            },
+            _ => return None,
+        };
+
+        requests.pop_front();
+        Some(tool_result)
+    }
+}
+
+/// What a tool call is answered with when the test declares no result.
+const NO_TOOL_RESULT: &str = "this test declares no result for its tool calls";
+
+fn tool_result(follow_up: Option<&ToolResult>) -> Result<String, String> {
+    follow_up.map_or_else(
+        || Err(NO_TOOL_RESULT.to_owned()),
+        |follow_up| follow_up.result.clone(),
+    )
+}
+
+/// Fail when a fixture recorded for `test_name` names a directory private to
+/// the recording user.
+///
+/// See [`private_directories`] for which.
+fn assert_no_private_paths(fixtures: &Path, test_name: &str) {
+    assert_names_none(fixtures, test_name, &private_directories());
+}
+
+/// Fail when a fixture recorded for `test_name` names one of `private`.
+fn assert_names_none(fixtures: &Path, test_name: &str, private: &[PrivateDirectory]) {
+    let prefix = format!("{test_name}.");
+    let prefix_snapshot = format!("{test_name}__");
+    for entry in fs::read_dir(fixtures)
+        .expect("the fixture directory")
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(&prefix) && !name.starts_with(&prefix_snapshot) {
+            continue;
+        }
+
+        let contents = fs::read_to_string(entry.path()).unwrap_or_default();
+        for directory in private {
+            assert!(
+                !contents.contains(&directory.path),
+                "{name} names {}, a directory private to the recording user",
+                directory.path
+            );
+        }
+    }
+}
+
+/// The working directory an agent route's requests run in: an empty directory
+/// outside any repository, at the same path on every machine.
+///
+/// Claude Code describes its working directory to the model, git status
+/// included, and the model repeats it.
+/// A recording made from the checkout, or from a per-user temporary directory,
+/// would carry the recording machine's paths into committed fixtures, split
+/// across streamed chunks where no redaction can find it.
+///
+/// # Panics
+///
+/// Panics when the directory cannot be created.
+fn agent_root() -> Utf8PathBuf {
+    let base = if cfg!(unix) {
+        Utf8PathBuf::from("/tmp")
+    } else {
+        Utf8PathBuf::from_path_buf(env::temp_dir()).expect("a UTF-8 temporary directory")
+    };
+    let root = base.join("jp-agent-recording");
+    fs::create_dir_all(&root).expect("an agent recording directory");
+    root
+}
+
+/// The timestamp every recorded event carries, so snapshots are deterministic.
+fn timestamp() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap()
+}
+
+impl Session<'_> {
+    /// Send one chat request.
+    ///
+    /// On an agent route this is `start_query`, with an MCP endpoint whose tool
+    /// calls answer with the result `follow_up` declares.
+    async fn start(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+        follow_up: Option<&ToolResult>,
+    ) -> crate::error::Result<EventStream> {
+        if !self.agent {
+            return self.provider.chat_completion_stream(model, query).await;
+        }
+
+        // A replay never reaches the endpoint: the recording holds the
+        // agent's side of every call, results included.
+        let endpoint = if self.recording && !query.tools.is_empty() {
+            let result = tool_result(follow_up);
+            tool_host::start(&query.tools, Arc::new(move |_| result.clone())).await
+        } else {
+            tool_host::UNREACHABLE.parse().expect("a valid URL")
+        };
+        let context = QueryContext {
+            root: agent_root(),
+            mcp_endpoint: Some(endpoint),
+            invocation: None,
+        };
+
+        Ok(self
+            .provider
+            .start_query(model, query, context)
+            .await?
+            .events)
+    }
+
+    async fn run(&self, requests: Vec<TestRequest>) -> Vec<(&'static str, Snap)> {
+        let sent = Sent::of(&requests);
+        let mut transcript = Transcript::default();
+
+        let mut requests = VecDeque::from(requests);
+        while let Some(request) = requests.pop_front() {
+            let index = transcript.all_events.len();
+            transcript.all_events.push(vec![]);
+            transcript.raw_events.push(vec![]);
+
+            // A request that resolves to nothing was declined by the test.
+            let Some((request, config)) = self.prepare(request, &mut transcript) else {
+                continue;
+            };
+            self.send(request, config, index, &mut requests, &mut transcript)
+                .await;
+        }
+
+        transcript.into_snapshots(sent)
+    }
+
+    /// Resolve `request` against the history so far, and give it that history
+    /// along with its own events.
+    ///
+    /// Returns the request with the configuration its events record, or `None`
+    /// for a request the test declines to send.
+    fn prepare(
+        &self,
+        request: TestRequest,
+        transcript: &mut Transcript,
+    ) -> Option<(TestRequest, Arc<PartialAppConfig>)> {
+        let mut request = resolve(request, self.provider_id, &transcript.history)?;
+
+        if let Some(model) = &self.route_model
+            && matches!(&request, TestRequest::Chat { .. })
+        {
+            request = request.model(model.id.clone()).model_details(model.clone());
+        }
+
+        if let TestRequest::Chat { model, query, .. } = &request {
+            self.support
+                .assert_rewrite_preserves_meaning(model, query.clone());
+        }
+
+        let config = Arc::new(
+            request
+                .as_thread()
+                .map_or_else(PartialAppConfig::empty, |thread| {
+                    thread.events.config().unwrap().to_partial()
+                }),
+        );
+
+        if let Some(thread) = request.as_thread() {
+            transcript
+                .history
+                .extend(thread.events.clone().into_iter().map(|mut entry| {
+                    entry.event.timestamp = timestamp();
+                    entry
+                }));
+        }
+
+        if let Some(thread) = request.as_thread_mut() {
+            thread.events.clear();
+            thread.events.extend(transcript.history.clone());
+            transcript.conversation_stream = Some(thread.events.clone());
+        }
+
+        Some((request, config))
+    }
+
+    /// Send one resolved request and record what it produced as request
+    /// `index`.
+    ///
+    /// On an agent route, a chat request takes the request after it from
+    /// `requests` when that one answers its tool calls.
+    async fn send(
+        &self,
+        request: TestRequest,
+        config: Arc<PartialAppConfig>,
+        index: usize,
+        requests: &mut VecDeque<TestRequest>,
+        transcript: &mut Transcript,
+    ) {
+        match request {
+            TestRequest::Chat {
+                model,
+                query,
+                assert,
+                assert_history,
+            } => {
+                let follow_up = if self.agent {
+                    ToolResult::take(requests)
+                } else {
+                    None
+                };
+                self.chat(&model, query, follow_up.as_ref(), config, index, transcript)
+                    .await;
+
+                assert(&transcript.all_events);
+                assert_history(&transcript.history);
+                if let Some(follow_up) = &follow_up {
+                    follow_up.check(&transcript.all_events);
+                }
+            }
+            TestRequest::Models { assert } => {
+                transcript
+                    .models
+                    .extend(self.provider.models().await.unwrap());
+                assert(&transcript.models);
+            }
+            TestRequest::ModelDetails { name, assert } => {
+                let name: Name = name.parse().unwrap();
+                let details = self.provider.model_details(&name).await.unwrap();
+                transcript.model_details.push(details);
+                assert(&transcript.model_details);
+            }
+            TestRequest::Refused {
+                model,
+                query,
+                assert,
+            } => {
+                let refusal = self.refusal(&model, query).await;
+                assert(&refusal);
+                transcript.refusals.push(refusal);
+            }
+            TestRequest::ModelLookup { name, assert } => {
+                let name: Name = name.parse().unwrap();
+                let result = self
+                    .provider
+                    .model_details(&name)
+                    .await
+                    .map_err(|error| (self.redact)(error.to_string()));
+                assert(&result);
+                transcript.model_lookups.push(result);
+            }
+            TestRequest::ToolCallResponse { .. }
+            | TestRequest::AnswerToolCalls { .. }
+            | TestRequest::Func(_) => {
+                unreachable!("resolved before sending")
+            }
+        }
+    }
+
+    /// Send one chat request and record its events as request `index`.
+    async fn chat(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+        follow_up: Option<&ToolResult>,
+        config: Arc<PartialAppConfig>,
+        index: usize,
+        transcript: &mut Transcript,
+    ) {
+        let tools = query.tools.clone();
+        let events: Vec<Event> = self
+            .start(model, query, follow_up)
+            .await
+            .unwrap()
+            .try_collect()
+            .await
+            .unwrap();
+
+        // Capture the raw provider event stream before it's consumed by
+        // EventBuilder. This makes provider-level misbehavior (duplicate
+        // flushes, mis-ordered events) visible in snapshots: the recorded
+        // events only show what `handle_flush` produced, and therefore filter
+        // out idempotent duplicates.
+        transcript.raw_events[index] = events.clone();
+
+        let mut recorder = Recorder {
+            history: &mut transcript.history,
+            stream: transcript
+                .conversation_stream
+                .as_mut()
+                .expect("Chat request always sets conversation_stream"),
+            config,
+            agent_result: self.agent.then(|| tool_result(follow_up)),
+            executed: vec![],
+        };
+        let recorded = recorder.record(events);
+
+        // A turn that decodes no events satisfies every per-event assertion
+        // vacuously, so it would pass whatever the provider sent. A provider
+        // answering a chat request owes at least one event.
+        assert!(
+            !recorded.is_empty(),
+            "request {index} produced no events; the provider answered with nothing this build \
+             could decode"
+        );
+
+        if self.recording {
+            assert_tool_calls_match_schema(&tools, &recorded);
+        }
+        transcript.all_events[index] = recorded;
+    }
+
+    /// Send a chat request the provider is expected to refuse, and report how
+    /// it ended.
+    async fn refusal(&self, model: &ModelDetails, query: ChatQuery) -> TestRefusal {
+        let stream = match self.start(model, query, None).await {
+            Ok(stream) => stream,
+            Err(error) => return TestRefusal::Request((self.redact)(error.to_string())),
+        };
+
+        match stream.try_collect::<Vec<_>>().await {
+            Ok(_) => TestRefusal::Answered,
+            Err(error) => TestRefusal::Stream {
+                kind: error.kind,
+                message: (self.redact)(error.message().to_owned()),
+            },
+        }
+    }
+}
+
+/// Which kinds of request a test sends, which decides the snapshots it keeps.
+#[derive(Debug, Clone, Copy)]
+struct Sent {
+    chat: bool,
+    model_details: bool,
+    models: bool,
+}
+
+impl Sent {
+    fn of(requests: &[TestRequest]) -> Self {
+        let any = |kind: fn(&TestRequest) -> bool| requests.iter().any(kind);
+
+        Self {
+            chat: any(|request| matches!(request, TestRequest::Chat { .. })),
+            model_details: any(|request| matches!(request, TestRequest::ModelDetails { .. })),
+            models: any(|request| matches!(request, TestRequest::Models { .. })),
+        }
+    }
+}
+
+/// What one recorded test produced, kept for its snapshots.
+#[derive(Default)]
+struct Transcript {
+    /// The conversation as the last chat request sent it, with what that
+    /// request added.
+    conversation_stream: Option<ConversationStream>,
+
+    /// Each request's events, as the conversation recorded them.
+    all_events: Vec<Vec<TestEvent>>,
+
+    /// Each request's events, as the provider streamed them.
+    raw_events: Vec<Vec<Event>>,
+
+    history: Vec<ConversationEventWithConfig>,
+    model_details: Vec<ModelDetails>,
+    models: Vec<ModelDetails>,
+    refusals: Vec<TestRefusal>,
+    model_lookups: Vec<Result<ModelDetails, String>>,
+}
+
+impl Transcript {
+    /// The snapshots for the kinds of request the test sent.
+    fn into_snapshots(self, sent: Sent) -> Vec<(&'static str, Snap)> {
+        let mut outputs = vec![];
+        if sent.chat {
+            outputs.extend([
+                ("", Snap::debug(self.all_events)),
+                ("raw_events", Snap::debug(self.raw_events)),
+                (
+                    "conversation_stream",
+                    conversation_snapshot(self.conversation_stream.as_ref()),
+                ),
+            ]);
+        }
+
+        if sent.model_details {
+            outputs.push(("model_details", Snap::debug(self.model_details)));
+        }
+
+        if sent.models {
+            outputs.push(("models", Snap::debug(self.models)));
+        }
+
+        if !self.refusals.is_empty() {
+            outputs.push(("refusal", Snap::debug(self.refusals)));
+        }
+
+        if !self.model_lookups.is_empty() {
+            outputs.push(("model_lookup", Snap::debug(self.model_lookups)));
+        }
+
+        outputs
+    }
+}
+
+/// The conversation as stored, without the entry IDs the host assigned.
+///
+/// `ConversationStream` doesn't implement `Serialize` directly, so it is
+/// decomposed via `to_parts`.
+fn conversation_snapshot(stream: Option<&ConversationStream>) -> Snap {
+    Snap::json(stream.map(|stream| {
+        let (config, mut events) = stream.to_parts().unwrap();
+
+        // An entry ID is host-assigned randomness rather than anything the
+        // provider returned, so it is dropped instead of recorded: a
+        // placeholder would add a line per entry that only ever reads
+        // `[event_id]`.
+        //
+        // What the snapshot would have checked is asserted here instead, which
+        // is stricter than a placeholder: the redaction that produced one could
+        // not tell a missing key from a present one.
+        for event in &mut events {
+            let event = event.as_object_mut().expect("stored entry is an object");
+            let event_id = event.shift_remove("event_id");
+            assert!(
+                event_id
+                    .as_ref()
+                    .and_then(|id| id.as_str())
+                    .is_some_and(|id| !id.is_empty()),
+                "every stored entry carries a non-empty `event_id`, got {event_id:?}"
+            );
+        }
+
+        serde_json::json!({ "base_config": config, "events": events })
+    }))
+}
+
+/// Turn a request that depends on the history so far into the request to send.
+///
+/// Returns `None` for a request the test declines to send.
+fn resolve(
+    request: TestRequest,
+    provider_id: ProviderId,
+    history: &[ConversationEventWithConfig],
+) -> Option<TestRequest> {
+    let mut request = match request {
+        TestRequest::ToolCallResponse {
+            result,
+            panic_on_missing_request,
+        } => {
+            let Some(tool_call) = history.last().and_then(|last| last.as_tool_call_request())
+            else {
+                assert!(
+                    !panic_on_missing_request,
+                    "`ToolCallResponse` must be preceded by a `ToolCallRequest`: {history:#?}"
+                );
+                return None;
+            };
+
+            TestRequest::chat(provider_id).event(ToolCallResponse {
+                id: tool_call.id.clone(),
+                result,
+            })
+        }
+        TestRequest::AnswerToolCalls { result } => history
+            .iter()
+            .filter_map(|entry| entry.event.as_tool_call_request())
+            .fold(TestRequest::chat(provider_id), |request, call| {
+                request.event(ToolCallResponse {
+                    id: call.id.clone(),
+                    result: result.clone(),
+                })
+            })
+            .assert_chat(assert_answered),
+        request => request,
+    };
+
+    while let TestRequest::Func(func) = request {
+        request = func(history)?;
+    }
+
+    Some(request)
+}
+
+/// Assert that the last response ends with the model's answer.
+///
+/// Read from the response events rather than the history, so a failure shows
+/// everything the provider returned, including the finish reason.
+fn assert_answered(responses: &[Vec<TestEvent>]) {
+    let response = responses.last().map_or(&[][..], Vec::as_slice);
+    let answer = response
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            TestEvent::Flushed(event) => Some(event),
+            TestEvent::Finished(_) => None,
+        })
+        .and_then(|event| event.as_chat_response());
+
+    assert!(
+        matches!(answer, Some(ChatResponse::Message { message }) if !message.trim().is_empty()),
+        "expected the model to answer once every tool call had a result, got: {response:#?}"
+    );
+}
+
+/// Records what one chat request produced into the test's history.
+struct Recorder<'a> {
+    history: &'a mut Vec<ConversationEventWithConfig>,
+    stream: &'a mut ConversationStream,
+    config: Arc<PartialAppConfig>,
+
+    /// The result the agent's tool calls got, on a route whose agent executes
+    /// them.
+    agent_result: Option<Result<String, String>>,
+
+    /// Calls the agent executed whose results are not in the history yet.
+    executed: Vec<String>,
+}
+
+impl Recorder<'_> {
+    /// Build conversation events from what the provider streamed, adding each
+    /// to the history.
+    ///
+    /// Returns them in order, ending with the reason the stream finished.
+    fn record(&mut self, events: Vec<Event>) -> Vec<TestEvent> {
+        let mut builder = EventBuilder::new();
+        let mut recorded = vec![];
+
+        for event in events {
+            match event {
+                Event::Part {
+                    index,
+                    part,
+                    metadata,
+                } => builder.handle_part(index, part, metadata),
+                Event::Flush { index, metadata } => {
+                    let flushed = builder
+                        .handle_flush(index, metadata)
+                        .expect("tool call arguments are a JSON object");
+                    recorded.extend(flushed.map(|event| self.flushed(event)));
+                }
+                Event::Finished(reason) => {
+                    recorded.extend(builder.drain().into_iter().map(|event| self.flushed(event)));
+                    recorded.push(TestEvent::Finished(reason));
+                }
+                Event::Patch(_)
+                | Event::KeepAlive
+                | Event::ToolCallPending { .. }
+                | Event::ToolCallPendingEnd { .. }
+                | Event::Notice(_) => {}
+            }
+        }
+
+        self.settle();
+        recorded
+    }
+
+    /// Add one built event to the history, as the snapshot records it.
+    fn flushed(&mut self, mut event: ConversationEvent) -> TestEvent {
+        event.timestamp = timestamp();
+        self.commit(event.clone());
+        TestEvent::Flushed(event)
+    }
+
+    /// Add `event`, after the results of the calls the agent executed before
+    /// it.
+    ///
+    /// The agent reports a result only by carrying on, so each result lands
+    /// before the next event that is not a call.
+    /// The calls of one response stay together, as they do on a route that
+    /// hands calls back.
+    fn commit(&mut self, event: ConversationEvent) {
+        let call = event.as_tool_call_request().map(|call| call.id.clone());
+        match call {
+            Some(id) if self.agent_result.is_some() => self.executed.push(id),
+            _ => self.settle(),
+        }
+
+        self.push(event);
+    }
+
+    /// Add the results of every call the agent has executed.
+    fn settle(&mut self) {
+        let Some(result) = self.agent_result.clone() else {
+            return;
+        };
+
+        for id in mem::take(&mut self.executed) {
+            self.push(ConversationEvent::new(
+                ToolCallResponse {
+                    id,
+                    result: result.clone(),
+                },
+                timestamp(),
+            ));
+        }
+    }
+
+    fn push(&mut self, event: ConversationEvent) {
+        self.history.push(ConversationEventWithConfig {
+            event_id: self.stream.push_event(event.clone()),
+            event,
+            config: Arc::clone(&self.config),
+        });
+    }
 }
 
 /// Load a test fixture file as a binary attachment.
@@ -915,7 +1355,7 @@ pub async fn run_chat_completion_mode(
 /// The file is read from `crates/jp_llm/tests/fixtures/{path}` and its type is
 /// detected via `infer`.
 pub(crate) fn fixture_attachment(path: impl AsRef<Path>) -> Attachment {
-    let base = jp_test::fixtures_dir();
+    let base = fixtures_dir();
     let full = base.join(path.as_ref());
     let data = std::fs::read(&full).unwrap_or_else(|e| {
         panic!("Failed to read test fixture {}: {e}", full.display());
@@ -940,6 +1380,7 @@ pub(crate) fn test_model_details(id: ProviderId) -> ModelDetails {
 #[cfg(test)]
 mod harness_tests {
     use jp_conversation::event::ToolCallRequest;
+    use jp_test::redact_paths;
     use serde_json::{Map, json};
 
     use super::*;
@@ -992,6 +1433,72 @@ mod harness_tests {
         .unwrap();
 
         assert_tool_calls_match_schema(&run_me(), &[tool_call(arguments)]);
+    }
+
+    const HOME: &str = "/Users/bartsimpson";
+    const TEMP: &str = "/var/folders/ab/cdef/T";
+
+    /// A fixture directory where `test_case` holds `contents`, beside another
+    /// case that names the home directory.
+    fn fixtures_with(contents: &str) -> camino_tempfile::Utf8TempDir {
+        let dir = camino_tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("test_case.jsonl"), contents).unwrap();
+        fs::write(dir.path().join("other_case.jsonl"), HOME).unwrap();
+        dir
+    }
+
+    fn private() -> [PrivateDirectory; 2] {
+        [
+            PrivateDirectory {
+                path: HOME.to_owned(),
+                placeholder: "~",
+            },
+            PrivateDirectory {
+                path: TEMP.to_owned(),
+                placeholder: "[temp]",
+            },
+        ]
+    }
+
+    fn check(dir: &camino_tempfile::Utf8TempDir) {
+        assert_names_none(dir.path().as_std_path(), "test_case", &private());
+    }
+
+    #[test]
+    #[should_panic(expected = "names /Users/bartsimpson, a directory private")]
+    fn a_recording_naming_the_home_directory_fails() {
+        check(&fixtures_with(
+            "I'm running in `/Users/bartsimpson/project`.",
+        ));
+    }
+
+    /// macOS resolves its per-user temporary directory under `/private`, which
+    /// still contains the path the environment reports.
+    #[test]
+    #[should_panic(expected = "names /var/folders/ab/cdef/T, a directory private")]
+    fn a_recording_naming_the_temporary_directory_fails() {
+        check(&fixtures_with(
+            "I'm running in `/private/var/folders/ab/cdef/T/jp-agent-recording`.",
+        ));
+    }
+
+    /// Only the case being recorded is read, so another case's leak is that
+    /// case's to report.
+    #[test]
+    fn a_clean_recording_passes() {
+        check(&fixtures_with("I'm running in `/tmp/jp-agent-recording`."));
+    }
+
+    /// The shape a llama.cpp model listing records: the server binary and the
+    /// model file, under the recorder's own directories.
+    #[test]
+    fn a_response_naming_private_directories_is_redacted() {
+        let body = r#"{"args":["/Users/bartsimpson/.llama-app/llama"],"model_path":"/var/folders/ab/cdef/T/model.gguf"}"#;
+
+        assert_eq!(
+            redact_paths(body, &private()),
+            r#"{"args":["~/.llama-app/llama"],"model_path":"[temp]/model.gguf"}"#
+        );
     }
 
     // One variable per route, so pointing one self-hosted provider at a remote

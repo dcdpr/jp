@@ -42,3 +42,19 @@ include them.
       if the addition comes from `claude-agent-acp` or Claude Code.
 - [ ] Re-record the ACP cassette and verify that the request no longer carries
       the removed content.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-26T18:00:47Z
+
+More evidence from recording the shared suite through ACP (T-1ngnv8p): asked
+only "Test message", `claude-haiku-5-5` answered "I'm running as Claude Haiku
+5.5 in the `jp_llm` worktree at `/Users/…/crates/jp_llm`".
+So the environment block also overrides JP's assistant identity and gets the
+working directory into the answer, and from there into the conversation.
+The recorded suite now runs from an empty temporary directory (`agent_root` in
+`test.rs`) so fixtures can't leak it, but production queries still carry the
+block.

@@ -198,7 +198,6 @@ dependencies = [
  "derive_builder",
  "eventsource-stream",
  "futures",
- "getrandom 0.3.4",
  "httpmock",
  "reqwest",
  "secrecy",

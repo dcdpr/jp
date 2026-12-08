@@ -1,6 +1,6 @@
 # Record the Anthropic subscription suite through ACP
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-11-19
 - **Label**: domain=llm
@@ -42,15 +42,15 @@ The cross-route comparisons (`cross_route_tests.rs`) need an Anthropic
 `project_request` again once both routes record; the ACP route's dialect is the
 adapter's, not the Messages API's.
 
-- [ ] Add an ACP route for the shared suite that records through the ACP
+- [x] Add an ACP route for the shared suite that records through the ACP
       cassette tap.
-- [ ] Add a test MCP tool host for the ACP route that answers each case's tool
+- [x] Add a test MCP tool host for the ACP route that answers each case's tool
       calls, and run the route through `start_query`.
 - [x] Remove the `records_new_cases` skip for the Anthropic subscription route.
-- [ ] Record every `every_route` case against ACP.
-- [ ] Assert Anthropic's subscription route again in
+- [x] Record every `every_route` case against ACP.
+- [x] Assert Anthropic's subscription route again in
       `providers_offer_the_routes_their_suites_record`.
-- [ ] Record the subscription route against a 5.x model.
+- [x] Record the subscription route against a 5.x model.
 
 ## Comments
 
@@ -64,3 +64,14 @@ The deleted cassettes replayed only the direct HTTP bearer path, which no longer
 exists, so they covered no live code; keeping them would have meant keeping the
 bearer request builder alive for tests alone.
 The description now describes the tree after that change.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-27T15:07:04Z
+
+All 15 Anthropic subscription cases recorded through ACP and replay.
+`test_multi_turn_conversation` still has the model repeating the macOS per-user
+temp directory it ran in (`/private/var/folders/…/T/jp-agent-recording`);
+recordings now run from `/tmp/jp-agent-recording` and the guard rejects the
+per-user temp directory, so re-recording that one case clears it.

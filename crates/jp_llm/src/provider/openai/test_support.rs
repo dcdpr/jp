@@ -21,8 +21,8 @@ use crate::{
     error::Result,
     model::ModelDetails,
     provider::{
-        ApiTestRoute, DynProvider, ProviderTestRoute, ProviderTestSupport, first_stored_profile,
-        notices::SeenNotices, replay_credential_env,
+        ApiTestRoute, DynProvider, ProviderTestRoute, ProviderTestSupport, TestRoute,
+        first_stored_profile, notices::SeenNotices, replay_credential_env,
     },
     query::ChatQuery,
 };
@@ -111,8 +111,8 @@ impl ProviderTestSupport for OpenaiTestSupport {
         &API_ROUTE
     }
 
-    fn subscription(&self) -> Option<&'static dyn ProviderTestRoute> {
-        Some(&SUBSCRIPTION_ROUTE)
+    fn subscription(&self) -> Option<TestRoute> {
+        Some(TestRoute::Http(&SUBSCRIPTION_ROUTE))
     }
 
     fn assert_rewrite_preserves_meaning(&self, model: &ModelDetails, query: ChatQuery) {

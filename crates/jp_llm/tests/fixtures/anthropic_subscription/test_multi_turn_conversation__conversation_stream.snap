@@ -1,0 +1,439 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+{
+  "base_config": {
+    "inherit": false,
+    "config_load_paths": [],
+    "extends": [
+      "config.d/**/*"
+    ],
+    "assistant": {
+      "system_prompt": "You are a helpful assistant.",
+      "system_prompt_sections": {
+        "value": [],
+        "strategy": "replace",
+        "discard_when_merged": false
+      },
+      "instructions": {
+        "value": [],
+        "strategy": "replace",
+        "discard_when_merged": false
+      },
+      "tool_choice": "auto",
+      "model": {
+        "id": {
+          "provider": "anthropic",
+          "name": "test"
+        },
+        "parameters": {
+          "reasoning": {
+            "effort": "low",
+            "exclude": false
+          },
+          "stop_words": []
+        }
+      },
+      "request": {
+        "max_retries": 5,
+        "base_backoff_ms": 1000,
+        "max_backoff_secs": 60,
+        "stream_idle_timeout_secs": 60,
+        "max_response_bytes": 1048576,
+        "cache": true
+      }
+    },
+    "conversation": {
+      "title": {
+        "generate": {
+          "auto": false
+        },
+        "from_heading": true
+      },
+      "turn_summary": {
+        "generate": {
+          "auto": false,
+          "batch_size": 5
+        }
+      },
+      "tools": {
+        "*": {
+          "run": "ask",
+          "result": "allow",
+          "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "style": {
+            "hidden": false,
+            "joins_reasoning": true,
+            "inline_results": {
+              "truncate": {
+                "lines": 10
+              }
+            },
+            "results_file_link": "full",
+            "parameters": "json",
+            "print_stderr": true
+          }
+        }
+      },
+      "compaction": {
+        "rules": {
+          "value": [
+            {
+              "keep_first": "1",
+              "keep_last": "1",
+              "reasoning": "strip",
+              "tool_calls": "strip"
+            }
+          ],
+          "strategy": "replace",
+          "discard_when_merged": false
+        }
+      },
+      "attachments": {
+        "value": [],
+        "strategy": "replace",
+        "discard_when_merged": false
+      },
+      "start_local": false
+    },
+    "style": {
+      "sanitize": "strip",
+      "code": {
+        "color": true,
+        "line_numbers": false,
+        "file_link": "osc8",
+        "copy_link": "off"
+      },
+      "markdown": {
+        "wrap_width": 80,
+        "table_max_column_width": 40,
+        "table_continuation_edge": true,
+        "theme": "gruvbox-dark",
+        "hr_style": "line"
+      },
+      "mcp_startup": {
+        "show": true,
+        "delay_secs": 4,
+        "interval_ms": 100,
+        "stderr_rows": "auto"
+      },
+      "reasoning": {
+        "display": "full",
+        "background": 236,
+        "extend_across_tool_calls": true,
+        "window": {
+          "rows": "off",
+          "timer": true
+        }
+      },
+      "streaming": {
+        "progress": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100
+        }
+      },
+      "lock_wait": {
+        "show": true,
+        "delay_secs": 1,
+        "interval_ms": 100,
+        "timeout_secs": 10
+      },
+      "tool_call": {
+        "show": true,
+        "progress": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100,
+          "stderr_rows": "auto"
+        },
+        "preparing": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100
+        }
+      },
+      "typewriter": {
+        "text_delay": "3ms",
+        "code_delay": "500us",
+        "max_latency": "0s"
+      }
+    },
+    "interrupt": {
+      "escalation_cooldown_secs": 2,
+      "streaming": {
+        "action": "prompt",
+        "compose_in_editor": false
+      },
+      "tool_call": {
+        "action": "prompt",
+        "compose_in_editor": false
+      }
+    },
+    "editor": {
+      "envs": [
+        "JP_EDITOR",
+        "VISUAL",
+        "EDITOR"
+      ],
+      "inline": {
+        "edit_mode": "emacs"
+      }
+    },
+    "providers": {
+      "llm": {
+        "anthropic": {
+          "auth": [
+            "api_key"
+          ],
+          "acp_config_dirs": {},
+          "api_key_env": "ANTHROPIC_API_KEY",
+          "base_url": "https://api.anthropic.com",
+          "chain_on_max_tokens": true,
+          "beta_headers": []
+        },
+        "cerebras": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "CEREBRAS_API_KEY",
+          "base_url": "https://api.cerebras.ai"
+        },
+        "deepseek": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "DEEPSEEK_API_KEY",
+          "base_url": "https://api.deepseek.com"
+        },
+        "google": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "GEMINI_API_KEY",
+          "base_url": "https://generativelanguage.googleapis.com/v1beta",
+          "silence_allowance_secs": 300
+        },
+        "llamacpp": {
+          "base_url": "http://127.0.0.1:8080"
+        },
+        "ollama": {
+          "base_url": "http://localhost:11434"
+        },
+        "openai": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "OPENAI_API_KEY",
+          "base_url": "https://api.openai.com",
+          "base_url_env": "OPENAI_BASE_URL",
+          "codex_base_url": "https://chatgpt.com/backend-api/codex",
+          "codex_base_url_env": "JP_OPENAI_CODEX_BASE_URL"
+        },
+        "openrouter": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "OPENROUTER_API_KEY",
+          "app_name": "JP",
+          "base_url": "https://openrouter.ai"
+        },
+        "vllm": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "VLLM_API_KEY",
+          "base_url": "http://127.0.0.1:8000"
+        }
+      }
+    },
+    "plugins": {
+      "command": {
+        "*": {
+          "run": "ask",
+          "shutdown_timeout_secs": 5
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "type": "config_delta",
+      "timestamp": "2020-01-01 00:00:00.0",
+      "delta": {
+        "assistant": {
+          "model": {
+            "parameters": {
+              "reasoning": "off"
+            }
+          }
+        }
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_request",
+      "content": "Test message"
+    },
+    {
+      "type": "config_delta",
+      "timestamp": "2020-01-01 00:00:00.0",
+      "delta": {
+        "assistant": {
+          "model": {
+            "id": {
+              "provider": "anthropic",
+              "name": "claude-haiku-5-5"
+            }
+          }
+        }
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "message": "Hello! I received your test message, and I'm working correctly.\n\nI'm running in the working directory `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). That directory isn't a git repository.\n\nWhat would you like to test or work on? I can read and write files, run shell commands, or help with whatever task you have in mind."
+    },
+    {
+      "type": "config_delta",
+      "timestamp": "2020-01-01 00:00:00.0",
+      "delta": {
+        "assistant": {
+          "model": {
+            "id": {
+              "provider": "anthropic",
+              "name": "test"
+            },
+            "parameters": {
+              "reasoning": {
+                "effort": "low",
+                "exclude": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_request",
+      "content": "Repeat my previous message"
+    },
+    {
+      "type": "config_delta",
+      "timestamp": "2020-01-01 00:00:00.0",
+      "delta": {
+        "assistant": {
+          "model": {
+            "id": {
+              "provider": "anthropic",
+              "name": "claude-haiku-5-5"
+            }
+          }
+        }
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "message": "Your previous message was:\n\n\"Test message\""
+    },
+    {
+      "type": "config_delta",
+      "timestamp": "2020-01-01 00:00:00.0",
+      "delta": {
+        "assistant": {
+          "model": {
+            "id": {
+              "provider": "anthropic",
+              "name": "test"
+            },
+            "parameters": {
+              "reasoning": "off"
+            }
+          }
+        }
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_request",
+      "content": "Please run the tool, providing whatever arguments you want."
+    },
+    {
+      "type": "config_delta",
+      "timestamp": "2020-01-01 00:00:00.0",
+      "delta": {
+        "assistant": {
+          "model": {
+            "id": {
+              "provider": "anthropic",
+              "name": "claude-haiku-5-5"
+            }
+          }
+        }
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU3lRWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NERU5YV0ROaThsRFljN3I0VWhvTTR3bUJBMHZFS1ZvakVoaEtJakNDSGd4azZUYzRGS0I4SGxWUTE4VFpaN0NxdVg1VWNHYjdWdmx0T2ZRNGQyL1BZbHZ1SnNZNGIzaEtwbkJMRVN3cTVnV3phRURGdE9TQnFtb2g3S2I1b04wZjB6anZYTFVWekQzLzlyOGY5eHFYUmdYRk9JQndXUWZia3VxTTIyVWZ1SkNjRzFRdzZ2VFhYV2hPems0NEhyUGl3UlR6V1BCTTJXd1pjeWxCVlBUQzluV04yb0VLZm5XMExkQ2VBTW9XaWRmT3JTTXU0WFJyT3FUNHE2TS84cnlDSFZHMXNmLytuVVdlYytRZ045MERRYVV1VE1BZDRXdml2cG41NFFUeisxWm0xTDRCZGY2MHo5a3ZjUXd6THdiUGd4ZjB1MTk1RnRBTmp3OE1TWVNvSG9TZlYzS0RlNlFobzVZTnZuZVNKd2U3cm5lQlRYemxEZHUvYTk2Ri9rZVlaSHNnU0kvYjc3STRVVUxObStOTzltV1k0VWpEYTFucjlvU0xITzZuRVFsWFMwNE5jY1NoWnJpS1hQSUhlU3hoNTdmVzd4b3J5dDMwcEJXZWZtVkwzVXhWMnRoSC9hMUFVa0k4TWhpTTNlQWR4MHAwUjhNM25XbC9pbnI2b0ZaSTRxNVVURjdJamlHeTdrUmJuMHQ3MHVLaTBadGdqQVAxaWhFSEZ2YWE4Y3VqWmZGaFdGalVISGtZZTQ4ZXhrMXpQaytmQWFGcUN0dkltRWRyU2hUY2d3L0w4SG53REdjSHlrSURURkxqZHVoTldZMEx4TkNpeEZCUWxQTmRreXkxMVRZZWloNHlVM2FkK1BhcmpBWWtNb0lwOExKTnV3d3RENWl2N0t1SE9xTFhqeVMyWWlMOXZycC9XSTM0aS9RVHZoM0VrUDdSQlNhVjB0VDFnUkYzOHJFSUg5cDB2RnBVTVpsMmtEWElpWjJLWHAwdmpRTDR1Ui9rV2xab2JvT0J6cmcxTy9peVBTWGx1cEVpMkJWQ3NsY2JEeDY4V2padjZ5NFM1aldPKzFFNUY3OUUvZFR1SmNvVjMzSU0ycEpydzdNa1JRY0dvNHhOczVLQnA2U3hjZjdseXBiU2wrTW55YVdnVEFoRTVsQmdEOC9McHRKVTlDNFFrUUgvRnpyWUxaR2dyR3lXR1lNeGNrWEgra0NJQ0Y3aE1aQnlPa3BlMWdscnJsRFhJNndvU2pYOXVHVEo0QjdGYVJPRldMR1ZBaG82UUVocnIzTlFNYlI2ejZwdzZSRlhweVRFbWlZdHRuUm9VeUxjUTgwaVp0amNMem82OThrSHVEdHRzbExZS1V1Nys4L1RLYUFOM2RFa2hXbnFDaGNRZUVQS0wzTy9ycVE2OEs2TytxMDBZYWRqbGtIdndod0RuU3J3WU9MQkZPRjVrTG5PR0FFPQ=="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_request",
+      "id": "toolu_01EFnn83wrPdGjtLYtWChiVU",
+      "name": "run_me",
+      "arguments": {
+        "bar": "Zm9v",
+        "foo": "Zm9v"
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_response",
+      "id": "toolu_01EFnn83wrPdGjtLYtWChiVU",
+      "content": "VGhlIHNlY3JldCBjb2RlIGlzOiA0Mg==",
+      "is_error": false
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "message": "I ran the tool with `bar` set to `\"foo\"` and `foo` set to `\"foo\"`. It returned: \"The secret code is: 42\""
+    },
+    {
+      "type": "config_delta",
+      "timestamp": "2020-01-01 00:00:00.0",
+      "delta": {
+        "assistant": {
+          "model": {
+            "id": {
+              "provider": "anthropic",
+              "name": "test"
+            },
+            "parameters": {
+              "reasoning": {
+                "effort": "low",
+                "exclude": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_request",
+      "content": "What was the result of the previous tool call?"
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "message": "The previous tool call returned: \"The secret code is: 42\""
+    }
+  ]
+}

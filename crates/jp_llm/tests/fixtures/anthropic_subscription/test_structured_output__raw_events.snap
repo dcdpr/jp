@@ -1,0 +1,97 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+    [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {
+                "anthropic_thinking_signature": String("CAQS3QcKEAgUGAI4AUIIdGhpbmtpbmcSDAXR233xp4imFqh+8xoM94yu2DXz/klo1hHoIjAJf043jsLInDdYxHOSp1S4Cn4+azeL9QktDq3cDD7VEgO643PEnpxUsxBZvuW3Wisq+gbut8/k1L09s6TK6i36juShWhL3TKDr0dFni3DCg8BZPvo0OAjPRSC0x4pNiHytCydbvm/3s40AWCOtYfxtnWThx4e6lO8YrbVIbDhGtB6Eyi/DIiIgcm/4QkzNrIxeEdzVE7ZEnBNn9coK1dcQBlBQ0tqEBZizKF8sVZqWyMSJd2NdbvSDpWi1isRdtrmXOgVZda3EqSX4Hun93VOPQQPTNBhQ0/htjlVG12MQAllMqXe/MtrvCvQRJC/oddGnxgygmlyUPZFPw5cDv5ydXyx3V53mxHy/9MhY23ctLW80HmvZi+3wrgG4xLfWEfDZ0BLGtXKZdsDMFOb4W1A4jWf+oByjIf2VeMCvKHWBZGttbWKTuOLoKWMGuoyQy0ab7ivJMRoEct+0f/Ubk6jvOVp95UQKtPNXoNEXLpCuO0mUeIhKnmhJdKM0eDRigSO8rblac5CTA0eKR7oRNL/PB4sfZmZGhy9p0/udLcYXcgRAzdKCIKnodzqzOKndZResvS60lnoX4Ks2hNPYtTSIpmRFdY5294zFTG2Mde9fowO9KqE0wC5WIIFN1CWl0dkQRdyCxa3SVYjBWVmt2ke7+xxaQXiYWZUfetpzwUOccRJzt0XDsR1cnx1fvdAXncKUzyHsoQe3mCaqtIhRg9QK4ORlriFRP6P9g8rx4wmGMPKILmN+QPXjh76E8HrcVtZ/m0wqWvcJ7oO7FPJACuFLmKy0uvqCDYuEeXqsr+bjfNQOYkDCdxQICTROTbHSURwJHN0Dksz082ucRnyFNDpegm/p4faVzPeyXbvsRH6p8hYEvkbowNJPpQR+aYNvqBewEny88Udc5jZs2/ouFjbkHYwrMngT/A2QRoGfa1TWLT2tOEKk1TyPmBTKyjoWh/Re3+SidONW1hXndsUyOJZuXrunWuFvY9omXmk1denu8A6NvunZKrZLGXYxgxsft03HdZlZ0w37b0OpbgWa//9if79vi8Wdl3C9I4C+TSr/oGQv8T8N/jEnfnyJgL+Z7YcoLlrpovMwBxT3dvHJ7doMCRXo+kVhAIUqOlJWnMPP1q0BJHjvUGuN/HGWPHE9GAX4+sGf5ivuSOI8zQ2u2XvnzqAXCOsI3/Oen0JtvWzqNPgWbO1FDChpCiEm1JlYXj5FU6blh8nMpvtIQn40brlD4c5o+kv0oEDzR3RkvBgB"),
+            },
+        },
+        KeepAlive,
+        Flush {
+            index: 0,
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Structured(
+                "{\"titles\":[\"Conversation Title Request (No Content Provided)\"]}",
+            ),
+            metadata: {},
+        },
+        Flush {
+            index: 2,
+            metadata: {},
+        },
+        Finished(
+            Completed,
+        ),
+    ],
+]

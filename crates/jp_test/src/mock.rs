@@ -11,6 +11,8 @@ pub use httpmock::{
 };
 use saphyr::{LoadableYamlNode, Yaml, YamlEmitter};
 
+use crate::{private_directories, redact_paths};
+
 /// A recorder for HTTP requests.
 pub struct Vcr {
     forward_to: String,
@@ -122,28 +124,38 @@ impl Vcr {
     }
 
     fn verify(&self, name: &str, exprs: Vec<(&'static str, Snap)>) {
-        for (suffix, snap) in exprs {
-            let name = if suffix.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{name}__{suffix}")
-            };
+        verify_snapshots(&self.fixtures, name, exprs);
+    }
+}
 
-            insta::with_settings!({ snapshot_path => &self.fixtures, prepend_module_to_snapshot => false }, {
-                match snap {
-                    Snap::Debug(v) => {
-                        insta::assert_debug_snapshot!(name, v);
-                    }
-                    Snap::Json(v) => {
-                        insta::assert_json_snapshot!(name, v);
-                    }
+/// Assert each snapshot against the one stored in `fixtures`.
+///
+/// A snapshot with an empty suffix is stored as `<name>.snap`, and any other as
+/// `<name>__<suffix>.snap`.
+/// For tests that record their own traffic rather than through a [`Vcr`].
+pub fn verify_snapshots(fixtures: &Path, name: &str, exprs: Vec<(&'static str, Snap)>) {
+    for (suffix, snap) in exprs {
+        let name = if suffix.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{name}__{suffix}")
+        };
+
+        insta::with_settings!({ snapshot_path => fixtures, prepend_module_to_snapshot => false }, {
+            match snap {
+                Snap::Debug(v) => {
+                    insta::assert_debug_snapshot!(name, v);
                 }
-            });
-        }
+                Snap::Json(v) => {
+                    insta::assert_json_snapshot!(name, v);
+                }
+            }
+        });
     }
 }
 
 fn modify_fixture(fixture: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let private = private_directories();
     let contents = fs::read_to_string(fixture)?;
     let mut document = Yaml::load_from_str(&contents)?;
     for yaml in &mut document {
@@ -184,13 +196,16 @@ fn modify_fixture(fixture: &Path) -> Result<(), Box<dyn std::error::Error>> {
             });
         }
 
+        // A response can name the recording machine's paths, as a llama.cpp
+        // model listing does. Only the response is redacted: replay matches
+        // the request as it was sent.
         if let Some(body) = yaml
             .as_mapping_get_mut("then")
             .and_then(|then| then.as_mapping_get_mut("body"))
             .and_then(|body| body.as_cow_mut())
         {
             let s = body.to_mut();
-            *s = s.to_owned();
+            *s = redact_paths(s, &private);
         }
     }
 

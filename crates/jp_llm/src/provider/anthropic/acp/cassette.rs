@@ -29,6 +29,8 @@ use std::{
     },
 };
 
+#[cfg(test)]
+use jp_credentials::{CATEGORY_LLM, CredentialSecret, CredentialStore, PROVIDER_ANTHROPIC};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tracing::{info, warn};
@@ -224,11 +226,156 @@ fn create(path: &Path) -> std::io::Result<fs::File> {
 /// is not a framed message.
 #[cfg(test)]
 pub(super) fn read(name: &str) -> Result<Vec<Framed>, String> {
-    let path = fixture(name);
-    let contents = fs::read_to_string(&path)
+    read_at(&fixture(name))
+}
+
+/// Read the recording at `path`, or explain why it cannot be read.
+///
+/// # Errors
+///
+/// Returns an error when the file is absent, unreadable, or holds a line that
+/// is not a framed message.
+#[cfg(test)]
+pub(super) fn read_at(path: &Path) -> Result<Vec<Framed>, String> {
+    let contents = fs::read_to_string(path)
         .map_err(|error| format!("Recording not found at {}: {error}", path.display()))?;
 
     parse(&contents).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// The Claude Code login directory recordings sign in with.
+///
+/// The lexicographically first subscription registered with `jp provider llm
+/// auth login anthropic`, or `None` for Claude Code's inherited login when none
+/// is registered.
+#[cfg(test)]
+pub(crate) fn recording_login() -> Option<camino::Utf8PathBuf> {
+    let document = CredentialStore::file_default().ok()?.load().ok()?;
+    document
+        .profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC)?
+        .iter()
+        .filter_map(|(name, credential)| match &credential.secret {
+            CredentialSecret::External { directory } => Some((name, directory)),
+            _ => None,
+        })
+        .min_by_key(|(name, _)| *name)
+        .map(|(_, directory)| directory.clone())
+}
+
+/// The session a recorded connection resumed, when it resumed one.
+///
+/// Read back out of the `session/load` JP sent, which is the only place the id
+/// appears before the agent starts answering.
+#[cfg(test)]
+pub(super) fn recorded_session(script: &[Framed]) -> Option<uuid::Uuid> {
+    script
+        .iter()
+        .find(|entry| {
+            entry.message["method"] == serde_json::json!(super::schema::agent_method::SESSION_LOAD)
+        })
+        .and_then(|entry| entry.message["params"]["sessionId"].as_str())
+        .and_then(|id| id.parse().ok())
+}
+
+/// Reaches the installed adapter, recording every connection into one file.
+#[cfg(test)]
+#[derive(Debug)]
+pub(super) struct Record(pub(super) PathBuf);
+
+#[cfg(test)]
+impl super::transport::Connector for Record {
+    fn inspect<'a>(
+        &'a self,
+        login: Option<&'a camino::Utf8Path>,
+    ) -> futures::future::BoxFuture<'a, Result<(), super::Error>> {
+        Box::pin(super::inspect(login))
+    }
+
+    fn connect(
+        &self,
+        prepared: &super::transcript::PreparedRequest,
+        context: &crate::query::QueryContext,
+        cache: jp_config::assistant::request::CachePolicy,
+        login: Option<&camino::Utf8Path>,
+    ) -> Result<super::transport::Connection, super::Error> {
+        let launch = super::transport::launch(prepared, context, cache, login)?;
+
+        Ok(super::transport::Connection {
+            artifact: launch.artifact,
+            environment: launch.environment,
+            transport: Box::new(super::transport::Spawned {
+                command: launch.command,
+                tap: recorder(&self.0),
+            }),
+        })
+    }
+}
+
+/// Answers each connection from the next one a recording holds.
+///
+/// Spawns nothing and touches neither the network nor the Claude directory.
+/// The transcript is not written, because nothing reads one, and a connection
+/// adopts the recording's session id: JP drops every SDK notification whose
+/// session is not the one it opened.
+#[cfg(test)]
+#[derive(Debug)]
+pub(super) struct Replay {
+    path: PathBuf,
+    connections: Mutex<std::collections::VecDeque<Vec<Framed>>>,
+}
+
+#[cfg(test)]
+impl Replay {
+    /// Read the recording at `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the recording is missing or malformed.
+    pub(super) fn open(path: &Path) -> Result<Self, String> {
+        Ok(Self {
+            path: path.to_owned(),
+            connections: Mutex::new(connections(read_at(path)?).into()),
+        })
+    }
+}
+
+#[cfg(test)]
+impl super::transport::Connector for Replay {
+    fn inspect<'a>(
+        &'a self,
+        _login: Option<&'a camino::Utf8Path>,
+    ) -> futures::future::BoxFuture<'a, Result<(), super::Error>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn connect(
+        &self,
+        prepared: &super::transcript::PreparedRequest,
+        _context: &crate::query::QueryContext,
+        cache: jp_config::assistant::request::CachePolicy,
+        _login: Option<&camino::Utf8Path>,
+    ) -> Result<super::transport::Connection, super::Error> {
+        let script = self
+            .connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .ok_or_else(|| {
+                super::Error::Protocol(super::rpc::RpcError::into_internal_error(format!(
+                    "{} holds no further connection",
+                    self.path.display()
+                )))
+            })?;
+
+        Ok(super::transport::Connection {
+            artifact: super::transport::NativeArtifact {
+                session: recorded_session(&script),
+                path: None,
+            },
+            environment: super::options::environment(prepared, cache),
+            transport: Box::new(Recorded(script)),
+        })
+    }
 }
 
 /// Split a recording into one script per connection, in connection order.

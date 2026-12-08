@@ -7,7 +7,7 @@
 
 use async_anthropic::types::{
     Effort, ExtendedThinking, JsonOutputFormat, Message, MessageContent, MessageContentList,
-    MessageRole, System, SystemContent,
+    MessageRole, System, SystemContent, ToolChoice,
 };
 use camino::Utf8Path;
 use chrono::{DateTime, Utc};
@@ -24,7 +24,7 @@ use crate::{
     model::ModelDetails,
     provider::{
         CONTINUE_MESSAGE,
-        anthropic::{BetaFeatures, create_request},
+        anthropic::{BetaFeatures, create_request, forced_tool_nudge},
     },
     query::ChatQuery,
 };
@@ -96,18 +96,26 @@ impl PreparedRequest {
                 .clone(),
         );
         let (mut request, _, _) = create_request(model, query, true, &beta)?;
-        let system_prompt = match request.system.take() {
-            Some(System::String(text)) => text,
+        let mut system = match request.system.take() {
+            Some(System::String(text)) => vec![text],
             Some(System::Content(blocks)) => blocks
                 .into_iter()
                 .map(|block| {
                     let SystemContent::Text(text) = block;
                     text.text
                 })
-                .collect::<Vec<_>>()
-                .join("\n\n"),
-            None => String::new(),
+                .collect(),
+            None => vec![],
         };
+        // Claude Code takes no `tool_choice`, so a call the request still forces
+        // is asked for in the system prompt, as a request with thinking active
+        // already does.
+        match request.tool_choice.take() {
+            Some(ToolChoice::Any { .. }) => system.push(forced_tool_nudge(None)),
+            Some(ToolChoice::Tool { name, .. }) => system.push(forced_tool_nudge(Some(&name))),
+            Some(ToolChoice::None | ToolChoice::Auto { .. }) | None => {}
+        }
+        let system_prompt = system.join("\n\n");
         let prompt = take_pending_prompt(&mut request.messages);
         for message in &mut request.messages {
             for block in &mut message.content.0 {

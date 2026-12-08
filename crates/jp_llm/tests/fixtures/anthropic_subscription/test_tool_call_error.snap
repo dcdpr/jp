@@ -1,0 +1,53 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+    [
+        Flushed(
+            ConversationEvent {
+                timestamp: 2020-01-01 0:00:00.0 +00,
+                kind: ToolCallRequest(
+                    ToolCallRequest {
+                        id: "toolu_01AfwRL5edfXaeYunS27KQDA",
+                        name: "run_me",
+                        arguments: {
+                            "bar": String("foo"),
+                        },
+                    },
+                ),
+                metadata: {},
+            },
+        ),
+        Finished(
+            Completed,
+        ),
+        Flushed(
+            ConversationEvent {
+                timestamp: 2020-01-01 0:00:00.0 +00,
+                kind: ChatResponse(
+                    Reasoning {
+                        reasoning: "",
+                    },
+                ),
+                metadata: {
+                    "anthropic_thinking_signature": String("CAQSjAYKEAgUGAI4AUIIdGhpbmtpbmcSDFDZkZnpoUm2FEawgRoMfp9mcvTeSQtfTxMlIjBK+CDxakvlDWOc72YfWoHKzMIHEleiKTMEJcId4uucCRAkhlNpS9WXLfjfwu4dpgsqqQUjRl1Z8p4Bt5/3mKEZs5jAEeSLuzN50g0GfYpjf1lx1QkcdKlF6i/Pvqu102990H0jAEFSjCH2vn3rkkWdHmFph6zBBhFhSLyxViL9n3aYYDbr3ORPQj+X2+C3407L17kViWkjOfc+gJfonw91RG9gZRifqAmF4Gy+/wCxXBG1zXRUkk+qKqVjQUcaQRGqb4C/0PlEFS7Oc2XuyP5sFVivToqCaqYzaBarQ67SNFHY9Q6sTrSLXUKySWCzXPtDm8X2nkAtK8Rzh5yXZz8elUDbcz0nNAaWz3CCDSegsYntQWbzD05yJ/jwoGGpb1Pp+PGHoZTZe+6zeu0BML+DrJO49rql0xovnYyjSHgjrw84ioONEDL1tUpPFALLsenYItU6VBZRAmWTW1cTaT2fIod38C5Rl4QpC90RYL87UgRJO8r+7RUfY16aIK6kbRnXfmlhaS1baWg5Ko9mAnBtVr6Sf/jkzvdbWu/rtWbOKrmnzgJ8xGbtmMP8DfvNSDb/FvVu3nLLOsbGMlPm66dGMDf9kKyGHpFgt2W6qHjEDdnWUB52Tq26dwLGg8X/hqC0mYGicihDfc42KD4ThsbnbsdDBvnCDVdbYwOPsB3Ox2lRFwE4Vw+9niHvcGcfu+3Ch8ul4kxTXTW1pcgCoQaW0+bG1YW+5e+BWHZ6m508dFvfNBVL3mqf+Z+64rXyQ845LWseNY1OEpDeHZhoQwaWrQZ2kgC5ooIjbOItm9Ze/JidNIF3WMXKTTyhcKu9uN/Jpd8XAcS72/OtJqpZxQo+Rks/uhEqDal9tOa9hFWM+HuVXp5I6fczGJuxGDinSm8n6DY5Nu5lRpgIlFNXO6RY+GztSAEydHiGrVQh2BQvoHVhRI6i60my88/zT6ohIRejLENe8sVAcINYYJQYAQ=="),
+                },
+            },
+        ),
+        Flushed(
+            ConversationEvent {
+                timestamp: 2020-01-01 0:00:00.0 +00,
+                kind: ChatResponse(
+                    Message {
+                        message: "I ran the tool with `bar` set to `\"foo\"` and left `foo` at its default. It failed with the error: **\"the disk is full.\"**\n\nThe tool didn't run, so I have no output from it. The failure is on the machine's storage, not in the tool's inputs. Freeing some disk space and running it again should work. I can retry once you've done that.",
+                    },
+                ),
+                metadata: {},
+            },
+        ),
+        Finished(
+            Completed,
+        ),
+    ],
+]

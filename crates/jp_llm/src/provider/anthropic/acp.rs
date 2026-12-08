@@ -4,10 +4,13 @@
 //! directory.
 //! JP never reads Claude Code's credential files.
 
+#[cfg(test)]
+use std::path::{Path, PathBuf};
 use std::{
     env, fmt, fs, io,
     process::{ExitStatus, Stdio},
     str::{self, Utf8Error},
+    sync::Arc,
     time::Duration,
 };
 
@@ -23,6 +26,8 @@ use crate::{
     credential::AccountIdentity,
     error::StreamError,
     model::{ModelDetails, ReasoningDetails},
+    query::{ChatQuery, QueryContext},
+    stream::EventStream,
 };
 
 mod cassette;
@@ -35,9 +40,61 @@ mod transcript;
 mod transport;
 mod usage;
 
+#[cfg(test)]
+pub(super) use cassette::recording_login;
 use rpc::RpcError;
 use schema::{SessionConfigId, SessionConfigSelectOption};
-pub(super) use transport::stream;
+
+/// The Claude Code installation a provider sends subscription requests through.
+///
+/// The default is the adapter on `PATH`.
+#[derive(Debug, Clone)]
+pub(super) struct Runtime(Arc<dyn transport::Connector>);
+
+impl Default for Runtime {
+    fn default() -> Self {
+        Self(Arc::new(transport::Installed))
+    }
+}
+
+impl Runtime {
+    /// Verify the adapter/runtime pair and that `login` serves subscription
+    /// requests.
+    pub(super) async fn inspect(&self, login: Option<&Utf8Path>) -> Result<(), Error> {
+        self.0.inspect(login).await
+    }
+
+    /// Send `query` through Claude Code under `login`.
+    ///
+    /// See [`transport::stream`].
+    pub(super) fn stream(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+        context: QueryContext,
+        login: Option<Utf8PathBuf>,
+    ) -> crate::error::Result<EventStream> {
+        transport::stream(model, query, context, login, self.0.clone())
+    }
+}
+
+#[cfg(test)]
+impl Runtime {
+    /// The installed adapter, with every connection recorded into `cassette`.
+    pub(super) fn recording(cassette: PathBuf) -> Self {
+        Self(Arc::new(cassette::Record(cassette)))
+    }
+
+    /// Answers from the connections recorded in `cassette`, in order, without
+    /// spawning anything.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the cassette is missing or malformed.
+    pub(super) fn replaying(cassette: &Path) -> Result<Self, String> {
+        cassette::Replay::open(cassette).map(|replay| Self(Arc::new(replay)))
+    }
+}
 
 /// A failure in the Claude Code subscription flow.
 #[derive(Debug, thiserror::Error)]

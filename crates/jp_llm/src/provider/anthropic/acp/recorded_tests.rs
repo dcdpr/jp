@@ -19,7 +19,6 @@
 //! the JP MCP Host.
 
 use std::{
-    collections::BTreeMap,
     env, fmt,
     sync::{Arc, Mutex},
     time::Duration,
@@ -33,7 +32,6 @@ use jp_conversation::{
     event::{ChatRequest, ChatResponse, ConversationEvent},
     thread::ThreadBuilder,
 };
-use jp_credentials::{CATEGORY_LLM, CredentialSecret, CredentialStore, PROVIDER_ANTHROPIC};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tracing::{
@@ -50,37 +48,16 @@ use uuid::Uuid;
 
 use super::{
     Error,
-    cassette::{self, Framed, Recorded},
-    inspect, model_details, options,
-    schema::agent_method,
-    served_models,
+    cassette::{self, Framed, Recorded, recorded_session, recording_login},
+    inspect, model_details, options, served_models,
     transcript::PreparedRequest,
-    transport::{self, NativeArtifact, Transport},
+    transport::{self, Connection, NativeArtifact},
 };
 use crate::{
     error::{StreamError, StreamErrorKind},
     event::{Event, EventPart, FinishReason},
     query::{ChatQuery, QueryContext},
 };
-
-/// Return the Claude Code login directory to use when recording fixtures.
-///
-/// Picks the lexicographically first subscription profile registered via `jp
-/// provider llm auth login anthropic`.
-/// Returns `None` if no subscription profile is registered, falling back to
-/// Claude Code's default login.
-pub(super) fn recording_login() -> Option<Utf8PathBuf> {
-    let document = CredentialStore::file_default().ok()?.load().ok()?;
-    document
-        .profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC)?
-        .iter()
-        .filter_map(|(name, credential)| match &credential.secret {
-            CredentialSecret::External { directory } => Some((name, directory)),
-            _ => None,
-        })
-        .min_by_key(|(name, _)| *name)
-        .map(|(_, directory)| directory.clone())
-}
 
 /// Test-only observer of the production diagnostic event, never conversation
 /// metadata.
@@ -163,13 +140,6 @@ pub(super) fn context() -> QueryContext {
     }
 }
 
-/// Mode-specific inputs to `transport::drive` (live vs. replayed).
-struct Connection {
-    artifact: NativeArtifact,
-    environment: BTreeMap<String, String>,
-    transport: Box<dyn Transport>,
-}
-
 /// Run one conversation and return the usage the runtime reported.
 async fn conversation(
     policy: CachePolicy,
@@ -247,18 +217,6 @@ fn live(
             }),
         }
     }
-}
-
-/// The session the recording resumed, when it resumed one.
-///
-/// Read back out of the `session/load` JP sent, which is the only place the id
-/// appears before the agent starts answering.
-fn recorded_session(script: &[Framed]) -> Option<Uuid> {
-    script
-        .iter()
-        .find(|entry| entry.message["method"] == json!(agent_method::SESSION_LOAD))
-        .and_then(|entry| entry.message["params"]["sessionId"].as_str())
-        .and_then(|id| id.parse().ok())
 }
 
 /// Answer from one recorded connection, touching neither the network nor the
