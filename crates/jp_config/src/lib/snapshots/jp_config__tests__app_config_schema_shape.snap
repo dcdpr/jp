@@ -474,6 +474,7 @@ conversation: ConversationConfig
       format: "ask" | "allow" | null
       result?: "allow" | "ask" | "edit" | "skip"
       run: "ask" | "allow" | "edit" | "skip"
+      size_threshold?: int | string
       style: DisplayStyleConfig
         error: ErrorStyleConfig
           inline_results: "off" | "full" | string | null
@@ -858,6 +859,7 @@ conversation: ConversationConfig
                       tool_choice?: "auto" | "none" | "required" | string | null
           result: "allow" | "ask" | "edit" | "skip" | null
           run: "ask" | "allow" | "edit" | "skip" | null
+          size_threshold: int | string | null
           source: string(/^(builtin|local)(\..+)?$|^(mcp|plugin\.command)\.[^.]+(\..+)?$/)
           style:
             |: DisplayStyleConfig
@@ -1248,6 +1250,7 @@ conversation: ConversationConfig
                         tool_choice?: "auto" | "none" | "required" | string | null
             result: "allow" | "ask" | "edit" | "skip" | null
             run: "ask" | "allow" | "edit" | "skip" | null
+            size_threshold: int | string | null
             source: string(/^(builtin|local)(\..+)?$|^(mcp|plugin\.command)\.[^.]+(\..+)?$/)
             style:
               |: DisplayStyleConfig

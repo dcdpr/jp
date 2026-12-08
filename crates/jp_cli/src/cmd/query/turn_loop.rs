@@ -467,6 +467,9 @@ async fn drive_turn(
                     tool_coordinator
                         .set_execution(execution)
                         .map_err(Error::McpHost)?;
+                    // Update per request: a credential switch mid-turn can
+                    // move the turn to a route with a different ceiling.
+                    tool_coordinator.set_response_ceiling(started.tool_response_ceiling);
                     let raw_stream = started.events;
                     let raw_stream = match stream_retry.idle_timeout() {
                         Some(idle) => with_idle_timeout(raw_stream, idle),

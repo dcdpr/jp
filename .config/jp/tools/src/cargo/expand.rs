@@ -4,12 +4,6 @@ use jp_process::{ProcessOutput, ProcessRunner, SystemProcessRunner};
 use super::{CHECKSUM_FRESHNESS_ENV, MAX_DIAGNOSTIC_BYTES};
 use crate::util::{ToolResult, truncate};
 
-/// Cap for expanded source.
-///
-/// Larger than [`MAX_DIAGNOSTIC_BYTES`]: expanded macro output is the payload
-/// the caller asked for, not incidental noise.
-const MAX_EXPANDED_BYTES: usize = 100_000;
-
 pub(crate) async fn cargo_expand(
     root: &Utf8Path,
     rustflags: &str,
@@ -68,11 +62,7 @@ fn cargo_expand_impl<R: ProcessRunner>(
         .into());
     }
 
-    Ok(format!(
-        "```rust\n{}\n```\n",
-        truncate(stdout.trim(), MAX_EXPANDED_BYTES)
-    )
-    .into())
+    Ok(format!("```rust\n{}\n```\n", stdout.trim()).into())
 }
 
 #[cfg(test)]

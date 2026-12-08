@@ -52,6 +52,57 @@ fn provider_at(server: &MockServer) -> Anthropic {
     Anthropic::with_credential(&config, Credential::ApiKey("test-key".to_owned()))
 }
 
+fn provider_with_flow(flow: SubscriptionFlow) -> Anthropic {
+    let mut config = jp_config::providers::llm::LlmProviderConfig::default().anthropic;
+    config.subscription_flow = flow;
+    Anthropic::with_credential(&config, Credential::ApiKey("test-key".to_owned()))
+}
+
+fn model_served_by_subscription(subscription: bool) -> ModelDetails {
+    ModelDetails {
+        subscription: Some(subscription),
+        ..ModelDetails::empty((PROVIDER, "claude-sonnet-5").try_into().unwrap())
+    }
+}
+
+// Claude Code replaces a result longer than `anthropic/maxResultSizeChars` with
+// a file the model cannot read, so the ceiling an ACP request reports must match
+// the value advertised to Claude Code.
+#[test]
+fn the_acp_route_caps_tool_responses_at_the_size_it_advertises() {
+    let provider = provider_with_flow(SubscriptionFlow::Acp);
+    let model = model_served_by_subscription(true);
+
+    let metadata = Provider::mcp_tool_metadata(&provider, &model);
+    let stream = acp_query_stream(Box::pin(stream::empty()));
+
+    assert_eq!(
+        metadata,
+        Map::from_iter([("anthropic/maxResultSizeChars".into(), 500_000.into())])
+    );
+    let advertised = metadata["anthropic/maxResultSizeChars"].as_u64().unwrap();
+    assert_eq!(
+        stream.tool_response_ceiling,
+        Some(ByteSize::from_bytes(advertised))
+    );
+}
+
+#[test]
+fn the_api_route_advertises_no_result_size() {
+    let provider = provider_with_flow(SubscriptionFlow::Acp);
+    let model = model_served_by_subscription(false);
+
+    assert_eq!(Provider::mcp_tool_metadata(&provider, &model), Map::new());
+}
+
+#[test]
+fn the_direct_subscription_flow_advertises_no_result_size() {
+    let provider = provider_with_flow(SubscriptionFlow::Direct);
+    let model = model_served_by_subscription(true);
+
+    assert_eq!(Provider::mcp_tool_metadata(&provider, &model), Map::new());
+}
+
 #[test(tokio::test)]
 async fn a_failed_model_lookup_falls_back_to_the_table() {
     let server = MockServer::start_async().await;
