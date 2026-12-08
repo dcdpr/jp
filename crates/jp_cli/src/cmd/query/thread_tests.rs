@@ -4,9 +4,8 @@ use super::*;
 
 /// Every section comes from `assistant.system_prompt_sections` or
 /// `assistant.instructions`.
-/// A section added on top of those, such as one that depends on whether a tool
-/// is enabled, would change the system prompt of a running conversation without
-/// a change to its config.
+/// Any implicit section (such as one conditional on enabled tools) would change
+/// the system prompt of a running conversation without a config change.
 #[test]
 fn build_sections_returns_only_the_configured_sections_by_position() {
     let mut assistant = AppConfig::new_test().assistant;

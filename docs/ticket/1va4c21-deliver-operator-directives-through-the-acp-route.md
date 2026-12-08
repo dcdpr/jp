@@ -63,9 +63,9 @@ only creating it in-process, is the first thing to test.
 
 The ACP route appends `TOOL_NAME_NOTE` to the system prompt only while it
 advertises tools (`acp/transcript.rs`, `system_prompt`).
-The note appears and disappears in the same request as the advertised tool set
-goes from empty to non-empty, so it costs no reasoning the tool change does not
-already cost.
-Whatever this ticket does with tool changes has to carry the note with them: a
-route that appends tool changes and keeps the note conditional still rewrites
-the system prompt.
+The note is added or removed on the same request where the advertised tool set
+transitions between empty and non-empty, so it does not invalidate any replayed
+reasoning beyond what the tool change itself invalidates.
+When this ticket moves tool changes into appended directives, it must handle
+`TOOL_NAME_NOTE` as well; leaving the note conditional in the system prompt
+would still rewrite the prompt prefix.

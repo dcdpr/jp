@@ -50,7 +50,7 @@ instruction to trigger a tool call).
 - **Date**: 2026-12-08T15:12:33Z
 
 T-1zgv8kv removed the `Tool Usage` section: `build_sections` returns only the
-sections and instructions of the config.
+configured sections and instructions.
 That settles the second question under Decide, and the instruction quoted above
 is gone from every request.
 

@@ -1263,9 +1263,9 @@ async fn a_client_stop_taken_between_phases_ends_the_turn_as_stopped() {
     );
 }
 
-/// A turn that offers a tool sends the provider the configured sections and
-/// nothing else, so enabling or disabling tools never changes the system
-/// content of a request.
+/// A turn with tools enabled sends only the configured sections to the
+/// provider, so enabling or disabling tools does not change the request's
+/// system content.
 #[tokio::test]
 async fn a_turn_that_offers_a_tool_sends_only_the_configured_sections() {
     let tmp = tempdir().unwrap();
