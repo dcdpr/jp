@@ -154,8 +154,10 @@ What the recordings show:
   That recording is not kept: the header no longer reaches a model without
   preserved thinking.
 
-Not verified against the API: that `input_transformations` sits at the top level
-of the `message_delta` event after a mid-stream fallback.
-No recording had a fallback, and none of their `message_delta` events carries
-the array.
-If it sits elsewhere, the entries of such a response are not logged.
+The list a `message_delta` carries after a mid-stream fallback is never logged.
+The provider ends a response at its `fallback` block, before that
+`message_delta` arrives.
+JP names no fallback models in its requests, deliberately: the user picks the
+next model after a refusal.
+No recording had a fallback, so where Anthropic puts the array in that event is
+not verified; the fork reads it at the event's top level.

@@ -324,8 +324,8 @@ Rejected: it puts one provider's wire format in the conversation.
 The config deltas, the recorded attachments, and the events are enough to build
 the same request again.
 
-**An empty default for `beta_headers`.** Rejected: the fix would be off until
-each user finds the headers.
+**Requiring users to opt in through `beta_headers`.** Rejected: the fix would be
+off until each user finds the headers.
 
 **The headers in the default of `beta_headers`.** Rejected: a configured list
 replaces a default, and a conversation stores its list, so the fix would be off

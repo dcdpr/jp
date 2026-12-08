@@ -3065,10 +3065,13 @@ fn map_content_start(
 
 /// Convert a `fallback` block into a refusal finish reason.
 ///
-/// JP never switches models mid-request.
-/// When the provider hands a response to a fallback model, the request ends as
-/// a refusal from the requested model and names the suggested fallback model in
-/// the explanation.
+/// JP never switches models mid-request, and names no fallback models in its
+/// requests.
+/// This is deliberate: when the requested model declines, the user decides
+/// which model to try next, rather than JP or the provider deciding for them.
+/// When the provider hands a response to a fallback model anyway, the request
+/// ends as a refusal from the requested model and names the suggested fallback
+/// model in the explanation.
 fn fallback_refusal(fallback: &types::Fallback) -> FinishReason {
     FinishReason::Refused {
         category: fallback

@@ -19,7 +19,9 @@ use serde_json::from_slice;
 use tokio::{io::AsyncReadExt as _, process::Command, time::timeout};
 use tracing::{debug, warn};
 
-use super::{BETWEEN_TOOLS_THINKING, MODEL_OVERRIDES, model_overrides};
+use super::{
+    BETWEEN_TOOLS_THINKING, MODEL_OVERRIDES, block_binding::PRESERVED_THINKING, model_overrides,
+};
 use crate::{
     credential::AccountIdentity,
     error::StreamError,
@@ -510,6 +512,12 @@ pub(super) fn model_details(name: &Name) -> ModelDetails {
         }
         if overrides.between_tools {
             model.features.push(BETWEEN_TOOLS_THINKING);
+        }
+        // The request this route builds carries no `block_binding`, but a
+        // credential switch mid-turn sends the rest of the turn over HTTP with
+        // these same details.
+        if overrides.preserved_thinking {
+            model.features.push(PRESERVED_THINKING);
         }
     }
 

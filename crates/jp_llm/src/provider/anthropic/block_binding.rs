@@ -90,6 +90,8 @@ pub(super) fn set_prefix_mismatch_behavior(
 /// `message_start` carries the list for the request.
 /// After a mid-stream fallback, `message_delta` carries the list that replaces
 /// it.
+/// The provider ends the response at a `fallback` block, before that
+/// `message_delta` arrives, so it does not read the replacement list.
 pub(super) fn input_transformations(event: &MessagesStreamEvent) -> Option<&[InputTransformation]> {
     match event {
         MessagesStreamEvent::MessageStart { message, .. } => {
