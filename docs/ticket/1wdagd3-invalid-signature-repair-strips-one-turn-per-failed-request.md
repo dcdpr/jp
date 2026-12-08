@@ -7,6 +7,7 @@
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
 - **Label**: type=follow-up
+- **Parent**: T-1xt7t6v
 
 `anthropic/thinking_repair.rs` repairs three rejections of a replayed `thinking`
 block.

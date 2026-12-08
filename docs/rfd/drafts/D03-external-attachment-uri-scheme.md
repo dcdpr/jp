@@ -124,7 +124,7 @@ than the `source` field on workspace-internal attachments.
 
 The `external:` scheme marks a resource as a static snapshot in the blob store
 with no source to re-resolve or refresh from.
-Calling [RFD 065]'s `refresh_resource` tool on an `external:` URI returns an
+Calling the `add_attachment` tool ([RFD 145]) on an `external:` URI returns an
 error because the original file may have moved, been deleted, or never existed
 on the current machine.
 
@@ -258,3 +258,4 @@ and external resources at a glance.
 [RFD 065]: ../065-typed-resource-model-for-attachments.md
 [RFD 066]: ../066-content-addressable-blob-store.md
 [RFD 067]: ../067-resource-deduplication-for-token-efficiency.md
+[RFD 145]: ../145-built-in-add_attachment-tool.md
