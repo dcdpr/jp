@@ -10,6 +10,9 @@ use crate::{
     model::id::{ModelIdOrAliasConfig, PartialModelIdOrAliasConfig},
 };
 
+#[path = "duration_field_tests.rs"]
+mod duration_field_tests;
+
 #[path = "list_strategy_tests.rs"]
 mod list_strategy_tests;
 

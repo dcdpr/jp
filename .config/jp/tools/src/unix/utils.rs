@@ -12,8 +12,8 @@ use crate::{
 };
 
 const ALLOWED_UTILS: &[&str] = &[
-    "base64", "bc", "date", "file", "head", "jq", "nl", "now", "shasum", "sleep", "sort", "tail",
-    "touch", "uname", "uniq", "uuidgen", "wc",
+    "base64", "bc", "date", "diff", "file", "head", "jq", "nl", "now", "shasum", "sleep", "sort",
+    "tail", "touch", "uname", "uniq", "uuidgen", "wc",
 ];
 
 /// The longest `sleep` this tool will wait.
@@ -99,8 +99,14 @@ fn unix_utils_impl<R: ProcessRunner>(
         status,
     } = runner.run_with_opts(&program, &arg_refs, &ctx.root, &opts)?;
 
+    // Trailing whitespace on the last line of stdout can be content (a blank
+    // context line in a unified diff is a single space), so only the final
+    // line terminator is dropped.
+    let stdout = stdout.strip_suffix('\n').unwrap_or(&stdout);
+    let stdout = stdout.strip_suffix('\r').unwrap_or(stdout);
+
     let output = CommandOutput {
-        stdout: truncate(stdout.trim_end(), MAX_OUTPUT_BYTES),
+        stdout: truncate(stdout, MAX_OUTPUT_BYTES),
         stderr: truncate(stderr.trim_end(), MAX_OUTPUT_BYTES),
         status: status.to_string(),
     };
@@ -310,7 +316,8 @@ fn scan_fragment(
 /// - Per-util extra paths — e.g. timezone data for `date`.
 ///
 /// Utilities in [`WRITE_UTILS`] additionally get write access to the workspace
-/// root.
+/// root, and some utilities may read and write the temp files they create (see
+/// [`temp_file_pattern`]).
 /// Everything else (writes, network, `/Users`, `/tmp`, `/home`, etc.) is
 /// denied.
 fn sandbox_profile(
@@ -369,6 +376,12 @@ fn sandbox_profile(
         profile.push_str(&format!("\n(allow file-write*\n{write_subpaths})"));
     }
 
+    if let Some(pattern) = temp_file_pattern(util) {
+        profile.push_str(&format!(
+            "\n(allow file-read* file-write*\n    (regex #\"{pattern}\"))"
+        ));
+    }
+
     Ok(Some(profile))
 }
 
@@ -379,6 +392,21 @@ fn extra_read_paths(util: &str) -> &'static [&'static str] {
         // Timezone data for correct local time display.
         "date" => &["/var/db/timezone", "/private/var/db/timezone"],
         _ => &[],
+    }
+}
+
+/// Seatbelt regex for temporary files a utility creates at a hardcoded path.
+///
+/// Apple's `diff` copies any non-regular-file operand (such as stdin via `-`)
+/// into a `mkstemp` file at `/tmp/diff.XXXXXXXX`, unlinks it, and reads the
+/// copy back.
+/// The path is hardcoded in the binary, so `TMPDIR` does not relocate it.
+/// Because `/tmp` is a symlink to `/private/tmp` and Seatbelt matches canonical
+/// paths, the regex targets `/private/tmp`.
+fn temp_file_pattern(util: &str) -> Option<&'static str> {
+    match util {
+        "diff" => Some(r"^/private/tmp/diff\.[A-Za-z0-9]+$"),
+        _ => None,
     }
 }
 

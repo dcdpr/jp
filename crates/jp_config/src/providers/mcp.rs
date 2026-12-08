@@ -13,7 +13,10 @@ use crate::{
     },
     internal::merge::ordered_vec_with_strategy,
     partial::{ToPartial, partial_opt, partial_opt_config},
-    types::vec::MergeableVec,
+    types::{
+        duration::{DurationUnit, deserialize_secs, duration_input_shapes},
+        vec::MergeableVec,
+    },
 };
 
 /// MCP provider configuration.
@@ -155,12 +158,14 @@ pub struct StdioConfig {
     /// handshake.
     ///
     /// Defaults to `60`.
+    /// Accepts a number of seconds or a duration such as `"5m"`.
     /// The window covers everything from spawning the command to the server
     /// answering the MCP `initialize` request.
     /// Increase it for servers that do expensive work on startup, such as
     /// compiling from source.
     /// Set to 0 to wait indefinitely (no timeout).
-    #[setting(default = 60)]
+    #[setting(default = 60, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub startup_timeout_secs: u32,
 }
 
@@ -177,7 +182,9 @@ impl AssignKeyValue for PartialStdioConfig {
             }
             _ if kv.p("checksum") => self.checksum.assign(kv)?,
             "optional" => self.optional = kv.try_some_bool()?,
-            "startup_timeout_secs" => self.startup_timeout_secs = kv.try_some_u32()?,
+            "startup_timeout_secs" => {
+                self.startup_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
+            }
             _ => return missing_key(&kv),
         }
 

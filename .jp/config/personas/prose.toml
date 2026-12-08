@@ -36,7 +36,7 @@ reasoning.window.rows = 6
 name = "Prose Editor"
 
 [assistant.model]
-id = "google/gemini-4-argon"
+id = "neon"
 parameters.reasoning.effort = "medium"
 
 [assistant.system_prompt]

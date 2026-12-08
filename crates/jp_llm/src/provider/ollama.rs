@@ -6,7 +6,7 @@ use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::tool_choice::ToolChoice,
     model::id::{ModelIdConfig, Name, ProviderId},
-    providers::llm::ollama::OllamaConfig,
+    providers::llm::ollama::{KeepAlive as KeepAliveConfig, OllamaConfig},
 };
 use jp_conversation::{
     ConversationStream,
@@ -248,7 +248,6 @@ fn map_event(
     events
 }
 
-#[expect(clippy::too_many_lines)]
 fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessageRequest, bool)> {
     let ChatQuery {
         thread,
@@ -341,33 +340,14 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
     // This can be used to force Ollama to use a larger context window then the
     // one determined based on the machine's resources.
     if let Some(context_window) = parameters
-        .other
-        .get("context_window")
+        .parameter("context_window")
         .and_then(|v| v.as_u64())
     {
         options = options.num_ctx(context_window);
     }
 
-    if let Some(keep_alive) = parameters.other.get("keep_alive").and_then(|v| v.as_str()) {
-        let unit = keep_alive
-            .chars()
-            .last()
-            .filter(char::is_ascii_alphabetic)
-            .unwrap_or('m');
-
-        let value = keep_alive
-            .chars()
-            .take_while(char::is_ascii_alphanumeric)
-            .collect::<String>();
-
-        request = request.keep_alive(KeepAlive::Until {
-            time: value.parse::<u64>().unwrap_or(5),
-            unit: match unit {
-                's' => TimeUnit::Seconds,
-                'h' => TimeUnit::Hours,
-                _ => TimeUnit::Minutes,
-            },
-        });
+    if let Some(keep_alive) = config.providers.llm.ollama.keep_alive_secs {
+        request = request.keep_alive(map_keep_alive(keep_alive));
     }
 
     request = request.options(options);
@@ -388,6 +368,18 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
     }
 
     Ok((request, is_structured))
+}
+
+/// Converts JP's [`KeepAliveConfig`] to the Ollama API [`KeepAlive`] value.
+const fn map_keep_alive(keep_alive: KeepAliveConfig) -> KeepAlive {
+    match keep_alive {
+        KeepAliveConfig::Forever => KeepAlive::Indefinitely,
+        KeepAliveConfig::Unload => KeepAlive::UnloadOnCompletion,
+        KeepAliveConfig::Secs(time) => KeepAlive::Until {
+            time,
+            unit: TimeUnit::Seconds,
+        },
+    }
 }
 
 impl TryFrom<&OllamaConfig> for Ollama {
