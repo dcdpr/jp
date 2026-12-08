@@ -134,6 +134,52 @@ stability, repeated SDK message IDs, runtime helper totals, configuration
 mapping, and unchanged model-visible history across native bookkeeping changes.
 The live test does not qualify arbitrary tool inventories or tool-result sizes.
 
+## Context switches
+
+JP launches Claude Code with environment variables that keep Claude Code's own
+additions out of the model request (`CONTEXT_SWITCHES` in
+`crates/jp_llm/src/provider/anthropic/acp/options.rs`).
+Some are undocumented, so a runtime bump can stop honoring one without any
+error.
+Check each of them when the pinned runtime changes:
+
+- `CLAUDE_CODE_MODEL_CAPABILITIES=-mid_conv_system`: run
+  `a_follow_up_turn_reads_the_previous_turn_from_cache` with `RECORD=1`.
+- `CLAUDE_CODE_SILENT_TURN_REMINDER=0`: check by hand, as below.
+
+The silent-turn reminder fires only on a run of tool-calling steps with no
+visible text, and the live tests above run without tools, so neither catches
+it.
+The check needs a control run, because the threshold is a server flag
+(`tengu_hushed_lark`, five steps by default) and the reminder may not fire at
+all.
+A JP build cannot be the control: it always sends the switch, and the same
+variable set in the shell does not override it.
+
+1. From the repository root, run the pinned runtime directly on a task of seven
+   silent reads:
+
+   ```sh
+   claude-agent-acp --cli -p "Read Cargo.toml, justfile, README.md, deny.toml, bacon.toml, .clippy.toml and .rustfmt.toml, one tool call per step and no text between the calls. Then reply with each file's line count."
+   ```
+
+   The newest session transcript under `projects/` in the login's config
+   directory must hold at least one `silent_turn_reminder` record.
+   If it holds none, the check proves nothing; stop here.
+2. Run the same task through JP, with the login pinned so an auth fallback
+   cannot write the transcript under another login:
+
+   ```sh
+   JP_DEBUG=1 jp query --auth <login> -n -E -t fs_read_file "<the same task>"
+   ```
+
+   Take the transcript path from the trace log's `Keeping the derived Claude
+   transcript` line rather than the newest file on disk.
+   It must hold no `silent_turn_reminder` record.
+
+`CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS` set in the shell does not reliably
+lower the threshold for a JP run, so do not use it to force the reminder.
+
 ## Subscription observations
 
 Record plan usage immediately before and after a controlled run, with other
