@@ -137,12 +137,19 @@ pub struct AnthropicConfig {
     #[setting(default = true)]
     pub chain_on_max_tokens: bool,
 
-    /// Any optional headers to enable beta features.
+    /// Extra beta features to enable, sent as the `anthropic-beta` header.
     ///
-    /// See: <https://docs.anthropic.com/en/api/beta-headers>
+    /// Defaults to an empty list.
+    /// JP adds the beta headers its own requests depend on, such as the one for
+    /// fast mode, so those are not listed here.
     ///
-    /// To find out which beta headers are available, see:
-    /// <https://docs.anthropic.com/en/release-notes/api>
+    /// ```toml
+    /// [providers.llm.anthropic]
+    /// beta_headers = ["interleaved-thinking-2025-05-14"]
+    /// ```
+    ///
+    /// See <https://platform.claude.com/docs/en/api/beta-headers> for the
+    /// headers Anthropic accepts.
     #[setting(
         default = MergeableVec::default(),
         partial_via = MergeableVec::<String>,

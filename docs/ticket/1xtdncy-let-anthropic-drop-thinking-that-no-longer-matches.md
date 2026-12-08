@@ -1,6 +1,6 @@
 # Let Anthropic drop thinking that no longer matches
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-05
 - **Label**: domain=llm
@@ -36,17 +36,16 @@ The response lists each dropped block in `input_transformations`.
   thinking to a model with preserved thinking sends `drop_block`.
   Recorded tests send `error`, so a test that changes an earlier part of a
   request fails with Anthropic's 400.
-- **The header is in the default of `providers.llm.anthropic.beta_headers`.** JP
-  sends `block_binding` only when the list holds the header, the way
-  `BetaFeatures` gates the other beta features.
-  A list set in a config file is added to the default (`vec_with_strategy`
-  appends), so a user's own headers keep it.
-  A list with `strategy = "replace"` drops it, and JP then sends no
-  `block_binding`.
+- **JP sends the header itself.** A request that carries `block_binding` adds
+  `thinking-binding-controls-2026-08-01` to its own betas, as a fast-mode
+  request does with its header.
+  The header is not in `providers.llm.anthropic.beta_headers`, and no setting
+  turns it off.
 - **A dropped block is logged, not printed.** The notice stays for the repair of
   a rejected request.
-- **The models** are the seven with preserved thinking, by a flag in the
-  Anthropic model override table.
+- **The models** are the ones the Anthropic model override table flags as having
+  preserved thinking: Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, and Haiku 5.5.
+  Mythos 5.2 and 5.1 are not in the table.
 
 ## Where
 
@@ -56,18 +55,17 @@ The response lists each dropped block in `input_transformations`.
 - `BetweenTools` and `Disabled` must not carry it: sending `block_binding` with
   thinking off is a 400 on every model.
   T-0q1k0j4 covers those requests.
-- `beta_headers` is sent by the client (`anthropic/http.rs`), with every request
-  and for every model.
-  If a model without preserved thinking refuses the header, send it per request
-  to the seven models instead, as `apply_service_tier` does for fast mode.
+- `create_request` adds the header to the betas of a request that carries
+  `block_binding`.
+  The client (`anthropic/http.rs`) merges them with `beta_headers`.
 - `apply_service_tier` adds `fast-mode-2026-02-01` to one request with
   `builder.betas`.
   A fast-mode request has to carry both headers.
-- The subscription route builds its request with `create_request` too, from the
-  same list (`acp/transcript.rs`).
+- The subscription route builds its request with `create_request` too
+  (`acp/transcript.rs`).
   Claude Code sends that request, so it gets no `block_binding`.
-- The field's doc comment is the user's documentation: it names the default
-  headers, what each turns on, and how to drop one.
+- The doc comment of `beta_headers` is the user's documentation: it says that JP
+  adds the headers its own requests depend on.
 - The `async-anthropic` fork has neither `block_binding` on
   `ExtendedThinking::Adaptive` nor `input_transformations` on `MessageStart`.
 - `map_event` ignores `MessageStart`.
@@ -82,20 +80,19 @@ The response lists each dropped block in `input_transformations`.
 
 ## Work
 
-- [ ] Add `block_binding` and `input_transformations` to the fork
-- [ ] Add the header to the default of `beta_headers`, and rewrite the field's
-      doc comment
-- [ ] Test that a list from a config file keeps the default, and that `strategy
-      = "replace"` drops it
-- [ ] Record a request with the header to a model without preserved thinking,
-      and one with `speed: fast`
-- [ ] Send `drop_block` on adaptive requests to the seven models, and let a test
-      choose `error`
-- [ ] Log `input_transformations`
-- [ ] Record on Fable 5.2: a request after an edited earlier message is
+- [x] Add `block_binding` and `input_transformations` to the fork
+- [x] Add the header to each request that carries `block_binding`, and rewrite
+      the doc comment of `beta_headers`
+- [x] Test that a request without `block_binding` gets no header, and that a
+      fast-mode request carries both
+- [x] Record a request with `speed: fast`
+- [x] Send `drop_block` on adaptive requests to the flagged models, and let a
+      test choose `error`
+- [x] Log `input_transformations`
+- [x] Record on Fable 5.2: a request after an edited earlier message is
       answered, and lists the dropped blocks
-- [ ] Record on Opus 5.5 or Sonnet 5.5 with `error`: the same edit draws the 400
-- [ ] Record a model switch from Fable 5.2 to Opus 5.5: the earlier thinking is
+- [x] Record on Opus 5.5 or Sonnet 5.5 with `error`: the same edit draws the 400
+- [x] Record a model switch from Fable 5.2 to Opus 5.5: the earlier thinking is
       listed as dropped
 
 Sources:
@@ -103,3 +100,62 @@ Sources:
 - https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
 - https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/fix-bound-to-a-different-conversation
 - https://platform.claude.com/docs/en/build-with-claude/preserved-thinking
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T17:46:18Z
+
+Implemented and recorded on 2026-12-08.
+
+The description above is rewritten to match.
+It had put the header in the default of `beta_headers`, and named seven models.
+
+- **The header is not configuration.** A default in `beta_headers` is replaced
+  by any configured list (`FillDefaults`), and a conversation stores its list,
+  so the header would have been missing for every user with a header of their
+  own and for every existing conversation.
+  Keeping the default under a configured list was built and taken out again: it
+  made this the one list whose default survives being set.
+  `create_request` now adds the header to each request that carries
+  `block_binding`, so `beta_headers` keeps its empty default.
+- **Five models carry the flag, not seven.** Claude Mythos 5.2 and 5.1 are not
+  in the override table: every active entry needs the capabilities `/v1/models`
+  reported, and the recorded listing has no Mythos model.
+  They keep the repair of a rejected request.
+- **Every recorded Anthropic test sends `error`**, through the API and
+  subscription test routes.
+  A test names `drop_block` to get the production setting.
+- **A list that says `replace` keeps saying it.** Found on the way, and not
+  needed by this ticket any more.
+  `vec_with_strategy` returned a plain list when a later layer appended to a
+  list that said `replace`.
+  It now returns `replace [a, b]` for `replace [a]` followed by `append [b]`.
+  This holds for every list merged with `vec_with_strategy`: a `replace` inside
+  an `extends` tree, followed by an append in the same tree, also replaces the
+  layers below that tree.
+  `map_with_strategy` and `string_with_strategy` still forget `replace` the same
+  way.
+
+What the recordings show:
+
+- `drop_block` on Fable 5.2, after an edited earlier message: answered, with
+  `thinking_dropped` / `prefix_binding_mismatch` for `messages.3.content.0`.
+  The thinking before the edit is not listed.
+- `error` on Opus 5.5, same edit: the 400, naming `messages.3.content.0`.
+- Fable 5.2 to Opus 5.5 with `error`: answered, with `thinking_dropped` /
+  `model_binding_mismatch` for `messages.1.content.0`.
+  A block from another model draws no error under `error`.
+- A `speed: fast` request on Fable 5.2 is accepted with both beta headers.
+- Haiku 4.5 and Opus 5 accepted the header, with an empty
+  `input_transformations`.
+  That recording is not kept: the header no longer reaches a model without
+  preserved thinking.
+
+Not verified against the API: that `input_transformations` sits at the top level
+of the `message_delta` event after a mid-stream fallback.
+No recording had a fallback, and none of their `message_delta` events carries
+the array.
+If it sits elsewhere, the entries of such a response are not logged.

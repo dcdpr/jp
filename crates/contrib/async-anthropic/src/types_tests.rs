@@ -72,3 +72,145 @@ async fn test_from_str() {
 
     assert_eq!(message.text(), Some("Hello world!".to_string()));
 }
+
+#[test]
+fn adaptive_thinking_serializes_a_block_binding_only_when_set() {
+    let bound = ExtendedThinking::Adaptive {
+        display: Some(ThinkingDisplay::Summarized),
+        block_binding: Some(ThinkingBlockBinding {
+            prefix_mismatch_behavior: PrefixMismatchBehavior::DropBlock,
+        }),
+    };
+
+    assert_eq!(
+        serde_json::to_value(bound).unwrap(),
+        json!({
+            "type": "adaptive",
+            "display": "summarized",
+            "block_binding": { "prefix_mismatch_behavior": "drop_block" }
+        })
+    );
+
+    // Sending `block_binding` without the beta header is a 400, so an unset
+    // one must leave no key behind.
+    let unbound = ExtendedThinking::Adaptive {
+        display: None,
+        block_binding: None,
+    };
+
+    assert_eq!(
+        serde_json::to_value(unbound).unwrap(),
+        json!({ "type": "adaptive" })
+    );
+}
+
+#[test]
+fn prefix_mismatch_error_serializes_as_error() {
+    let binding = ThinkingBlockBinding {
+        prefix_mismatch_behavior: PrefixMismatchBehavior::Error,
+    };
+
+    assert_eq!(
+        serde_json::to_value(binding).unwrap(),
+        json!({ "prefix_mismatch_behavior": "error" })
+    );
+}
+
+#[test]
+fn message_start_carries_input_transformations() {
+    let event = json!({
+        "type": "message_start",
+        "message": {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-opus-5-5",
+            "content": [],
+            "input_transformations": [{
+                "type": "thinking_dropped",
+                "path": "messages.1.content.0",
+                "reason": "prefix_binding_mismatch"
+            }]
+        }
+    });
+
+    let MessagesStreamEvent::MessageStart { message, .. } = serde_json::from_value(event).unwrap()
+    else {
+        panic!("expected a message_start event");
+    };
+
+    assert_eq!(
+        message.input_transformations,
+        Some(vec![InputTransformation {
+            kind: "thinking_dropped".to_owned(),
+            reason: Some("prefix_binding_mismatch".to_owned()),
+            path: Some("messages.1.content.0".to_owned()),
+        }])
+    );
+}
+
+#[test]
+fn message_start_without_the_beta_has_no_input_transformations() {
+    let event = json!({
+        "type": "message_start",
+        "message": {
+            "id": "msg_1",
+            "role": "assistant",
+            "model": "claude-opus-5-5",
+            "content": []
+        }
+    });
+
+    let MessagesStreamEvent::MessageStart { message, .. } = serde_json::from_value(event).unwrap()
+    else {
+        panic!("expected a message_start event");
+    };
+
+    assert_eq!(message.input_transformations, None);
+}
+
+#[test]
+fn message_delta_carries_input_transformations() {
+    let event = json!({
+        "type": "message_delta",
+        "delta": { "stop_reason": "end_turn" },
+        "input_transformations": [{
+            "type": "thinking_dropped",
+            "path": "messages.3.content.0",
+            "reason": "model_binding_mismatch"
+        }]
+    });
+
+    let MessagesStreamEvent::MessageDelta {
+        input_transformations,
+        ..
+    } = serde_json::from_value(event).unwrap()
+    else {
+        panic!("expected a message_delta event");
+    };
+
+    assert_eq!(
+        input_transformations,
+        Some(vec![InputTransformation {
+            kind: "thinking_dropped".to_owned(),
+            reason: Some("model_binding_mismatch".to_owned()),
+            path: Some("messages.3.content.0".to_owned()),
+        }])
+    );
+}
+
+// Anthropic adds entry types over time and asks clients to ignore the ones
+// they do not know, so an entry of an unknown shape must still deserialize.
+#[test]
+fn an_unknown_input_transformation_deserializes() {
+    let entry = json!({ "type": "something_new", "detail": { "count": 2 } });
+
+    assert_eq!(
+        serde_json::from_value::<InputTransformation>(entry).unwrap(),
+        InputTransformation {
+            kind: "something_new".to_owned(),
+            reason: None,
+            path: None,
+        }
+    );
+}

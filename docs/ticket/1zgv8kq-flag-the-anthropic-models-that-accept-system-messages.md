@@ -20,9 +20,7 @@ Needs nothing else.
 
 - [ ] Add `mid_conversation_system` to the model override table for the eleven
       models RFD D71 names, and copy it into `ModelDetails::features`
-- [ ] Add `inline-tools-2026-09-15` to the default of
-      `providers.llm.anthropic.beta_headers`, and name it in the field's doc
-      comment
-- [ ] Record a request with the header to a model without the flag
-- [ ] Test that a model without the flag, and a `beta_headers` list without the
-      header, get the current state
+- [ ] Test that a model without the flag gets the current state
+
+The `inline-tools-2026-09-15` header is not part of this ticket.
+JP adds it to the requests that depend on it, which T-1zgv8ks builds.

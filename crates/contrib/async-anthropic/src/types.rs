@@ -123,12 +123,55 @@ pub enum ExtendedThinking {
     Adaptive {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         display: Option<ThinkingDisplay>,
+        /// Requires the `thinking-binding-controls-2026-08-01` beta.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        block_binding: Option<ThinkingBlockBinding>,
     },
     /// No up-front thinking; the model still writes short progress updates
     /// between tool calls, returned as `thinking` blocks.
     ///
     /// Takes no other field, and is rejected at `xhigh` or `max` effort.
     BetweenTools,
+}
+
+/// How the API treats replayed `thinking` blocks, per request.
+///
+/// See:
+/// <https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks#preserved-thinking-controls>
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ThinkingBlockBinding {
+    pub prefix_mismatch_behavior: PrefixMismatchBehavior,
+}
+
+/// What the API does with a replayed `thinking` block when the `system`,
+/// `tools`, or messages before it differ from when the block was produced.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PrefixMismatchBehavior {
+    /// Reject the request with a 400 that names the first failing block.
+    Error,
+    /// Omit the failing blocks from this request and answer.
+    DropBlock,
+}
+
+/// A change the API made to, or allowed in, the thinking blocks of a request.
+///
+/// `kind` and `reason` are open sets: Anthropic adds values over time, so both
+/// are kept as text.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InputTransformation {
+    /// `thinking_dropped` or `thinking_mismatch_allowed`.
+    #[serde(rename = "type")]
+    pub kind: String,
+
+    /// `prefix_binding_mismatch`, `model_binding_mismatch`, or
+    /// `organization_binding_mismatch`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+
+    /// The block's position in the request, as `messages.N.content.M`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Builder, PartialEq, Default)]
@@ -1152,6 +1195,10 @@ pub enum MessagesStreamEvent {
         delta: MessageDelta,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<Usage>,
+        /// Sent after a mid-stream fallback, and then replaces the list
+        /// `message_start` carried.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input_transformations: Option<Vec<InputTransformation>>,
     },
     MessageStop,
     Ping,
@@ -1168,6 +1215,10 @@ pub struct MessageStart {
     pub stop_sequence: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
+    /// Present with the `thinking-binding-controls-2026-08-01` beta; empty when
+    /// no thinking block was dropped or let through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_transformations: Option<Vec<InputTransformation>>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
