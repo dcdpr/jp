@@ -82,9 +82,11 @@ Each attachment must have the form
 and `;base64`, and a non-empty, padded base64 payload.
 File paths are refused because `signal-cli` would read any file accessible to
 its OS user, whereas inline data only sends bytes the program already has.
-Use `signal-cli` 0.14.9 or later when sending attachments: older versions echo
-the full attachment string, including its base64 payload, in upload error
-messages.
+Use `signal-cli` 0.14.9 or later when sending attachments.
+When an upload fails, older versions put the whole attachment, base64 data
+included, in the JSON-RPC error response, which `signal-filter` passes back to
+the program; a program that logs error responses then stores the file in its
+log.
 
 A refused request never reaches the command and is answered with a JSON-RPC
 error carrying its `id`.
@@ -104,6 +106,9 @@ Because `signal-cli` can log sender identifiers at its default verbosity, run it
 with `--scrub-log` to mask phone numbers, account UUIDs, and group IDs.
 Note that `--scrub-log` does not mask file paths, and `signal-cli` logs the path
 of an attachment it fails to save, which includes the original file extension.
+At trace verbosity (`-vv` or more), `signal-cli` logs every request in full,
+including message text and attachment data, and `--scrub-log` does not mask
+them; keep trace logging off when sending private files.
 
 ## Process lifecycle
 

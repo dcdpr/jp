@@ -357,10 +357,23 @@ fn is_media_type(value: &str) -> bool {
 
 /// Returns whether `value` is a non-empty `filename` parameter value.
 ///
-/// Rejects `;`, `,`, and `=` (which alter how `signal-cli` splits the URI) and
-/// control characters (which terminate its match early).
+/// Rejects `;`, `,`, and `=` (which alter how `signal-cli` splits the URI),
+/// control characters (which terminate its match early), and a `%` not followed
+/// by two hex digits (which `signal-cli` fails to percent-decode).
 fn is_filename(value: &str) -> bool {
+    /// Hex digits that follow `%` in a percent-escape.
+    const ESCAPE_DIGITS: usize = 2;
+
+    let bytes = value.as_bytes();
+    let escapes_are_valid = bytes.iter().enumerate().all(|(index, &byte)| {
+        byte != b'%'
+            || bytes
+                .get(index + 1..=index + ESCAPE_DIGITS)
+                .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+    });
+
     !value.is_empty()
+        && escapes_are_valid
         && !value
             .chars()
             .any(|c| c.is_control() || matches!(c, ';' | ',' | '='))

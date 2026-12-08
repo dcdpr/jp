@@ -177,6 +177,11 @@ fn an_attachment_that_is_not_a_base64_data_uri_is_refused() {
         r#"["data:image/jpeg;filename=a=b.jpg;base64,QQ=="]"#,
         r#"["data:image/jpeg;filename=a\nb.jpg;base64,QQ=="]"#,
         r#"["data:image/jpeg;filename=a.jpg;filename=b.jpg;base64,QQ=="]"#,
+        // `signal-cli` fails to percent-decode these, and 0.14.8 and older then
+        // open the whole value as a file path.
+        r#"["data:image/jpeg;filename=50%.jpg;base64,QQ=="]"#,
+        r#"["data:image/jpeg;filename=a%zz.jpg;base64,QQ=="]"#,
+        r#"["data:image/jpeg;filename=a%2;base64,QQ=="]"#,
         "[1]",
         r#"{"uri":"data:image/jpeg;base64,QQ=="}"#,
     ] {
