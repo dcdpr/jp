@@ -385,9 +385,7 @@ async fn local_tool_rejects_scalar_enum_on_array_parameter() {
         .insert("bear_note_create".to_owned(), tool);
     let config = app.conversation.tools.get("bear_note_create").unwrap();
 
-    let error = resolve_tool("bear_note_create", &config, &Client::new(IndexMap::new()))
-        .await
-        .unwrap_err();
+    let error = resolve_tool("bear_note_create", &config, &Listings::new()).unwrap_err();
 
     assert_eq!(
         error.to_string(),
@@ -731,9 +729,14 @@ async fn test_tool_definitions_forced_tool_drops_locked_off() {
     let mcp_client = Client::new(IndexMap::new());
 
     // Forcing the toggleable OFF tool keeps it in the definitions.
-    let defs = tool_definitions(cfg.conversation.tools.iter(), &mcp_client, Some("off_tool"))
-        .await
-        .expect("tool definitions resolve");
+    let defs = tool_definitions(
+        cfg.conversation.tools.iter(),
+        &mcp_client,
+        Some("off_tool"),
+        |_| {},
+    )
+    .await
+    .expect("tool definitions resolve");
     assert!(
         defs.iter().any(|d| d.name == "off_tool"),
         "a forced toggleable OFF tool must be kept"
@@ -744,6 +747,7 @@ async fn test_tool_definitions_forced_tool_drops_locked_off() {
         cfg.conversation.tools.iter(),
         &mcp_client,
         Some("locked_off_tool"),
+        |_| {},
     )
     .await
     .expect("tool definitions resolve");
@@ -785,6 +789,7 @@ async fn tool_with_an_unresolvable_schema_is_skipped() {
         cfg.conversation.tools.iter(),
         &Client::new(IndexMap::new()),
         None,
+        |_| {},
     )
     .await
     .expect("a broken tool must not fail the query");
@@ -1317,6 +1322,7 @@ async fn forced_tool_with_an_unresolvable_schema_still_errors() {
         cfg.conversation.tools.iter(),
         &Client::new(IndexMap::new()),
         Some("broken_tool"),
+        |_| {},
     )
     .await
     .unwrap_err();

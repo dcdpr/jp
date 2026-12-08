@@ -46,7 +46,8 @@ pub fn from_config(
 
 /// Apply configured overrides to a schema declared by an MCP server.
 ///
-/// The server's document is preserved, including any `$defs` block.
+/// The server's document is preserved, including any `$defs` block, except that
+/// a `true` subschema is written as the equivalent `{}`.
 /// An override may narrow a parameter, but may not contradict the type the
 /// server declared.
 ///
@@ -59,6 +60,10 @@ pub fn with_overrides(
     source: &Value,
     overrides: &IndexMap<String, ToolParameterConfig>,
 ) -> Result<Value, Error> {
+    let mut source = source.clone();
+    expand_true_subschemas(&mut source);
+    let source = &source;
+
     let mut schema = source.as_object().cloned().unwrap_or_default();
     let source_required = required_names(source);
 
@@ -93,6 +98,44 @@ pub fn with_overrides(
     schema.insert("type".to_owned(), Value::String("object".to_owned()));
 
     Ok(Value::Object(schema))
+}
+
+/// Rewrite every `true` subschema of `node` as `{}`.
+///
+/// Both accept any value.
+/// `{}` is the form JP validates and providers accept; `true` is what schemars
+/// emits for a `serde_json::Value` field.
+/// `additionalProperties` is left alone: there `true` is the usual spelling,
+/// and it is read as a flag rather than as a schema.
+fn expand_true_subschemas(node: &mut Value) {
+    let Some(object) = node.as_object_mut() else {
+        return;
+    };
+
+    for (key, value) in object.iter_mut() {
+        match key.as_str() {
+            "items" | "not" => expand_subschema(value),
+            "properties" | "patternProperties" | "$defs" | "definitions" => {
+                if let Some(map) = value.as_object_mut() {
+                    map.values_mut().for_each(expand_subschema);
+                }
+            }
+            "anyOf" | "oneOf" | "allOf" | "prefixItems" => {
+                if let Some(list) = value.as_array_mut() {
+                    list.iter_mut().for_each(expand_subschema);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn expand_subschema(value: &mut Value) {
+    if *value == Value::Bool(true) {
+        *value = Value::Object(Map::new());
+    } else {
+        expand_true_subschemas(value);
+    }
 }
 
 fn object_schema(properties: Map<String, Value>, required: Vec<Value>) -> Value {

@@ -17,12 +17,13 @@ pub mod json_schema;
 pub mod result;
 pub mod service;
 mod upstream;
-use std::{fmt, sync::Arc};
+use std::{collections::HashMap, fmt, sync::Arc};
 
 pub use builtin::{BuiltinTool, DynBuiltinTool};
 use camino::Utf8Path;
 pub use command::{AdmittedPlugin, CommandPlugins, PluginInit};
 use command::{CommandToolCall, init_line, parse_plugin_output, plugin_stderr};
+use futures::{StreamExt as _, stream::FuturesUnordered};
 use indexmap::IndexMap;
 use jp_config::conversation::tool::{
     CommandConfig, ToolConfigWithDefaults, ToolSource, style::ParametersStyle,
@@ -37,15 +38,13 @@ use jp_tool::{
 };
 use minijinja::{Environment, ErrorKind as MinijinjaErrorKind, value::ValueKind};
 use result::from_mcp;
+use rmcp::model::Tool;
 use serde_json::{Error as JsonError, Map, Value, json};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, trace, warn};
 use upstream::{UpstreamResult, decode_result, replace_envelope};
 
-use crate::{
-    Client,
-    id::{McpServerId, McpToolId},
-};
+use crate::{Client, Error as McpError, id::McpServerId};
 
 /// Build trusted execution context for local templates and upstream MCP
 /// metadata.
@@ -1098,15 +1097,22 @@ pub fn is_offered(name: &str, config: &ToolConfigWithDefaults, forced_tool: Opti
 ///
 /// A locked-off tool (`state = false`, `allow_toggle = never`) is the
 /// exception: it is always dropped, even when named by `forced_tool`.
+///
+/// Each MCP server backing an offered tool is listed once, all of them
+/// concurrently.
+/// `listing` is called with the servers still being listed, sorted by name:
+/// before the first request, then each time a server answers, the last time
+/// with none left.
+/// It is not called when no MCP server backs an offered tool.
 pub async fn tool_definitions(
     configs: impl Iterator<Item = (&str, ToolConfigWithDefaults)>,
     mcp_client: &Client,
     forced_tool: Option<&str>,
+    mut listing: impl FnMut(&[McpServerId]),
 ) -> Result<Vec<ToolDefinition>, ToolError> {
-    let mut definitions = Vec::new();
+    let mut offered = Vec::new();
 
     for (name, config) in configs {
-        let forced = forced_tool.is_some_and(|f| f == name);
         if !is_offered(name, &config, forced_tool) {
             continue;
         }
@@ -1126,11 +1132,20 @@ pub async fn tool_definitions(
             }
         }
 
+        offered.push((name, config));
+    }
+
+    let listings = list_servers(&offered, mcp_client, &mut listing).await;
+
+    let mut definitions = Vec::with_capacity(offered.len());
+    for (name, config) in offered {
+        let forced = forced_tool.is_some_and(|f| f == name);
+
         // A tool JP cannot describe to the provider is dropped rather than
         // failing the query, matching the unavailable-server case above. A tool
         // the caller named explicitly is the exception: silently omitting it
         // would leave `tool_choice` pointing at a tool the provider never saw.
-        let definition = match resolve_tool(name, &config, mcp_client).await {
+        let definition = match resolve_tool(name, &config, &listings) {
             Ok(definition) => definition,
             Err(error) if !forced => {
                 warn!(
@@ -1148,11 +1163,61 @@ pub async fn tool_definitions(
     Ok(definitions)
 }
 
+/// The tools each MCP server lists, by server name, or the error listing it
+/// failed with.
+type Listings = HashMap<String, Result<Vec<Tool>, Arc<McpError>>>;
+
+/// List every MCP server that backs one of the `offered` tools, once each.
+///
+/// The servers are listed concurrently; `listing` is told which are still
+/// pending, as [`tool_definitions`] describes.
+async fn list_servers(
+    offered: &[(&str, ToolConfigWithDefaults)],
+    mcp_client: &Client,
+    listing: &mut impl FnMut(&[McpServerId]),
+) -> Listings {
+    let mut pending = offered
+        .iter()
+        .filter_map(|(_, config)| match config.source() {
+            ToolSource::Mcp { server, .. } => Some(McpServerId::new(server)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    pending.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    pending.dedup();
+
+    let mut listings = Listings::new();
+    if pending.is_empty() {
+        return listings;
+    }
+    listing(&pending);
+
+    let mut requests = pending
+        .iter()
+        .cloned()
+        .map(|server| async move {
+            trace!(%server, "Listing tools of MCP server.");
+            let tools = mcp_client.tools(&server).await.map_err(Arc::new);
+            (server, tools)
+        })
+        .collect::<FuturesUnordered<_>>();
+
+    while let Some((server, tools)) = requests.next().await {
+        pending.retain(|id| id != &server);
+        listing(&pending);
+        listings.insert(server.as_str().to_owned(), tools);
+    }
+
+    listings
+}
+
 /// Resolve a single tool definition and its documentation.
-async fn resolve_tool(
+///
+/// An MCP tool is looked up in `listings`, which must hold its server.
+fn resolve_tool(
     name: &str,
     config: &ToolConfigWithDefaults,
-    mcp_client: &Client,
+    listings: &Listings,
 ) -> Result<ToolDefinition, ToolError> {
     let path = format!("conversation.tools.{name}.parameters");
     let definition = match config.source() {
@@ -1164,7 +1229,7 @@ async fn resolve_tool(
             parameters: json_schema::from_config(&path, config.parameters())?,
         },
         ToolSource::Mcp { server, tool } => {
-            resolve_mcp_tool(server, name, tool.as_deref(), config, mcp_client).await?
+            resolve_mcp_tool(server, name, tool.as_deref(), config, listings)?
         }
     };
 
@@ -1173,24 +1238,25 @@ async fn resolve_tool(
     Ok(definition)
 }
 
-/// Resolve an MCP tool: fetch from server, merge config overrides, auto-split
-/// descriptions into summary + detail.
-async fn resolve_mcp_tool(
+/// Resolve an MCP tool: find it in its server's listing, merge config
+/// overrides, auto-split descriptions into summary + detail.
+fn resolve_mcp_tool(
     server: &str,
     name: &str,
     source_name: Option<&str>,
     config: &ToolConfigWithDefaults,
-    mcp_client: &Client,
+    listings: &Listings,
 ) -> Result<ToolDefinition, ToolError> {
-    let mcp_tool = {
-        trace!(server = %server, tool = %name, "Fetching tool from MCP server");
-
-        let server_id = McpServerId::new(server);
-        mcp_client
-            .get_tool(&McpToolId::new(source_name.unwrap_or(name)), &server_id)
-            .await
-            .map_err(|error| ToolError::McpGetToolError(Box::new(error)))
-    }?;
+    let source_name = source_name.unwrap_or(name);
+    let mcp_tool = match listings.get(server) {
+        Some(Ok(tools)) => tools
+            .iter()
+            .find(|tool| tool.name == source_name)
+            .ok_or_else(|| Arc::new(McpError::UnknownTool(source_name.to_owned()))),
+        Some(Err(error)) => Err(Arc::clone(error)),
+        None => Err(Arc::new(McpError::UnknownServer(McpServerId::new(server)))),
+    }
+    .map_err(|error| ToolError::McpGetToolError(Box::new(error)))?;
 
     let user_overrides = config.parameters();
 

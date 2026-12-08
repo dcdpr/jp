@@ -102,6 +102,43 @@ mod from_config {
 mod with_overrides {
     use super::*;
 
+    /// `true` is JSON Schema for "any value", the same as `{}`, and is what
+    /// schemars emits for a `serde_json::Value` field.
+    /// JP reads, validates, and sends `{}`, so the server's `true` becomes `{}`
+    /// wherever a subschema goes, and the tool is offered rather than dropped
+    /// as malformed.
+    #[test]
+    fn a_true_subschema_reads_as_an_empty_one() {
+        let source = json!({
+            "type": "object",
+            "properties": {
+                "lines": { "type": "array", "items": true },
+                "value": true,
+                "either": { "anyOf": [true, { "type": "string" }] },
+                "map": { "type": "object", "additionalProperties": true }
+            },
+            "$defs": { "Any": true }
+        });
+
+        let schema = with_overrides("tools.demo.parameters", &source, &IndexMap::new()).unwrap();
+
+        assert_eq!(
+            schema,
+            json!({
+                "type": "object",
+                "properties": {
+                    "lines": { "type": "array", "items": {} },
+                    "value": {},
+                    "either": { "anyOf": [{}, { "type": "string" }] },
+                    "map": { "type": "object", "additionalProperties": true }
+                },
+                "$defs": { "Any": {} },
+                "required": []
+            })
+        );
+        validate("tools.demo.parameters", &schema).unwrap();
+    }
+
     /// The server's document is the source of truth: anything the override does
     /// not speak to survives untouched, `$defs` included.
     #[test]

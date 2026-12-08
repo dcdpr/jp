@@ -253,6 +253,33 @@ pub struct InquiryConfig {
     /// the main assistant uses.
     #[setting(nested)]
     pub assistant: AssistantConfig,
+
+    /// What to do when the inquiry model cannot be reached.
+    ///
+    /// - `assistant`: ask the main assistant model instead (the default).
+    /// - `fail`: fail the tool call that asked the question.
+    ///
+    /// Either way the model and the error are logged as a warning.
+    /// Applies when the model's provider cannot be set up (a missing API key),
+    /// when its details cannot be looked up (an unknown model, a lapsed login),
+    /// or when the request fails after its retries.
+    /// An answer the model gives in the wrong shape is not retried elsewhere.
+    /// Questions that set their own model fall back to the main assistant model
+    /// too.
+    #[setting(default)]
+    pub on_error: InquiryOnError,
+}
+
+/// What to do when the inquiry model cannot be reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ConfigEnum)]
+#[config(rename_all = "snake_case", serde_as_string)]
+pub enum InquiryOnError {
+    /// Ask the main assistant model instead.
+    #[default]
+    Assistant,
+
+    /// Fail the tool call that asked the question.
+    Fail,
 }
 
 impl AssignKeyValue for PartialInquiryConfig {
@@ -260,6 +287,7 @@ impl AssignKeyValue for PartialInquiryConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             _ if kv.p("assistant") => self.assistant.assign(kv)?,
+            "on_error" => self.on_error = kv.try_some_from_str()?,
             _ => return missing_key(&kv),
         }
 
@@ -271,6 +299,7 @@ impl PartialConfigDelta for PartialInquiryConfig {
     fn delta(&self, next: Self) -> Self {
         Self {
             assistant: self.assistant.delta(next.assistant),
+            on_error: delta_opt(self.on_error.as_ref(), next.on_error),
         }
     }
 
@@ -281,6 +310,12 @@ impl PartialConfigDelta for PartialInquiryConfig {
                 &path(prefix, "assistant"),
                 unsets,
             ),
+            on_error: delta_opt_at(
+                &path(prefix, "on_error"),
+                self.on_error.as_ref(),
+                next.on_error,
+                unsets,
+            ),
         }
     }
 }
@@ -289,14 +324,18 @@ impl FillDefaults for PartialInquiryConfig {
     fn fill_from(self, defaults: Self) -> Self {
         Self {
             assistant: self.assistant.fill_from(defaults.assistant),
+            on_error: self.on_error.or(defaults.on_error),
         }
     }
 }
 
 impl ToPartial for InquiryConfig {
     fn to_partial(&self) -> Self::Partial {
+        let defaults = Self::Partial::default();
+
         Self::Partial {
             assistant: self.assistant.to_partial(),
+            on_error: partial_opt(&self.on_error, defaults.on_error),
         }
     }
 }

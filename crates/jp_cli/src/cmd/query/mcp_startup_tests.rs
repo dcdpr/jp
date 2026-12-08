@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use jp_config::{
     AppConfig,
     conversation::tool::{PartialEnableConfig, PartialToolConfig},
@@ -14,18 +12,30 @@ use tokio::sync::broadcast;
 use super::*;
 
 #[test]
-fn status_names_a_single_server() {
+fn starting_status_names_a_single_server() {
     assert_eq!(
-        status(&[McpServerId::new("bookworm")]),
-        "MCP server bookworm"
+        starting_status(&[McpServerId::new("bookworm")]),
+        "Starting MCP server bookworm"
     );
 }
 
 #[test]
-fn status_counts_and_lists_several_servers() {
+fn starting_status_counts_and_lists_several_servers() {
     assert_eq!(
-        status(&[McpServerId::new("bookworm"), McpServerId::new("grizzly")]),
-        "2 MCP servers (bookworm, grizzly)"
+        starting_status(&[McpServerId::new("bookworm"), McpServerId::new("grizzly")]),
+        "Starting 2 MCP servers (bookworm, grizzly)"
+    );
+}
+
+#[test]
+fn listing_status_names_the_servers_still_listing() {
+    assert_eq!(
+        listing_status(&[McpServerId::new("moneybird")]),
+        "Listing tools of MCP server moneybird"
+    );
+    assert_eq!(
+        listing_status(&[McpServerId::new("bookworm"), McpServerId::new("moneybird")]),
+        "Listing tools of 2 MCP servers (bookworm, moneybird)"
     );
 }
 
@@ -118,7 +128,8 @@ async fn drains_all_startups() {
         McpServerId::new("grizzly"),
     ]);
 
-    let skipped = await_mcp_servers(startup, immediate_config(), Arc::new(printer))
+    let skipped = McpWait::claim(&printer, &immediate_config())
+        .wait_for_startup(startup)
         .await
         .expect("all startups succeed");
 
@@ -133,7 +144,8 @@ async fn propagates_startup_error() {
     joins.spawn(async { Err(jp_mcp::Error::UnknownServer(McpServerId::new("bookworm"))) });
     let (startup, _lines) = startup_set(joins, vec![McpServerId::new("bookworm")]);
 
-    let error = await_mcp_servers(startup, immediate_config(), Arc::new(printer))
+    let error = McpWait::claim(&printer, &immediate_config())
+        .wait_for_startup(startup)
         .await
         .expect_err("a failed required server must fail the wait");
 
@@ -143,7 +155,7 @@ async fn propagates_startup_error() {
 #[tokio::test(flavor = "multi_thread")]
 async fn shows_and_clears_the_timer_line() {
     let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
-    let printer = Arc::new(printer.with_terminal(TerminalCapability::interactive(Some(80))));
+    let printer = printer.with_terminal(TerminalCapability::interactive(Some(80)));
 
     // Hold the startup window open until the test releases it, so the timer
     // is guaranteed to tick while the server is still "starting".
@@ -155,11 +167,8 @@ async fn shows_and_clears_the_timer_line() {
     });
     let (startup, _lines) = startup_set(joins, vec![McpServerId::new("bookworm")]);
 
-    let wait = tokio::spawn(await_mcp_servers(
-        startup,
-        immediate_config(),
-        printer.clone(),
-    ));
+    let wait = McpWait::claim(&printer, &immediate_config());
+    let wait = tokio::spawn(async move { wait.wait_for_startup(startup).await });
 
     // Let a few ticks land before releasing the startup.
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -177,6 +186,44 @@ async fn shows_and_clears_the_timer_line() {
     assert!(
         chrome.ends_with("\r\x1b[K"),
         "finishing the wait must leave the line cleared.\nChrome:\n{chrome}"
+    );
+}
+
+/// Listing a server's tools can take longer than starting it, over HTTP most of
+/// all, so the same row stays up and says what the turn is waiting on now.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_row_follows_the_servers_from_starting_to_listing() {
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = printer.with_terminal(TerminalCapability::interactive(Some(80)));
+
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let mut joins = tokio::task::JoinSet::new();
+    joins.spawn(async move {
+        release_rx.await.ok();
+        Ok(Startup::Ready(McpServerId::new("moneybird")))
+    });
+    let (startup, _lines) = startup_set(joins, vec![McpServerId::new("moneybird")]);
+
+    let wait = McpWait::claim(&printer, &immediate_config());
+    let starting = tokio::spawn(async move {
+        wait.wait_for_startup(startup)
+            .await
+            .expect("startup succeeds");
+        wait
+    });
+    wait_for_frame(&err, "⏱ Starting MCP server moneybird…").await;
+    release_tx.send(()).expect("wait task is still running");
+    let wait = starting.await.expect("task did not panic");
+
+    wait.show_listing(&[McpServerId::new("moneybird")]);
+    wait_for_frame(&err, "⏱ Listing tools of MCP server moneybird…").await;
+    drop(wait);
+    printer.flush();
+
+    let chrome = err.lock();
+    assert!(
+        chrome.ends_with("\r\x1b[K"),
+        "dropping the wait must leave the line cleared.\nChrome:\n{chrome}"
     );
 }
 
@@ -245,9 +292,8 @@ fn skipped_server_report_skips_disabled_tools() {
 #[tokio::test(flavor = "multi_thread")]
 async fn shows_server_stderr_while_it_starts() {
     let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
-    let printer = Arc::new(
-        printer.with_terminal(TerminalCapability::interactive(Some(80)).with_rows(Some(24))),
-    );
+    let printer =
+        printer.with_terminal(TerminalCapability::interactive(Some(80)).with_rows(Some(24)));
 
     let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
     let mut joins = tokio::task::JoinSet::new();
@@ -257,11 +303,8 @@ async fn shows_server_stderr_while_it_starts() {
     });
     let (startup, lines) = startup_set(joins, vec![McpServerId::new("bookworm")]);
 
-    let wait = tokio::spawn(await_mcp_servers(
-        startup,
-        windowed_config(),
-        printer.clone(),
-    ));
+    let wait = McpWait::claim(&printer, &windowed_config());
+    let wait = tokio::spawn(async move { wait.wait_for_startup(startup).await });
 
     lines
         .send((McpServerId::new("bookworm"), "Compiling serde".to_owned()))
@@ -288,9 +331,8 @@ async fn shows_server_stderr_while_it_starts() {
 #[tokio::test(flavor = "multi_thread")]
 async fn window_lines_are_labelled_once_two_servers_contribute() {
     let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
-    let printer = Arc::new(
-        printer.with_terminal(TerminalCapability::interactive(Some(80)).with_rows(Some(24))),
-    );
+    let printer =
+        printer.with_terminal(TerminalCapability::interactive(Some(80)).with_rows(Some(24)));
 
     let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
     let mut joins = tokio::task::JoinSet::new();
@@ -303,11 +345,8 @@ async fn window_lines_are_labelled_once_two_servers_contribute() {
         McpServerId::new("grizzly"),
     ]);
 
-    let wait = tokio::spawn(await_mcp_servers(
-        startup,
-        windowed_config(),
-        printer.clone(),
-    ));
+    let wait = McpWait::claim(&printer, &windowed_config());
+    let wait = tokio::spawn(async move { wait.wait_for_startup(startup).await });
 
     // Interleaved output from two sources is worse than none unlabelled: it
     // misattributes progress.
@@ -353,7 +392,8 @@ async fn reports_skipped_optional_servers() {
         McpServerId::new("grizzly"),
     ]);
 
-    let skipped = await_mcp_servers(startup, immediate_config(), Arc::new(printer))
+    let skipped = McpWait::claim(&printer, &immediate_config())
+        .wait_for_startup(startup)
         .await
         .expect("an optional failure completes the wait");
 
@@ -366,7 +406,7 @@ async fn reports_skipped_optional_servers() {
 #[tokio::test(flavor = "multi_thread")]
 async fn redraws_as_servers_finish() {
     let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
-    let printer = Arc::new(printer.with_terminal(TerminalCapability::interactive(Some(80))));
+    let printer = printer.with_terminal(TerminalCapability::interactive(Some(80)));
 
     // Two independently-released tasks: releasing `bookworm` first makes
     // `grizzly` the deterministic survivor of the mid-drain redraw.
@@ -386,11 +426,8 @@ async fn redraws_as_servers_finish() {
         McpServerId::new("grizzly"),
     ]);
 
-    let wait = tokio::spawn(await_mcp_servers(
-        startup,
-        immediate_config(),
-        printer.clone(),
-    ));
+    let wait = McpWait::claim(&printer, &immediate_config());
+    let wait = tokio::spawn(async move { wait.wait_for_startup(startup).await });
 
     // Advance on the rendered frames, not the clock: wait until each frame is
     // actually in the buffer before releasing the next server, so a slow timer
@@ -428,12 +465,12 @@ async fn redraws_as_servers_finish() {
 #[test]
 fn line_renders_full_when_it_fits() {
     assert_eq!(
-        line(4.2, Some("MCP server bookworm"), Some(80)),
+        line(4.2, Some("Starting MCP server bookworm"), Some(80)),
         "⏱ Starting MCP server bookworm… 4.2s"
     );
     // Unknown width leaves the line unbounded.
     assert_eq!(
-        line(4.2, Some("MCP server bookworm"), None),
+        line(4.2, Some("Starting MCP server bookworm"), None),
         "⏱ Starting MCP server bookworm… 4.2s"
     );
 }
@@ -444,7 +481,7 @@ fn line_renders_full_when_it_fits() {
 // pins the invariant without depending on when the timer task first ticks.
 #[test]
 fn line_truncation_preserves_timer_suffix() {
-    let long = "MCP server bookworm-with-a-very-long-descriptive-server-name";
+    let long = "Starting MCP server bookworm-with-a-very-long-descriptive-server-name";
     let rendered = line(12.3, Some(long), Some(30));
 
     assert!(
@@ -465,7 +502,7 @@ fn line_truncation_preserves_timer_suffix() {
 // timer rather than a static stub.
 #[test]
 fn line_ultra_narrow_keeps_bounded_timer() {
-    let rendered = line(7.0, Some("MCP server bookworm"), Some(6));
+    let rendered = line(7.0, Some("Starting MCP server bookworm"), Some(6));
 
     assert!(
         display_width(&rendered) <= 6,

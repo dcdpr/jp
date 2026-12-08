@@ -1,6 +1,6 @@
 # The ACP route checks its installation before every call
 
-- **Status**: Todo
+- **Status**: Done
 - **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-11-05
@@ -60,3 +60,29 @@ before the turn's request was sent.
 
 The turn disabled every user tool (`-T`), so no tool could ask an inquiry.
 With lazy initialization, a `-T` turn never builds the inquiry backend.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T20:07:11Z
+
+Fixed together with the slow-startup work.
+
+- `acp::inspect_login` goes through a process-wide `VerifiedLogins`
+  (`acp/verified.rs`), keyed by login directory.
+  A success stands for five minutes, so a long-running host still notices a
+  lapsed login; a failure is never kept.
+  Concurrent callers wait for the check already running.
+  The memo is process-wide rather than per provider, because the turn, its
+  inquiry backend, and the turn-summary task each build their own `Anthropic`
+  instance.
+- `build_inquiry_backend` is synchronous.
+  Providers are still constructed at turn start, so a missing API key fails the
+  turn before it runs, but a model other than the turn's own is looked up
+  (`InquiryModel::deferred`) on the first inquiry that needs it, once.
+  A lookup failure fails that tool call with `InquiryError::ModelLookup` instead
+  of the turn.
+
+The tests are `acp::verified::tests` (counting fake check: once per TTL,
+failures retried, concurrent calls share one check) and
+`turn_loop::tests::inquiry_models_are_looked_up_on_first_use`.

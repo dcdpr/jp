@@ -18,7 +18,7 @@ use std::{
     sync::{Arc, Mutex as SyncMutex, MutexGuard, PoisonError, atomic::Ordering},
 };
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use futures::future::BoxFuture;
 use indexmap::IndexMap;
 use jp_config::conversation::tool::{ToolConfigWithDefaults, ToolsConfig};
@@ -53,7 +53,7 @@ use url::Url;
 
 use self::call::{CallSlot, FanOutHandle, ToolExecutor};
 use super::executor::{CallExecutors, DynExecutor, ExecutorError, ExecutorSource, Review};
-use crate::access::{approvals::ApprovalStore, compile::compile_tool_policy};
+use crate::access::{approvals::ApprovalStore, compile::compile_tool_policies};
 
 /// Where a call's correlation key travels on its MCP request when JP submits it
 /// itself.
@@ -296,25 +296,7 @@ impl TerminalExecutorSource {
         root: Utf8PathBuf,
         metadata: Map<String, Value>,
     ) -> Result<(Self, ExecutionOwner), EndpointError> {
-        let configured = definitions
-            .iter()
-            .filter_map(|definition| {
-                let config = tools.get(&definition.name)?;
-                let access =
-                    compile_tool_policy(config.access(), &root, &approvals).map_err(|error| {
-                        AccessPolicyError {
-                            tool: definition.name.clone(),
-                            source: Arc::new(error),
-                        }
-                    });
-                Some(ConfiguredTool {
-                    definition: definition.clone(),
-                    config,
-                    access,
-                    metadata: metadata.clone(),
-                })
-            })
-            .collect();
+        let configured = configure_tools(definitions, tools, &root, &approvals, &metadata);
         let (service, host) = Service::new(
             configured,
             upstream.clone(),
@@ -350,6 +332,44 @@ impl TerminalExecutorSource {
             router,
         }))
     }
+}
+
+/// Pair each tool definition with its config and compiled access policy.
+///
+/// A definition without a config in `tools` is left out.
+fn configure_tools(
+    definitions: &[ToolDefinition],
+    tools: &ToolsConfig,
+    root: &Utf8Path,
+    approvals: &ApprovalStore,
+    metadata: &Map<String, Value>,
+) -> Vec<ConfiguredTool> {
+    let configs = definitions
+        .iter()
+        .filter_map(|definition| Some((definition, tools.get(&definition.name)?)))
+        .collect::<Vec<_>>();
+    let (policies, warnings) = compile_tool_policies(
+        configs.iter().map(|(_, config)| config.access()),
+        root,
+        approvals,
+    );
+    for warning in warnings {
+        warn!("{warning}");
+    }
+
+    configs
+        .into_iter()
+        .zip(policies)
+        .map(|((definition, config), access)| ConfiguredTool {
+            definition: definition.clone(),
+            access: access.map_err(|error| AccessPolicyError {
+                tool: definition.name.clone(),
+                source: Arc::new(error),
+            }),
+            config,
+            metadata: metadata.clone(),
+        })
+        .collect()
 }
 
 /// Deliver the service's interactions and stderr to the calls they belong to.

@@ -17,7 +17,9 @@ pub struct StreamingConfig {
     /// Progress indicator configuration.
     ///
     /// Shows a waiting indicator while the LLM is processing the request.
-    /// This covers the HTTP round-trip and time-to-first-token.
+    /// This covers the HTTP round-trip and time-to-first-token, and a lookup of
+    /// the model's details that is still running when the query is otherwise
+    /// ready to send.
     #[setting(nested)]
     pub progress: ProgressConfig,
 }

@@ -1,10 +1,10 @@
 //! Reading and validating a tool's parameter schema.
 //!
-//! A tool's parameters are one JSON Schema object, held exactly as its source
-//! declared it.
+//! A tool's parameters are one JSON Schema object, held as its source declared
+//! it.
 //! For an MCP tool that is the server's `inputSchema` with the user's
-//! configured overrides applied; for a local or built-in tool it is generated
-//! from configuration.
+//! configured overrides applied, and any `true` subschema written as `{}`; for
+//! a local or built-in tool it is generated from configuration.
 //! Nothing else rewrites it: adapting a schema to what a given API accepts is
 //! the responsibility of that provider.
 //!

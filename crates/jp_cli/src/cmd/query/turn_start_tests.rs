@@ -18,7 +18,7 @@ use tokio::{
 
 use super::*;
 use crate::{
-    ctx::{ConfiguredProviders, tests::test_support::FixedProvider},
+    ctx::tests::test_support::FixedProvider,
     signals::tests::test_support::{detached_router, test_router},
 };
 
@@ -86,7 +86,9 @@ async fn an_interrupt_during_mcp_startup_stops_the_turn_before_it_runs() {
         // Ctrl-C is how this turn is interrupted, and this test drives that
         // through the router rather than over a channel.
         interrupts: TurnInterrupts::none(),
-        providers: Arc::new(ConfiguredProviders),
+        // The model lookup runs alongside the startup, so it must not finish
+        // either.
+        providers: unanswered_lookup(),
     };
 
     // Registered where the lock is taken, so the press reaches it even though
@@ -174,7 +176,7 @@ async fn a_client_stop_during_mcp_startup_stops_the_turn_before_it_runs() {
         pending_trim: PendingStreamTrim::default(),
         mcp_servers,
         interrupts,
-        providers: Arc::new(ConfiguredProviders),
+        providers: unanswered_lookup(),
     };
 
     let mut reply = client
@@ -238,7 +240,7 @@ async fn a_client_abort_during_mcp_startup_ends_the_turn_as_aborted() {
         &router,
         mcp_servers,
         interrupts,
-        Arc::new(ConfiguredProviders),
+        unanswered_lookup(),
     );
 
     let abort = client.try_send(InterruptAction::Abort).unwrap();
@@ -259,6 +261,68 @@ async fn a_client_abort_during_mcp_startup_ends_the_turn_as_aborted() {
         lock.events().is_empty(),
         "the turn was aborted before its request was appended"
     );
+}
+
+/// The model lookup and MCP startup can each take a network round trip, and
+/// neither needs the other, so the lookup starts without waiting for the
+/// servers.
+///
+/// The server here never finishes starting, so the lookup is only asked if it
+/// runs alongside the startup; the interrupt then ends the turn.
+#[tokio::test]
+async fn the_model_lookup_runs_while_mcp_servers_start() {
+    let tmp = camino_tempfile::tempdir().unwrap();
+    let mut workspace = Workspace::in_memory(tmp.path());
+    let base_config = Arc::new(AppConfig::new_test());
+    let lock = workspace
+        .create_and_lock_conversation(Conversation::default(), Arc::clone(&base_config), None)
+        .unwrap();
+
+    let (_release, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let mut joins = JoinSet::new();
+    joins.spawn(async move {
+        release_rx.await.ok();
+        Ok(Startup::Ready(McpServerId::new("bookworm")))
+    });
+    let (_lines, stderr) = broadcast::channel(1);
+    let mcp_servers = StartupSet {
+        joins,
+        pending: vec![McpServerId::new("bookworm")],
+        stderr,
+    };
+
+    let asked = Arc::new(Notify::new());
+    let provider: Arc<dyn DynProvider> = Arc::new(UnansweredLookup {
+        asked: Arc::clone(&asked),
+    });
+
+    let (router, signals) = test_router();
+    let inputs = turn_inputs(
+        &workspace,
+        base_config,
+        &router,
+        mcp_servers,
+        TurnInterrupts::none(),
+        Arc::new(FixedProvider(provider)),
+    );
+
+    let interrupt = router.turn_interrupt();
+    let press = tokio::spawn(async move {
+        asked.notified().await;
+        signals.interrupt().await;
+    });
+
+    let stream = lock.events().clone();
+    let ending = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        inputs.run(&lock, stream, interrupt),
+    )
+    .await
+    .expect("the model lookup was never asked while the server was starting")
+    .expect("stopping before the turn starts is not an error");
+
+    press.await.unwrap();
+    assert_eq!(ending, TurnEnding::Stopped);
 }
 
 /// Waiting on `asked` ensures MCP startup has already completed and the turn is
@@ -363,6 +427,84 @@ async fn a_client_abort_during_the_model_lookup_ends_the_turn_as_aborted() {
     );
 }
 
+fn test_model() -> ModelDetails {
+    ModelDetails::empty("test/model".parse().unwrap())
+}
+
+/// The lookup row is for a lookup that outlasts the tools; one that finishes
+/// first has nothing to wait on.
+#[tokio::test]
+async fn a_lookup_finished_before_the_tools_shows_no_row() {
+    let (tools_done, tools_ready) = tokio::sync::oneshot::channel::<()>();
+    let tools = async {
+        tools_ready.await.unwrap();
+        Ok("tools")
+    };
+    let lookup = async {
+        tools_done.send(()).unwrap();
+        Ok(test_model())
+    };
+
+    let (tools, model) = tools_and_model(tools, lookup, |_| panic!("no row is wanted"))
+        .await
+        .unwrap();
+
+    assert_eq!(tools, "tools");
+    assert_eq!(model, test_model());
+}
+
+/// Once the tools are ready, a lookup still running is what the turn waits on,
+/// so it gets a row of its own.
+#[tokio::test]
+async fn a_lookup_outlasting_the_tools_shows_its_row() {
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let lookup = async {
+        released.await.unwrap();
+        Ok(test_model())
+    };
+    let mut shown = 0;
+
+    let (tools, model) = tools_and_model(async { Ok("tools") }, lookup, |_| {
+        shown += 1;
+        release.send(()).unwrap();
+        StatusRegion::inert()
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(shown, 1);
+    assert_eq!(tools, "tools");
+    assert_eq!(model, test_model());
+}
+
+/// A failed lookup fails the turn without waiting for its tools.
+#[tokio::test]
+async fn a_failed_lookup_ends_the_wait_at_once() {
+    let tools = future::pending::<Result<()>>();
+    let lookup = async { Err::<ModelDetails, _>(Error::CliConfig("no such model".into())) };
+
+    let error = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tools_and_model(tools, lookup, |_| StatusRegion::inert()),
+    )
+    .await
+    .expect("the error ended the wait; a hang here means it waited for the tools")
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        Error::CliConfig("no such model".into()).to_string()
+    );
+}
+
+#[test]
+fn the_lookup_row_names_the_model() {
+    assert_eq!(
+        lookup_line("anthropic/claude-opus-5-5", 3.25),
+        "⏱ Looking up model anthropic/claude-opus-5-5… 3.2s"
+    );
+}
+
 type LlmResult<T> = std::result::Result<T, LlmError>;
 
 /// Mock provider whose `model_details` call notifies `asked` and then hangs.
@@ -387,6 +529,15 @@ impl jp_llm::Provider for UnansweredLookup {
     ) -> LlmResult<EventStream> {
         unreachable!("the turn never gets past the model lookup")
     }
+}
+
+/// Providers whose model lookup never finishes, for a test that has to end the
+/// turn some other way.
+fn unanswered_lookup() -> Arc<dyn ProviderFactory> {
+    let provider: Arc<dyn DynProvider> = Arc::new(UnansweredLookup {
+        asked: Arc::new(Notify::new()),
+    });
+    Arc::new(FixedProvider(provider))
 }
 
 fn no_mcp_servers() -> StartupSet {

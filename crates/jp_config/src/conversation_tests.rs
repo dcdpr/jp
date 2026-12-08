@@ -114,6 +114,32 @@ fn default_is_ask() {
     assert!(DefaultConversationId::default().is_ask());
 }
 
+/// Falling back to the main model is the default, so an inquiry model that
+/// cannot be reached costs an answer from a pricier model rather than a failed
+/// tool call.
+#[test]
+fn inquiry_on_error_defaults_to_the_assistant() {
+    let config = crate::util::build(crate::PartialAppConfig::new_test()).unwrap();
+
+    assert_eq!(
+        config.conversation.inquiry.on_error,
+        InquiryOnError::Assistant
+    );
+}
+
+#[test]
+fn inquiry_on_error_reads_from_toml_and_cfg() {
+    let partial: PartialConversationConfig =
+        toml::from_str("[inquiry]\non_error = \"fail\"").unwrap();
+    assert_eq!(partial.inquiry.on_error, Some(InquiryOnError::Fail));
+
+    let mut partial = PartialConversationConfig::default();
+    partial
+        .assign(KvAssignment::try_from_cli("inquiry.on_error", "assistant").unwrap())
+        .unwrap();
+    assert_eq!(partial.inquiry.on_error, Some(InquiryOnError::Assistant));
+}
+
 #[test]
 fn deserialize_attachments_dedup_from_toml() {
     // [attachments] with dedup = true and no value key.

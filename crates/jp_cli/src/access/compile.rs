@@ -15,7 +15,6 @@ use jp_config::conversation::tool::access::{AccessConfig, EnvRuleConfig, FsRuleC
 use jp_tool::{
     AccessPolicy, EnvRule, FsRule, canonicalize_workspace_target, lexical_workspace_relative,
 };
-use tracing::warn;
 
 use crate::access::approvals::{ApprovalLookup, ApprovalStore};
 
@@ -136,37 +135,60 @@ pub fn compile_fs(
     Ok(compiled)
 }
 
-/// Compile a tool's `access` config into a runtime [`AccessPolicy`], consulting
-/// the approval store for external targets (trust-on-first-use).
+/// Compile each tool's `access` config into a runtime [`AccessPolicy`],
+/// consulting the approval store for external targets (trust-on-first-use).
 ///
-/// Returns `Ok(None)` when the tool declares no `access` — the tool keeps
+/// Returns one result per entry of `accesses`, in order, and the non-fatal
+/// warnings compilation produced.
+/// Equal configs are compiled once and share their result and warnings: every
+/// tool inheriting `conversation.tools.'*'.access` carries the same config.
+///
+/// An entry is `Ok(None)` when the tool declares no `access`: the tool keeps
 /// unrestricted, workspace-confined access.
 /// A config that fails to compile (a malformed rule path, or `external = true`
-/// resolving inside the workspace) is a hard error: the caller must fail the
-/// tool invocation rather than run it with an unenforced policy.
+/// resolving inside the workspace) is an error: the caller must fail the tool
+/// invocation rather than run it with an unenforced policy.
 /// An empty policy would mean *unrestricted* workspace access, so degrading to
-/// it would silently widen access — the opposite of what the invalid config
+/// it would silently widen access, the opposite of what the invalid config
 /// asked for.
-pub(crate) fn compile_tool_policy(
-    access: Option<&AccessConfig>,
+pub(crate) fn compile_tool_policies<'a>(
+    accesses: impl IntoIterator<Item = Option<&'a AccessConfig>>,
     root: &Utf8Path,
     approvals: &ApprovalStore,
-) -> Result<Option<AccessPolicy>, CompileError> {
-    let Some(config) = access else {
-        return Ok(None);
-    };
+) -> (Vec<Result<Option<AccessPolicy>, CompileError>>, Vec<String>) {
+    let mut compiled: Vec<(&AccessConfig, Result<Option<AccessPolicy>, CompileError>)> = vec![];
+    let mut policies = vec![];
+    let mut warnings = vec![];
 
-    let (policy, warnings) = compile_policy(config, root, |rule_path, candidate| match approvals
-        .lookup(rule_path, candidate)
-    {
-        ApprovalLookup::Approved => ApprovalDecision::Approved,
-        ApprovalLookup::Retargeted { .. } | ApprovalLookup::Unknown => ApprovalDecision::Rejected,
-    })?;
+    for access in accesses {
+        let Some(config) = access else {
+            policies.push(Ok(None));
+            continue;
+        };
 
-    for warning in warnings {
-        warn!("{warning}");
+        if let Some((_, result)) = compiled.iter().find(|(seen, _)| *seen == config) {
+            policies.push(result.clone());
+            continue;
+        }
+
+        let result = compile_policy(config, root, |rule_path, candidate| {
+            match approvals.lookup(rule_path, candidate) {
+                ApprovalLookup::Approved => ApprovalDecision::Approved,
+                ApprovalLookup::Retargeted { .. } | ApprovalLookup::Unknown => {
+                    ApprovalDecision::Rejected
+                }
+            }
+        })
+        .map(|(policy, compile_warnings)| {
+            warnings.extend(compile_warnings);
+            Some(policy)
+        });
+
+        compiled.push((config, result.clone()));
+        policies.push(result);
     }
-    Ok(Some(policy))
+
+    (policies, warnings)
 }
 
 /// Compile a full [`AccessConfig`] into an [`AccessPolicy`].
