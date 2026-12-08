@@ -308,7 +308,7 @@ and truncated sizes:
 Terminal output is unaffected: the tool's `style` settings control how much of
 the original response is shown or linked.
 For visible tools, JP prints a notice to stderr showing how much was sent; a
-tool with `style.hidden = true` is truncated without one:
+tool with `style.hidden = true` is truncated without printing a notice:
 
 ```text
 fs_list_files: sent 256.0 KB of 3.1 MB to the assistant (size_threshold)

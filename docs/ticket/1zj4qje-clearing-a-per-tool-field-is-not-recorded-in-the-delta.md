@@ -46,7 +46,7 @@ Per-tool fields live under a map key (`conversation.tools.<name>.*`), which
 `fields()` does not enumerate, so the sweep never reaches them.
 The same blind spot covers any other map whose entries carry optional scalars.
 
-## The convention, unwritten
+## Unwritten convention
 
 The rule the code follows elsewhere is: a field gets the `_at` form when its
 resolved type is optional.
