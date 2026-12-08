@@ -12,6 +12,7 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
         body_html: "<p>Reply.</p>\n".to_owned(),
         verdict: None,
         pass: None,
+        change: None,
     };
 
     Comment {
@@ -27,6 +28,7 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
             projected: None,
             outdated: false,
             resolved: None,
+            replaced: None,
         },
         excerpt: None,
         body: "Body.".to_owned(),

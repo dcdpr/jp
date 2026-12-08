@@ -92,6 +92,76 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
     );
 }
 
+fn draft_thanks() -> Reply {
+    Reply {
+        role: Role::Reviewer,
+        author: "Jane".to_owned(),
+        created_at: at("2026-11-17T10:05:00Z"),
+        body: "Thanks.".to_owned(),
+        body_html: "<p>Thanks.</p>\n".to_owned(),
+        verdict: None,
+        pass: None,
+        change: None,
+    }
+}
+
+#[test]
+fn a_reply_carries_where_it_says_the_change_was_made() {
+    pinned(
+        &Reply {
+            role: Role::Assistant,
+            author: "jp".to_owned(),
+            created_at: at("2026-11-17T10:04:00Z"),
+            body: "Done.".to_owned(),
+            body_html: "<p>Done.</p>\n".to_owned(),
+            verdict: Some(Verdict::Accept),
+            pass: Some(1),
+            change: Some(ChangeSite {
+                anchor: AnchorView {
+                    version: 3,
+                    path: Some("docs/notes.md".to_owned()),
+                    range: Some("7:12-7:27".to_owned()),
+                    projected: Some(Placed {
+                        version: 3,
+                        range: Some("7:12-7:27".to_owned()),
+                        bytes: Some([90, 105]),
+                    }),
+                    outdated: false,
+                    resolved: None,
+                    replaced: None,
+                },
+                excerpt: Some("every interface".to_owned()),
+            }),
+        },
+        concat!(
+            r#"{"role":"assistant","author":"jp","created_at":"2026-11-17T10:04:00Z","#,
+            r#""body":"Done.","body_html":"<p>Done.</p>\n","verdict":"accept","pass":1,"#,
+            r#""change":{"anchor":{"version":3,"path":"docs/notes.md","range":"7:12-7:27","#,
+            r#""projected":{"version":3,"range":"7:12-7:27","bytes":[90,105]},"outdated":false},"#,
+            r#""excerpt":"every interface"}}"#,
+        ),
+    );
+}
+
+fn completed_pass() -> Pass {
+    Pass {
+        number: 1,
+        author: "Jane".to_owned(),
+        created_at: at("2026-11-17T10:01:00Z"),
+        version: 2,
+        comments: vec![1],
+        message: Some("First half.".to_owned()),
+        conversation: Some("jp-c17629384710".to_owned()),
+        ended: Some(Ended {
+            outcome: Outcome::Completed,
+            at: at("2026-11-17T10:04:00Z"),
+            version: Some(3),
+            error: None,
+            answer: Some("Fixed both.".to_owned()),
+        }),
+    }
+}
+
 #[test]
 fn a_detail_carries_versions_passes_and_placed_comments() {
     pinned(
@@ -109,22 +179,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                 ]),
             }],
             conversation: Some("jp-c17629384710".to_owned()),
-            passes: vec![Pass {
-                number: 1,
-                author: "Jane".to_owned(),
-                created_at: at("2026-11-17T10:01:00Z"),
-                version: 2,
-                comments: vec![1],
-                message: Some("First half.".to_owned()),
-                conversation: Some("jp-c17629384710".to_owned()),
-                ended: Some(Ended {
-                    outcome: Outcome::Completed,
-                    at: at("2026-11-17T10:04:00Z"),
-                    version: Some(3),
-                    error: None,
-                    answer: Some("Fixed both.".to_owned()),
-                }),
-            }],
+            passes: vec![completed_pass()],
             comments: vec![Comment {
                 id: "R-1h4k2m9#1".to_owned(),
                 status: Status::Open,
@@ -142,6 +197,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                         range: Some("3:1-3:6".to_owned()),
                         bytes: Some([9, 14]),
                     }),
+                    replaced: None,
                 },
                 excerpt: Some("First".to_owned()),
                 body: "Name it.".to_owned(),
@@ -155,16 +211,9 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                     body_html: "<p>Done.</p>\n".to_owned(),
                     verdict: Some(Verdict::Accept),
                     pass: Some(1),
+                    change: None,
                 }],
-                draft_reply: Some(Reply {
-                    role: Role::Reviewer,
-                    author: "Jane".to_owned(),
-                    created_at: at("2026-11-17T10:05:00Z"),
-                    body: "Thanks.".to_owned(),
-                    body_html: "<p>Thanks.</p>\n".to_owned(),
-                    verdict: None,
-                    pass: None,
-                }),
+                draft_reply: Some(draft_thanks()),
                 resolved_at: None,
             }],
             approvals: vec![],
@@ -197,6 +246,47 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
 }
 
 #[test]
+fn an_outdated_anchor_carries_what_took_its_texts_place() {
+    let anchor = |replaced| AnchorView {
+        version: 2,
+        path: Some("docs/notes.md".to_owned()),
+        range: Some("3:1-3:6".to_owned()),
+        projected: None,
+        outdated: true,
+        resolved: None,
+        replaced: Some(replaced),
+    };
+
+    pinned(
+        &anchor(Replaced {
+            version: 3,
+            pass: Some(1),
+            range: Some("3-4".to_owned()),
+            bytes: [9, 30],
+            text: Some("Opening line\nAnd more.".to_owned()),
+        }),
+        concat!(
+            r#"{"version":2,"path":"docs/notes.md","range":"3:1-3:6","outdated":true,"#,
+            r#""replaced":{"version":3,"pass":1,"range":"3-4","bytes":[9,30],"#,
+            r#""text":"Opening line\nAnd more."}}"#,
+        ),
+    );
+    pinned(
+        &anchor(Replaced {
+            version: 3,
+            pass: None,
+            range: None,
+            bytes: [9, 9],
+            text: None,
+        }),
+        concat!(
+            r#"{"version":2,"path":"docs/notes.md","range":"3:1-3:6","outdated":true,"#,
+            r#""replaced":{"version":3,"bytes":[9,9]}}"#,
+        ),
+    );
+}
+
+#[test]
 fn an_approval_carries_its_passage_and_where_it_falls() {
     pinned(
         &Approval {
@@ -214,6 +304,7 @@ fn an_approval_carries_its_passage_and_where_it_falls() {
                 }),
                 outdated: false,
                 resolved: None,
+                replaced: None,
             },
             excerpt: Some("First\nSecond".to_owned()),
         },
@@ -283,6 +374,7 @@ fn an_anchor_on_the_review_carries_only_versions() {
             }),
             outdated: false,
             resolved: None,
+            replaced: None,
         },
         r#"{"version":1,"projected":{"version":1},"outdated":false}"#,
     );

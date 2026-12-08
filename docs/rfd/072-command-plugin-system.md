@@ -813,6 +813,13 @@ resulting events, running the same turn pipeline as `jp query`.
 Delegating the turn keeps provider credentials, the tool registry, and MCP
 server connections inside the host.
 
+> [!TIP]
+> [RFD 141] unifies config resolution across `jp query` and delegated plugin
+> turns: both resolve from the conversation's stored config and any `cfg`
+> directives on the `query` request.
+> Because the host passes the invocation's base partial to the shared resolver,
+> `WORKSPACE` and named configs in `cfg` resolve the same way as on the CLI.
+
 The turn runs concurrently with the protocol message loop, which continues
 serving other requests while the turn is active.
 When `query` creates a new conversation, the host sends `created` with the new
@@ -1461,5 +1468,6 @@ control (TUI dashboards).
 [RFD 077]: 077-plugin-configuration-and-trust-policy.md
 [RFD 114]: 114-plugin-workspace-scope-and-addressing.md
 [RFD 133]: 133-decision-models.md
+[RFD 141]: 141-conversations-resolve-from-their-stored-config.md
 [cargo-external]: https://doc.rust-lang.org/cargo/reference/external-tools.html#custom-subcommands
 [git-remote-helpers]: https://git-scm.com/docs/gitremote-helpers

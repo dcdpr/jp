@@ -5,6 +5,7 @@ use std::{
     env, fs,
     io::{self, Write as _},
     mem,
+    ops::Range,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -583,15 +584,19 @@ pub(super) const MODEL_REFUSAL_COOLDOWN: TimeDelta = TimeDelta::minutes(5);
 /// applies to every model of that family, the login remains available for other
 /// families, and another credential in the fallback chain can serve the family.
 /// A model outside the known families exhausts the whole account.
+/// A server error is transient, retried on the same credential.
 fn model_selection_failure(model: &Name, source: RpcError) -> StreamError {
     let unknown = refuses_unknown_model(&source);
     let rate_limited = refuses_rate_limited_model(&source);
+    let server_error = refuses_with_server_error(&source);
     let error = Error::ModelSelection {
         model: model.clone(),
         source,
     };
     let failure = if unknown {
         StreamError::new(StreamErrorKind::UnknownModel, error.to_string())
+    } else if server_error {
+        StreamError::transient(error.to_string())
     } else if rate_limited {
         StreamError::subscription_exhausted(
             error.to_string(),
@@ -634,6 +639,26 @@ pub(super) fn refuses_rate_limited_model(error: &RpcError) -> bool {
             details.starts_with("API error: 429 ")
                 && details.contains("would exceed your account's rate limit")
         })
+}
+
+/// HTTP 5xx status codes treated as retryable server errors.
+const SERVER_ERROR_STATUSES: Range<u16> = 500..600;
+
+/// Check whether a `model` config-option RPC error reports a server error from
+/// the API, such as `"API error: 529 Overloaded · model not changed"`.
+///
+/// Claude Code probes the model on selection and surfaces the API's HTTP status
+/// in `data.details`; any 5xx status matches.
+pub(super) fn refuses_with_server_error(error: &RpcError) -> bool {
+    error
+        .data
+        .as_ref()
+        .and_then(|data| data.get("details"))
+        .and_then(Value::as_str)
+        .and_then(|details| details.strip_prefix("API error: "))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|status| status.parse::<u16>().ok())
+        .is_some_and(|status| SERVER_ERROR_STATUSES.contains(&status))
 }
 
 /// Fetch the `model` select options offered by the adapter for

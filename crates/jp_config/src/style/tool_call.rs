@@ -8,6 +8,7 @@ use crate::{
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
     style::window_rows::WindowRows,
+    types::duration::{DurationUnit, deserialize_millis, deserialize_secs, duration_input_shapes},
 };
 
 /// Tool call content style configuration.
@@ -59,15 +60,20 @@ pub struct ToolProgressConfig {
     /// Delay in seconds before showing the progress indicator.
     ///
     /// Defaults to `3`.
+    /// Accepts a number of seconds or a duration such as `"30s"` or `"2m"`.
     /// Tools that finish faster than this never show anything.
     /// Set to `0` to show progress immediately.
-    #[setting(default = 3)]
+    #[setting(default = 3, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub delay_secs: u32,
 
     /// Interval in milliseconds between progress updates.
     ///
     /// Defaults to `100`.
-    #[setting(default = 100)]
+    /// Accepts a number of milliseconds or a duration such as `"250ms"` or
+    /// `"1s"`.
+    #[setting(default = 100, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_millis")]
     pub interval_ms: u32,
 
     /// Rows of tool stderr to show above the timer.
@@ -107,15 +113,22 @@ pub struct PreparingConfig {
 
     /// Delay in seconds before appending the "(receiving arguments…)" suffix.
     ///
+    /// Accepts a number of seconds or a duration such as `"30s"` or `"2m"`.
+    ///
     /// The "Calling tool X" header is always shown immediately.
     /// This delay controls when the animated "(receiving arguments… Ns)"
     /// suffix appears.
     /// Set to 0 to show the suffix immediately.
-    #[setting(default = 3)]
+    #[setting(default = 3, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub delay_secs: u32,
 
     /// Interval in milliseconds between timer updates in the suffix.
-    #[setting(default = 100)]
+    ///
+    /// Accepts a number of milliseconds or a duration such as `"250ms"` or
+    /// `"1s"`.
+    #[setting(default = 100, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_millis")]
     pub interval_ms: u32,
 }
 
@@ -138,8 +151,8 @@ impl AssignKeyValue for PartialToolProgressConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             "show" => self.show = kv.try_some_bool()?,
-            "delay_secs" => self.delay_secs = kv.try_some_u32()?,
-            "interval_ms" => self.interval_ms = kv.try_some_u32()?,
+            "delay_secs" => self.delay_secs = kv.try_some_duration(DurationUnit::Seconds)?,
+            "interval_ms" => self.interval_ms = kv.try_some_duration(DurationUnit::Milliseconds)?,
             "stderr_rows" => self.stderr_rows = kv.try_some_bool_number_or_from_str()?,
             _ => return missing_key(&kv),
         }
@@ -153,8 +166,8 @@ impl AssignKeyValue for PartialPreparingConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             "show" => self.show = kv.try_some_bool()?,
-            "delay_secs" => self.delay_secs = kv.try_some_u32()?,
-            "interval_ms" => self.interval_ms = kv.try_some_u32()?,
+            "delay_secs" => self.delay_secs = kv.try_some_duration(DurationUnit::Seconds)?,
+            "interval_ms" => self.interval_ms = kv.try_some_duration(DurationUnit::Milliseconds)?,
             _ => return missing_key(&kv),
         }
 
