@@ -6,7 +6,10 @@ use std::{
 use jp_editor::MockEditorBackend;
 use jp_inquire::{ReplyOutcome, prompt::MockPromptBackend};
 use jp_printer::{OutputFormat, SharedBuffer};
-use jp_term::background::{BackgroundFill, DefaultBackground};
+use jp_term::{
+    background::{BackgroundFill, DefaultBackground},
+    color::Color,
+};
 use serde_json::json;
 
 use super::*;
@@ -21,7 +24,12 @@ fn printer() -> Arc<Printer> {
 /// `Printer::memory` has no tty, so prompts fall back to `out`.
 fn prompter_with_output(prompt: MockPromptBackend) -> (ToolPrompter, SharedBuffer) {
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
-    let prompter = ToolPrompter::with_backends(Arc::new(printer), None, Arc::new(prompt));
+    let prompter = ToolPrompter::with_prompt_backend(
+        Arc::new(printer),
+        None,
+        Arc::new(prompt),
+        ReplyEditMode::Emacs,
+    );
 
     (prompter, out)
 }
@@ -29,7 +37,7 @@ fn prompter_with_output(prompt: MockPromptBackend) -> (ToolPrompter, SharedBuffe
 /// A full-width reasoning-region background.
 fn terminal_region() -> DefaultBackground {
     DefaultBackground {
-        param: "48;5;236".into(),
+        color: Color::Ansi256(236),
         fill: BackgroundFill::Terminal,
     }
 }
@@ -95,13 +103,18 @@ fn the_inline_reply_widget_carries_the_reasoning_background() {
 /// The inline widget (the prompt backend), not the editor, drives edits now;
 /// the editor is only the `Ctrl+X` escape.
 fn prompter(prompt: MockPromptBackend) -> ToolPrompter {
-    ToolPrompter::with_backends(printer(), None, Arc::new(prompt))
+    ToolPrompter::with_prompt_backend(printer(), None, Arc::new(prompt), ReplyEditMode::Emacs)
 }
 
 /// Prompter with a mock prompt backend and a mock editor for the `Ctrl+X`
 /// escape.
 fn prompter_with_editor(prompt: MockPromptBackend, editor: MockEditorBackend) -> ToolPrompter {
-    ToolPrompter::with_backends(printer(), Some(Arc::new(editor)), Arc::new(prompt))
+    ToolPrompter::with_prompt_backend(
+        printer(),
+        Some(Arc::new(editor)),
+        Arc::new(prompt),
+        ReplyEditMode::Emacs,
+    )
 }
 
 fn make_permission_info(run_mode: RunMode, arguments: Value) -> PermissionInfo {
@@ -233,10 +246,11 @@ fn an_editor_failure_reaches_the_user_while_the_permission_prompt_is_open() {
         },
         ReplyOutcome::Submit(r#"{"key":"value"}"#.into()),
     ]);
-    let prompter = ToolPrompter::with_backends(
+    let prompter = ToolPrompter::with_prompt_backend(
         printer.clone(),
         Some(Arc::new(MockEditorBackend::failing())),
         Arc::new(prompt),
+        ReplyEditMode::Emacs,
     );
 
     let canvas = printer.prompt_writer();
@@ -301,10 +315,11 @@ fn edit_result_editor_escape_failure_keeps_buffer_and_notifies_chrome() {
         },
         ReplyOutcome::Submit("draft, then more".into()),
     ]);
-    let prompter = ToolPrompter::with_backends(
+    let prompter = ToolPrompter::with_prompt_backend(
         printer.clone(),
         Some(Arc::new(MockEditorBackend::failing())),
         Arc::new(prompt),
+        ReplyEditMode::Emacs,
     );
 
     let result = prompter.edit_result("seed").unwrap();
@@ -540,7 +555,8 @@ fn question_text_opens_the_reply_widget_on_its_default() {
     let prompt = Arc::new(
         MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Submit("Short title".into())]),
     );
-    let prompter = ToolPrompter::with_backends(printer(), None, prompt.clone());
+    let prompter =
+        ToolPrompter::with_prompt_backend(printer(), None, prompt.clone(), ReplyEditMode::Emacs);
     let question = jp_tool::Question::text("title", "Shorter title?")
         .unwrap()
         .with_default("A title that is much too long");
@@ -561,7 +577,12 @@ fn question_text_refuses_an_empty_answer() {
         ReplyOutcome::Submit("Short title".into()),
     ]));
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
-    let prompter = ToolPrompter::with_backends(Arc::new(printer), None, prompt.clone());
+    let prompter = ToolPrompter::with_prompt_backend(
+        Arc::new(printer),
+        None,
+        prompt.clone(),
+        ReplyEditMode::Emacs,
+    );
     let question = jp_tool::Question::text("title", "Shorter title?")
         .unwrap()
         .with_default("Long title");
@@ -710,7 +731,8 @@ fn recording_prompter(prompt: MockPromptBackend) -> (ToolPrompter, Arc<Recording
         inner: prompt,
         log: Mutex::default(),
     });
-    let prompter = ToolPrompter::with_backends(printer(), None, backend.clone());
+    let prompter =
+        ToolPrompter::with_prompt_backend(printer(), None, backend.clone(), ReplyEditMode::Emacs);
 
     (prompter, backend)
 }

@@ -1,6 +1,10 @@
 name: merge-label
 on:
-  pull_request_target:
+  # Trigger on `pull_request` instead of `pull_request_target`, which GitHub
+  # blocks on public repositories without an Actions event policy allowing it.
+  # Fork PRs receive a read-only token, so this job cannot post their commit
+  # status.
+  pull_request:
     types: [opened, reopened, synchronize, labeled, unlabeled]
 permissions:
   statuses: write

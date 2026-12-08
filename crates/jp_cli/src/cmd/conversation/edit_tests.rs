@@ -3,6 +3,7 @@ use std::{fs, sync::Arc, time::Duration};
 use camino::Utf8PathBuf;
 use camino_tempfile::{Utf8TempDir, tempdir};
 use clap::error::ErrorKind;
+use jp_clock::ManualClock;
 use jp_config::{AppConfig, types::command::CommandConfigOrString};
 use jp_conversation::{Conversation, ConversationId};
 use jp_printer::{OutputFormat, Printer};
@@ -12,7 +13,9 @@ use serde_json::Value;
 use tokio::runtime::Runtime;
 
 use super::{Edit, ExpirationDuration};
-use crate::{Globals, cli::parse_args, cmd::conversation_id::PositionalIds, ctx::Ctx};
+use crate::{
+    Globals, cli::tests::test_support::parse_args, cmd::conversation_id::PositionalIds, ctx::Ctx,
+};
 
 // An empty title or pin value, as an unset shell variable gives, must not read
 // as the flag written bare: that generates a title with the model, or toggles
@@ -133,6 +136,7 @@ fn setup(id: ConversationId) -> (Ctx, Utf8TempDir) {
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     (ctx, tmp)

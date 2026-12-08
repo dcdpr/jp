@@ -6,7 +6,10 @@ use std::{
 };
 
 use camino::Utf8PathBuf;
-use chrono::{NaiveDate, Weekday};
+use camino_tempfile::Utf8TempDir;
+use chrono::Weekday;
+use jiff::ZonedDateTime;
+use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialConfig as _,
     assignment::{AssignKeyValue as _, KvAssignment},
@@ -353,6 +356,11 @@ fn options() -> Options {
         "people": {
             "client": { "name": "Ada Client", "signal": CLIENT },
             "maintainer": { "name": "Max Maintainer", "signal": MAINTAINER }
+        },
+        "chats": {
+            "client": { "direct": "client" },
+            "maintainer": { "direct": "maintainer" },
+            "team": { "group": GROUP }
         }
     }) else {
         unreachable!("options are an object");
@@ -361,8 +369,11 @@ fn options() -> Options {
     Options::read(&options).unwrap()
 }
 
-fn november(day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 11, day).unwrap()
+/// Noon UTC on `day` November 2026, well clear of either neighbouring date.
+fn november(day: u32) -> ZonedDateTime {
+    format!("2026-11-{day:02}T12:00:00+00:00[UTC]")
+        .parse()
+        .unwrap()
 }
 
 struct Fixture {
@@ -370,36 +381,35 @@ struct Fixture {
     host: FakeHost,
     outbox: Arc<FakeOutbox>,
     checkout: FakeCheckout,
-    today: Arc<Mutex<NaiveDate>>,
+    clock: Arc<ManualClock>,
+    /// Holds the bridge's `state.json` for as long as the fixture lives.
+    state_dir: Utf8TempDir,
 }
 
 fn fixture() -> Fixture {
     let host = FakeHost::default();
     let outbox = Arc::new(FakeOutbox::default());
     let checkout = FakeCheckout::default();
-    let today = Arc::new(Mutex::new(november(7)));
+    let clock = Arc::new(ManualClock::new(november(7)));
+    let state_dir = Utf8TempDir::new().unwrap();
 
-    let mut bridge = Bridge::new(
+    let bridge = Bridge::new(
         host.clone(),
         Arc::clone(&outbox) as Arc<dyn Outbox>,
         checkout.clone(),
         options(),
-        State::in_memory(),
+        State::open(state_dir.path()).unwrap(),
+        clock.clone(),
     );
-    bridge.conversations = clocked(&today, bridge.options.rollover);
 
     Fixture {
         bridge,
         host,
         outbox,
         checkout,
-        today,
+        clock,
+        state_dir,
     }
-}
-
-fn clocked(today: &Arc<Mutex<NaiveDate>>, rollover: Rollover) -> Conversations {
-    let clock = Arc::clone(today);
-    Conversations::with_clock(State::in_memory(), rollover, move || *clock.lock().unwrap())
 }
 
 fn from(sender: &str, text: &str) -> Inbound {
@@ -488,7 +498,7 @@ async fn later_messages_that_day_continue_the_conversation() {
     f.settle().await;
     f.end_turn().await;
 
-    *f.today.lock().unwrap() = november(8);
+    f.clock.set(november(8).timestamp());
     f.receive(from(CLIENT, "Next day"));
     f.settle().await;
     f.end_turn().await;
@@ -897,19 +907,23 @@ fn only_the_bare_silent_word_is_silent() {
 #[tokio::test]
 async fn a_weekly_rollover_keeps_the_conversation_for_the_week() {
     let mut f = fixture();
-    f.bridge.conversations = clocked(&f.today, Rollover::Weekly(Weekday::Sun));
+    f.bridge.conversations = Conversations::new(
+        State::open(f.state_dir.path()).unwrap(),
+        Rollover::Weekly(Weekday::Sun),
+        f.clock.clone(),
+    );
 
     // 2026-11-07 is a Saturday: its week started on Sunday 2026-11-01.
     f.receive(from(CLIENT, "Saturday"));
     f.settle().await;
     f.end_turn().await;
 
-    *f.today.lock().unwrap() = november(8);
+    f.clock.set(november(8).timestamp());
     f.receive(from(CLIENT, "Sunday"));
     f.settle().await;
     f.end_turn().await;
 
-    *f.today.lock().unwrap() = november(14);
+    f.clock.set(november(14).timestamp());
     f.receive(from(CLIENT, "Next Saturday"));
     f.settle().await;
     f.end_turn().await;
@@ -1168,7 +1182,7 @@ async fn an_ignored_message_looks_nothing_up() {
     assert!(f.host.calls().is_empty(), "{:?}", f.host.calls());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_lookup_is_logged_and_left_out() {
     let (mut f, _) = injecting(
         vec![Ok(verdict(Action::Answer, 0.9))],

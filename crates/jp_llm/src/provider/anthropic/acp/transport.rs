@@ -12,10 +12,7 @@ use std::{
 use camino::{Utf8Path, Utf8PathBuf};
 use chrono::{TimeDelta, Utc};
 use futures::{StreamExt as _, future::BoxFuture};
-use jp_config::{
-    assistant::{request::CachePolicy, tool_choice::ToolChoice},
-    model::id::Name,
-};
+use jp_config::{assistant::request::CachePolicy, model::id::Name};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -24,7 +21,9 @@ use tracing::{debug, info, instrument::WithSubscriber as _, warn};
 use uuid::Uuid;
 
 use super::{
-    Error, cassette, family_of, options, process,
+    Error, cassette,
+    context::{self, SessionContext},
+    family_of, options, process,
     protocol::{AuthUpdate, SdkNotification, State},
     rpc::{Handler, Inbound, Peer, Request, RpcError, Tap},
     schema::{
@@ -56,19 +55,11 @@ pub(crate) fn stream(
     directory: Option<Utf8PathBuf>,
 ) -> crate::error::Result<EventStream> {
     let cache = query.thread.events.config()?.assistant.request.cache;
-    let tools = if query.tool_choice == ToolChoice::None {
-        vec![]
-    } else {
-        query
-            .tools
-            .iter()
-            .map(|tool| tool.name.clone())
-            .collect::<Vec<_>>()
-    };
+    let prepared = PreparedRequest::new(model, query)?;
+    let tools = prepared.tools.clone();
     if !tools.is_empty() && context.mcp_endpoint.is_none() {
         return Err(Error::ToolHostRequired.into());
     }
-    let prepared = PreparedRequest::new(model, query)?;
     Ok(async_stream::stream! {
     let (sender, mut receiver) = mpsc::channel(32);
     tokio::spawn(async move {
@@ -124,8 +115,9 @@ impl Request for PromptRequest {
 /// Establishes one connection and runs it until the request sequence finishes.
 ///
 /// [`Spawned`] is what production uses.
-/// A test supplies `cassette::Recorded`, which answers from a recording over an
-/// in-memory pipe, so the same handler and foreground run either way.
+/// A test supplies `cassette::tests::test_support::Recorded`, which answers
+/// from a recording over an in-memory pipe, so the same handler and foreground
+/// run either way.
 ///
 /// Consumed by connecting, since one of these describes one connection.
 pub(super) trait Transport: Send {
@@ -233,12 +225,24 @@ pub(super) fn launch(
 ) -> Result<Launch, Error> {
     let directory = native_directory(login_directory)?;
     let project = project_name(context);
+    let shell = env::var("SHELL").ok().and_then(|login| {
+        context::claude_shell(&login, |name| {
+            context::find_shell(name, env::var_os("PATH").as_deref())
+        })
+    });
+    let session_context = context::gather(
+        &context.root,
+        login_directory,
+        prepared.model.as_ref(),
+        shell.as_deref(),
+    );
     let artifact = NativeArtifact::write(
         prepared,
         &context.root,
         &directory,
         &project,
         keep_transcript(),
+        session_context.as_ref(),
     )?;
     let mut environment = options::environment(prepared, cache);
     configure_storage_environment(
@@ -247,6 +251,9 @@ pub(super) fn launch(
         &project,
         login_directory,
     );
+    if let Some(shell) = &shell {
+        environment.insert("CLAUDE_CODE_SHELL".into(), shell.to_string());
+    }
     let mut command = process::command(login_directory);
     command.envs(&environment);
 
@@ -290,18 +297,20 @@ async fn run(
 ///
 /// An error here ends the connection, which is how a revoked subscription stops
 /// a prompt that is already streaming.
-/// A failure reported inside an SDK message also wakes `failure`: the adapter
-/// can keep the prompt request open after one, so the caller has to stop the
-/// attempt itself rather than wait for the prompt to answer.
+/// An error reported inside an SDK message, or a response that ends early (such
+/// as a model fallback refusal), notifies `stop`.
+/// Because the adapter can keep the `session/prompt` request open in both
+/// cases, `drive` closes the connection instead of waiting for `session/prompt`
+/// to return.
 fn inbound(
     state: Arc<Mutex<State>>,
     sender: mpsc::Sender<Result<Event, StreamError>>,
-    failure: Arc<Notify>,
+    stop: Arc<Notify>,
 ) -> Handler {
     Box::new(move |message| {
         let state = state.clone();
         let sender = sender.clone();
-        let failure = failure.clone();
+        let stop = stop.clone();
         Box::pin(async move {
             let (Inbound::Notification { method, params } | Inbound::Request { method, params }) =
                 message;
@@ -318,15 +327,16 @@ fn inbound(
 
             if method == SdkNotification::METHOD {
                 let notification: SdkNotification = decode(params)?;
-                let (active, result) = {
+                let (active, result, stopped) = {
                     let mut locked = state.lock().unwrap_or_else(PoisonError::into_inner);
                     let active =
                         locked.live && locked.session.as_ref() == Some(&notification.session_id);
-                    (active, locked.sdk(notification))
+                    let result = locked.sdk(notification);
+                    (active, result, locked.stopped)
                 };
                 let mut events = result.map_err(|error| {
                     let response = record_failure(&state, error);
-                    failure.notify_one();
+                    stop.notify_one();
                     response
                 })?;
                 // Non-rendered SDK updates still prove the connection is active.
@@ -334,6 +344,11 @@ fn inbound(
                     events.push(Event::KeepAlive);
                 }
                 emit(&sender, events).await?;
+                // Wake the driver only once the final events are queued, so
+                // closing the connection cannot drop them.
+                if stopped {
+                    stop.notify_one();
+                }
                 return Ok(Value::Null);
             }
 
@@ -389,8 +404,8 @@ pub(super) async fn drive(
         tools.iter().cloned(),
         prepared.schema.is_some(),
     )));
-    let failure = Arc::new(Notify::new());
-    let handler = inbound(state.clone(), sender.clone(), failure.clone());
+    let stop = Arc::new(Notify::new());
+    let handler = inbound(state.clone(), sender.clone(), stop.clone());
     let foreground_state = state.clone();
     let heartbeat = sender.clone();
     let foreground: Foreground = Box::new(move |peer| {
@@ -504,14 +519,24 @@ pub(super) async fn drive(
     let mut tick = tokio::time::interval(Duration::from_secs(5));
     loop {
         tokio::select! {
-            () = failure.notified() => {
-                // Notification handler errors do not terminate the peer's prompt.
-                // Dropping the connection here also stops its process group.
+            // Poll `stop` before `result` so an early stop (such as a fallback
+            // refusal) takes precedence even if the `session/prompt` response
+            // is already ready.
+            biased;
+            () = stop.notified() => {
+                // Neither a notification handler error nor an early stop
+                // terminates the adapter's `session/prompt` request. Returning
+                // here drops the connection and terminates the adapter's
+                // process group.
                 let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
                 debug!(usage = %state.usage_snapshot(), "Claude ACP usage snapshot");
                 state.live = false;
-                let error = state.failure.take().expect("failure is recorded before notifying");
-                return Err(Error::Stream(Box::new(error)));
+                // When `failure` is `None`, the handler stopped the request
+                // intentionally after queuing its final events.
+                return match state.failure.take() {
+                    Some(error) => Err(Error::Stream(Box::new(error))),
+                    None => Ok(()),
+                };
             }
             result = &mut result => {
                 let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -784,18 +809,19 @@ impl NativeArtifact {
     /// its path is logged at `info`; otherwise the path is logged at `debug`
     /// and the file is removed on drop.
     /// A write that fails partway removes the file either way.
+    ///
+    /// With a `context`, the first prompt in the transcript carries the context
+    /// records Claude Code would have added after it.
     fn write(
         prepared: &PreparedRequest,
         root: &Utf8Path,
         directory: &Utf8Path,
         project: &str,
         keep: bool,
+        context: Option<&SessionContext>,
     ) -> Result<Self, Error> {
         if prepared.history.is_empty() {
-            return Ok(Self {
-                session: None,
-                path: None,
-            });
+            return Ok(Self::resume(None));
         }
         if !root.is_absolute() {
             return Err(Error::NativeDirectory);
@@ -804,22 +830,19 @@ impl NativeArtifact {
         fs::create_dir_all(&directory).map_err(Error::NativeIo)?;
         let session = Uuid::new_v4();
         let path = directory.join(format!("{session}.jsonl"));
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&path).map_err(Error::NativeIo)?;
+        let mut file = open_private(&path, fs::OpenOptions::new().write(true).create_new(true))
+            .map_err(Error::NativeIo)?;
         // Cleanup stays armed until the write succeeds, so a failure never
         // leaves a truncated transcript behind, even under `keep`.
         let mut artifact = Self {
             session: Some(session),
             path: Some(path.clone()),
         };
-        for record in prepared.records(session, root, Utc::now()) {
-            serde_json::to_writer(&mut file, &record).map_err(Error::NativeJson)?;
+        let records = prepared
+            .records(session, root, Utc::now(), context)
+            .map_err(Error::NativeJson)?;
+        for record in &records {
+            serde_json::to_writer(&mut file, record).map_err(Error::NativeJson)?;
             file.write_all(b"\n").map_err(Error::NativeIo)?;
         }
         // Append a `custom-title` record at the end of the transcript (where
@@ -836,6 +859,32 @@ impl NativeArtifact {
         }
         Ok(artifact)
     }
+}
+
+impl NativeArtifact {
+    /// Create an artifact without writing a transcript file, optionally
+    /// resuming `session`.
+    pub(super) const fn resume(session: Option<Uuid>) -> Self {
+        Self {
+            session,
+            path: None,
+        }
+    }
+}
+
+/// Owner read and write only: a transcript holds the conversation.
+#[cfg(unix)]
+const PRIVATE_FILE_MODE: u32 = 0o600;
+
+/// Open `path` with `options`, creating it readable and writable only by its
+/// owner (`0o600` on Unix).
+fn open_private(path: &Utf8Path, options: &mut fs::OpenOptions) -> io::Result<fs::File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(PRIVATE_FILE_MODE);
+    }
+    options.open(path)
 }
 
 impl Drop for NativeArtifact {

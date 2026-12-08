@@ -1,7 +1,8 @@
-use std::time::Duration;
+use std::sync::Arc;
 
 use camino_tempfile::tempdir;
 use chrono::{TimeZone as _, Utc};
+use jp_clock::ManualClock;
 use jp_config::AppConfig;
 use jp_conversation::{
     Conversation, ConversationEvent, ConversationId, Labels,
@@ -15,18 +16,14 @@ use strip_ansi_escapes::strip_str;
 use super::*;
 use crate::{
     Globals,
-    cli::parse_args,
+    cli::tests::test_support::parse_args,
     cmd::{conversation_id::FlagIds, target::ConversationTarget},
+    tests::test_support::make_id,
 };
 
 /// A fixed timestamp for events whose time is irrelevant to the assertion.
 fn ts() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap()
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(chrono::DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(secs))
-        .unwrap()
 }
 
 /// Output lines with ANSI styling removed.
@@ -93,6 +90,7 @@ fn setup_conversations_with(
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     for (id, conversation, evts) in entries {

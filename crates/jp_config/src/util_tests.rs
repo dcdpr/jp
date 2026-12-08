@@ -705,6 +705,164 @@ fn test_find_file_in_load_path_substitutes_an_unmatched_extension() {
     );
 }
 
+#[test]
+fn test_expand_braces_keeps_the_written_order() {
+    assert_eq!(expand_braces(".foo/{run,copy}.toml"), vec![
+        ".foo/run.toml",
+        ".foo/copy.toml"
+    ]);
+}
+
+#[test]
+fn test_expand_braces_nested_and_repeated_groups() {
+    assert_eq!(expand_braces("{a,b{c,d}}e"), vec!["ae", "bce", "bde"]);
+    assert_eq!(expand_braces("{a,b}{1,2}"), vec!["a1", "a2", "b1", "b2"]);
+}
+
+#[test]
+fn test_expand_braces_empty_alternative() {
+    assert_eq!(expand_braces("cfg{,.local}"), vec!["cfg", "cfg.local"]);
+}
+
+#[test]
+fn test_expand_braces_leaves_glob_patterns_alone() {
+    assert_eq!(expand_braces("{a,b}/*.toml"), vec!["a/*.toml", "b/*.toml"]);
+}
+
+/// Braces without a comma, unbalanced braces, and braces inside a glob
+/// character class are literal text, as in a shell.
+#[test]
+fn test_expand_braces_literal_braces() {
+    assert_eq!(expand_braces("{a}"), vec!["{a}"]);
+    assert_eq!(expand_braces("{a,b"), vec!["{a,b"]);
+    assert_eq!(expand_braces("a,b}"), vec!["a,b}"]);
+    assert_eq!(expand_braces("[{]a,b}"), vec!["[{]a,b}"]);
+    assert_eq!(expand_braces("{{a,b}}"), vec!["{a}", "{b}"]);
+}
+
+#[test]
+fn test_load_partial_at_path_extends_brace_alternatives_in_written_order() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    write_config(&root.join("run.toml"), indoc::indoc! {r#"
+        assistant.name = "run"
+        conversation.start_local = true
+    "#});
+    write_config(&root.join("copy.toml"), "assistant.name = \"copy\"");
+    write_config(&root.join("config.toml"), "extends = [\"{run,copy}.toml\"]");
+
+    let partial = load_partial_at_path(root.join("config.toml"))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(partial.assistant.name.as_deref(), Some("copy"));
+    assert_eq!(partial.conversation.start_local, Some(true));
+}
+
+#[test]
+fn test_glob_files_returns_files_in_alphabetical_order() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    write_config(&root.join("run.toml"), "");
+    write_config(&root.join("copy.toml"), "");
+    fs::create_dir(root.join("dir.toml")).unwrap();
+
+    assert_eq!(glob_files(root.join("*.toml").as_str()).unwrap(), vec![
+        root.join("copy.toml").into_std_path_buf(),
+        root.join("run.toml").into_std_path_buf(),
+    ]);
+}
+
+/// `glob` yields a directory's matches before descending into subdirectories,
+/// so without sorting a recursive pattern would return `profiles/z.toml` before
+/// `profiles/team/profiles/a.toml`.
+#[test]
+fn test_glob_files_sorts_recursive_matches() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    write_config(&root.join("profiles/z.toml"), "");
+    write_config(&root.join("profiles/team/profiles/a.toml"), "");
+
+    assert_eq!(
+        glob_files(root.join("**/profiles/*.toml").as_str()).unwrap(),
+        vec![
+            root.join("profiles/team/profiles/a.toml")
+                .into_std_path_buf(),
+            root.join("profiles/z.toml").into_std_path_buf(),
+        ]
+    );
+}
+
+#[test]
+fn test_glob_files_matching_nothing_is_empty() {
+    let tmp = tempdir().unwrap();
+
+    assert_eq!(
+        glob_files(tmp.path().join("*.toml").as_str()).unwrap(),
+        Vec::<PathBuf>::new()
+    );
+}
+
+#[test]
+fn test_find_files_in_load_path_expands_a_glob() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    write_config(&root.join("ssh/run.toml"), "");
+    write_config(&root.join("ssh/copy.toml"), "");
+    fs::write(root.join("ssh/notes.md"), "").unwrap();
+
+    assert_eq!(
+        find_files_in_load_path(&"ssh/*.toml", &root).unwrap(),
+        vec![
+            root.join("ssh/copy.toml").into_std_path_buf(),
+            root.join("ssh/run.toml").into_std_path_buf(),
+        ]
+    );
+}
+
+/// A segment without a glob pattern still infers the extension.
+#[test]
+fn test_find_files_in_load_path_resolves_a_plain_segment() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    write_config(&root.join("ssh/run.toml"), "");
+
+    assert_eq!(find_files_in_load_path(&"ssh/run", &root).unwrap(), vec![
+        root.join("ssh/run.toml").into_std_path_buf()
+    ]);
+}
+
+#[test]
+fn test_find_files_in_load_path_matches_the_load_path_literally() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("[cfg]");
+
+    write_config(&root.join("ssh/run.toml"), "");
+
+    assert_eq!(
+        find_files_in_load_path(&"ssh/*.toml", &root).unwrap(),
+        vec![root.join("ssh/run.toml").into_std_path_buf()]
+    );
+}
+
+#[test]
+fn test_find_files_in_load_path_ignores_a_rooted_glob() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    write_config(&root.join("ssh/run.toml"), "");
+
+    assert_eq!(
+        find_files_in_load_path(&root.join("ssh/*.toml"), &root).unwrap(),
+        Vec::<PathBuf>::new()
+    );
+}
+
 /// YAML merge keys (`<<: *anchor`) copy the anchored mapping's entries into the
 /// merging mapping, with the merging mapping's own keys taking precedence.
 #[test]

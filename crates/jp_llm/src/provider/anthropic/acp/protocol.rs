@@ -1,6 +1,9 @@
 //! Typed Claude adapter notifications and response translation.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    time::Instant,
+};
 
 use async_anthropic::types::{CreateMessagesResponse, MessageContent, MessagesStreamEvent, Usage};
 use indexmap::IndexSet;
@@ -16,12 +19,12 @@ use super::{
         RequestPermissionResponse, SessionId, SessionNotification, SessionUpdate, ToolCallStatus,
     },
     transcript::tool_name,
-    usage::{ModelUsage, RuntimeUsage, UsageLedger},
+    usage::{CacheContinuity, ModelUsage, RuntimeUsage, UsageLedger},
 };
 use crate::{
     error::{StreamError, StreamErrorKind, looks_like_context_window_error},
     event::{Event, EventPart, FinishReason, ToolCallPart},
-    provider::anthropic::{map_event, resolve::reset_at},
+    provider::anthropic::{fallback_refusal, map_event, resolve::reset_at},
 };
 
 /// The adapter's effective authentication, independent of JP's token store.
@@ -238,9 +241,15 @@ pub(super) struct State {
     index_base: usize,
     next_index: usize,
     pub final_events: Option<Vec<Event>>,
+    /// Whether JP ended the request before the `session/prompt` RPC completed.
+    ///
+    /// Because the adapter continues running the prompt after JP stops reading
+    /// events, the driver closes the connection when this is set.
+    pub stopped: bool,
     /// Preserve notification failures across the JSON-RPC error boundary.
     pub failure: Option<StreamError>,
     usage: UsageLedger,
+    cache: CacheContinuity,
     current_message: Option<MessageIdentity>,
     open_tool_blocks: HashSet<usize>,
     pending_previews: IndexSet<String>,
@@ -280,8 +289,10 @@ impl State {
             index_base: 0,
             next_index: 0,
             final_events: None,
+            stopped: false,
             failure: None,
             usage: UsageLedger::default(),
+            cache: CacheContinuity::default(),
             current_message: None,
             open_tool_blocks: HashSet::new(),
             pending_previews: IndexSet::new(),
@@ -558,8 +569,11 @@ impl State {
                 }
                 self.rate_limit_error = None;
                 self.server_error = None;
-                self.usage.observe(&message);
-                Ok(vec![])
+                let new = self.usage.observe(&message);
+                Ok(match (new, &message.model, &message.usage) {
+                    (true, Some(model), Some(usage)) => self.check_cache(model, usage),
+                    _ => vec![],
+                })
             }
             SdkMessage::StreamEvent {
                 event,
@@ -650,6 +664,16 @@ impl State {
         }
     }
 
+    /// Return a notice if this request's cache read dropped below what the
+    /// previous request cached (see [`CacheContinuity`]).
+    fn check_cache(&mut self, model: &str, usage: &Usage) -> Vec<Event> {
+        self.cache
+            .check(model, usage, Instant::now())
+            .map(Event::Notice)
+            .into_iter()
+            .collect()
+    }
+
     fn stream_event(&mut self, event: MessagesStreamEvent) -> Result<Vec<Event>, StreamError> {
         let mut events = Vec::new();
         if let MessagesStreamEvent::ContentBlockStop { index } = &event
@@ -667,8 +691,10 @@ impl State {
                     id: message.id.clone(),
                     model: message.model.clone(),
                 });
-                if let Some(usage) = message.usage.as_ref().or(usage.as_ref()) {
-                    self.usage.observe_usage(&message.id, &message.model, usage);
+                if let Some(usage) = message.usage.as_ref().or(usage.as_ref())
+                    && self.usage.observe_usage(&message.id, &message.model, usage)
+                {
+                    events.extend(self.check_cache(&message.model, usage));
                 }
             }
             MessagesStreamEvent::MessageDelta { delta, usage } => {
@@ -691,6 +717,16 @@ impl State {
                 content_block,
             } => {
                 self.next_index = self.next_index.max(self.index_base + index + 1);
+                // The requested model declined and Claude Code is handing the
+                // response to a fallback model. End the request as a refusal
+                // and ignore any output from the fallback model.
+                if let MessageContent::Fallback(fallback) = content_block {
+                    events.extend(self.retire_previews());
+                    events.push(Event::Finished(fallback_refusal(fallback)));
+                    self.live = false;
+                    self.stopped = true;
+                    return Ok(events);
+                }
                 if let MessageContent::ToolUse(call) = content_block {
                     self.open_tool_blocks.insert(*index);
                     trace!(index, tool_call_id = %call.id, "Receiving ACP tool arguments");

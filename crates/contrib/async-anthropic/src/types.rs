@@ -699,6 +699,40 @@ pub enum MessageContent {
     RedactedThinking {
         data: String,
     },
+
+    /// Marks where a declined request was handed to a fallback model.
+    ///
+    /// See:
+    /// <https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback>
+    Fallback(Fallback),
+}
+
+/// Content block emitted when a safety classifier declines a request and the
+/// API switches to a fallback model.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Fallback {
+    /// Model that declined the request.
+    pub from: FallbackModel,
+    /// Fallback model that continued the response.
+    pub to: FallbackModel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<FallbackTrigger>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FallbackModel {
+    pub model: String,
+}
+
+/// Reason the original model declined the request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FallbackTrigger {
+    /// Trigger type (for example, `"refusal"`).
+    #[serde(rename = "type")]
+    pub type_: String,
+    /// `stop_details.category` for the refusal, or `None` when uncategorized.
+    #[serde(default)]
+    pub category: Option<String>,
 }
 
 impl MessageContent {
@@ -1294,79 +1328,5 @@ mod tags {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test_log::test(tokio::test)]
-    async fn test_deserialize_response() {
-        let response = json!({
-          "id": "msg_01KkaCASJuaAgTWD2wqdbwC8",
-          "type": "message",
-          "role": "assistant",
-          "model": "claude-3-5-sonnet-20241022",
-          "content": [
-            {
-              "type": "text",
-              "text": "Hi! How can I help you today?"
-            }
-          ],
-          "stop_reason": "end_turn",
-          "stop_sequence": null,
-          "usage": {
-            "input_tokens": 10,
-            "cache_creation_input_tokens": 0,
-            "cache_read_input_tokens": 0,
-            "output_tokens": 12
-          }
-        })
-        .to_string();
-
-        let response = serde_json::from_str::<CreateMessagesResponse>(&response).unwrap();
-
-        let usage = response.usage.as_ref().unwrap();
-
-        assert_eq!(usage.input_tokens, Some(10));
-        assert_eq!(usage.output_tokens, Some(12));
-        assert_eq!(
-            response.id,
-            Some("msg_01KkaCASJuaAgTWD2wqdbwC8".to_string())
-        );
-        assert_eq!(
-            response.model,
-            Some("claude-3-5-sonnet-20241022".to_string())
-        );
-        assert_eq!(response.stop_reason, Some("end_turn".to_string()));
-        assert_eq!(response.stop_sequence, None);
-        assert_eq!(
-            response
-                .messages()
-                .first()
-                .unwrap()
-                .content
-                .first()
-                .unwrap()
-                .as_text(),
-            Some(&Text {
-                text: "Hi! How can I help you today?".to_string(),
-                cache_control: None,
-            })
-        );
-    }
-
-    #[test_log::test(tokio::test)]
-    async fn test_from_str() {
-        let message: Message = "Hello world!".into();
-
-        assert_eq!(message, Message {
-            role: MessageRole::User,
-            content: MessageContentList(vec![MessageContent::Text(Text {
-                text: "Hello world!".to_string(),
-                cache_control: None,
-            })]),
-        });
-
-        assert_eq!(message.text(), Some("Hello world!".to_string()));
-    }
-}
+#[path = "types_tests.rs"]
+mod tests;

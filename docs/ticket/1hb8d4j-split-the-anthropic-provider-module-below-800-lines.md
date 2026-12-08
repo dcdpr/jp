@@ -8,10 +8,10 @@
 - **Label**: package=jp_llm
 - **Label**: type=task
 
-`crates/jp_llm/src/provider/anthropic.rs` has 2,287 production lines, exceeding
+`crates/jp_llm/src/provider/anthropic.rs` has 2,137 production lines, exceeding
 the 800-line `[srp] file_length` limit in `.config/rustqual/config.toml`.
-It carries a `qual:allow(srp, file_length=2400)` pin so the `qual` gate fails if
-the file grows past 2,400 lines.
+It carries a `qual:allow(srp, file_length=2250)` pin so the `qual` gate fails if
+the file grows past 2,250 lines.
 
 Split the module into child modules under `provider/anthropic/` by
 responsibility:
@@ -30,3 +30,21 @@ the new file didn't define it at the base commit.
 Move a function whole.
 A function left behind under its old name, or moved into a file that already had
 an item of that name, has its findings reported as new.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-23T15:54:52Z
+
+First slice extracted: the thinking-block repair is in
+`provider/anthropic/thinking_repair.rs` (283 production lines), with its tests
+in `thinking_repair_tests.rs`.
+`anthropic.rs` went from 2,411 to 2,137 production lines, and the pin is lowered
+from 2400 to 2250.
+
+`thinking_repair` is the only item in the module that `anthropic.rs` uses.
+`is_thinking_block` and the two metadata key constants stay in `anthropic.rs`,
+because request construction (`drop_trailing_thinking`, `convert_event`) and
+stream mapping use them too; the new module reads them through `super`.

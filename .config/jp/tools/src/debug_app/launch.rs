@@ -822,6 +822,7 @@ fn report(
     report
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "launch_tests.rs"]
 mod tests;

@@ -1,3 +1,4 @@
+use serde::de::value::Error as ValueError;
 use serde_json::{from_str, to_string};
 
 use super::*;
@@ -94,4 +95,118 @@ fn serde_roundtrip_rgb() {
 #[test]
 fn deserialize_string_number() {
     assert_eq!(from_str::<Color>("\"236\"").unwrap(), Color::Ansi256(236));
+}
+
+#[test]
+fn palette_index_accepts_both_ends_of_the_palette() {
+    assert_eq!(palette_index::<_, ValueError>(0_i64), Ok(Color::Ansi256(0)));
+    assert_eq!(
+        palette_index::<_, ValueError>(255_u64),
+        Ok(Color::Ansi256(255))
+    );
+}
+
+#[test]
+fn palette_index_rejects_an_index_outside_the_palette() {
+    assert_eq!(
+        palette_index::<_, ValueError>(256_u64)
+            .unwrap_err()
+            .to_string(),
+        "color index 256 out of range 0-255"
+    );
+    assert_eq!(
+        palette_index::<_, ValueError>(-1_i64)
+            .unwrap_err()
+            .to_string(),
+        "color index -1 out of range 0-255"
+    );
+}
+
+#[test]
+fn deserialize_rejects_an_index_outside_the_palette() {
+    // `serde_json` appends where in the input the value sits.
+    assert_eq!(
+        from_str::<Color>("256").unwrap_err().to_string(),
+        "color index 256 out of range 0-255 at line 1 column 3"
+    );
+    assert_eq!(
+        from_str::<Color>("-1").unwrap_err().to_string(),
+        "color index -1 out of range 0-255 at line 1 column 2"
+    );
+}
+
+#[test]
+fn an_element_color_is_a_color_or_one_of_two_keywords() {
+    assert_eq!(
+        "inherit".parse::<ElementColor>().unwrap(),
+        ElementColor::Inherit
+    );
+    assert_eq!(
+        "default".parse::<ElementColor>().unwrap(),
+        ElementColor::Default
+    );
+    assert_eq!(
+        "DEFAULT".parse::<ElementColor>().unwrap(),
+        ElementColor::Default
+    );
+    assert_eq!(
+        "236".parse::<ElementColor>().unwrap(),
+        ElementColor::Color(Color::Ansi256(236))
+    );
+    assert_eq!(
+        "yellow".parse::<ElementColor>().unwrap(),
+        ElementColor::Color(Color::Ansi256(3))
+    );
+    assert_eq!(
+        "#504945".parse::<ElementColor>().unwrap(),
+        ElementColor::Color(Color::Rgb {
+            r: 80,
+            g: 73,
+            b: 69
+        })
+    );
+}
+
+#[test]
+fn an_invalid_element_color_names_the_accepted_values() {
+    assert_eq!(
+        "nope".parse::<ElementColor>().unwrap_err().to_string(),
+        "invalid color: \"nope\" (expected a number 0-255, #RRGGBB, a named ANSI color, \
+         `default`, or `inherit`)"
+    );
+}
+
+#[test]
+fn an_element_color_is_written_the_way_it_is_read() {
+    let rgb = ElementColor::Color(Color::Rgb {
+        r: 80,
+        g: 73,
+        b: 69,
+    });
+
+    assert_eq!(to_string(&ElementColor::Inherit).unwrap(), "\"inherit\"");
+    assert_eq!(to_string(&ElementColor::Default).unwrap(), "\"default\"");
+    assert_eq!(
+        to_string(&ElementColor::Color(Color::Ansi256(236))).unwrap(),
+        "236"
+    );
+    assert_eq!(to_string(&rgb).unwrap(), "\"#504945\"");
+
+    assert_eq!(
+        from_str::<ElementColor>("\"inherit\"").unwrap(),
+        ElementColor::Inherit
+    );
+    assert_eq!(
+        from_str::<ElementColor>("\"default\"").unwrap(),
+        ElementColor::Default
+    );
+    assert_eq!(
+        from_str::<ElementColor>("236").unwrap(),
+        ElementColor::Color(Color::Ansi256(236))
+    );
+    assert_eq!(from_str::<ElementColor>("\"#504945\"").unwrap(), rgb);
+    assert_eq!(
+        from_str::<ElementColor>("256").unwrap_err().to_string(),
+        "color index 256 out of range 0-255 at line 1 column 3"
+    );
 }

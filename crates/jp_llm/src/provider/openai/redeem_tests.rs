@@ -30,10 +30,15 @@ use tokio::{
     net::TcpListener,
 };
 
-use super::{Openai, Provider as _, resolve, test_support::read_request};
+use super::test_support::read_request;
 use crate::{
-    EventStream, StreamError, StreamErrorKind, credential::Credential, event::Event,
-    model::ModelDetails, query::ChatQuery, stream::with_idle_timeout,
+    EventStream, StreamError, StreamErrorKind,
+    credential::Credential,
+    event::Event,
+    model::ModelDetails,
+    provider::openai::{Openai, Provider as _, resolve},
+    query::ChatQuery,
+    stream::with_idle_timeout,
 };
 
 /// Serve the credit listing and the redemption endpoint until the test ends,

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// - `236` or `"236"` → ANSI 256-color index
 /// - `"yellow"` or `"bright_yellow"` → standard named ANSI color (indices
-///   0–15)
+///   `0..=15`)
 /// - `"#504945"` → 24-bit RGB
 ///
 /// # Examples
@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Color {
-    /// ANSI 256-color palette index (0–255).
+    /// ANSI 256-color palette index (`0..=255`).
     Ansi256(u8),
     /// 24-bit RGB color.
     Rgb {
@@ -81,7 +81,7 @@ impl FromStr for Color {
 }
 
 /// Parse a standard named ANSI color (case-insensitive) into its palette index
-/// (`0`–`15`).
+/// (`0..=15`).
 fn parse_named_ansi(s: &str) -> Option<u8> {
     match s.trim().to_ascii_lowercase().as_str() {
         "black" => Some(0),
@@ -145,15 +145,11 @@ impl<'de> Deserialize<'de> for Color {
             }
 
             fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
-                u8::try_from(v)
-                    .map(Color::Ansi256)
-                    .map_err(|_| E::custom(format!("color index {v} out of range 0-255")))
+                palette_index(v)
             }
 
             fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
-                u8::try_from(v)
-                    .map(Color::Ansi256)
-                    .map_err(|_| E::custom(format!("color index {v} out of range 0-255")))
+                palette_index(v)
             }
 
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
@@ -162,6 +158,122 @@ impl<'de> Deserialize<'de> for Color {
         }
 
         deserializer.deserialize_any(ColorVisitor)
+    }
+}
+
+/// Convert an integer in `0..=255` into an ANSI 256-color palette entry.
+fn palette_index<T, E>(index: T) -> Result<Color, E>
+where
+    T: Copy + fmt::Display + TryInto<u8>,
+    E: serde::de::Error,
+{
+    index
+        .try_into()
+        .map(Color::Ansi256)
+        .map_err(|_| E::custom(format!("color index {index} out of range 0-255")))
+}
+
+/// Color setting for a markdown element: an explicit [`Color`], the terminal's
+/// default (`"default"`), or inherited from surrounding text (`"inherit"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ElementColor {
+    /// Inherit the color of the surrounding text.
+    Inherit,
+    /// Use the terminal's default color.
+    Default,
+    /// Use an explicit color.
+    Color(Color),
+}
+
+impl From<Color> for ElementColor {
+    fn from(color: Color) -> Self {
+        Self::Color(color)
+    }
+}
+
+impl Schematic for ElementColor {
+    fn schema_name() -> Option<String> {
+        Some("ElementColor".into())
+    }
+
+    fn build_schema(mut schema: SchemaBuilder) -> Schema {
+        schema.union(schematic::schema::UnionType {
+            variants_types: vec![
+                Box::new(schema.infer::<u8>()),
+                Box::new(schema.infer::<String>()),
+            ],
+            ..Default::default()
+        })
+    }
+}
+
+/// Error when parsing an [`ElementColor`] from a string.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "invalid color: {0:?} (expected a number 0-255, #RRGGBB, a named ANSI color, `default`, or \
+     `inherit`)"
+)]
+pub struct ElementColorParseError(String);
+
+impl FromStr for ElementColor {
+    type Err = ElementColorParseError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "inherit" => Ok(Self::Inherit),
+            "default" => Ok(Self::Default),
+            _ => s
+                .parse()
+                .map(Self::Color)
+                .map_err(|_| ElementColorParseError(s.to_owned())),
+        }
+    }
+}
+
+impl Serialize for ElementColor {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Inherit => serializer.serialize_str("inherit"),
+            Self::Default => serializer.serialize_str("default"),
+            Self::Color(color) => color.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ElementColor {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct ElementColorVisitor;
+
+        impl serde::de::Visitor<'_> for ElementColorVisitor {
+            type Value = ElementColor;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str(
+                    "an integer 0-255, a hex color string like \"#504945\", a named ANSI color \
+                     like \"yellow\", \"default\", or \"inherit\"",
+                )
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                palette_index(v).map(ElementColor::Color)
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                palette_index(v).map(ElementColor::Color)
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse().map_err(E::custom)
+            }
+        }
+
+        deserializer.deserialize_any(ElementColorVisitor)
     }
 }
 

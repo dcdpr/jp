@@ -1,5 +1,9 @@
 //! The runner that spawns real processes, driven through `process_probe` so
 //! every case runs the same program on every platform.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::{
     env,

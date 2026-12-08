@@ -643,7 +643,7 @@ impl SessionBackend for FsStorageBackend {
     }
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(test, feature = "fixtures"))]
 impl FsStorageBackend {
     /// Write a minimal valid conversation to storage.
     /// For test fixture setup.

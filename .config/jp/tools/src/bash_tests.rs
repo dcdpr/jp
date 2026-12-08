@@ -54,13 +54,6 @@ fn resolve_bare(ctx: &Context, t: &Tool) -> Resolution {
     resolve(ctx, t, |_| None).unwrap()
 }
 
-fn message(outcome: &Outcome) -> String {
-    match outcome {
-        Outcome::Error { message, .. } => message.clone(),
-        other => panic!("expected an error outcome, got {other:?}"),
-    }
-}
-
 #[test]
 fn commands_become_one_script_under_strict_mode() {
     let dir = workspace();
@@ -160,7 +153,7 @@ fn an_empty_command_list_is_rejected() {
     let outcome = assert_matches!(resolve_bare(&ctx(&dir, None), &t), Resolution::Stop(o) => o);
 
     assert_eq!(
-        message(&outcome),
+        outcome.unwrap_error_message(),
         "`commands` must contain at least one command."
     );
 }
@@ -233,7 +226,7 @@ fn a_denying_rule_refuses_the_call() {
         ..
     });
     assert_eq!(
-        message(&outcome),
+        outcome.unwrap_error_message(),
         "Access to environment variable 'AWS_SECRET' is denied by this tool's access.env \
          configuration."
     );
@@ -309,7 +302,7 @@ fn a_declined_answer_refuses_the_call() {
     );
 
     assert_eq!(
-        message(&outcome),
+        outcome.unwrap_error_message(),
         "Not exposing environment variable 'GITHUB_TOKEN': the user declined."
     );
 }
@@ -325,7 +318,7 @@ fn a_granted_but_unset_variable_refuses_the_call() {
     let outcome = assert_matches!(resolve_bare(&ctx, &t), Resolution::Stop(o) => o);
 
     assert_eq!(
-        message(&outcome),
+        outcome.unwrap_error_message(),
         "Environment variable 'CI' is not set on the host."
     );
 }
@@ -338,7 +331,7 @@ fn a_malformed_variable_name_is_rejected() {
     let outcome = assert_matches!(resolve_bare(&ctx(&dir, None), &t), Resolution::Stop(o) => o);
 
     assert_eq!(
-        message(&outcome),
+        outcome.unwrap_error_message(),
         "'PATH=/evil' is not a valid environment variable name; names must match \
          [A-Za-z_][A-Za-z0-9_]*."
     );
@@ -385,10 +378,10 @@ fn a_path_denied_by_access_fs_is_refused() {
 
     let outcome = assert_matches!(resolve_bare(&ctx, &t), Resolution::Stop(o) => o);
 
+    let message = outcome.unwrap_error_message();
     assert!(
-        message(&outcome).starts_with("Cannot mount 'secrets': access denied: read on secrets"),
-        "got: {}",
-        message(&outcome)
+        message.starts_with("Cannot mount 'secrets': access denied: read on secrets"),
+        "got: {message}"
     );
 }
 
@@ -400,7 +393,7 @@ fn an_escaping_mount_is_refused() {
     let outcome = assert_matches!(resolve_bare(&ctx(&dir, None), &t), Resolution::Stop(o) => o);
 
     assert_eq!(
-        message(&outcome),
+        outcome.unwrap_error_message(),
         "Cannot mount '../elsewhere': path escapes the workspace: ../elsewhere"
     );
 }
@@ -413,7 +406,7 @@ fn an_absolute_mount_is_refused() {
     let outcome = assert_matches!(resolve_bare(&ctx(&dir, None), &t), Resolution::Stop(o) => o);
 
     assert_eq!(
-        message(&outcome),
+        outcome.unwrap_error_message(),
         "Cannot mount '/etc': absolute paths are not permitted: /etc"
     );
 }
@@ -431,10 +424,10 @@ fn a_mount_resolving_outside_the_workspace_is_refused() {
 
     let outcome = assert_matches!(resolve_bare(&ctx(&dir, None), &t), Resolution::Stop(o) => o);
 
+    let message = outcome.unwrap_error_message();
     assert!(
-        message(&outcome).contains("resolves outside the workspace"),
-        "got: {}",
-        message(&outcome)
+        message.contains("resolves outside the workspace"),
+        "got: {message}"
     );
 }
 
@@ -445,7 +438,10 @@ fn a_missing_mount_is_refused() {
 
     let outcome = assert_matches!(resolve_bare(&ctx(&dir, None), &t), Resolution::Stop(o) => o);
 
-    assert_eq!(message(&outcome), "Cannot mount 'nope': no such path.");
+    assert_eq!(
+        outcome.unwrap_error_message(),
+        "Cannot mount 'nope': no such path."
+    );
 }
 
 // ---------------------------------------------------------------------------

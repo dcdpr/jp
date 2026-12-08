@@ -3,6 +3,7 @@ extends = [
     "../knowledge/software-engineering.toml",
     "../knowledge/architecture.toml",
     "../knowledge/software-laws.toml",
+    "../knowledge/ubiquitous-language.toml",
     "../knowledge/code-comments.toml",
     "../knowledge/jp-config.toml",
     "../knowledge/review-severity.toml",

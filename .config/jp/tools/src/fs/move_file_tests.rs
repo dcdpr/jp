@@ -1,6 +1,6 @@
 use camino_tempfile::tempdir;
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
-use jp_tool::{AccessPolicy, FsRule, Outcome};
+use jp_tool::{AccessPolicy, FsRule};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -49,27 +49,6 @@ fn never_git_runner() -> MockProcessRunner {
     MockProcessRunner::never_called()
 }
 
-fn unwrap_success(o: Outcome) -> String {
-    match o {
-        Outcome::Success { content } => content,
-        other => panic!("expected Success, got {other:?}"),
-    }
-}
-
-fn unwrap_error(o: Outcome) -> String {
-    match o {
-        Outcome::Error { message, .. } => message,
-        other => panic!("expected Error, got {other:?}"),
-    }
-}
-
-fn unwrap_needs_input(o: Outcome) -> jp_tool::Question {
-    match o {
-        Outcome::NeedsInput { question } => question,
-        other => panic!("expected NeedsInput, got {other:?}"),
-    }
-}
-
 #[test]
 fn moves_file_to_new_path() {
     let dir = tempdir().unwrap();
@@ -86,7 +65,7 @@ fn moves_file_to_new_path() {
     )
     .unwrap();
 
-    let msg = unwrap_success(result);
+    let msg = result.unwrap_content();
     assert!(msg.contains("Moved file"), "unexpected message: {msg}");
     assert!(!root.join("a.txt").exists());
     assert_eq!(
@@ -106,7 +85,7 @@ fn moves_directory_with_contents() {
     let result =
         fs_move_file_impl(root, None, &no_answers(), "old", "new", &clean_git_runner()).unwrap();
 
-    let msg = unwrap_success(result);
+    let msg = result.unwrap_content();
     assert!(msg.contains("Moved directory"), "unexpected message: {msg}");
     assert!(!root.join("old").exists());
     assert_eq!(
@@ -140,7 +119,7 @@ fn refuses_to_move_a_directory_over_a_deny_rule_inside_it() {
     .unwrap();
 
     assert_eq!(
-        unwrap_error(result).replace('\\', "/"),
+        result.unwrap_error_message().replace('\\', "/"),
         "Access denied: cannot delete 'docs'. Paths granting delete: [.]. If required, ask the \
          user for explicit access."
     );
@@ -168,7 +147,7 @@ fn moves_a_directory_a_deny_rule_does_not_reach() {
     )
     .unwrap();
 
-    assert!(unwrap_success(result).contains("Moved directory"));
+    assert!(result.unwrap_content().contains("Moved directory"));
     assert_eq!(
         std::fs::read_to_string(root.join("lib/a.txt")).unwrap(),
         "1"
@@ -196,7 +175,7 @@ fn refuses_to_move_a_directory_onto_a_fresh_path_a_deny_rule_reaches_under() {
     .unwrap();
 
     assert_eq!(
-        unwrap_error(result).replace('\\', "/"),
+        result.unwrap_error_message().replace('\\', "/"),
         "Access denied: cannot create 'docs'. Paths granting create: [.]. If required, ask the \
          user for explicit access."
     );
@@ -221,7 +200,7 @@ fn moves_directory_creates_target_parents() {
     )
     .unwrap();
 
-    unwrap_success(result);
+    result.unwrap_content();
     assert!(root.join("vendored/upstream/src/foo.rs").exists());
 }
 
@@ -245,7 +224,7 @@ fn refuses_to_move_out_of_a_path_a_deny_rule_closes() {
     // Normalized: a resolved path carries native separators, so the message reads
     // `.git\HEAD` on Windows.
     assert_eq!(
-        unwrap_error(result).replace('\\', "/"),
+        result.unwrap_error_message().replace('\\', "/"),
         "Access denied: cannot delete '.git/HEAD'. Paths granting delete: [.]. If required, ask \
          the user for explicit access."
     );
@@ -273,7 +252,7 @@ fn refuses_to_move_into_a_path_a_deny_rule_closes() {
     .unwrap();
 
     assert_eq!(
-        unwrap_error(result).replace('\\', "/"),
+        result.unwrap_error_message().replace('\\', "/"),
         "Access denied: cannot create '.git/note.txt'. Paths granting create: [.]. If required, \
          ask the user for explicit access."
     );
@@ -293,7 +272,7 @@ fn missing_source_errors() {
     )
     .unwrap();
 
-    let msg = unwrap_error(result);
+    let msg = result.unwrap_error_message();
     assert!(msg.contains("does not exist"), "unexpected: {msg}");
 }
 
@@ -310,7 +289,7 @@ fn workspace_escape_rejected() {
     )
     .unwrap();
 
-    let msg = unwrap_error(result);
+    let msg = result.unwrap_error_message();
     assert!(msg.contains("escape the workspace"), "unexpected: {msg}");
 }
 
@@ -331,7 +310,7 @@ fn file_target_is_directory_errors() {
     )
     .unwrap();
 
-    let msg = unwrap_error(result);
+    let msg = result.unwrap_error_message();
     assert!(msg.contains("existing directory"), "unexpected: {msg}");
 }
 
@@ -352,7 +331,7 @@ fn file_target_exists_prompts_for_overwrite() {
     )
     .unwrap();
 
-    let question = unwrap_needs_input(result);
+    let question = result.unwrap_question();
     assert_eq!(question.id, "overwrite_file");
     assert!(question.text.contains("Overwrite"));
 }
@@ -368,7 +347,7 @@ fn file_overwrite_approved_succeeds() {
     let result =
         fs_move_file_impl(root, None, &answers, "a.txt", "b.txt", &clean_git_runner()).unwrap();
 
-    unwrap_success(result);
+    result.unwrap_content();
     assert_eq!(std::fs::read_to_string(root.join("b.txt")).unwrap(), "x");
 }
 
@@ -383,7 +362,7 @@ fn file_overwrite_denied_errors() {
     let result =
         fs_move_file_impl(root, None, &answers, "a.txt", "b.txt", &never_git_runner()).unwrap();
 
-    let msg = unwrap_error(result);
+    let msg = result.unwrap_error_message();
     assert!(msg.contains("already exists"), "unexpected: {msg}");
 }
 
@@ -398,7 +377,7 @@ fn dir_target_exists_errors_without_prompt() {
     let result =
         fs_move_file_impl(root, None, &no_answers(), "src", "dst", &never_git_runner()).unwrap();
 
-    let msg = unwrap_error(result);
+    let msg = result.unwrap_error_message();
     assert!(msg.contains("already exists"), "unexpected: {msg}");
     // The directory should still exist intact.
     assert!(root.join("src/a.rs").exists());
@@ -414,7 +393,7 @@ fn dir_target_exists_as_file_errors() {
     let result =
         fs_move_file_impl(root, None, &no_answers(), "src", "dst", &never_git_runner()).unwrap();
 
-    unwrap_error(result);
+    result.unwrap_error_message();
 }
 
 #[test]
@@ -426,7 +405,7 @@ fn dirty_file_prompts_for_confirmation() {
     let runner = dirty_git_runner(" M a.txt\n");
     let result = fs_move_file_impl(root, None, &no_answers(), "a.txt", "b.txt", &runner).unwrap();
 
-    let question = unwrap_needs_input(result);
+    let question = result.unwrap_question();
     assert_eq!(question.id, "move_dirty_source");
     assert!(question.text.contains("File 'a.txt'"));
     assert!(question.text.contains("uncommitted"));
@@ -442,7 +421,7 @@ fn dirty_file_approved_proceeds() {
     let answers = answers(&[("move_dirty_source", json!(true))]);
     let result = fs_move_file_impl(root, None, &answers, "a.txt", "b.txt", &runner).unwrap();
 
-    unwrap_success(result);
+    result.unwrap_content();
     assert!(!root.join("a.txt").exists());
     assert!(root.join("b.txt").exists());
 }
@@ -459,7 +438,7 @@ fn dirty_directory_prompts_with_entry_count() {
     let runner = dirty_git_runner(" M d/a\n M d/b\n?? d/c\n");
     let result = fs_move_file_impl(root, None, &no_answers(), "d", "renamed", &runner).unwrap();
 
-    let question = unwrap_needs_input(result);
+    let question = result.unwrap_question();
     assert_eq!(question.id, "move_dirty_source");
     assert!(question.text.contains("Directory 'd'"));
     assert!(question.text.contains("3 uncommitted entries"));
@@ -482,7 +461,7 @@ fn clean_directory_skips_dirty_prompt() {
     )
     .unwrap();
 
-    unwrap_success(result);
+    result.unwrap_content();
     assert!(root.join("renamed/a").exists());
 }
 
@@ -502,7 +481,7 @@ fn source_equals_target_errors() {
     )
     .unwrap();
 
-    let msg = unwrap_error(result);
+    let msg = result.unwrap_error_message();
     assert!(msg.contains("same path"), "unexpected error: {msg}");
 }
 
@@ -523,7 +502,7 @@ fn empty_parent_directory_is_removed() {
     )
     .unwrap();
 
-    let msg = unwrap_success(result);
+    let msg = result.unwrap_content();
     assert!(
         msg.contains("Removed empty parent"),
         "expected parent-cleanup note in: {msg}"
@@ -555,7 +534,7 @@ fn symlink_source_renames_the_link_entry() {
     )
     .unwrap();
 
-    unwrap_success(result);
+    result.unwrap_content();
     // The target file is untouched.
     assert_eq!(
         std::fs::read_to_string(root.join("real.txt")).unwrap(),
@@ -622,7 +601,7 @@ fn refuses_to_move_a_directory_holding_the_workspace_through_an_alias() {
     .unwrap();
 
     assert_eq!(
-        unwrap_error(result),
+        result.unwrap_error_message(),
         "Access denied: cannot delete 'up/current/packages': it contains the workspace."
     );
     assert!(root.join("up").is_symlink());
@@ -644,7 +623,7 @@ fn moves_an_alias_for_a_directory_holding_the_workspace() {
     )
     .unwrap();
 
-    unwrap_success(result);
+    result.unwrap_content();
     assert!(root.join("up/previous").is_symlink());
     assert!(root.join("up").is_symlink());
 }
@@ -669,7 +648,7 @@ fn moving_last_root_level_file_preserves_workspace() {
     )
     .unwrap();
 
-    let msg = unwrap_success(result);
+    let msg = result.unwrap_content();
     assert!(
         !msg.contains("Removed empty parent"),
         "must not attempt to remove the workspace root: {msg}"
@@ -707,7 +686,7 @@ fn file_target_is_dangling_symlink_prompts_for_overwrite() {
     )
     .unwrap();
 
-    let question = unwrap_needs_input(result);
+    let question = result.unwrap_question();
     assert_eq!(question.id, "overwrite_file");
     // The destination link is still in place — the move hasn't happened yet.
     let dst_meta = std::fs::symlink_metadata(root.join("dst.txt")).unwrap();
@@ -741,7 +720,7 @@ fn file_target_is_dangling_symlink_overwrite_denied_errors() {
     )
     .unwrap();
 
-    let msg = unwrap_error(result);
+    let msg = result.unwrap_error_message();
     assert!(msg.contains("already exists"), "unexpected: {msg}");
     // Nothing was moved; the source and link entry are both intact.
     assert_eq!(
@@ -771,7 +750,7 @@ fn dir_target_is_dangling_symlink_errors() {
     let result =
         fs_move_file_impl(root, None, &no_answers(), "src", "dst", &never_git_runner()).unwrap();
 
-    let msg = unwrap_error(result);
+    let msg = result.unwrap_error_message();
     assert!(msg.contains("already exists"), "unexpected: {msg}");
     // The source directory is intact and the destination link is intact.
     assert!(root.join("src/a.rs").exists());
@@ -800,7 +779,7 @@ fn dir_into_own_subtree_errors_without_mutation() {
     )
     .unwrap();
 
-    let msg = unwrap_error(result);
+    let msg = result.unwrap_error_message();
     assert!(
         msg.contains("subdirectory of itself"),
         "unexpected error: {msg}"

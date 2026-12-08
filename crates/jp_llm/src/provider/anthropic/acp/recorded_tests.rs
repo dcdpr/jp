@@ -7,115 +7,54 @@
 //! actually does, and write the recording back.
 //! Same switch and same fixture root as the workspace's HTTP cassettes.
 //!
-//! The recording is the only non-circular evidence that [`super::schema`]
-//! spells the protocol's field names correctly: those types are written by
-//! hand, and a fixture written from the same reading of the spec would agree
-//! with them whether or not the adapter does.
+//! The recording is the only non-circular evidence that [`schema`] spells the
+//! protocol's field names correctly: those types are written by hand, and a
+//! fixture written from the same reading of the spec would agree with them
+//! whether or not the adapter does.
 //!
 //! `live.jsonl` does not cover a tool host, so it has no
 //! `session/request_permission` requests or tool-call session updates.
 //! Capturing those requires a recording with tools enabled: `cut_off_tests`
 //! records against a stub tool server, and `RECORD=1 jp query` records against
 //! the JP MCP Host.
+//!
+//! [`schema`]: crate::provider::anthropic::acp::schema
 
-use std::{
-    collections::BTreeMap,
-    env, fmt,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{collections::BTreeMap, time::Duration};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use datetime_literal::datetime;
+use jp_attachment::Attachment;
 use jp_config::{AppConfig, assistant::request::CachePolicy, model::parameters::ReasoningConfig};
 use jp_conversation::{
     ConversationStream,
     event::{ChatRequest, ChatResponse, ConversationEvent},
     thread::ThreadBuilder,
 };
-use jp_credentials::{CATEGORY_LLM, CredentialSecret, CredentialStore, PROVIDER_ANTHROPIC};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-use tracing::{
-    Event as TracingEvent, Subscriber,
-    field::{Field, Visit},
-    instrument::WithSubscriber as _,
-};
-use tracing_subscriber::{
-    Layer,
-    layer::{Context, SubscriberExt as _},
-    registry,
-};
+use tracing::instrument::WithSubscriber as _;
+use tracing_subscriber::{layer::SubscriberExt as _, registry};
 use uuid::Uuid;
 
-use super::{
-    Error,
-    cassette::{self, Framed, Recorded},
-    inspect, model_details, options,
-    schema::agent_method,
-    served_models,
-    transcript::PreparedRequest,
-    transport::{self, NativeArtifact, Transport},
-};
 use crate::{
     error::{StreamError, StreamErrorKind},
     event::{Event, EventPart, FinishReason},
-    query::{ChatQuery, QueryContext},
+    provider::anthropic::acp::{
+        Error,
+        cassette::{
+            self, Framed,
+            tests::test_support::{self as replay, Recorded},
+        },
+        inspect, model_details, options,
+        schema::agent_method,
+        served_models,
+        tests::test_support::{UsageCapture, context, only_connection, recording_login},
+        transcript::PreparedRequest,
+        transport::{self, NativeArtifact, Transport},
+    },
+    query::ChatQuery,
 };
-
-/// Return the Claude Code login directory to use when recording fixtures.
-///
-/// Picks the lexicographically first subscription profile registered via `jp
-/// provider llm auth login anthropic`.
-/// Returns `None` if no subscription profile is registered, falling back to
-/// Claude Code's default login.
-pub(super) fn recording_login() -> Option<Utf8PathBuf> {
-    let document = CredentialStore::file_default().ok()?.load().ok()?;
-    document
-        .profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC)?
-        .iter()
-        .filter_map(|(name, credential)| match &credential.secret {
-            CredentialSecret::External { directory } => Some((name, directory)),
-            _ => None,
-        })
-        .min_by_key(|(name, _)| *name)
-        .map(|(_, directory)| directory.clone())
-}
-
-/// Test-only observer of the production diagnostic event, never conversation
-/// metadata.
-#[derive(Clone, Default)]
-pub(super) struct UsageCapture(Arc<Mutex<Option<Value>>>);
-
-impl UsageCapture {
-    pub(super) fn snapshot(&self) -> Option<Value> {
-        self.0.lock().unwrap().clone()
-    }
-}
-
-struct UsageVisitor(Option<Value>);
-impl Visit for UsageVisitor {
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        if field.name() == "usage" {
-            self.0 = Some(
-                serde_json::from_str(&format!("{value:?}")).expect("usage diagnostic must be JSON"),
-            );
-        }
-    }
-}
-
-impl<S: Subscriber> Layer<S> for UsageCapture {
-    fn on_event(&self, event: &TracingEvent<'_>, _: Context<'_, S>) {
-        if event.metadata().target() != "jp_llm::provider::anthropic::acp::transport" {
-            return;
-        }
-        let mut visitor = UsageVisitor(None);
-        event.record(&mut visitor);
-        if let Some(value) = visitor.0 {
-            *self.0.lock().unwrap() = Some(value);
-        }
-    }
-}
 
 fn query(policy: CachePolicy, tag: &str) -> ChatQuery {
     let mut config = AppConfig::new_test();
@@ -155,14 +94,6 @@ fn query(policy: CachePolicy, tag: &str) -> ChatQuery {
         .into()
 }
 
-pub(super) fn context() -> QueryContext {
-    QueryContext {
-        root: Utf8PathBuf::from_path_buf(env::current_dir().unwrap()).unwrap(),
-        mcp_endpoint: None,
-        invocation: None,
-    }
-}
-
 /// Mode-specific inputs to `transport::drive` (live vs. replayed).
 struct Connection {
     artifact: NativeArtifact,
@@ -178,11 +109,21 @@ async fn conversation(
 ) -> Value {
     let model = model_details(&"claude-opus-5".parse().unwrap());
     let prepared = PreparedRequest::new(&model, query(policy, tag)).unwrap();
+    let connection = prepare(&prepared);
+
+    let (response, usage) = exchange(prepared, connection).await;
+    assert_eq!(response.trim(), "INV-1042");
+    usage
+}
+
+/// Send `prepared` over `connection` and return the completed response text and
+/// runtime usage.
+async fn exchange(prepared: PreparedRequest, connection: Connection) -> (String, Value) {
     let Connection {
         artifact,
         environment,
         transport,
-    } = prepare(&prepared);
+    } = connection;
 
     let capture = UsageCapture::default();
     let subscriber = registry().with(capture.clone());
@@ -222,8 +163,10 @@ async fn conversation(
 
     result.unwrap();
     assert_eq!(finish, Some(FinishReason::Completed));
-    assert_eq!(response.trim(), "INV-1042");
-    capture.snapshot().expect("runtime did not report usage")
+    (
+        response,
+        capture.snapshot().expect("runtime did not report usage"),
+    )
 }
 
 /// Reach the installed adapter under `login`, writing the transcript it resumes
@@ -276,10 +219,7 @@ fn replayed(
     policy: CachePolicy,
 ) -> impl FnOnce(&PreparedRequest) -> Connection {
     move |prepared| Connection {
-        artifact: NativeArtifact {
-            session: recorded_session(&script),
-            path: None,
-        },
+        artifact: NativeArtifact::resume(recorded_session(&script)),
         environment: options::environment(prepared, policy),
         transport: Box::new(Recorded(script)),
     }
@@ -375,8 +315,8 @@ async fn cache_reconstruction() {
     let mut scripts = if recording {
         Vec::new()
     } else {
-        let read = cassette::read("live").unwrap_or_else(|error| panic!("{error}"));
-        let scripts = cassette::connections(read);
+        let read = replay::read("live").unwrap_or_else(|error| panic!("{error}"));
+        let scripts = replay::connections(read);
         assert_eq!(
             scripts.len(),
             3,
@@ -420,11 +360,118 @@ async fn cache_reconstruction() {
     assert_eq!(tokens(&off, "cache_creation_input_tokens"), 0);
 }
 
-pub(super) fn only_connection(name: &str) -> Vec<Framed> {
-    let read = cassette::read(name).unwrap_or_else(|error| panic!("{error}"));
-    let mut scripts = cassette::connections(read);
-    assert_eq!(scripts.len(), 1, "`{name}` should hold one connection");
-    scripts.remove(0)
+const ASK_INVOICE: &str = "What is the active invoice ID? Answer with the ID only.";
+const ASK_AGAIN: &str = "Repeat the ID.";
+
+/// Build a Sonnet 5.5 query with attached notes, interleaving `requests` and
+/// `answers`.
+fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
+    let mut config = AppConfig::new_test();
+    config.assistant.model.id = "anthropic/claude-sonnet-5-5".parse().unwrap();
+    config.assistant.model.parameters.max_tokens = Some(64);
+    config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
+    config.assistant.request.cache = CachePolicy::Short;
+    let timestamp = datetime!(2026-09-11 12:00:00 Z);
+    let mut events = ConversationStream::new(config.into()).with_created_at(timestamp);
+    for (index, request) in requests.iter().enumerate() {
+        events.extend([ConversationEvent::new(
+            ChatRequest::from(*request),
+            timestamp,
+        )]);
+        if let Some(answer) = answers.get(index) {
+            events.extend([ConversationEvent::new(
+                ChatResponse::message(*answer),
+                timestamp,
+            )]);
+        }
+    }
+    ThreadBuilder::new()
+        .with_system_prompt(format!(
+            "Qualification {tag}. Answer from the attached notes."
+        ))
+        .with_attachments(vec![Attachment::text(
+            "file:///notes.md",
+            "The active invoice is INV-1042.",
+        )])
+        .with_events(events)
+        .build()
+        .unwrap()
+        .into()
+}
+
+/// Two turns of one conversation, each in its own connection, as every ACP
+/// request is.
+///
+/// The second turn resumes from the transcript JP writes, so under `RECORD=1`
+/// its first request must read everything the first turn's request cached: the
+/// attached notes, the reply Claude Code inserted after them, and the context
+/// records JP writes after the first prompt.
+/// The first turn is a single request, whose last cache breakpoint would sit on
+/// Claude Code's `# Environment` system message unless JP disables
+/// mid-conversation system messages (anthropics/anthropic-sdk-python#2080).
+///
+/// Replayed, this test verifies that the recorded traffic still decodes; the
+/// cache comparison only runs in live `RECORD=1` mode.
+#[tokio::test]
+async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
+    let recording = cassette::recording();
+    let login = recording.then(recording_login).flatten();
+    if recording {
+        inspect(login.as_deref())
+            .await
+            .expect("a qualified adapter and an active login");
+    }
+    let tag = tag(recording);
+
+    let mut scripts = if recording {
+        Vec::new()
+    } else {
+        let read = replay::read("cross_turn").unwrap_or_else(|error| panic!("{error}"));
+        let scripts = replay::connections(read);
+        assert_eq!(
+            scripts.len(),
+            2,
+            "the recording should hold one connection per turn"
+        );
+        scripts
+    }
+    .into_iter();
+    let connect = |prepared: &PreparedRequest, script: Option<Vec<Framed>>| match script {
+        Some(script) => replayed(script, CachePolicy::Short)(prepared),
+        None => live("cross_turn", CachePolicy::Short, login.clone())(prepared),
+    };
+    let model = model_details(&"claude-sonnet-5-5".parse().unwrap());
+
+    let first = PreparedRequest::new(&model, notes_query(&tag, &[ASK_INVOICE], &[])).unwrap();
+    let connection = connect(&first, scripts.next());
+    let (answer, first_usage) = exchange(first, connection).await;
+    assert_eq!(answer.trim(), "INV-1042");
+
+    let second = PreparedRequest::new(
+        &model,
+        notes_query(&tag, &[ASK_INVOICE, ASK_AGAIN], &[answer.trim()]),
+    )
+    .unwrap();
+    let connection = connect(&second, scripts.next());
+    let (_, second_usage) = exchange(second, connection).await;
+
+    if !recording {
+        return;
+    }
+
+    println!("{}", json!({"turn": 1, "usage": first_usage}));
+    println!("{}", json!({"turn": 2, "usage": second_usage}));
+    let cached = tokens(&first_usage, "cache_read_input_tokens")
+        + tokens(&first_usage, "cache_creation_input_tokens");
+    let read = tokens(&second_usage, "cache_read_input_tokens");
+    assert!(
+        cached > 0,
+        "the first turn cached nothing, so the comparison proves no reuse"
+    );
+    assert!(
+        read >= cached,
+        "the follow-up turn read {read} cached tokens; the turn before it cached {cached}"
+    );
 }
 
 /// Under `RECORD=1`, opens a session against the installed adapter without

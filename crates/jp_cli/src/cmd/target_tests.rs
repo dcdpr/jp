@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use camino::Utf8PathBuf;
-use chrono::{DateTime, TimeZone as _, Utc};
+use chrono::{TimeZone as _, Utc};
 use jp_config::{AppConfig, conversation::DefaultConversationId};
 use jp_conversation::Conversation;
 use jp_workspace::{
@@ -10,18 +10,16 @@ use jp_workspace::{
 };
 
 use super::*;
-use crate::cmd::conversation_id::{FlagIds, PositionalIds};
+use crate::{
+    cmd::conversation_id::{FlagIds, PositionalIds},
+    tests::test_support::make_id,
+};
 
 fn workspace_with_conversation() -> (Workspace, ConversationId) {
     let mut ws = Workspace::in_memory(Utf8PathBuf::new());
     let config = Arc::new(AppConfig::new_test());
     let id = ws.create_conversation(Conversation::default(), config);
     (ws, id)
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + std::time::Duration::from_secs(secs))
-        .unwrap()
 }
 
 /// A workspace whose session activated `previous` and then `active`, so the two

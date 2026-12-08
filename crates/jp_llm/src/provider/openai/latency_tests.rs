@@ -6,8 +6,12 @@ use jp_config::AppConfig;
 use jp_conversation::{ConversationStream, thread::Thread};
 use tokio::net::TcpListener;
 
-use super::{Openai, Provider as _};
-use crate::{credential::Credential, model::ModelDetails, query::ChatQuery};
+use crate::{
+    credential::Credential,
+    model::ModelDetails,
+    provider::openai::{Openai, Provider as _},
+    query::ChatQuery,
+};
 
 #[tokio::test]
 async fn test_chat_completion_returns_before_the_first_response_event() {

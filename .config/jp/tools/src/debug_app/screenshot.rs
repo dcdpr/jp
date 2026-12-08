@@ -282,6 +282,7 @@ fn report(
     report
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "screenshot_tests.rs"]
 mod tests;

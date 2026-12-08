@@ -26,6 +26,7 @@ url = { workspace = true }
 camino = { workspace = true }
 camino-tempfile = { workspace = true }
 indoc = { workspace = true }
+jp_conversation = { workspace = true, features = ["fixtures"] }
 jp_storage = { workspace = true }
 test-log = { workspace = true }
 

@@ -37,15 +37,15 @@ use crate::{
         tool::{
             executor::{
                 Executor,
-                mock::{MockExecutor, ScriptedFanOut, TestExecutorSource},
+                tests::test_support::{MockExecutor, ScriptedFanOut, TestExecutorSource},
             },
-            inquiry::{InquiryBackend, MockInquiryBackend},
+            inquiry::{InquiryBackend, tests::test_support::MockInquiryBackend},
             mcp_executor::TerminalExecutorSource,
         },
         turn::TurnCoordinator,
     },
     render::tool::ToolRenderer,
-    signals::testing::detached_router,
+    signals::tests::test_support::detached_router,
 };
 
 fn empty_executor_source() -> Box<dyn ExecutorSource> {
@@ -465,10 +465,11 @@ async fn drive(
 ) -> ExecutionResult {
     let style = jp_config::AppConfig::new_test().style;
     let mut renderer = ToolRenderer::new(ErrChannel::new(printer.clone()), style.clone());
-    let prompter = Arc::new(ToolPrompter::with_backends(
+    let prompter = Arc::new(ToolPrompter::with_prompt_backend(
         printer.clone(),
         None,
         Arc::clone(&prompts),
+        ReplyEditMode::Emacs,
     ));
     let mut host = Host {
         prompter: &prompter,
@@ -2008,10 +2009,11 @@ async fn a_remembered_no_while_a_later_call_asks(
     let printer = Arc::new(printer);
     let style = jp_config::AppConfig::new_test().style;
     let mut renderer = ToolRenderer::new(ErrChannel::new(printer.clone()), style.clone());
-    let prompter = Arc::new(ToolPrompter::with_backends(
+    let prompter = Arc::new(ToolPrompter::with_prompt_backend(
         printer.clone(),
         None,
         Arc::clone(&prompts),
+        ReplyEditMode::Emacs,
     ));
     let mut turn_state = TurnState::default();
     let mut host = Host {

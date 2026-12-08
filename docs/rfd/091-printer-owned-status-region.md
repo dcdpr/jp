@@ -1028,7 +1028,7 @@ contracts.
   `parse_command_output`.
 
 [RFD 048]: 048-four-channel-output-model.md
-[RFD 084]: 084-configurable-markdown-element-coloring.md
+[RFD 084]: 084-markdown-display-modes-and-element-styling.md
 [RFD 088]: 088-unified-editor-service-and-inline-reply-widget.md
 [RFD 092]: 092-predictable-and-responsive-interrupt-escalation.md
 [RFD 095]: 095-reasoning-region-shading-across-tool-calls.md

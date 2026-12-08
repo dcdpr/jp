@@ -4,6 +4,10 @@
 //! Each test spawns `rust-analyzer` on a temporary fixture crate.
 //! Because `rust-analyzer` is included in the pinned Rust toolchain, a missing
 //! binary fails the test rather than skipping it.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
 use std::{
     fs, panic, process,

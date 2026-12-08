@@ -111,6 +111,7 @@ impl From<&ExtendedThinking> for Thinking {
 struct Settings {
     disable_all_hooks: bool,
     auto_memory_enabled: bool,
+    switch_models_on_flag: bool,
     permissions: Permissions,
 }
 
@@ -146,6 +147,9 @@ pub(super) fn metadata(
                 settings: Settings {
                     disable_all_hooks: true,
                     auto_memory_enabled: false,
+                    // End safety-flagged requests as refusals (matching the
+                    // HTTP route) rather than switching to a fallback model.
+                    switch_models_on_flag: false,
                     // Even unattended JP tools need the adapter callback for
                     // correlation; the JP MCP Host decides whether to prompt.
                     permissions: Permissions {
@@ -166,6 +170,30 @@ pub(super) fn metadata(
 /// `MCP_TOOL_TIMEOUT` cannot be disabled, so set it to the maximum 32-bit
 /// millisecond value (~24 days) so no user prompt exceeds it.
 const NO_TIMEOUT: i32 = i32::MAX;
+
+/// Environment variables controlling what Claude Code adds to the model's
+/// context.
+const CONTEXT_SWITCHES: &[(&str, &str)] = &[
+    // Disable Claude Code's built-in commit and PR workflow instructions and
+    // git status snapshot.
+    ("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", "1"),
+    // Without this, Claude Code expands `@path` mentions into file contents,
+    // bypassing JP's tool access policy and writing records that JP's
+    // transcript does not reproduce (breaking the next turn's cache).
+    // Disabling attachments sends the prompt as written while keeping the
+    // session's context records.
+    ("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1"),
+    // Without this, Claude Code sends a session's environment, model, and date
+    // context as a mid-conversation system message. When a turn makes a single
+    // request, its last cache breakpoint lands on that message, and the API
+    // does not reuse that cache entry on the next turn
+    // (anthropics/anthropic-sdk-python#2080). With the capability off, the
+    // context goes into the first prompt's user message as `<system-reminder>`
+    // blocks, and the breakpoint lands on the prompt.
+    // The variable is undocumented; the recorded cross-turn test fails if a
+    // Claude Code release stops honoring it.
+    ("CLAUDE_CODE_MODEL_CAPABILITIES", "-mid_conv_system"),
+];
 
 pub(super) fn environment(
     prepared: &PreparedRequest,
@@ -200,6 +228,11 @@ pub(super) fn environment(
         ("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT".into(), "0".into()),
         ("MCP_TOOL_TIMEOUT".into(), NO_TIMEOUT.to_string()),
     ]);
+    environment.extend(
+        CONTEXT_SWITCHES
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned())),
+    );
     if let Some(max_tokens) = prepared.max_tokens {
         environment.insert(
             "CLAUDE_CODE_MAX_OUTPUT_TOKENS".into(),

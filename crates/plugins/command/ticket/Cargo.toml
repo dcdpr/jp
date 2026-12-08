@@ -39,6 +39,7 @@ site-revision = { workspace = true }
 
 [dev-dependencies]
 jp_test = { workspace = true }
+jp_tool = { workspace = true, features = ["fixtures"] }
 # The style a test formats tickets in.
 comfort = { workspace = true }
 

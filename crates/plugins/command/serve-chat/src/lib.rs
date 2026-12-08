@@ -6,7 +6,8 @@
 //! query`.
 //!
 //! - `transport` defines the chat transport interface; `signal` implements it
-//!   over `signal-cli` in JSON-RPC mode.
+//!   over `signal-cli` in JSON-RPC mode, using `signal_filter` to drop messages
+//!   from unserved chats.
 //! - `bridge` routes messages from allowed senders to conversations and
 //!   schedules turns, with `intake` (backed by `inbox`, `decide`, and `inject`)
 //!   classifying incoming messages and running pre-turn context lookups, and
@@ -41,6 +42,7 @@ use std::{
 };
 
 use camino::Utf8PathBuf;
+use jp_clock::SystemClock;
 use jp_plugin::{
     log::{Level, Log as _, fields},
     message::{HostToPlugin, InitMessage, PluginToHost},
@@ -83,9 +85,10 @@ Relay messages from a chat app to JP turns and send the answers back.
 
 Usage: jp serve chat
 
-Runs until stopped. Every message from a configured sender becomes a turn
-run by `jp` under the configured persona, and the turn's final answer is sent
-back to the chat.
+Runs until stopped. Every message from a configured sender in a configured
+chat becomes a turn run by `jp` under the configured persona, and the turn's
+final answer is sent back to the chat. Messages from other chats are dropped
+before the bridge reads them.
 
 Configuration (`plugins.command.serve-chat.options`):
 
@@ -98,6 +101,8 @@ Configuration (`plugins.command.serve-chat.options`):
   signal.account_id       Account UUID (ACI) used to recognize mentions and replies.
   signal.command          `signal-cli` executable. Default: signal-cli.
   signal.attachments_dir  Directory where `signal-cli` saves attachments.
+  signal.ignore_attachments
+                          Skip downloading attachments. Default: false.
   decide                  Pre-turn classifier (`url`, `model`, `api_key_env`
                           [default JEV_API_KEY; empty for no token], `threshold`
                           [default 0.5], `instructions`). Classifies each message
@@ -106,6 +111,8 @@ Configuration (`plugins.command.serve-chat.options`):
                           `reasoning`, `tool_calls`, or `summary`). Default: strip
                           reasoning and tool calls from turns 2 to -2.
   people.<key>            Allowed sender (`name` and `signal` number or UUID).
+  chats.<key>             Served chat: `group = \"<group ID>\"`, or
+                          `direct = \"<key in people>\"`. At least one required.
   checkout.enabled        Lock, pull, and check the git checkout. Default: true.
   checkout.writable       Directories a turn may modify.
                           Default: docs/ticket, docs/rfd, docs/wiki.
@@ -194,18 +201,17 @@ fn serve(
         let log_client = client.clone();
         let log: Logger =
             Arc::new(move |level, message, data| log_client.log_with(level, message, data));
-        let (signal, _process) = Signal::spawn(&options.signal, log, inbound_tx)?;
+        let (signal, _process) =
+            Signal::spawn(&options.signal, options.served.clone(), log, inbound_tx)?;
         let outbox: Arc<dyn Outbox> = signal;
 
+        let chats = options.served.count();
+        let people = options.people.len();
         client.print(&format!(
-            "Relaying Signal messages to {} for {} {}.",
+            "Relaying Signal messages to {} in {chats} {} for {people} {}.",
             options.signal.account,
-            options.people.len(),
-            if options.people.len() == 1 {
-                "person"
-            } else {
-                "people"
-            }
+            if chats == 1 { "chat" } else { "chats" },
+            if people == 1 { "person" } else { "people" }
         ));
         client.log_with(
             Level::INFO,
@@ -219,7 +225,8 @@ fn serve(
         });
 
         if !options.checkout.enabled {
-            let bridge = Bridge::new(client.clone(), outbox, Unguarded, options, state);
+            let clock = Arc::new(SystemClock);
+            let bridge = Bridge::new(client.clone(), outbox, Unguarded, options, state, clock);
             return bridge
                 .with_decider(decider)
                 .with_injector(injector)
@@ -228,7 +235,8 @@ fn serve(
         }
 
         let checkout = GitCheckout::open(&init.workspace.root, options.checkout.writable.clone())?;
-        let bridge = Bridge::new(client.clone(), outbox, checkout, options, state);
+        let clock = Arc::new(SystemClock);
+        let bridge = Bridge::new(client.clone(), outbox, checkout, options, state, clock);
         bridge
             .with_decider(decider)
             .with_injector(injector)

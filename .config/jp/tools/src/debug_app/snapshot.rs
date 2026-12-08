@@ -201,6 +201,7 @@ fn report(
     report
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "snapshot_tests.rs"]
 mod tests;

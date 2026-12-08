@@ -8,8 +8,7 @@ use reqwest::{
     header::{HeaderMap, HeaderName, HeaderValue},
 };
 
-use super::map_error;
-use crate::StreamErrorKind;
+use crate::{StreamErrorKind, provider::openai::map_error};
 
 /// The body the subscription host answers a spent plan with.
 const USAGE_LIMIT_REACHED: &str =

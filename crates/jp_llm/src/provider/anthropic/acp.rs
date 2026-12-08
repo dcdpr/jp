@@ -26,6 +26,7 @@ use crate::{
 };
 
 mod cassette;
+mod context;
 mod options;
 mod process;
 mod protocol;
@@ -386,10 +387,16 @@ pub(super) async fn logout(directory: &Utf8Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// The `claude-agent-acp` release the ACP flow is qualified against.
+pub(super) const ADAPTER_VERSION: &str = "0.102.0";
+
+/// The Claude Code release bundled with [`ADAPTER_VERSION`].
+pub(super) const CLAUDE_VERSION: &str = "2.1.321";
+
 fn qualify_versions(adapter: &[u8], claude: &[u8]) -> Result<(), Error> {
     for (check, output, expected) in [
-        (Check::AdapterVersion, adapter, "0.102.0"),
-        (Check::ClaudeVersion, claude, "2.1.321"),
+        (Check::AdapterVersion, adapter, ADAPTER_VERSION),
+        (Check::ClaudeVersion, claude, CLAUDE_VERSION),
     ] {
         let actual = str::from_utf8(output)
             .map_err(|source| Error::Encoding { check, source })?
@@ -740,17 +747,4 @@ async fn read_output(mut command: Command, check: Check) -> Result<Vec<u8>, Erro
 }
 
 #[cfg(test)]
-#[path = "acp/recorded_tests.rs"]
-mod recorded_tests;
-
-#[cfg(test)]
-#[path = "acp/cut_off_tests.rs"]
-mod cut_off_tests;
-
-#[cfg(test)]
-#[path = "acp/workflow_tests.rs"]
-mod workflow_tests;
-
-#[cfg(test)]
-#[path = "acp_tests.rs"]
 mod tests;

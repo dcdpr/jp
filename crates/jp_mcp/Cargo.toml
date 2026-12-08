@@ -71,6 +71,7 @@ url = { workspace = true, optional = true }
 which = { workspace = true }
 
 [dev-dependencies]
+jp_config = { workspace = true, features = ["fixtures"] }
 jp_process = { workspace = true, features = ["mock"] }
 
 assert_matches = { workspace = true }
