@@ -36,8 +36,8 @@ This is a fix in the analyzer, so it lands after rustqual is vendored
 - **From**: jp
 - **Date**: 2026-12-07T13:28:52Z
 
-Another case: rustqual counts `#[serde(deserialize_with = "...")]` on a field
-as a use, but not the same key under `#[setting(...)]`, nor
+Another case: rustqual counts `#[serde(deserialize_with = "...")]` on a field as
+a use, but not the same key under `#[setting(...)]`, nor
 `#[setting(schema_union_with = ...)]`.
 The duration deserializers in `crates/jp_config/src/types/duration.rs` are
 declared through `#[serde]` for that reason, which `#[derive(Config)]` accepts
