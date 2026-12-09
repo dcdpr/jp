@@ -45,6 +45,7 @@ expression: v
             "interleaved-thinking",
             "context-editing",
             "adaptive-thinking",
+            "preserved-thinking",
         ],
     },
     ModelDetails {
@@ -87,6 +88,7 @@ expression: v
             "interleaved-thinking",
             "context-editing",
             "adaptive-thinking",
+            "preserved-thinking",
         ],
     },
     ModelDetails {
@@ -132,6 +134,7 @@ expression: v
             "context-editing",
             "adaptive-thinking",
             "between-tools-thinking",
+            "preserved-thinking",
         ],
     },
     ModelDetails {
@@ -176,6 +179,7 @@ expression: v
             "interleaved-thinking",
             "context-editing",
             "adaptive-thinking",
+            "preserved-thinking",
         ],
     },
     ModelDetails {
@@ -220,6 +224,7 @@ expression: v
             "interleaved-thinking",
             "context-editing",
             "adaptive-thinking",
+            "preserved-thinking",
         ],
     },
     ModelDetails {

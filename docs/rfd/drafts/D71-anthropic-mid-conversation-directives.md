@@ -93,25 +93,16 @@ A model without the flag gets the current state, as today.
 | Tool changes      | `mid_conversation_system` | `inline-tools-2026-09-15`              |
 | Dropped reasoning | preserved thinking        | `thinking-binding-controls-2026-08-01` |
 
-Both headers are in the default of `providers.llm.anthropic.beta_headers`, the
-list that already gates JP's other beta features.
-A list set in a config file is added to the default, so a user's own headers
-keep these two.
-A list with `strategy = "replace"` drops them, and a kind whose header is
-missing gets the current state:
+JP adds each beta header automatically to the requests that require it, just as
+it does for fast mode.
+A request that carries `block_binding` adds
+`thinking-binding-controls-2026-08-01`, and a request built with the tool forms
+below adds `inline-tools-2026-09-15`.
+Neither header is in `providers.llm.anthropic.beta_headers`, which holds extra
+user-configured headers, and no setting disables either header.
 
-```toml
-[providers.llm.anthropic.beta_headers]
-strategy = "replace"
-value = ["interleaved-thinking-2025-05-14"]
-```
-
-A user can therefore switch off a beta that changed shape, or that a gateway
-behind `base_url` refuses, without a new release.
-JP sends the list with every request to Anthropic, whichever model it names.
-
-The model, the flag, and the headers are the same on every request of a
-conversation, as [RFD 105] requires.
+The model and the flag are the same on every request of a conversation, as [RFD
+105] requires.
 
 ### System text
 
@@ -209,7 +200,7 @@ Such a request sends only the thinking of the turn in progress, so it holds no
 earlier block that could fail (T-0q1k0j4).
 
 The repair for a rejected request stays for the cases that remain: thinking off
-inside a turn, and a `beta_headers` list without the header.
+inside a turn, and a model not flagged in the override table.
 The position in Anthropic's error counts a system message as part of the message
 before it, so once a request holds system messages the repair omits every
 thinking block, as Anthropic advises.
@@ -295,11 +286,12 @@ A tool removal is the exception: `tool_removal` withdraws the tool.
 **JP's wording becomes history.** The removal sentences and every tool
 description are part of what later reasoning is checked against.
 
-**Tool changes depend on a beta.** If its shape changes, requests fail until the
-user takes the header out of `beta_headers` or JP is updated.
+**Tool changes depend on a beta.** If its shape changes, requests that carry
+tool forms fail until JP is updated.
 
-**The beta headers go with every Anthropic request**, including requests to
-models that have no use for them.
+**The beta headers cannot be switched off.** A gateway behind `base_url` that
+rejects a beta header fails every request that carries it.
+The same holds for every other protocol field JP sends.
 
 **The request carries every catalogue tool.** Deferred definitions cost bytes,
 not context.
@@ -332,12 +324,18 @@ Rejected: it puts one provider's wire format in the conversation.
 The config deltas, the recorded attachments, and the events are enough to build
 the same request again.
 
-**An empty default for `beta_headers`.** Rejected: the fix would be off until
-each user finds the headers.
+**Requiring users to opt in through `beta_headers`.** Rejected: the fix would be
+off until each user finds the headers.
 
-**A separate switch for the headers JP needs.** Rejected: `beta_headers` already
-decides which beta features JP uses, and a default list says the same in the
-place a user looks for it.
+**Including the headers in the default `beta_headers`.** Rejected: a configured
+list replaces a default, and a conversation stores its list, so the fix would be
+off for every user with a header of their own and for every existing
+conversation.
+Preserving the default beneath a user-configured list would make `beta_headers`
+the only list field whose default survives being overridden.
+
+**A setting to disable the headers.** Rejected for now: no other protocol field
+JP sends has a toggle.
 
 **Record the forced tool on the `ChatRequest`.** Every later request then
 repeats the instruction.
@@ -373,16 +371,6 @@ Config changes persist, so they have no use for it.
 - **OpenAI.** It has its own forms and its own RFD.
 
 ## Risks and Open Questions
-
-### Beta headers on models that do not use them
-
-`beta_headers` is sent with every request, so the two default headers reach
-models without preserved thinking and without system messages.
-This repository's own config already sends two beta headers to every model.
-That Anthropic accepts these two on such models is not checked; T-1xtdncy and
-Phase 2 each record one such request.
-If a model refuses a header, JP sends it per request to the models that use it,
-as it does for fast mode.
 
 ### A never-offered deferred tool
 
@@ -430,9 +418,9 @@ Phase 4 records a request with a deferred tool inserted between two others.
 tools.
 Independently mergeable.
 
-**Phase 2: Gates.** The `mid_conversation_system` flag on the eleven models, and
-`inline-tools-2026-09-15` in the default of `beta_headers`.
-T-1xtdncy adds `thinking-binding-controls-2026-08-01` to that default.
+**Phase 2: Gates.** The `mid_conversation_system` flag on the eleven models.
+T-1xtdncy adds `thinking-binding-controls-2026-08-01` to the requests that carry
+`block_binding`.
 Independently mergeable.
 
 **Phase 3: System text.** Top-level `system` from `initial`, the system
@@ -446,8 +434,8 @@ both answers' thinking.
 Depends on [RFD 105] phase 1 and phases 1 and 2.
 
 **Phase 4: Tools.** The catalogue array with deferral, the tool blocks, the
-current state for a conversation that starts without tools, and the breakpoint
-move.
+`inline-tools-2026-09-15` header on the requests that depend on it, the current
+state for a conversation that starts without tools, and the breakpoint move.
 From this phase on the test helper accepts a deferred tool that no message
 refers to.
 Done when the scenario of `test_prefix_mismatch_after_a_tool_is_added`, with the
