@@ -24,7 +24,7 @@ use super::{
 use crate::{
     error::{StreamError, StreamErrorKind, looks_like_context_window_error},
     event::{Event, EventPart, FinishReason, ToolCallPart},
-    provider::anthropic::{fallback_refusal, map_event, resolve::reset_at},
+    provider::anthropic::{fallback_refusal, map_event, quota::reset_at},
 };
 
 /// The adapter's effective authentication, independent of JP's token store.

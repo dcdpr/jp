@@ -4,6 +4,7 @@ pub mod auth;
 mod block_binding;
 mod http;
 pub mod oauth;
+mod quota;
 pub mod resolve;
 mod thinking_repair;
 
@@ -670,7 +671,7 @@ impl Provider for Anthropic {
                     chains_remaining,
                     is_structured,
                     forced_tool,
-                    resolve::QuotaWatch::new(this.store.as_ref(), attempt.selected.as_ref())
+                    quota::QuotaWatch::new(this.store.as_ref(), attempt.selected.as_ref())
                         .with_seen(this.seen_notices.clone()),
                 );
                 pin_mut!(inner);
@@ -816,7 +817,7 @@ fn call(
     mut chains_remaining: u8,
     is_structured: bool,
     forced_tool_fallback: Option<ForcedToolFallback>,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     Box::pin(try_stream!({
         // Buffer flushed ConversationEvents for chaining. When MaxTokens hits,
@@ -1045,7 +1046,7 @@ fn chain(
     events: Vec<ConversationEvent>,
     is_structured: bool,
     chains_remaining: u8,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     debug_assert!(!events.iter().any(ConversationEvent::is_tool_call_request));
 
@@ -1140,7 +1141,7 @@ fn dispatch_force_retry(
     events: Vec<ConversationEvent>,
     fallback: &ForcedToolFallback,
     is_structured: bool,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     match fallback.strategy {
         ForceStrategy::DisableThinking => {
@@ -1181,7 +1182,7 @@ fn force_tool_retry(
     events: Vec<ConversationEvent>,
     fallback: &ForcedToolFallback,
     is_structured: bool,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     // Append the assistant's response from the first request.
     let message = events
@@ -1264,7 +1265,7 @@ fn soft_force_retry(
     fallback: &ForcedToolFallback,
     is_structured: bool,
     remaining: u8,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     // Append the assistant's (non-compliant) response from the previous attempt.
     let message = events
