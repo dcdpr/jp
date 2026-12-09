@@ -356,6 +356,7 @@ expression: "AppConfig::fields()"
     "conversation.title.generate.model.parameters.temperature",
     "conversation.title.generate.model.parameters.top_k",
     "conversation.title.generate.model.parameters.top_p",
+    "conversation.inquiry.on_error",
     "conversation.inquiry.assistant.instructions",
     "conversation.inquiry.assistant.name",
     "conversation.inquiry.assistant.system_prompt",

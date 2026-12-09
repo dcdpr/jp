@@ -2535,6 +2535,7 @@ impl ToolCoordinator {
         match error {
             InquiryError::Cancelled => CancellationReason::User,
             InquiryError::Provider(_)
+            | InquiryError::ModelUnusable { .. }
             | InquiryError::MissingStructuredData
             | InquiryError::AnswerExtraction { .. }
             | InquiryError::Other(_) => CancellationReason::BackendError,
