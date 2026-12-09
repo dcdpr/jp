@@ -97,6 +97,9 @@ expression: v
         "strategy": "replace",
         "discard_when_merged": false
       },
+      "inquiry": {
+        "on_error": "assistant"
+      },
       "start_local": false
     },
     "style": {
@@ -111,7 +114,9 @@ expression: v
         "wrap_width": 80,
         "table_max_column_width": 40,
         "table_continuation_edge": true,
-        "theme": "gruvbox-dark",
+        "theme": "auto",
+        "theme_light": "gruvbox-light",
+        "theme_dark": "gruvbox-dark",
         "hr_style": "line",
         "display": "source"
       },

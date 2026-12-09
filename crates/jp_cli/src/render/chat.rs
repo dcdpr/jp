@@ -53,14 +53,13 @@ use std::{
 use crossterm::style::Stylize as _;
 use jp_config::style::{
     StyleConfig,
-    reasoning::{ReasoningDisplayConfig, TruncateChars},
+    reasoning::{ReasoningBackground, ReasoningDisplayConfig, TruncateChars},
 };
 use jp_conversation::event::ChatResponse;
 use jp_md::{
     buffer::{Buffer, Event, Fixups},
     display::{DisplayMode, DisplayOverrides},
     format::{CodeBlockState, Formatter, TerminalOptions, render_separator},
-    theme,
 };
 use jp_printer::{
     LineSink, OutputLines, OutputWidth, PrintableExt as _, Printer, RegionStyle, StatusRegion,
@@ -70,7 +69,6 @@ use jp_term::{
     background::{BackgroundFill, DefaultBackground},
     sanitize::{ContentClass, ContentWriter, SanitizeMode, sanitize_str},
 };
-use tracing::warn;
 
 use super::tool::output_lines;
 use crate::format::{markdown, sanitize_mode};
@@ -128,6 +126,15 @@ pub(crate) enum RenderFlow {
 /// Reasoning shorter than this never flashes a status row or a window, and
 /// longer reasoning appears with its window rows already buffered.
 const REASONING_REGION_DELAY: Duration = Duration::from_millis(300);
+
+/// Percentage to blend the terminal's background toward its foreground for an
+/// `auto` reasoning background.
+///
+/// For example, `#282828` with `#ebdbb2` text becomes `#32312f`, and white with
+/// black text becomes `#f2f2f2`.
+/// This is half the 10% shift `jp_md` uses for code backgrounds, so inline code
+/// remains distinct inside reasoning blocks.
+const AUTO_REASONING_TINT_PERCENT: u8 = 5;
 
 /// Where the reasoning block being rendered goes.
 ///
@@ -278,7 +285,6 @@ pub struct ChatRenderer {
 
 impl ChatRenderer {
     pub fn new(printer: Arc<Printer>, config: StyleConfig, flow: RenderFlow) -> Self {
-        let pretty = printer.pretty_printing_enabled();
         let formatter = transcript_formatter(&config, &printer);
         // The window shades each of its rows to the edge itself, so the
         // formatter colors only the text.
@@ -286,7 +292,7 @@ impl ChatRenderer {
             (flow == RenderFlow::Live && config.reasoning.window.rows.is_enabled()).then(|| {
                 formatter_from_config(
                     &config,
-                    pretty,
+                    &printer,
                     printer.chrome_columns(),
                     BackgroundFill::Content,
                 )
@@ -1048,15 +1054,32 @@ impl ChatRenderer {
         }
     }
 
-    /// The full-width background fill configured for reasoning content, if any.
+    /// Resolve the background fill for reasoning content, if any.
+    ///
+    /// `auto` blends the terminal's background toward its foreground so
+    /// reasoning text remains readable on both light and dark terminals; when
+    /// terminal colors are unknown, reasoning is left unshaded.
+    /// When the terminal does not support 24-bit color, RGB backgrounds are
+    /// mapped to the nearest 256-color palette entry.
     fn reasoning_background(&self) -> Option<DefaultBackground> {
-        self.config
-            .reasoning
-            .background
-            .map(|color| DefaultBackground {
-                color: markdown::color(color),
-                fill: region_fill(self.printer.output_width()),
-            })
+        let color = match self.config.reasoning.background {
+            ReasoningBackground::None => return None,
+            ReasoningBackground::Auto => self
+                .printer
+                .terminal_palette()?
+                .tint(AUTO_REASONING_TINT_PERCENT),
+            ReasoningBackground::Color(color) => markdown::color(color),
+        };
+        let color = if self.printer.true_color() {
+            color
+        } else {
+            color.to_ansi256()
+        };
+
+        Some(DefaultBackground {
+            color,
+            fill: region_fill(self.printer.output_width()),
+        })
     }
 
     /// The background reasoning is formatted against.
@@ -1542,15 +1565,10 @@ fn region_fill(width: OutputWidth) -> BackgroundFill {
 fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatter> {
     let width = printer.output_width();
 
-    formatter_from_config(
-        config,
-        printer.pretty_printing_enabled(),
-        width.columns(),
-        region_fill(width),
-    )
+    formatter_from_config(config, printer, width.columns(), region_fill(width))
 }
 
-/// Build a markdown formatter from the style config.
+/// Build a markdown formatter from `config` for output through `printer`.
 ///
 /// `terminal_width` bounds blocks that can't be soft-wrapped (tables); `None`
 /// leaves them at their natural width.
@@ -1558,20 +1576,13 @@ fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatte
 /// when code blocks are shown on one.
 fn formatter_from_config(
     config: &StyleConfig,
-    pretty: bool,
+    printer: &Printer,
     terminal_width: Option<u16>,
     code_fill: BackgroundFill,
 ) -> Box<Formatter> {
-    let theme_name = if pretty {
-        config.markdown.theme.as_deref()
-    } else {
-        None
-    };
-    if let Some(name) = theme_name
-        && !theme::exists(name)
-    {
-        warn!("Unknown theme {name:?} in `style.markdown.theme`, falling back to the default.");
-    }
+    let pretty = printer.pretty_printing_enabled();
+    let theme_name =
+        pretty.then(|| markdown::theme_name(&config.markdown, printer.terminal_palette()));
 
     // Rendered mode relies on ANSI styling to replace markdown syntax.
     // Unstyled output (piped or redirected) always uses `Source`, ignoring

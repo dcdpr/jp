@@ -46,7 +46,10 @@ expression: v
     "max_tokens": null,
     "thinking": {
       "type": "adaptive",
-      "display": "summarized"
+      "display": "summarized",
+      "block_binding": {
+        "prefix_mismatch_behavior": "drop_block"
+      }
     },
     "effort": "low",
     "schema": null
@@ -196,7 +199,10 @@ expression: v
     "max_tokens": null,
     "thinking": {
       "type": "adaptive",
-      "display": "summarized"
+      "display": "summarized",
+      "block_binding": {
+        "prefix_mismatch_behavior": "drop_block"
+      }
     },
     "effort": "low",
     "schema": null

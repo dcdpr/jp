@@ -4,6 +4,7 @@
 
 use std::{path::Path, result};
 
+use async_anthropic::types::PrefixMismatchBehavior;
 use jp_config::{
     model::id::ProviderId,
     providers::llm::{
@@ -18,6 +19,7 @@ use crate::{
     error::Result,
     model::{ModelDetails, ReasoningDetails},
     provider::{
+        DynProvider,
         anthropic::{
             Anthropic, BetaFeatures, acp,
             acp::tests::test_support::{Observed, recording_login},
@@ -47,7 +49,14 @@ impl Anthropic {
             seen_notices: SeenNotices::default(),
             acp: acp::Runtime::default(),
             check_login: acp::inspect_login,
+            prefix_mismatch: PrefixMismatchBehavior::DropBlock,
         }
+    }
+
+    /// Override the `prefix_mismatch_behavior` sent in `block_binding`.
+    pub(crate) fn with_prefix_mismatch(mut self, behavior: PrefixMismatchBehavior) -> Self {
+        self.prefix_mismatch = behavior;
+        self
     }
 
     /// Build the Anthropic wire request for `query` and serialize it to JSON
@@ -120,7 +129,9 @@ impl AgentTestRoute for SubscriptionTestRoute {
             acp::Runtime::replaying(&observed)?
         };
 
-        let mut provider = Anthropic::new(&config).map_err(|error| error.to_string())?;
+        let mut provider = Anthropic::new(&config)
+            .map_err(|error| error.to_string())?
+            .with_prefix_mismatch(PrefixMismatchBehavior::Error);
         provider.acp = runtime;
         if !recording {
             provider.check_login = |_| Box::pin(async { Ok(()) });
@@ -136,7 +147,7 @@ impl AgentTestRoute for SubscriptionTestRoute {
     }
 }
 
-static API_ROUTE: ApiTestRoute = ApiTestRoute {
+static API_ROUTE: StrictApiTestRoute = StrictApiTestRoute(ApiTestRoute {
     id: ProviderId::Anthropic,
     base_url: |config| config.anthropic.base_url.clone(),
     set_base_url: |config, url| config.anthropic.base_url = url,
@@ -156,4 +167,43 @@ static API_ROUTE: ApiTestRoute = ApiTestRoute {
         subscription: None,
         features: vec!["interleaved-thinking", "context-editing"],
     },
-};
+});
+
+/// The metered API test route.
+///
+/// Configures the provider with `prefix_mismatch_behavior = "error"` so that a
+/// recorded test modifying `system`, `tools`, or an earlier message fails with
+/// HTTP 400 instead of silently dropping thinking blocks.
+pub(crate) struct StrictApiTestRoute(ApiTestRoute);
+
+impl ProviderTestRoute for StrictApiTestRoute {
+    fn base_url(&self, config: &LlmProviderConfig) -> String {
+        self.0.base_url(config)
+    }
+
+    fn set_base_url(&self, config: &mut LlmProviderConfig, url: String) {
+        self.0.set_base_url(config, url);
+    }
+
+    fn use_replay_credentials(&self, config: &mut LlmProviderConfig) {
+        self.0.use_replay_credentials(config);
+    }
+
+    fn provider(
+        &self,
+        config: &LlmProviderConfig,
+        _recording: bool,
+    ) -> result::Result<Box<dyn DynProvider>, String> {
+        // `Anthropic::new` is what `get_provider` calls for this provider.
+        Anthropic::new(&config.anthropic)
+            .map(|provider| {
+                Box::new(provider.with_prefix_mismatch(PrefixMismatchBehavior::Error))
+                    as Box<dyn DynProvider>
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    fn model(&self) -> ModelDetails {
+        self.0.model()
+    }
+}

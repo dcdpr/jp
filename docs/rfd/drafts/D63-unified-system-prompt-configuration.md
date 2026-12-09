@@ -29,23 +29,27 @@ consumers cannot tell what changed.
 In a list of entries, each appended entry is a distinct element that can be
 diffed individually.
 
-This matters when switching personas mid-conversation.
-Twelve persona files and `knowledge/software-laws.toml` set
-`[assistant.system_prompt]` with `strategy = "append"`, layering on top of the
-`strategy = "replace"` base in `personas/default.toml`.
-Personas are selected with `--cfg=personas/<name>`, and four justfile recipes
-apply a persona to an already running conversation:
+This matters when a config file is applied to a running conversation.
+A config file can append to `assistant.system_prompt`:
+
+```toml
+[assistant.system_prompt]
+strategy = "append"
+value = "You review pull requests."
+```
 
 ```sh
-jp query --id "$existing" --cfg=personas/pr-reviewer …
-jp query --id "$existing" --cfg=personas/rfd-implementor …
+jp query --cfg=reviewer.toml "Review the open pull request."
 ```
 
 Passing `--cfg` to an existing conversation records a `ConfigDelta` in the
 conversation stream.
-Because `assistant.system_prompt` is a merged string, switching personas
-mid-conversation replaces the entire prompt string in the delta instead of
-recording only the appended prompt entry.
+Because `assistant.system_prompt` is a merged string, the delta holds the entire
+new prompt string, not the appended text.
+[RFD 105] hands such a change to providers as the removal of the old prompt and
+the addition of the new one, so a provider that appends changes sends the whole
+prompt again.
+With a list, the delta holds one new entry, and the provider sends that entry.
 
 Unifying on a list also removes the need for string-merge options.
 Fields like `strategy`, `separator`, `dedup`, and `discard_when_merged` exist
@@ -122,7 +126,7 @@ Entries remain ordered by `position`.
 Migration runs in three ordered steps so that stored configurations are
 converted while `system_prompt` is still a known schema field:
 
-1. **Convert the thirteen config files.** Rewrite each
+1. **Convert this repository's config files.** Rewrite each
    `[assistant.system_prompt]` block as an entry in `system_prompts`.
    Blocks that used `strategy = "append"` become additional list elements, using
    `position` to preserve the ordering produced by `separator = "paragraph"` and
@@ -154,7 +158,7 @@ disjoint field names under `deny_unknown_fields`; adding a `strategy` field to
 `SystemPromptConfig` later would silently misparse entry tables as merge
 metadata.
 
-**Requests change shape.** The twelve personas that append strings into a single
+**Requests change shape.** Config files that append strings into a single
 `assistant.system_prompt` value produce one system prompt block, whereas list
 entries produce one block per entry.
 The text and order are unchanged, but the request contains multiple blocks
@@ -162,18 +166,20 @@ The text and order are unchanged, but the request contains multiple blocks
 messages).
 Splitting entries into separate blocks is what makes them individually diffable,
 but it means provider requests are not byte-identical across the migration.
+A running conversation sees the start of its request change once, which misses
+the prompt cache and, on Claude models with preserved thinking, invalidates its
+earlier reasoning.
 
 **The alias keeps two spellings alive.** Supporting both `system_prompts` and
 `system_prompt` leaves two names for one concept, which partially undercuts the
 simplification.
 However, removing the singular name would break every configuration that uses
-`assistant.system_prompt`, including thirteen files in this repository.
+`assistant.system_prompt`.
 
 ## Alternatives
 
-**Keep both keys.** Requires no migration, but leaves mid-conversation persona
-switches undiffable: every persona applied to a running conversation rewrites
-the full system prompt string and causes a full cache miss.
+**Keep both keys.** Requires no migration, but a config file that appends to the
+prompt of a running conversation keeps replacing the whole prompt string.
 
 **Remove `system_prompt` with no alias.** Avoids maintaining two spellings, but
 breaks every configuration that uses `assistant.system_prompt` without providing
@@ -183,7 +189,7 @@ any benefit over an alias.
 schema so `strip_unknown_fields` never drops stored values.
 Rejected because merging happens on partial configs before finalize: the fold
 step would receive a single already-merged string and produce a single entry,
-leaving mid-conversation persona changes undiffable.
+leaving a change made in a running conversation as one replaced string.
 
 ## Non-Goals
 
@@ -229,9 +235,9 @@ configurations.
    `MergeableVec`'s `UntaggedEnumVisitor`, add scalar-or-list handling to
    `MergedVec::value`, and implement `AssignKeyValue` for the field.
    Depends on Phase 1.
-3. **Phase 3: Convert config files.** Convert the thirteen persona and knowledge
-   files to `assistant.system_prompts`, verifying the change by diffing rendered
-   system prompts before and after.
+3. **Phase 3: Convert config files.** Convert this repository's config files to
+   `assistant.system_prompts`, verifying the change by diffing rendered system
+   prompts before and after.
    Depends on Phase 2.
 4. **Phase 4: Store migration.** Run the one-off migration pass over
    `base_config.json` and `ConfigDelta` events.
@@ -242,11 +248,11 @@ configurations.
 
 ## References
 
-- [RFD 105]: Mid-conversation operator directives, which motivate making persona
-  switches diffable.
+- [RFD 105]: Mid-conversation operator directives, which hand a changed prompt
+  to providers one unit at a time.
 - [RFD 054]: Config deltas positioned in the conversation stream.
-- [RFD 035]: Multi-root config load path resolution, which resolves
-  `--cfg=personas/x`.
+- [RFD 035]: Multi-root config load path resolution, which resolves the file
+  named by a `--cfg` argument.
 
 [RFD 035]: ../035-multi-root-config-load-path-resolution.md
 [RFD 054]: ../054-split-conversation-config-and-events.md

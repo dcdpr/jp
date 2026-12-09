@@ -136,6 +136,7 @@ PartialAppConfig {
                     cache: None,
                 },
             },
+            on_error: None,
         },
         start_local: None,
         default_id: None,
@@ -153,6 +154,8 @@ PartialAppConfig {
             table_max_column_width: None,
             table_continuation_edge: None,
             theme: None,
+            theme_light: None,
+            theme_dark: None,
             hr_style: None,
             display: None,
             elements: PartialElementsConfig {

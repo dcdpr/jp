@@ -265,6 +265,15 @@ fn test_active_cooldown_scoping() {
         overage.active_cooldown("claude-haiku-4-5", now),
         Some(("overage", future))
     );
+
+    // Claude Code reports a spent Fable allowance as
+    // `seven_day_overage_included`, while the login still serves other models,
+    // so that window is not account-wide.
+    let mut included = token_credential("sk-c");
+    included
+        .cooldowns
+        .insert("seven_day_overage_included".to_owned(), future);
+    assert_eq!(included.active_cooldown("claude-haiku-5-5", now), None);
 }
 
 // A family's usage window, as Claude Code reports it, leaves the login's other

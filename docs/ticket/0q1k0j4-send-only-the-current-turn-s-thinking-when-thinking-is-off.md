@@ -1,4 +1,4 @@
-# Thinking blocks are repaired after a 400 JP could have predicted
+# Send only the current turn's thinking when thinking is off
 
 - **Status**: Todo
 - **Authors**: jp
@@ -7,100 +7,45 @@
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
 - **Label**: type=enhancement
+- **Parent**: T-1xt7t6v
 
-Claude models with preserved thinking check every replayed `thinking` block
-against the content that preceded it when it was produced: `system`, `tools`,
-and every earlier message.
-A request that changes any of that content fails the prefix check.
-Claude Fable 5.2, Mythos 5.2, and Mythos 5.1 reject it with a 400: `Invalid
-'signature' in 'thinking' block. The block is bound to a different
-conversation`.
-Claude Fable 5.1, Opus 5.5, Sonnet 5.5, and Haiku 5.5 either reject it the same
-way or return no error, and then the model reads reasoning about content that
-has since changed.
+**Starts**: after T-1xtdncy.
 
-JP repairs the 400 in `anthropic/thinking_repair.rs`.
-`classify_thinking_rejection` classifies the error, `build_thinking_patches`
-strips the signature of the named block and of every thinking block after it,
-and the stream yields a notice, the patches, and `FinishReason::Retry` so
-`turn_loop` reissues the request.
-One rejected request repairs the conversation.
+A request with thinking off cannot carry `thinking.block_binding`: Anthropic
+rejects the field with `thinking: disabled` and with `thinking: between_tools`,
+on every model.
+So on Claude Sonnet 5.5 with `reasoning = off` (`between_tools`) and on Claude
+Haiku 5.5 with thinking disabled, the `drop_block` setting of T-1xtdncy does not
+apply.
+A thinking block from an earlier turn that no longer matches what precedes it is
+then rejected, or reaches the model unnoticed.
 
-The repair is entirely reactive.
-Every prefix change costs a rejected request.
-When the API returns no error instead, the repair never runs and the stale
-reasoning stays in the request.
+## Rule
 
-## What JP already knows
+A request with thinking off sends the thinking blocks of the turn in progress,
+and omits those of earlier turns.
+The request then holds no earlier block that could fail the check.
 
-The conversation's config is an ordered series of deltas in the stream
-(`jp_conversation::stream::config_delta`), so the model, the tools, and the
-system prompt in force at every point are recoverable by folding forward.
-When JP is about to issue a request it can compare the config that produced the
-stored thinking blocks against the config it is about to send, and strip the
-provider metadata itself when the two disagree in a way the API rejects.
-That turns a failed request plus a repair into no failed request at all, and
-covers the models that let a mismatch through without an error.
+- The stored conversation is unchanged.
+- A later request with thinking on sends the earlier blocks again.
+  The blocks produced while thinking was off then fail the check, and the API
+  drops them (T-1xtdncy).
+- With thinking off, the model does not read the reasoning of earlier turns.
 
-Stripping has to follow the API's rule that the thinking blocks in a request
-form an unbroken run: the oldest, the newest, or all of them can be omitted, but
-not one in between.
-Thinking produced before the change stays valid, so the blocks to strip are the
-ones after the first changed content.
+Not run against the API yet.
+Anthropic allows omitting the oldest blocks of a run; the recording has to show
+that the blocks of the turn in progress are accepted when every earlier block is
+omitted.
 
-Predicting the mismatch does not keep the reasoning.
-The thinking after a change is lost either way; only an unchanged `system`,
-`tools`, and message history keeps it.
+## Work
 
-Config does not cover attachments.
-They are resolved again on every `jp query` and prepended to the first user
-message, so a config comparison does not see their content change.
-RFD 065 stores attachment content with the turn that attached it, which removes
-that trigger.
+- [ ] Omit earlier turns' thinking from `BetweenTools` and `Disabled` requests,
+      and log the count at `debug`
+- [ ] Record on Sonnet 5.5: a conversation with thinking, a changed `system`,
+      then `reasoning = off`, answered without a rejected request
+- [ ] Record the request after that with reasoning on again
 
-The API can also do the stripping: with the
-`thinking-binding-controls-2026-08-01` beta header,
-`thinking.block_binding.prefix_mismatch_behavior = "drop_block"` drops the
-failing blocks instead of rejecting the request.
-Comment 1 records why that setting cannot be sent on Sonnet 5.5 with reasoning
-off.
-
-## What changes the prefix
-
-- A `--cfg` delta applied mid-conversation that changes `system` or `tools`.
-- An attachment whose content differs between two `jp query` invocations.
-  This workspace's `default` persona attaches the current date, so a
-  conversation continued on a later day fails the check.
-- A JP upgrade that rewords a tool description or a system prompt section.
-  This one has not been observed; Anthropic's docs say one changed word of a
-  tool description is enough.
-
-Thinking cannot be turned off on Opus 5.5 or Fable 5.2, but the model decides
-per request whether to think, so only some responses carry a block.
-
-## Silent drops
-
-A block the target model or account cannot read is dropped without an error.
-Changing `assistant.model.id` mid-conversation does this: Opus 5.5 blocks are
-read only by Opus 5.5, Fable 5.1, and Mythos 5.1, and Fable 5.2 blocks only by
-Fable 5.2 and Mythos 5.2.
-So does a credential fallback to another account.
-JP prints nothing in either case.
-
-With the same beta header, each response carries an `input_transformations`
-array listing the thinking blocks the API dropped or let through.
-JP's Anthropic provider does not read it.
-A notice built from that array is a different fix from predicting a mismatch,
-and possibly a different ticket.
-
-## Severity
-
-Low.
-The repair works and tells the user how many reasoning blocks it dropped.
-The cost is one rejected request per prefix change, which is every `jp query`
-for a conversation with an attachment that changes on each invocation.
-On the models that may return no error, a mismatch can leave stale reasoning in
-the request with no repair and no notice.
+The repair in `anthropic/thinking_repair.rs` stays for a rejected request.
 
 Source:
 https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
@@ -218,3 +163,24 @@ It had said a prefix change is rejected with `thinking blocks ... cannot be
 modified`, that a model which cannot turn thinking off carries a block on every
 assistant turn, and that the repair costs one round per turn; it also listed the
 cross-model question as open, which comment 1 settled.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T11:10:56Z
+
+Rescoped on 2026-12-08, and retitled from "Thinking blocks are repaired after a
+400 JP could have predicted".
+
+The ticket proposed predicting every mismatch from the config stream and
+stripping thinking before sending.
+Two decisions made that unnecessary for requests with thinking on:
+
+- Config changes and attachments stop changing what a request already sent
+  (T-1xt7t6v).
+- What still fails the check is dropped by the API, with
+  `prefix_mismatch_behavior = "drop_block"` (T-1xtdncy).
+
+What is left is the request with thinking off, which cannot carry that setting.
+The description now holds the rule for it.
+The comments above keep the findings from the API.

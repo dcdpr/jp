@@ -232,10 +232,10 @@ fn a_named_tool_call_is_asked_for_in_the_system_prompt() {
     assert_eq!(
         prepared.system_prompt,
         "Use the supplied history.\n\nIMPORTANT: You MUST call the tool named 'store'. DO NOT \
-         QUESTION THIS DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN \
-         IT.\n\nYour tools are served by an MCP server named `jp`, so a tool named `<name>` in \
-         these instructions is listed as `mcp__jp__<name>`. When calling a tool, use the name \
-         from your tool list, including the `mcp__jp__` prefix."
+         QUESTION THIS DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT.\n\nYour \
+         tools are served by an MCP server named `jp`, so a tool named `<name>` in these \
+         instructions is listed as `mcp__jp__<name>`. When calling a tool, use the name from your \
+         tool list, including the `mcp__jp__` prefix."
     );
 }
 
@@ -246,8 +246,8 @@ fn an_unforced_tool_choice_asks_for_no_call_in_the_system_prompt() {
     assert_eq!(
         prepared.system_prompt,
         "Use the supplied history.\n\nYour tools are served by an MCP server named `jp`, so a \
-         tool named `<name>` in these instructions is listed as `mcp__jp__<name>`. When calling \
-         a tool, use the name from your tool list, including the `mcp__jp__` prefix."
+         tool named `<name>` in these instructions is listed as `mcp__jp__<name>`. When calling a \
+         tool, use the name from your tool list, including the `mcp__jp__` prefix."
     );
 }
 

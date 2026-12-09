@@ -4,17 +4,18 @@
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-03-15
-- **Requires**: [RFD 065]
-- **Required by**: [RFD 066], [RFD 067]
+- **Required by**: [RFD 067]
 - **Extended by**: [RFD 094]
-- **Summary**: Replaces opaque tool output strings with typed `text`,
+- **Requires**: [RFD 143]
+- **Summary**: Replaces opaque tool output strings with typed `text`, `image`,
   `resource`, and `question` content blocks aligned with MCP's `CallToolResult`.
 
 ## Summary
 
-This RFD replaces `jp_tool::Outcome` with typed content blocks (`text`,
-`resource`, and `question`) aligned with MCP's `CallToolResult` model, plus a
-stateful response envelope for long-running tools.
+This RFD gives local tools an output format of typed content blocks (`text`,
+`image`, `resource`, and `question`) aligned with MCP's `CallToolResult` model,
+plus a stateful response envelope for long-running tools.
+The `Outcome` envelope it replaces stays readable during a transition.
 Returning structured blocks instead of opaque strings gives JP the resource URIs
 and metadata needed for consistent formatting and cross-turn deduplication.
 
@@ -34,29 +35,10 @@ status message like `"check succeeded, no warnings."` As a result, JP cannot:
   an attachment.
   This blocks resource-level optimizations such as deduplication.
 
-MCP tools already return typed content blocks with URIs, `mimeType`s, and
-annotations, but JP collapses them into a flat string at the MCP boundary:
-
-```rust
-// From jp_llm/src/tool.rs — execute_mcp()
-let content = result
-    .content
-    .into_iter()
-    .filter_map(|v| match v.raw {
-        RawContent::Text(v) => Some(v.text),
-        RawContent::Resource(v) => match v.resource {
-            ResourceContents::TextResourceContents { text, .. } => Some(text),
-            ResourceContents::BlobResourceContents { blob, .. } => Some(blob),
-        },
-        RawContent::Image(_) | RawContent::Audio(_)
-            | RawContent::ResourceLink(_) => None,
-    })
-    .collect::<Vec<_>>()
-    .join("\n\n");
-```
-
-Because JP's internal model is a flat string, structure is lost regardless of
-the tool's source.
+MCP tools return typed content blocks with URIs, `mimeType`s, and annotations,
+and JP carries them through the JP MCP Server intact ([RFD 109]).
+Local commands and built-in tools cannot produce them: both speak `Outcome`,
+which carries text, an error, or a question.
 Replacing `Outcome` with typed content blocks lets tools return structured
 output with optional identity metadata (URIs and `mimeType`s), and lets JP
 process local, MCP, and builtin tool responses through a single typed pipeline.
@@ -85,9 +67,10 @@ resource-level features such as deduplication or JP-controlled formatting.
 ## Design
 
 > [!TIP]
-> [RFD 065] defines the `Resource` type and the MCP-compatible superset
-> principle that governs its shape.
-> `ContentBlock::Resource` wraps that type directly.
+> [RFD 149] defines the content types this format serializes and the
+> MCP-compatible superset rule that governs them.
+> [RFD 143] records the blocks a tool returns in the conversation.
+> This RFD defines the format local and built-in tools write.
 
 ### Response format
 
@@ -104,7 +87,9 @@ A tool's stdout is a JSON object with a `content` array of typed content blocks:
 }
 ```
 
-If stdout is not valid JSON or lacks a `content` array, JP treats the entire
+If stdout is not valid JSON, or is JSON in neither this format nor the `Outcome`
+envelope it replaces (see [Compatibility with the `Outcome`
+envelope](#compatibility-with-the-outcome-envelope)), JP treats the entire
 output as a single `text` block.
 This raw-text fallback is a permanent, supported path, not a deprecated
 compatibility mode.
@@ -134,7 +119,7 @@ Text blocks may carry an optional `mimeType` describing the format of the text:
 ```
 
 `mimeType` on `text` is a JP extension following the MCP-compatible superset
-principle from [RFD 065] (MCP's `TextContent` has no `mimeType`).
+rule of [RFD 149] (MCP's `TextContent` has no `mimeType`).
 MCP tools never set it, and omitting it means plain text.
 The field is defined for future JP-side presentation; JP does not act on it
 initially, and LLM delivery always passes the text through unchanged.
@@ -206,7 +191,7 @@ does not define a fetch mechanism for stateful local tools.
 
 Resource blocks also accept MCP's optional annotations (`audience`, `priority`,
 `lastModified`) and the optional JP extension fields (`name`, `title`,
-`description`) defined in [RFD 065].
+`description`) defined in [RFD 149].
 Extension fields are `Option<T>` on the internal `Resource` type and default to
 `None` when omitted (such as in MCP tool responses).
 
@@ -231,6 +216,53 @@ JP delivers `formatted` to the LLM verbatim while still using `resource.text` or
 `resource.blob` for checksums and identity matching.
 Separating presentation from identity lets tools supply custom formatting
 without opting out of deduplication.
+
+#### `image`
+
+An `image` block carries an image for the model to inspect, such as a screenshot
+or a rendered chart.
+It matches MCP's `ImageContent`: base64 `data` and a `mimeType`.
+
+```json
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "Captured the frontmost window."
+    },
+    {
+      "type": "image",
+      "data": "<base64-encoded data>",
+      "mimeType": "image/png"
+    }
+  ]
+}
+```
+
+JP checks, records, and delivers the image as [RFD 148] defines, whichever kind
+of tool returned it.
+An image that passes the record-time checks is recorded with the rest of the
+result.
+One that fails them fails the whole call: JP records an error that names the
+check and none of the tool's blocks, so any text returned alongside the image is
+not recorded either.
+A placeholder is for a recorded image that a later request cannot deliver, and
+it gives the reason.
+The limits of [RFD 148] apply unchanged, so a tool keeps a capture within them,
+for example by capturing one window instead of the whole screen.
+
+A tool embeds the image bytes in the block.
+Like `resource` content, an image cannot be passed by path: a one-shot tool has
+exited by the time JP could read the file, and a file on disk can change after
+the response is recorded.
+
+`image` blocks accept the MCP annotations that `text` blocks accept.
+
+An image can also be carried in a `resource` block whose `blob` has an image
+`mimeType`.
+[RFD 148] delivers both to the model the same way.
+Use `image` for an image without a persistent URI, such as a screenshot, and
+`resource` for a file or entity that has a URI.
 
 #### `question`
 
@@ -475,25 +507,16 @@ actions, and one-shot wrapping).
 
 ### Internal representation
 
-`jp_tool` defines the contract types shared between tool authors and JP:
+A tool's output parses into the content types of [RFD 149], which serialize to
+the block format above.
+A `question` block is not content: it parses into an `InputRequest`, and a
+tool's output is a sequence of items that are each content or a question.
 
 ```rust
-/// A typed content block from a tool response.
-pub enum ContentBlock {
-    Text {
-        text: String,
-        /// Optional MIME type describing the text format (JP extension; MCP
-        /// tools never set it).
-        /// Absent means plain text.
-        mime_type: Option<String>,
-        /// MCP-standard annotations (`audience`, `priority`, `lastModified`).
-        /// Carried for MCP compatibility; not acted on initially.
-        annotations: Option<Annotations>,
-    },
-    Resource(Resource),
-    Question {
-        question: InputRequest,
-    },
+// jp_tool
+pub enum OutputItem {
+    Content(ContentBlock),
+    Question(InputRequest),
 }
 
 /// A request for input from the user or assistant.
@@ -512,52 +535,99 @@ pub struct InputRequest {
 }
 ```
 
-`Resource` and `ResourceContent` (defined in [RFD 065]) carry the MCP-standard
-fields (`uri`, `content`, `mime_type`, `annotations`) alongside optional JP
-extensions (`name`, `title`, `description`, `formatted`).
-MCP tool responses populate only the MCP fields; local tools may also populate
-the extensions.
+Local commands, built-in tools, and MCP tools all produce this sequence.
+Built-in tools return it directly ([RFD 149]); this RFD defines the JSON format
+that local commands write to stdout.
 
-All three execution paths (`execute_local`, `execute_mcp`, `execute_builtin`)
-produce `Vec<ContentBlock>` and share the formatting step that renders blocks
-for the LLM.
+### Recording blocks in the conversation
 
-### `ToolCallResponse` migration
-
-`ToolCallResponse` in `jp_conversation` changes from `Result<String, String>` to
-`Vec<ContentBlock>` plus an `is_error` flag.
-
-`ToolCallResponse`'s custom `Deserialize` implementation preserves backward
-compatibility with stored conversations: it detects the legacy flat `content`
-and `is_error` fields and converts them into a single `ContentBlock::Text`
-block.
-Serialization always writes the block format, so existing conversations remain
-readable and upgrade when re-saved.
-
-Downstream consumers of `ToolCallResponse`, including the terminal result
-renderer and the `serve-web` plugin, become block-aware, and `inline_results`
-applies uniformly across a response's blocks.
+[RFD 143] records the content a tool returns in `ToolCallResponse`, block by
+block, and owns the stored format.
+Nothing in this RFD changes what is recorded: once a local or built-in tool
+returns a `resource` or `image` block, the conversation holds it as it holds one
+from an MCP tool.
+`question` blocks are never recorded; the inquiry flow resolves them before a
+response exists.
 
 ### Response parsing
 
-`parse_command_output` in `jp_llm/src/tool.rs` is the single entry point for
-parsing local tool stdout:
+`parse_command_output` in `jp_mcp::server` is the single entry point for parsing
+local tool stdout.
+It tries three forms in order:
 
-1. If stdout is JSON with a `content` array, parse typed content blocks
-   (including `question` blocks and any `_meta."computer.jp/status"` field).
-2. Otherwise, wrap raw stdout in a single `ContentBlock::Text`.
+1. A JSON object with a `content` array is the block format: typed content
+   blocks, `question` blocks, and any `_meta."computer.jp/status"` field.
+2. An `Outcome` envelope is read as it is today.
+3. Anything else is raw text, wrapped in a single `text` block.
 
-`Outcome` is removed rather than kept as a legacy parsing target.
-Because JP is the sole consumer of `jp_tool`, all tools migrate in a single
-change.
+### Compatibility with the `Outcome` envelope
+
+Tools written before this RFD print an `Outcome` envelope:
+
+```json
+{
+  "type": "success",
+  "content": "Check succeeded."
+}
+```
+
+Three kinds of tool depend on it:
+
+| Tool                                         | Depends on                              |
+| -------------------------------------------- | --------------------------------------- |
+| A local command, in any language             | The envelope on stdout                  |
+| A Rust tool built on `jp_tool`               | The `Outcome` type                      |
+| A JP-aware upstream MCP tool ([RFD 111]) | The envelope inside a single text block |
+
+None of them has to change when the block format arrives:
+
+- **Both forms are read.** An envelope converts to the output a block-format
+  response produces: `success` becomes one `text` block, `error` becomes a
+  failed result with its `transient` flag and trace, and `needs_input` becomes a
+  question.
+  The two forms cannot be mistaken for each other: an envelope has a top-level
+  `type` and a string `content`, and the block format has no top-level `type`
+  and an array `content`.
+- **Tools move one at a time.** `jp_tool::Outcome` stays, marked deprecated, and
+  converts into output items.
+  A tool in `.config/jp/tools` moves to content blocks when it has something to
+  return that an envelope cannot carry.
+- **A deprecated envelope is reported.** The first time a local tool's output is
+  read as an envelope in a run, JP logs a warning that names the tool.
+- **Removal is a separate, later change.** JP stops reading the envelope from
+  local tools in a later release than the one that adds the block format, after
+  no tool in this repository writes it, and the changelog announces it.
+  From then on, stdout that is still an envelope fails the tool call with an
+  error that names the block format.
+  It is not handed to the model as text.
+- **Upstream MCP tools keep the envelope.** MCP has no content block for a
+  question, and JP does not implement MCP elicitation: [RFD 109] omits it, and
+  no phase of this RFD adds it.
+  A JP-aware MCP tool therefore has no other way to ask a question.
+  This RFD does not remove the bridge of [RFD 111], and the `Outcome` type
+  remains for as long as that bridge does.
+
+No stored data is involved: an envelope is never written to a conversation.
 
 ### JP-controlled resource formatting
 
-When a `resource` block omits `formatted`, JP renders it for the LLM using a
-conventional `mimeType`-to-language mapping.
-For a resource with `mimeType: "text/rust"`:
+When a `resource` block omits `formatted`, JP decides how its text reaches the
+model.
+The content mapping of [RFD 143] delivers it in the provider's native form where
+there is one, and in JP's text layout elsewhere:
+
+- **A provider with a document form** receives the text as it is, in that form,
+  titled with the resource's name or URI.
+  Anthropic's `document` block is the one such form today.
+- **Every other provider** receives the text layout: a line that names the
+  resource, then its text in a code fence.
+
+This RFD adds the language tag of that fence, from a conventional
+`mimeType`-to-language mapping.
+For a resource named `src/main.rs` with `mimeType: "text/rust"`:
 
 ````txt
+src/main.rs
 ```rs
 fn main() {
     println!("Hello world!");
@@ -565,8 +635,11 @@ fn main() {
 ```
 ````
 
-JP may also prepend metadata (filename, line range) or adapt the format to model
-preferences and conversation configuration.
+JP may also add metadata to the name line (such as a line range) or adapt the
+layout to model preferences and conversation configuration.
+
+One mapping serves a resource wherever it sits: in a tool result or in a user
+message.
 
 ## Drawbacks
 
@@ -574,8 +647,9 @@ preferences and conversation configuration.
 tags is a solved problem with existing libraries, but it adds a dependency and
 maintenance surface.
 
-**`ToolCallResponse` format change.** Supporting stored conversations written in
-the legacy flat format requires keeping a custom deserializer.
+**Two input formats during the transition.** `parse_command_output` reads the
+block format and the `Outcome` envelope until the envelope is retired for local
+tools, and the envelope stays for MCP tools after that.
 
 **Scanning for `question` blocks.** JP must scan the `content` array for
 `question` blocks to trigger the inquiry flow, which is more complex than
@@ -641,9 +715,16 @@ three completed `resource` blocks followed by a `question` about the fourth).
   This RFD defines only the content format that stateful tools use in their
   responses.
 
-- **Image and audio blocks.** MCP defines `image` and `audio` content block
-  types, which JP does not use today.
-  The content block enum can be extended with them later.
+- **Audio blocks.** MCP defines an `audio` content block type.
+  This RFD does not add it to the format that local and built-in tools write;
+  the format can be extended with it later.
+
+- **A tool that returns a file as an image.** The assistant attaches a named
+  file using the `add_attachment` tool ([RFD 145]), which records the file as a
+  `resource` block.
+
+- **Replacing the `Outcome` bridge for MCP tools.** [RFD 111] stays.
+  Giving an MCP tool another way to ask a question is a separate decision.
 
 ## Risks and Open Questions
 
@@ -661,12 +742,23 @@ Cross-tool and cross-attachment matching requires canonical file URIs so that
 to the same identity.
 JP canonicalizes URIs on receipt by resolving `.` and `..`, normalizing trailing
 slashes, and resolving paths relative to the project root.
+A file URI is rooted at the workspace, as the URI of an attached file is ([RFD
+065]), so the two match and neither depends on where the workspace is checked
+out.
 
 ### Content block ordering
 
 JP preserves the block order from the tool's response, since a tool returning
 mixed `text` and `resource` blocks may rely on a specific sequence (such as an
 explanation followed by a resource).
+
+### Image bytes on stdout
+
+A local tool writes an image as base64 inside the JSON on its stdout, so an
+image at [RFD 148]'s 5 MB limit is about 6.7 MB of output that JP buffers and
+parses.
+A tool that returns a larger image pays that cost before JP replaces the image
+with a placeholder.
 
 ### Malformed content blocks
 
@@ -701,53 +793,51 @@ reasoning remains possible across compacted turns.
 
 ## Implementation Plan
 
-### Phase 1: Types and internal representation
+### Phase 1: Resource formatting
 
-Define `ContentBlock`, `ResourceContent`, `InputRequest`, and `Annotations` in
-`jp_tool`.
-Update `ToolCallResponse` in `jp_conversation` to carry `Vec<ContentBlock>` with
-backward-compatible deserialization.
-Update `ExecutionOutcome` in `jp_llm` to carry `Vec<ContentBlock>` instead of
-`Result<String, String>`.
+Implement the `mimeType`-to-language mapping and add the language tag to the
+text layout of the content mapping.
+Together with that layout, this replaces the per-tool formatting embedded in
+individual tools.
 
-This phase requires no tool-side changes and can be merged independently.
+It depends on [RFD 143] Phase 3, which adds the content mapping, the text
+layout, and the delivery of `formatted` text.
 
-### Phase 2: MCP tool passthrough
+### Phase 2: Local tool parsing
 
-Update `execute_mcp` to preserve typed content blocks from MCP tools instead of
-collapsing them to strings, converting `rmcp` types to `ContentBlock` at the MCP
-boundary.
+Update `parse_command_output` to read the content block format alongside the
+`Outcome` envelope.
+No tool has to change.
+Parsed `image` blocks are recorded by [RFD 143] and delivered by [RFD 148], so
+this phase adds no image handling of its own.
 
-This phase can be merged independently and immediately preserves metadata from
-MCP tools.
+This phase can be merged independently.
 
-### Phase 3: Resource formatting
-
-Implement the `mimeType`-to-language mapping and the formatting layer that wraps
-resource content in code fences, including the `formatted` field override.
-This replaces the per-tool formatting embedded in individual tools.
-
-This phase can be merged independently and initially applies to MCP tool
-responses.
-
-### Phase 4: Local tool parsing and migration
-
-Update `parse_command_output` to parse the content block format, migrate all
-tools in `.config/jp/tools/` and builtin tools to return the new format, and
-remove `Outcome` from `jp_tool`.
-
-Because JP is the only consumer of `jp_tool`, all tools migrate in a single
-coordinated change.
-
-### Phase 5: Question blocks and inquiry migration
+### Phase 3: Question blocks and inquiry migration
 
 Update the inquiry system to detect `question` content blocks and trigger the
 input flow.
 Implement the JSON Schema-to-terminal prompt mapping (`boolean`, `select`,
-`text`) with the editor fallback for complex schemas, and migrate existing
-`NeedsInput` tools to `question` blocks.
+`text`) with the editor fallback for complex schemas.
 
-This phase depends on Phase 4.
+This phase depends on Phase 2.
+
+### Phase 4: Tool migration
+
+Mark `jp_tool::Outcome` deprecated, log the warning for an envelope from a local
+tool, and move the tools in `.config/jp/tools/` to the block format.
+Each tool can move in its own change.
+
+This phase depends on Phase 3, because a tool that asks a question needs
+`question` blocks.
+
+### Phase 5: Retire the envelope for local tools
+
+Stop reading the envelope from local tool stdout, and fail a call whose output
+is still an envelope.
+This ships in a later release than Phase 2, after no tool in this repository
+writes the envelope.
+The `Outcome` type and the bridge of [RFD 111] remain.
 
 ### Phase 6 (deferred): Stateful response envelope
 
@@ -755,7 +845,7 @@ Parse `_meta."computer.jp/status"` and integrate it with the handle registry and
 lifecycle management for long-running tools, bridging this RFD's content format
 with the stateful execution model.
 
-This phase depends on Phase 5 and [RFD 009].
+This phase depends on Phase 3 and [RFD 009].
 Because `_meta."computer.jp/status"` is optional and defaults to `stopped`, all
 one-shot tools work through Phases 1 to 5 without it.
 
@@ -771,9 +861,20 @@ one-shot tools work through Phases 1 to 5 without it.
   execution model whose response content format is specified here.
 - [RFD 036: Conversation Compaction][RFD 036]: Defines conversation compaction,
   which interacts with retained resource metadata.
-- [RFD 065: Typed Resource Model for Attachments][RFD 065]: Defines the
-  `Resource` type wrapped by `ContentBlock::Resource` and the MCP-compatible
-  superset principle.
+- [RFD 065: Typed Resource Model for Attachments][RFD 065]: Uses the same
+  `Resource` type for attachments.
+- [RFD 109: In-Process JP MCP Server][RFD 109]: Runs local, built-in, and MCP
+  tools, and parses their output.
+- [RFD 111: Transitional JP Protocol Bridge for MCP Tools][RFD 111]: Reads the
+  `Outcome` envelope from upstream MCP tools.
+- [RFD 148: Images in Tool Call Responses][RFD 148]: Checks and delivers the
+  images tools return.
+- [RFD 149: Shared Content Model][RFD 149]: Defines the content types and the
+  MCP-compatible superset rule.
+- [RFD 143: Content Blocks in the Conversation Stream][RFD 143]: Records the
+  blocks a tool returns.
+- [RFD 145: Built-in add_attachment Tool][RFD 145]: Attaches a file as a
+  resource.
 
 [MCP Resources Specification (2025-11-25)]: https://modelcontextprotocol.io/specification/2025-11-25/server/resources
 [MCP Tasks Specification (2025-11-25)]: https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks
@@ -781,6 +882,11 @@ one-shot tools work through Phases 1 to 5 without it.
 [RFD 009]: 009-stateful-tool-protocol.md
 [RFD 036]: 036-conversation-compaction.md
 [RFD 065]: 065-typed-resource-model-for-attachments.md
-[RFD 066]: 066-content-addressable-blob-store.md
 [RFD 067]: 067-resource-deduplication-for-token-efficiency.md
 [RFD 094]: 094-built-in-tell_user-tool-for-mid-turn-user-addressed-messages.md
+[RFD 109]: 109-in-process-jp-mcp-server.md
+[RFD 111]: 111-transitional-jp-protocol-bridge-for-mcp-tools.md
+[RFD 143]: 143-content-blocks-in-the-conversation-stream.md
+[RFD 145]: 145-built-in-add_attachment-tool.md
+[RFD 148]: 148-images-in-tool-call-responses.md
+[RFD 149]: 149-shared-content-model.md
