@@ -1,6 +1,7 @@
 // qual:allow(srp, file_length=2250) reason: "provider, request building, stream mapping, and model catalog in one file; split in T-1hb8d4j"
 pub mod acp;
 pub mod auth;
+mod block_binding;
 mod http;
 pub mod oauth;
 pub mod resolve;
@@ -41,7 +42,11 @@ use serde_json::{Map, Value, json};
 use tokio::time::timeout;
 use tracing::{debug, info, trace, warn};
 
-use self::{resolve::Route, thinking_repair::thinking_repair};
+use self::{
+    block_binding::{PRESERVED_THINKING, block_binding, log_input_transformations},
+    resolve::Route,
+    thinking_repair::thinking_repair,
+};
 use super::{
     CONTINUE_MESSAGE, Provider,
     lookup::{self, MODEL_LOOKUP_TIMEOUT},
@@ -244,6 +249,13 @@ pub struct Anthropic {
     /// [`acp::inspect_login`] in production.
     /// Test seam: the real check runs the installed adapter.
     check_login: acp::CheckLogin,
+
+    /// Prefix-mismatch behavior sent in `thinking.block_binding` (`drop_block`
+    /// in production).
+    ///
+    /// Test seam: recorded tests override this to `error` so prefix changes
+    /// fail with HTTP 400 instead of silently dropping thinking blocks.
+    prefix_mismatch: types::PrefixMismatchBehavior,
 }
 
 impl Anthropic {
@@ -281,6 +293,7 @@ impl Anthropic {
             client_cache: http::Clients::default(),
             seen_notices: SeenNotices::default(),
             check_login: acp::inspect_login,
+            prefix_mismatch: types::PrefixMismatchBehavior::DropBlock,
         };
 
         // No model is named at construction, so only account-scoped cooldowns
@@ -626,9 +639,10 @@ impl Provider for Anthropic {
                 let (client, bearer) = this
                     .client_for(&attempt.route)
                     .map_err(|e| StreamError::other(e.to_string()))?;
-                let (request, is_structured, forced_tool) =
+                let (mut request, is_structured, forced_tool) =
                     create_request(&model, query.clone(), true, &this.beta, bearer)
                         .map_err(|e| StreamError::other(e.to_string()))?;
+                block_binding::set_prefix_mismatch_behavior(&mut request, this.prefix_mismatch);
 
                 // Chaining is disabled for structured output — the provider
                 // guarantees schema compliance so the response won't hit
@@ -1376,8 +1390,9 @@ fn apply_service_tier(
             builder.service_tier(types::ServiceTier::StandardOnly);
         }
 
-        // Nothing else sets request-scoped betas, so this can set the list
-        // wholesale rather than appending to it.
+        // Nothing else sets betas on the builder, so this can set the list
+        // wholesale rather than appending to it. `create_request` appends any
+        // other request-scoped betas after building the request.
         ServiceTier::Priority => {
             builder.speed(types::Speed::Fast);
             builder.betas(vec![FAST_MODE_BETA.to_owned()]);
@@ -1778,6 +1793,7 @@ fn create_request(
                 // visibility.
                 builder.thinking(types::ExtendedThinking::Adaptive {
                     display: Some(types::ThinkingDisplay::Summarized),
+                    block_binding: block_binding(model),
                 });
 
                 effort = adaptive_effort(
@@ -1834,6 +1850,7 @@ fn create_request(
 
                 builder.thinking(types::ExtendedThinking::Adaptive {
                     display: Some(types::ThinkingDisplay::Summarized),
+                    block_binding: block_binding(model),
                 });
 
                 // Both flags are deliberately optimistic. Support here is
@@ -1887,6 +1904,7 @@ fn create_request(
 
         builder.thinking(types::ExtendedThinking::Adaptive {
             display: Some(types::ThinkingDisplay::Summarized),
+            block_binding: block_binding(model),
         });
     } else if model.features.contains(&BETWEEN_TOOLS_THINKING) {
         // Reasoning is off on a model that rejects `thinking: disabled`.
@@ -1979,10 +1997,10 @@ fn create_request(
         builder.context_management(strategy);
     }
 
-    builder
-        .build()
-        .map(|req| (req, is_structured, forced_tool_fallback))
-        .map_err(Into::into)
+    let mut request = builder.build()?;
+    block_binding::require_beta(&mut request);
+
+    Ok((request, is_structured, forced_tool_fallback))
 }
 
 /// Derive reasoning support from the API-reported model capabilities.
@@ -2116,6 +2134,10 @@ struct ModelOverrides {
     /// Only meaningful together with `always_on`.
     between_tools: bool,
 
+    /// Whether the model supports preserved thinking and validates replayed
+    /// `thinking` blocks against the preceding prefix.
+    preserved_thinking: bool,
+
     /// Snapshot of capabilities from `/v1/models/{id}`, used when the live
     /// model lookup fails or times out.
     reported: Option<Reported>,
@@ -2144,6 +2166,7 @@ impl ModelOverrides {
             sampling: false,
             always_on: false,
             between_tools: false,
+            preserved_thinking: false,
             reported: None,
         }
     }
@@ -2192,6 +2215,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 6),
                 always_on: true,
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-fable-5-2")
             },
@@ -2201,6 +2225,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 6),
                 always_on: true,
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-fable-5-1")
             },
@@ -2219,6 +2244,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 6),
                 always_on: true,
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-opus-5-5")
             },
@@ -2239,6 +2265,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2026, 6),
                 always_on: true,
                 between_tools: true,
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-sonnet-5-5")
             },
@@ -2255,6 +2282,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
         Entry {
             aliases: &[],
             value: ModelOverrides {
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-haiku-5-5")
             },
@@ -2391,6 +2419,9 @@ fn table_details(name: &Name) -> Result<ModelDetails> {
     if overrides.sampling {
         features.push(SAMPLING_PARAMETERS);
     }
+    if overrides.preserved_thinking {
+        features.push(PRESERVED_THINKING);
+    }
 
     let mut reasoning = reasoning.copied();
     if overrides.always_on {
@@ -2434,6 +2465,9 @@ fn map_model(model: types::Model) -> Result<ModelDetails> {
     if overrides.is_some_and(|o| o.sampling) {
         features.push(SAMPLING_PARAMETERS);
     }
+    if overrides.is_some_and(|o| o.preserved_thinking) {
+        features.push(PRESERVED_THINKING);
+    }
 
     let mut reasoning = derive_reasoning(&model.capabilities);
     if overrides.is_some_and(|o| o.always_on) {
@@ -2468,6 +2502,7 @@ fn map_event(
         event = serde_json::to_string(&event).unwrap_or_default(),
         "Received Anthropic message stream event."
     );
+    log_input_transformations(&event);
 
     match event {
         ContentBlockStart {
@@ -3031,10 +3066,13 @@ fn map_content_start(
 
 /// Convert a `fallback` block into a refusal finish reason.
 ///
-/// JP never switches models mid-request.
-/// When the provider hands a response to a fallback model, the request ends as
-/// a refusal from the requested model and names the suggested fallback model in
-/// the explanation.
+/// JP never switches models mid-request and does not specify fallback models in
+/// its requests.
+/// This is deliberate: when the requested model declines, the user decides
+/// which model to try next, rather than JP or the provider deciding for them.
+/// If the provider routes a response to a fallback model anyway, the request
+/// ends as a refusal from the requested model and includes the suggested
+/// fallback model in the explanation.
 fn fallback_refusal(fallback: &types::Fallback) -> FinishReason {
     FinishReason::Refused {
         category: fallback

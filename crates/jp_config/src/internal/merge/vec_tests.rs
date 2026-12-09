@@ -380,6 +380,48 @@ fn test_discarded_default_preserves_duplicates_in_the_replacement() {
 }
 
 #[test]
+fn test_replace_survives_a_later_append() {
+    // `replace [1]` followed by `append [2]` replaces the layers below it with
+    // `[1, 2]`, whether the base is merged first or last. An `extends` tree is
+    // merged on its own before it is layered over the files below it, so both
+    // groupings occur.
+    let base = || MergeableVec::Vec(vec![0]);
+    let replace = || {
+        MergeableVec::Merged(MergedVec {
+            value: vec![1],
+            strategy: Some(MergedVecStrategy::Replace),
+            dedup: None,
+            discard_when_merged: false,
+        })
+    };
+    let append = || MergeableVec::Vec(vec![2]);
+
+    let base_first = vec_with_strategy(base(), replace(), &()).unwrap().unwrap();
+    let base_first = vec_with_strategy(base_first, append(), &())
+        .unwrap()
+        .unwrap();
+
+    let layers = vec_with_strategy(replace(), append(), &())
+        .unwrap()
+        .unwrap();
+    let base_last = vec_with_strategy(base(), layers.clone(), &())
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        layers,
+        MergeableVec::Merged(MergedVec {
+            value: vec![1, 2],
+            strategy: Some(MergedVecStrategy::Replace),
+            dedup: None,
+            discard_when_merged: false,
+        })
+    );
+    assert_eq!(&*base_first, &[1, 2]);
+    assert_eq!(&*base_last, &[1, 2]);
+}
+
+#[test]
 fn test_empty_next_leaves_prev_untouched() {
     // Merging an empty `next` (an unset field in a partial layer) must return
     // `prev` without deduplicating its existing elements.

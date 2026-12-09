@@ -711,7 +711,7 @@ impl State {
                     events.extend(self.check_cache(&message.model, usage));
                 }
             }
-            MessagesStreamEvent::MessageDelta { delta, usage } => {
+            MessagesStreamEvent::MessageDelta { delta, usage, .. } => {
                 if let (Some(message), Some(usage)) = (&self.current_message, usage) {
                     self.usage.observe_usage(&message.id, &message.model, usage);
                 }
