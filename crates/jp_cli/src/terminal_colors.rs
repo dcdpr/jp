@@ -39,9 +39,11 @@ impl Probe {
     /// Ask the terminal for its colors.
     ///
     /// Asks nothing when the output is not styled or stdout is not a terminal,
-    /// since nothing would be drawn on the terminal's background.
+    /// since nothing would be drawn on the terminal's background, and nothing
+    /// in a background job, which the terminal would stop for changing its
+    /// mode.
     pub(crate) fn start(format: OutputFormat) -> Self {
-        if !format.is_pretty() || !stdout().is_terminal() {
+        if !format.is_pretty() || !stdout().is_terminal() || !owns_terminal() {
             return Self(None);
         }
 
@@ -84,6 +86,26 @@ pub(crate) fn supports_true_color(colorterm: Option<&str>) -> bool {
     colorterm.is_some_and(|value| {
         value.eq_ignore_ascii_case("truecolor") || value.eq_ignore_ascii_case("24bit")
     })
+}
+
+/// Whether this process is in the foreground of the terminal stdout is drawn
+/// in.
+///
+/// A job started with `&` is not, and the terminal stops it with `SIGTTOU` when
+/// it changes the terminal's mode, as the query does.
+#[cfg(unix)]
+// qual:allow(unsafe) reason: "tcgetpgrp and getpgrp take no pointers and only read process state"
+fn owns_terminal() -> bool {
+    // SAFETY: both are POSIX queries without arguments to get wrong; `tcgetpgrp`
+    // returns -1 for a descriptor that is not this process's terminal.
+    let (foreground, own) = unsafe { (libc::tcgetpgrp(libc::STDOUT_FILENO), libc::getpgrp()) };
+    foreground >= 0 && foreground == own
+}
+
+/// Windows has no background jobs that the terminal stops.
+#[cfg(not(unix))]
+const fn owns_terminal() -> bool {
+    true
 }
 
 fn query() -> Option<TerminalPalette> {

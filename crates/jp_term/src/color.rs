@@ -34,9 +34,6 @@ const GRAY_BASE: u8 = 8;
 /// The difference in channel value between two neighboring grays.
 const GRAY_STEP: u8 = 10;
 
-/// The number of channels a color has: red, green, and blue.
-const CHANNELS: u16 = 3;
-
 impl Color {
     /// The nearest entry of the 256-color palette, for a terminal without
     /// 24-bit color.
@@ -59,16 +56,19 @@ impl Color {
         let (ri, gi, bi) = (level(r), level(g), level(b));
         let cube = (CUBE_LEVELS[ri], CUBE_LEVELS[gi], CUBE_LEVELS[bi]);
 
-        let average = (u16::from(r) + u16::from(g) + u16::from(b)) / CHANNELS;
-        let step = (0..GRAY_STEPS)
-            .min_by_key(|&i| (u16::from(GRAY_BASE + GRAY_STEP * i)).abs_diff(average))
-            .unwrap_or_default();
-        let gray = GRAY_BASE + GRAY_STEP * step;
-
         let distance = |(cr, cg, cb): (u8, u8, u8)| {
             let d = |a: u8, b: u8| u32::from(a.abs_diff(b)).pow(2);
             d(cr, r) + d(cg, g) + d(cb, b)
         };
+
+        let gray_of = |step: u8| GRAY_BASE + GRAY_STEP * step;
+        let step = (0..GRAY_STEPS)
+            .min_by_key(|&step| {
+                let gray = gray_of(step);
+                distance((gray, gray, gray))
+            })
+            .unwrap_or_default();
+        let gray = gray_of(step);
 
         if distance((gray, gray, gray)) < distance(cube) {
             return Self::Ansi256(GRAY_START + step);

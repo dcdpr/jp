@@ -63,13 +63,13 @@ Terminal color detection exists now, ahead of the merge, as `jp_term::palette`
 It uses `terminal-colorsaurus` (OSC 10/11 with the DA1 fallback, used by bat and
 delta) rather than the `termbg` that D57 names; the merged draft should say
 which and why.
-`jp_cli` asks once at startup, only for `jp query` and `jp conversation print`,
-only when stdout is a styled terminal, with a 100 ms timeout, and puts the
+`jp_cli` asks once at startup, for every command, when stdout is a styled
+terminal the process is in the foreground of, with a 1 s timeout, and puts the
 result on the `Printer`.
 
 Its first consumer is `style.reasoning.background`, which takes `auto`
 (default), `none`, or a color.
-`auto` is the terminal's background moved 10% toward its foreground, and no
+`auto` is the terminal's background moved 5% toward its foreground, and no
 background when the terminal does not answer.
 Neither D48 nor D57 lists the reasoning background among the elements that set a
 background, so the merged draft's readability rule should cover it.
@@ -81,8 +81,7 @@ background, so the merged draft's readability rule should cover it.
 
 Two follow-ups to my last comment.
 
-- **Detection runs for every command**, not only `jp query` and `jp conversation
-  print`.
+- **When detection runs.**
   For a command that loads a workspace, it starts after the workspace bootstrap
   and is collected before config resolution, so it overlaps loading the
   workspace and scanning the conversation store.
@@ -98,10 +97,10 @@ Two follow-ups to my last comment.
   The merged draft should either absorb it or say how its palettes and roles
   relate to it.
 
-The defaults also changed: the code background moves 10% from the theme
-background toward its foreground (was 15%), and an `auto` reasoning background
-moves 5% from the terminal's, so inline code inside reasoning still sits on a
-different shade when the terminal's colors match the theme.
+The code background moves 10% from the theme background toward its foreground
+(was 15%), twice the 5% of an `auto` reasoning background, so inline code
+inside reasoning still sits on a different shade when the terminal's colors
+match the theme.
 
 -----
 
@@ -109,11 +108,10 @@ different shade when the terminal's colors match the theme.
 - **Date**: 2026-12-08T21:24:14Z
 
 T-1xfjaaz landed before the merge: `style.markdown.theme = "auto"` (the default)
-picks `gruvbox-light` or `gruvbox-dark` from the detected terminal colors.
-The merged draft starts from that rather than proposing scheme selection: what
-it still has to settle is how a user names their own light/dark pair (D48's
-`style.theme.dark`/`light`, D57's `style.theme.default`), and whether
-`style.markdown.theme` moves.
+picks a light or dark theme from the detected terminal colors.
+The merged draft starts from that rather than proposing scheme selection; what
+it still has to settle is whether `style.markdown.theme` moves (D48's
+`style.theme.dark`/`light`, D57's `style.theme.default`).
 
 -----
 

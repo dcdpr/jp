@@ -45,6 +45,20 @@ fn a_light_gray_maps_to_the_lightest_ramp_entry() {
     assert_eq!(color.to_ansi256(), Color::Ansi256(255));
 }
 
+/// `#0d0d0e` averages to 13 truncated, which is as far from gray `#080808` as
+/// from `#121212`, but its squared distance to `#121212` is the smaller: 66
+/// against 86.
+#[test]
+fn a_gray_is_picked_by_its_distance_not_the_truncated_average() {
+    let color = Color::Rgb {
+        r: 0x0d,
+        g: 0x0d,
+        b: 0x0e,
+    };
+
+    assert_eq!(color.to_ansi256(), Color::Ansi256(233));
+}
+
 #[test]
 fn a_saturated_color_maps_to_the_color_cube() {
     // `#fabd2f` is nearest the cube's `#ffaf00`: 250 is nearest 255, 189 is
