@@ -4,16 +4,23 @@ use std::path::PathBuf;
 
 use schematic::{Config, ConfigEnum};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{
+        AssignKeyValue, AssignResult, KvAssignment, KvValue, assignment_error, missing_key,
+        type_error,
+    },
     delta::{
-        PartialConfigDelta, delta_opt, delta_opt_mergeable_vec, delta_opt_partial,
+        PartialConfigDelta, delta_opt, delta_opt_at, delta_opt_mergeable_vec, delta_opt_partial,
         delta_opt_partial_at, path,
     },
     internal::merge::ordered_vec_with_strategy,
-    partial::{ToPartial, partial_opt, partial_opt_config},
-    types::vec::MergeableVec,
+    partial::{ToPartial, partial_opt, partial_opt_config, partial_opts},
+    types::{
+        duration::{DurationUnit, deserialize_secs, duration_input_shapes},
+        vec::MergeableVec,
+    },
 };
 
 /// MCP provider configuration.
@@ -21,15 +28,68 @@ use crate::{
 #[config(rename_all = "snake_case", serde(tag = "type"))]
 pub enum McpProviderConfig {
     /// Standard input/output transport.
-    #[setting(nested)]
+    #[setting(default, nested)]
     Stdio(StdioConfig),
+
+    /// Streamable HTTP transport.
+    #[setting(nested)]
+    Http(HttpConfig),
 }
 
 impl AssignKeyValue for PartialMcpProviderConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+        // `type` belongs to the entry, not to either transport's fields, so it
+        // is read here before the rest reaches the variant.
+        match kv.key_string().as_str() {
+            "type" => {
+                let kind = kv.clone().try_string()?;
+                return self.select(&kind).or_else(|error| {
+                    assignment_error(&kv.key, Value::String(kind), error.into()).map_err(Into::into)
+                });
+            }
+            "" => {
+                if let KvValue::Json(Value::Object(object)) = &mut kv.value
+                    && let Some(kind) = object.remove("type")
+                {
+                    let Value::String(name) = &kind else {
+                        return type_error(&kv.key, &KvValue::Json(kind), &["string"])
+                            .map_err(Into::into);
+                    };
+                    if let Err(error) = self.select(name) {
+                        return assignment_error(&kv.key, kind.clone(), error.into())
+                            .map_err(Into::into);
+                    }
+                }
+            }
+            _ => {}
+        }
+
         match self {
             Self::Stdio(config) => config.assign(kv),
+            Self::Http(config) => config.assign(kv),
         }
+    }
+}
+
+impl PartialMcpProviderConfig {
+    /// Switch the entry to the transport `kind` names.
+    ///
+    /// Naming the transport the entry already uses keeps its fields.
+    /// Naming the other one starts that transport from its defaults, since the
+    /// two share no fields worth carrying over.
+    fn select(&mut self, kind: &str) -> Result<(), String> {
+        match (kind, &*self) {
+            ("stdio", Self::Stdio(_)) | ("http", Self::Http(_)) => {}
+            ("stdio", _) => *self = Self::Stdio(PartialStdioConfig::default()),
+            ("http", _) => *self = Self::Http(PartialHttpConfig::default()),
+            (other, _) => {
+                return Err(format!(
+                    "unknown MCP server type `{other}`, must be one of: stdio, http"
+                ));
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -47,6 +107,9 @@ impl PartialConfigDelta for PartialMcpProviderConfig {
                     next.startup_timeout_secs,
                 ),
             }),
+            (Self::Http(prev), Self::Http(next)) => Self::Http(prev.delta(next)),
+            // Merging a different transport replaces the entry whole.
+            (_, next) => next,
         }
     }
 
@@ -70,6 +133,10 @@ impl PartialConfigDelta for PartialMcpProviderConfig {
                     next.startup_timeout_secs,
                 ),
             }),
+            (Self::Http(prev), Self::Http(next)) => {
+                Self::Http(prev.delta_with_unsets(next, prefix, unsets))
+            }
+            (_, next) => next,
         }
     }
 }
@@ -85,6 +152,18 @@ impl McpProviderConfig {
     pub const fn optional(&self) -> bool {
         match self {
             Self::Stdio(config) => config.optional,
+            Self::Http(config) => config.optional,
+        }
+    }
+
+    /// Seconds the server has to complete the handshake, and to list its tools.
+    ///
+    /// `0` means no limit.
+    #[must_use]
+    pub const fn startup_timeout_secs(&self) -> u32 {
+        match self {
+            Self::Stdio(config) => config.startup_timeout_secs,
+            Self::Http(config) => config.startup_timeout_secs,
         }
     }
 }
@@ -93,6 +172,7 @@ impl ToPartial for McpProviderConfig {
     fn to_partial(&self) -> Self::Partial {
         match self {
             Self::Stdio(config) => Self::Partial::Stdio(config.to_partial()),
+            Self::Http(config) => Self::Partial::Http(config.to_partial()),
         }
     }
 }
@@ -155,12 +235,15 @@ pub struct StdioConfig {
     /// handshake.
     ///
     /// Defaults to `60`.
+    /// Accepts a number of seconds or a duration such as `"5m"`.
     /// The window covers everything from spawning the command to the server
     /// answering the MCP `initialize` request.
+    /// The same limit applies to the server listing its tools.
     /// Increase it for servers that do expensive work on startup, such as
     /// compiling from source.
     /// Set to 0 to wait indefinitely (no timeout).
-    #[setting(default = 60)]
+    #[setting(default = 60, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub startup_timeout_secs: u32,
 }
 
@@ -177,7 +260,9 @@ impl AssignKeyValue for PartialStdioConfig {
             }
             _ if kv.p("checksum") => self.checksum.assign(kv)?,
             "optional" => self.optional = kv.try_some_bool()?,
-            "startup_timeout_secs" => self.startup_timeout_secs = kv.try_some_u32()?,
+            "startup_timeout_secs" => {
+                self.startup_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
+            }
             _ => return missing_key(&kv),
         }
 
@@ -200,6 +285,121 @@ impl ToPartial for StdioConfig {
                 defaults.variables,
             ),
             checksum: partial_opt_config(self.checksum.as_ref(), defaults.checksum),
+            optional: partial_opt(&self.optional, defaults.optional),
+            startup_timeout_secs: partial_opt(
+                &self.startup_timeout_secs,
+                defaults.startup_timeout_secs,
+            ),
+        }
+    }
+}
+
+/// Streamable HTTP transport, for a server reached at a URL.
+///
+/// ```toml
+/// [providers.mcp.moneybird]
+/// type = "http"
+/// url = "https://moneybird.com/mcp/v1/read_only"
+/// bearer_token_env = "MONEYBIRD_MCP_TOKEN"
+/// ```
+#[derive(Debug, Clone, PartialEq, Config)]
+#[config(rename_all = "snake_case")]
+pub struct HttpConfig {
+    /// The URL of the server's MCP endpoint.
+    ///
+    /// Must use `https`, or `http` for a server on this machine.
+    pub url: String,
+
+    /// The environment variable holding a bearer token for the server.
+    ///
+    /// The token is sent as `Authorization: Bearer <token>` on every request.
+    /// The token itself never goes in a config file: conversations store their
+    /// config, and this way they store only the variable's name.
+    ///
+    /// If unset, requests carry no `Authorization` header.
+    /// If set and the variable is unset or empty, the server fails to start.
+    pub bearer_token_env: Option<String>,
+
+    /// Whether this MCP server is optional.
+    ///
+    /// When `false` (the default), a failure to connect aborts the command.
+    ///
+    /// When `true`, a failure to connect is logged at `warn` and the server is
+    /// skipped.
+    /// Tools that depend on this server are filtered out before they are
+    /// presented to the LLM.
+    #[setting(default)]
+    pub optional: bool,
+
+    /// Timeout in seconds for the server to answer the MCP handshake, and to
+    /// list its tools.
+    ///
+    /// Defaults to `60`.
+    /// Accepts a number of seconds or a duration such as `"5m"`.
+    /// Set to 0 to wait indefinitely (no timeout).
+    #[setting(default = 60, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
+    pub startup_timeout_secs: u32,
+}
+
+impl AssignKeyValue for PartialHttpConfig {
+    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+        match kv.key_string().as_str() {
+            "" => kv.try_merge_object(self)?,
+            "url" => self.url = kv.try_some_string()?,
+            "bearer_token_env" => self.bearer_token_env = kv.try_some_string()?,
+            "optional" => self.optional = kv.try_some_bool()?,
+            "startup_timeout_secs" => {
+                self.startup_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
+            }
+            _ => return missing_key(&kv),
+        }
+
+        Ok(())
+    }
+}
+
+impl PartialConfigDelta for PartialHttpConfig {
+    fn delta(&self, next: Self) -> Self {
+        Self {
+            url: delta_opt(self.url.as_ref(), next.url),
+            bearer_token_env: delta_opt(self.bearer_token_env.as_ref(), next.bearer_token_env),
+            optional: delta_opt(self.optional.as_ref(), next.optional),
+            startup_timeout_secs: delta_opt(
+                self.startup_timeout_secs.as_ref(),
+                next.startup_timeout_secs,
+            ),
+        }
+    }
+
+    fn delta_with_unsets(&self, next: Self, prefix: &str, unsets: &mut Vec<String>) -> Self {
+        Self {
+            url: delta_opt(self.url.as_ref(), next.url),
+            bearer_token_env: delta_opt_at(
+                &path(prefix, "bearer_token_env"),
+                self.bearer_token_env.as_ref(),
+                next.bearer_token_env,
+                unsets,
+            ),
+            optional: delta_opt(self.optional.as_ref(), next.optional),
+            startup_timeout_secs: delta_opt(
+                self.startup_timeout_secs.as_ref(),
+                next.startup_timeout_secs,
+            ),
+        }
+    }
+}
+
+impl ToPartial for HttpConfig {
+    fn to_partial(&self) -> Self::Partial {
+        let defaults = Self::Partial::default();
+
+        Self::Partial {
+            url: partial_opt(&self.url, defaults.url),
+            bearer_token_env: partial_opts(
+                self.bearer_token_env.as_ref(),
+                defaults.bearer_token_env,
+            ),
             optional: partial_opt(&self.optional, defaults.optional),
             startup_timeout_secs: partial_opt(
                 &self.startup_timeout_secs,

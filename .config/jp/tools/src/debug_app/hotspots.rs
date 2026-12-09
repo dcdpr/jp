@@ -295,6 +295,7 @@ pub(crate) fn render_hotspots(
     out
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "hotspots_tests.rs"]
 mod tests;

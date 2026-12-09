@@ -108,6 +108,7 @@ fn plural(count: usize, word: &str) -> String {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "trace_tests.rs"]
 mod tests;

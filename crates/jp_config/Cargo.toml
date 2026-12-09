@@ -11,6 +11,11 @@ readme.workspace = true
 repository.workspace = true
 version.workspace = true
 
+[features]
+# `AppConfig::new_test` and `PartialAppConfig::new_test`, for other crates'
+# tests.
+fixtures = []
+
 [dependencies]
 jp_id = { workspace = true }
 jp_label = { workspace = true }

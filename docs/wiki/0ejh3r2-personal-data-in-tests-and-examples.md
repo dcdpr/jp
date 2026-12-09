@@ -3,7 +3,7 @@
 - **Status**: Reference
 - **Authors**: jp
 - **Date**: 2026-11-27
-- **Parent**: W-0ejgz9a
+- **Parent**: W-0e0va0y
 - **Label**: domain=tooling
 - **Summary**: Tests, fixtures, recordings, and documentation examples use
   fictional Simpsons characters, never a contributor's real paths, names, or
@@ -66,13 +66,13 @@ The recorders keep that out of the fixtures:
   per-user temporary directory with `[temp]` in every recorded response body
   ([`redact_paths`] in `jp_test`).
   Request bodies are kept as sent, since replay matches on them.
-- **Claude Code (ACP) recordings**: requests run from `/tmp/jp-agent-recording`,
-  the same path on every machine, and the cassette writer redacts the account
-  email, organization, working directory, and login directories (`SENSITIVE` in
-  [`cassette.rs`]).
-- **The shared provider suite** runs `assert_no_private_paths` after every
-  recording ([`jp_llm::test`]), and fails the recording when a fixture still
-  names the home or per-user temporary directory.
+- **Claude Code (ACP) recordings**: requests run from `/tmp/jp-agent-recording`
+  (`C:\Users\Public\jp-agent-recording` on Windows), the same path on every
+  machine, and the cassette writer redacts the account email, organization,
+  working directory, and login directories (`SENSITIVE` in [`cassette.rs`]).
+- **The shared provider suite** runs [`assert_no_private_paths`] after every
+  recording, and fails the recording when a fixture still names the home or
+  per-user temporary directory, written raw or JSON-escaped.
 
 When that check fails, find what the recording reached and stop it at the
 source, or extend the redaction, and record again.
@@ -80,6 +80,6 @@ Don't edit a streamed recording by hand: a path arrives split across chunks, and
 the edited cassette no longer replays.
 Read a new recording's diff before committing it either way.
 
+[`assert_no_private_paths`]: ../../crates/jp_llm/src/lib/test_support.rs
 [`cassette.rs`]: ../../crates/jp_llm/src/provider/anthropic/acp/cassette.rs
-[`jp_llm::test`]: ../../crates/jp_llm/src/test.rs
 [`redact_paths`]: ../../crates/jp_test/src/lib.rs

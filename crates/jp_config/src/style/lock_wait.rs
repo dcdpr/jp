@@ -7,6 +7,7 @@ use crate::{
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
+    types::duration::{DurationUnit, deserialize_millis, deserialize_secs, duration_input_shapes},
 };
 
 /// Progress indicator shown while waiting for a conversation lock held by
@@ -24,20 +25,30 @@ pub struct LockWaitConfig {
 
     /// Delay in seconds before showing the waiting indicator.
     ///
+    /// Accepts a number of seconds or a duration such as `"30s"` or `"2m"`.
+    ///
     /// During this initial period, the CLI polls silently.
     /// Set to 0 to show the indicator immediately.
-    #[setting(default = 1)]
+    #[setting(default = 1, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub delay_secs: u32,
 
     /// Interval in milliseconds between timer updates.
-    #[setting(default = 100)]
+    ///
+    /// Accepts a number of milliseconds or a duration such as `"250ms"` or
+    /// `"1s"`.
+    #[setting(default = 100, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_millis")]
     pub interval_ms: u32,
 
     /// Timeout in seconds before showing the interactive prompt.
     ///
+    /// Accepts a number of seconds or a duration such as `"30s"` or `"2m"`.
+    ///
     /// After this period, the CLI stops polling silently and asks the user
     /// whether to continue waiting, start a new conversation, or cancel.
-    #[setting(default = 10)]
+    #[setting(default = 10, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub timeout_secs: u32,
 }
 
@@ -46,9 +57,9 @@ impl AssignKeyValue for PartialLockWaitConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             "show" => self.show = kv.try_some_bool()?,
-            "delay_secs" => self.delay_secs = kv.try_some_u32()?,
-            "interval_ms" => self.interval_ms = kv.try_some_u32()?,
-            "timeout_secs" => self.timeout_secs = kv.try_some_u32()?,
+            "delay_secs" => self.delay_secs = kv.try_some_duration(DurationUnit::Seconds)?,
+            "interval_ms" => self.interval_ms = kv.try_some_duration(DurationUnit::Milliseconds)?,
+            "timeout_secs" => self.timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?,
             _ => return missing_key(&kv),
         }
 

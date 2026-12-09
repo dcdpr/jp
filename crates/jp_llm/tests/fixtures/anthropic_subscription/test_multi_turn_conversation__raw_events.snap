@@ -20,7 +20,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "Hello",
+                "Hello! I'm running",
             ),
             metadata: {},
         },
@@ -28,7 +28,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "! I received",
+                " in the environ",
             ),
             metadata: {},
         },
@@ -36,7 +36,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " your test message,",
+                "ment at",
             ),
             metadata: {},
         },
@@ -44,7 +44,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " and I'm working",
+                " `/private/tmp/",
             ),
             metadata: {},
         },
@@ -52,7 +52,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " corre",
+                "jp-agent-recording",
             ),
             metadata: {},
         },
@@ -60,7 +60,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ctly.",
+                "`",
             ),
             metadata: {},
         },
@@ -68,7 +68,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "\n\nI",
+                " on macOS (",
             ),
             metadata: {},
         },
@@ -76,7 +76,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "'m running",
+                "Darwin ",
             ),
             metadata: {},
         },
@@ -84,7 +84,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " in the working",
+                "27.",
             ),
             metadata: {},
         },
@@ -92,7 +92,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " directory `/private/tm",
+                "0.0). The",
             ),
             metadata: {},
         },
@@ -100,7 +100,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "p/jp-agent-",
+                " message",
             ),
             metadata: {},
         },
@@ -108,7 +108,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "recording` on macOS (",
+                " came",
             ),
             metadata: {},
         },
@@ -116,7 +116,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "Darwin 27.",
+                " through f",
             ),
             metadata: {},
         },
@@ -124,23 +124,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "0.0). That",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 0,
-            part: Message(
-                " directory isn't a git rep",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 0,
-            part: Message(
-                "ository.",
+                "ine.",
             ),
             metadata: {},
         },
@@ -156,7 +140,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " you like to test or",
+                " you like to do? I can help",
             ),
             metadata: {},
         },
@@ -164,7 +148,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " work",
+                " with files in",
             ),
             metadata: {},
         },
@@ -172,7 +156,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " on? I can read",
+                " that",
             ),
             metadata: {},
         },
@@ -180,7 +164,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " and",
+                " directory, write",
             ),
             metadata: {},
         },
@@ -188,7 +172,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " write files, run",
+                " or run sc",
             ),
             metadata: {},
         },
@@ -196,7 +180,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " sh",
+                "ripts, or work",
             ),
             metadata: {},
         },
@@ -204,7 +188,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ell commands, or help with wh",
+                " on something",
             ),
             metadata: {},
         },
@@ -212,7 +196,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "atever task",
+                " else you have",
             ),
             metadata: {},
         },
@@ -220,7 +204,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " you have in mind.",
+                " in mind.",
             ),
             metadata: {},
         },
@@ -259,7 +243,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "Your previous message was:",
+                "Your previous message was \"",
             ),
             metadata: {},
         },
@@ -267,15 +251,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "\n\n\"",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 0,
-            part: Message(
-                "Test message\"",
+                "Test message.\"",
             ),
             metadata: {},
         },
@@ -339,7 +315,7 @@ expression: v
                 "",
             ),
             metadata: {
-                "anthropic_thinking_signature": String("CAQSyQYKEAgUGAI4AUIIdGhpbmtpbmcSDENXWDNi8lDYc7r4UhoM4wmBA0vEKVojEhhKIjCCHgxk6Tc4FKB8HlVQ18TZZ7CquX5UcGb7VvltOfQ4d2/PYlvuJsY4b3hKpnBLESwq5gWzaEDFtOSBqmoh7Kb5oN0f0zjvXLUVzD3/9r8f9xqXRgXFOIBwWQfbkuqM22UfuJCcG1Qw6vTXXWhOzk44HrPiwRTzWPBM2WwZcylBVPTC9nWN2oEKfnW0LdCeAMoWidfOrSMu4XRrOqT4q6M/8ryCHVG1sf/+nUWec+QgN90DQaUuTMAd4Wvivpn54QTz+1Zm1L4Bdf60z9kvcQwzLwbPgxf0u195FtANjw8MSYSoHoSfV3KDe6Qho5YNvneSJwe7rneBTXzlDdu/a96F/keYZHsgSI/b77I4UULNm+NO9mWY4UjDa1nr9oSLHO6nEQlXS04NccShZriKXPIHeSxh57fW7xoryt30pBWefmVL3UxV2thH/a1AUkI8MhiM3eAdx0p0R8M3nWl/inr6oFZI4q5UTF7IjiGy7kRbn0t70uKi0ZtgjAP1ihEHFvaa8cujZfFhWFjUHHkYe48exk1zPk+fAaFqCtvImEdrShTcgw/L8HnwDGcHykIDTFLjduhNWY0LxNCixFBQlPNdkyy11TYeih4yU3ad+ParjAYkMoIp8LJNuwwtD5iv7KuHOqLXjyS2YiL9vrp/WI34i/QTvh3EkP7RBSaV0tT1gRF38rEIH9p0vFpUMZl2kDXIiZ2KXp0vjQL4uR/kWlZoboOBzrg1O/iyPSXlupEi2BVCslcbDx68WjZv6y4S5jWO+1E5F79E/dTuJcoV33IM2pJrw7MkRQcGo4xNs5KBp6Sxcf7lypbSl+MnyaWgTAhE5lBgD8/LptJU9C4QkQH/FzrYLZGgrGyWGYMxckXH+kCICF7hMZByOkpe1glrrlDXI6woSjX9uGTJ4B7FaROFWLGVAho6QEhrr3NQMbR6z6pw6RFXpyTEmiYttnRoUyLcQ80iZtjcLzo698kHuDttslLYKUu7+8/TKaAN3dEkhWnqChcQeEPKL3O/rqQ68K6O+q00YadjlkHvwhwDnSrwYOLBFOF5kLnOGAE="),
+                "anthropic_thinking_signature": String("CAQSnAkKEAgUGAI4AUIIdGhpbmtpbmcSDOJlmH+qM1PUsYO4nRoMzhNRd54ypcg3kj14IjDnmGXTEzM61eqiOIHNgNky0lquYbx8Os9zxSm1dOJawodzQ1UnJq+HYmQjx9g5JfYquQg7KyOCC3ZjnNHIezynkKiMfmSBmDXcLqk4E6ZooNNJj0f9yp62eFZUWrh9UM5cp2/adgJgqCX9Byx+tE3Oa6+j9VhnqrGJVVC+HhZksUpdO5/N0KX6Zc4mF9/hBGrgraU5AttP8h03+9Nd/D7WZVybFkYKcTc0LfDXNvvQ1uRKAyg1R7aJCbSmYeQFaA0K4TU5/7yMDM6Kh+JbIP/OZ66A6XrwLlzD3BJNqcG7eCx/Dr/XYNg4FoKpY8E+DPieEYMNbP3wzzIMF4DrqI7GA4MiEU7kWyjaXXhdVEhoYMRZIANDW3s/SgY0pCeuYUcKAPDvTt79cukHc9jigEo+S6XYue1rzgvRWiA2fVyNFl8yzIdG3UdsUWTVJMMpBTVmefnelj063gChtkIInuep7mc9hYwllkVCcQpsXS51AxU1evz9/4oAzAblV/zZpIeL/T1xyrH39z7i7z+U91PZ6WYUbhg/qurTsnB/qT7syP9Ckcoer0GOUsgWdapwpk9PaEGwDxM1PDj/YMg7X2uRnANmfdBWJk1P8pXVBkIOX8PxZTFKeE8IV5sa5S16qEGnqFYhhGHET6FSt+Kq1EMr/0Z4yNhl5cCkDd2eR1cKKyJaUrJ8IqyTNy+LQfzkF7p5vfqI2Nlz9ya02OOPHBpOoDpf/zZli/avyeKrmsMss2ys7oo2BLg+jZwRPgxWIGrP68NEmtoVJpRxXQD0iic9vlVd0NFCDkm1j2d8smx6Q/ElQ5fYEE5mAHOVd+unoQxqEABIGR4DI6aL5DBKIA07edLOC2verSrsBs//giuXDX06GGAgcL6Tq0jEN4qkQRW9UYifk7ZZWgOJvfcMe1kcHANyAnAJb+Ki6m7rQJKB7NKR2Kxr1uRMtB9c4wryYXxYcCVilEFR5/lkiSH04ILGUblh/8rFAQ+mfHt2Z76otFE+u9WZDErjZCK+BSSGsndwdo9arpbBWqkjkB8yh18eE9IZ6ZHCNiCuJ0SjyGxr2oAkh93dTb09w7V7JJ7oCR4iZ4jIw4XYaQH7smdf//URrL/nritmiV0HZjMgpwvbmDTABRX+NKis8vhK973RhNwt7OI/4DheXlIofmRgST0edHqe9g1Lglx/eyOM3EzdLQPH/LQk3LK3nTZm9JaEkLrn0c8DTXJ83LIivW/vCL+JR8lyZ6AETDsxjKncoDMskLGL72YQ35mJM+PrW5C6zJQqQCWPPa08TEqRyUBfeuNCr2XRCQY+rYaaQBuUgxz+Y1Koia+w2bhTsj4DU3Nw08K7PWS36KD++v3C5sCPFPeo7nvMn0moHv2gGvuUHtTN/08Iadd8NBqBKU8zZGjSqfT9fXVpjoKknQUlzrHxlyMdwR6u36hkdkLZu7Ne1b55DmbsHTeAkY3rqAUZDW9N4xdcADjxlCw3qSGTIfUjU5S2eeJbdkp7vdgle4fZGAE="),
             },
         },
         KeepAlive,
@@ -348,13 +324,9 @@ expression: v
             metadata: {},
         },
         ToolCallPending {
-            id: "toolu_01EFnn83wrPdGjtLYtWChiVU",
+            id: "toolu_01MHTAHR5Thud2WUfZvtNZkT",
             name: "run_me",
         },
-        KeepAlive,
-        KeepAlive,
-        KeepAlive,
-        KeepAlive,
         KeepAlive,
         KeepAlive,
         KeepAlive,
@@ -366,7 +338,7 @@ expression: v
             index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01EFnn83wrPdGjtLYtWChiVU",
+                    id: "toolu_01MHTAHR5Thud2WUfZvtNZkT",
                     name: "run_me",
                     decoding: None,
                 },
@@ -377,7 +349,7 @@ expression: v
             index: 2,
             part: ToolCall(
                 ArgumentChunk(
-                    "{\"bar\":\"foo\",\"foo\":\"foo\"}",
+                    "{\"bar\":\"foo\"}",
                 ),
             ),
             metadata: {},
@@ -386,6 +358,7 @@ expression: v
             index: 2,
             metadata: {},
         },
+        KeepAlive,
         Finished(
             Completed,
         ),
@@ -406,7 +379,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "I ran the tool with `",
+                "The tool ran with",
             ),
             metadata: {},
         },
@@ -414,7 +387,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "bar` set to `\"fo",
+                " `bar` set to `\"",
             ),
             metadata: {},
         },
@@ -422,7 +395,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                "o\"` and `foo`",
+                "foo\"` and retur",
             ),
             metadata: {},
         },
@@ -430,7 +403,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " set to `\"foo\"`",
+                "ned:",
             ),
             metadata: {},
         },
@@ -438,7 +411,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                ". It returned:",
+                " \"The secret code is: ",
             ),
             metadata: {},
         },
@@ -446,23 +419,7 @@ expression: v
         Part {
             index: 3,
             part: Message(
-                " \"",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "The secret code is: 42",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "\"",
+                "42.\"",
             ),
             metadata: {},
         },
@@ -499,7 +456,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "The",
+                "The previous tool call (",
             ),
             metadata: {},
         },
@@ -507,7 +464,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " previous tool call returned:",
+                "`mcp__jp__",
             ),
             metadata: {},
         },
@@ -515,7 +472,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " \"The secret code is: ",
+                "run_me`",
             ),
             metadata: {},
         },
@@ -523,7 +480,31 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "42\"",
+                " with `bar` set to `",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "\"foo\"`) returned",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                ": \"The secret code is:",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " 42.\"",
             ),
             metadata: {},
         },

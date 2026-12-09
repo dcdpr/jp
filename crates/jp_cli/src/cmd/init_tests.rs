@@ -77,3 +77,15 @@ fn suggests_a_current_ga_model_for_supported_providers() {
     assert_eq!(id(ProviderId::Openai).as_deref(), Some("gpt-6-luna"));
     assert_eq!(id(ProviderId::Ollama), None);
 }
+
+#[test]
+fn run_mode_for_answer_maps_yes_to_ask_and_no_to_allow() {
+    assert_eq!(
+        Init::run_mode_for_answer("Yes (safest option)"),
+        RunMode::Ask
+    );
+    assert_eq!(
+        Init::run_mode_for_answer("No (potentially dangerous)"),
+        RunMode::Allow
+    );
+}

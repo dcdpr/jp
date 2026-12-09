@@ -1,8 +1,9 @@
-use std::time::Duration;
+use std::sync::Arc;
 
 use camino_tempfile::{Utf8TempDir, tempdir};
 use chrono::{DateTime, TimeZone as _, Utc};
 use indexmap::IndexMap;
+use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
     conversation::tool::{
@@ -23,9 +24,10 @@ use tokio::runtime::Runtime;
 use super::*;
 use crate::{
     Globals,
-    cli::parse_args,
+    cli::tests::test_support::parse_args,
     cmd::{conversation_id::PositionalIds, target::ConversationTarget},
     ctx::Ctx,
+    tests::test_support::make_id,
 };
 
 /// Strip ANSI escape codes for readable assertions.
@@ -75,16 +77,13 @@ fn tool_with_style(style: DisplayStyleConfig) -> ToolConfig {
         format: None,
         result: None,
         cancellation_response: None,
+        size_threshold: None,
         style: Some(style),
         questions: IndexMap::new().into(),
         options: IndexMap::new().into(),
         access: None,
         fan_out: None,
     }
-}
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(secs)).unwrap()
 }
 
 fn ts(h: u32, m: u32, s: u32) -> DateTime<Utc> {
@@ -113,6 +112,7 @@ fn setup_ctx_with_config(
         config,
         None,
         printer,
+        Arc::new(ManualClock::default()),
     );
 
     let id = make_id(1000);

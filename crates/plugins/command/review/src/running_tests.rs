@@ -19,7 +19,7 @@ use crate::{
     options::Options,
     pass::{Ended, Outcome, Pass},
     store::{Store, now},
-    test_support::{CONVERSATION, Host, Written, eventually, within},
+    tests::test_support::{CONVERSATION, Host, Written, eventually, within},
 };
 
 /// A review of `docs/a.md` with one draft comment, and the passes of a server
@@ -150,6 +150,7 @@ async fn a_first_pass_starts_a_conversation_and_records_how_it_ended() {
                     body: "Shortened.".to_owned(),
                     verdict: Some(Verdict::Accept),
                     pass: None,
+                    change: None,
                 })
                 .map_err(|refusal| refusal.message(f.id))
         })

@@ -54,15 +54,6 @@ impl ToolCallResponse {
             Ok(content) | Err(content) => content,
         }
     }
-
-    /// Consume the response and get the content, either the result or the
-    /// error.
-    #[must_use]
-    pub fn into_content(self) -> String {
-        match self.result {
-            Ok(content) | Err(content) => content,
-        }
-    }
 }
 
 // Custom serialization to make it easier to recognize errors.

@@ -1,14 +1,8 @@
-use std::time::Duration;
-
-use chrono::{DateTime, Utc};
 use jp_storage::validate::{ConversationPart, StorageLocation, ValidationError};
 use serde_json::json;
 
 use super::*;
-
-fn make_id(secs: u64) -> ConversationId {
-    ConversationId::try_from(DateTime::<Utc>::UNIX_EPOCH + Duration::from_secs(secs)).unwrap()
-}
+use crate::tests::test_support::make_id;
 
 #[test]
 fn details_show_the_model_beneath_the_title() {

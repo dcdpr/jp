@@ -1,10 +1,11 @@
 use rusqlite::Connection;
 
 use super::*;
+use crate::db::tests::test_support::setup_test_schema;
 
 fn setup() -> (Connection, String) {
     let conn = Connection::open_in_memory().unwrap();
-    crate::db::tests::setup_test_schema(&conn);
+    setup_test_schema(&conn);
     let meta = crate::schema::discover(&conn).unwrap();
     let cte = crate::schema::normalizing_cte(&meta);
     (conn, cte)

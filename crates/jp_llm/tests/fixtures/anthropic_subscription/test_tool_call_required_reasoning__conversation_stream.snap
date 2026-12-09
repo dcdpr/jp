@@ -62,6 +62,7 @@ expression: v
           "run": "ask",
           "result": "allow",
           "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
           "style": {
             "hidden": false,
             "joins_reasoning": true,
@@ -110,7 +111,8 @@ expression: v
         "table_max_column_width": 40,
         "table_continuation_edge": true,
         "theme": "gruvbox-dark",
-        "hr_style": "line"
+        "hr_style": "line",
+        "display": "source"
       },
       "mcp_startup": {
         "show": true,
@@ -266,7 +268,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01DJvcf8ocnUDCfy3Ud7W1Jv",
+      "id": "toolu_011DntcFtyvfV8QsvNUbD6Z2",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -275,14 +277,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01DJvcf8ocnUDCfy3Ud7W1Jv",
+      "id": "toolu_011DntcFtyvfV8QsvNUbD6Z2",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "I ran the tool with `bar` set to `\"foo\"` and left `foo` at its default. It returned \"working!\"."
+      "message": "I ran the tool with `bar=\"foo\"` and `foo` left at its default. It returned \"working!\"."
     }
   ]
 }

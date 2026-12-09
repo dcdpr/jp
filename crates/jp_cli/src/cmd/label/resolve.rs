@@ -34,7 +34,7 @@ use jp_config::{
 };
 use jp_inquire::{InlineOption, prompt::PromptBackend};
 use jp_printer::Printer;
-use jp_process::{ProcessRunner, ProcessSpec, SystemProcessRunner, Watch};
+use jp_process::{ProcessRunner, ProcessSpec, Watch};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
@@ -63,13 +63,14 @@ pub(crate) struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    /// A resolver whose commands run as real processes.
+    /// A resolver whose rules run their commands through `runner`.
     pub(crate) fn new(
         rules: &'a IndexMap<String, LabelConfig>,
         root: &'a Utf8Path,
         interactive: bool,
         printer: &'a Printer,
         prompts: &'a dyn PromptBackend,
+        runner: Arc<dyn ProcessRunner>,
     ) -> Self {
         Self {
             rules,
@@ -77,15 +78,8 @@ impl<'a> Resolver<'a> {
             interactive,
             printer,
             prompts,
-            runner: Arc::new(SystemProcessRunner),
+            runner,
         }
-    }
-
-    /// Run the rules' commands through `runner` instead.
-    #[cfg(test)]
-    pub(crate) fn with_runner(mut self, runner: Arc<dyn ProcessRunner>) -> Self {
-        self.runner = runner;
-        self
     }
 
     /// Resolve every rule that opts into `trigger`, in declaration order.

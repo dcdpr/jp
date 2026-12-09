@@ -3,7 +3,10 @@ use jp_config::{
     plugins::command::RunPolicy,
     schema::{BooleanType, StructType},
     style::window_rows::{RowCount, WindowRows},
-    types::map::{MergeableMap, MergedMapStrategy},
+    types::{
+        color::Color,
+        map::{MergeableMap, MergedMapStrategy},
+    },
 };
 use serde_json::json;
 
@@ -137,6 +140,62 @@ fn strip_groups_removed_fields_by_the_object_that_held_them() {
 }
 
 #[test]
+fn a_stored_inline_code_background_reads_as_the_inline_code_element() {
+    // `style.inline_code.background` was replaced by
+    // `style.markdown.elements.inline_code.bg`, and conversations stored before
+    // that keep their color.
+    let value = json!({ "style": { "inline_code": { "background": 240 } } });
+
+    let config = deserialize_partial_config(value);
+
+    assert_eq!(
+        config.style.markdown.elements.inline_code.bg,
+        Some(Color::Ansi256(240).into())
+    );
+}
+
+#[test]
+fn a_stored_inline_code_element_background_wins_over_the_removed_key() {
+    let value = json!({
+        "style": {
+            "inline_code": { "background": 240 },
+            "markdown": { "elements": { "inline_code": { "bg": 236, "italic": true } } },
+        }
+    });
+
+    let config = deserialize_partial_config(value);
+
+    let element = &config.style.markdown.elements.inline_code;
+    assert_eq!(element.bg, Some(Color::Ansi256(236).into()));
+    assert_eq!(element.italic, Some(true));
+}
+
+#[test]
+fn a_stored_cleared_inline_code_background_sets_nothing() {
+    let value = json!({ "style": { "inline_code": { "background": null } } });
+
+    let config = deserialize_partial_config(value);
+
+    assert_eq!(config.style.markdown.elements.inline_code.bg, None);
+}
+
+#[test]
+fn a_cleared_path_under_a_renamed_key_names_the_key_that_replaced_it() {
+    assert_eq!(
+        current_unset_path("style.inline_code.background".to_owned()),
+        "style.markdown.elements.inline_code.bg"
+    );
+    assert_eq!(
+        current_unset_path("plugins.shutdown_timeout_secs".to_owned()),
+        "plugins.command.*.shutdown_timeout_secs"
+    );
+    assert_eq!(
+        current_unset_path("assistant.name".to_owned()),
+        "assistant.name"
+    );
+}
+
+#[test]
 fn a_stored_plugin_shutdown_timeout_reads_as_the_command_plugin_default() {
     let value = json!({
         "plugins": {
@@ -159,7 +218,7 @@ fn a_stored_plugin_shutdown_timeout_reads_as_the_command_plugin_default() {
 fn a_moved_plugin_shutdown_timeout_leaves_nothing_to_strip() {
     let mut value = json!({ "plugins": { "shutdown_timeout_secs": 30 } });
 
-    migrate_plugin_shutdown_timeout(&mut value);
+    migrate_renamed_keys(&mut value);
 
     assert_eq!(
         value,
@@ -179,7 +238,7 @@ fn a_command_plugin_default_already_stored_is_kept_over_the_old_key() {
         }
     });
 
-    migrate_plugin_shutdown_timeout(&mut value);
+    migrate_renamed_keys(&mut value);
 
     assert_eq!(
         value,

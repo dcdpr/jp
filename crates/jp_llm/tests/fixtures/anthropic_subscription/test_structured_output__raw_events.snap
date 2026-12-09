@@ -45,7 +45,7 @@ expression: v
                 "",
             ),
             metadata: {
-                "anthropic_thinking_signature": String("CAQS3QcKEAgUGAI4AUIIdGhpbmtpbmcSDAXR233xp4imFqh+8xoM94yu2DXz/klo1hHoIjAJf043jsLInDdYxHOSp1S4Cn4+azeL9QktDq3cDD7VEgO643PEnpxUsxBZvuW3Wisq+gbut8/k1L09s6TK6i36juShWhL3TKDr0dFni3DCg8BZPvo0OAjPRSC0x4pNiHytCydbvm/3s40AWCOtYfxtnWThx4e6lO8YrbVIbDhGtB6Eyi/DIiIgcm/4QkzNrIxeEdzVE7ZEnBNn9coK1dcQBlBQ0tqEBZizKF8sVZqWyMSJd2NdbvSDpWi1isRdtrmXOgVZda3EqSX4Hun93VOPQQPTNBhQ0/htjlVG12MQAllMqXe/MtrvCvQRJC/oddGnxgygmlyUPZFPw5cDv5ydXyx3V53mxHy/9MhY23ctLW80HmvZi+3wrgG4xLfWEfDZ0BLGtXKZdsDMFOb4W1A4jWf+oByjIf2VeMCvKHWBZGttbWKTuOLoKWMGuoyQy0ab7ivJMRoEct+0f/Ubk6jvOVp95UQKtPNXoNEXLpCuO0mUeIhKnmhJdKM0eDRigSO8rblac5CTA0eKR7oRNL/PB4sfZmZGhy9p0/udLcYXcgRAzdKCIKnodzqzOKndZResvS60lnoX4Ks2hNPYtTSIpmRFdY5294zFTG2Mde9fowO9KqE0wC5WIIFN1CWl0dkQRdyCxa3SVYjBWVmt2ke7+xxaQXiYWZUfetpzwUOccRJzt0XDsR1cnx1fvdAXncKUzyHsoQe3mCaqtIhRg9QK4ORlriFRP6P9g8rx4wmGMPKILmN+QPXjh76E8HrcVtZ/m0wqWvcJ7oO7FPJACuFLmKy0uvqCDYuEeXqsr+bjfNQOYkDCdxQICTROTbHSURwJHN0Dksz082ucRnyFNDpegm/p4faVzPeyXbvsRH6p8hYEvkbowNJPpQR+aYNvqBewEny88Udc5jZs2/ouFjbkHYwrMngT/A2QRoGfa1TWLT2tOEKk1TyPmBTKyjoWh/Re3+SidONW1hXndsUyOJZuXrunWuFvY9omXmk1denu8A6NvunZKrZLGXYxgxsft03HdZlZ0w37b0OpbgWa//9if79vi8Wdl3C9I4C+TSr/oGQv8T8N/jEnfnyJgL+Z7YcoLlrpovMwBxT3dvHJ7doMCRXo+kVhAIUqOlJWnMPP1q0BJHjvUGuN/HGWPHE9GAX4+sGf5ivuSOI8zQ2u2XvnzqAXCOsI3/Oen0JtvWzqNPgWbO1FDChpCiEm1JlYXj5FU6blh8nMpvtIQn40brlD4c5o+kv0oEDzR3RkvBgB"),
+                "anthropic_thinking_signature": String("CAQSmgcKEAgUGAI4AUIIdGhpbmtpbmcSDIdoIhL+uqqHufiztxoMpgBcQSQu/C4CJQLzIjAK2iPg4d7pc560wRlCOVzo2zb9VlzEXhK7li9mTG4vVb21fq/v+gx3nTZ3bn3naV8qtwb5eJMdZFPUekslon6NFeLm0DgGqYQn2EaWulHLrbRPpKwfyBIgzFoSsr2qMV42YJODoUw2VEI+aEtcN9OvyQpyG76UbjSJEXIUfe6PG9uXTpV8G1tosG1kGQMqFLQaCTeJ48K9lRC2MaR3+UQzJMdYLtXown2bizYdnM0ShuJcII0X8LSocL7syVM6HNtCVrDP5prGhfCrj0nQ+WulscTaV5dJkGfgnThwGFdt05RB9m8G8OeN9QJ2zDSkqteLX/vrkp7ubNBCojRuxMZDQ/76JP0otz+ItrVTVR0HICpr/BvS1nTYCq3cWvz9IiO+WQH0FJeSEI9pfwfCebLMAyexJLyCVyGQy0QWfXIfaYfeYpCm/GH6E3IXFTVfUsWitkYvaZKVkie3OwehwR+ryl89mmB1NW+HluV7Bki05z4J+3B3/Bid2AoyIeaXKOIFHOT2W9xAPoxtyI+YqGCH8HTAEUja0VTGCibdpXCCHiTZ57792j24v2hnB+StZ3pKEGH+UaWIW5X1dk9aKNIX+Q9xD+Ho2jUaUCLcTDtKs/9kGIk9Y2LRUgMq+Xu49pjNDtBfc5OBaR3XEf1cfcuoc+r3Cynd3ZKQs0JPUuc1d8VVyHu1+5VZL0CuLtqn/rA7S+TsjYOfQWLHS9jozjpXDuOyWm6R8KhrWDgrJR4caLY/rivGDwpS1ttbWzVtZHOWUsZXhaI9K9xl+PCIasa3rzJnH/w92jqiFHZkkGnxY7pTts+T/7OmmdQBauN8015Bbp36IRtCNntHPJkWmT9PFv3Zo4RPtjklQ7GsIdZ8ohJ9ppfkFcfD9jHx7Gqx+zZGcpuxpe3TkorYS8DVfMuJPgKJCFyWRvk8UJNolncIu7BhS1CXFQVeyktOHeWVVKw7LqSNsdBCcKXHs2vFPa+M39Jy85UJApJMTX+Ycrh646XcCHcF+860lGzJeJyGMP+JA1Kr6IHnL8W6Bt2AkcP/Ek5CzbM8GyzbYt5fuHkfvlQo1OkumTfSjOnwfCrqokEGVtdp32NjwHcfIkRbzUj5hnur08qtAXPjCV4u9uIsbiBkb61251yQBHyj4RWxW6yE77dSa2UWfMSoGAE="),
             },
         },
         KeepAlive,
@@ -76,13 +76,10 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
-        KeepAlive,
-        KeepAlive,
         Part {
             index: 2,
             part: Structured(
-                "{\"titles\":[\"Conversation Title Request (No Content Provided)\"]}",
+                "{\"titles\":[\"Generating a Conversation Title\"]}",
             ),
             metadata: {},
         },

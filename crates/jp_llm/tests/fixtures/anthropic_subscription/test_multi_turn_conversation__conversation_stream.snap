@@ -62,6 +62,7 @@ expression: v
           "run": "ask",
           "result": "allow",
           "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
           "style": {
             "hidden": false,
             "joins_reasoning": true,
@@ -110,7 +111,8 @@ expression: v
         "table_max_column_width": 40,
         "table_continuation_edge": true,
         "theme": "gruvbox-dark",
-        "hr_style": "line"
+        "hr_style": "line",
+        "display": "source"
       },
       "mcp_startup": {
         "show": true,
@@ -293,7 +295,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Hello! I received your test message, and I'm working correctly.\n\nI'm running in the working directory `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). That directory isn't a git repository.\n\nWhat would you like to test or work on? I can read and write files, run shell commands, or help with whatever task you have in mind."
+      "message": "Hello! I'm running in the environment at `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). The message came through fine.\n\nWhat would you like to do? I can help with files in that directory, write or run scripts, or work on something else you have in mind."
     },
     {
       "type": "config_delta",
@@ -337,7 +339,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Your previous message was:\n\n\"Test message\""
+      "message": "Your previous message was \"Test message.\""
     },
     {
       "type": "config_delta",
@@ -380,30 +382,29 @@ expression: v
       "type": "chat_response",
       "reasoning": "",
       "metadata": {
-        "anthropic_thinking_signature": "Q0FRU3lRWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NERU5YV0ROaThsRFljN3I0VWhvTTR3bUJBMHZFS1ZvakVoaEtJakNDSGd4azZUYzRGS0I4SGxWUTE4VFpaN0NxdVg1VWNHYjdWdmx0T2ZRNGQyL1BZbHZ1SnNZNGIzaEtwbkJMRVN3cTVnV3phRURGdE9TQnFtb2g3S2I1b04wZjB6anZYTFVWekQzLzlyOGY5eHFYUmdYRk9JQndXUWZia3VxTTIyVWZ1SkNjRzFRdzZ2VFhYV2hPems0NEhyUGl3UlR6V1BCTTJXd1pjeWxCVlBUQzluV04yb0VLZm5XMExkQ2VBTW9XaWRmT3JTTXU0WFJyT3FUNHE2TS84cnlDSFZHMXNmLytuVVdlYytRZ045MERRYVV1VE1BZDRXdml2cG41NFFUeisxWm0xTDRCZGY2MHo5a3ZjUXd6THdiUGd4ZjB1MTk1RnRBTmp3OE1TWVNvSG9TZlYzS0RlNlFobzVZTnZuZVNKd2U3cm5lQlRYemxEZHUvYTk2Ri9rZVlaSHNnU0kvYjc3STRVVUxObStOTzltV1k0VWpEYTFucjlvU0xITzZuRVFsWFMwNE5jY1NoWnJpS1hQSUhlU3hoNTdmVzd4b3J5dDMwcEJXZWZtVkwzVXhWMnRoSC9hMUFVa0k4TWhpTTNlQWR4MHAwUjhNM25XbC9pbnI2b0ZaSTRxNVVURjdJamlHeTdrUmJuMHQ3MHVLaTBadGdqQVAxaWhFSEZ2YWE4Y3VqWmZGaFdGalVISGtZZTQ4ZXhrMXpQaytmQWFGcUN0dkltRWRyU2hUY2d3L0w4SG53REdjSHlrSURURkxqZHVoTldZMEx4TkNpeEZCUWxQTmRreXkxMVRZZWloNHlVM2FkK1BhcmpBWWtNb0lwOExKTnV3d3RENWl2N0t1SE9xTFhqeVMyWWlMOXZycC9XSTM0aS9RVHZoM0VrUDdSQlNhVjB0VDFnUkYzOHJFSUg5cDB2RnBVTVpsMmtEWElpWjJLWHAwdmpRTDR1Ui9rV2xab2JvT0J6cmcxTy9peVBTWGx1cEVpMkJWQ3NsY2JEeDY4V2padjZ5NFM1aldPKzFFNUY3OUUvZFR1SmNvVjMzSU0ycEpydzdNa1JRY0dvNHhOczVLQnA2U3hjZjdseXBiU2wrTW55YVdnVEFoRTVsQmdEOC9McHRKVTlDNFFrUUgvRnpyWUxaR2dyR3lXR1lNeGNrWEgra0NJQ0Y3aE1aQnlPa3BlMWdscnJsRFhJNndvU2pYOXVHVEo0QjdGYVJPRldMR1ZBaG82UUVocnIzTlFNYlI2ejZwdzZSRlhweVRFbWlZdHRuUm9VeUxjUTgwaVp0amNMem82OThrSHVEdHRzbExZS1V1Nys4L1RLYUFOM2RFa2hXbnFDaGNRZUVQS0wzTy9ycVE2OEs2TytxMDBZYWRqbGtIdndod0RuU3J3WU9MQkZPRjVrTG5PR0FFPQ=="
+        "anthropic_thinking_signature": "Q0FRU25Ba0tFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NET0psbUgrcU0xUFVzWU80blJvTXpoTlJkNTR5cGNnM2tqMTRJakRubUdYVEV6TTYxZXFpT0lITmdOa3kwbHF1WWJ4OE9zOXp4U20xZE9KYXdvZHpRMVVuSnErSFltUWp4OWc1SmZZcXVRZzdLeU9DQzNaam5OSEllenlua0tpTWZtU0JtRFhjTHFrNEU2Wm9vTk5KajBmOXlwNjJlRlpVV3JoOVVNNWNwMi9hZGdKZ3FDWDlCeXgrdEUzT2E2K2o5VmhucXJHSlZWQytIaFprc1VwZE81L04wS1g2WmM0bUY5L2hCR3JncmFVNUF0dFA4aDAzKzlOZC9EN1daVnliRmtZS2NUYzBMZkRYTnZ2UTF1UktBeWcxUjdhSkNiU21ZZVFGYUEwSzRUVTUvN3lNRE02S2grSmJJUC9PWjY2QTZYcndMbHpEM0JKTnFjRzdlQ3gvRHIvWFlOZzRGb0twWThFK0RQaWVFWU1OYlAzd3p6SU1GNERycUk3R0E0TWlFVTdrV3lqYVhYaGRWRWhvWU1SWklBTkRXM3MvU2dZMHBDZXVZVWNLQVBEdlR0NzljdWtIYzlqaWdFbytTNlhZdWUxcnpndlJXaUEyZlZ5TkZsOHl6SWRHM1Vkc1VXVFZKTU1wQlRWbWVmbmVsajA2M2dDaHRrSUludWVwN21jOWhZd2xsa1ZDY1Fwc1hTNTFBeFUxZXZ6OS80b0F6QWJsVi96WnBJZUwvVDF4eXJIMzl6N2k3eitVOTFQWjZXWVViaGcvcXVyVHNuQi9xVDdzeVA5Q2tjb2VyMEdPVXNnV2RhcHdwazlQYUVHd0R4TTFQRGovWU1nN1gydVJuQU5tZmRCV0prMVA4cFhWQmtJT1g4UHhaVEZLZUU4SVY1c2E1UzE2cUVHbnFGWWhoR0hFVDZGU3QrS3ExRU1yLzBaNHlOaGw1Y0NrRGQyZVIxY0tLeUphVXJKOElxeVROeStMUWZ6a0Y3cDV2ZnFJMk5sejl5YTAyT09QSEJwT29EcGYvelpsaS9hdnllS3Jtc01zczJ5czdvbzJCTGcralp3UlBneFdJR3JQNjhORW10b1ZKcFJ4WFFEMGlpYzl2bFZkME5GQ0RrbTFqMmQ4c214NlEvRWxRNWZZRUU1bUFIT1ZkK3Vub1F4cUVBQklHUjRESTZhTDVEQktJQTA3ZWRMT0MydmVyU3JzQnMvL2dpdVhEWDA2R0dBZ2NMNlRxMGpFTjRxa1FSVzlVWWlmazdaWldnT0p2ZmNNZTFrY0hBTnlBbkFKYitLaTZtN3JRSktCN05LUjJLeHIxdVJNdEI5YzR3cnlZWHhZY0NWaWxFRlI1L2xraVNIMDRJTEdVYmxoLzhyRkFRK21mSHQyWjc2b3RGRSt1OVdaREVyalpDSytCU1NHc25kd2RvOWFycGJCV3FramtCOHloMThlRTlJWjZaSENOaUN1SjBTanlHeHIyb0FraDkzZFRiMDl3N1Y3Sko3b0NSNGlaNGpJdzRYWWFRSDdzbWRmLy9VUnJML25yaXRtaVYwSFpqTWdwd3ZibURUQUJSWCtOS2lzOHZoSzk3M1JoTnd0N09JLzREaGVYbElvZm1SZ1NUMGVkSHFlOWcxTGdseC9leU9NM0V6ZExRUEgvTFFrM0xLM25UWm05SmFFa0xybjBjOERUWEo4M0xJaXZXL3ZDTCtKUjhseVo2QUVURHN4aktuY29ETXNrTEdMNzJZUTM1bUpNK1ByVzVDNnpKUXFRQ1dQUGEwOFRFcVJ5VUJmZXVOQ3IyWFJDUVkrcllhYVFCdVVneHorWTFLb2lhK3cyYmhUc2o0RFUzTncwOEs3UFdTMzZLRCsrdjNDNXNDUEZQZW83bnZNbjBtb0h2MmdHdnVVSHRUTi8wOElhZGQ4TkJxQktVOHpaR2pTcWZUOWZYVnBqb0trblFVbHpySHhseU1kd1I2dTM2aGtka0xadTdOZTFiNTVEbWJzSFRlQWtZM3JxQVVaRFc5TjR4ZGNBRGp4bEN3M3FTR1RJZlVqVTVTMmVlSmJka3A3dmRnbGU0ZlpHQUU9"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01EFnn83wrPdGjtLYtWChiVU",
+      "id": "toolu_01MHTAHR5Thud2WUfZvtNZkT",
       "name": "run_me",
       "arguments": {
-        "bar": "Zm9v",
-        "foo": "Zm9v"
+        "bar": "Zm9v"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01EFnn83wrPdGjtLYtWChiVU",
+      "id": "toolu_01MHTAHR5Thud2WUfZvtNZkT",
       "content": "VGhlIHNlY3JldCBjb2RlIGlzOiA0Mg==",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "I ran the tool with `bar` set to `\"foo\"` and `foo` set to `\"foo\"`. It returned: \"The secret code is: 42\""
+      "message": "The tool ran with `bar` set to `\"foo\"` and returned: \"The secret code is: 42.\""
     },
     {
       "type": "config_delta",
@@ -433,7 +434,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "The previous tool call returned: \"The secret code is: 42\""
+      "message": "The previous tool call (`mcp__jp__run_me` with `bar` set to `\"foo\"`) returned: \"The secret code is: 42.\""
     }
   ]
 }

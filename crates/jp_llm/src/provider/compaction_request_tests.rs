@@ -29,8 +29,8 @@ use jp_conversation::{
 };
 use jp_test::Result;
 
-use super::build_request_value;
-use crate::{query::ChatQuery, test::test_model_details};
+use super::test_support::build_request_value;
+use crate::{query::ChatQuery, tests::test_support::test_model_details};
 
 /// Fixed timestamp for every event and overlay, so snapshots are deterministic.
 fn ts() -> DateTime<Utc> {

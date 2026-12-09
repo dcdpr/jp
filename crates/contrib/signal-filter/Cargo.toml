@@ -1,0 +1,53 @@
+[package]
+name = "signal-filter"
+description = "Run signal-cli in JSON-RPC mode, forwarding only configured chats."
+
+authors.workspace = true
+documentation.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[features]
+default = ["cli"]
+
+# Builds the `signal-filter` binary. Library-only consumers can disable this
+# feature.
+cli = ["dep:clap", "dep:tokio"]
+
+[dependencies]
+base64 = { workspace = true, features = ["alloc"] }
+camino = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
+
+clap = { workspace = true, optional = true, features = ["std", "derive", "help", "usage", "error-context"] }
+tokio = { workspace = true, optional = true }
+
+[dev-dependencies]
+camino-tempfile = { workspace = true }
+pretty_assertions = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true
+
+[lib]
+name = "signal_filter"
+path = "src/lib.rs"
+doctest = false
+
+# The binary is tested via integration tests in `tests/` using
+# `CARGO_BIN_EXE_signal-filter`.
+[[bin]]
+name = "signal-filter"
+path = "src/main.rs"
+required-features = ["cli"]
+test = false
+
+# Integration tests invoke the binary and therefore require the `cli` feature.
+[[test]]
+name = "wrapper"
+path = "tests/wrapper.rs"
+required-features = ["cli"]

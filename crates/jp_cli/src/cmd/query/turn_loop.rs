@@ -46,7 +46,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tracing::{debug, info, warn};
 
 use super::{
-    PendingStreamTrim, build_sections, build_thread,
+    PendingStreamTrim,
     interrupt::{
         InterruptAction, LoopAction, StreamingInterruptResult, TurnInterrupts,
         apply_streaming_interrupt, handle_llm_event, handle_streaming_interrupt, reply_edit_mode,
@@ -56,6 +56,7 @@ use super::{
         ResponseBoundary, StreamErrorOutcome, StreamRetryState, agent_restart_is_safe,
         commit_partial_response, handle_stream_error,
     },
+    thread::{build_sections, build_thread},
     tool::{
         Host, PendingTools, ToolCallState, ToolCoordinator, ToolEvent, ToolPrompter, ToolRenderer,
         build_execution_plan,
@@ -466,6 +467,9 @@ async fn drive_turn(
                     tool_coordinator
                         .set_execution(execution)
                         .map_err(Error::McpHost)?;
+                    // Update per request: a credential switch mid-turn can
+                    // move the turn to a route with a different ceiling.
+                    tool_coordinator.set_response_ceiling(started.tool_response_ceiling);
                     let raw_stream = started.events;
                     let raw_stream = match stream_retry.idle_timeout() {
                         Some(idle) => with_idle_timeout(raw_stream, idle),
@@ -1619,9 +1623,4 @@ async fn with_served_models(
 }
 
 #[cfg(test)]
-#[path = "turn_loop_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "agent_turn_tests.rs"]
-mod agent_turn_tests;

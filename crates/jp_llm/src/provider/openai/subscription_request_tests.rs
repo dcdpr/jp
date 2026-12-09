@@ -7,11 +7,11 @@ use jp_conversation::{ConversationStream, thread::Thread};
 use serde_json::{Value, json};
 use tokio::{io::AsyncWriteExt as _, net::TcpListener};
 
-use super::{
-    Openai, Provider as _,
-    test_support::{catalog_model_details, read_request},
+use super::test_support::{catalog_model_details, read_request};
+use crate::{
+    provider::openai::{Openai, Provider as _},
+    query::ChatQuery,
 };
-use crate::query::ChatQuery;
 
 /// Send one query with `cache` to `model` through the subscription route and
 /// return the captured request body.

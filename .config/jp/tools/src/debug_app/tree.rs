@@ -223,6 +223,7 @@ pub(crate) fn render(node: &TreeNode, depth: usize, opts: &Options, out: &mut St
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "tree_tests.rs"]
 mod tests;

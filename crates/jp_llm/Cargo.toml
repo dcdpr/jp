@@ -22,6 +22,7 @@ async-anthropic = { workspace = true }
 async-stream = { workspace = true }
 base64 = { workspace = true, features = ["std"] }
 camino = { workspace = true }
+camino-tempfile = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
 gemini_client_rs = { workspace = true }
@@ -45,7 +46,6 @@ uuid = { workspace = true, features = ["v4", "v5", "serde"] }
 
 [dev-dependencies]
 assert_matches = { workspace = true }
-camino-tempfile = { workspace = true }
 saphyr = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 datetime_literal = { workspace = true }
@@ -53,6 +53,8 @@ eventsource-stream = { workspace = true }
 http = { workspace = true }
 infer = { workspace = true, features = ["std"] }
 insta = { workspace = true, features = ["json"] }
+jp_config = { workspace = true, features = ["fixtures"] }
+jp_conversation = { workspace = true, features = ["fixtures"] }
 jp_storage = { workspace = true }
 jp_test = { workspace = true }
 paste = { workspace = true }

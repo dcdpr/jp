@@ -21,7 +21,7 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 use tracing::warn;
 
-use crate::compat::deserialize_partial_config;
+use crate::compat::{current_unset_path, deserialize_partial_config};
 
 /// A configuration delta.
 #[derive(Debug, Clone, PartialEq)]
@@ -215,7 +215,9 @@ pub(crate) fn deserialize(value: &Value) -> Result<ConfigDelta, String> {
     }
 
     // The hand-rolled deserializer bypasses the derived one, so the field's
-    // `#[serde(default)]` never runs and the key has to be read here.
+    // `#[serde(default)]` never runs and the key has to be read here. A path
+    // stored under a key that was since renamed clears the key that replaced
+    // it.
     let unsets = value
         .get("unsets")
         .and_then(Value::as_array)
@@ -223,6 +225,7 @@ pub(crate) fn deserialize(value: &Value) -> Result<ConfigDelta, String> {
             paths
                 .iter()
                 .filter_map(|path| path.as_str().map(str::to_owned))
+                .map(current_unset_path)
                 .collect()
         });
 

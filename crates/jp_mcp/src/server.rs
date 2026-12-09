@@ -13,7 +13,6 @@ pub mod builtin;
 pub mod command;
 pub mod fan_out;
 pub mod http;
-mod http_client;
 pub mod json_schema;
 pub mod result;
 pub mod service;
@@ -1283,9 +1282,4 @@ async fn resolve_mcp_tool(
 }
 
 #[cfg(test)]
-#[path = "server_testing.rs"]
-pub(crate) mod testing;
-
-#[cfg(test)]
-#[path = "server_tests.rs"]
-mod tests;
+pub(crate) mod tests;

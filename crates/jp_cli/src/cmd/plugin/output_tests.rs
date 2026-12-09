@@ -121,15 +121,19 @@ fn json_is_pretty_printed_in_terminal_output() {
 
 /// Markdown is rendered, not passed through: the list marker is the renderer's,
 /// not the plugin's.
+///
+/// The styling around it is removed when unstyled output is written.
 #[test]
 fn markdown_is_rendered_in_terminal_output() {
-    let rendered = render(
+    let Emit::Text(rendered) = render(
         &message("content", "markdown", "* one\n* two\n"),
         OutputFormat::Text,
         &style(),
-    );
+    ) else {
+        panic!("markdown renders to text");
+    };
 
-    assert_eq!(rendered, Emit::Text("- one\n- two\n".to_owned()));
+    assert_eq!(strip_ansi_escapes::strip_str(rendered), "- one\n- two\n");
 }
 
 #[test]

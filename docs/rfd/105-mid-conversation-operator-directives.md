@@ -51,9 +51,15 @@ entries between events in the conversation stream ([RFD 054]), the stream
 already captures where each change belongs.
 
 A rewritten prefix costs more than a cache miss.
-Anthropic rejects replayed `thinking` blocks whose `system` or `tools` changed
-since they were generated, and JP repairs the conversation after the 400 by
-discarding that reasoning (T-0q1k0j4).
+Claude models with preserved thinking bind each replayed `thinking` block to the
+`system`, `tools`, and messages before it ([prefix checks][anthropic-prefix]).
+Claude Fable 5.2 and the Mythos models reject a request that fails that check
+with a 400, so each mid-conversation change JP makes to `system` or `tools`
+costs a rejected request.
+Claude Fable 5.1, Opus 5.5, Sonnet 5.5, and Haiku 5.5 either reject it or pass
+the stale reasoning to the model.
+JP repairs a rejected conversation by discarding the reasoning of every earlier
+turn (T-1p4mce7), and T-0q1k0j4 tracks predicting the rejection.
 From GPT-6.2 on, OpenAI silently removes every replayed reasoning item that
 follows an edit to the prefix, reported as `prefix_mismatch` in the response's
 `input_transformations` ([keep the prefix unchanged][openai-prefix]).
@@ -509,8 +515,17 @@ instead ([keep the prefix unchanged][openai-prefix]); deleting whole items
 without editing the remaining ones does not by itself trigger a removal.
 Attachments are sent in one user message ahead of the conversation, so an
 attachment whose content changes between requests has the same effect.
+
+Both edits fail Anthropic's prefix check as well.
+Claude Fable 5.2 rejects a request when an attachment changes, and JP's repair
+drops all earlier reasoning in the conversation (T-1p4mce7).
+Anthropic documents that replayed thinking fails the prefix check after custom
+summarization or truncation ([prefix checks][anthropic-prefix]).
+
 Both deserve their own design; T-1mnmqbx's reporting of `input_transformations`
 shows how often each one happens.
+[RFD 065] is that design for attachments: it stores each attachment on the turn
+that attached it, so the first user message stops changing.
 
 ### Cache Breakpoint Budget
 
@@ -519,6 +534,42 @@ then tools.
 Moving system content into `messages` shrinks the prelude, and the tools
 breakpoint must move to the non-deferred anchor tool.
 The breakpoint allocation comment in `anthropic.rs` needs updating to match.
+
+### A Text Directive That Ends a Request Is Not Read Back
+
+An open report ([anthropics/anthropic-sdk-python#2080]) shows a `role: system`
+message that ends a request right after a user text message is not read back
+from the cache on the next request, even with a breakpoint on its last block and
+identical messages; cache diagnostics report `messages_changed`.
+The same report shows the entry is reused when the system message follows a
+`tool_result`, and JP's ACP runs reused it when the next request continued with
+a `tool_use` rather than a text reply.
+A `Text` directive emitted before the newest `ChatRequest` is in that position
+on the turn it first appears, so the next turn writes that directive and the
+messages after it to the cache again.
+The miss covers one turn, not the prefix, so directives still beat rewriting the
+`system` field; Phase 2 measures how often it happens.
+
+### The Anthropic Subscription Route
+
+On the subscription route Claude Code builds the Messages API request from a
+transcript JP writes ([RFD 110]), so directives reach the model only through
+records Claude Code renders.
+Two questions are open:
+
+- Whether a transcript record can carry a `Text` directive that Claude Code
+  renders as a `role: system` message.
+  Claude Code renders its own session context that way, and its transcript
+  format has an `api_system` record type and an `mcp_instructions_delta`
+  attachment that carry arbitrary text.
+- Whether a changed JP tool set reaches the model as `tool_addition` and
+  `tool_removal` blocks rather than a rewritten `tools` array.
+
+JP launches Claude Code with `CLAUDE_CODE_MODEL_CAPABILITIES=-mid_conv_system`
+(T-1s7kt7k), which turns off Claude Code's mid-conversation system messages and
+its mid-conversation tool changes.
+This flag avoids the cache miss above on a single-request first turn, but blocks
+both mechanisms above; delivering directives on this route requires removing it.
 
 ## Implementation Plan
 
@@ -580,6 +631,8 @@ The breakpoint allocation comment in `anthropic.rs` needs updating to match.
 ## References
 
 - [Mid-conversation system messages and tool changes][anthropic-midconv]
+- [Prefix checks on thinking blocks][anthropic-prefix]: how Claude models with
+  preserved thinking validate prefixes and handle mismatches
 - [Tool search tool][anthropic-tool-search]: `defer_loading` semantics and the
   `tool_reference` alternative
 - [Tool use with prompt caching][anthropic-tool-caching]: what invalidates the
@@ -593,18 +646,26 @@ The breakpoint allocation comment in `anthropic.rs` needs updating to match.
   `input_transformations` reasons
 - [RFD 054]: config deltas positioned in the conversation stream
 - [RFD 064]: compaction projection
+- [RFD 065]: attachments stored on the turn that attached them
 - [RFD 076]: access grant revocation as a mid-conversation tool change
 - [RFD 078]: tool config mutation as a mid-conversation tool change
 - [RFD 081]: tool enablement state
+- [RFD 110]: Anthropic subscription queries via ACP
+- [anthropics/anthropic-sdk-python#2080]: a mid-conversation system message that
+  ends a request is not read back on the next turn
 
 [RFD 054]: 054-split-conversation-config-and-events.md
 [RFD 064]: 064-non-destructive-conversation-compaction.md
+[RFD 065]: 065-typed-resource-model-for-attachments.md
 [RFD 076]: 076-tool-access-grants.md
 [RFD 078]: 078-tool-config-mutation.md
 [RFD 081]: 081-decompose-tool-enable-into-state-and-allow_toggle.md
+[RFD 110]: 110-anthropic-subscription-queries-via-acp.md
 [anthropic-midconv]: https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+[anthropic-prefix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
 [anthropic-tool-caching]: https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-use-with-prompt-caching
 [anthropic-tool-search]: https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool
+[anthropics/anthropic-sdk-python#2080]: https://github.com/anthropics/anthropic-sdk-python/issues/2080
 [openai-config-update]: https://developers.openai.com/api/docs/guides/reasoning#change-reasoning-mid-conversation
 [openai-prefix]: https://developers.openai.com/api/docs/guides/keep-prefix-unchanged
 [openai-removal]: https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests

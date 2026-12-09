@@ -1081,8 +1081,7 @@ fn create_request(
 
     // Parse verbosity from the catch-all parameters map.
     let verbosity = parameters
-        .other
-        .get("verbosity")
+        .parameter("verbosity")
         .and_then(|v| v.as_str())
         .and_then(|s| match s {
             "low" => Some(types::TextVerbosity::Low),
@@ -1098,8 +1097,7 @@ fn create_request(
     // parameters map. `pro` performs more model work before returning a
     // single final answer, at the cost of latency and token usage.
     let reasoning_mode = parameters
-        .other
-        .get("reasoning_mode")
+        .parameter("reasoning_mode")
         .and_then(|v| v.as_str())
         .and_then(|s| parse_reasoning_mode(s, model));
 
@@ -2735,43 +2733,4 @@ impl From<types::response::Error> for Error {
 }
 
 #[cfg(test)]
-pub(crate) mod parity;
-
-#[cfg(test)]
-pub(crate) mod test_support;
-
-#[cfg(test)]
-#[path = "openai/auth_rejected_tests.rs"]
-mod auth_rejected_tests;
-
-#[cfg(test)]
-#[path = "openai/fold_tests.rs"]
-mod fold_tests;
-
-#[cfg(test)]
-#[path = "openai/latency_tests.rs"]
-mod latency_tests;
-
-#[cfg(test)]
-#[path = "openai/notice_tests.rs"]
-mod notice_tests;
-
-#[cfg(test)]
-#[path = "openai/redeem_tests.rs"]
-mod redeem_tests;
-
-#[cfg(test)]
-#[path = "openai/subscription_request_tests.rs"]
-mod subscription_request_tests;
-
-#[cfg(test)]
-#[path = "openai/switchable_tests.rs"]
-mod switchable_tests;
-
-#[cfg(test)]
-#[path = "openai/usage_limit_tests.rs"]
-mod usage_limit_tests;
-
-#[cfg(test)]
-#[path = "openai_tests.rs"]
-mod tests;
+pub(super) mod tests;

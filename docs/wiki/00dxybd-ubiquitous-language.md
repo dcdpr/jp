@@ -379,8 +379,8 @@ It owns no conversation and makes no policy decision about who answers a
 question; it asks the [MCP Host](#mcp-host) for each decision it needs.
 Implemented as `Service` in `jp_mcp::server::service`.
 
-**Not the same as** a third-party MCP server, which is an external process
-configured under `providers.mcp` and reached *through* this one.
+**Not the same as** a third-party MCP server, which is an external process or
+remote endpoint configured under `providers.mcp` and reached *through* this one.
 
 ### Match
 

@@ -12,6 +12,13 @@ use crate::{
     source::jp::JpState,
 };
 
+impl Line {
+    /// The row's text without its styling.
+    fn text(&self) -> String {
+        self.spans.iter().map(|span| span.text.as_str()).collect()
+    }
+}
+
 fn key(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
 }

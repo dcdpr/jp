@@ -1,26 +1,13 @@
-use camino_tempfile::{Utf8TempDir, tempdir};
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
-use jp_tool::{Action, Context, Outcome};
+use jp_tool::Outcome;
 use pretty_assertions::assert_eq;
 
 use super::*;
-
-fn ctx() -> (Utf8TempDir, Context) {
-    let dir = tempdir().unwrap();
-    let ctx = Context {
-        root: dir.path().to_owned(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    };
-
-    (dir, ctx)
-}
+use crate::tests::test_support::temp_context;
 
 #[test]
 fn no_changes_anywhere_reports_nothing_to_format() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .returns_success("")
@@ -33,7 +20,7 @@ fn no_changes_anywhere_reports_nothing_to_format() {
 
 #[test]
 fn rustfmt_changes_only_lists_those_files() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let rustfmt_stdout = format!("{root}/src/main.rs\n{root}/src/lib.rs", root = ctx.root);
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -50,7 +37,7 @@ fn rustfmt_changes_only_lists_those_files() {
 
 #[test]
 fn formatted_file_listing_is_bounded() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let rustfmt_stdout = (0..4_000)
         .map(|i| format!("{root}/src/generated/file_{i}.rs", root = ctx.root))
         .collect::<Vec<_>>()
@@ -79,7 +66,7 @@ fn formatted_file_listing_is_bounded() {
 
 #[test]
 fn comfort_changes_only_lists_those_files() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let comfort_stdout = format!("{}/crates/foo/src/lib.rs", ctx.root);
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -96,7 +83,7 @@ fn comfort_changes_only_lists_those_files() {
 
 #[test]
 fn overlapping_changes_are_deduplicated_and_sorted() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let rustfmt_stdout = format!("{root}/src/b.rs\n{root}/src/a.rs", root = ctx.root);
     let comfort_stdout = format!("{root}/src/a.rs\n{root}/src/c.rs", root = ctx.root);
     let runner = MockProcessRunner::builder()
@@ -114,7 +101,7 @@ fn overlapping_changes_are_deduplicated_and_sorted() {
 
 #[test]
 fn with_package_argument_is_passed_through_to_both_tools() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .args(&[
@@ -144,7 +131,7 @@ fn with_package_argument_is_passed_through_to_both_tools() {
 /// package.
 #[test]
 fn each_package_is_passed_through_to_both_tools() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .args(&[
@@ -181,7 +168,7 @@ fn each_package_is_passed_through_to_both_tools() {
 
 #[test]
 fn without_package_uses_workspace_scope_on_both_tools() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .args(&["fmt", "--all", "--", "--color=never", "--files-with-diff"])
@@ -196,7 +183,7 @@ fn without_package_uses_workspace_scope_on_both_tools() {
 
 #[test]
 fn rustfmt_failure_short_circuits_before_running_comfort() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     // Single expectation: comfort should never be reached.
     let runner = MockProcessRunner::builder()
         .expect("cargo")
@@ -217,7 +204,7 @@ fn rustfmt_failure_short_circuits_before_running_comfort() {
 
 #[test]
 fn comfort_failure_is_reported_even_when_rustfmt_succeeded() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let runner = MockProcessRunner::builder()
         .expect("cargo")
         .returns_success("")
@@ -239,7 +226,7 @@ fn comfort_failure_is_reported_even_when_rustfmt_succeeded() {
 
 #[test]
 fn trailing_newlines_in_output_are_tolerated() {
-    let (_dir, ctx) = ctx();
+    let (_dir, ctx) = temp_context();
     let rustfmt_stdout = format!("{root}/src/main.rs\n", root = ctx.root);
     let comfort_stdout = format!("{root}/src/lib.rs\n\n", root = ctx.root);
     let runner = MockProcessRunner::builder()

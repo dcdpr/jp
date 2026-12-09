@@ -17,7 +17,7 @@ expression: v
         KeepAlive,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01MQyeErfHLj4N9FXRYzWc2u",
+            id: "toolu_01656d3atoJJVKG2sXXY1Xmf",
             name: "ping",
         },
         KeepAlive,
@@ -28,7 +28,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01MQyeErfHLj4N9FXRYzWc2u",
+                    id: "toolu_01656d3atoJJVKG2sXXY1Xmf",
                     name: "ping",
                     decoding: None,
                 },

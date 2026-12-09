@@ -8,14 +8,17 @@ use std::{
 };
 
 use indexmap::IndexMap;
-use jp_config::providers::mcp::{AlgorithmConfig, McpProviderConfig};
+use jp_config::providers::mcp::{AlgorithmConfig, HttpConfig, McpProviderConfig};
 use rmcp::{
     model::{
         CallToolRequestParams, CallToolResult, Meta, ReadResourceRequestParams, Resource,
         ResourceContents, Tool,
     },
-    service::{RoleClient, RunningService, ServiceExt},
-    transport::TokioChildProcess,
+    service::{Peer, RoleClient, RunningService, ServiceExt},
+    transport::{
+        StreamableHttpClientTransport, TokioChildProcess,
+        streamable_http_client::StreamableHttpClientTransportConfig,
+    },
 };
 use sha1::{Digest as _, Sha1};
 use sha2::Sha256;
@@ -27,12 +30,16 @@ use tokio::{
     task::JoinSet,
 };
 use tracing::{trace, warn};
+use url::{Host, Url};
 
+use self::http::HttpClient;
 use crate::{
     Error,
     error::Result,
     id::{McpServerId, McpToolId},
 };
+
+pub(crate) mod http;
 
 /// One line a starting MCP server wrote to stderr, tagged with its server.
 pub type StderrLine = (McpServerId, String);
@@ -107,14 +114,25 @@ enum SpawnOutcome {
     OptionalFailed,
 }
 
+/// A running connection to an MCP server.
+struct Connection {
+    running: RunningService<RoleClient, ()>,
+
+    /// Whether the server is reached over HTTP.
+    ///
+    /// Recorded when the service starts, because the config that named the
+    /// server can be replaced while the service keeps running.
+    http: bool,
+}
+
 /// Manages multiple MCP clients and delegates operations to them
 #[derive(Clone, Default)]
 pub struct Client {
     /// All MCP servers known to the client.
     servers: Arc<RwLock<IndexMap<McpServerId, McpProviderConfig>>>,
 
-    /// Running MCP services.
-    services: Arc<RwLock<HashMap<McpServerId, RunningService<RoleClient, ()>>>>,
+    /// Connections to the running MCP servers.
+    services: Arc<RwLock<HashMap<McpServerId, Connection>>>,
 
     /// Working directory for spawned stdio servers.
     ///
@@ -182,21 +200,33 @@ impl Client {
     /// cached — same fail-soft policy as the rest of the client for `optional`
     /// servers.
     pub async fn get_tool(&self, id: &McpToolId, server_id: &McpServerId) -> Result<Tool> {
-        let servers = self.servers.read().await;
-        let server = servers
+        // Neither map stays locked across the requests below, so a stalled
+        // server cannot hold up `set_servers` or another server's startup.
+        let server = self
+            .servers
+            .read()
+            .await
             .get(server_id)
+            .cloned()
             .ok_or(Error::UnknownServer(server_id.clone()))?;
+        let running = self
+            .services
+            .read()
+            .await
+            .get(server_id)
+            .map(|service| service.running.peer().clone());
 
-        let running = self.services.read().await;
-        let tools = if let Some(client) = running.get(server_id) {
-            client.peer().list_all_tools().await?
-        } else {
-            drop(running);
-            match Self::try_create_client(server_id, server, self.child_cwd.as_deref(), None)
-                .await?
-            {
-                SpawnOutcome::Started(client) => client.list_all_tools().await?,
-                SpawnOutcome::OptionalFailed => return Err(Error::UnknownTool(id.to_string())),
+        let tools = match running {
+            Some(peer) => list_tools(server_id, &server, &peer).await?,
+            None => {
+                match Self::try_create_client(server_id, &server, self.child_cwd.as_deref(), None)
+                    .await?
+                {
+                    SpawnOutcome::Started(client) => {
+                        list_tools(server_id, &server, client.peer()).await?
+                    }
+                    SpawnOutcome::OptionalFailed => return Err(Error::UnknownTool(id.to_string())),
+                }
             }
         };
 
@@ -207,6 +237,10 @@ impl Client {
     }
 
     /// Call a tool by name on a specific MCP server.
+    ///
+    /// `meta` is sent as the request's `_meta` to a stdio server only.
+    /// An HTTP server is usually run by a third party, and JP's metadata names
+    /// local paths and conversation IDs, so it gets none.
     pub async fn call_tool(
         &self,
         tool_name: &str,
@@ -214,21 +248,13 @@ impl Client {
         params: &serde_json::Value,
         meta: Option<serde_json::Map<String, serde_json::Value>>,
     ) -> Result<CallToolResult> {
-        let server_id = McpServerId::new(server_name);
-        let services = self.services.read().await;
-        let client = services
-            .get(&server_id)
-            .ok_or(Error::UnknownServer(server_id.clone()))?;
+        let (peer, http) = self.peer(&McpServerId::new(server_name)).await?;
 
         let mut call_params = CallToolRequestParams::new(tool_name.to_owned());
         call_params.arguments = params.as_object().cloned();
-        call_params.meta = meta.filter(|meta| !meta.is_empty()).map(Meta);
+        call_params.meta = meta.filter(|meta| !http && !meta.is_empty()).map(Meta);
 
-        client
-            .peer()
-            .call_tool(call_params)
-            .await
-            .map_err(Into::into)
+        peer.call_tool(call_params).await.map_err(Into::into)
     }
 
     /// Get all available resources from a specific MCP server.
@@ -237,10 +263,9 @@ impl Client {
     /// a list of URIs which can be sent to [`Self::get_resource_contents`] to
     /// retrieve the contents.
     pub async fn list_resources(&self, id: &McpServerId) -> Result<Vec<Resource>> {
-        let clients = self.services.read().await;
-        let client = clients.get(id).ok_or(Error::UnknownServer(id.clone()))?;
+        let (peer, _) = self.peer(id).await?;
 
-        Ok(client.peer().list_all_resources().await?)
+        Ok(peer.list_all_resources().await?)
     }
 
     /// Get the contents of a resource from a specific MCP server.
@@ -252,14 +277,24 @@ impl Client {
         id: &McpServerId,
         uri: impl Into<String>,
     ) -> Result<Vec<ResourceContents>> {
-        let clients = self.services.read().await;
-        let client = clients.get(id).ok_or(Error::UnknownServer(id.clone()))?;
+        let (peer, _) = self.peer(id).await?;
 
-        Ok(client
-            .peer()
+        Ok(peer
             .read_resource(ReadResourceRequestParams::new(uri))
             .await?
             .contents)
+    }
+
+    /// The peer of the running service `id`, and whether it is reached over
+    /// HTTP.
+    ///
+    /// The services lock is released before this returns, so no request made on
+    /// the peer holds it.
+    async fn peer(&self, id: &McpServerId) -> Result<(Peer<RoleClient>, bool)> {
+        let services = self.services.read().await;
+        let service = services.get(id).ok_or(Error::UnknownServer(id.clone()))?;
+
+        Ok((service.running.peer().clone(), service.http))
     }
 
     pub async fn run_services(
@@ -318,34 +353,13 @@ impl Client {
             trace!(id = %server_id, "Starting MCP server.");
             pending.push(server_id.clone());
 
-            joins.spawn({
-                let servers = self.servers.clone();
-                let clients = self.services.clone();
-                let child_cwd = self.child_cwd.clone();
-                let stderr_tx = stderr_tx.clone();
-                async move {
-                    let servers = servers.read().await;
-                    let server = servers
-                        .get(&server_id)
-                        .ok_or(Error::UnknownServer(server_id.clone()))?;
-
-                    let outcome = Self::try_create_client(
-                        &server_id,
-                        server,
-                        child_cwd.as_deref(),
-                        Some(&stderr_tx),
-                    )
-                    .await?;
-
-                    match outcome {
-                        SpawnOutcome::Started(client) => {
-                            clients.write().await.insert(server_id.clone(), client);
-                            Ok(Startup::Ready(server_id))
-                        }
-                        SpawnOutcome::OptionalFailed => Ok(Startup::Skipped(server_id)),
-                    }
-                }
-            });
+            joins.spawn(Self::start_service(
+                self.servers.clone(),
+                self.services.clone(),
+                server_id,
+                self.child_cwd.clone(),
+                stderr_tx.clone(),
+            ));
         }
 
         // `server_ids` is a set, so spawn order is nondeterministic; sort for
@@ -357,6 +371,39 @@ impl Client {
             pending,
             stderr: stderr_rx,
         })
+    }
+
+    /// Start the server `server_id` names and add its connection to `services`.
+    async fn start_service(
+        servers: Arc<RwLock<IndexMap<McpServerId, McpProviderConfig>>>,
+        services: Arc<RwLock<HashMap<McpServerId, Connection>>>,
+        server_id: McpServerId,
+        child_cwd: Option<PathBuf>,
+        stderr_tx: broadcast::Sender<StderrLine>,
+    ) -> Result<Startup> {
+        // Cloned so the map is not locked across the handshake.
+        let server = servers
+            .read()
+            .await
+            .get(&server_id)
+            .cloned()
+            .ok_or(Error::UnknownServer(server_id.clone()))?;
+
+        let outcome =
+            Self::try_create_client(&server_id, &server, child_cwd.as_deref(), Some(&stderr_tx))
+                .await?;
+
+        match outcome {
+            SpawnOutcome::Started(running) => {
+                let http = matches!(server, McpProviderConfig::Http(_));
+                services
+                    .write()
+                    .await
+                    .insert(server_id.clone(), Connection { running, http });
+                Ok(Startup::Ready(server_id))
+            }
+            SpawnOutcome::OptionalFailed => Ok(Startup::Skipped(server_id)),
+        }
     }
 
     /// Check whether a server has an active running service.
@@ -524,7 +571,142 @@ impl Client {
 
                 Ok(client)
             }
+            McpProviderConfig::Http(config) => {
+                let token = bearer_token(id, config)?;
+                connect_http(id, config, token).await
+            }
         }
+    }
+}
+
+/// List a server's tools, giving up after its `startup_timeout_secs`.
+async fn list_tools(
+    id: &McpServerId,
+    config: &McpProviderConfig,
+    peer: &Peer<RoleClient>,
+) -> Result<Vec<Tool>> {
+    let timeout_secs = config.startup_timeout_secs();
+    let list = peer.list_all_tools();
+    if timeout_secs == 0 {
+        return Ok(list.await?);
+    }
+
+    match tokio::time::timeout(Duration::from_secs(timeout_secs.into()), list).await {
+        Ok(tools) => Ok(tools?),
+        Err(_) => Err(Error::ListToolsTimeout {
+            server: id.clone(),
+            timeout_secs,
+        }),
+    }
+}
+
+/// Read the bearer token for an HTTP server from the variable its config names.
+///
+/// Returns `None` when the config names no variable, and an error when the
+/// variable it names is unset or empty: sending the request without the token
+/// would fail at the server with a less useful message.
+fn bearer_token(id: &McpServerId, config: &HttpConfig) -> Result<Option<String>> {
+    let Some(variable) = &config.bearer_token_env else {
+        return Ok(None);
+    };
+
+    match env::var(variable) {
+        Ok(token) if !token.is_empty() => Ok(Some(token)),
+        _ => Err(Error::MissingBearerToken {
+            server: id.clone(),
+            variable: variable.clone(),
+        }),
+    }
+}
+
+/// Connect to an MCP server over Streamable HTTP and complete the handshake.
+///
+/// `token`, when set, is sent as `Authorization: Bearer <token>` on every
+/// request.
+async fn connect_http(
+    id: &McpServerId,
+    config: &HttpConfig,
+    token: Option<String>,
+) -> Result<RunningService<RoleClient, ()>> {
+    let url = parse_url(id, &config.url)?;
+    let init_error = |error: String| Error::InitializeError {
+        cmd: url.to_string(),
+        error,
+        stderr: String::new(),
+    };
+
+    // A server on this machine is reached directly. Through a proxy, plain
+    // `http` would hand the proxy the token and every request in clear text.
+    let client = if is_loopback(&url) {
+        HttpClient::loopback()
+    } else {
+        HttpClient::remote()
+    }
+    .map_err(|error| init_error(error.to_string()))?;
+    let mut transport_config = StreamableHttpClientTransportConfig::with_uri(url.as_str());
+    // Sessions are optional in Streamable HTTP; a stateless server never sends
+    // an `Mcp-Session-Id`.
+    transport_config.allow_stateless = true;
+    if let Some(token) = token {
+        transport_config = transport_config.auth_header(token);
+    }
+
+    let serve = async {
+        ().serve(StreamableHttpClientTransport::with_client(
+            client,
+            transport_config,
+        ))
+        .await
+    };
+
+    if config.startup_timeout_secs == 0 {
+        return serve.await.map_err(|error| init_error(error.to_string()));
+    }
+
+    let timeout = Duration::from_secs(config.startup_timeout_secs.into());
+    match tokio::time::timeout(timeout, serve).await {
+        Ok(result) => result.map_err(|error| init_error(error.to_string())),
+        Err(_) => Err(Error::InitializeTimeout {
+            cmd: url.to_string(),
+            timeout_secs: config.startup_timeout_secs,
+            stderr: String::new(),
+        }),
+    }
+}
+
+/// Parse an HTTP server's URL, accepting `https`, and `http` only for a server
+/// on this machine.
+///
+/// A bearer token sent over plain HTTP to another host could be read on the
+/// way.
+fn parse_url(id: &McpServerId, raw: &str) -> Result<Url> {
+    let invalid = |reason: String| Error::InvalidUrl {
+        server: id.clone(),
+        url: raw.to_owned(),
+        reason,
+    };
+
+    let url = Url::parse(raw).map_err(|error| invalid(error.to_string()))?;
+
+    match url.scheme() {
+        "https" => Ok(url),
+        "http" if is_loopback(&url) => Ok(url),
+        "http" => Err(invalid(
+            "plain `http` is only allowed for a server on this machine; use `https`".to_owned(),
+        )),
+        scheme => Err(invalid(format!(
+            "unsupported scheme `{scheme}`; use `https`"
+        ))),
+    }
+}
+
+/// Whether `url` names a server on this machine.
+fn is_loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(domain)) => domain == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
     }
 }
 
@@ -647,14 +829,6 @@ fn spawn_stderr_forwarder(
     });
 }
 
-#[cfg(test)]
-#[path = "client_tests.rs"]
-mod tests;
-
-#[cfg(all(test, feature = "server"))]
-#[path = "client_protocol_tests.rs"]
-mod protocol_tests;
-
 pub fn verify_file_checksum(
     server: &str,
     command: &Path,
@@ -687,3 +861,6 @@ pub fn verify_file_checksum(
         got: digest,
     })
 }
+
+#[cfg(test)]
+mod tests;

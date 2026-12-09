@@ -59,6 +59,7 @@ expression: v
           "run": "ask",
           "result": "allow",
           "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
           "style": {
             "hidden": false,
             "joins_reasoning": true,
@@ -107,7 +108,8 @@ expression: v
         "table_max_column_width": 40,
         "table_continuation_edge": true,
         "theme": "gruvbox-dark",
-        "hr_style": "line"
+        "hr_style": "line",
+        "display": "source"
       },
       "mcp_startup": {
         "show": true,
@@ -263,7 +265,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_0183yBCu49nWHE1d72kGj8DH",
+      "id": "toolu_01XuSTRQsC9VpLN5VQfitzvb",
       "name": "read_files",
       "arguments": {
         "ops": [
@@ -279,14 +281,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_0183yBCu49nWHE1d72kGj8DH",
+      "id": "toolu_01XuSTRQsC9VpLN5VQfitzvb",
       "content": "YS50eHQ6IGFscGhhCmIudHh0OiBiZXRh",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "`a.txt` contains the single word \"alpha\". `b.txt` contains the single word \"beta\"."
+      "message": "Here's what each file contains:\n\n- **a.txt** contains the word `alpha`.\n- **b.txt** contains the word `beta`."
     }
   ]
 }

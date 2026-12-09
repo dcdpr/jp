@@ -4,8 +4,6 @@
 //! directory.
 //! JP never reads Claude Code's credential files.
 
-#[cfg(test)]
-use std::{collections::HashMap, mem, path::PathBuf, sync::PoisonError};
 use std::{
     env, fmt, fs, io,
     process::{ExitStatus, Stdio},
@@ -15,10 +13,9 @@ use std::{
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
+use futures::future::BoxFuture;
 use jp_config::model::id::{ModelIdConfig, Name, ProviderId};
 use serde::Deserialize;
-#[cfg(test)]
-use serde_json::Value;
 use serde_json::from_slice;
 use tokio::{io::AsyncReadExt as _, process::Command, time::timeout};
 use tracing::{debug, warn};
@@ -33,6 +30,7 @@ use crate::{
 };
 
 mod cassette;
+mod context;
 mod options;
 mod process;
 mod protocol;
@@ -42,8 +40,6 @@ mod transcript;
 mod transport;
 mod usage;
 
-#[cfg(test)]
-pub(super) use cassette::recording_login;
 use rpc::RpcError;
 use schema::{SessionConfigId, SessionConfigSelectOption};
 
@@ -60,12 +56,6 @@ impl Default for Runtime {
 }
 
 impl Runtime {
-    /// Verify the adapter/runtime pair and that `login` serves subscription
-    /// requests.
-    pub(super) async fn inspect(&self, login: Option<&Utf8Path>) -> Result<(), Error> {
-        self.0.inspect(login).await
-    }
-
     /// Send `query` through Claude Code under `login`.
     ///
     /// See [`transport::stream`].
@@ -77,63 +67,6 @@ impl Runtime {
         login: Option<Utf8PathBuf>,
     ) -> crate::error::Result<EventStream> {
         transport::stream(model, query, context, login, self.0.clone())
-    }
-}
-
-#[cfg(test)]
-impl Runtime {
-    /// The installed adapter, with every connection recorded into the cassette
-    /// `observed` reads.
-    pub(super) fn recording(observed: &Observed) -> Self {
-        Self(Arc::new(cassette::Record {
-            path: observed.cassette.clone(),
-            prepared: observed.prepared.clone(),
-        }))
-    }
-
-    /// Answers from the connections recorded in the cassette `observed` reads,
-    /// in order, without spawning anything.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the cassette is missing or malformed.
-    pub(super) fn replaying(observed: &Observed) -> Result<Self, String> {
-        cassette::Replay::open(&observed.cassette, observed.prepared.clone())
-            .map(|replay| Self(Arc::new(replay)))
-    }
-}
-
-/// What a recorded Claude Code route's connections carried: the request JP
-/// prepared for each, and the tool results the agent got back.
-#[cfg(test)]
-#[derive(Debug, Clone)]
-pub(super) struct Observed {
-    cassette: PathBuf,
-    prepared: cassette::PreparedLog,
-}
-
-#[cfg(test)]
-impl Observed {
-    /// Observe the connections recorded in, or replayed from, `cassette`.
-    pub(super) fn new(cassette: PathBuf) -> Self {
-        Self {
-            cassette,
-            prepared: cassette::PreparedLog::default(),
-        }
-    }
-
-    /// The requests JP prepared since the last call, one per connection.
-    pub(super) fn take_prepared(&self) -> Vec<Value> {
-        mem::take(&mut *self.prepared.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-
-    /// Every tool result the agent got back so far, by tool call ID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the cassette cannot be read.
-    pub(super) fn tool_results(&self) -> Result<HashMap<String, Result<String, String>>, String> {
-        cassette::read_at(&self.cassette).map(|frames| cassette::tool_results(&frames))
     }
 }
 
@@ -265,6 +198,21 @@ pub enum Error {
          conversation"
     )]
     FlowChanged,
+}
+
+impl Error {
+    /// Return whether this error is a login rejection that signing in again can
+    /// fix: signed out, not a Claude account, or no subscription plan.
+    ///
+    /// Returns `false` for rejections that require changing Claude Code's
+    /// settings (an API key or a third-party provider) and for all other
+    /// errors.
+    pub(super) fn needs_relogin(&self) -> bool {
+        matches!(self, Self::LoginRejected {
+            reason: Rejection::SignedOut | Rejection::NotClaudeAccount | Rejection::NoPlan,
+            ..
+        })
+    }
 }
 
 /// The Claude Code login a status check inspected.
@@ -418,6 +366,16 @@ enum Plan {
     Other,
 }
 
+/// A check that the login in a directory can serve subscription requests.
+pub(super) type CheckLogin = fn(Option<Utf8PathBuf>) -> BoxFuture<'static, Result<(), Error>>;
+
+/// Run [`inspect`] for the login in `directory`.
+pub(super) fn inspect_login(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, Result<(), Error>> {
+    Box::pin(async move { inspect(directory.as_deref()).await })
+}
+
 /// Verify the installed adapter/runtime pair and its active subscription login.
 pub(super) async fn inspect(directory: Option<&Utf8Path>) -> Result<(), Error> {
     inspect_versions(directory).await?;
@@ -484,10 +442,16 @@ pub(super) async fn logout(directory: &Utf8Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// The `claude-agent-acp` release the ACP flow is qualified against.
+pub(super) const ADAPTER_VERSION: &str = "0.102.0";
+
+/// The Claude Code release bundled with [`ADAPTER_VERSION`].
+pub(super) const CLAUDE_VERSION: &str = "2.1.321";
+
 fn qualify_versions(adapter: &[u8], claude: &[u8]) -> Result<(), Error> {
     for (check, output, expected) in [
-        (Check::AdapterVersion, adapter, "0.102.0"),
-        (Check::ClaudeVersion, claude, "2.1.321"),
+        (Check::AdapterVersion, adapter, ADAPTER_VERSION),
+        (Check::ClaudeVersion, claude, CLAUDE_VERSION),
     ] {
         let actual = str::from_utf8(output)
             .map_err(|source| Error::Encoding { check, source })?
@@ -838,17 +802,4 @@ async fn read_output(mut command: Command, check: Check) -> Result<Vec<u8>, Erro
 }
 
 #[cfg(test)]
-#[path = "acp/recorded_tests.rs"]
-mod recorded_tests;
-
-#[cfg(test)]
-#[path = "acp/cut_off_tests.rs"]
-mod cut_off_tests;
-
-#[cfg(test)]
-#[path = "acp/workflow_tests.rs"]
-mod workflow_tests;
-
-#[cfg(test)]
-#[path = "acp_tests.rs"]
-mod tests;
+pub(super) mod tests;

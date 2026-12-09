@@ -11,8 +11,7 @@ fn test_git_unstage_single_file() {
 
     let result = git_unstage_impl(dir.path(), &["test.rs".to_string()], &runner, &[])
         .unwrap()
-        .into_content()
-        .unwrap();
+        .unwrap_content();
 
     assert_eq!(result, "Changes unstaged.");
 }
@@ -36,8 +35,7 @@ fn test_git_unstage_multiple_files() {
         &[],
     )
     .unwrap()
-    .into_content()
-    .unwrap();
+    .unwrap_content();
 
     assert_eq!(result, "Changes unstaged.");
 }

@@ -98,7 +98,7 @@ wrong styling is preferable to making the user wait.
 - [comrak]
 - [pulldown-cmark]
 
-[RFD 084]: 084-configurable-markdown-element-coloring.md
+[RFD 084]: 084-markdown-display-modes-and-element-styling.md
 [RFD 089]: 089-streaming-paragraph-rendering.md
 [comrak]: https://github.com/kivikakk/comrak
 [comrak#743]: https://github.com/kivikakk/comrak/pull/743

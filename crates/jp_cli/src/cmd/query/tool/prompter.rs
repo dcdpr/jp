@@ -109,21 +109,6 @@ impl ToolPrompter {
         }
     }
 
-    /// Creates a prompter with custom backends.
-    #[cfg(test)]
-    pub fn with_backends(
-        printer: Arc<Printer>,
-        editor: Option<Arc<dyn EditorBackend>>,
-        prompt_backend: Arc<dyn PromptBackend>,
-    ) -> Self {
-        Self {
-            editor,
-            prompt_backend,
-            edit_mode: ReplyEditMode::Emacs,
-            printer,
-        }
-    }
-
     /// Prompts the user for permission to run a tool.
     ///
     /// Based on the `run_mode`, this may:

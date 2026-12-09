@@ -16,8 +16,45 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {
+                "anthropic_thinking_signature": String("CAQSjgYKEAgUGAI4AUIIdGhpbmtpbmcSDP3LVRLt0wXE1a4YqhoMJtQw/IpROWFhU+arIjB7GAuqUg1YlCBc/rqhb2DBSWefLYT9q04FhMVc6MR8e2Djts6uauvAZ0wdM++JEuAqqwXOs+q+X7o9VmYWLVzxABHw2yIEtzmY3BCrQhuulmeOVGD6cr7pouBRmprSzHv82JqiWEB90qmFpDyepIoFo8EIoJ0bM22Hg/fO4icclmp9+LP/uAmO4+mvWEsQRQ72ilh6SDfuemJxCPTIjN70aM9/bTN4N1O9U+0hVa1uxDUdwmL78chPWBghRLS8aeSzgCCF6OKkn/TXbf3yczVokMLEe2HJctLBZGakL9q/91YNBKzJOBWWDPHAqmwpoASXvZmsAYopykwOzoUr80PRCsKAB9Pq7DS+kIFmY9X+g8lnZbZKAT4v7SnL+TGlQSUybFrI5b5wYj14Z6zvkPFZQWwDYmblRO2ZtltwURs94HmxO1qJlmqmUy/lmdlGwUQllDHGXUaaKvqh2N3I3clNazUr3lYeSDtT8wzvYi+BFjfl858tV04PF/mklnMLkGcI4C/8MzWKvkPb1VZNHgtgXoGdX9YREq2P9IhY9uKPHUGumeDD3SNJmelSWjrWsyXFWUkiYby+EQp2A1ClahY8g0Kjt9evjeKSl4IOiOfuUevm+7SlLhbCktYfplRUHuVcKv7oOeDRlH8Br21/doJz8aD525oUIkCdaXKkR9upIzIjDIibb13/ri+TxuxyP64XayaLKyHKJLMPPqik0mbt49eg84cP+sV1N71psRE+ozpcoPZEQ3uBFELUT38jAGb1MO8Q/lVs5UJUjWlyIX+xotzp5raq/vv6ZrP/PcQVQkQg92Wg/Ug0mJIOFhzdAaE7RBOY8B7/iXlrD+rBfX84rfqkGXp7cSTkAHw19iaHA5zJt6BlIYDsY48wXKwgYofQEPmzls2WM2UCpTdQSoZ1CfY1oINVyCUnE2p7useavFXaLuumiya8MSQeLTc8E5HPmmnqwziOcNq3LYjxyxgB"),
+            },
+        },
+        KeepAlive,
+        Flush {
+            index: 0,
+            metadata: {},
+        },
         ToolCallPending {
-            id: "toolu_01WFSgyC7aEcerEpZHEZLjGy",
+            id: "toolu_019g7PgbxG9uTm2GCwuhT4K9",
             name: "run_me",
         },
         KeepAlive,
@@ -28,10 +65,10 @@ expression: v
         KeepAlive,
         KeepAlive,
         Part {
-            index: 1,
+            index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01WFSgyC7aEcerEpZHEZLjGy",
+                    id: "toolu_019g7PgbxG9uTm2GCwuhT4K9",
                     name: "run_me",
                     decoding: None,
                 },
@@ -39,7 +76,7 @@ expression: v
             metadata: {},
         },
         Part {
-            index: 1,
+            index: 2,
             part: ToolCall(
                 ArgumentChunk(
                     "{\"bar\":\"foo\"}",
@@ -48,7 +85,7 @@ expression: v
             metadata: {},
         },
         Flush {
-            index: 1,
+            index: 2,
             metadata: {},
         },
         Finished(
@@ -68,65 +105,50 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
+        KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
-                "I ran the tool with",
+                "I ran the t",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
-                " `bar` set to `\"",
+                "ool with `bar=\"",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
-                "foo\"` and left",
+                "foo\"`",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
-                " `foo` at its default.",
+                ", and it returned \"working!",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
-                " It",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                " returned \"",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                "working!\"",
+                "\"",
             ),
             metadata: {},
         },
         KeepAlive,
         KeepAlive,
         Flush {
-            index: 2,
+            index: 3,
             metadata: {},
         },
         KeepAlive,

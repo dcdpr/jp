@@ -196,7 +196,7 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
     paint(page);
     show_card(page);
     thread::seat(page, inline);
-    write::follow_selection(page);
+    write::follow_selection(page, site);
     write::follow_keys(page);
     write::follow_history(page);
     write::drop_selection(page);
@@ -234,7 +234,7 @@ fn columns(page: Page, inline: Memo<Option<Inline>>, site: Memo<Option<Site>>) -
             .child((
                 file::notices(page),
                 move || file::body(page),
-                compose::offer(page.compose(), move |mark| write::mark(page, mark)),
+                compose::offer(page.compose(), site, move |mark| write::mark(page, mark)),
                 thread::host(page, inline, site),
                 progress::read_line(page),
             )),

@@ -7,10 +7,11 @@
 //! The mapping is stored in `state.json` in the user data directory, outside
 //! the repository checkout.
 
-use std::{collections::BTreeMap, fs, io};
+use std::{collections::BTreeMap, fs, io, sync::Arc};
 
 use camino::{Utf8Path, Utf8PathBuf};
-use chrono::{Local, NaiveDate};
+use chrono::NaiveDate;
+use jp_clock::Clock;
 use serde::{Deserialize, Serialize};
 
 use crate::{options::Rollover, transport::Chat};
@@ -29,22 +30,14 @@ struct Chats {
     chats: BTreeMap<String, Entry>,
 }
 
-/// Persistent chat-to-conversation state (`path = None` keeps state in memory).
+/// Persistent chat-to-conversation state, kept in `state.json`.
 #[derive(Debug)]
 pub(crate) struct State {
-    path: Option<Utf8PathBuf>,
+    path: Utf8PathBuf,
     chats: Chats,
 }
 
 impl State {
-    #[cfg(test)]
-    pub(crate) fn in_memory() -> Self {
-        Self {
-            path: None,
-            chats: Chats::default(),
-        }
-    }
-
     /// Load `state.json` from `dir`, creating `dir` if needed.
     ///
     /// Returns an empty [`State`] if `state.json` does not exist yet.
@@ -59,10 +52,7 @@ impl State {
             Err(error) => return Err(format!("failed to read {path}: {error}")),
         };
 
-        Ok(Self {
-            path: Some(path),
-            chats,
-        })
+        Ok(Self { path, chats })
     }
 
     /// Return the conversation ID recorded for `chat` for the period starting
@@ -104,10 +94,7 @@ impl State {
 
     /// Write the mapping atomically, via a temporary file and a rename.
     fn save(&self) -> Result<(), String> {
-        let Some(path) = &self.path else {
-            return Ok(());
-        };
-
+        let path = &self.path;
         let json = serde_json::to_string_pretty(&self.chats)
             .map_err(|error| format!("failed to serialize the bridge's state: {error}"))?;
         let temporary = path.with_extension("json.tmp");
@@ -117,36 +104,21 @@ impl State {
     }
 }
 
-type Clock = Box<dyn Fn() -> NaiveDate + Send + Sync>;
-
 /// Active conversation tracker for each chat in the current rollover period.
 pub(crate) struct Conversations {
     state: State,
     rollover: Rollover,
-    today: Clock,
+    clock: Arc<dyn Clock>,
 }
 
 impl Conversations {
-    /// Track conversations in `state`, with periods counted from the local
-    /// date.
-    pub(crate) fn new(state: State, rollover: Rollover) -> Self {
+    /// Track conversations in `state`, with periods counted from `clock`'s date
+    /// in the user's time zone.
+    pub(crate) fn new(state: State, rollover: Rollover, clock: Arc<dyn Clock>) -> Self {
         Self {
             state,
             rollover,
-            today: Box::new(|| Local::now().date_naive()),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_clock(
-        state: State,
-        rollover: Rollover,
-        today: impl Fn() -> NaiveDate + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            state,
-            rollover,
-            today: Box::new(today),
+            clock,
         }
     }
 
@@ -156,12 +128,23 @@ impl Conversations {
 
     /// Return the current date from the conversation clock.
     pub(crate) fn today(&self) -> NaiveDate {
-        (self.today)()
+        // As chrono, which the rest of the bridge reads until it moves to jiff
+        // (T-1mf9dpb).
+        let today = self.clock.zoned_now().date();
+
+        // jiff's years, -9999 to 9999, all exist in chrono, so the fallback is
+        // never taken.
+        NaiveDate::from_ymd_opt(
+            i32::from(today.year()),
+            u32::from(today.month().unsigned_abs()),
+            u32::from(today.day().unsigned_abs()),
+        )
+        .unwrap_or(NaiveDate::MIN)
     }
 
     /// Start date of the current rollover period.
     pub(crate) fn period(&self) -> NaiveDate {
-        self.rollover.start((self.today)())
+        self.rollover.start(self.today())
     }
 
     /// Return the active conversation ID for `chat` in the current period, if

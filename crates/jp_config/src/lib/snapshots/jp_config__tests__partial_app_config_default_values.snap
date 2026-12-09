@@ -1,0 +1,941 @@
+---
+source: crates/jp_config/src/lib/tests.rs
+expression: "PartialAppConfig::default_values(&())"
+---
+Ok(
+    Some(
+        PartialAppConfig {
+            inherit: None,
+            config_load_paths: None,
+            extends: Some(
+                [
+                    Path(
+                        "config.d/**/*",
+                    ),
+                ],
+            ),
+            loader: PartialLoaderConfig {
+                reset: None,
+            },
+            assistant: PartialAssistantConfig {
+                name: None,
+                system_prompt: Some(
+                    Merged(
+                        PartialMergedString {
+                            value: Some(
+                                "You are a helpful assistant.",
+                            ),
+                            strategy: None,
+                            separator: None,
+                            discard_when_merged: Some(
+                                true,
+                            ),
+                            dedup: None,
+                        },
+                    ),
+                ),
+                system_prompt_sections: Vec(
+                    [],
+                ),
+                instructions: Merged(
+                    MergedVec {
+                        value: [
+                            PartialInstructionsConfig {
+                                title: Some(
+                                    "How to respond to the user",
+                                ),
+                                description: None,
+                                position: None,
+                                items: Some(
+                                    [
+                                        "Be concise",
+                                        "Use simple sentences. But feel free to use technical jargon.",
+                                        "Do NOT overexplain basic concepts. Assume the user is technically proficient.",
+                                        "AVOID flattering, corporate-ish or marketing language. Maintain a neutral viewpoint.",
+                                        "AVOID vague and / or generic claims which may seem correct but are not substantiated by the context.",
+                                    ],
+                                ),
+                                examples: [],
+                            },
+                        ],
+                        strategy: None,
+                        dedup: None,
+                        discard_when_merged: true,
+                    },
+                ),
+                tool_choice: None,
+                model: PartialModelConfig {
+                    id: Id(
+                        PartialModelIdConfig {
+                            provider: None,
+                            name: None,
+                        },
+                    ),
+                    parameters: PartialParametersConfig {
+                        max_tokens: None,
+                        reasoning: None,
+                        service_tier: None,
+                        temperature: None,
+                        top_p: None,
+                        top_k: None,
+                        stop_words: None,
+                        other: None,
+                    },
+                },
+                request: PartialRequestConfig {
+                    max_retries: Some(
+                        5,
+                    ),
+                    base_backoff_ms: Some(
+                        1000,
+                    ),
+                    max_backoff_secs: Some(
+                        60,
+                    ),
+                    stream_idle_timeout_secs: Some(
+                        60,
+                    ),
+                    max_response_bytes: Some(
+                        Bytes(
+                            1048576,
+                        ),
+                    ),
+                    cache: None,
+                },
+            },
+            conversation: PartialConversationConfig {
+                title: PartialTitleConfig {
+                    generate: PartialGenerateConfig {
+                        auto: Some(
+                            true,
+                        ),
+                        model: None,
+                    },
+                    from_heading: Some(
+                        true,
+                    ),
+                },
+                turn_summary: PartialTurnSummaryConfig {
+                    generate: PartialTurnSummaryGenerateConfig {
+                        auto: Some(
+                            true,
+                        ),
+                        batch_size: Some(
+                            5,
+                        ),
+                        model: None,
+                    },
+                },
+                tools: PartialToolsConfig {
+                    defaults: PartialToolsDefaultsConfig {
+                        enable: None,
+                        run: None,
+                        format: None,
+                        result: None,
+                        cancellation_response: Some(
+                            "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+                        ),
+                        size_threshold: Some(
+                            Bytes(
+                                ByteSize(
+                                    262144,
+                                ),
+                            ),
+                        ),
+                        style: PartialDisplayStyleConfig {
+                            hidden: Some(
+                                false,
+                            ),
+                            joins_reasoning: Some(
+                                true,
+                            ),
+                            inline_results: None,
+                            results_file_link: None,
+                            parameters: None,
+                            print_stderr: Some(
+                                true,
+                            ),
+                            error: PartialErrorStyleConfig {
+                                inline_results: None,
+                                results_file_link: None,
+                            },
+                        },
+                        access: None,
+                    },
+                    tools: Map(
+                        {},
+                    ),
+                },
+                compaction: PartialCompactionConfig {
+                    rules: Merged(
+                        MergedVec {
+                            value: [
+                                PartialCompactionRuleConfig {
+                                    keep_first: None,
+                                    keep_last: None,
+                                    reasoning: Some(
+                                        PolicySpec {
+                                            policy: Strip,
+                                            over: None,
+                                        },
+                                    ),
+                                    tool_calls: Some(
+                                        PolicySpec {
+                                            policy: Strip,
+                                            over: None,
+                                        },
+                                    ),
+                                    summary: None,
+                                },
+                            ],
+                            strategy: None,
+                            dedup: None,
+                            discard_when_merged: true,
+                        },
+                    ),
+                },
+                attachments: Merged(
+                    MergedVec {
+                        value: [],
+                        strategy: None,
+                        dedup: Some(
+                            true,
+                        ),
+                        discard_when_merged: true,
+                    },
+                ),
+                labels: Map(
+                    {},
+                ),
+                inquiry: PartialInquiryConfig {
+                    assistant: PartialAssistantConfig {
+                        name: None,
+                        system_prompt: Some(
+                            Merged(
+                                PartialMergedString {
+                                    value: Some(
+                                        "You are a helpful assistant.",
+                                    ),
+                                    strategy: None,
+                                    separator: None,
+                                    discard_when_merged: Some(
+                                        true,
+                                    ),
+                                    dedup: None,
+                                },
+                            ),
+                        ),
+                        system_prompt_sections: Vec(
+                            [],
+                        ),
+                        instructions: Merged(
+                            MergedVec {
+                                value: [
+                                    PartialInstructionsConfig {
+                                        title: Some(
+                                            "How to respond to the user",
+                                        ),
+                                        description: None,
+                                        position: None,
+                                        items: Some(
+                                            [
+                                                "Be concise",
+                                                "Use simple sentences. But feel free to use technical jargon.",
+                                                "Do NOT overexplain basic concepts. Assume the user is technically proficient.",
+                                                "AVOID flattering, corporate-ish or marketing language. Maintain a neutral viewpoint.",
+                                                "AVOID vague and / or generic claims which may seem correct but are not substantiated by the context.",
+                                            ],
+                                        ),
+                                        examples: [],
+                                    },
+                                ],
+                                strategy: None,
+                                dedup: None,
+                                discard_when_merged: true,
+                            },
+                        ),
+                        tool_choice: None,
+                        model: PartialModelConfig {
+                            id: Id(
+                                PartialModelIdConfig {
+                                    provider: None,
+                                    name: None,
+                                },
+                            ),
+                            parameters: PartialParametersConfig {
+                                max_tokens: None,
+                                reasoning: None,
+                                service_tier: None,
+                                temperature: None,
+                                top_p: None,
+                                top_k: None,
+                                stop_words: None,
+                                other: None,
+                            },
+                        },
+                        request: PartialRequestConfig {
+                            max_retries: Some(
+                                5,
+                            ),
+                            base_backoff_ms: Some(
+                                1000,
+                            ),
+                            max_backoff_secs: Some(
+                                60,
+                            ),
+                            stream_idle_timeout_secs: Some(
+                                60,
+                            ),
+                            max_response_bytes: Some(
+                                Bytes(
+                                    1048576,
+                                ),
+                            ),
+                            cache: None,
+                        },
+                    },
+                },
+                start_local: None,
+                default_id: None,
+            },
+            style: PartialStyleConfig {
+                sanitize: None,
+                code: PartialCodeConfig {
+                    color: Some(
+                        true,
+                    ),
+                    line_numbers: Some(
+                        false,
+                    ),
+                    file_link: Some(
+                        Osc8,
+                    ),
+                    copy_link: Some(
+                        Off,
+                    ),
+                },
+                markdown: PartialMarkdownConfig {
+                    wrap_width: Some(
+                        80,
+                    ),
+                    table_max_column_width: Some(
+                        40,
+                    ),
+                    table_continuation_edge: Some(
+                        true,
+                    ),
+                    theme: Some(
+                        "gruvbox-dark",
+                    ),
+                    hr_style: None,
+                    display: None,
+                    elements: PartialElementsConfig {
+                        heading: PartialHeadingStylesConfig {
+                            h1: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h2: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h3: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h4: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h5: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h6: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                        },
+                        heading_marker: PartialHeadingMarkersConfig {
+                            h1: PartialMarkerStyleConfig {
+                                text: None,
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h2: PartialMarkerStyleConfig {
+                                text: None,
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h3: PartialMarkerStyleConfig {
+                                text: None,
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h4: PartialMarkerStyleConfig {
+                                text: None,
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h5: PartialMarkerStyleConfig {
+                                text: None,
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            h6: PartialMarkerStyleConfig {
+                                text: None,
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                        },
+                        bullet_marker: PartialMarkerStyleConfig {
+                            text: None,
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        ordered_marker: PartialElementStyleConfig {
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        task_checkbox: PartialTaskCheckboxConfig {
+                            checked: PartialMarkerStyleConfig {
+                                text: None,
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            unchecked: PartialMarkerStyleConfig {
+                                text: None,
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                        },
+                        strong: PartialSpanStyleConfig {
+                            display: None,
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        emph: PartialSpanStyleConfig {
+                            display: None,
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        underline: PartialSpanStyleConfig {
+                            display: None,
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        strikethrough: PartialSpanStyleConfig {
+                            display: None,
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        inline_code: PartialSpanStyleConfig {
+                            display: None,
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        math: PartialElementStyleConfig {
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        code_block: PartialCodeBlockStyleConfig {
+                            display: None,
+                            bg: None,
+                            label: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                        },
+                        blockquote: PartialBlockquoteStyleConfig {
+                            marker: PartialMarkerStyleConfig {
+                                text: None,
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            body: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                        },
+                        link: PartialLinkStyleConfig {
+                            display: None,
+                            label: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            url: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                        },
+                        thematic_break: PartialElementStyleConfig {
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        delimiter: PartialElementStyleConfig {
+                            fg: None,
+                            bg: None,
+                            intensity: None,
+                            italic: None,
+                            underline: None,
+                            strikethrough: None,
+                        },
+                        table: PartialTableStyleConfig {
+                            display: None,
+                            border: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            header: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                        },
+                    },
+                },
+                mcp_startup: PartialMcpStartupConfig {
+                    show: Some(
+                        true,
+                    ),
+                    delay_secs: Some(
+                        4,
+                    ),
+                    interval_ms: Some(
+                        100,
+                    ),
+                    stderr_rows: Some(
+                        Auto,
+                    ),
+                },
+                reasoning: PartialReasoningConfig {
+                    display: None,
+                    summary_model: None,
+                    background: Some(
+                        Ansi256(
+                            236,
+                        ),
+                    ),
+                    extend_across_tool_calls: Some(
+                        true,
+                    ),
+                    window: PartialReasoningWindowConfig {
+                        rows: Some(
+                            Off,
+                        ),
+                        timer: Some(
+                            true,
+                        ),
+                    },
+                },
+                streaming: PartialStreamingConfig {
+                    progress: PartialProgressConfig {
+                        show: Some(
+                            true,
+                        ),
+                        delay_secs: Some(
+                            3,
+                        ),
+                        interval_ms: Some(
+                            100,
+                        ),
+                    },
+                },
+                lock_wait: PartialLockWaitConfig {
+                    show: Some(
+                        true,
+                    ),
+                    delay_secs: Some(
+                        1,
+                    ),
+                    interval_ms: Some(
+                        100,
+                    ),
+                    timeout_secs: Some(
+                        10,
+                    ),
+                },
+                tool_call: PartialToolCallConfig {
+                    show: Some(
+                        true,
+                    ),
+                    progress: PartialToolProgressConfig {
+                        show: Some(
+                            true,
+                        ),
+                        delay_secs: Some(
+                            3,
+                        ),
+                        interval_ms: Some(
+                            100,
+                        ),
+                        stderr_rows: Some(
+                            Auto,
+                        ),
+                    },
+                    preparing: PartialPreparingConfig {
+                        show: Some(
+                            true,
+                        ),
+                        delay_secs: Some(
+                            3,
+                        ),
+                        interval_ms: Some(
+                            100,
+                        ),
+                    },
+                },
+                typewriter: PartialTypewriterConfig {
+                    text_delay: Some(
+                        DelayDuration(
+                            3ms,
+                        ),
+                    ),
+                    code_delay: Some(
+                        DelayDuration(
+                            500µs,
+                        ),
+                    ),
+                    max_latency: Some(
+                        DelayDuration(
+                            0ns,
+                        ),
+                    ),
+                },
+            },
+            interrupt: PartialInterruptConfig {
+                escalation_cooldown_secs: Some(
+                    2,
+                ),
+                streaming: PartialStreamingInterruptConfig {
+                    action: None,
+                    compose_in_editor: None,
+                },
+                tool_call: PartialToolInterruptConfig {
+                    action: None,
+                    compose_in_editor: None,
+                },
+            },
+            editor: PartialEditorConfig {
+                cmd: None,
+                envs: Some(
+                    Vec(
+                        [
+                            "JP_EDITOR",
+                            "VISUAL",
+                            "EDITOR",
+                        ],
+                    ),
+                ),
+                inline: PartialInlineEditorConfig {
+                    edit_mode: None,
+                },
+            },
+            template: PartialTemplateConfig {
+                values: Map(
+                    {},
+                ),
+            },
+            providers: PartialProviderConfig {
+                llm: PartialLlmProviderConfig {
+                    aliases: Map(
+                        {},
+                    ),
+                    anthropic: PartialAnthropicConfig {
+                        auth: Some(
+                            [
+                                ApiKey(
+                                    None,
+                                ),
+                            ],
+                        ),
+                        acp_config_dirs: None,
+                        api_key_env: Some(
+                            One(
+                                "ANTHROPIC_API_KEY",
+                            ),
+                        ),
+                        base_url: Some(
+                            "https://api.anthropic.com",
+                        ),
+                        chain_on_max_tokens: Some(
+                            true,
+                        ),
+                        beta_headers: Some(
+                            Vec(
+                                [],
+                            ),
+                        ),
+                    },
+                    cerebras: PartialCerebrasConfig {
+                        auth: Some(
+                            [
+                                ApiKey(
+                                    None,
+                                ),
+                            ],
+                        ),
+                        api_key_env: Some(
+                            One(
+                                "CEREBRAS_API_KEY",
+                            ),
+                        ),
+                        base_url: Some(
+                            "https://api.cerebras.ai",
+                        ),
+                    },
+                    deepseek: PartialDeepseekConfig {
+                        auth: Some(
+                            [
+                                ApiKey(
+                                    None,
+                                ),
+                            ],
+                        ),
+                        api_key_env: Some(
+                            One(
+                                "DEEPSEEK_API_KEY",
+                            ),
+                        ),
+                        base_url: Some(
+                            "https://api.deepseek.com",
+                        ),
+                    },
+                    google: PartialGoogleConfig {
+                        auth: Some(
+                            [
+                                ApiKey(
+                                    None,
+                                ),
+                            ],
+                        ),
+                        api_key_env: Some(
+                            One(
+                                "GEMINI_API_KEY",
+                            ),
+                        ),
+                        base_url: Some(
+                            "https://generativelanguage.googleapis.com/v1beta",
+                        ),
+                        silence_allowance_secs: Some(
+                            300,
+                        ),
+                    },
+                    llamacpp: PartialLlamacppConfig {
+                        base_url: Some(
+                            "http://127.0.0.1:8080",
+                        ),
+                    },
+                    ollama: PartialOllamaConfig {
+                        base_url: Some(
+                            "http://localhost:11434",
+                        ),
+                        keep_alive_secs: None,
+                    },
+                    openai: PartialOpenaiConfig {
+                        auth: Some(
+                            [
+                                ApiKey(
+                                    None,
+                                ),
+                            ],
+                        ),
+                        api_key_env: Some(
+                            One(
+                                "OPENAI_API_KEY",
+                            ),
+                        ),
+                        base_url: Some(
+                            "https://api.openai.com",
+                        ),
+                        base_url_env: Some(
+                            "OPENAI_BASE_URL",
+                        ),
+                        codex_base_url: Some(
+                            "https://chatgpt.com/backend-api/codex",
+                        ),
+                        codex_base_url_env: Some(
+                            "JP_OPENAI_CODEX_BASE_URL",
+                        ),
+                    },
+                    openrouter: PartialOpenrouterConfig {
+                        auth: Some(
+                            [
+                                ApiKey(
+                                    None,
+                                ),
+                            ],
+                        ),
+                        api_key_env: Some(
+                            One(
+                                "OPENROUTER_API_KEY",
+                            ),
+                        ),
+                        app_name: Some(
+                            "JP",
+                        ),
+                        app_referrer: None,
+                        base_url: Some(
+                            "https://openrouter.ai",
+                        ),
+                    },
+                    vllm: PartialVllmConfig {
+                        auth: Some(
+                            [
+                                ApiKey(
+                                    None,
+                                ),
+                            ],
+                        ),
+                        api_key_env: Some(
+                            One(
+                                "VLLM_API_KEY",
+                            ),
+                        ),
+                        base_url: Some(
+                            "http://127.0.0.1:8000",
+                        ),
+                    },
+                },
+                mcp: Map(
+                    {},
+                ),
+            },
+            plugins: PartialPluginsConfig {
+                command: PartialCommandPluginsConfig {
+                    defaults: PartialCommandPluginDefaultsConfig {
+                        run: None,
+                        shutdown_timeout_secs: Some(
+                            5,
+                        ),
+                    },
+                    plugins: Map(
+                        {},
+                    ),
+                },
+            },
+            user: PartialUserConfig {
+                name: None,
+            },
+        },
+    ),
+)

@@ -269,6 +269,7 @@ fn parse_line(line: &str) -> Option<LineKind> {
     }))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "profile_sampling_parse_tests.rs"]
 mod tests;

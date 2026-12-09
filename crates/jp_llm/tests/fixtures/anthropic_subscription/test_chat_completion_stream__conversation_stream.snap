@@ -62,6 +62,7 @@ expression: v
           "run": "ask",
           "result": "allow",
           "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
           "style": {
             "hidden": false,
             "joins_reasoning": true,
@@ -110,7 +111,8 @@ expression: v
         "table_max_column_width": 40,
         "table_continuation_edge": true,
         "theme": "gruvbox-dark",
-        "hr_style": "line"
+        "hr_style": "line",
+        "display": "source"
       },
       "mcp_startup": {
         "show": true,
@@ -266,7 +268,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Hello! I received your test message, and I'm working correctly. How can I help you today?"
+      "message": "Hello! I'm running as a Claude agent in the working directory `/private/tmp/jp-agent-recording` on macOS. The message came through, so the connection is working.\n\nWhat would you like to do? I can read or write files, run shell commands, or help with a coding task in this directory. Since it isn't a git repository, I can't use git commands here unless you initialize one."
     }
   ]
 }

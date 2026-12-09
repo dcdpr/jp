@@ -2,7 +2,7 @@
 //! the credential chain, the request-building seam, and the recorded-test
 //! routes.
 
-use std::{collections::HashMap, path::Path, result};
+use std::{path::Path, result};
 
 use jp_config::{
     model::id::ProviderId,
@@ -13,14 +13,21 @@ use jp_config::{
 };
 use serde_json::Value;
 
-use super::{Anthropic, BetaFeatures, acp, create_request, http};
 use crate::{
     credential::Credential,
     error::Result,
     model::{ModelDetails, ReasoningDetails},
     provider::{
-        AgentObserver, AgentTestProvider, AgentTestRoute, ApiTestRoute, ProviderTestRoute,
-        ProviderTestSupport, TestRoute, notices::SeenNotices, replay_credential_env,
+        anthropic::{
+            Anthropic, BetaFeatures, acp,
+            acp::tests::test_support::{Observed, recording_login},
+            create_request, http,
+        },
+        notices::SeenNotices,
+        tests::test_support::{
+            AgentTestProvider, AgentTestRoute, ApiTestRoute, ProviderTestRoute,
+            ProviderTestSupport, TestRoute, replay_credential_env,
+        },
     },
     query::ChatQuery,
 };
@@ -39,6 +46,7 @@ impl Anthropic {
             client_cache: http::Clients::default(),
             seen_notices: SeenNotices::default(),
             acp: acp::Runtime::default(),
+            check_login: acp::inspect_login,
         }
     }
 
@@ -79,6 +87,8 @@ static SUBSCRIPTION_ROUTE: SubscriptionTestRoute = SubscriptionTestRoute;
 /// ACP runtime swapped: recording reaches the installed adapter and writes its
 /// JSON-RPC traffic into the cassette, and replay answers from that traffic
 /// without spawning anything.
+/// Replay also skips the login check, which would otherwise run the installed
+/// adapter.
 struct SubscriptionTestRoute;
 
 impl AgentTestRoute for SubscriptionTestRoute {
@@ -88,14 +98,14 @@ impl AgentTestRoute for SubscriptionTestRoute {
         cassette: &Path,
         recording: bool,
     ) -> result::Result<AgentTestProvider, String> {
-        let observed = acp::Observed::new(cassette.with_extension("jsonl"));
+        let observed = Observed::new(cassette.with_extension("jsonl"));
         let mut config = config.anthropic.clone();
 
         let runtime = if recording {
             // A registered login is selected by name, the way `--auth
             // sub:<name>` selects one; without one, Claude Code's inherited
             // login is used.
-            config.auth = match acp::recording_login() {
+            config.auth = match recording_login() {
                 Some(directory) => {
                     config
                         .acp_config_dirs
@@ -112,6 +122,9 @@ impl AgentTestRoute for SubscriptionTestRoute {
 
         let mut provider = Anthropic::new(&config).map_err(|error| error.to_string())?;
         provider.acp = runtime;
+        if !recording {
+            provider.check_login = |_| Box::pin(async { Ok(()) });
+        }
         Ok(AgentTestProvider {
             provider: Box::new(provider),
             observer: Box::new(observed),
@@ -120,18 +133,6 @@ impl AgentTestRoute for SubscriptionTestRoute {
 
     fn model(&self) -> ModelDetails {
         acp::model_details(&"claude-haiku-5-5".parse().unwrap())
-    }
-}
-
-impl AgentObserver for acp::Observed {
-    fn take_prepared(&self) -> Vec<Value> {
-        acp::Observed::take_prepared(self)
-    }
-
-    fn tool_results(
-        &self,
-    ) -> result::Result<HashMap<String, result::Result<String, String>>, String> {
-        acp::Observed::tool_results(self)
     }
 }
 

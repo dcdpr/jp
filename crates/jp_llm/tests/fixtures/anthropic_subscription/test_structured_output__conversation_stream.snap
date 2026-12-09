@@ -59,6 +59,7 @@ expression: v
           "run": "ask",
           "result": "allow",
           "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
           "style": {
             "hidden": false,
             "joins_reasoning": true,
@@ -107,7 +108,8 @@ expression: v
         "table_max_column_width": 40,
         "table_continuation_edge": true,
         "theme": "gruvbox-dark",
-        "hr_style": "line"
+        "hr_style": "line",
+        "display": "source"
       },
       "mcp_startup": {
         "show": true,
@@ -283,7 +285,7 @@ expression: v
       "type": "chat_response",
       "reasoning": "",
       "metadata": {
-        "anthropic_thinking_signature": "Q0FRUzNRY0tFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NEQVhSMjMzeHA0aW1GcWgrOHhvTTk0eXUyRFh6L2tsbzFoSG9JakFKZjA0M2pzTEluRGRZeEhPU3AxUzRDbjQrYXplTDlRa3REcTNjREQ3VkVnTzY0M1BFbnB4VXN4Qlp2dVczV2lzcStnYnV0OC9rMUwwOXM2VEs2aTM2anVTaFdoTDNUS0RyMGRGbmkzRENnOEJaUHZvME9BalBSU0MweDRwTmlIeXRDeWRidm0vM3M0MEFXQ090WWZ4dG5XVGh4NGU2bE84WXJiVkliRGhHdEI2RXlpL0RJaUlnY20vNFFrek5ySXhlRWR6VkU3WkVuQk5uOWNvSzFkY1FCbEJRMHRxRUJaaXpLRjhzVlpxV3lNU0pkMk5kYnZTRHBXaTFpc1JkdHJtWE9nVlpkYTNFcVNYNEh1bjkzVk9QUVFQVE5CaFEwL2h0amxWRzEyTVFBbGxNcVhlL010cnZDdlFSSkMvb2RkR254Z3lnbWx5VVBaRlB3NWNEdjV5ZFh5eDNWNTNteEh5LzlNaFkyM2N0TFc4MEhtdlppKzN3cmdHNHhMZldFZkRaMEJMR3RYS1pkc0RNRk9iNFcxQTRqV2Yrb0J5aklmMlZlTUN2S0hXQlpHdHRiV0tUdU9Mb0tXTUd1b3lReTBhYjdpdkpNUm9FY3QrMGYvVWJrNmp2T1ZwOTVVUUt0UE5Yb05FWExwQ3VPMG1VZUloS25taEpkS00wZURSaWdTTzhyYmxhYzVDVEEwZUtSN29STkwvUEI0c2ZabVpHaHk5cDAvdWRMY1lYY2dSQXpkS0NJS25vZHpxek9LbmRaUmVzdlM2MGxub1g0S3MyaE5QWXRUU0lwbVJGZFk1Mjk0ekZURzJNZGU5Zm93TzlLcUUwd0M1V0lJRk4xQ1dsMGRrUVJkeUN4YTNTVllqQldWbXQya2U3K3h4YVFYaVlXWlVmZXRwendVT2NjUkp6dDBYRHNSMWNueDFmdmRBWG5jS1V6eUhzb1FlM21DYXF0SWhSZzlRSzRPUmxyaUZSUDZQOWc4cng0d21HTVBLSUxtTitRUFhqaDc2RThIcmNWdFovbTB3cVd2Y0o3b083RlBKQUN1RkxtS3kwdXZxQ0RZdUVlWHFzcitiamZOUU9Za0RDZHhRSUNUUk9UYkhTVVJ3SkhOMERrc3owODJ1Y1JueUZORHBlZ20vcDRmYVZ6UGV5WGJ2c1JINnA4aFlFdmtib3dOSlBwUVIrYVlOdnFCZXdFbnk4OFVkYzVqWnMyL291Rmpia0hZd3JNbmdUL0EyUVJvR2ZhMVRXTFQydE9FS2sxVHlQbUJUS3lqb1doL1JlMytTaWRPTlcxaFhuZHNVeU9KWnVYcnVuV3VGdlk5b21YbWsxZGVudThBNk52dW5aS3JaTEdYWXhneHNmdDAzSGRabFowdzM3YjBPcGJnV2EvLzlpZjc5dmk4V2RsM0M5STRDK1RTci9vR1F2OFQ4Ti9qRW5mbnlKZ0wrWjdZY29MbHJwb3ZNd0J4VDNkdkhKN2RvTUNSWG8ra1ZoQUlVcU9sSlduTVBQMXEwQkpIanZVR3VOL0hHV1BIRTlHQVg0K3NHZjVpdnVTT0k4elEydTJYdm56cUFYQ09zSTMvT2VuMEp0dld6cU5QZ1diTzFGRENocENpRW0xSmxZWGo1RlU2YmxoOG5NcHZ0SVFuNDBicmxENGM1bytrdjBvRUR6UjNSa3ZCZ0I="
+        "anthropic_thinking_signature": "Q0FRU21nY0tFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NESWRvSWhMK3VxcUh1Zml6dHhvTXBnQmNRU1F1L0M0Q0pRTHpJakFLMmlQZzRkN3BjNTYwd1JsQ09Wem8yemI5Vmx6RVhoSzdsaTltVEc0dlZiMjFmcS92K2d4M25UWjNibjNuYVY4cXR3YjVlSk1kWkZQVWVrc2xvbjZORmVMbTBEZ0dxWVFuMkVhV3VsSExyYlJQcEt3ZnlCSWd6Rm9Tc3IycU1WNDJZSk9Eb1V3MlZFSSthRXRjTjlPdnlRcHlHNzZVYmpTSkVYSVVmZTZQRzl1WFRwVjhHMXRvc0cxa0dRTXFGTFFhQ1RlSjQ4SzlsUkMyTWFSMytVUXpKTWRZTHRYb3duMmJpellkbk0wU2h1SmNJSTBYOExTb2NMN3N5Vk02SE50Q1ZyRFA1cHJHaGZDcmowblErV3Vsc2NUYVY1ZEprR2ZnblRod0dGZHQwNVJCOW04RzhPZU45UUoyekRTa3F0ZUxYL3Zya3A3dWJOQkNvalJ1eE1aRFEvNzZKUDBvdHorSXRyVlRWUjBISUNwci9CdlMxblRZQ3EzY1d2ejlJaU8rV1FIMEZKZVNFSTlwZndmQ2ViTE1BeWV4Skx5Q1Z5R1F5MFFXZlhJZmFZZmVZcENtL0dINkUzSVhGVFZmVXNXaXRrWXZhWktWa2llM093ZWh3UityeWw4OW1tQjFOVytIbHVWN0JraTA1ejRKKzNCMy9CaWQyQW95SWVhWEtPSUZIT1QyVzl4QVBveHR5SStZcUdDSDhIVEFFVWphMFZUR0NpYmRwWENDSGlUWjU3NzkyajI0djJobkIrU3RaM3BLRUdIK1VhV0lXNVgxZGs5YUtOSVgrUTl4RCtIbzJqVWFVQ0xjVER0S3MvOWtHSWs5WTJMUlVnTXErWHU0OXBqTkR0QmZjNU9CYVIzWEVmMWNmY3VvYytyM0N5bmQzWktRczBKUFV1YzFkOFZWeUh1MSs1VlpMMEN1THRxbi9yQTdTK1RzallPZlFXTEhTOWpvempwWER1T3lXbTZSOEtocldEZ3JKUjRjYUxZL3JpdkdEd3BTMXR0Yld6VnRaSE9XVXNaWGhhSTlLOXhsK1BDSWFzYTNyekpuSC93OTJqcWlGSFpra0dueFk3cFR0cytULzdPbW1kUUJhdU44MDE1QmJwMzZJUnRDTm50SFBKa1dtVDlQRnYzWm80UlB0amtsUTdHc0lkWjhvaEo5cHBma0ZjZkQ5akh4N0dxeCt6WkdjcHV4cGUzVGtvcllTOERWZk11SlBnS0pDRnlXUnZrOFVKTm9sbmNJdTdCaFMxQ1hGUVZleWt0T0hlV1ZWS3c3THFTTnNkQkNjS1hIczJ2RlBhK00zOUp5ODVVSkFwSk1UWCtZY3JoNjQ2WGNDSGNGKzg2MGxHekplSnlHTVArSkExS3I2SUhuTDhXNkJ0MkFrY1AvRWs1Q3piTThHeXpiWXQ1ZnVIa2Z2bFFvMU9rdW1UZlNqT253ZkNycW9rRUdWdGRwMzJOandIY2ZJa1JielVqNWhudXIwOHF0QVhQakNWNHU5dUlzYmlCa2I2MTI1MXlRQkh5ajRSV3hXNnlFNzdkU2EyVVdmTVNvR0FFPQ=="
       }
     },
     {
@@ -291,7 +293,7 @@ expression: v
       "type": "chat_response",
       "data": {
         "titles": [
-          "Conversation Title Request (No Content Provided)"
+          "Generating a Conversation Title"
         ]
       }
     }

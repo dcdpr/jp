@@ -20,6 +20,7 @@ jp_attachment_github = { path = "crates/jp_attachment_github" }
 jp_attachment_http_content = { path = "crates/jp_attachment_http_content" }
 jp_attachment_internal = { path = "crates/jp_attachment_internal" }
 jp_attachment_mcp_resources = { path = "crates/jp_attachment_mcp_resources" }
+jp_clock = { path = "crates/jp_clock" }
 jp_config = { path = "crates/jp_config" }
 jp_conversation = { path = "crates/jp_conversation" }
 jp_credentials = { path = "crates/jp_credentials" }
@@ -52,6 +53,7 @@ grizzly = { path = "crates/contrib/grizzly", default-features = false }
 md-html = { path = "crates/internal/md-html" }
 overwrite = { path = "crates/internal/overwrite" }
 schematic = { path = "crates/contrib/schematic", default-features = false }
+signal-filter = { path = "crates/contrib/signal-filter", default-features = false }
 site-revision = { path = "crates/internal/site-revision" }
 ticket = { path = "crates/internal/ticket" }
 tool-definitions = { path = "crates/internal/tool-definitions" }
@@ -106,6 +108,10 @@ ignore = { version = "0.4", default-features = false }
 indexmap = { version = "2", default-features = false }
 indoc = { version = "2", default-features = false }
 infer = { version = "0.19", default-features = false }
+# `tz-system` finds the user's time zone; `tzdb-zoneinfo` resolves it against
+# the system database on macOS and Linux, and `tzdb-bundle-platform` bundles one
+# only where the platform has none (Windows, wasm).
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 inquire = { git = "https://github.com/JeanMertz/inquire", branch = "merged", default-features = false } # <https://github.com/mikaelmello/inquire/pull/321>
 insta = { version = "1", default-features = false }
 js-sys = { version = "0.3", default-features = false }
@@ -225,6 +231,9 @@ publish = false
 [workspace.lints.rust]
 future_incompatible = { level = "warn", priority = -1 }
 let_underscore = { level = "warn", priority = -1 }
+# Apple's linker reports an `__eh_frame` larger than 16MB on debug builds of `jp`,
+# which is harmless: <https://github.com/rust-lang/rust/issues/159105>.
+linker_messages = "allow"
 missing_docs = "allow" # Temporary
 nonstandard_style = { level = "warn", priority = -1 }
 rust_2018_compatibility = { level = "warn", priority = -1 }
@@ -242,6 +251,8 @@ enum_glob_use = "allow"
 format_push_string = "allow"
 inefficient_to_string = "allow"
 missing_errors_doc = "allow" # Temporary
+# A module is `foo.rs`, never `foo/mod.rs` (W-0e0vd74).
+mod_module_files = "deny"
 option_option = "allow"
 pedantic = { level = "warn", priority = -1 }
 print_stderr = "deny"
@@ -250,6 +261,10 @@ result_large_err = "allow"
 similar_names = "allow"
 struct_excessive_bools = "allow"
 struct_field_names = "allow"
+# A `#[test]` sits in a `#[cfg(test)]` module, as the test layout (W-0e0vd74)
+# puts it. Integration tests under `tests/` expect the lint, which misreads them:
+# <https://github.com/rust-lang/rust-clippy/issues/11024>.
+tests_outside_test_module = "deny"
 
 [workspace.lints.rustdoc]
 private_intra_doc_links = "allow"

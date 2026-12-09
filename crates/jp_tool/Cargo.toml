@@ -11,6 +11,11 @@ readme.workspace = true
 repository.workspace = true
 version.workspace = true
 
+[features]
+# Test-only accessors on `Outcome` for asserting on tool outcomes from other
+# crates.
+fixtures = []
+
 [dependencies]
 camino = { workspace = true, features = ["serde1"] }
 indexmap = { workspace = true }

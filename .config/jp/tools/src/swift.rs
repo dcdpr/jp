@@ -156,22 +156,5 @@ fn strip(output: &str) -> String {
     truncate(stripped.trim(), MAX_DIAGNOSTIC_BYTES)
 }
 
-/// The message from a failed outcome.
-///
-/// Failures come back as `Ok(Outcome::Error { .. })` rather than `Err`, so
-/// tests have to reach into the outcome to assert on the message.
-///
-/// # Panics
-///
-/// Panics if the outcome is not an error.
 #[cfg(test)]
-fn error_message(outcome: jp_tool::Outcome) -> String {
-    match outcome {
-        jp_tool::Outcome::Error { message, .. } => message,
-        other => panic!("expected an error outcome, got {other:?}"),
-    }
-}
-
-#[cfg(test)]
-#[path = "swift_tests.rs"]
 mod tests;

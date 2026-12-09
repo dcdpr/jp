@@ -1,8 +1,8 @@
 //! `jp-review`: review workspace files with the assistant using range-anchored
 //! comments and suggestions.
 //!
-//! Provides `jp review` and its subcommands, plus the `review_reply` and
-//! `review_comment` tools.
+//! Provides `jp review` and its subcommands, plus the `review_reply`,
+//! `review_comment`, and `review_start` tools.
 //! A review tracks versions of its files; each comment is anchored to the
 //! review, a file, or a line/column range in a specific version, and projects
 //! forward across unchanged lines in later versions until edited lines mark it
@@ -21,9 +21,8 @@
 //!   command; `paths` resolves user-supplied paths relative to the working
 //!   directory and workspace root.
 //! - `cmd`, `comments`, and `submit` implement the CLI commands, rendered via
-//!   `view` and `render`; `tool` handles `review_reply` and `review_comment`
-//!   tool calls, and `definitions` writes `review.toml` and the tool
-//!   definitions.
+//!   `view` and `render`; `tool` handles the `review_*` tool calls, and
+//!   `definitions` writes `review.toml` and the tool definitions.
 //! - `server`, `api`, and `running` implement `jp review serve`, exposing the
 //!   JSON HTTP API, whose types live in the `jp-review-api` crate, and managing
 //!   background pass turns; `ui` holds the pages and files the browser UI is
@@ -52,8 +51,6 @@ mod server;
 mod snapshot;
 mod store;
 mod submit;
-#[cfg(test)]
-mod test_support;
 mod text;
 mod tool;
 mod ui;
@@ -381,6 +378,11 @@ struct StartArgs {
     #[arg(long)]
     no_base: bool,
 
+    /// Bind the review to an existing conversation (`jp-c17629384710`) so every
+    /// pass runs there; when omitted, the first pass starts a new conversation.
+    #[arg(long = "id", value_name = "CONVERSATION")]
+    conversation: Option<Conversation>,
+
     /// Open the review in the browser, as the running `jp review serve` serves
     /// it.
     #[arg(long)]
@@ -399,8 +401,16 @@ impl StartArgs {
             (None, false) => ctx.options.base.clone(),
         };
 
-        let (id, mut output) =
-            cmd::start(ctx, &self.files, self.title.as_deref(), base.as_deref())?;
+        let conversation = self
+            .conversation
+            .map(|conversation| conversation.to_string());
+        let (id, mut output) = cmd::start(
+            ctx,
+            &self.files,
+            self.title.as_deref(),
+            base.as_deref(),
+            conversation.as_deref(),
+        )?;
         if self.open {
             match cmd::open(ctx, Some(id), browser) {
                 Ok(url) => output.notes.push(format!("Opened {url}.")),
@@ -581,7 +591,8 @@ impl Setup {
 
 #[derive(Debug, Subcommand)]
 enum ToolsCommand {
-    /// Write `review_reply` and `review_comment`, one file per tool.
+    /// Write `review_reply`, `review_comment`, and `review_start`, one file per
+    /// tool.
     ///
     /// Existing files that match the shipped definitions are left untouched.
     /// Files with different contents are overwritten if they are tracked by git
@@ -847,5 +858,5 @@ pub fn help_text() -> String {
 }
 
 #[cfg(test)]
-#[path = "lib_tests.rs"]
+#[path = "lib/tests.rs"]
 mod tests;

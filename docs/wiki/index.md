@@ -17,7 +17,8 @@ is dated research that doesn't.
 - The [Glossary] holds the exact terms code, docs, and commits use for each
   concept.
 - [Guides] walk through tasks that come up while working on JP.
-- [Development] holds the conventions for JP's code, tests, and fixtures.
+- [Development] holds the conventions JP's code follows, and the checks that
+  hold it to them.
 - [Research] holds the studies behind JP's designs.
 
 Write a ticket for work to do, an RFD for a decision to make, and a wiki page
@@ -30,7 +31,7 @@ for what is known.
 
 [All pages]: ./all
 [Architecture]: ./00fjx0a-architecture.md
-[Development]: ./0ejgz9a-development.md
+[Development]: ./0e0va0y-development.md
 [Glossary]: ./00pe50a-glossary.md
 [Guides]: ./00pe50b-guides.md
 [Research]: ./00pe50c-research.md

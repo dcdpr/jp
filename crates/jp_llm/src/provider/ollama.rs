@@ -6,7 +6,7 @@ use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::tool_choice::ToolChoice,
     model::id::{ModelIdConfig, Name, ProviderId},
-    providers::llm::ollama::OllamaConfig,
+    providers::llm::ollama::{KeepAlive as KeepAliveConfig, OllamaConfig},
 };
 use jp_conversation::{
     ConversationStream,
@@ -248,27 +248,6 @@ fn map_event(
     events
 }
 
-#[cfg(test)]
-impl Ollama {
-    /// Build the Ollama wire request for `query` and serialize it to JSON
-    /// without sending.
-    /// Test-only seam for snapshotting request construction (notably compaction
-    /// projection) across providers.
-    #[expect(
-        clippy::unused_self,
-        reason = "uniform per-provider seam; only some providers read instance state"
-    )]
-    pub(crate) fn request_value(
-        &self,
-        model: &ModelDetails,
-        query: ChatQuery,
-    ) -> Result<serde_json::Value> {
-        let (request, _) = create_request(model, query)?;
-        Ok(serde_json::to_value(request)?)
-    }
-}
-
-#[expect(clippy::too_many_lines)]
 fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessageRequest, bool)> {
     let ChatQuery {
         thread,
@@ -361,33 +340,14 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
     // This can be used to force Ollama to use a larger context window then the
     // one determined based on the machine's resources.
     if let Some(context_window) = parameters
-        .other
-        .get("context_window")
+        .parameter("context_window")
         .and_then(|v| v.as_u64())
     {
         options = options.num_ctx(context_window);
     }
 
-    if let Some(keep_alive) = parameters.other.get("keep_alive").and_then(|v| v.as_str()) {
-        let unit = keep_alive
-            .chars()
-            .last()
-            .filter(char::is_ascii_alphabetic)
-            .unwrap_or('m');
-
-        let value = keep_alive
-            .chars()
-            .take_while(char::is_ascii_alphanumeric)
-            .collect::<String>();
-
-        request = request.keep_alive(KeepAlive::Until {
-            time: value.parse::<u64>().unwrap_or(5),
-            unit: match unit {
-                's' => TimeUnit::Seconds,
-                'h' => TimeUnit::Hours,
-                _ => TimeUnit::Minutes,
-            },
-        });
+    if let Some(keep_alive) = config.providers.llm.ollama.keep_alive_secs {
+        request = request.keep_alive(map_keep_alive(keep_alive));
     }
 
     request = request.options(options);
@@ -408,6 +368,18 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
     }
 
     Ok((request, is_structured))
+}
+
+/// Converts JP's [`KeepAliveConfig`] to the Ollama API [`KeepAlive`] value.
+const fn map_keep_alive(keep_alive: KeepAliveConfig) -> KeepAlive {
+    match keep_alive {
+        KeepAliveConfig::Forever => KeepAlive::Indefinitely,
+        KeepAliveConfig::Unload => KeepAlive::UnloadOnCompletion,
+        KeepAliveConfig::Secs(time) => KeepAlive::Until {
+            time,
+            unit: TimeUnit::Seconds,
+        },
+    }
 }
 
 impl TryFrom<&OllamaConfig> for Ollama {
@@ -567,21 +539,5 @@ impl From<OllamaError> for StreamError {
     }
 }
 
-/// Ollama's recorded-test route.
-///
-/// A local server needs no credential, so replay leaves configuration alone.
 #[cfg(test)]
-pub(crate) static TEST_SUPPORT: super::ApiOnlyTestSupport = super::ApiOnlyTestSupport(&API_ROUTE);
-
-#[cfg(test)]
-static API_ROUTE: super::ApiTestRoute = super::ApiTestRoute {
-    id: ProviderId::Ollama,
-    base_url: |config| config.ollama.base_url.clone(),
-    set_base_url: |config, url| config.ollama.base_url = url,
-    use_replay_credentials: |_| {},
-    model: || ModelDetails::empty("ollama/qwen3.5:9b".parse().unwrap()),
-};
-
-#[cfg(test)]
-#[path = "ollama_tests.rs"]
-mod tests;
+pub(super) mod tests;

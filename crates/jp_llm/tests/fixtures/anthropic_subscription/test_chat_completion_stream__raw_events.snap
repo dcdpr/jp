@@ -20,7 +20,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "Hello",
+                "Hello! I'm running",
             ),
             metadata: {},
         },
@@ -28,7 +28,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "! I received",
+                " as",
             ),
             metadata: {},
         },
@@ -36,7 +36,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " your test message,",
+                " a Claude agent in the",
             ),
             metadata: {},
         },
@@ -44,7 +44,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " and I'm working",
+                " working",
             ),
             metadata: {},
         },
@@ -52,7 +52,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " corre",
+                " directory `/private/tm",
             ),
             metadata: {},
         },
@@ -60,7 +60,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "ctly. How",
+                "p/jp-agent-",
             ),
             metadata: {},
         },
@@ -68,7 +68,7 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                " can I help you today",
+                "recording` on macOS.",
             ),
             metadata: {},
         },
@@ -76,7 +76,167 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "?",
+                " The",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " message",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " came",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " through, so the",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " conn",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ection is working.\n\nWhat would you",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " like to do? I can read",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " or write files, run sh",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ell commands, or help",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " with a",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " co",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ding task in",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " this directory.",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " Since it",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " is",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "n't a git repository, I",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " can",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "'t use git",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " commands here",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                " unless you init",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Message(
+                "ialize one.",
             ),
             metadata: {},
         },

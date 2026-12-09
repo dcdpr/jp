@@ -17,7 +17,7 @@ expression: v
         KeepAlive,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_0183yBCu49nWHE1d72kGj8DH",
+            id: "toolu_01XuSTRQsC9VpLN5VQfitzvb",
             name: "read_files",
         },
         KeepAlive,
@@ -36,7 +36,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_0183yBCu49nWHE1d72kGj8DH",
+                    id: "toolu_01XuSTRQsC9VpLN5VQfitzvb",
                     name: "read_files",
                     decoding: None,
                 },
@@ -77,7 +77,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "`",
+                "Here's what each file contains:",
             ),
             metadata: {},
         },
@@ -85,7 +85,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "a.txt` contains the",
+                "\n\n- **a.txt**",
             ),
             metadata: {},
         },
@@ -93,7 +93,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " single word \"alpha\". `",
+                " contains the word",
             ),
             metadata: {},
         },
@@ -101,7 +101,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "b.txt` contains the",
+                " `",
             ),
             metadata: {},
         },
@@ -109,7 +109,23 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " single word \"beta\".",
+                "alpha`.\n- **",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                "b.txt** contains the",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 2,
+            part: Message(
+                " word `beta`.",
             ),
             metadata: {},
         },

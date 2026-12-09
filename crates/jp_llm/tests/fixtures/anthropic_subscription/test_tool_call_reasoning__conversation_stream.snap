@@ -62,6 +62,7 @@ expression: v
           "run": "ask",
           "result": "allow",
           "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
           "style": {
             "hidden": false,
             "joins_reasoning": true,
@@ -110,7 +111,8 @@ expression: v
         "table_max_column_width": 40,
         "table_continuation_edge": true,
         "theme": "gruvbox-dark",
-        "hr_style": "line"
+        "hr_style": "line",
+        "display": "source"
       },
       "mcp_startup": {
         "show": true,
@@ -265,8 +267,16 @@ expression: v
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "reasoning": "I need to pass a value for \"bar\", and the only allowed option is \"foo\", so I'll set that. The \"foo\" parameter defaults to \"foo\" anyway, so I can just make the call.\n\n",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU2xBWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NEQWczelR4VVgyS0lKYUQ5S1JvTXB2MUcvc1ZIZ0kweTFiT0lJakNxb2NDUWxUQlorUzAveGszUnczd2Nmb2VjUjZteUh5OW5wZi9ReHNTM0RIcHdUMmtlZEI2UXY3YmpZaHNSNWpjcXNRVURiSVJxSmZzSWU4TkRzcTNLam14MW93cW4vMmxWRWdrdmNWWkdSbm5qMVZXejNnOUZyQmlpa2tmU1E4bng2akZFSHBJV2tRZ3dyblFkM0hSYmlYVEtuSHlURUw4Zi9iMTMrTUkrNFYyWlpJbldQYS9mS3dyb0pnTFdVVnpwb09CYjhqazFVeXNDUTFEeittdnR0UVZkRlUxbXI0ZGZXSkdEQmY4N25jd1NvVGhXc1Vkd2RSdmM0azVHYVlBMXRPUGhDWkNab0pidExKOEgza0NRODBCYVlvZWhWRjZsVWFpcVQ2bjg2M1lvYyt0YUo0TGF1QWpqSUZNQWFMUW45bFZwVXlxb3JHRjRZRXlUY0pJOWJSRFlhUHFrT3dOUDF6QlFnVnU4cjB1WlhYM1ppMXY4akJnekF4dndWMVlCRXFUM0hJMGo4R1QvZFhRNVlqM2VhVThxVTFXOTUvaTJqRVdncjB2dWhoRkVrVnd4SCtPQ3UwMWNMTmFndjliNmtrVkVpL0VHTHRzYmhiazRoQmxUZ285YkFrRHJSNHhidWRpNFJzT3owUC9veUF0bDM0QmFwTFZoeGIvVG9qRGhIcHRyMFkybE9IS3dVRGwrK3JNSzlub3gxbThJYWE1MmZxN1BaalVyOVhWZEdIcFlXRUJaRWRVR0NWcVRqUGZYbnNhWVJHYzBBbm5URWx4S1MyOGhsQUlRbnpGQ29NaTd3NnVIOStQSldMMTFmYzVWK3JsR1Z5aUNrRnErMW05bENER2o4SFUrd0lNaGwxYzNNOStFcGtFMjk3YzR1elVCbXJDZmdnMlFDeGIvVk83SGhLZUdRZ2hyT2UyR0NML2h3cFJiU3huczhueENYZVA3TWhmZEo4a0twYnpwdC9heTJIRHI3MWhVUjZvRU9aaXR6QnhXdU5jWEYyRS95QlRYTXVwU2NxNG5YbDJKRnFZVFIxQWlURDNSTGVGUk1mNHFtY1FLejAyZlBFblZxamg4a1BKMGIxUUEvWDU2SGdSaHNQMlBVbmFnLzlBcmRsSDF2RTNuN2hhSVcvNmRqU1FYYVpib3VMYlhqRGpDSEFOSFFjak9pSDU3VkcvSkZ5Q3hBdk82ZmR5Mmd1QTBra21IUnIxbE8zNC8xa0ZhRjQ3cTZUYis5UFJpQmNHbXNiTkYwQzI5MTF3WVRPVFM2YWs2eUQ1S3JUMmtkZEdCQkpGNTduV2k3bGpOSkJnQg=="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01Nvfzu6jzSmh1KxL5hafxJa",
+      "id": "toolu_01LS86poneLmyUfuctqqKzmk",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -275,7 +285,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01Nvfzu6jzSmh1KxL5hafxJa",
+      "id": "toolu_01LS86poneLmyUfuctqqKzmk",
       "content": "d29ya2luZyE=",
       "is_error": false
     },

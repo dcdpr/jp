@@ -17,7 +17,7 @@ expression: v
         KeepAlive,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01J9tTMc3fkZ2doY6g4k6W4M",
+            id: "toolu_01SNmHsEjqo1LwcxmrnxY4nY",
             name: "get_weather",
         },
         KeepAlive,
@@ -32,7 +32,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01J9tTMc3fkZ2doY6g4k6W4M",
+                    id: "toolu_01SNmHsEjqo1LwcxmrnxY4nY",
                     name: "get_weather",
                     decoding: None,
                 },
@@ -57,7 +57,7 @@ expression: v
         ),
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01WyX4eVsFpW2hFCqCtVZ7u8",
+            id: "toolu_01XnEWPd6kMjWYL951RUBNuH",
             name: "get_weather",
         },
         KeepAlive,
@@ -82,7 +82,7 @@ expression: v
             index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01WyX4eVsFpW2hFCqCtVZ7u8",
+                    id: "toolu_01XnEWPd6kMjWYL951RUBNuH",
                     name: "get_weather",
                     decoding: None,
                 },
@@ -113,130 +113,126 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
         Part {
             index: 3,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 3,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 3,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {
+                "anthropic_thinking_signature": String("CAQSgQYKEAgUGAI4AUIIdGhpbmtpbmcSDKUpO/sOgllU94YK6xoMHhQ4li6gpfUbIyQaIjDp+jPcNPGZfog6Jx/NR+NWbvkZbY1oec9DqyvyGqbaDcpH0ap4EU+ckpwVDHqo65EqngXRmWP2AJt3ZJZUeUrqhQIl2V7lqz3GE80u3bl8/uPG1woYy25mWbNIKPWswRiabPy7LQ9f04NwCiEYeRtTvMF/lC4FyAqvivXYo/wNiYsPwJjJ0tsiI04gzg79JkRe4+6cCbnfXq3qL4dWqH7JDSRBHbtL3CaTr5DbU9qPbZCZux2mZq50BQNH8BTKTGiJodC5cjAZRes+7KSxmngNf6kUdmNgYNu9XEWI0BJAEU0CHHxT2yCKE2xgp6M/+jQQ8Z4nLpSBmj0KfDtOombbDnPug1xUvR7GsFxadNPvVbXipuYB9We0pxzGdljyvR7tb4APwf9M3mqfz8YSIMmv+10oDCE0T+A8MDvx2ZEp3qqI8/9s74qeBVfgSul1NHGQIHV4DW/4Oc0r+iN/dbqJppeERtPxZaWu1Ttq6RHko9wojbQEIz4ZeBOxAdFhL5QN+5pYpm74kdnKOyYqAWSwuI19MC48uRdjTACKPE6ltke1CLuFveXucuSctgN7/siZhYQvRpJbwOboGNttkJzgTufNMyCOFMHNGtX+tL5V8P84unN/DN7duhIvoE5wV3IdiEp1wZ8RTjpSGwfUOeNms45idsH2fCP7+RvO3wfQglTOMh8cyprVGLR2hTfV4pNoFv1lrHyAuLtvXF67PD/NB9vIV12QCOO2FcO1AZYk8elpcAX+KH7RGuNdzSHy/i4rllvdUcjjBLGN9fHUYiaiphP+JAG943dFeLmsMz7Qb8E4CNKZEPOK5oG5GTC81a8zUJS+bEy41TlNfzBmoDa0dJknx1GXIZQTMICKaAumgvx6AGASShy0n8bfiq0FYy16ioZg94+7qDMr3TeyqJDKHcLxfouyR810S4HnFHyAAgQpY5H5Xof5r6wkkChes2YpGAE="),
+            },
+        },
+        KeepAlive,
+        Flush {
+            index: 3,
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 4,
             part: Message(
-                "Both cities are",
+                "Paris:",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " re",
+                " ",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                "porting the",
+                "18 degrees and sun",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " same conditions:",
+                "ny.",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                "\n\n- **Paris:",
+                "\nTokyo: 18",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                "** 18 degrees and",
+                " degrees and sunny",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " sunny\n- **T",
+                ".\n\nThe tool did",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                "okyo:** 18 ",
+                "n't say wh",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                "degrees and sunny",
+                "ether ",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                "\n\nThe tool doesn't say",
+                "18 is Celsius or",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 3,
+            index: 4,
             part: Message(
-                " wh",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "ether the tem",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "perature is",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                " Celsius or Fahr",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 3,
-            part: Message(
-                "enheit.",
+                " Fahrenheit.",
             ),
             metadata: {},
         },
         KeepAlive,
         KeepAlive,
         Flush {
-            index: 3,
+            index: 4,
             metadata: {},
         },
         KeepAlive,

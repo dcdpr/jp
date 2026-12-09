@@ -70,26 +70,29 @@ use tokio::{
     sync::{Notify, broadcast, mpsc},
 };
 
-use super::{
-    cassette::{self, Framed, Recorded, recording_login},
-    inspect, model_details, options,
-    protocol::SdkNotification,
-    recorded_tests::{context, only_connection},
-    rpc::{Handler, Inbound, RpcError},
-    schema::{
-        ClientCapabilities, InitializeRequest, NewSessionRequest, PermissionOptionKind,
-        PromptRequest, ProtocolVersion, RequestPermissionOutcome, RequestPermissionRequest,
-        RequestPermissionResponse, SetSessionConfigOptionRequest, client_method, offered_models,
-    },
-    subscription_model,
-    transcript::{PreparedRequest, tool_name},
-    transport::{self, Foreground, NativeArtifact, Spawned, Transport},
-};
 use crate::{
     event::{Event, EventPart, FinishReason, ToolCallPart},
     event_builder::EventBuilder,
+    provider::anthropic::acp::{
+        cassette::{self, Framed, tests::test_support::Recorded},
+        inspect, model_details, options,
+        protocol::SdkNotification,
+        rpc::{Handler, Inbound, RpcError},
+        schema::{
+            ClientCapabilities, InitializeRequest, NewSessionRequest, PermissionOptionKind,
+            PromptRequest, ProtocolVersion, RequestPermissionOutcome, RequestPermissionRequest,
+            RequestPermissionResponse, SetSessionConfigOptionRequest, client_method,
+            offered_models,
+        },
+        subscription_model,
+        tests::test_support::{context, only_connection, recording_login},
+        transcript::{PreparedRequest, tool_name},
+        transport::{self, Foreground, NativeArtifact, Spawned, Transport},
+    },
     query::{ChatQuery, QueryContext},
-    test::tool_host::{self, read_request},
+    tests::test_support::{
+        UNREACHABLE_TOOL_HOST, read_http_request as read_request, start_tool_host,
+    },
 };
 
 /// Tool whose call completes before the proxy drops the connection.
@@ -317,7 +320,7 @@ async fn tool_server() -> String {
         ),
     ];
 
-    tool_host::start(
+    start_tool_host(
         &tools,
         Arc::new(|name| {
             Ok(if name == LOOKUP {
@@ -396,7 +399,7 @@ fn replayed(prepared: &PreparedRequest, scenario: &Scenario) -> Probe {
     Probe {
         environment: replay_environment(prepared, &script),
         transport: Box::new(Recorded(script)),
-        tools: tool_host::UNREACHABLE.to_owned(),
+        tools: UNREACHABLE_TOOL_HOST.to_owned(),
         cut: broadcast::channel(1).0,
         cut_at: scenario.cut_at,
         quiet: Duration::from_millis(250),
@@ -808,15 +811,12 @@ async fn driven(scenario: &Scenario) -> Vec<Event> {
         prepared,
         QueryContext {
             root: context().root,
-            mcp_endpoint: Some(tool_host::UNREACHABLE.parse().unwrap()),
+            mcp_endpoint: Some(UNREACHABLE_TOOL_HOST.parse().unwrap()),
             invocation: None,
         },
         vec![LOOKUP.to_owned(), STORE.to_owned()],
         environment,
-        NativeArtifact {
-            session: None,
-            path: None,
-        },
+        NativeArtifact::resume(None),
         Box::new(Recorded(script)),
         sender,
     );

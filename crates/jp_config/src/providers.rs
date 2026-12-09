@@ -35,11 +35,19 @@ pub struct ProviderConfig {
     /// Configuration for Model Context Protocol (MCP) servers.
     /// The key is the server ID.
     ///
+    /// `type = "stdio"` runs a local command, and `type = "http"` connects to a
+    /// server at a URL:
+    ///
     /// ```toml
     /// [providers.mcp.bookworm]
     /// type = "stdio"
     /// command = "just"
     /// arguments = ["serve-bookworm"]
+    ///
+    /// [providers.mcp.moneybird]
+    /// type = "http"
+    /// url = "https://moneybird.com/mcp/v1/read_only"
+    /// bearer_token_env = "MONEYBIRD_MCP_TOKEN"
     /// ```
     ///
     /// Entries merge by key, so a server added to a later layer joins the ones

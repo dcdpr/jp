@@ -59,6 +59,7 @@ expression: v
           "run": "ask",
           "result": "allow",
           "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
           "style": {
             "hidden": false,
             "joins_reasoning": true,
@@ -107,7 +108,8 @@ expression: v
         "table_max_column_width": 40,
         "table_continuation_edge": true,
         "theme": "gruvbox-dark",
-        "hr_style": "line"
+        "hr_style": "line",
+        "display": "source"
       },
       "mcp_startup": {
         "show": true,
@@ -263,7 +265,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01J9tTMc3fkZ2doY6g4k6W4M",
+      "id": "toolu_01SNmHsEjqo1LwcxmrnxY4nY",
       "name": "get_weather",
       "arguments": {
         "city": "UGFyaXM="
@@ -272,7 +274,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01WyX4eVsFpW2hFCqCtVZ7u8",
+      "id": "toolu_01XnEWPd6kMjWYL951RUBNuH",
       "name": "get_weather",
       "arguments": {
         "city": "VG9reW8="
@@ -281,21 +283,29 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01J9tTMc3fkZ2doY6g4k6W4M",
+      "id": "toolu_01SNmHsEjqo1LwcxmrnxY4nY",
       "content": "MTggZGVncmVlcyBhbmQgc3Vubnk=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01WyX4eVsFpW2hFCqCtVZ7u8",
+      "id": "toolu_01XnEWPd6kMjWYL951RUBNuH",
       "content": "MTggZGVncmVlcyBhbmQgc3Vubnk=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Both cities are reporting the same conditions:\n\n- **Paris:** 18 degrees and sunny\n- **Tokyo:** 18 degrees and sunny\n\nThe tool doesn't say whether the temperature is Celsius or Fahrenheit."
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU2dRWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NES1VwTy9zT2dsbFU5NFlLNnhvTUhoUTRsaTZncGZVYkl5UWFJakRwK2pQY05QR1pmb2c2SngvTlIrTldidmtaYlkxb2VjOURxeXZ5R3FiYURjcEgwYXA0RVUrY2twd1ZESHFvNjVFcW5nWFJtV1AyQUp0M1pKWlVlVXJxaFFJbDJWN2xxejNHRTgwdTNibDgvdVBHMXdvWXkyNW1XYk5JS1BXc3dSaWFiUHk3TFE5ZjA0TndDaUVZZVJ0VHZNRi9sQzRGeUFxdml2WFlvL3dOaVlzUHdKakowdHNpSTA0Z3pnNzlKa1JlNCs2Y0NibmZYcTNxTDRkV3FIN0pEU1JCSGJ0TDNDYVRyNURiVTlxUGJaQ1p1eDJtWnE1MEJRTkg4QlRLVEdpSm9kQzVjakFaUmVzKzdLU3htbmdOZjZrVWRtTmdZTnU5WEVXSTBCSkFFVTBDSEh4VDJ5Q0tFMnhncDZNLytqUVE4WjRuTHBTQm1qMEtmRHRPb21iYkRuUHVnMXhVdlI3R3NGeGFkTlB2VmJYaXB1WUI5V2UwcHh6R2Rsanl2Ujd0YjRBUHdmOU0zbXFmejhZU0lNbXYrMTBvRENFMFQrQThNRHZ4MlpFcDNxcUk4LzlzNzRxZUJWZmdTdWwxTkhHUUlIVjREVy80T2MwcitpTi9kYnFKcHBlRVJ0UHhaYVd1MVR0cTZSSGtvOXdvamJRRUl6NFplQk94QWRGaEw1UU4rNXBZcG03NGtkbktPeVlxQVdTd3VJMTlNQzQ4dVJkalRBQ0tQRTZsdGtlMUNMdUZ2ZVh1Y3VTY3RnTjcvc2laaFlRdlJwSmJ3T2JvR050dGtKemdUdWZOTXlDT0ZNSE5HdFgrdEw1VjhQODR1bk4vRE43ZHVoSXZvRTV3VjNJZGlFcDF3WjhSVGpwU0d3ZlVPZU5tczQ1aWRzSDJmQ1A3K1J2TzN3ZlFnbFRPTWg4Y3lwclZHTFIyaFRmVjRwTm9GdjFsckh5QXVMdHZYRjY3UEQvTkI5dklWMTJRQ09PMkZjTzFBWllrOGVscGNBWCtLSDdSR3VOZHpTSHkvaTRybGx2ZFVjampCTEdOOWZIVVlpYWlwaFArSkFHOTQzZEZlTG1zTXo3UWI4RTRDTktaRVBPSzVvRzVHVEM4MWE4elVKUytiRXk0MVRsTmZ6Qm1vRGEwZEprbngxR1hJWlFUTUlDS2FBdW1ndng2QUdBU1NoeTBuOGJmaXEwRll5MTZpb1pnOTQrN3FETXIzVGV5cUpES0hjTHhmb3V5UjgxMFM0SG5GSHlBQWdRcFk1SDVYb2Y1cjZ3a2tDaGVzMllwR0FFPQ=="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "message": "Paris: 18 degrees and sunny.\nTokyo: 18 degrees and sunny.\n\nThe tool didn't say whether 18 is Celsius or Fahrenheit."
     }
   ]
 }

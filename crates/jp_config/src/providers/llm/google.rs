@@ -9,7 +9,10 @@ use crate::{
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
-    types::api_key_env::ApiKeyEnv,
+    types::{
+        api_key_env::ApiKeyEnv,
+        duration::{DurationUnit, deserialize_secs, duration_input_shapes},
+    },
     validate::Validator,
 };
 
@@ -72,6 +75,7 @@ pub struct GoogleConfig {
     /// before `assistant.request.stream_idle_timeout_secs` starts counting.
     ///
     /// Defaults to `300`.
+    /// Accepts a number of seconds or a duration such as `"10m"`.
     /// Set to `0` to apply only the idle timeout, as for other providers.
     ///
     /// Google sends nothing, not even response headers, until the first part of
@@ -86,7 +90,8 @@ pub struct GoogleConfig {
     /// between parts.
     /// A connection that has died is detected after this allowance plus one
     /// idle timeout.
-    #[setting(default = 300)]
+    #[setting(default = 300, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub silence_allowance_secs: u32,
 }
 
@@ -112,7 +117,9 @@ impl AssignKeyValue for PartialGoogleConfig {
             }
             "api_key_env" => self.api_key_env = kv.try_some_value()?,
             "base_url" => self.base_url = kv.try_some_string()?,
-            "silence_allowance_secs" => self.silence_allowance_secs = kv.try_some_u32()?,
+            "silence_allowance_secs" => {
+                self.silence_allowance_secs = kv.try_some_duration(DurationUnit::Seconds)?;
+            }
             _ => return missing_key(&kv),
         }
 

@@ -12,8 +12,6 @@
 use std::path::MAIN_SEPARATOR;
 
 use camino::Utf8Path;
-#[cfg(test)]
-use jp_tool::{AccessPolicy, Action, FsRule};
 use jp_tool::{Capability, Context, FsAccessError};
 
 /// What a command may read and write.
@@ -91,24 +89,6 @@ impl Access {
     }
 }
 
-#[cfg(test)]
-impl Access {
-    /// A tool call's access in the workspace at `root`, granting what `rules`
-    /// grant and nothing else.
-    pub(crate) fn granting(root: &Utf8Path, rules: Vec<FsRule>) -> Self {
-        Self::Policy(Context {
-            root: root.to_owned(),
-            action: Action::Run,
-            access: Some(AccessPolicy {
-                fs: rules,
-                ..AccessPolicy::default()
-            }),
-            workspace_id: "test".to_owned(),
-            conversation_id: "test".to_owned(),
-        })
-    }
-}
-
 /// Ask the policy about one capability on the workspace-relative `path`.
 fn ask(context: &Context, path: &Utf8Path, capability: Capability) -> Result<(), FsAccessError> {
     match capability {
@@ -122,5 +102,4 @@ fn ask(context: &Context, path: &Utf8Path, capability: Capability) -> Result<(),
 }
 
 #[cfg(test)]
-#[path = "access_tests.rs"]
 mod tests;

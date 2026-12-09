@@ -21,10 +21,11 @@ use tokio::{
 };
 use tracing_subscriber::{layer::SubscriberExt as _, registry};
 
-use super::{super::recorded_tests::UsageCapture, *};
+use super::*;
 use crate::{
     error::StreamErrorKind,
     event::{EventPart, FinishReason},
+    provider::anthropic::acp::tests::test_support::UsageCapture,
 };
 
 fn prepared() -> PreparedRequest {
@@ -280,6 +281,7 @@ fn the_transcript_is_removed_after_the_request() {
         directory.path(),
         "jp-c123-otvo8",
         false,
+        None,
     )
     .unwrap();
     let path = transcript_path(directory.path(), artifact.session.unwrap());
@@ -301,6 +303,7 @@ fn the_transcript_names_its_session() {
         directory.path(),
         "jp-c123-otvo8",
         false,
+        None,
     )
     .unwrap();
     let session = artifact.session.unwrap();
@@ -323,6 +326,7 @@ fn a_kept_transcript_outlives_the_request() {
         directory.path(),
         "jp-c123-otvo8",
         true,
+        None,
     )
     .unwrap();
     let path = transcript_path(directory.path(), artifact.session.unwrap());
@@ -504,6 +508,16 @@ fn jp_tool_permissions_always_return_to_the_host() {
 }
 
 #[test]
+fn a_flagged_request_does_not_switch_models() {
+    let prepared = prepared();
+    let metadata = options::metadata(&prepared, &BTreeMap::new()).unwrap();
+    assert_eq!(
+        metadata["claudeCode"]["options"]["settings"]["switchModelsOnFlag"],
+        json!(false)
+    );
+}
+
+#[test]
 fn a_followup_error_does_not_replace_the_original_failure() {
     let state = Mutex::new(State::new("haiku".parse().unwrap(), iter::empty(), false));
     record_failure(&state, StreamError::other("Model unavailable."));
@@ -563,10 +577,7 @@ async fn quota_notification_survives_the_protocol_error_boundary() {
             },
             vec![],
             environment,
-            NativeArtifact {
-                session: None,
-                path: None,
-            },
+            NativeArtifact::resume(None),
             agent,
             sender,
         ),
@@ -581,6 +592,124 @@ async fn quota_notification_survives_the_protocol_error_boundary() {
     assert_eq!(error.quota_scope.as_deref(), Some("five_hour"));
     assert_eq!(error.quota_reset.unwrap().timestamp(), 1_783_080_000);
     assert!(receiver.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn a_refusal_fallback_closes_the_connection_with_a_refusal() {
+    // The adapter starts handing the response to the fallback model and never
+    // answers the prompt: only the refusal JP derives from the `fallback` block
+    // can end the attempt.
+    let (result, events) = refusal_fallback(false).await;
+    result.unwrap();
+    assert_eq!(events, vec![Event::Finished(FinishReason::Refused {
+        category: Some("cyber".into()),
+        explanation: Some("the provider suggested claude-opus-4-8 instead".into()),
+    })]);
+}
+
+#[tokio::test]
+async fn a_refusal_fallback_wins_over_a_prompt_answered_right_after_it() {
+    // A short fallback response can complete the `session/prompt` request
+    // before the driver processes the `stop` notification. Because JP ignores
+    // the fallback model's SDK result, `session/prompt` completing without
+    // `final_events` must not turn the refusal into a `MissingSdkResult` error.
+    let (result, events) = refusal_fallback(true).await;
+    result.unwrap();
+    assert_eq!(events, vec![Event::Finished(FinishReason::Refused {
+        category: Some("cyber".into()),
+        explanation: Some("the provider suggested claude-opus-4-8 instead".into()),
+    })]);
+}
+
+/// Drive a request that Claude Code hands to a fallback model.
+///
+/// When `answered` is true, the fallback response finishes and answers the
+/// prompt right after the `fallback` block; otherwise the prompt remains
+/// pending.
+/// Returns the `drive` result and the emitted non-keep-alive events.
+async fn refusal_fallback(answered: bool) -> (Result<(), Error>, Vec<Event>) {
+    let agent = scripted(move |method, params, notifier| async move {
+        match method.as_str() {
+            m if m == agent_method::INITIALIZE => Ok(json!({"protocolVersion": 1})),
+            m if m == agent_method::SESSION_NEW => {
+                notifier.auth("Claude Max");
+                Ok(json!({"sessionId": "11111111-1111-4111-8111-111111111111"}))
+            }
+            m if m == agent_method::SESSION_SET_CONFIG_OPTION => Ok(json!({
+                "configOptions": [{
+                    "id": params["configId"],
+                    "name": "Setting",
+                    "type": "select",
+                    "currentValue": params["value"],
+                    "options": [],
+                }],
+            })),
+            m if m == agent_method::SESSION_PROMPT => {
+                notifier.sdk(json!({"type": "stream_event", "event": {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "fallback",
+                        "from": {"model": "claude-opus-5"},
+                        "to": {"model": "claude-opus-4-8"},
+                        "trigger": {"type": "refusal", "category": "cyber"},
+                    },
+                }}));
+                notifier.sdk(json!({"type": "stream_event", "event": {
+                    "type": "content_block_start",
+                    "index": 1,
+                    "content_block": {"type": "text", "text": "FALLBACK ANSWER"},
+                }}));
+                if answered {
+                    notifier
+                        .sdk(json!({"type": "result", "subtype": "success", "is_error": false}));
+                    return Ok(json!({"stopReason": "end_turn"}));
+                }
+                future::pending::<()>().await;
+                unreachable!("the prompt never answers")
+            }
+            other => panic!("unexpected request: {other}"),
+        }
+    });
+    let prepared = prepared();
+    let environment = options::environment(&prepared, CachePolicy::Short);
+    let (sender, mut receiver) = mpsc::channel(16);
+    let result = timeout(
+        Duration::from_secs(5),
+        drive(
+            prepared,
+            QueryContext {
+                root: "/work/project".into(),
+                mcp_endpoint: None,
+                invocation: None,
+            },
+            vec![],
+            environment,
+            NativeArtifact {
+                session: None,
+                path: None,
+            },
+            agent,
+            sender,
+        ),
+    )
+    .await
+    .unwrap();
+
+    // The channel closes only once nothing from the connection holds a sender.
+    let events = timeout(Duration::from_secs(5), async {
+        let mut events = vec![];
+        while let Some(event) = receiver.recv().await {
+            let event = event.unwrap();
+            if event != Event::KeepAlive {
+                events.push(event);
+            }
+        }
+        events
+    })
+    .await
+    .expect("the event channel outlived the connection");
+    (result, events)
 }
 
 /// Drive a request against a scripted adapter that optionally emits `report`
@@ -628,10 +757,7 @@ async fn prompt_failed_after(report: Option<Value>) -> (Error, Vec<Event>) {
             },
             vec![],
             environment,
-            NativeArtifact {
-                session: None,
-                path: None,
-            },
+            NativeArtifact::resume(None),
             agent,
             sender,
         ),
@@ -695,7 +821,14 @@ async fn runtime_model_rejection_preserves_its_classification() {
             m if m == agent_method::SESSION_LOAD => Ok(json!({})),
             m if m == agent_method::SESSION_SET_CONFIG_OPTION => {
                 assert_eq!(params["configId"], "model");
-                Err(RpcError::invalid_params().data("Unknown model on this account."))
+                Err(RpcError {
+                    // JSON-RPC's "invalid params": the rejection the adapter sends for a
+                    // model the account cannot use.
+                    code: -32602,
+                    message: "Invalid params".into(),
+                    data: None,
+                }
+                .data("Unknown model on this account."))
             }
             other => panic!("unexpected request: {other}"),
         }
@@ -715,10 +848,9 @@ async fn runtime_model_rejection_preserves_its_classification() {
             },
             vec![],
             environment,
-            NativeArtifact {
-                session: Some(Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap()),
-                path: None,
-            },
+            NativeArtifact::resume(Some(
+                Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap(),
+            )),
             agent,
             sender,
         ),
@@ -779,10 +911,9 @@ async fn a_rate_limited_model_selection_exhausts_the_subscription_for_that_famil
             },
             vec![],
             environment,
-            NativeArtifact {
-                session: Some(Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap()),
-                path: None,
-            },
+            NativeArtifact::resume(Some(
+                Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap(),
+            )),
             agent,
             sender,
         ),
@@ -843,6 +974,36 @@ fn a_429_in_the_error_data_is_a_rate_limited_model() {
         RpcError::internal_error().data(json!({"details": "Model 'foobarbaz' not found"}));
     assert!(!refuses_rate_limited_model(&missing));
     assert!(!refuses_rate_limited_model(&RpcError::internal_error()));
+}
+
+// Claude Code probes the model when selecting it, so an overloaded API refuses
+// the selection; the same credential can select it once the API recovers.
+#[test]
+fn a_server_error_at_model_selection_is_retried_on_the_same_credential() {
+    for details in [
+        "API error: 529 Overloaded · model not changed",
+        "API error: 500 Internal server error · model not changed",
+        "API error: 503 Service unavailable · model not changed",
+    ] {
+        let refused = RpcError::internal_error().data(json!({"details": details}));
+        let error = model_selection_failure(&"claude-fable-5-2".parse().unwrap(), refused);
+
+        assert_eq!(error.kind, StreamErrorKind::Transient, "{details}");
+        assert!(error.is_retryable(), "{details}");
+        assert!(!error.needs_credential_switch(), "{details}");
+    }
+}
+
+#[test]
+fn a_client_error_at_model_selection_is_not_retried() {
+    let refused = RpcError::internal_error().data(json!({
+        "details": "API error: 400 Invalid request · model not changed",
+    }));
+
+    let error = model_selection_failure(&"claude-fable-5-2".parse().unwrap(), refused);
+
+    assert_eq!(error.kind, StreamErrorKind::Other);
+    assert!(!error.is_retryable());
 }
 
 #[test]
@@ -995,10 +1156,7 @@ fn liveness_fixture(arguments: bool) -> LivenessFixture {
         },
         vec!["lookup".into()],
         environment,
-        NativeArtifact {
-            session: None,
-            path: None,
-        },
+        NativeArtifact::resume(None),
         agent,
         sender,
     ));
@@ -1067,10 +1225,9 @@ async fn real_protocol_driver_loads_history_and_emits_only_live_output() {
     let prepared = prepared();
     let environment = options::environment(&prepared, CachePolicy::Short);
     let (sender, mut receiver) = mpsc::channel(16);
-    let artifact = NativeArtifact {
-        session: Some(Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap()),
-        path: None,
-    };
+    let artifact = NativeArtifact::resume(Some(
+        Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap(),
+    ));
     let capture = UsageCapture::default();
     let subscriber = registry().with(capture.clone());
     timeout(

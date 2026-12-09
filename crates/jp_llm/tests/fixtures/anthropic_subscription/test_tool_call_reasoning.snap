@@ -7,9 +7,22 @@ expression: v
         Flushed(
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
+                kind: ChatResponse(
+                    Reasoning {
+                        reasoning: "I need to pass a value for \"bar\", and the only allowed option is \"foo\", so I'll set that. The \"foo\" parameter defaults to \"foo\" anyway, so I can just make the call.\n\n",
+                    },
+                ),
+                metadata: {
+                    "anthropic_thinking_signature": String("CAQSlAYKEAgUGAI4AUIIdGhpbmtpbmcSDAg3zTxUX2KIJaD9KRoMpv1G/sVHgI0y1bOIIjCqocCQlTBZ+S0/xk3Rw3wcfoecR6myHy9npf/QxsS3DHpwT2kedB6Qv7bjYhsR5jcqsQUDbIRqJfsIe8NDsq3Kjmx1owqn/2lVEgkvcVZGRnnj1VWz3g9FrBiikkfSQ8nx6jFEHpIWkQgwrnQd3HRbiXTKnHyTEL8f/b13+MI+4V2ZZInWPa/fKwroJgLWUVzpoOBb8jk1UysCQ1Dz+mvttQVdFU1mr4dfWJGDBf87ncwSoThWsUdwdRvc4k5GaYA1tOPhCZCZoJbtLJ8H3kCQ80BaYoehVF6lUaiqT6n863Yoc+taJ4LauAjjIFMAaLQn9lVpUyqorGF4YEyTcJI9bRDYaPqkOwNP1zBQgVu8r0uZXX3Zi1v8jBgzAxvwV1YBEqT3HI0j8GT/dXQ5Yj3eaU8qU1W95/i2jEWgr0vuhhFEkVwxH+OCu01cLNagv9b6kkVEi/EGLtsbhbk4hBlTgo9bAkDrR4xbudi4RsOz0P/oyAtl34BapLVhxb/TojDhHptr0Y2lOHKwUDl++rMK9nox1m8Iaa52fq7PZjUr9XVdGHpYWEBZEdUGCVqTjPfXnsaYRGc0AnnTElxKS28hlAIQnzFCoMi7w6uH9+PJWL11fc5V+rlGVyiCkFq+1m9lCDGj8HU+wIMhl1c3M9+EpkE297c4uzUBmrCfgg2QCxb/VO7HhKeGQghrOe2GCL/hwpRbSxns8nxCXeP7MhfdJ8kKpbzpt/ay2HDr71hUR6oEOZitzBxWuNcXF2E/yBTXMupScq4nXl2JFqYTR1AiTD3RLeFRMf4qmcQKz02fPEnVqjh8kPJ0b1QA/X56HgRhsP2PUnag/9ArdlH1vE3n7haIW/6djSQXaZbouLbXjDjCHANHQcjOiH57VG/JFyCxAvO6fdy2guA0kkmHRr1lO34/1kFaF47q6Tb+9PRiBcGmsbNF0C2911wYTOTS6ak6yD5KrT2kddGBBJF57nWi7ljNJBgB"),
+                },
+            },
+        ),
+        Flushed(
+            ConversationEvent {
+                timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01Nvfzu6jzSmh1KxL5hafxJa",
+                        id: "toolu_01LS86poneLmyUfuctqqKzmk",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),

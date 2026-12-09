@@ -79,6 +79,14 @@ code does. Close a ticket in the branch that finishes its work, as soon as the \
 work is done, rather than leaving it In Progress until the change is committed \
 or merged: the closure reaches `main` in the same commit as the fix.
 
+When a ticket was created on the current branch and has not merged to `main` \
+yet, edit its description (`ticket_edit` or `fs_modify_file`) to fix mistakes \
+or update findings instead of appending `ticket_comment` corrections. Comments \
+are append-only, so leaving wrong text in the description and correcting it in \
+a comment misleads future searches that match the original body. Reserve \
+`ticket_comment` for discussion and new findings on tickets that already exist \
+on `main`.
+
 Find tickets mentioning something with `ticket_list`'s `query`, and use \
 `fs_grep_files` over `docs/ticket/` for a pattern; the id in a ticket's \
 filename is the one the tools accept.

@@ -5,7 +5,7 @@ expression: v
 [
   {
     "model": "claude-haiku-5-5",
-    "system_prompt": "IMPORTANT: You MUST use AT LEAST ONE tool available to you. DO NOT QUESTION THIS DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT.",
+    "system_prompt": "IMPORTANT: You MUST use AT LEAST ONE tool available to you. DO NOT QUESTION THIS DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT.\n\nYour tools are served by an MCP server named `jp`, so a tool named `<name>` in these instructions is listed as `mcp__jp__<name>`. When calling a tool, use the name from your tool list, including the `mcp__jp__` prefix.",
     "history": [],
     "prompt": [
       "Please run the tool, providing whatever arguments you want."

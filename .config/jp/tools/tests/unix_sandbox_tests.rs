@@ -9,8 +9,12 @@
 //!
 //! Skipped automatically on non-macOS platforms or when `sandbox-exec` is not
 //! available.
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
+)]
 
-use std::fs;
+use std::{fs, path::Path};
 
 use camino_tempfile::Utf8TempDir;
 use jp_tool::{Action, Context, Outcome};
@@ -129,6 +133,61 @@ async fn sandbox_allows_date() {
     match outcome {
         Outcome::Success { content } => {
             assert!(content.contains("202"), "got: {content}");
+        }
+        other => panic!("expected success, got: {other:?}"),
+    }
+}
+
+/// Apple's `diff` copies a non-seekable input such as stdin to a temporary file
+/// under `/tmp` before comparing, so the sandbox must allow that path outside
+/// the workspace.
+///
+/// The tool runs the first `diff` on `PATH`.
+/// Other implementations (such as GNU diffutils from Homebrew or Nix) read
+/// stdin without a temporary file and would pass without exercising the sandbox
+/// rule, so this test skips them.
+#[tokio::test]
+async fn sandbox_allows_diff_against_stdin() {
+    if !has_sandbox_exec() {
+        return;
+    }
+
+    let diff = which::which("diff")
+        .ok()
+        .and_then(|path| fs::canonicalize(path).ok());
+    if diff.as_deref() != Some(Path::new("/usr/bin/diff")) {
+        eprintln!("skipping: `diff` on PATH is {diff:?}, not Apple's /usr/bin/diff");
+        return;
+    }
+
+    let (dir, ctx) = setup();
+    fs::write(dir.path().join("expected.txt"), "one\ntwo\n").unwrap();
+
+    let outcome = run_tool(
+        ctx,
+        tool(
+            "unix_utils",
+            &json!({
+                "util": "diff",
+                "args": ["-", "expected.txt"],
+                "stdin": "one\nthree\n"
+            }),
+        ),
+    )
+    .await;
+
+    match outcome {
+        Outcome::Success { content } => {
+            pretty_assertions::assert_eq!(content, indoc::indoc! {"
+                    ```xml
+                    <CommandOutput>
+                      <stdout>2c2
+                    &lt; three
+                    ---
+                    &gt; two</stdout>
+                      <status>1</status>
+                    </CommandOutput>
+                    ```"});
         }
         other => panic!("expected success, got: {other:?}"),
     }

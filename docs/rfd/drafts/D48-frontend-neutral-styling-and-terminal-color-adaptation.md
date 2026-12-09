@@ -31,9 +31,11 @@ JP conflates three distinct concerns:
 
 Conflating these concerns causes two user-visible bugs:
 
-- Inline code is unreadable on light terminals.
-  `jp_md` sets a dark background for inline code while inheriting the terminal's
-  black foreground, producing black text on a near-black background.
+- Code is drawn for a dark terminal.
+  `jp_md` takes the colors of code from a dark syntax theme whatever the
+  terminal's background is.
+  On a light terminal, both display modes ([RFD 084]) draw code as dark spans
+  and bands, readable but the wrong way round for the terminal.
 - Syntax-highlighted output breaks in 256-color terminals.
   Multiple components emit `38;2;r;g;b` and `48;2;r;g;b` truecolor sequences
   without checking what the terminal supports.
@@ -57,8 +59,8 @@ Separating these responsibilities establishes a clear boundary:
 By default, JP adapts to both light backgrounds and 256-color terminals.
 In Apple Terminal (`TERM=xterm-256color`), JP downgrades colors to the 256-color
 palette instead of emitting raw truecolor sequences.
-On a light terminal, inline code uses a readable foreground and background pair
-instead of setting a dark background over the terminal's default text color.
+On a light terminal, code takes its colors from the light theme, and no element
+sets a dark background over the terminal's default text color.
 
 Users can override terminal capability and theme selection:
 
@@ -76,10 +78,10 @@ light = "gruvbox-light"
 Visual styles are configured under `elements` tables by semantic scope:
 
 ```toml
-[style.markdown.elements.inline_code.body]
+[style.markdown.elements.inline_code]
 bg = "base01"
 
-[style.markdown.elements.inline_code.delim]
+[style.markdown.elements.blockquote.marker]
 fg = "base04"
 
 [style.tool_call.elements.function_name]
@@ -105,7 +107,7 @@ A new pure `jp_style` crate owns the frontend-neutral vocabulary:
 - `Color`: palette role, ANSI-256 index, 24-bit RGB, terminal default, or
   inherit.
 - `Palette`: base16-style roles such as `base00` through `base0F`.
-- `Scope`: stable semantic paths such as `markdown.inline_code.body` and
+- `Scope`: stable semantic paths such as `markdown.inline_code` and
   `tool_call.function_name`.
 - Stylesheet resolution from scope plus theme to a `Style` value.
 
@@ -262,17 +264,28 @@ through the normal path, it simply loses the redraw.
 
 ### Relationship to RFD 084
 
-[RFD 084] defines configurable markdown element coloring inside `jp_md`.
+[RFD 084] defines the display modes of terminal markdown and the styling of its
+elements inside `jp_md`, and it is implemented.
+`jp_md::style` holds `Style` and `MarkdownStyleSheet`, `jp_md` resolves one
+preset per display mode with the user's `style.markdown.elements.*` on top, and
+`fg` and `bg` take an ANSI-256 index, a named ANSI color, a hex RGB value, the
+terminal default, or inherit.
 This RFD preserves that model while adjusting the crate boundaries:
 
 - `jp_md` resolves markdown element scopes, where the markdown AST context is
   available.
-- `jp_md` emits canonical terminal styles for the CLI, while `jp_printer` adapts
-  color depth to the target terminal.
-- `jp_style` owns shared style types and palettes, whereas `syntect::Theme`
-  stays in `jp_md`.
-- Config loading maps the deprecated `style.inline_code.background` key to
-  `style.markdown.elements.inline_code.body.bg`.
+- `jp_md` emits the colors its stylesheet resolves to, 24-bit or
+  palette-indexed, while `jp_printer` adapts color depth to the target terminal.
+- `jp_style` owns the shared style types, which move out of `jp_md::style`, and
+  palettes, whereas `syntect::Theme` stays in `jp_md`.
+- Palette roles join the values `fg` and `bg` accept.
+- `style.inline_code.background` is gone: RFD 084 replaced it with
+  `style.markdown.elements.inline_code.bg`, and rewrites it only in stored
+  conversations.
+- RFD 084's presets color headings and links by the terminal's own palette
+  entries and derive the colors of code from the syntax theme.
+  How palette roles replace or feed those colors is open (see Risks and Open
+  Questions).
 
 ## Drawbacks
 
@@ -294,8 +307,10 @@ This RFD preserves that model while adjusting the crate boundaries:
 ### Set an inline-code foreground only
 
 Setting an explicit foreground color whenever inline code sets a background
-would fix the immediate readability bug on light terminals, but it leaves
-256-color terminals broken and keeps one-off style configuration in place.
+fixes the immediate readability bug on light terminals, and [RFD 084] does so in
+both display modes.
+It leaves code drawn in a dark theme's colors on a light terminal, and 256-color
+terminals broken.
 
 ### Emit ANSI 256 colors everywhere
 
@@ -306,7 +321,7 @@ readability or frontend-neutral styling.
 ### Put scope resolution in `jp_printer`
 
 `jp_printer` receives raw bytes rather than semantic nodes; by the time output
-reaches the sink, `markdown.inline_code.body` and `tool_call.function_name` are
+reaches the sink, `markdown.inline_code` and `tool_call.function_name` are
 indistinguishable SGR sequences.
 Resolving scopes in the sink would require every caller to tag each write with
 its scope, making correctness depend on call-site discipline.
@@ -352,10 +367,19 @@ JP.
   conversation deltas.
   Both keys must remain supported as aliases before being removed from the
   schema.
+  [RFD 084] removed the first, rewriting it to
+  `style.markdown.elements.inline_code.bg` in stored conversations only;
+  `style.markdown.theme` has no alias yet.
 - **Scope naming**: Markdown scopes follow [RFD 084], whereas CLI chrome scopes
   should start with a minimal set covering elements JP already renders.
 - **Bootstrap output**: Errors emitted before configuration loads remain
   unthemed, using plain text or minimal ANSI that is readable on any terminal.
+- **Palette roles and [RFD 084]'s presets**: RFD 084 ships one preset per
+  display mode.
+  Both color headings and links by the terminal's own palette entries, which
+  already follow the terminal's color scheme, and derive the colors of code from
+  the syntax theme.
+  How palette roles replace or feed those colors is undecided.
 
 ## Implementation Plan
 
@@ -376,26 +400,27 @@ JP.
 This phase fixes truecolor output in 256-color terminals and can merge before
 `jp_style` exists.
 
-### Phase 2: Inline-code readability
+### Phase 2: Code readability
 
 - Pass the resolved `ColorScheme` to the CLI markdown renderer in `jp_md`.
 - Ensure default styles that set a background color also set a foreground color
   (or omit the background) when `ColorScheme` is unknown.
-- Add snapshot tests for inline code under light and unknown color schemes.
+  [RFD 084]'s code already does, inline and in a block, in both display modes.
+- Add snapshot tests for inline code and code blocks under light and unknown
+  color schemes.
 
-This phase fixes the black-on-dark inline-code failure.
+This phase fixes black-on-dark code on light terminals.
 
 ### Phase 3: Shared style model and markdown elements
 
-- Add `jp_style` with `Style`, `Color`, `Palette`, `Scope`, and stylesheet
-  resolution.
-- Align [RFD 084]'s markdown element tree with `jp_style`.
+- Add `jp_style` with `Palette`, `Scope`, and stylesheet resolution, and move
+  `Style` into it from `jp_md::style` and `Color` from `jp_term::color`, where
+  [RFD 084] put them.
+- Align [RFD 084]'s markdown element tree and its two presets with `jp_style`.
 - Keep `syntect::Theme` selection in `jp_md` or CLI formatter construction
   rather than `jp_style`.
-- Replace the standalone inline-code background setting with
-  `style.markdown.elements.inline_code.body.bg`.
-- Add config aliases for `style.inline_code.background` and
-  `style.markdown.theme`.
+- Move `style.markdown.theme` to its new key, handling stored conversations the
+  way [RFD 084] handled `style.inline_code.background`.
 
 This phase depends on Phase 2.
 
@@ -422,7 +447,7 @@ native frontend requires shared rendering.
   color decisions.
 - [RFD 075]: tool sandbox and access policy.
   This RFD only defines the terminal sink's default escape handling.
-- [RFD 084]: configurable markdown element coloring.
+- [RFD 084]: markdown display modes and element styling.
   This RFD reuses the markdown scope direction and moves shared style values
   into `jp_style`.
 - [RFD 096]: terminal output sanitization for untrusted content, which sanitizes
@@ -434,6 +459,6 @@ native frontend requires shared rendering.
 [RFD 004]: ../004-streaming-markdown-parser-and-terminal-renderer-in-jp_md.md
 [RFD 048]: ../048-four-channel-output-model.md
 [RFD 075]: ../075-tool-sandbox-and-access-policy.md
-[RFD 084]: ../084-configurable-markdown-element-coloring.md
+[RFD 084]: ../084-markdown-display-modes-and-element-styling.md
 [RFD 096]: ../096-terminal-output-sanitization-for-untrusted-content.md
 [color256]: https://gist.github.com/jake-stewart/0a8ea46159a7da2c808e5be2177e1783

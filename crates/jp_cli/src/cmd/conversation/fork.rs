@@ -4,6 +4,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use jp_conversation::{ConversationId, ConversationStream, Error as ConversationError};
 use jp_inquire::prompt::TerminalPromptBackend;
 use jp_printer::Printer;
+use jp_process::SystemProcessRunner;
 use jp_storage::backend::Projection;
 use jp_workspace::{ConversationHandle, ConversationLock, ConversationMut};
 use serde_json::Value;
@@ -290,6 +291,7 @@ pub(crate) async fn fork_conversation(
         ctx.term.interactive,
         &ctx.printer,
         &prompts,
+        Arc::new(SystemProcessRunner),
     )
     .automatic(Trigger::Fork)
     .await?;

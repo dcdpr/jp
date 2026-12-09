@@ -246,15 +246,6 @@ impl Slot {
     }
 }
 
-#[cfg(all(test, unix))]
-impl Slot {
-    /// A slot with a fixed name, so a test's paths do not depend on the
-    /// environment or on which conversation ran it.
-    pub(crate) fn fixed(name: &str) -> Slot {
-        Slot(name.to_owned())
-    }
-}
-
 impl std::fmt::Display for Slot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
@@ -486,6 +477,6 @@ pub(crate) fn pid_is_alive(_pid: u32) -> bool {
     true
 }
 
-#[cfg(all(test, unix))]
-#[path = "session_tests.rs"]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;

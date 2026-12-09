@@ -9,7 +9,7 @@
 - **Label**: type=task
 
 The shared recorded suite (`provider::tests::*_subscription::*` in
-`crates/jp_llm/src/provider_tests.rs`) has no Anthropic subscription route.
+`crates/jp_llm/src/provider/tests.rs`) has no Anthropic subscription route.
 T-19mv6rh removed the direct flow, which sent stored Claude Pro/Max tokens
 straight to the Messages API, and with it `SubscriptionTestRoute` and the
 cassettes under `tests/fixtures/anthropic_subscription/`.
@@ -75,3 +75,13 @@ All 15 Anthropic subscription cases recorded through ACP and replay.
 temp directory it ran in (`/private/var/folders/…/T/jp-agent-recording`);
 recordings now run from `/tmp/jp-agent-recording` and the guard rejects the
 per-user temp directory, so re-recording that one case clears it.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T14:56:32Z
+
+While this branch was open, `main` added two checklist items here: multi-turn
+cases asserting cross-turn cache reads, and recording what Claude Code sends to
+Anthropic.
+This ticket closed without them, so they are T-1zkg6gm and T-1zkg6gn.

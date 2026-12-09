@@ -1,5 +1,6 @@
 use std::{collections::HashMap, env, fs, sync::Arc, time::Duration};
 
+use assert_matches::assert_matches;
 use camino_tempfile::tempdir;
 use chrono::Utc;
 use datetime_literal::datetime;
@@ -1415,9 +1416,9 @@ fn test_unarchive_refuses_a_conversation_another_process_holds() {
     ws.archive_conversation(ws.test_lock(h).into_mut()).unwrap();
 
     let held = fs.try_lock(&id.to_string(), None).unwrap().unwrap();
-    assert_eq!(
+    assert_matches!(
         ws.unarchive_conversation(&id).unwrap_err(),
-        Error::LockFailed(id.to_string())
+        Error::LockFailed(locked) if locked == id.to_string()
     );
     assert!(ws.acquire_conversation(&id).is_err());
     assert_eq!(ws.archived_conversations().count(), 1);
@@ -1571,9 +1572,9 @@ fn open_errors_when_no_store_exists_above_dir() {
     let dir = tmp.path().join("not-a-workspace");
     fs::create_dir_all(&dir).unwrap();
 
-    assert_eq!(
+    assert_matches!(
         Workspace::open_inner(&dir, ".jp-no-such-store", Access::ReadWrite).unwrap_err(),
-        Error::WorkspaceNotFound(dir)
+        Error::WorkspaceNotFound(searched) if searched == dir
     );
 }
 

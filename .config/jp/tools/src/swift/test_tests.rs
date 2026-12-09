@@ -3,21 +3,11 @@ use std::fs;
 use camino::Utf8PathBuf;
 use camino_tempfile::tempdir;
 use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
-use jp_tool::{Action, Context};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
-use super::{super::error_message, *};
-
-fn ctx() -> Context {
-    Context {
-        root: "/repo".into(),
-        action: Action::Run,
-        access: None,
-        workspace_id: "test".into(),
-        conversation_id: "test".into(),
-    }
-}
+use super::*;
+use crate::{swift::tests::test_support::ctx, tests::test_support::context};
 
 /// A swift-testing summary line, verbatim from a real run.
 ///
@@ -142,7 +132,9 @@ fn the_ui_target_points_at_the_other_tool() {
     // cost a minute to say no.
     let runner = MockProcessRunner::never_called();
 
-    let message = error_message(swift_test_impl(&ctx(), &[], Some("ui"), &runner).unwrap());
+    let message = swift_test_impl(&ctx(), &[], Some("ui"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(message.contains("swift_test_ui"), "got: {message}");
 }
@@ -164,7 +156,9 @@ fn keeps_the_message_under_a_recorded_issue() {
             status: ExitCode::from_code(1),
         });
 
-    let message = error_message(swift_test_impl(&ctx(), &[], Some("app"), &runner).unwrap());
+    let message = swift_test_impl(&ctx(), &[], Some("app"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(message.contains("recorded an issue"), "got: {message}");
     assert!(
@@ -242,15 +236,14 @@ fn a_filter_matching_nothing_in_one_target_fails_the_run() {
         .expect("swift")
         .returns_success("Test run with 0 tests passed after 0.001 seconds.");
 
-    let message = error_message(
-        swift_test_impl(
-            &ctx(),
-            &["WorkspaceReaderTests".to_owned()],
-            Some("drive"),
-            &runner,
-        )
-        .unwrap(),
-    );
+    let message = swift_test_impl(
+        &ctx(),
+        &["WorkspaceReaderTests".to_owned()],
+        Some("drive"),
+        &runner,
+    )
+    .unwrap()
+    .unwrap_error_message();
 
     assert!(message.contains("no test ran"), "got: {message}");
     assert!(
@@ -268,9 +261,9 @@ fn an_xctest_zero_count_alone_is_not_a_pass() {
         .expect("xcodebuild")
         .returns_success(format!("{XCTEST_ZERO}\n** TEST SUCCEEDED **"));
 
-    let message = error_message(
-        swift_test_impl(&ctx(), &["NoSuchSuite".to_owned()], Some("app"), &runner).unwrap(),
-    );
+    let message = swift_test_impl(&ctx(), &["NoSuchSuite".to_owned()], Some("app"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(message.contains("no test ran"), "got: {message}");
 }
@@ -299,9 +292,9 @@ fn a_run_with_no_summary_is_not_a_pass() {
         .expect("xcodebuild")
         .returns_success("Testing started\nnote: something unrelated");
 
-    let message = error_message(
-        swift_test_impl(&ctx(), &["NoSuchSuite".to_owned()], Some("app"), &runner).unwrap(),
-    );
+    let message = swift_test_impl(&ctx(), &["NoSuchSuite".to_owned()], Some("app"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(message.contains("no test ran"), "got: {message}");
 }
@@ -351,7 +344,9 @@ fn reports_failing_tests() {
             status: ExitCode::from_code(65),
         });
 
-    let message = error_message(swift_test_impl(&ctx(), &[], Some("app"), &runner).unwrap());
+    let message = swift_test_impl(&ctx(), &[], Some("app"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert_eq!(
         message,
@@ -371,7 +366,9 @@ fn names_the_target_that_failed() {
             status: ExitCode::from_code(1),
         });
 
-    let message = error_message(swift_test_impl(&ctx(), &[], Some("drive"), &runner).unwrap());
+    let message = swift_test_impl(&ctx(), &[], Some("drive"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(
         message.starts_with("DriveKit tests failed:"),
@@ -394,7 +391,9 @@ fn names_a_crash_rather_than_dumping_the_log() {
             status: ExitCode::from_code(1),
         });
 
-    let message = error_message(swift_test_impl(&ctx(), &[], Some("drive"), &runner).unwrap());
+    let message = swift_test_impl(&ctx(), &[], Some("drive"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert_eq!(
         message,
@@ -420,7 +419,9 @@ fn shows_the_end_of_an_unrecognizable_failure() {
             status: ExitCode::from_code(1),
         });
 
-    let message = error_message(swift_test_impl(&ctx(), &[], Some("drive"), &runner).unwrap());
+    let message = swift_test_impl(&ctx(), &[], Some("drive"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(
         message.contains("the run died rather than failing"),
@@ -451,7 +452,9 @@ fn reports_the_failing_test_and_the_summary() {
             status: ExitCode::from_code(65),
         });
 
-    let message = error_message(swift_test_impl(&ctx(), &[], Some("app"), &runner).unwrap());
+    let message = swift_test_impl(&ctx(), &[], Some("app"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert_eq!(
         message,
@@ -473,7 +476,9 @@ fn a_package_failure_stops_before_the_app_build() {
             status: ExitCode::from_code(1),
         });
 
-    let message = error_message(swift_test_impl(&ctx(), &[], None, &runner).unwrap());
+    let message = swift_test_impl(&ctx(), &[], None, &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(
         message.starts_with("DriveKit tests failed:"),
@@ -529,15 +534,14 @@ fn a_driver_name_matching_nothing_beside_one_that_matched_fails() {
         .expect("swift")
         .returns_success("Test run with 0 tests passed after 0.001 seconds.");
 
-    let message = error_message(
-        swift_test_impl(
-            &ctx(),
-            &["Tree".to_owned(), "Typo".to_owned()],
-            Some("drive"),
-            &runner,
-        )
-        .unwrap(),
-    );
+    let message = swift_test_impl(
+        &ctx(),
+        &["Tree".to_owned(), "Typo".to_owned()],
+        Some("drive"),
+        &runner,
+    )
+    .unwrap()
+    .unwrap_error_message();
 
     assert!(
         message.starts_with("DriveKit `Typo` exited successfully but reported no test summary"),
@@ -579,13 +583,6 @@ fn app_run_recording(root: Utf8PathBuf, executed: &[&str]) -> MockProcessRunner 
     })
 }
 
-fn ctx_in(root: &Utf8PathBuf) -> Context {
-    Context {
-        root: root.clone(),
-        ..ctx()
-    }
-}
-
 /// Several names reach `xcodebuild` as one selector each in a single run, and
 /// the run writes a result bundle so the names can be checked against it.
 #[test]
@@ -598,7 +595,7 @@ fn several_app_names_run_together_and_are_checked() {
     ]);
 
     let result = swift_test_impl(
-        &ctx_in(&root),
+        &context(&root),
         &["WorkspaceReaderTests".to_owned(), "ThemeTests".to_owned()],
         Some("app"),
         &runner,
@@ -638,15 +635,14 @@ fn an_app_name_missing_from_the_result_bundle_fails_the_run() {
     let root = dir.path().to_owned();
     let runner = app_run_recording(root.clone(), &["WorkspaceReaderTests/opens()"]);
 
-    let message = error_message(
-        swift_test_impl(
-            &ctx_in(&root),
-            &["WorkspaceReaderTests".to_owned(), "NoSuchSuite".to_owned()],
-            Some("app"),
-            &runner,
-        )
-        .unwrap(),
-    );
+    let message = swift_test_impl(
+        &context(&root),
+        &["WorkspaceReaderTests".to_owned(), "NoSuchSuite".to_owned()],
+        Some("app"),
+        &runner,
+    )
+    .unwrap()
+    .unwrap_error_message();
 
     assert_eq!(
         message,
@@ -667,7 +663,9 @@ fn stops_when_the_library_fails_to_build() {
         .expect("just")
         .returns_error("error: could not compile `jp_ffi`");
 
-    let message = error_message(swift_test_impl(&ctx(), &[], Some("app"), &runner).unwrap());
+    let message = swift_test_impl(&ctx(), &[], Some("app"), &runner)
+        .unwrap()
+        .unwrap_error_message();
 
     assert!(
         message.starts_with("Building `jp_ffi` failed:"),
