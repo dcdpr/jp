@@ -105,11 +105,9 @@ fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
             marker: dim,
             body: colored(theme_blockquote_fg(theme).map(ElementColor::Color)),
         },
+        // The renderer underlines a label only when it is a hyperlink.
         link: LinkStyles {
-            label: Style {
-                underline: Some(true),
-                ..colored(Some(ElementColor::Color(BLUE)))
-            },
+            label: colored(Some(ElementColor::Color(BLUE))),
             url: dim,
         },
         thematic_break: dim,

@@ -29,6 +29,7 @@ use comrak::nodes::{NodeValue, TableAlignment};
 use jp_term::{
     ansi::{self, AnsiState, RESET, Segment},
     background::{BackgroundFill, DefaultBackground},
+    osc::{self, HYPERLINK_END},
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
@@ -702,8 +703,8 @@ fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
 /// Words are split at space boundaries; a single word longer than `max_width`
 /// is hard-broken at the character level.
 ///
-/// ANSI escape state is properly closed at each line break and re-opened on the
-/// continuation line.
+/// ANSI escape state, a hyperlink included, is closed at each line break and
+/// re-opened on the continuation line.
 fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
     if max_width == 0 || ansi::visual_width(content) <= max_width {
         return vec![content.to_string()];
@@ -713,7 +714,7 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
     let mut current = String::new();
 
     // State committed to `current` — updated only when a word is flushed.
-    let mut state = AnsiState::default();
+    let mut state = CarriedState::default();
 
     // Accumulate the current word (visible chars + interspersed ANSI).
     let mut word = String::new();
@@ -775,7 +776,7 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
 fn flush_word(
     lines: &mut Vec<String>,
     current: &mut String,
-    state: &mut AnsiState,
+    state: &mut CarriedState,
     word: &str,
     max_width: usize,
 ) {
@@ -823,13 +824,61 @@ fn flush_word(
     hard_break_into(lines, current, state, word, max_width);
 }
 
-/// Close the current line: emit a reset if ANSI state is active, then push the
-/// line and prepare `current` for the next line.
-fn finalize_line(lines: &mut Vec<String>, current: &mut String, state: &AnsiState) {
-    if state.is_active() {
-        current.push_str(RESET);
-    }
+/// Close the current line: end what `state` has open, then push the line and
+/// prepare `current` for the next line.
+fn finalize_line(lines: &mut Vec<String>, current: &mut String, state: &CarriedState) {
+    current.push_str(&state.close_sequence());
     lines.push(std::mem::take(current));
+}
+
+/// The escape state a wrapped cell carries from one line to the next.
+#[derive(Default)]
+struct CarriedState {
+    /// The SGR attributes in effect.
+    attrs: AnsiState,
+
+    /// The start sequence of the hyperlink the text is inside, if any.
+    link: Option<String>,
+}
+
+impl CarriedState {
+    /// Track the effect of a single escape.
+    fn update(&mut self, escape: &str) {
+        let _affects_background = self.attrs.update(escape);
+        self.link = osc::hyperlink_after(escape, self.link.take());
+    }
+
+    /// Track the effect of every escape in `s`.
+    fn update_from_str(&mut self, s: &str) {
+        for segment in ansi::segments(s) {
+            if let Segment::Escape(escape) = segment {
+                self.update(escape);
+            }
+        }
+    }
+
+    /// The escapes that end the hyperlink and reset the attributes at the end
+    /// of a line, so neither runs into the cell padding or the border.
+    fn close_sequence(&self) -> String {
+        let mut close = String::new();
+        if self.link.is_some() {
+            close.push_str(HYPERLINK_END);
+        }
+        if self.attrs.is_active() {
+            close.push_str(RESET);
+        }
+        close
+    }
+
+    /// The escapes that open the attributes and the hyperlink again on the next
+    /// line.
+    fn restore_sequence(&self) -> String {
+        let mut restore = self.attrs.restore_sequence();
+        if let Some(link) = &self.link {
+            restore.push_str(link);
+        }
+        restore
+    }
 }
 
 /// Hard-break a word that exceeds `max_width` across multiple lines, preserving
@@ -843,7 +892,7 @@ fn finalize_line(lines: &mut Vec<String>, current: &mut String, state: &AnsiStat
 fn hard_break_into(
     lines: &mut Vec<String>,
     current: &mut String,
-    state: &mut AnsiState,
+    state: &mut CarriedState,
     word: &str,
     max_width: usize,
 ) {

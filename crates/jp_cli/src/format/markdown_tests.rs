@@ -20,6 +20,41 @@ fn fg(index: u8) -> Style {
 }
 
 #[test]
+fn hyperlinks_follow_the_terminal_unless_configured() {
+    let with = |hyperlink: Option<Hyperlink>| {
+        let mut elements = elements();
+        elements.link.hyperlink = hyperlink;
+        markdown(elements)
+    };
+
+    // Unset is `auto`.
+    assert_eq!(hyperlinks(&with(None), true), Hyperlinks::ShowUrl);
+    assert_eq!(hyperlinks(&with(None), false), Hyperlinks::Off);
+    assert_eq!(
+        hyperlinks(&with(Some(Hyperlink::Auto)), true),
+        Hyperlinks::ShowUrl
+    );
+    assert_eq!(
+        hyperlinks(&with(Some(Hyperlink::Auto)), false),
+        Hyperlinks::Off
+    );
+
+    // An explicit choice holds whatever the terminal is detected as.
+    assert_eq!(
+        hyperlinks(&with(Some(Hyperlink::Off)), true),
+        Hyperlinks::Off
+    );
+    assert_eq!(
+        hyperlinks(&with(Some(Hyperlink::Osc8Safe)), false),
+        Hyperlinks::ShowUrl
+    );
+    assert_eq!(
+        hyperlinks(&with(Some(Hyperlink::Osc8)), false),
+        Hyperlinks::HideUrl
+    );
+}
+
+#[test]
 fn nothing_configured_overrides_nothing() {
     let markdown = markdown(elements());
 

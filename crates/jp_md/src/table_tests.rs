@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    display::{DisplayMode, DisplayOverrides, Markup},
+    display::{DisplayMode, DisplayOverrides, Hyperlinks, Markup},
     format::{Formatter, HrStyle},
     style::{Color, MarkdownStyleSheet, Style, TableStyles},
 };
@@ -97,6 +97,18 @@ fn test_wrap_ansi_across_lines() {
     assert_eq!(ansi::visual_width(&lines[0]), 4);
     // Second line should contain the bold word.
     assert!(lines[1].contains("**bb**"));
+}
+
+#[test]
+fn a_hyperlink_wrapped_in_a_cell_is_ended_and_started_on_each_line() {
+    // Left open at the end of a line, the hyperlink would cover the cell
+    // padding and the border after it.
+    let input = "\x1b]8;;https://e.example\x07\x1b[4malpha beta\x1b[24m\x1b]8;;\x07";
+
+    assert_eq!(wrap_to_visual_width(input, 5), vec![
+        "\x1b]8;;https://e.example\x07\x1b[4malpha\x1b]8;;\x07\x1b[0m",
+        "\x1b[4m\x1b]8;;https://e.example\x07beta\x1b[24m\x1b]8;;\x07",
+    ]);
 }
 
 #[test]
@@ -498,6 +510,7 @@ fn test_format_table_fits_the_budget() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -548,6 +561,7 @@ fn test_format_simple_table() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -608,6 +622,7 @@ fn test_format_table_with_wrapping() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -675,6 +690,7 @@ fn test_format_table_wrapping_respects_alignment() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -749,6 +765,7 @@ fn test_wrapped_rows_open_with_the_continuation_edge() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -794,6 +811,7 @@ fn test_continuation_edge_can_be_disabled() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -841,6 +859,7 @@ fn test_wide_header_is_truncated_not_wrapped() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -885,6 +904,7 @@ fn test_format_aligned_table() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,

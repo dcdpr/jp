@@ -124,7 +124,7 @@ pub struct MarkdownConfig {
     ///   and fences are dim.
     /// - `rendered`: Show the formatted result in place of the syntax.
     ///   `**bold**` renders as bold text, inline code as a shaded span without
-    ///   backticks, and links as an underlined label followed by the URL.
+    ///   backticks, and links as a label followed by the URL.
     ///   Code blocks render on a shaded background, with the language name in
     ///   place of the opening fence and a blank line in place of the closing
     ///   fence.

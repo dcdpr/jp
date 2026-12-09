@@ -659,6 +659,30 @@ element_config!(
     nested: [marker, body],
 );
 
+/// Whether link labels are clickable hyperlinks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ConfigEnum)]
+pub enum Hyperlink {
+    /// Labels are plain text.
+    #[serde(rename = "off")]
+    #[variant(value = "off")]
+    Off,
+
+    /// `osc8-safe` in a terminal known to support hyperlinks, `off` elsewhere.
+    #[serde(rename = "auto")]
+    #[variant(value = "auto")]
+    Auto,
+
+    /// Labels are hyperlinks, and the URL is not shown.
+    #[serde(rename = "osc8")]
+    #[variant(value = "osc8")]
+    Osc8,
+
+    /// Labels are hyperlinks, and the URL is shown after the label.
+    #[serde(rename = "osc8-safe")]
+    #[variant(value = "osc8-safe")]
+    Osc8Safe,
+}
+
 /// Styling for links.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
@@ -672,7 +696,31 @@ pub struct LinkStyleConfig {
     /// - `source`: Show the raw markdown link (`[label](url)`).
     pub display: Option<MarkdownDisplay>,
 
-    /// Style for the link label (blue and underlined by default).
+    /// Whether link labels are clickable hyperlinks (OSC 8 escape sequences).
+    ///
+    /// Defaults to `auto`.
+    ///
+    /// - `off`: Labels are plain text.
+    /// - `auto`: `osc8-safe` in a terminal known to support hyperlinks, such as
+    ///   Ghostty, iTerm2, kitty, or WezTerm, and `off` elsewhere, including
+    ///   inside tmux and screen.
+    /// - `osc8-safe`: Labels are hyperlinks, and the URL is still shown after
+    ///   the label.
+    /// - `osc8`: Labels are hyperlinks, and the URL is not shown.
+    ///
+    /// The label of a link in an assistant's reply can name a different address
+    /// than the one it opens, so `osc8` is only safe in a terminal that shows a
+    /// link's address before opening it.
+    /// In `source` display the URL is always shown.
+    /// Links without a URL scheme, such as relative paths, are never
+    /// hyperlinks, and piped or redirected output never contains them.
+    pub hyperlink: Option<Hyperlink>,
+
+    /// Style for the link label.
+    ///
+    /// Blue by default, and underlined when the label is a hyperlink.
+    /// Set `underline = true` to underline every label, or `false` to underline
+    /// none.
     #[setting(nested)]
     pub label: ElementStyleConfig,
 
@@ -683,7 +731,7 @@ pub struct LinkStyleConfig {
 
 element_config!(
     LinkStyleConfig, PartialLinkStyleConfig,
-    leaves: [display => try_some_from_str],
+    leaves: [display => try_some_from_str, hyperlink => try_some_from_str],
     nested: [label, url],
 );
 

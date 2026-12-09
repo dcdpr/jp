@@ -20,7 +20,7 @@ use syntect::{
 use two_face::syntax;
 
 use crate::{
-    display::{DisplayMode, DisplayOverrides, Markup},
+    display::{DisplayMode, DisplayOverrides, Hyperlinks, Markup},
     preset, references,
     render::{self, HrOptions, RenderOptions},
     style::{Color, ElementColor, MarkdownStyleSheet},
@@ -135,6 +135,9 @@ pub struct Formatter {
     /// Per-element overrides on top of `display_mode`.
     display_overrides: DisplayOverrides,
 
+    /// Whether link labels are written as hyperlinks.
+    hyperlinks: Hyperlinks,
+
     /// How far the background of a rendered code block extends on each line.
     code_fill: BackgroundFill,
 
@@ -159,6 +162,7 @@ impl fmt::Debug for Formatter {
             .field("terminal_width", &self.terminal_width)
             .field("display_mode", &self.display_mode)
             .field("display_overrides", &self.display_overrides)
+            .field("hyperlinks", &self.hyperlinks)
             .field("code_fill", &self.code_fill)
             .field("style_sheet", &self.style_sheet)
             .finish_non_exhaustive()
@@ -199,6 +203,7 @@ impl Formatter {
             terminal_width: None,
             display_mode,
             display_overrides,
+            hyperlinks: Hyperlinks::Off,
             code_fill: BackgroundFill::Content,
             style_sheet,
             markup,
@@ -277,6 +282,15 @@ impl Formatter {
     pub fn display_overrides(mut self, overrides: DisplayOverrides) -> Self {
         self.display_overrides = overrides;
         self.resolved()
+    }
+
+    /// Set whether link labels are written as OSC 8 hyperlinks.
+    ///
+    /// Defaults to [`Hyperlinks::Off`].
+    #[must_use]
+    pub const fn hyperlinks(mut self, hyperlinks: Hyperlinks) -> Self {
+        self.hyperlinks = hyperlinks;
+        self
     }
 
     /// Set how far the background of a code block extends on each line, for
@@ -368,6 +382,7 @@ impl Formatter {
             theme: &self.theme,
             default_background: options.default_background.as_ref(),
             markup: &self.markup,
+            hyperlinks: self.hyperlinks,
             code_background: code_background.as_ref(),
             style_sheet: &self.sheet,
             indent: options.indent,

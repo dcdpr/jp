@@ -2600,6 +2600,54 @@ fn create_sanitizing_renderer(
     create_renderer_with_config(config)
 }
 
+/// A replay renderer showing markdown rendered and untrusted content stripped,
+/// on a terminal that shows hyperlinks when `hyperlinks` is set.
+fn create_linking_renderer(hyperlinks: bool) -> (ChatRenderer, SharedBuffer) {
+    let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let mut config = rendered_config();
+    config.style.sanitize = Sanitization::Strip;
+    let renderer = ChatRenderer::new(
+        Arc::new(printer.with_hyperlinks(hyperlinks)),
+        config.style,
+        RenderFlow::Replay,
+    );
+
+    (renderer, out)
+}
+
+#[test]
+fn a_link_label_is_a_hyperlink_on_a_terminal_that_shows_them() {
+    // The message's own OSC 8 sequence is dropped by the sanitizer; the one the
+    // renderer writes for the label reaches the terminal.
+    let (mut renderer, out) = create_linking_renderer(true);
+
+    renderer.render_response(&ChatResponse::message(
+        "[PR #1](https://e.example/1) \x1b]8;;https://evil.example\x07x\x1b]8;;\x07\n\n",
+    ));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "\x1b[4m\x1b[38;5;4m\x1b]8;;https://e.example/1\x07PR #1\x1b[24m\x1b[39m\x1b]8;;\x07 \
+         \x1b[2m(https://e.example/1)\x1b[22m x\n\n"
+    );
+}
+
+#[test]
+fn a_link_label_is_plain_text_on_a_terminal_not_known_to_show_hyperlinks() {
+    let (mut renderer, out) = create_linking_renderer(false);
+
+    renderer.render_response(&ChatResponse::message("[PR #1](https://e.example/1)\n\n"));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "\x1b[38;5;4mPR #1\x1b[39m \x1b[2m(https://e.example/1)\x1b[22m\n\n"
+    );
+}
+
 #[test]
 fn a_model_message_cannot_move_the_cursor_or_color_its_text() {
     let (mut renderer, out, _) = create_sanitizing_renderer(Sanitization::Strip);

@@ -58,7 +58,7 @@ use jp_config::style::{
 use jp_conversation::event::ChatResponse;
 use jp_md::{
     buffer::{Buffer, Event, Fixups},
-    display::{DisplayMode, DisplayOverrides},
+    display::{DisplayMode, DisplayOverrides, Hyperlinks},
     format::{CodeBlockState, Formatter, TerminalOptions, render_separator},
     theme,
 };
@@ -281,7 +281,8 @@ impl ChatRenderer {
         let pretty = printer.pretty_printing_enabled();
         let formatter = transcript_formatter(&config, &printer);
         // The window shades each of its rows to the edge itself, so the
-        // formatter colors only the text.
+        // formatter colors only the text. Its rows are erased when the block
+        // ends, before a link in them could be followed.
         let window_formatter =
             (flow == RenderFlow::Live && config.reasoning.window.rows.is_enabled()).then(|| {
                 formatter_from_config(
@@ -289,6 +290,7 @@ impl ChatRenderer {
                     pretty,
                     printer.chrome_columns(),
                     BackgroundFill::Content,
+                    Hyperlinks::Off,
                 )
             });
         // Configure the printer's bounded-latency controller from the
@@ -1547,6 +1549,7 @@ fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatte
         printer.pretty_printing_enabled(),
         width.columns(),
         region_fill(width),
+        markdown::hyperlinks(&config.markdown, printer.supports_hyperlinks()),
     )
 }
 
@@ -1556,11 +1559,14 @@ fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatte
 /// leaves them at their natural width.
 /// `code_fill` is how far the background of a code block extends on each line,
 /// when code blocks are shown on one.
+/// `hyperlinks` is ignored when `pretty` is `false`: unstyled output carries no
+/// escape sequences.
 fn formatter_from_config(
     config: &StyleConfig,
     pretty: bool,
     terminal_width: Option<u16>,
     code_fill: BackgroundFill,
+    hyperlinks: Hyperlinks,
 ) -> Box<Formatter> {
     let theme_name = if pretty {
         config.markdown.theme.as_deref()
@@ -1593,6 +1599,7 @@ fn formatter_from_config(
         .pretty_hr(pretty && config.markdown.hr_style.is_line())
         .display_mode(display_mode)
         .display_overrides(display_overrides)
+        .hyperlinks(if pretty { hyperlinks } else { Hyperlinks::Off })
         .code_fill(code_fill)
         .style_sheet(markdown::style_sheet(&config.markdown));
 
