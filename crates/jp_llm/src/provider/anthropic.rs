@@ -219,7 +219,7 @@ pub struct Anthropic {
     /// tool-call cycle.
     seen_notices: SeenNotices,
 
-    /// The Claude Code installation subscription requests go through.
+    /// The ACP runtime used for subscription requests.
     acp: acp::Runtime,
 
     /// Checks that an ACP login can serve subscription requests.
@@ -1405,11 +1405,11 @@ fn resolve_cache_control(policy: CachePolicy) -> Option<types::CacheControl> {
     })
 }
 
-/// The system prompt text that asks the model to call a tool, for a request
-/// that cannot force the call through `tool_choice`.
+/// System prompt instruction that directs the model to call a tool when
+/// `tool_choice` cannot enforce it.
 ///
-/// Names `tool` when the call must go to one tool, and asks for any tool
-/// otherwise.
+/// Targets the named tool when `tool` is `Some`, or any available tool when
+/// `tool` is `None`.
 fn forced_tool_nudge(tool: Option<&str>) -> String {
     match tool {
         Some(tool) => format!(

@@ -47,9 +47,9 @@ use rpc::RpcError;
 use schema::{SessionConfigId, SessionConfigSelectOption};
 use verified::VerifiedLogins;
 
-/// The Claude Code installation a provider sends subscription requests through.
+/// The ACP runtime that handles subscription requests for a provider.
 ///
-/// The default is the adapter on `PATH`.
+/// Defaults to spawning the `claude-agent-acp` adapter found on `PATH`.
 #[derive(Debug, Clone)]
 pub(super) struct Runtime(Arc<dyn transport::Connector>);
 

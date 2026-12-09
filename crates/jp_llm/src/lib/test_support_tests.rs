@@ -11,7 +11,8 @@ use jp_tool::{ToolDefinition, ToolDocs};
 use serde_json::{Map, json};
 
 use super::test_support::{
-    ProviderTestMode, TestEvent, assert_names_none, assert_tool_calls_match_schema, upstream_env,
+    ProviderTestMode, TestEvent, assert_excludes_directories, assert_tool_calls_match_schema,
+    upstream_env,
 };
 
 fn tool_call(arguments: Map<String, serde_json::Value>) -> TestEvent {
@@ -90,7 +91,7 @@ fn private() -> [PrivateDirectory; 2] {
 }
 
 fn check(dir: &camino_tempfile::Utf8TempDir) {
-    assert_names_none(dir.path().as_std_path(), "test_case", &private());
+    assert_excludes_directories(dir.path().as_std_path(), "test_case", &private());
 }
 
 #[test]
@@ -152,7 +153,7 @@ fn a_recording_naming_an_escaped_windows_home_fails() {
     let dir = camino_tempfile::tempdir().unwrap();
     fs::write(dir.path().join("test_case.jsonl"), line).unwrap();
 
-    assert_names_none(dir.path().as_std_path(), "test_case", &windows_private());
+    assert_excludes_directories(dir.path().as_std_path(), "test_case", &windows_private());
 }
 
 /// A model's answer is a JSON string inside a JSON message, so a path it
@@ -165,7 +166,7 @@ fn a_recording_naming_a_twice_escaped_windows_home_fails() {
     let dir = camino_tempfile::tempdir().unwrap();
     fs::write(dir.path().join("test_case.jsonl"), line).unwrap();
 
-    assert_names_none(dir.path().as_std_path(), "test_case", &windows_private());
+    assert_excludes_directories(dir.path().as_std_path(), "test_case", &windows_private());
 }
 
 /// The escaped spellings are the ones `serde_json` writes, which is what every

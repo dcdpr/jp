@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::{
     provider::anthropic::acp::{
         ADAPTER_VERSION, CLAUDE_VERSION, Error,
-        cassette::{Framed, SENSITIVE, fixture, parent, recorder},
+        cassette::{Framed, SENSITIVE, fixture, parent_mut, recorder},
         options,
         protocol::SdkNotification,
         rpc::{Handler, RpcError, Side, Tap, drive},
@@ -57,10 +57,10 @@ pub(crate) fn read_at(path: &Path) -> Result<Vec<Framed>, String> {
     Ok(script)
 }
 
-/// The session a recorded connection resumed, when it resumed one.
+/// Return the session ID resumed by a recorded connection, if any.
 ///
-/// Read back out of the `session/load` JP sent, which is the only place the id
-/// appears before the agent starts answering.
+/// Extracted from the `session/load` request JP sent, which is the only place
+/// the ID appears before the agent responds.
 pub(crate) fn recorded_session(script: &[Framed]) -> Option<Uuid> {
     script
         .iter()
@@ -69,15 +69,13 @@ pub(crate) fn recorded_session(script: &[Framed]) -> Option<Uuid> {
         .and_then(|id| id.parse().ok())
 }
 
-/// The SDK's user messages: where each `tool_result` the agent got back is
-/// reported.
+/// SDK message type for user messages, which carry `tool_result` blocks.
 const SDK_USER: &str = "user";
 
-/// The tool results a recorded agent received, by tool call ID.
+/// Extract tool results received by a recorded agent, keyed by tool call ID.
 ///
-/// Read from the SDK's user messages, which carry each `tool_result` the agent
-/// got back from the tool host: `Err` for one reported as an error.
-/// Text blocks of one result are joined with newlines.
+/// Reads `tool_result` blocks from the SDK's user messages, mapping `is_error:
+/// true` to `Err` and joining multiple text blocks with newlines.
 pub(crate) fn tool_results(frames: &[Framed]) -> HashMap<String, Result<String, String>> {
     frames
         .iter()
@@ -116,9 +114,9 @@ pub(crate) type PreparedLog = Arc<Mutex<Vec<Value>>>;
 
 /// Everything JP prepared for one connection, as a recorded test snapshots it.
 ///
-/// Base64 data is replaced with its length: an attached image would otherwise
-/// fill the snapshot, and the file it comes from is a fixture that does not
-/// change between runs.
+/// Base64 data is replaced with its character count: an attached image would
+/// otherwise fill the snapshot, and the source fixture does not change between
+/// runs.
 fn snapshot(prepared: &PreparedRequest) -> Value {
     let mut value = json!({
         "model": prepared.model.to_string(),
@@ -134,7 +132,7 @@ fn snapshot(prepared: &PreparedRequest) -> Value {
     value
 }
 
-/// Replace the `data` of every base64 source with its length.
+/// Replace the `data` of every base64 source with its character count.
 fn elide_base64(value: &mut Value) {
     match value {
         Value::Object(fields) => {
@@ -151,7 +149,8 @@ fn elide_base64(value: &mut Value) {
     }
 }
 
-/// Reaches the installed adapter, recording every connection into one file.
+/// [`Connector`] that spawns the installed adapter and records every connection
+/// into one file.
 #[derive(Debug)]
 pub(crate) struct Record {
     pub(crate) path: PathBuf,
@@ -183,12 +182,11 @@ impl Connector for Record {
     }
 }
 
-/// Answers each connection from the next one a recording holds.
+/// [`Connector`] that replays recorded connections in order without spawning a
+/// process or touching the network or Claude directory.
 ///
-/// Spawns nothing and touches neither the network nor the Claude directory.
-/// The transcript is not written, because nothing reads one, and a connection
-/// adopts the recording's session id: JP drops every SDK notification whose
-/// session is not the one it opened.
+/// Skips writing a transcript file and adopts each recording's session ID,
+/// because JP drops SDK notifications whose session ID does not match.
 #[derive(Debug)]
 pub(crate) struct Replay {
     path: PathBuf,
@@ -324,9 +322,8 @@ pub(crate) fn parse(contents: &str) -> Result<Vec<Framed>, String> {
 /// Answers JP from a recording, over an in-memory pipe.
 ///
 /// Consumes one recorded JP message for each message JP sends, checking that
-/// the two agree once [`comparable`] has set aside what differs between runs,
-/// then writes back every agent message the recording places before JP's next
-/// one.
+/// they match after [`comparable`] strips run-specific fields, then writes back
+/// every agent message recorded before JP's next message.
 /// An answer to one of JP's requests carries the live request's id rather than
 /// the recorded one, since a replayed run allocates its own.
 ///
@@ -476,13 +473,11 @@ const LOGIN_ENVIRONMENT: &[&[&str]] = &[&[
     "CLAUDE_CODE_PROJECT_DIR_NAME",
 ]];
 
-/// A message JP sent, without what differs between a recording and a replay of
-/// the same request.
+/// Normalize a JP message for comparison between recording and replay.
 ///
-/// Leaves out the id JP gives its own requests, the values [`SENSITIVE`]
-/// redacts, and the login environment, and replaces each MCP server's address:
-/// the tool host listens on a port picked per run, and a replay points the
-/// agent at one nothing answers.
+/// Strips the JSON-RPC `id`, fields listed in [`SENSITIVE`] and
+/// [`LOGIN_ENVIRONMENT`], and normalizes MCP server URLs (which use an
+/// ephemeral port during recording and an unreachable address during replay).
 pub(crate) fn comparable(message: &Value) -> Value {
     let mut message = message.clone();
     if method(&message).is_some()
@@ -509,18 +504,18 @@ pub(crate) fn comparable(message: &Value) -> Value {
 
 /// Remove the value at `path`, if the message has one there.
 fn remove(message: &mut Value, path: &[&str]) {
-    if let Some((node, leaf)) = parent(message, path)
+    if let Some((node, leaf)) = parent_mut(message, path)
         && let Some(fields) = node.as_object_mut()
     {
         fields.remove(leaf);
     }
 }
 
-/// The first place two values disagree: its JSON pointer, and the value each
-/// side holds there.
+/// Find the first difference between two JSON values, returning its JSON
+/// pointer and the `(recorded, sent)` pair at that path.
 ///
-/// A key one side lacks reads as `null`, so an omitted `params` matches a
-/// `null` one.
+/// Missing object keys are treated as `null`, so an omitted `params` matches
+/// `params: null`.
 pub(crate) fn difference(
     recorded: &Value,
     sent: &Value,

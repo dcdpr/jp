@@ -407,12 +407,10 @@ fn replayed(prepared: &PreparedRequest, scenario: &Scenario) -> Probe {
     }
 }
 
-/// The adapter's environment for replaying `script`.
+/// Build the adapter environment for replaying `script`.
 ///
-/// The recording ran behind the probe's proxy, on a port picked for that run,
-/// and a replay has no proxy.
-/// The session options carry the address, so the replay sends the recorded one
-/// rather than none.
+/// Copies the proxy environment variables from the recorded session options so
+/// replay matches the recorded request even without a live proxy.
 fn replay_environment(prepared: &PreparedRequest, script: &[Framed]) -> BTreeMap<String, String> {
     let mut environment = options::environment(prepared, CachePolicy::Off);
     let recorded = script.iter().find_map(|frame| {

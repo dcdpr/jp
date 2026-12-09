@@ -691,41 +691,40 @@ struct Session<'a> {
     provider_id: ProviderId,
     support: &'static dyn ProviderTestSupport,
 
-    /// The model a subscription route records against, in place of the one each
-    /// chat request names.
+    /// Override model used by subscription routes in place of the model named
+    /// on each chat request.
     route_model: Option<ModelDetails>,
 
-    /// What the agent's connections carried, on a route whose agent executes
-    /// tool calls itself, through the query's MCP endpoint, rather than handing
-    /// them back.
+    /// Observer for agent routes where the agent executes tool calls itself
+    /// through the query's MCP endpoint.
     agent: Option<&'a dyn AgentObserver>,
 
     recording: bool,
 
-    /// Removes what differs between runs, such as the recorder's address, from
-    /// an error message.
+    /// Redacts run-specific values (such as the recorder's address) from error
+    /// messages.
     redact: &'a dyn Fn(String) -> String,
 }
 
-/// The result an agent's tool calls get, read from the request after the one
-/// that called them.
+/// Tool result and assertions consumed by an agent route from the follow-up
+/// [`TestRequest`].
 ///
-/// An agent finishes the whole tool loop within one request, so the follow-up
-/// that answers its calls on any other route is folded into the request
-/// instead: its result is what the tool host answers, and its expectations are
-/// checked against the same turn.
+/// Because an agent completes the entire tool loop within a single request, the
+/// follow-up request that answers tool calls on HTTP routes is folded into the
+/// same turn: the stub tool host returns `result`, and the follow-up's
+/// expectations are checked against that turn's events.
 struct ToolResult {
     result: Result<String, String>,
 
-    /// Whether the turn has to call a tool.
+    /// Whether the turn must call a tool.
     expect_call: bool,
 
-    /// Whether the turn has to end with the model's answer.
+    /// Whether the turn must end with a message from the model.
     expect_answer: bool,
 }
 
 impl ToolResult {
-    /// Assert what the turn owed the follow-up request it stands in for.
+    /// Verify the turn's events against `expect_call` and `expect_answer`.
     fn check(&self, responses: &[Vec<TestEvent>]) {
         if self.expect_call {
             let response = responses.last().map_or(&[][..], Vec::as_slice);
@@ -767,7 +766,8 @@ impl ToolResult {
     }
 }
 
-/// What a tool call is answered with when the test declares no result.
+/// Default error returned by the stub tool host when a test declares no tool
+/// result.
 const NO_TOOL_RESULT: &str = "this test declares no result for its tool calls";
 
 fn tool_result(follow_up: Option<&ToolResult>) -> Result<String, String> {
@@ -777,16 +777,21 @@ fn tool_result(follow_up: Option<&ToolResult>) -> Result<String, String> {
     )
 }
 
-/// Fail when a fixture recorded for `test_name` names a directory private to
+/// Fail if any fixture recorded for `test_name` contains a directory private to
 /// the recording user.
 ///
-/// See [`private_directories`] for which.
+/// See [`private_directories`] for the checked directories.
 pub(crate) fn assert_no_private_paths(fixtures: &Path, test_name: &str) {
-    assert_names_none(fixtures, test_name, &private_directories());
+    assert_excludes_directories(fixtures, test_name, &private_directories());
 }
 
-/// Fail when a fixture recorded for `test_name` names one of `private`.
-pub(super) fn assert_names_none(fixtures: &Path, test_name: &str, private: &[PrivateDirectory]) {
+/// Fail if any fixture recorded for `test_name` contains any directory in
+/// `private`.
+pub(super) fn assert_excludes_directories(
+    fixtures: &Path,
+    test_name: &str,
+    private: &[PrivateDirectory],
+) {
     let prefix = format!("{test_name}.");
     let prefix_snapshot = format!("{test_name}__");
     for entry in fs::read_dir(fixtures)
@@ -849,8 +854,8 @@ fn timestamp() -> DateTime<Utc> {
 impl Session<'_> {
     /// Send one chat request.
     ///
-    /// On an agent route this is `start_query`, with an MCP endpoint whose tool
-    /// calls answer with the result `follow_up` declares.
+    /// On an agent route, invokes `start_query` with a stub MCP endpoint
+    /// returning `follow_up`'s tool result.
     async fn start(
         &self,
         model: &ModelDetails,
@@ -913,11 +918,11 @@ impl Session<'_> {
         outputs
     }
 
-    /// Resolve `request` against the history so far, and give it that history
-    /// along with its own events.
+    /// Resolve `request` against the accumulated history and populate its
+    /// thread with that history plus its own events.
     ///
-    /// Returns the request with the configuration its events record, or `None`
-    /// for a request the test declines to send.
+    /// Returns the resolved request and its base configuration, or `None` if
+    /// the request's generator declined to emit one.
     fn prepare(
         &self,
         request: TestRequest,
@@ -962,11 +967,10 @@ impl Session<'_> {
         Some((request, config))
     }
 
-    /// Send one resolved request and record what it produced as request
-    /// `index`.
+    /// Send a resolved request and record its output at `index`.
     ///
-    /// On an agent route, a chat request takes the request after it from
-    /// `requests` when that one answers its tool calls.
+    /// On an agent route, a chat request also consumes the next item in
+    /// `requests` if it is a tool-result follow-up.
     async fn send(
         &self,
         request: TestRequest,
@@ -1111,7 +1115,8 @@ impl Session<'_> {
     }
 }
 
-/// Which kinds of request a test sends, which decides the snapshots it keeps.
+/// Tracks which request kinds a test sent to determine which snapshots to
+/// write.
 #[derive(Debug, Clone, Copy)]
 struct Sent {
     chat: bool,
@@ -1131,11 +1136,11 @@ impl Sent {
     }
 }
 
-/// What one recorded test produced, kept for its snapshots.
+/// Accumulated outputs from a recorded test run, used to produce snapshots.
 #[derive(Default)]
 struct Transcript {
-    /// The conversation as the last chat request sent it, with what that
-    /// request added.
+    /// Conversation stream from the last chat request, including its response
+    /// events.
     conversation_stream: Option<ConversationStream>,
 
     /// Each request's events, as the conversation recorded them.
@@ -1286,26 +1291,26 @@ fn assert_answered(responses: &[Vec<TestEvent>]) {
     );
 }
 
-/// The results an agent's tool calls got.
+/// Declared and observed tool results for an agent route.
 struct AgentResults {
-    /// What the test declared every call answers with.
+    /// Tool result declared by the test for every call.
     declared: Result<String, String>,
 
-    /// What the agent received, by tool call ID.
+    /// Tool results received by the agent, keyed by tool call ID.
     received: HashMap<String, Result<String, String>>,
 }
 
-/// Records what one chat request produced into the test's history.
+/// Records events from a single chat request into the test's history.
 struct Recorder<'a> {
     history: &'a mut Vec<ConversationEventWithConfig>,
     stream: &'a mut ConversationStream,
     config: Arc<PartialAppConfig>,
 
-    /// The results the agent's tool calls got, on a route whose agent executes
-    /// them.
+    /// Tool results for an agent route, or `None` for HTTP routes.
     agent: Option<AgentResults>,
 
-    /// Calls the agent executed whose results are not in the history yet.
+    /// Tool call IDs executed by the agent whose results have not yet been
+    /// recorded.
     executed: Vec<String>,
 }
 
@@ -1354,13 +1359,11 @@ impl Recorder<'_> {
         TestEvent::Flushed(event)
     }
 
-    /// Add `event`, after the results of the calls the agent executed before
-    /// it.
+    /// Append `event` to the history, flushing any pending agent tool results
+    /// first when `event` is not a tool call.
     ///
-    /// The agent reports a result only by carrying on, so each result lands
-    /// before the next event that is not a call.
-    /// The calls of one response stay together, as they do on a route that
-    /// hands calls back.
+    /// Parallel tool calls from a single response stay grouped before their
+    /// results, matching HTTP routes.
     fn commit(&mut self, event: ConversationEvent) {
         let call = event.as_tool_call_request().map(|call| call.id.clone());
         match call {
@@ -1371,13 +1374,12 @@ impl Recorder<'_> {
         self.push(event);
     }
 
-    /// Add the result the agent received for every call it has executed.
+    /// Record the observed tool result for each pending agent tool call.
     ///
     /// # Panics
     ///
-    /// Panics when no result for a call reached the agent, or a different one
-    /// than the test declared: the tool host failed, or the agent called a tool
-    /// it does not serve.
+    /// Panics if a tool call has no observed result or if the observed result
+    /// differs from the result declared by the test.
     fn settle(&mut self) {
         let Some(agent) = &self.agent else {
             return;
@@ -1390,7 +1392,7 @@ impl Recorder<'_> {
             });
             assert_eq!(
                 received, &agent.declared,
-                "the agent's call `{id}` got another result than the test declared"
+                "agent tool call `{id}` received a different result than the test declared"
             );
             results.push(ToolCallResponse {
                 id,
@@ -1545,7 +1547,8 @@ fn project_event(event: &Value) -> Option<Value> {
     Some(Value::Object(kept))
 }
 
-/// An MCP endpoint nothing listens on, for a replay whose agent never calls it.
+/// Unreachable MCP endpoint passed to replayed agent runs, which never contact
+/// the tool host.
 ///
 /// A route served through an agent (Claude Code) executes tool calls itself,
 /// through the MCP endpoint in the query's context, rather than handing them
@@ -1554,8 +1557,8 @@ fn project_event(event: &Value) -> Option<Value> {
 /// of the exchange, results included.
 pub(crate) const UNREACHABLE_TOOL_HOST: &str = "http://127.0.0.1:1/mcp";
 
-/// What a stub tool host answers a call with, given the name of the tool
-/// called.
+/// Callback that returns the stub tool host's result for a tool call given the
+/// tool name.
 ///
 /// `Err` is reported to the agent as a failed call.
 pub(crate) type ToolAnswer = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;

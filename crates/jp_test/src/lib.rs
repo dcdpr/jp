@@ -39,18 +39,20 @@ pub struct PrivateDirectory {
     /// The absolute path, without a trailing separator.
     pub path: String,
 
-    /// What a recording writes in its place.
+    /// Replacement placeholder written into recordings.
     pub placeholder: &'static str,
 }
 
 impl PrivateDirectory {
-    /// The spellings of the path a fixture can hold, longest first.
+    /// Return every encoded form of this path that can appear in a fixture,
+    /// ordered longest first.
     ///
-    /// The path as the environment reports it, with `/` separators, and escaped
-    /// once and twice as a JSON string holds it: a cassette line is JSON, a
-    /// response body inside it is JSON text, and a model's answer inside that
-    /// is escaped again.
-    /// On a system whose paths have no backslashes these are all one string.
+    /// Includes the raw path, a forward-slash variant, and single- and
+    /// double-JSON-escaped forms (a cassette line is JSON, a response body
+    /// inside it is JSON text, and a model's answer inside that is escaped
+    /// again).
+    /// On systems whose paths contain no backslashes, these collapse to a
+    /// single entry.
     #[must_use]
     pub fn forms(&self) -> Vec<String> {
         let once = json_escape(&self.path);
@@ -64,10 +66,8 @@ impl PrivateDirectory {
     }
 }
 
-/// `text` as it appears between the quotes of a JSON string.
-///
-/// The escapes `serde_json` writes, so the result matches what a recording
-/// holds.
+/// Escape `text` as a JSON string body (without surrounding quotes), matching
+/// `serde_json`'s escaping rules.
 fn json_escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
@@ -86,12 +86,12 @@ fn json_escape(text: &str) -> String {
     escaped
 }
 
-/// The directories a recording must not name: the home directory, and the
-/// per-user temporary directory where it is not the shared `/tmp`.
+/// Return the user-specific directories that recordings must not contain: the
+/// home directory and, when distinct from `/tmp`, the per-user temporary
+/// directory.
 ///
-/// A recording reaches more of the machine than the request a test sends, such
-/// as a server's model paths or an agent's working directory, and what it
-/// repeats from there would reach the committed fixtures.
+/// Recorded responses can leak local paths such as a server's model paths or an
+/// agent's working directory into committed fixtures.
 #[must_use]
 pub fn private_directories() -> Vec<PrivateDirectory> {
     let home = env::var("HOME")
@@ -117,9 +117,9 @@ pub fn private_directories() -> Vec<PrivateDirectory> {
         .collect()
 }
 
-/// Replace every spelling of each directory in `text` with its placeholder.
+/// Replace every encoded form of each directory in `text` with its placeholder.
 ///
-/// See [`PrivateDirectory::forms`] for the spellings.
+/// See [`PrivateDirectory::forms`] for the matched forms.
 #[must_use]
 pub fn redact_paths(text: &str, private: &[PrivateDirectory]) -> String {
     private.iter().fold(text.to_owned(), |text, directory| {

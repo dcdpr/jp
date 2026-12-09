@@ -225,8 +225,8 @@ fn anonymous(usage: &Value) -> Value {
 /// Generated rather than asked for, since "fresh every time" is a property a
 /// machine keeps and a person forgets.
 ///
-/// A replay sends what the recording sent, so it reads the tag back out of the
-/// recorded system prompt.
+/// In replay mode, extracts the tag from the recorded system prompt so the
+/// replayed request matches.
 fn tag(scripts: &[Vec<Framed>]) -> String {
     let Some(script) = scripts.first() else {
         return Uuid::new_v4().to_string();

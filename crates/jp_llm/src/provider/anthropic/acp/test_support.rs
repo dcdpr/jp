@@ -34,8 +34,8 @@ use crate::{
 };
 
 impl Runtime {
-    /// The installed adapter, with every connection recorded into the cassette
-    /// `observed` reads.
+    /// Create a runtime that spawns the installed adapter and records every
+    /// connection into `observed`'s cassette.
     pub(crate) fn recording(observed: &Observed) -> Self {
         Self(Arc::new(Record {
             path: observed.cassette.clone(),
@@ -43,8 +43,8 @@ impl Runtime {
         }))
     }
 
-    /// Answers from the connections recorded in the cassette `observed` reads,
-    /// in order, without spawning anything.
+    /// Create a runtime that replays connections in order from `observed`'s
+    /// cassette without spawning a process.
     ///
     /// # Errors
     ///
@@ -55,8 +55,8 @@ impl Runtime {
     }
 }
 
-/// What a recorded Claude Code route's connections carried: the request JP
-/// prepared for each, and the tool results the agent got back.
+/// Captures the prepared requests and observed tool results for a recorded
+/// Claude Code route.
 #[derive(Debug, Clone)]
 pub(crate) struct Observed {
     cassette: PathBuf,

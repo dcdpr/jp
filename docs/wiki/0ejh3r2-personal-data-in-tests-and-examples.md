@@ -55,8 +55,8 @@ real author.
 
 ## Recorded fixtures
 
-A recording captures what the other end said, and that can name the recording
-machine even when the request did not.
+A recording captures the remote response, which can include local machine
+details even when the request did not.
 A llama.cpp model listing reports the absolute paths of its model files, and
 Claude Code tells the model its working directory, which the model repeats.
 
@@ -74,8 +74,8 @@ The recorders keep that out of the fixtures:
   recording, and fails the recording when a fixture still names the home or
   per-user temporary directory, written raw or JSON-escaped.
 
-When that check fails, find what the recording reached and stop it at the
-source, or extend the redaction, and record again.
+When that check fails, find where the path entered the recording, eliminate it
+at the source or extend redaction, and record again.
 Don't edit a streamed recording by hand: a path arrives split across chunks, and
 the edited cassette no longer replays.
 Read a new recording's diff before committing it either way.

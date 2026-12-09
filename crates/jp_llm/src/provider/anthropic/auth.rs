@@ -2,8 +2,8 @@
 //!
 //! `AnthropicAuth` delegates subscription login, status, and logout to Claude
 //! Code.
-//! JP stores no Anthropic subscription tokens of its own, so the token-based
-//! [`ProviderAuth`] methods only report that.
+//! JP does not store Anthropic subscription tokens, so the token-based
+//! [`ProviderAuth`] methods return an error directing users to Claude Code.
 
 use std::{error::Error as StdError, future};
 
@@ -12,10 +12,9 @@ use camino::Utf8Path;
 use super::acp;
 use crate::credential::{AccountIdentity, DynExternalAuth, ExternalAuth, ProviderAuth};
 
-/// How Anthropic subscriptions sign in, for every message that would otherwise
-/// ask for a token.
-const SIGN_IN_HINT: &str = "Anthropic subscriptions sign in through Claude Code, and JP stores no \
-                            Anthropic token; run `jp provider llm auth login anthropic --name \
+/// Error and hint message for token-based [`ProviderAuth`] methods.
+const SIGN_IN_HINT: &str = "Anthropic subscriptions authenticate through Claude Code rather than \
+                            a stored token; run `jp provider llm auth login anthropic --name \
                             <name>`.";
 
 /// Anthropic's [`ProviderAuth`] implementation.

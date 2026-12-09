@@ -128,11 +128,11 @@ impl Vcr {
     }
 }
 
-/// Assert each snapshot against the one stored in `fixtures`.
+/// Assert each snapshot against its stored file in `fixtures`.
 ///
-/// A snapshot with an empty suffix is stored as `<name>.snap`, and any other as
-/// `<name>__<suffix>.snap`.
-/// For tests that record their own traffic rather than through a [`Vcr`].
+/// A snapshot with an empty suffix is stored as `<name>.snap`; all others are
+/// stored as `<name>__<suffix>.snap`.
+/// Used by tests that manage their own recordings instead of [`Vcr`].
 pub fn verify_snapshots(fixtures: &Path, name: &str, exprs: Vec<(&'static str, Snap)>) {
     for (suffix, snap) in exprs {
         let name = if suffix.is_empty() {

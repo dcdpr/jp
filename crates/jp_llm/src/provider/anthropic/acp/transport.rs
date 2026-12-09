@@ -151,11 +151,11 @@ where
 pub(super) type Foreground =
     Box<dyn FnOnce(Peer) -> BoxFuture<'static, Result<(), RpcError>> + Send>;
 
-/// Reaches Claude Code: prepares one connection per request.
+/// Prepares an ACP connection to Claude Code for a single request.
 ///
-/// [`Installed`] is the adapter on `PATH`.
-/// A test supplies one that records the adapter's traffic or replays it, so a
-/// request takes the same path through the provider either way.
+/// [`Installed`] spawns the adapter on `PATH`.
+/// Tests substitute a recording or replaying connector so requests exercise the
+/// same provider path without spawning a real process.
 pub(super) trait Connector: Send + Sync + fmt::Debug {
     /// Prepare the connection for `prepared` under `login`.
     fn connect(
@@ -169,13 +169,13 @@ pub(super) trait Connector: Send + Sync + fmt::Debug {
 
 /// One prepared connection, ready for [`drive`].
 pub(super) struct Connection {
-    /// The transcript the connection resumes from.
+    /// The transcript artifact the connection resumes from.
     pub(super) artifact: NativeArtifact,
 
     /// The adapter's environment, from which the session options derive.
     pub(super) environment: BTreeMap<String, String>,
 
-    /// What carries the conversation.
+    /// The JSON-RPC transport for the session.
     pub(super) transport: Box<dyn Transport>,
 }
 

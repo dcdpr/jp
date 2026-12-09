@@ -109,9 +109,9 @@ impl PreparedRequest {
                 .clone(),
         );
         let (mut request, _, _) = create_request(model, query, true, &beta)?;
-        // Claude Code takes no `tool_choice`, so a call the request still forces
-        // is asked for in the system prompt, as a request with thinking active
-        // already does.
+        // Claude Code does not support `tool_choice`, so enforce forced tool
+        // calls via the system prompt (the same fallback used when thinking is
+        // active).
         let forced = match request.tool_choice.take() {
             Some(ApiToolChoice::Any { .. }) => Some(forced_tool_nudge(None)),
             Some(ApiToolChoice::Tool { name, .. }) => Some(forced_tool_nudge(Some(&name))),
@@ -349,8 +349,8 @@ impl RecordWriter<'_> {
 
 /// Flatten Anthropic system blocks into a single system prompt string.
 ///
-/// Appends `forced`, the instruction to call a tool, and then
-/// [`TOOL_NAME_NOTE`] when `advertises_tools` is true.
+/// Appends `forced` (if present) and [`TOOL_NAME_NOTE`] (when
+/// `advertises_tools` is true), separated by blank lines.
 fn system_prompt(system: Option<System>, forced: Option<String>, advertises_tools: bool) -> String {
     let mut prompt = match system {
         Some(System::String(text)) => text,

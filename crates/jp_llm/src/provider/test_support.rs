@@ -119,29 +119,28 @@ pub(crate) trait AgentTestRoute: Sync {
     fn model(&self) -> ModelDetails;
 }
 
-/// A provider built by an [`AgentTestRoute`], and what its agent's connections
-/// carried.
+/// A provider built by an [`AgentTestRoute`] paired with its [`AgentObserver`].
 pub(crate) struct AgentTestProvider {
     pub provider: Box<dyn DynProvider>,
     pub observer: Box<dyn AgentObserver>,
 }
 
-/// What an agent route's connections carried, read after each request.
+/// Observes prepared requests and tool results for an agent route.
 ///
-/// Neither is visible in the events a query streams: the request JP prepared is
-/// handed to the agent outside its protocol, and the agent consumes the tool
-/// results it gets back.
+/// Neither is visible in the query's event stream: prepared requests are passed
+/// to the agent outside the event protocol, and the agent consumes tool results
+/// directly.
 pub(crate) trait AgentObserver: Send + Sync {
-    /// The requests JP prepared since the last call, one per connection, in the
-    /// order the connections opened.
+    /// Drain the prepared requests recorded since the last call, in connection
+    /// order.
     fn take_prepared(&self) -> Vec<Value>;
 
-    /// Every tool result the agent got back so far, by tool call ID: `Err` for
-    /// one reported as an error.
+    /// Return all tool results received by the agent so far, keyed by tool call
+    /// ID (`Err` for failed calls).
     ///
     /// # Errors
     ///
-    /// Returns an error when what the agent received cannot be read.
+    /// Returns an error if the recorded tool results cannot be read.
     fn tool_results(
         &self,
     ) -> result::Result<HashMap<String, result::Result<String, String>>, String>;
