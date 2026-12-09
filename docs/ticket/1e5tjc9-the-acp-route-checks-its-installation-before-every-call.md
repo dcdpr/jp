@@ -1,6 +1,6 @@
 # The ACP route checks its installation before every call
 
-- **Status**: Todo
+- **Status**: Done
 - **Kind**: Bug
 - **Authors**: jp
 - **Date**: 2026-11-05
@@ -60,3 +60,33 @@ before the turn's request was sent.
 
 The turn disabled every user tool (`-T`), so no tool could ask an inquiry.
 With lazy initialization, a `-T` turn never builds the inquiry backend.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T20:07:11Z
+
+Fixed together with the slow-startup work.
+
+- `acp::inspect_login` goes through a process-wide `VerifiedLogins` cache
+  (`acp/verified.rs`), keyed by login directory.
+  A successful check is cached for five minutes, so a long-running process still
+  detects a lapsed login; failures are not cached.
+  Concurrent callers wait for the in-flight check.
+  The cache is process-wide rather than per provider because the turn, its
+  inquiry backend, and the turn-summary task each build their own `Anthropic`
+  instance.
+- `build_inquiry_backend` is synchronous.
+  Inquiry models other than the turn's main model are resolved lazily
+  (`InquiryModel::deferred`) on first use and cached per turn; provider
+  initialization errors are deferred until an inquiry targets that provider.
+  An inquiry whose model cannot be reached reports `InquiryError::ModelUnusable`
+  (or the provider's error), and `conversation.inquiry.on_error` controls
+  whether it falls back to the main model (`assistant`, the default) or fails
+  the tool call (`fail`).
+  Turns that ask no inquiry are unaffected.
+
+The tests are `acp::verified::tests` (counting fake check: once per TTL,
+failures retried, concurrent calls share one check),
+`turn_loop::tests::inquiry_models_are_looked_up_on_first_use`, and
+`inquiry::tests::fallback_tests`.

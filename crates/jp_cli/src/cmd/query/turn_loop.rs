@@ -4,7 +4,7 @@
 //! to enable integration testing with mock providers.
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -21,8 +21,8 @@ use jp_attachment::Attachment;
 use jp_config::{
     AppConfig, PartialConfig, ToPartial as _,
     assistant::{request::MaxResponseBytes, tool_choice::ToolChoice},
-    conversation::tool::QuestionTarget,
-    model::id::ProviderId,
+    conversation::{InquiryOnError, tool::QuestionTarget},
+    model::id::{ModelIdConfig, ProviderId},
     style::streaming::StreamingConfig,
 };
 use jp_conversation::{
@@ -61,7 +61,10 @@ use super::{
         Host, PendingTools, ToolCallState, ToolCoordinator, ToolEvent, ToolPrompter, ToolRenderer,
         build_execution_plan,
         executor::Review,
-        inquiry::{DynInquiryBackend, InquiryConfig, LlmInquiryBackend},
+        inquiry::{
+            DynInquiryBackend, InquiryConfig, InquiryFallback, InquiryModel, LlmInquiryBackend,
+            SharedError,
+        },
         unresponded_requests,
     },
     turn::{Action, CommittedEvent, TurnCoordinator, TurnEnding, TurnPhase, TurnState},
@@ -318,8 +321,7 @@ async fn drive_turn(
         provider.clone(),
         attachments.to_vec(),
         background_notice_sink("inquiry"),
-    )
-    .await?;
+    )?;
 
     info!(model = model.name(), "Starting conversation turn.");
 
@@ -407,12 +409,7 @@ async fn drive_turn(
                 // Rebuild thread from workspace events to ensure latest context.
                 let events_stream = lock.events().clone();
 
-                let thread = build_thread(
-                    events_stream,
-                    attachments.to_vec(),
-                    &cfg.assistant,
-                    !tools.is_empty(),
-                )?;
+                let thread = build_thread(events_stream, attachments.to_vec(), &cfg.assistant)?;
 
                 let query = ChatQuery {
                     thread,
@@ -718,8 +715,7 @@ async fn drive_turn(
                                             provider.clone(),
                                             attachments.to_vec(),
                                             background_notice_sink("inquiry"),
-                                        )
-                                        .await?;
+                                        )?;
 
                                         break;
                                     }
@@ -1235,7 +1231,15 @@ fn client_interrupt_between_phases(
     if takes { interrupts.try_next() } else { None }
 }
 
-async fn build_inquiry_backend(
+/// Build the inquiry backend for a turn.
+///
+/// Inquiry models other than the turn's main `model` are resolved lazily on
+/// first use, and provider initialization errors are deferred until an inquiry
+/// targets that provider.
+/// Turns with no inquiries never trigger either.
+/// `conversation.inquiry.on_error` controls whether unreachable inquiry models
+/// fall back to `model` or fail the tool call.
+fn build_inquiry_backend(
     cfg: &AppConfig,
     tools: Vec<ToolDefinition>,
     model: ModelDetails,
@@ -1247,7 +1251,7 @@ async fn build_inquiry_backend(
     // `AppConfig::from_partial_with_defaults`, so an unset inquiry key carries
     // the assistant's value rather than a placeholder to fall back from.
     let inquiry_cfg = &cfg.conversation.inquiry.assistant;
-    let sections = build_sections(inquiry_cfg, !tools.is_empty());
+    let sections = build_sections(inquiry_cfg);
     let default_system_prompt = inquiry_cfg.system_prompt.clone();
     let default_max_response_bytes = inquiry_cfg.request.max_response_bytes.bytes();
 
@@ -1256,88 +1260,92 @@ async fn build_inquiry_backend(
     // request's stream as a config delta.
     let default_assistant = inquiry_cfg.to_partial();
 
-    // Track providers we've already constructed to avoid duplicates.
-    let mut providers: IndexMap<ProviderId, Arc<dyn DynProvider>> = IndexMap::new();
-
-    // Inquiries reuse the caller's provider and model details unless the config
-    // points them at a different model than the assistant uses, in which case a
-    // second provider is constructed for it. Comparing against the assistant's
-    // configured id (rather than the passed-in details) keeps a CLI model
-    // override on the main request from being mistaken for an inquiry override.
-    let inquiry_model_id = inquiry_cfg.model.id.resolved();
-    let default_config = if inquiry_model_id == cfg.assistant.model.id.resolved() {
-        providers.insert(model.id.provider, Arc::clone(&provider));
-
-        InquiryConfig {
-            provider: Arc::clone(&provider),
-            model: model.clone(),
-            system_prompt: default_system_prompt,
-            sections: sections.clone(),
-            max_response_bytes: default_max_response_bytes,
-            assistant: default_assistant,
-        }
-    } else {
-        // Attribute failures to the override: without this, e.g. a missing
-        // API key environment variable renders identically to a main-model
-        // failure and points the user at the wrong config.
-        let wrap_err =
-            |source: Box<dyn std::error::Error + Send + Sync>| Error::InquiryModelOverride {
-                model: inquiry_model_id.to_string(),
-                source,
-            };
-
-        let inquiry_provider: Arc<dyn DynProvider> = Arc::from(
-            get_provider(inquiry_model_id.provider, &cfg.providers.llm)
-                .map_err(|e| wrap_err(Box::new(e)))?,
-        );
-        debug!(model = %inquiry_model_id, "Fetching inquiry model details.");
-        let inquiry_model = inquiry_provider
-            .model_details(&inquiry_model_id.name)
-            .await
-            .map_err(|e| wrap_err(Box::new(e)))?;
-
-        if inquiry_model.structured_output == Some(false) {
-            warn!(
-                model = inquiry_model_id.to_string(),
-                "Inquiry model does not support structured output. Inquiry responses may be \
-                 unreliable.",
-            );
-        }
-
-        info!(
-            model = inquiry_model.name(),
-            "Using dedicated model for inquiries."
-        );
-
-        providers.insert(inquiry_model_id.provider, Arc::clone(&inquiry_provider));
-
-        InquiryConfig {
-            provider: inquiry_provider,
-            model: inquiry_model,
-            system_prompt: default_system_prompt,
-            sections: sections.clone(),
-            max_response_bytes: default_max_response_bytes,
-            assistant: default_assistant,
-        }
+    let fallback = match cfg.conversation.inquiry.on_error {
+        InquiryOnError::Assistant => Some(InquiryFallback::new(
+            Arc::clone(&provider),
+            model.clone(),
+            cfg.assistant.model.to_partial(),
+        )),
+        InquiryOnError::Fail => None,
     };
 
-    let overrides = build_inquiry_overrides(cfg, &default_config, &mut providers).await?;
+    // Pre-populate the main model so inquiries targeting it skip
+    // `model_details` and are recognized as the main model by fallback checks.
+    let mut models = InquiryModels::new(cfg.assistant.model.id.resolved().clone(), provider, model);
 
-    Ok(Arc::new(LlmInquiryBackend::new(
-        default_config,
-        overrides,
-        attachments,
-        tools,
-        notices,
-    )))
+    // Models are matched on their configured IDs rather than on the passed-in
+    // details, so a CLI model override on the main request is not mistaken for
+    // an inquiry override.
+    let inquiry_model_id = inquiry_cfg.model.id.resolved();
+    if inquiry_model_id != cfg.assistant.model.id.resolved() {
+        info!(model = %inquiry_model_id, "Using dedicated model for inquiries.");
+    }
+    let default_config = InquiryConfig {
+        model: models.get(inquiry_model_id, cfg),
+        system_prompt: default_system_prompt,
+        sections,
+        max_response_bytes: default_max_response_bytes,
+        assistant: default_assistant,
+    };
+
+    let overrides = build_inquiry_overrides(cfg, &default_config, &mut models)?;
+
+    Ok(Arc::new(
+        LlmInquiryBackend::new(default_config, overrides, attachments, tools, notices)
+            .with_fallback(fallback),
+    ))
+}
+
+/// Per-turn cache of inquiry models and their providers.
+///
+/// Questions targeting the same model share one [`InquiryModel`] so
+/// `model_details` is fetched at most once per turn.
+/// Provider initialization errors are cached and surfaced only when an inquiry
+/// uses that provider.
+struct InquiryModels {
+    models: BTreeMap<ModelIdConfig, InquiryModel>,
+    providers: IndexMap<ProviderId, Result<Arc<dyn DynProvider>, SharedError>>,
+}
+
+impl InquiryModels {
+    /// Create a cache seeded with the turn's main model.
+    fn new(id: ModelIdConfig, provider: Arc<dyn DynProvider>, details: ModelDetails) -> Self {
+        let main = InquiryModel::known(Arc::clone(&provider), details);
+
+        Self {
+            providers: IndexMap::from([(id.provider, Ok(provider))]),
+            models: BTreeMap::from([(id, main)]),
+        }
+    }
+
+    /// Return the cached [`InquiryModel`] for `id`, initializing its provider
+    /// on first access.
+    fn get(&mut self, id: &ModelIdConfig, cfg: &AppConfig) -> InquiryModel {
+        if let Some(model) = self.models.get(id) {
+            return model.clone();
+        }
+
+        let provider = self
+            .providers
+            .entry(id.provider)
+            .or_insert_with(|| {
+                get_provider(id.provider, &cfg.providers.llm)
+                    .map(Arc::from)
+                    .map_err(|error| Arc::new(error) as SharedError)
+            })
+            .clone();
+        let model = InquiryModel::deferred(provider, id.clone());
+        self.models.insert(id.clone(), model.clone());
+        model
+    }
 }
 
 /// Walk active tool configs to build per-question [`InquiryConfig`] overrides
 /// from `QuestionTarget::Assistant(config)` entries that have non-empty config.
-async fn build_inquiry_overrides(
+fn build_inquiry_overrides(
     cfg: &AppConfig,
     default_config: &InquiryConfig,
-    providers: &mut IndexMap<ProviderId, Arc<dyn DynProvider>>,
+    models: &mut InquiryModels,
 ) -> Result<IndexMap<(String, String), InquiryConfig>, Error> {
     let mut overrides = IndexMap::new();
 
@@ -1353,58 +1361,16 @@ async fn build_inquiry_overrides(
             // Resolve per-question model (if overridden), falling back to
             // the default inquiry config's model.
             let has_model_override = !PartialConfig::is_empty(&per_q.model.id);
-            let (inq_provider, inq_model) = if has_model_override {
+            let inq_model = if has_model_override {
                 let model_id = per_q
                     .model
                     .id
                     .resolve(&cfg.providers.llm.aliases)
                     .map_err(|e| Error::CliConfig(e.to_string()))?;
 
-                // Attribute failures to the per-question override: without
-                // this, e.g. a missing API key environment variable renders
-                // identically to a main-model failure and points the user at
-                // the wrong config.
-                let wrap_err = |source: Box<dyn std::error::Error + Send + Sync>| {
-                    Error::InquiryQuestionModelOverride {
-                        tool: tool_name.to_owned(),
-                        question: question_id.clone(),
-                        model: model_id.to_string(),
-                        source,
-                    }
-                };
-
-                let prov = if let Some(p) = providers.get(&model_id.provider) {
-                    Arc::clone(p)
-                } else {
-                    let p: Arc<dyn DynProvider> = Arc::from(
-                        get_provider(model_id.provider, &cfg.providers.llm)
-                            .map_err(|e| wrap_err(Box::new(e)))?,
-                    );
-                    providers.insert(model_id.provider, Arc::clone(&p));
-                    p
-                };
-
-                let details = prov
-                    .model_details(&model_id.name)
-                    .await
-                    .map_err(|e| wrap_err(Box::new(e)))?;
-
-                if details.structured_output == Some(false) {
-                    warn!(
-                        tool = %tool_name,
-                        question = %question_id,
-                        model = %model_id,
-                        "Per-question inquiry model does not support structured \
-                         output. Inquiry responses may be unreliable.",
-                    );
-                }
-
-                (prov, details)
+                models.get(&model_id, cfg)
             } else {
-                (
-                    Arc::clone(&default_config.provider),
-                    default_config.model.clone(),
-                )
+                default_config.model.clone()
             };
 
             // System prompt: per-question -> global inquiry -> main.
@@ -1431,7 +1397,6 @@ async fn build_inquiry_overrides(
                 .inherit_from(default_config.assistant.clone());
 
             overrides.insert((tool_name.to_owned(), question_id.clone()), InquiryConfig {
-                provider: inq_provider,
                 model: inq_model,
                 system_prompt,
                 sections: default_config.sections.clone(),

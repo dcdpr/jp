@@ -294,6 +294,7 @@ Ok(
                             cache: None,
                         },
                     },
+                    on_error: None,
                 },
                 start_local: None,
                 default_id: None,

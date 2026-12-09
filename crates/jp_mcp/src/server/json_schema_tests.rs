@@ -102,6 +102,40 @@ mod from_config {
 mod with_overrides {
     use super::*;
 
+    /// Boolean `true` subschemas (emitted by schemars for `serde_json::Value`)
+    /// are normalized to `{}` so validation accepts the tool schema.
+    #[test]
+    fn a_true_subschema_reads_as_an_empty_one() {
+        let source = json!({
+            "type": "object",
+            "properties": {
+                "lines": { "type": "array", "items": true },
+                "value": true,
+                "either": { "anyOf": [true, { "type": "string" }] },
+                "map": { "type": "object", "additionalProperties": true }
+            },
+            "$defs": { "Any": true }
+        });
+
+        let schema = with_overrides("tools.demo.parameters", &source, &IndexMap::new()).unwrap();
+
+        assert_eq!(
+            schema,
+            json!({
+                "type": "object",
+                "properties": {
+                    "lines": { "type": "array", "items": {} },
+                    "value": {},
+                    "either": { "anyOf": [{}, { "type": "string" }] },
+                    "map": { "type": "object", "additionalProperties": true }
+                },
+                "$defs": { "Any": {} },
+                "required": []
+            })
+        );
+        validate("tools.demo.parameters", &schema).unwrap();
+    }
+
     /// The server's document is the source of truth: anything the override does
     /// not speak to survives untouched, `$defs` included.
     #[test]

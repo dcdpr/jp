@@ -339,6 +339,7 @@ conversation: ConversationConfig
               tag: string | null
               title: string | null
       tool_choice?: "auto" | "none" | "required" | string
+    on_error?: "assistant" | "fail"
   labels: MergeableMap_LabelConfig
     |:
       *: LabelConfig

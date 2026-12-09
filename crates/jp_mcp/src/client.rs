@@ -33,11 +33,7 @@ use tracing::{trace, warn};
 use url::{Host, Url};
 
 use self::http::HttpClient;
-use crate::{
-    Error,
-    error::Result,
-    id::{McpServerId, McpToolId},
-};
+use crate::{Error, error::Result, id::McpServerId};
 
 pub(crate) mod http;
 
@@ -192,14 +188,17 @@ impl Client {
         self
     }
 
-    /// Look up a tool definition on a specific MCP server.
+    /// List all tools offered by an MCP server.
     ///
-    /// The server must be configured (i.e. present in the [`Client`]'s server
-    /// map).
-    /// If the server isn't currently running, it is started on demand and
-    /// cached — same fail-soft policy as the rest of the client for `optional`
-    /// servers.
-    pub async fn get_tool(&self, id: &McpToolId, server_id: &McpServerId) -> Result<Tool> {
+    /// Each call performs one `tools/list` request (a network round trip for
+    /// HTTP servers).
+    /// Callers resolving multiple tools from the same server should list once
+    /// and search the returned slice.
+    ///
+    /// The server must be configured.
+    /// If it is not running, it is started on demand; an optional server that
+    /// fails to start returns an empty list.
+    pub async fn tools(&self, server_id: &McpServerId) -> Result<Vec<Tool>> {
         // Neither map stays locked across the requests below, so a stalled
         // server cannot hold up `set_servers` or another server's startup.
         let server = self
@@ -216,24 +215,19 @@ impl Client {
             .get(server_id)
             .map(|service| service.running.peer().clone());
 
-        let tools = match running {
-            Some(peer) => list_tools(server_id, &server, &peer).await?,
+        match running {
+            Some(peer) => list_tools(server_id, &server, &peer).await,
             None => {
                 match Self::try_create_client(server_id, &server, self.child_cwd.as_deref(), None)
                     .await?
                 {
                     SpawnOutcome::Started(client) => {
-                        list_tools(server_id, &server, client.peer()).await?
+                        list_tools(server_id, &server, client.peer()).await
                     }
-                    SpawnOutcome::OptionalFailed => return Err(Error::UnknownTool(id.to_string())),
+                    SpawnOutcome::OptionalFailed => Ok(Vec::new()),
                 }
             }
-        };
-
-        tools
-            .into_iter()
-            .find(|t| t.name == id.as_str())
-            .ok_or_else(|| Error::UnknownTool(id.to_string()))
+        }
     }
 
     /// Call a tool by name on a specific MCP server.

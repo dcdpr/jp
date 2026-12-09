@@ -41,3 +41,19 @@ Usage" section, and assert the chosen `describe_tools` behavior.
 
 Related: T-1z1pqeb (`-U` failing to send `tool_choice: none` allowed this
 instruction to trigger a tool call).
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T15:12:33Z
+
+T-1zgv8kv removed the `Tool Usage` section: `build_sections` returns only the
+configured sections and instructions.
+That settles the second question under Decide, and the instruction quoted above
+is gone from every request.
+
+Still open: whether `describe_tools` belongs in the request when it is the only
+tool.
+Whether a `-T` query still costs a second request has not been measured since.

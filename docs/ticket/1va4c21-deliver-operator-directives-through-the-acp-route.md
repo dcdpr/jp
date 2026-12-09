@@ -55,3 +55,17 @@ The request builder renders it as a `role: system` text block, with
 `output_config` when the record carries one.
 Whether Claude Code loads such a record from a resumed transcript, rather than
 only creating it in-process, is the first thing to test.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T19:50:06Z
+
+The ACP route appends `TOOL_NAME_NOTE` to the system prompt only while it
+advertises tools (`acp/transcript.rs`, `system_prompt`).
+The note is added or removed on the same request where the advertised tool set
+transitions between empty and non-empty, so it does not invalidate any replayed
+reasoning beyond what the tool change itself invalidates.
+When this ticket moves tool changes into appended directives, it must handle
+`TOOL_NAME_NOTE` as well; leaving the note conditional in the system prompt
+would still rewrite the prompt prefix.
