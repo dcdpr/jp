@@ -1,12 +1,13 @@
-//! Waiting for configured MCP servers to start, and saying so on stderr.
+//! Waiting for configured MCP servers to start and list their tools, and saying
+//! so on stderr.
 //!
-//! [`await_mcp_servers`] drives the wait and owns the status region it shows
-//! while it runs.
+//! [`McpWait`] owns the status row shown for both waits: it drives the startup
+//! wait, and shows which servers are still listing their tools.
 //! [`report_skipped_servers`] is the other half: an optional server that failed
 //! does not fail the query, so the tools it backed go missing unless the query
 //! says which ones.
 
-use std::{collections::HashMap, fmt::Write as _, sync::Arc, time::Duration};
+use std::{collections::HashMap, fmt::Write as _, time::Duration};
 
 use crossterm::style::Stylize as _;
 use jp_config::{AppConfig, conversation::tool::ToolSource, style::mcp_startup::McpStartupConfig};
@@ -17,28 +18,72 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::{cmd, render::tool::output_lines};
 
-/// Wait for background MCP server startups to complete.
+/// Status row shown while waiting for MCP servers to start and list their
+/// tools.
 ///
-/// Shows an aggregate status row on stderr once the wait exceeds the configured
-/// delay, updating the listed server names as startups finish, with a rolling
-/// window of the servers' own stderr above it.
-/// Servers that finish within the delay never trigger the row.
-///
-/// Returns the optional servers that failed and were skipped, so the caller can
-/// account for the tools that went with them.
-/// A required server's failure is returned as an error instead; the rows are
-/// erased on the way out, so it renders on a clean line.
-pub(super) async fn await_mcp_servers(
-    mut startup: StartupSet,
-    config: McpStartupConfig,
-    printer: Arc<Printer>,
-) -> Result<Vec<McpServerId>, cmd::Error> {
-    if startup.joins.is_empty() {
-        return Ok(Vec::new());
+/// The row appears once `style.mcp_startup.delay_secs` has elapsed from
+/// creation, so the timer covers both phases together.
+/// If both phases finish within the delay, the row is never shown.
+/// Dropping `McpWait` clears the row.
+pub(super) struct McpWait {
+    region: StatusRegion,
+}
+
+impl McpWait {
+    /// Claim the status row.
+    ///
+    /// Returns an inert wait when `style.mcp_startup.show` is false or the
+    /// terminal is non-interactive.
+    pub(super) fn claim(printer: &Printer, config: &McpStartupConfig) -> Self {
+        Self {
+            region: claim_region(printer, config),
+        }
     }
 
-    let region = claim_region(&printer, &config);
-    region.set_detail(status(&startup.pending));
+    /// Return an inert wait that displays nothing.
+    pub(super) fn none() -> Self {
+        Self {
+            region: StatusRegion::inert(),
+        }
+    }
+
+    /// Show which servers are still listing their tools.
+    ///
+    /// Leaves the row unchanged when `pending` is empty; dropping `McpWait`
+    /// clears it.
+    pub(super) fn show_listing(&self, pending: &[McpServerId]) {
+        if !pending.is_empty() {
+            self.region.set_detail(listing_status(pending));
+        }
+    }
+
+    /// Wait for background MCP server startups to complete.
+    ///
+    /// The row names the servers still starting, with a rolling window of their
+    /// own stderr above it.
+    ///
+    /// Returns the IDs of optional servers that failed to start so the caller
+    /// can report their unavailable tools.
+    /// Returns an error if a required server fails to start; drop `McpWait`
+    /// before printing the error so it renders on a clean line.
+    pub(super) async fn wait_for_startup(
+        &self,
+        startup: StartupSet,
+    ) -> Result<Vec<McpServerId>, cmd::Error> {
+        if startup.joins.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        drain_startup(startup, &self.region).await
+    }
+}
+
+/// Drive `startup` to completion, keeping `region` up to date.
+async fn drain_startup(
+    mut startup: StartupSet,
+    region: &StatusRegion,
+) -> Result<Vec<McpServerId>, cmd::Error> {
+    region.set_detail(starting_status(&startup.pending));
 
     // One sink per pending server, dropped the moment that server's join
     // completes. The forwarder behind the channel runs until the *server*
@@ -77,7 +122,7 @@ pub(super) async fn await_mcp_servers(
                         skipped.push(id.clone());
                     }
                     if !startup.pending.is_empty() {
-                        region.set_detail(status(&startup.pending));
+                        region.set_detail(starting_status(&startup.pending));
                     }
                 }
             },
@@ -159,7 +204,7 @@ fn tools_backed_by(config: &AppConfig, server: &McpServerId) -> Vec<String> {
     names
 }
 
-/// Claim the status region for the MCP server startup wait.
+/// Claim the status region for the MCP server wait.
 ///
 /// Returns an inert region when `style.mcp_startup.show` is off, or when the
 /// terminal cannot carry one.
@@ -183,21 +228,21 @@ fn claim_region(printer: &Printer, config: &McpStartupConfig) -> StatusRegion {
     )
 }
 
-/// Render the MCP startup status row for `secs` elapsed and `status`, bounding
-/// the visible text to `width` columns when known.
+/// Render the MCP status row for `secs` elapsed and `status`, bounding the
+/// visible text to `width` columns when known.
 ///
-/// Truncation falls on the server-list fragment only: the `⏱ Starting ` prefix
-/// and the ` {secs:.1}s` timer suffix are always preserved, so the elapsed time
-/// keeps moving even when a long list overflows.
+/// Truncation falls on the status only: the `⏱ ` prefix and the ` {secs:.1}s`
+/// timer suffix are always preserved, so the elapsed time keeps moving even
+/// when a long server list overflows.
 /// A terminal too narrow for even the prefix and suffix falls back to a bounded
 /// `⏱ {secs:.1}s`.
 fn line(secs: f64, status: Option<&str>, width: Option<u16>) -> String {
-    let status = status.unwrap_or("MCP servers");
-    let full = format!("⏱ Starting {status}… {secs:.1}s");
+    let status = status.unwrap_or("Starting MCP servers");
+    let full = format!("⏱ {status}… {secs:.1}s");
     match width {
         Some(w) if display_width(&full) > usize::from(w) => {
             let w = usize::from(w);
-            let prefix = "⏱ Starting ";
+            let prefix = "⏱ ";
             let suffix = format!(" {secs:.1}s");
             let reserved = display_width(prefix) + display_width(&suffix);
             if w <= reserved {
@@ -211,11 +256,22 @@ fn line(secs: f64, status: Option<&str>, width: Option<u16>) -> String {
     }
 }
 
-/// Render the pending-server fragment for the MCP startup timer line.
-///
-/// One server renders as `MCP server bookworm`; several render as `2 MCP
-/// servers (bookworm, grizzly)`.
-fn status(pending: &[McpServerId]) -> String {
+/// Format the status while `pending` servers start: `Starting MCP server
+/// bookworm`, or `Starting 2 MCP servers (bookworm, grizzly)`.
+fn starting_status(pending: &[McpServerId]) -> String {
+    format!("Starting {}", format_server_list(pending))
+}
+
+/// Format the status while `pending` servers list their tools: `Listing tools
+/// from MCP server bookworm`, or `Listing tools from 2 MCP servers (bookworm,
+/// grizzly)`.
+fn listing_status(pending: &[McpServerId]) -> String {
+    format!("Listing tools from {}", format_server_list(pending))
+}
+
+/// Format a server list as `MCP server bookworm` or `2 MCP servers (bookworm,
+/// grizzly)`.
+fn format_server_list(pending: &[McpServerId]) -> String {
     match pending {
         [id] => format!("MCP server {id}"),
         ids => format!(

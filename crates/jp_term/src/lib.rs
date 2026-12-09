@@ -4,6 +4,7 @@ pub mod ansi;
 pub mod background;
 pub mod color;
 pub mod osc;
+pub mod palette;
 pub mod sanitize;
 pub mod shade;
 pub mod table;

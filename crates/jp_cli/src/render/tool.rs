@@ -29,7 +29,7 @@ use jp_term::{
 };
 use serde_json::{Map, Value};
 
-use crate::format::sanitize_mode;
+use crate::format::{markdown, sanitize_mode};
 
 /// Map a window size from the config onto the printer's window budget.
 ///
@@ -143,7 +143,10 @@ impl ToolRenderer {
     pub fn new(channel: ErrChannel, config: StyleConfig) -> Self {
         let formatter = Box::new(
             Formatter::new().theme(if channel.pretty_printing_enabled() {
-                config.markdown.theme.as_deref()
+                Some(markdown::theme_name(
+                    &config.markdown,
+                    channel.terminal_palette(),
+                ))
             } else {
                 None
             }),
