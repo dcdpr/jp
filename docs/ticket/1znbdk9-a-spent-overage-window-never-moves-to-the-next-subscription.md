@@ -25,9 +25,8 @@ The fallback for unrecognized scopes ("covers only models whose name contains
 it") is right for a scope seen on a successful response, but a rejection proves
 the credential cannot serve the rejected model, whatever the scope is called.
 
-The window is not account-wide: Claude Code reports it when the Fable
-allowance is spent, and the same login keeps serving other models
-([gentle-shell#3669](https://github.com/Gentleman-Programming/gentle-shell/issues/3669)).
+The window is not account-wide: Claude Code reports it when the Fable allowance
+is spent, and the same login keeps serving other models ([gentle-shell#3669]).
 
 - [x] Keep `seven_day_overage_included` out of the account-wide scopes in
       `scope_covers`
@@ -37,3 +36,5 @@ allowance is spent, and the same login keeps serving other models
       switch persists, and other models stay on the spent profile
 - [x] A rejection on a request that names no model (a model listing) keeps the
       reported scope
+
+[gentle-shell#3669]: https://github.com/Gentleman-Programming/gentle-shell/issues/3669
