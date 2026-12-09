@@ -7,7 +7,7 @@ use std::{
     fmt::{self, Write},
     io::{self, IsTerminal as _},
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
@@ -18,6 +18,7 @@ use std::{
 use jp_term::{
     background::DefaultBackground,
     osc,
+    palette::TerminalPalette,
     sanitize::{OutputFloor, SanitizeMode},
     shade::ShadedWriter,
 };
@@ -129,6 +130,16 @@ pub struct Printer {
     /// regions render and how wide their rows may be.
     terminal: TerminalCapability,
 
+    /// Detected foreground and background colors of the stdout terminal.
+    ///
+    /// Shared across clones because detection can finish after the printer is
+    /// cloned.
+    palette: Arc<OnceLock<TerminalPalette>>,
+
+    /// Whether the terminal supports 24-bit RGB color (as opposed to only
+    /// 256-color palette entries).
+    true_color: bool,
+
     /// The worker thread handle.
     worker_handle: Arc<Mutex<Option<JoinHandle<()>>>>,
 
@@ -156,6 +167,8 @@ impl Clone for Printer {
             output_width: self.output_width,
             hyperlinks: self.hyperlinks,
             terminal: self.terminal,
+            palette: self.palette.clone(),
+            true_color: self.true_color,
             worker_handle: self.worker_handle.clone(),
             delay_control: self.delay_control.clone(),
             prompt_background: self.prompt_background.clone(),
@@ -210,6 +223,8 @@ impl Printer {
             output_width: OutputWidth::Unknown,
             hyperlinks: HyperlinkSupport::NotTerminal,
             terminal: TerminalCapability::default(),
+            palette: Arc::new(OnceLock::new()),
+            true_color: true,
             worker_handle: Arc::new(Mutex::new(Some(handle))),
             delay_control,
             prompt_background: Arc::new(Mutex::new(None)),
@@ -253,6 +268,43 @@ impl Printer {
     #[must_use]
     pub const fn hyperlink_support(&self) -> HyperlinkSupport {
         self.hyperlinks
+    }
+
+    /// Record the detected foreground and background colors of the stdout
+    /// terminal.
+    ///
+    /// Renderers use the palette to derive readable colors (such as a reasoning
+    /// background tinted from the terminal's background).
+    /// Visible to all clones, including clones created before this call.
+    /// Only the first call takes effect; subsequent calls are ignored.
+    pub fn set_terminal_palette(&self, palette: TerminalPalette) {
+        let _ = self.palette.set(palette);
+    }
+
+    /// Return the detected foreground and background colors of the stdout
+    /// terminal, if known.
+    #[must_use]
+    pub fn terminal_palette(&self) -> Option<TerminalPalette> {
+        self.palette.get().copied()
+    }
+
+    /// Set whether the terminal supports 24-bit RGB color.
+    ///
+    /// Defaults to `true`.
+    /// When `false`, renderers that derive an RGB color map it to the nearest
+    /// 256-color palette entry.
+    ///
+    /// Call before sharing the printer; clones inherit the value.
+    #[must_use]
+    pub const fn with_true_color(mut self, true_color: bool) -> Self {
+        self.true_color = true_color;
+        self
+    }
+
+    /// Return whether the terminal supports 24-bit RGB color.
+    #[must_use]
+    pub const fn true_color(&self) -> bool {
+        self.true_color
     }
 
     /// Set whether chrome reaches the error stream.
@@ -907,6 +959,14 @@ impl ErrChannel {
     #[must_use]
     pub fn pretty_printing_enabled(&self) -> bool {
         self.printer.pretty_printing_enabled()
+    }
+
+    /// Return the detected terminal palette, if known.
+    ///
+    /// See [`Printer::terminal_palette`].
+    #[must_use]
+    pub fn terminal_palette(&self) -> Option<TerminalPalette> {
+        self.printer.terminal_palette()
     }
 
     /// Block until all currently queued print tasks are finished.

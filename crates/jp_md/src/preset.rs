@@ -36,8 +36,11 @@ const MAGENTA: Color = Color::Ansi256(5);
 const CYAN: Color = Color::Ansi256(6);
 
 /// Percentage to blend the theme's background color toward its foreground color
-/// for rendered code blocks.
-const CODE_BG_SHIFT: u16 = 15;
+/// for the background of code.
+///
+/// Under `gruvbox-dark` this is `#3c3a36` on `#282828`, close to the theme's
+/// own raised surface color `#3c3836`.
+const CODE_BG_SHIFT: u16 = 10;
 
 /// The whole that [`CODE_BG_SHIFT`] is a percentage of.
 const PERCENT: u16 = 100;

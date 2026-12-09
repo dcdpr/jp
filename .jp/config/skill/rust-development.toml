@@ -63,6 +63,12 @@ items = [
     Windows rejects (`?`, `*`, `:`, `<`, `>`, `|`, `\"`), gate symlink tests on `#[cfg(unix)]`, \
     and do not pass absolute paths to `Url::parse` (where `C:\\...` parses as scheme `c`).\
     """,
+    """\
+    Never edit `.config/supply-chain/` (`cargo vet` audits, exemptions, and imports). A maintainer \
+    vets every new or updated dependency by hand, so the `vet` CI job failing on a dependency you \
+    added is expected. When a change adds or updates a crate, list each crate that is new to \
+    `Cargo.lock` in your reply, so the maintainer knows what to vet.\
+    """,
 ]
 
 [[assistant.instructions]]

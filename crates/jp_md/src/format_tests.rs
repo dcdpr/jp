@@ -99,7 +99,7 @@ fn test_terminal_code() {
         // In the theme's inline-code color on its code background, with the
         // backticks dim.
         output: concat!(
-            "Hello \x1b[38;2;236;53;51m\x1b[48;2;66;66;65m",
+            "Hello \x1b[38;2;250;189;47m\x1b[48;2;60;58;54m",
             "\x1b[2m`\x1b[22mWorld\x1b[2m`\x1b[22m",
             "\x1b[39m\x1b[49m!\n",
         ),
@@ -115,8 +115,8 @@ fn test_terminal_blockquote() {
     let cases = vec![("simple", TestCase {
         input: "> Hello World!",
         // The quoted text in the theme's gutter color, the marker dim.
-        output: "\u{1b}[38;2;131;148;150m\u{1b}[2m\u{1b}[39m> \
-                 \u{1b}[22m\u{1b}[38;2;131;148;150mHello World!\u{1b}[39m\n",
+        output: "\u{1b}[38;2;146;131;116m\u{1b}[2m\u{1b}[39m> \
+                 \u{1b}[22m\u{1b}[38;2;146;131;116mHello World!\u{1b}[39m\n",
     })];
 
     for (name, case) in cases {
@@ -981,7 +981,7 @@ fn test_inline_code_wrap_prefix_uses_reasoning_bg() {
     // its own.
     assert!(
         cont.starts_with(&format!(
-            "\x1b[38;2;236;53;51m{reasoning_esc}   \x1b[48;2;66;66;65mcrosses"
+            "\x1b[38;2;250;189;47m{reasoning_esc}   \x1b[48;2;60;58;54mcrosses"
         )),
         "Continuation line prefix should be on the reasoning bg.\nLine: {cont:?}\nFull output: \
          {actual:?}"
@@ -1572,7 +1572,7 @@ fn a_fence_info_string_is_filtered_after_decoding() {
             ContentClass::ModelOutput,
             SanitizeMode::Strip
         ),
-        "\x1b[2m```\x1b[22m\x1b[38;2;236;53;51m[2J\x1b[39m\ncode\n\x1b[2m```\x1b[22m\n"
+        "\x1b[2m```\x1b[22m\x1b[38;2;250;189;47m[2J\x1b[39m\ncode\n\x1b[2m```\x1b[22m\n"
     );
 }
 
@@ -1669,12 +1669,12 @@ fn test_terminal_math_restores_blockquote_fg_and_reasoning_bg() {
     });
 
     // Inside a blockquote, closing `$` must restore the blockquote's gutter fg
-    // (`38;2;131;148;150`), not reset to `39`.
+    // (`38;2;146;131;116`), not reset to `39`.
     let quote = formatter.format_terminal("> before $N$ after\n").unwrap();
     assert_eq!(
         quote,
-        "\x1b[38;2;131;148;150m\x1b[2m\x1b[39m> \x1b[22m\x1b[38;2;131;148;150mbefore \
-         \x1b[38;5;3m\x1b[48;5;52m$N$\x1b[38;2;131;148;150m\x1b[49m after\x1b[39m\n"
+        "\x1b[38;2;146;131;116m\x1b[2m\x1b[39m> \x1b[22m\x1b[38;2;146;131;116mbefore \
+         \x1b[38;5;3m\x1b[48;5;52m$N$\x1b[38;2;146;131;116m\x1b[49m after\x1b[39m\n"
     );
 
     // Inside a reasoning block, closing `$` must restore `default_background`

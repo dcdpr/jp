@@ -5,7 +5,15 @@ use crate::{
     AppConfig, PartialAppConfig,
     conversation::tool::RunMode,
     model::id::{Name, PartialModelIdConfig, ProviderId},
+    style::reasoning::ReasoningBackground,
+    types::color::Color,
 };
+
+/// The reasoning background of [`PartialAppConfig::new_test`], in place of
+/// `auto`: a test printer reports no terminal colors, so `auto` would leave
+/// reasoning unshaded.
+const TEST_REASONING_BACKGROUND: ReasoningBackground =
+    ReasoningBackground::Color(Color::Ansi256(236));
 
 impl AppConfig {
     /// Build a resolved [`AppConfig`] from [`PartialAppConfig::new_test`] and
@@ -20,7 +28,8 @@ impl AppConfig {
 impl PartialAppConfig {
     /// Build a partial configuration for tests with external side effects
     /// disabled: auto title and turn summary generation are off, tools default
-    /// to `ask`, and the model is `anthropic/test`.
+    /// to `ask`, the model is `anthropic/test`, and reasoning is shaded with
+    /// ANSI 236.
     #[doc(hidden)]
     #[must_use]
     pub fn new_test() -> Self {
@@ -28,6 +37,7 @@ impl PartialAppConfig {
         partial.conversation.title.generate.auto = Some(false);
         partial.conversation.turn_summary.generate.auto = Some(false);
         partial.conversation.tools.defaults.run = Some(RunMode::Ask);
+        partial.style.reasoning.background = Some(TEST_REASONING_BACKGROUND);
         partial.assistant.model.id = PartialModelIdConfig {
             provider: Some(ProviderId::Anthropic),
             name: Some(Name("test".to_owned())),

@@ -28,6 +28,7 @@ mod site;
 mod sync;
 
 use std::{
+    env,
     io::{BufRead, Write},
     iter,
 };
@@ -278,14 +279,51 @@ where
             &mut session,
         ),
         Command::Serve { offline, vitepress } => {
-            let Session { stdin, mut stdout } = session;
-            let flags = serve::Flags { offline, vitepress };
-            let result = serve::serve(stdin, &mut stdout, root, &options, &init.config, &flags);
-            return finish(&mut stdout, result.map(|()| String::new()));
+            return serve_site(
+                init,
+                &options,
+                &serve::Flags { offline, vitepress },
+                session,
+            );
         }
     };
 
     finish(&mut session.stdout, result)
+}
+
+/// Run the dev server until it stops and write the final result to the host.
+///
+/// Forwards `session.stdin` to the dev server so it can receive host messages
+/// while running.
+fn serve_site<R, W>(
+    init: &InitMessage,
+    options: &Options,
+    flags: &serve::Flags,
+    session: Session<R, W>,
+) -> Result<(), String>
+where
+    R: BufRead + Send + 'static,
+    W: Write,
+{
+    let Session { stdin, mut stdout } = session;
+    let root = init.workspace.root.as_path();
+    let plugin_dirs = serve::plugin_dirs(
+        init.paths.user_data.as_deref(),
+        &env::var_os("PATH").unwrap_or_default(),
+        root,
+    );
+
+    let result = serve::serve(
+        stdin,
+        &mut stdout,
+        root,
+        options,
+        &init.config,
+        &plugin_dirs,
+        flags,
+    );
+
+    finish(&mut stdout, result.map(|()| String::new()))
 }
 
 /// Print what a command produced and exit, or exit naming why it failed.
