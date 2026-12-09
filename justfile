@@ -1170,7 +1170,7 @@ pr-triage NNN *ARGS: _install-jp _install-tools
     For each review comment, write one numbered item containing: the \
     comment's \`id=<n>\` from the attached reviews, a short quote of \
     the reviewer's point, a verdict (\`Accept\`, \`Amend\`, \`Dismiss\`, \
-    or \`Defer\`) with reasoning grounded in the actual code, and (when \
+    \`Decline\`, or \`Defer\`) with reasoning grounded in the actual code, and (when \
     accepting or amending) the concrete change you would make. Do NOT \
     edit any files and do NOT post replies yet — output the triage as \
     plain markdown only."
