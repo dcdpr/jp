@@ -13,8 +13,8 @@ use crate::sanitize::strip_controls;
 /// The OSC 8 sequence that ends a hyperlink.
 pub const HYPERLINK_END: &str = "\x1b]8;;\x07";
 
-/// The prefix of every OSC 8 sequence.
-const HYPERLINK_PREFIX: &str = "\x1b]8;";
+/// The prefix of every OSC 8 sequence, a start or an end.
+pub const HYPERLINK_PREFIX: &str = "\x1b]8;";
 
 /// Wrap `text` in an OSC 8 hyperlink to `uri`.
 ///

@@ -36,8 +36,9 @@ impl DisplayMode {
 
 /// Whether link labels are written as OSC 8 hyperlinks to their destinations.
 ///
-/// Only a destination with a URL scheme is linked: a relative path has nothing
-/// for the terminal to open.
+/// Only an `http`, `https`, or `mailto` destination is linked.
+/// Any other destination, such as a relative path or a URI an application
+/// registers a scheme for, stays plain text with its URL shown.
 /// A linked label is underlined unless the link style sets `underline` itself.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Hyperlinks {

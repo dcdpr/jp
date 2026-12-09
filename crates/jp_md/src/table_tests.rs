@@ -209,12 +209,25 @@ fn test_prefix_scan_measurements_stay_bounded_across_ligatures() {
 }
 
 #[test]
-fn test_truncate_drops_a_hyperlink_it_cannot_close() {
-    // OSC 8 is not an SGR sequence, so `RESET` cannot close it. Keeping the
-    // opener while its terminator falls in the dropped suffix would leave every
-    // following cell, and the rest of the output, linked.
+fn truncation_ends_a_hyperlink_whose_end_was_cut() {
+    // OSC 8 is not an SGR sequence, so `RESET` cannot end it. Left open, it
+    // would link the marker, every following cell, and the rest of the output.
     let input = "\x1b]8;;url\x1b\\abcdef\x1b]8;;\x1b\\";
-    assert_eq!(truncate_to_visual_width(input, 4), "abc…");
+    assert_eq!(
+        truncate_to_visual_width(input, 4),
+        "\x1b]8;;url\x1b\\abc\x1b]8;;\x07…"
+    );
+}
+
+#[test]
+fn truncation_keeps_a_hyperlink_that_ends_before_the_cut() {
+    // An underlined label with its hyperlink gone would look clickable and not
+    // be.
+    let input = "\x1b[4m\x1b]8;;u\x07ab\x1b[24m\x1b]8;;\x07 cdef";
+    assert_eq!(
+        truncate_to_visual_width(input, 4),
+        "\x1b[4m\x1b]8;;u\x07ab\x1b[24m\x1b]8;;\x07…\x1b[0m"
+    );
 }
 
 #[test]

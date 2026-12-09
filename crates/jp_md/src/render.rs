@@ -756,8 +756,13 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
         self.writer.pop_style()?;
         self.end_link()?;
-        let hidden = self.options.hyperlinks == Hyperlinks::HideUrl && self.links_to(&url);
-        if shown.is_empty() || hidden || plain_text(node) == shown {
+        // A label with no text writes no hyperlink, so its URL is the only
+        // trace of the link left on screen.
+        let label = plain_text(node);
+        let hidden = self.options.hyperlinks == Hyperlinks::HideUrl
+            && self.links_to(&url)
+            && !label.trim().is_empty();
+        if shown.is_empty() || hidden || label == shown {
             return Ok(true);
         }
 
@@ -773,10 +778,11 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
     /// Whether a label linking to `url` is written as a hyperlink.
     ///
-    /// A URL without a scheme, such as a relative path, gives the terminal
-    /// nothing it can open.
+    /// Only [`LINKED_SCHEMES`] are linked: a relative path gives the terminal
+    /// nothing it can open, and a scheme an application registers for itself
+    /// would make a click on an assistant's label run that application.
     fn links_to(&self, url: &str) -> bool {
-        self.options.hyperlinks != Hyperlinks::Off && has_scheme(url)
+        self.options.hyperlinks != Hyperlinks::Off && has_linked_scheme(url)
     }
 
     /// Start a hyperlink to `url` for the label that follows, if labels linking
@@ -912,6 +918,18 @@ fn get_in_tight_list_item(node: Node<'_>) -> bool {
     }
 
     false
+}
+
+/// The URL schemes a link label is made a hyperlink for.
+const LINKED_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
+
+/// Whether `url` starts with one of [`LINKED_SCHEMES`], in any letter case.
+fn has_linked_scheme(url: &str) -> bool {
+    url.split_once(':').is_some_and(|(scheme, _)| {
+        LINKED_SCHEMES
+            .iter()
+            .any(|linked| scheme.eq_ignore_ascii_case(linked))
+    })
 }
 
 /// Return `true` if `node` can be formatted as a CommonMark autolink (`<url>`).

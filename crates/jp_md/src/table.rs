@@ -29,7 +29,7 @@ use comrak::nodes::{NodeValue, TableAlignment};
 use jp_term::{
     ansi::{self, AnsiState, RESET, Segment},
     background::{BackgroundFill, DefaultBackground},
-    osc::{self, HYPERLINK_END},
+    osc::{self, HYPERLINK_END, HYPERLINK_PREFIX},
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
@@ -640,8 +640,11 @@ fn break_offsets(text: &str, base: usize, limit: usize) -> Vec<usize> {
 ///
 /// A retained SGR escape is followed by a reset, since its own closer may have
 /// been cut and [`AnsiState`] recognizes only some attributes.
-/// Escapes of any other kind are dropped rather than kept: nothing here can
-/// close one whose terminator sits in the discarded suffix.
+/// A retained OSC 8 hyperlink is kept, and ended ahead of the marker when its
+/// end was cut, so the marker, the cell padding, and the border are not part of
+/// it.
+/// Escapes of any other kind are dropped: nothing here can close one whose
+/// terminator sits in the discarded suffix.
 fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
     let visible = ansi::visible_text(content);
     if max_width == 0 || visible.width() <= max_width {
@@ -652,20 +655,12 @@ fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
     let (visible_end, _) = longest_fitting_prefix(&visible, 0, max_width - 1);
 
     let mut out = String::new();
-    let mut retained_sgr = false;
+    let mut kept = KeptEscapes::default();
     let mut visible_pos = 0;
 
     for segment in ansi::segments(content) {
         match segment {
-            // A non-SGR escape is dropped: the reset below closes SGR only, so
-            // keeping an OSC 8 opener whose terminator is about to be discarded
-            // would leave the rest of the output linked.
-            Segment::Escape(escape) => {
-                if ansi::is_sgr(escape) {
-                    out.push_str(escape);
-                    retained_sgr = true;
-                }
-            }
+            Segment::Escape(escape) => kept.keep(escape, &mut out),
             Segment::Text(text) => {
                 // Visible offsets advance one-for-one with the bytes of a run,
                 // so the cut needs no lookup back into the source.
@@ -684,15 +679,49 @@ fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
         out.pop();
     }
 
+    // The marker is not part of a hyperlink the cut left open.
+    if kept.link.is_some() {
+        out.push_str(HYPERLINK_END);
+    }
     out.push(TRUNCATION_MARKER);
     // `AnsiState` tracks only some attributes, so whether a reset is owed cannot
     // depend on what it understood: an untracked one (inverse video, dim) would
     // otherwise leak past the cell with its closer discarded.
-    if retained_sgr {
+    if kept.sgr {
         out.push_str(RESET);
     }
 
     out
+}
+
+/// The escapes a truncated cell keeps, and what they leave open at the cut.
+#[derive(Default)]
+struct KeptEscapes {
+    /// Whether any SGR escape was kept.
+    sgr: bool,
+
+    /// The start sequence of the hyperlink the kept escapes leave open.
+    link: Option<String>,
+}
+
+impl KeptEscapes {
+    /// Append `escape` to `out` if a truncated cell keeps it.
+    ///
+    /// SGR and OSC 8 escapes are kept, because the cell can close both after
+    /// the cut.
+    /// Any other escape whose terminator is cut would outlive the cell, so it
+    /// is dropped.
+    fn keep(&mut self, escape: &str, out: &mut String) {
+        if ansi::is_sgr(escape) {
+            self.sgr = true;
+        } else if escape.starts_with(HYPERLINK_PREFIX) {
+            self.link = osc::hyperlink_after(escape, self.link.take());
+        } else {
+            return;
+        }
+
+        out.push_str(escape);
+    }
 }
 
 /// Word-wrap a string (possibly containing ANSI escapes) to a maximum visual

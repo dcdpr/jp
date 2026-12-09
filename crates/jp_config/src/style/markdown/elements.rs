@@ -712,8 +712,10 @@ pub struct LinkStyleConfig {
     /// than the one it opens, so `osc8` is only safe in a terminal that shows a
     /// link's address before opening it.
     /// In `source` display the URL is always shown.
-    /// Links without a URL scheme, such as relative paths, are never
-    /// hyperlinks, and piped or redirected output never contains them.
+    /// Only `http`, `https`, and `mailto` links are hyperlinks; others, such as
+    /// relative paths or `vscode://` links, are shown as text with their URL.
+    /// Piped or redirected output never contains hyperlinks, whatever is
+    /// configured here.
     pub hyperlink: Option<Hyperlink>,
 
     /// Style for the link label.

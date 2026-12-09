@@ -540,6 +540,46 @@ fn a_link_without_a_scheme_is_never_a_hyperlink() {
 }
 
 #[test]
+fn hide_url_keeps_the_url_of_a_link_with_an_empty_label() {
+    // The label writes nothing to link, so the URL is all that is left of the
+    // link on screen.
+    let rendered = render_linked(
+        Hyperlinks::HideUrl,
+        80,
+        "Release notes: [](https://e.example/notes)",
+    );
+
+    assert_eq!(
+        rendered,
+        "Release notes: \x1b[4m\x1b[38;5;4m\x1b[24m\x1b[39m \x1b[2m(https://e.example/notes)\x1b[22m\n"
+    );
+}
+
+#[test]
+fn a_link_to_a_scheme_outside_http_and_mailto_is_never_a_hyperlink() {
+    // A scheme an application registers for itself would make a click on an
+    // assistant's label run that application.
+    let rendered = render_linked(Hyperlinks::HideUrl, 80, "[open](vscode://file/a.rs)");
+
+    assert_eq!(
+        rendered,
+        "\x1b[38;5;4mopen\x1b[39m \x1b[2m(vscode://file/a.rs)\x1b[22m\n"
+    );
+}
+
+#[test]
+fn a_linked_scheme_is_recognized_in_any_letter_case() {
+    assert_eq!(
+        link_markers(&render_linked(
+            Hyperlinks::HideUrl,
+            80,
+            "[a](HTTPS://e.example)"
+        )),
+        "{link:HTTPS://e.example}a{/link}\n"
+    );
+}
+
+#[test]
 fn a_linked_autolink_and_email_keep_their_full_target() {
     assert_eq!(
         link_markers(&render_linked(
@@ -631,6 +671,24 @@ fn a_label_wrapped_in_a_table_cell_is_linked_on_each_line_without_the_border() {
          │ {link:https://e.example}alpha{/link} │\n\
          │ {link:https://e.example}beta{/link}  │\n\
          └───────┘\n"
+    );
+}
+
+#[test]
+fn a_truncated_source_table_header_keeps_its_hyperlink() {
+    let rendered = Formatter::new()
+        .hyperlinks(Hyperlinks::ShowUrl)
+        .table_max_column_width(14)
+        .format_terminal("| [Docs](https://e.example/long/path) |\n|---|\n| x |\n")
+        .unwrap();
+
+    // The label's hyperlink ends before the cut, so it survives truncation;
+    // the marker after the cut URL is not part of it.
+    assert_eq!(
+        link_markers(&rendered),
+        "| [{link:https://e.example/long/path}Docs{/link}](https:… |\n\
+         |----------------|\n\
+         | x              |\n"
     );
 }
 

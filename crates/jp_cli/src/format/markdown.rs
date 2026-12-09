@@ -22,6 +22,7 @@ use jp_md::{
         TableStyles, TaskCheckboxStyles,
     },
 };
+use jp_printer::HyperlinkSupport;
 
 /// Convert a `style.markdown.display` value into a [`DisplayMode`].
 pub(crate) const fn display_mode(display: MarkdownDisplay) -> DisplayMode {
@@ -118,12 +119,19 @@ pub(crate) fn display_overrides(markdown: &MarkdownConfig) -> DisplayOverrides {
 }
 
 /// Whether link labels are hyperlinks, given `style.markdown.elements` and
-/// whether the terminal is known to show them.
+/// whether stdout can show them.
 ///
 /// An unset `hyperlink` is `auto`.
-pub(crate) fn hyperlinks(markdown: &MarkdownConfig, supported: bool) -> Hyperlinks {
+/// Output that does not go to a terminal has no hyperlinks whatever is
+/// configured, so a URL `osc8` leaves out of a label is never lost to a file or
+/// a pipe.
+pub(crate) fn hyperlinks(markdown: &MarkdownConfig, support: HyperlinkSupport) -> Hyperlinks {
+    if support == HyperlinkSupport::NotTerminal {
+        return Hyperlinks::Off;
+    }
+
     match markdown.elements.link.hyperlink.unwrap_or(Hyperlink::Auto) {
-        Hyperlink::Auto if supported => Hyperlinks::ShowUrl,
+        Hyperlink::Auto if support == HyperlinkSupport::Recognized => Hyperlinks::ShowUrl,
         Hyperlink::Auto | Hyperlink::Off => Hyperlinks::Off,
         Hyperlink::Osc8Safe => Hyperlinks::ShowUrl,
         Hyperlink::Osc8 => Hyperlinks::HideUrl,

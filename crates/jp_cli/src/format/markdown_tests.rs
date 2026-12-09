@@ -27,31 +27,56 @@ fn hyperlinks_follow_the_terminal_unless_configured() {
         markdown(elements)
     };
 
+    let recognized = HyperlinkSupport::Recognized;
+    let unrecognized = HyperlinkSupport::Unrecognized;
+
     // Unset is `auto`.
-    assert_eq!(hyperlinks(&with(None), true), Hyperlinks::ShowUrl);
-    assert_eq!(hyperlinks(&with(None), false), Hyperlinks::Off);
+    assert_eq!(hyperlinks(&with(None), recognized), Hyperlinks::ShowUrl);
+    assert_eq!(hyperlinks(&with(None), unrecognized), Hyperlinks::Off);
     assert_eq!(
-        hyperlinks(&with(Some(Hyperlink::Auto)), true),
+        hyperlinks(&with(Some(Hyperlink::Auto)), recognized),
         Hyperlinks::ShowUrl
     );
     assert_eq!(
-        hyperlinks(&with(Some(Hyperlink::Auto)), false),
+        hyperlinks(&with(Some(Hyperlink::Auto)), unrecognized),
         Hyperlinks::Off
     );
 
     // An explicit choice holds whatever the terminal is detected as.
     assert_eq!(
-        hyperlinks(&with(Some(Hyperlink::Off)), true),
+        hyperlinks(&with(Some(Hyperlink::Off)), recognized),
         Hyperlinks::Off
     );
     assert_eq!(
-        hyperlinks(&with(Some(Hyperlink::Osc8Safe)), false),
+        hyperlinks(&with(Some(Hyperlink::Osc8Safe)), unrecognized),
         Hyperlinks::ShowUrl
     );
     assert_eq!(
-        hyperlinks(&with(Some(Hyperlink::Osc8)), false),
+        hyperlinks(&with(Some(Hyperlink::Osc8)), unrecognized),
         Hyperlinks::HideUrl
     );
+}
+
+#[test]
+fn output_that_is_not_a_terminal_has_no_hyperlinks_whatever_is_configured() {
+    let with = |hyperlink: Option<Hyperlink>| {
+        let mut elements = elements();
+        elements.link.hyperlink = hyperlink;
+        markdown(elements)
+    };
+
+    for hyperlink in [
+        None,
+        Some(Hyperlink::Auto),
+        Some(Hyperlink::Osc8Safe),
+        Some(Hyperlink::Osc8),
+    ] {
+        assert_eq!(
+            hyperlinks(&with(hyperlink), HyperlinkSupport::NotTerminal),
+            Hyperlinks::Off,
+            "{hyperlink:?}"
+        );
+    }
 }
 
 #[test]

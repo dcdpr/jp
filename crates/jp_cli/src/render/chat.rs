@@ -1549,7 +1549,7 @@ fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatte
         printer.pretty_printing_enabled(),
         width.columns(),
         region_fill(width),
-        markdown::hyperlinks(&config.markdown, printer.supports_hyperlinks()),
+        markdown::hyperlinks(&config.markdown, printer.hyperlink_support()),
     )
 }
 
