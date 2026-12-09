@@ -40,9 +40,10 @@ Decided on 2026-12-08:
   There is no setting for this.
   A summary that opens the conversation is what clears it (RFD 105).
 - **What still fails Anthropic's check is dropped by the API** (T-1xtdncy).
-- **The beta headers are in the default of
-  `providers.llm.anthropic.beta_headers`.** A list with `strategy = "replace"`
-  drops them.
+- **JP adds the beta headers itself**, to the requests that depend on them, as
+  it does for fast mode.
+  They are not in `providers.llm.anthropic.beta_headers`, and no setting turns
+  them off.
 - **Nothing provider-specific is stored.** The changes are derived from the
   config deltas a conversation already holds.
   The one addition to a stored conversation is the attached resources of RFD

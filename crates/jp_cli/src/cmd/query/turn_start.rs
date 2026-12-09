@@ -1,20 +1,27 @@
 //! Prepare and start a conversation turn.
 //!
 //! [`TurnInputs::collect`] loads attachments and admits command plugins from
-//! [`Ctx`]; [`TurnInputs::run`] awaits MCP server startup, assembles the
-//! [`Thread`], and delegates execution to [`Query::run_turn`].
+//! [`Ctx`]; [`TurnInputs::run`] awaits MCP server startup and the model lookup,
+//! assembles the [`Thread`], and delegates execution to [`Query::run_turn`].
 //!
 //! [`Thread`]: jp_conversation::thread::Thread
 
-use std::{sync::Arc, time::Instant};
+use std::{
+    pin::pin,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use camino::Utf8PathBuf;
 use indexmap::IndexMap;
 use jp_attachment::Attachment;
-use jp_config::{AppConfig, assistant::tool_choice::ToolChoice};
+use jp_config::{
+    AppConfig, assistant::tool_choice::ToolChoice, model::id::ModelIdConfig,
+    style::streaming::ProgressConfig,
+};
 use jp_conversation::{ConversationStream, EventId, event::ChatRequest};
 use jp_inquire::prompt::TerminalPromptBackend;
-use jp_llm::DynProvider;
+use jp_llm::{DynProvider, model::ModelDetails};
 use jp_mcp::{
     StartupSet,
     server::{
@@ -23,7 +30,7 @@ use jp_mcp::{
         tool_definitions,
     },
 };
-use jp_printer::Printer;
+use jp_printer::{Printer, RegionStyle, StatusRegion};
 use jp_process::SystemProcessRunner;
 use jp_tool::{InvocationContext, ToolDefinition, ToolDocs};
 use jp_workspace::{ConversationLock, Id as WorkspaceId};
@@ -33,7 +40,7 @@ use url::Url;
 use super::{
     PendingStreamTrim, Query,
     interrupt::{InterruptAction, TurnInterrupts},
-    mcp_startup,
+    mcp_startup::{self, McpWait},
     mounts::load_approval_store,
     thread::build_thread,
     tool::{TerminalExecutorSource, ToolCoordinator},
@@ -70,6 +77,7 @@ impl Query {
     pub(crate) async fn run_turn(
         cfg: &AppConfig,
         provider: Arc<dyn DynProvider>,
+        model: ModelDetails,
         signals: &SignalRouter,
         mcp_client: &jp_mcp::Client,
         root: Utf8PathBuf,
@@ -84,36 +92,9 @@ impl Query {
         chat_request: ChatRequest,
         invocation: InvocationContext,
         pending_trim: PendingStreamTrim,
-        mut turn_interrupt: TurnInterrupt,
-        mut interrupts: TurnInterrupts,
+        turn_interrupt: TurnInterrupt,
+        interrupts: TurnInterrupts,
     ) -> Result<TurnEnding> {
-        let model_id = cfg.assistant.model.id.resolved();
-
-        debug!(model = %model_id, "Fetching model details.");
-
-        // A network round trip, and the last await before the turn loop starts
-        // reading the same receiver.
-        let model = tokio::select! {
-            details = provider.model_details(&model_id.name) => details?,
-
-            notified = turn_interrupt.recv() => {
-                // Nothing has been appended yet, so there is nothing to commit
-                // and nothing to sanitize.
-                if let Some(notice) = notified {
-                    notice.handled();
-                }
-                info!("Interrupted during model lookup; the turn did not start.");
-                return Ok(TurnEnding::Stopped);
-            }
-
-            Some(action) = interrupts.next_stop() => {
-                info!(?action, "Stopped by a client during model lookup; the turn did not start.");
-                return Ok(ended_before_start(&action));
-            }
-        };
-
-        debug!(model = model.name(), "Model details resolved.");
-
         // Build docs map from the resolved definitions for describe_tools.
         let docs_map: IndexMap<String, ToolDocs> = tools
             .iter()
@@ -329,36 +310,37 @@ impl TurnInputs {
         let cfg = &self.config;
         let mut interrupts = self.interrupts;
 
-        let tools = tokio::select! {
-            result = async {
-                // Wait for all MCP servers to finish loading, showing a timer line
-                // when the wait takes long enough to be noticeable.
-                let waited = Instant::now();
-                let skipped = mcp_startup::await_mcp_servers(
-                    self.mcp_servers,
-                    cfg.style.mcp_startup.clone(),
-                    self.printer.clone(),
-                )
-                .await?;
-                mcp_startup::report_skipped_servers(&self.printer, cfg, &skipped);
-                debug!(
-                    elapsed_ms = waited.elapsed().as_millis(),
-                    "MCP servers ready."
-                );
+        let model_id = cfg.assistant.model.id.resolved();
+        let provider = self
+            .providers
+            .provider(model_id.provider, &cfg.providers.llm)?;
 
-                let forced_tool = cfg.assistant.tool_choice.function_name();
-                let offered =
-                    without_unadmitted_plugins(cfg.conversation.tools.iter(), &self.command_plugins);
-                let tools = tool_definitions(
-                    offered.into_iter(),
-                    &self.mcp_client,
-                    forced_tool,
-                )
-                .await?;
-                debug!(count = tools.len(), forced_tool, "Tools resolved.");
+        // Model metadata lookup and MCP tool listing can both require network
+        // round trips; run them concurrently.
+        let lookup = async {
+            debug!(model = %model_id, "Fetching model details.");
+            let model = provider.model_details(&model_id.name).await?;
+            debug!(model = model.name(), "Model details resolved.");
+            Ok::<_, Error>(model)
+        };
+        let prepare_tools = resolve_tools(
+            cfg,
+            &self.printer,
+            &self.mcp_client,
+            &self.command_plugins,
+            self.mcp_servers,
+        );
+        let show_lookup = |elapsed| {
+            claim_lookup_region(
+                &self.printer,
+                &cfg.style.streaming.progress,
+                model_id,
+                elapsed,
+            )
+        };
 
-                Ok::<_, Error>(tools)
-            } => result?,
+        let (tools, model) = tokio::select! {
+            result = await_tools_and_model(prepare_tools, lookup, show_lookup) => result?,
 
             notified = turn_interrupt.recv() => {
                 // Nothing has been appended to the conversation yet: the request
@@ -392,12 +374,10 @@ impl TurnInputs {
         // messages, etc.) before sending the stream to the provider.
         lock.as_mut().update_events(ConversationStream::sanitize);
 
-        let provider_id = cfg.assistant.model.id.resolved().provider;
-        let provider = self.providers.provider(provider_id, &cfg.providers.llm)?;
-
         Query::run_turn(
             cfg,
             provider,
+            model,
             &self.signals,
             &self.mcp_client,
             self.workspace_root,
@@ -422,6 +402,116 @@ impl TurnInputs {
         )
         .await
     }
+}
+
+/// Wait for required MCP servers to start, then resolve tool definitions.
+///
+/// One status row covers both phases, shown once they take longer than
+/// `style.mcp_startup.delay_secs`.
+async fn resolve_tools(
+    cfg: &AppConfig,
+    printer: &Printer,
+    mcp_client: &jp_mcp::Client,
+    command_plugins: &CommandPlugins,
+    mcp_servers: StartupSet,
+) -> Result<Vec<ToolDefinition>> {
+    let offered = without_unadmitted_plugins(cfg.conversation.tools.iter(), command_plugins);
+
+    // Without this check a turn with no MCP server at all would claim the row,
+    // and flash it when the delay is set to zero.
+    let waits_on_mcp =
+        !mcp_servers.joins.is_empty() || offered.iter().any(|(_, tool)| tool.source().is_mcp());
+    let wait = if waits_on_mcp {
+        McpWait::claim(printer, &cfg.style.mcp_startup)
+    } else {
+        McpWait::none()
+    };
+
+    let waited = Instant::now();
+    let skipped = wait.wait_for_startup(mcp_servers).await?;
+    debug!(
+        elapsed_ms = waited.elapsed().as_millis(),
+        "MCP servers ready."
+    );
+
+    let forced_tool = cfg.assistant.tool_choice.function_name();
+    let tools = tool_definitions(offered.into_iter(), mcp_client, forced_tool, |pending| {
+        wait.show_listing(pending);
+    })
+    .await;
+
+    // Drop the status row first so skipped-server reports print on a clean
+    // line.
+    drop(wait);
+    mcp_startup::report_skipped_servers(printer, cfg, &skipped);
+    let tools = tools?;
+    debug!(count = tools.len(), forced_tool, "Tools resolved.");
+
+    Ok(tools)
+}
+
+/// Concurrently await tool resolution and model metadata lookup.
+///
+/// If the model lookup is still running after tool resolution completes, calls
+/// `show_lookup` with the elapsed duration and keeps the returned status row
+/// visible until the lookup finishes.
+/// Fails immediately if either future errors.
+async fn await_tools_and_model<T>(
+    tools: impl Future<Output = Result<T>>,
+    lookup: impl Future<Output = Result<ModelDetails>>,
+    show_lookup: impl FnOnce(Duration) -> StatusRegion,
+) -> Result<(T, ModelDetails)> {
+    let started = Instant::now();
+    let mut tools = pin!(tools);
+    let mut lookup = pin!(lookup);
+    let mut model = None;
+
+    let tools = loop {
+        tokio::select! {
+            result = &mut lookup, if model.is_none() => model = Some(result?),
+            result = &mut tools => break result?,
+        }
+    };
+
+    let model = if let Some(model) = model {
+        model
+    } else {
+        let _row = show_lookup(started.elapsed());
+        lookup.await?
+    };
+
+    Ok((tools, model))
+}
+
+/// Claim a status row for an in-flight model lookup.
+///
+/// The displayed timer includes `elapsed` time already spent, and the row
+/// appears once total elapsed time reaches
+/// `style.streaming.progress.delay_secs`.
+/// Returns an inert region when `style.streaming.progress.show` is false or the
+/// terminal is non-interactive.
+fn claim_lookup_region(
+    printer: &Printer,
+    config: &ProgressConfig,
+    model: &ModelIdConfig,
+    elapsed: Duration,
+) -> StatusRegion {
+    if !config.show {
+        return StatusRegion::inert();
+    }
+
+    let delay = Duration::from_secs(config.delay_secs.into()).saturating_sub(elapsed);
+    let model = model.to_string();
+    printer.status_region(RegionStyle::new(
+        delay,
+        Duration::from_millis(config.interval_ms.into()),
+        move |secs, _| lookup_line(&model, secs + elapsed.as_secs_f64()),
+    ))
+}
+
+/// Format the status row for a model metadata lookup.
+fn lookup_line(model: &str, secs: f64) -> String {
+    format!("⏱ Looking up model {model}… {secs:.1}s")
 }
 
 /// Return the [`EventId`] of the conversation's last [`ChatRequest`], if any.

@@ -28,6 +28,8 @@ deferred, and each later change is a `tool_addition` or `tool_removal` block.
 - [ ] Send the current state for tools in a conversation that starts with none
       enabled
 - [ ] Declare a tool that joins the catalogue later with `defer_loading: true`
+- [ ] Add `inline-tools-2026-09-15` to the betas of each request that depends on
+      it, as `block_binding::require_beta` does for its header
 - [ ] Let the helper of T-1zgv8kt accept a deferred tool that no message refers
       to
 
