@@ -8,6 +8,7 @@ use std::{
     env, fmt, fs, io,
     process::{ExitStatus, Stdio},
     str::{self, Utf8Error},
+    sync::LazyLock,
     time::Duration,
 };
 
@@ -19,7 +20,9 @@ use serde_json::from_slice;
 use tokio::{io::AsyncReadExt as _, process::Command, time::timeout};
 use tracing::{debug, warn};
 
-use super::{BETWEEN_TOOLS_THINKING, MODEL_OVERRIDES, model_overrides};
+use super::{
+    BETWEEN_TOOLS_THINKING, MODEL_OVERRIDES, block_binding::PRESERVED_THINKING, model_overrides,
+};
 use crate::{
     credential::AccountIdentity,
     error::StreamError,
@@ -36,10 +39,12 @@ mod schema;
 mod transcript;
 mod transport;
 mod usage;
+mod verified;
 
 use rpc::RpcError;
 use schema::{SessionConfigId, SessionConfigSelectOption};
 pub(super) use transport::stream;
+use verified::VerifiedLogins;
 
 /// A failure in the Claude Code subscription flow.
 #[derive(Debug, thiserror::Error)]
@@ -340,11 +345,22 @@ enum Plan {
 /// A check that the login in a directory can serve subscription requests.
 pub(super) type CheckLogin = fn(Option<Utf8PathBuf>) -> BoxFuture<'static, Result<(), Error>>;
 
-/// Run [`inspect`] for the login in `directory`.
+/// Process-wide cache of verified logins shared across provider instances.
+static VERIFIED_LOGINS: LazyLock<VerifiedLogins> =
+    LazyLock::new(|| VerifiedLogins::new(verified::VERIFIED_FOR));
+
+/// Run [`inspect`] for `directory` unless it passed within
+/// [`verified::VERIFIED_FOR`].
 pub(super) fn inspect_login(
     directory: Option<Utf8PathBuf>,
 ) -> BoxFuture<'static, Result<(), Error>> {
-    Box::pin(async move { inspect(directory.as_deref()).await })
+    Box::pin(async move {
+        VERIFIED_LOGINS
+            .verify(directory, async |directory| {
+                inspect(directory.as_deref()).await
+            })
+            .await
+    })
 }
 
 /// Verify the installed adapter/runtime pair and its active subscription login.
@@ -510,6 +526,12 @@ pub(super) fn model_details(name: &Name) -> ModelDetails {
         }
         if overrides.between_tools {
             model.features.push(BETWEEN_TOOLS_THINKING);
+        }
+        // The ACP route does not send `block_binding`, but a mid-turn
+        // credential switch sends the rest of the turn over HTTP using these
+        // `ModelDetails`.
+        if overrides.preserved_thinking {
+            model.features.push(PRESERVED_THINKING);
         }
     }
 

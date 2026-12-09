@@ -339,6 +339,7 @@ conversation: ConversationConfig
               tag: string | null
               title: string | null
       tool_choice?: "auto" | "none" | "required" | string
+    on_error?: "assistant" | "fail"
   labels: MergeableMap_LabelConfig
     |:
       *: LabelConfig
@@ -1813,6 +1814,8 @@ style: StyleConfig
     table_continuation_edge?: bool
     table_max_column_width?: int
     theme?: string | null
+    theme_dark?: string
+    theme_light?: string
     wrap_width?: int
   mcp_startup: McpStartupConfig
     delay_secs?: string | int
@@ -1820,7 +1823,7 @@ style: StyleConfig
     show?: bool
     stderr_rows?: "off" (aka false) | "auto" (aka true) | bool | int
   reasoning: ReasoningConfig
-    background?: int | string | null
+    background?: int | string
     display?: "hidden" | "summary" | "static" | "progress" | "timer" | "full" | string
     extend_across_tool_calls?: bool
     summary_model:

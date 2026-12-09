@@ -294,6 +294,7 @@ Ok(
                             cache: None,
                         },
                     },
+                    on_error: None,
                 },
                 start_local: None,
                 default_id: None,
@@ -325,6 +326,12 @@ Ok(
                         true,
                     ),
                     theme: Some(
+                        "auto",
+                    ),
+                    theme_light: Some(
+                        "gruvbox-light",
+                    ),
+                    theme_dark: Some(
                         "gruvbox-dark",
                     ),
                     hr_style: None,
@@ -631,9 +638,7 @@ Ok(
                     display: None,
                     summary_model: None,
                     background: Some(
-                        Ansi256(
-                            236,
-                        ),
+                        Auto,
                     ),
                     extend_across_tool_calls: Some(
                         true,
