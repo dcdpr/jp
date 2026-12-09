@@ -1,4 +1,4 @@
-//! MCP server startup progress indicator configuration.
+//! MCP server progress indicator configuration.
 
 use schematic::Config;
 
@@ -11,11 +11,12 @@ use crate::{
     types::duration::{DurationUnit, deserialize_millis, deserialize_secs, duration_input_shapes},
 };
 
-/// Progress indicator shown while MCP servers are starting.
+/// Progress indicator shown while MCP servers start and list their tools.
 ///
 /// Enabled MCP servers boot in the background when a query starts.
 /// When one or more of them are still starting by the time the query needs
-/// them, the CLI waits and shows a timer listing the pending servers.
+/// them, or are slow to list their tools, the CLI waits and shows a timer
+/// listing the pending servers.
 ///
 /// ```toml
 /// [style.mcp_startup]
@@ -35,8 +36,8 @@ pub struct McpStartupConfig {
     ///
     /// Defaults to `4`.
     /// Accepts a number of seconds or a duration such as `"30s"` or `"2m"`.
-    /// Servers that finish starting within this period never trigger the
-    /// indicator.
+    /// Servers that finish starting and listing their tools within this period
+    /// never trigger the indicator.
     /// Set to 0 to show the indicator immediately.
     #[setting(default = 4, schema_union_with = duration_input_shapes)]
     #[serde(deserialize_with = "deserialize_secs")]

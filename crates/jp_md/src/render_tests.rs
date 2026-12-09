@@ -13,19 +13,19 @@ use crate::{
 };
 
 /// Foreground of quoted text under the default theme.
-const QUOTE_FG: &str = "\x1b[38;2;131;148;150m";
+const QUOTE_FG: &str = "\x1b[38;2;146;131;116m";
 
 /// Foreground of code quoted in prose under the default theme: its color for
 /// inline raw markup.
-const CODE_FG: &str = "\x1b[38;2;236;53;51m";
+const CODE_FG: &str = "\x1b[38;2;250;189;47m";
 
-/// Background of code under the default theme: its background `#222222`, moved
-/// 15% of the way toward its foreground `#f8f8f2`.
-const CODE_BG: &str = "\x1b[48;2;66;66;65m";
+/// Background of code under the default theme, gruvbox-dark: its background
+/// `#282828`, moved 10% of the way toward its foreground `#ebdbb2`.
+const CODE_BG: &str = "\x1b[48;2;60;58;54m";
 
-/// Foreground of code without highlighting under the default theme: its plain
-/// foreground `#f8f8f2`.
-const PLAIN_FG: &str = "\x1b[38;2;248;248;242m";
+/// Foreground of code without highlighting under the default theme: the color
+/// its highlighter gives a token it has no rule for, `#89816d`.
+const PLAIN_FG: &str = "\x1b[38;2;137;129;109m";
 
 /// Opens the dim style syntax characters are drawn in.
 const DIM: &str = "\x1b[2m";
@@ -232,7 +232,7 @@ fn rendered_inline_code_takes_the_string_color_of_a_theme_without_one_for_raw_ma
 
     assert_eq!(
         rendered,
-        "\x1b[38;2;42;161;152m\x1b[48;2;20;59;68m x \x1b[39m\x1b[49m\n"
+        "\x1b[38;2;42;161;152m\x1b[48;2;13;54;64m x \x1b[39m\x1b[49m\n"
     );
 }
 

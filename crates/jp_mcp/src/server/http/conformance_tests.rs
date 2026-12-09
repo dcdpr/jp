@@ -303,7 +303,7 @@ async fn fixture_reporting_every(
         ToolConfig::from_partial(config, vec![]).unwrap(),
     );
     let upstream = Client::default();
-    let definitions = tool_definitions(cfg.conversation.tools.iter(), &upstream, None)
+    let definitions = tool_definitions(cfg.conversation.tools.iter(), &upstream, None, |_| {})
         .await
         .unwrap();
     let tools = definitions

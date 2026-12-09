@@ -135,11 +135,6 @@ their `position`.
 A change can therefore put a new unit between two existing ones, or reorder
 units without changing any text.
 
-The `Tool Usage` section is a unit like any other, with one rule of its own: it
-is part of the state from the first position at which a tool is enabled, and it
-stays when the last tool is disabled.
-Its text holds whether or not a tool is offered.
-
 ### Operator state and directives
 
 ```rust
@@ -415,8 +410,7 @@ derive system and parameter directives.
 `build_sections` moves from `jp_cli` to `jp_conversation`, so the state at each
 position comes from the function that builds the system content today.
 All eight providers send `current()`.
-Requests are byte-identical, with one exception: the `Tool Usage` section stays
-once a tool was enabled.
+Requests are byte-identical.
 Before the providers move, tests pin today's requests for four cases: a unit
 inserted between two others, a change of `position` alone, a parameter that is
 set and later cleared, and a conversation with turns from two providers.

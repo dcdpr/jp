@@ -672,7 +672,8 @@ impl StoredCredential {
 /// An unrecognized scope covers only models whose name contains it, so a window
 /// this build does not know about cannot silently take a whole account out of
 /// use.
-fn scope_covers(scope: &str, model: &str) -> bool {
+#[must_use]
+pub fn scope_covers(scope: &str, model: &str) -> bool {
     match scope {
         SCOPE_ACCOUNT | "five_hour" | "seven_day" | "overage" => true,
         scope => {
