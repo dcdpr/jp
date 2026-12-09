@@ -8319,10 +8319,8 @@ impl jp_llm::Provider for LookupCountingProvider {
     }
 }
 
-/// A model lookup can be a network round trip, and most turns ask no inquiry,
-/// so an inquiry model is looked up when an inquiry first needs it, and once
-/// per turn however many questions name it.
-/// A question naming the main model uses the details the turn already has.
+/// Inquiry models are resolved lazily on first use and cached per turn, while
+/// questions targeting the main model reuse the turn's existing details.
 #[tokio::test]
 async fn inquiry_models_are_looked_up_on_first_use() {
     let mut config = AppConfig::new_test();

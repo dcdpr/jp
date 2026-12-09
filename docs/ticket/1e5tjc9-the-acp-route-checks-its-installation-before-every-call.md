@@ -68,23 +68,23 @@ With lazy initialization, a `-T` turn never builds the inquiry backend.
 
 Fixed together with the slow-startup work.
 
-- `acp::inspect_login` goes through a process-wide `VerifiedLogins`
+- `acp::inspect_login` goes through a process-wide `VerifiedLogins` cache
   (`acp/verified.rs`), keyed by login directory.
-  A success stands for five minutes, so a long-running host still notices a
-  lapsed login; a failure is never kept.
-  Concurrent callers wait for the check already running.
-  The memo is process-wide rather than per provider, because the turn, its
+  A successful check is cached for five minutes, so a long-running process still
+  detects a lapsed login; failures are not cached.
+  Concurrent callers wait for the in-flight check.
+  The cache is process-wide rather than per provider because the turn, its
   inquiry backend, and the turn-summary task each build their own `Anthropic`
   instance.
 - `build_inquiry_backend` is synchronous.
-  A model other than the turn's own is looked up (`InquiryModel::deferred`) on
-  the first inquiry that needs it, once per turn however many questions name
-  it; a provider that cannot be constructed keeps its error until then.
+  Inquiry models other than the turn's main model are resolved lazily
+  (`InquiryModel::deferred`) on first use and cached per turn; provider
+  initialization errors are deferred until an inquiry targets that provider.
   An inquiry whose model cannot be reached reports `InquiryError::ModelUnusable`
-  (or the provider's error), and `conversation.inquiry.on_error` decides whether
-  it is asked on the main model (`assistant`, the default) or fails the tool
-  call (`fail`).
-  A turn that asks no inquiry is unaffected either way.
+  (or the provider's error), and `conversation.inquiry.on_error` controls
+  whether it falls back to the main model (`assistant`, the default) or fails
+  the tool call (`fail`).
+  Turns that ask no inquiry are unaffected.
 
 The tests are `acp::verified::tests` (counting fake check: once per TTL,
 failures retried, concurrent calls share one check),

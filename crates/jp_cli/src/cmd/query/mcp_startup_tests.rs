@@ -28,14 +28,14 @@ fn starting_status_counts_and_lists_several_servers() {
 }
 
 #[test]
-fn listing_status_names_the_servers_still_listing() {
+fn listing_status_names_pending_servers() {
     assert_eq!(
         listing_status(&[McpServerId::new("moneybird")]),
-        "Listing tools of MCP server moneybird"
+        "Listing tools from MCP server moneybird"
     );
     assert_eq!(
         listing_status(&[McpServerId::new("bookworm"), McpServerId::new("moneybird")]),
-        "Listing tools of 2 MCP servers (bookworm, moneybird)"
+        "Listing tools from 2 MCP servers (bookworm, moneybird)"
     );
 }
 
@@ -189,10 +189,10 @@ async fn shows_and_clears_the_timer_line() {
     );
 }
 
-/// Listing a server's tools can take longer than starting it, over HTTP most of
-/// all, so the same row stays up and says what the turn is waiting on now.
+/// The status row transitions from starting to listing tools and clears on
+/// drop.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_row_follows_the_servers_from_starting_to_listing() {
+async fn status_row_transitions_from_starting_to_listing() {
     let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
     let printer = printer.with_terminal(TerminalCapability::interactive(Some(80)));
 
@@ -216,7 +216,7 @@ async fn the_row_follows_the_servers_from_starting_to_listing() {
     let wait = starting.await.expect("task did not panic");
 
     wait.show_listing(&[McpServerId::new("moneybird")]);
-    wait_for_frame(&err, "⏱ Listing tools of MCP server moneybird…").await;
+    wait_for_frame(&err, "⏱ Listing tools from MCP server moneybird…").await;
     drop(wait);
     printer.flush();
 

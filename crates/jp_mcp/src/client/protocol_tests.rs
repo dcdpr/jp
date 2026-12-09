@@ -530,7 +530,6 @@ async fn listing_upstream(
     (upstream, server)
 }
 
-/// A config whose tools `names` come from the `upstream` server.
 fn upstream_tools(names: &[&str]) -> AppConfig {
     let mut cfg = AppConfig::new_test();
     for name in names {
@@ -544,8 +543,8 @@ fn upstream_tools(names: &[&str]) -> AppConfig {
     cfg
 }
 
-/// Every tool listing is a round trip to the server, a network one over HTTP,
-/// so resolving many tools of one server must not ask once per tool.
+/// Resolving multiple tools from the same server performs a single `tools/list`
+/// call.
 #[tokio::test]
 async fn tool_definitions_lists_each_server_once() {
     timeout(Duration::from_secs(10), async {
@@ -571,8 +570,7 @@ async fn tool_definitions_lists_each_server_once() {
     .unwrap();
 }
 
-/// A caller showing progress learns which servers are being listed, and when
-/// none are left.
+/// Progress callbacks report pending servers and conclude with an empty slice.
 #[tokio::test]
 async fn tool_definitions_reports_the_servers_it_is_listing() {
     timeout(Duration::from_secs(10), async {

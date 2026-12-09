@@ -188,15 +188,16 @@ impl Client {
         self
     }
 
-    /// List every tool a specific MCP server offers.
+    /// List all tools offered by an MCP server.
     ///
-    /// Each call is one `tools/list` exchange with the server (a network round
-    /// trip for an HTTP server), so a caller looking up several tools of one
-    /// server lists it once and searches the result.
+    /// Each call performs one `tools/list` request (a network round trip for
+    /// HTTP servers).
+    /// Callers resolving multiple tools from the same server should list once
+    /// and search the returned slice.
     ///
     /// The server must be configured.
-    /// If it isn't running, it is started on demand; an optional server that
-    /// fails to start lists no tools.
+    /// If it is not running, it is started on demand; an optional server that
+    /// fails to start returns an empty list.
     pub async fn tools(&self, server_id: &McpServerId) -> Result<Vec<Tool>> {
         // Neither map stays locked across the requests below, so a stalled
         // server cannot hold up `set_servers` or another server's startup.

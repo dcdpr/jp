@@ -138,8 +138,8 @@ pub fn compile_fs(
 /// Compile each tool's `access` config into a runtime [`AccessPolicy`],
 /// consulting the approval store for external targets (trust-on-first-use).
 ///
-/// Returns one result per entry of `accesses`, in order, and the non-fatal
-/// warnings compilation produced.
+/// Returns one result per entry of `accesses`, in order, and any non-fatal
+/// warnings produced during compilation.
 /// Equal configs are compiled once and share their result and warnings: every
 /// tool inheriting `conversation.tools.'*'.access` carries the same config.
 ///

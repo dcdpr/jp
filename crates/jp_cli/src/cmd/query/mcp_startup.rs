@@ -18,27 +18,29 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::{cmd, render::tool::output_lines};
 
-/// The status row a turn shows while it waits on its MCP servers: first for
-/// them to start, then for them to list their tools.
+/// Status row shown while waiting for MCP servers to start and list their
+/// tools.
 ///
-/// The row appears once `style.mcp_startup.delay_secs` have passed since the
-/// claim, so its timer counts both waits together, and a wait that ends within
-/// the delay never shows it.
-/// Dropping the wait erases the row.
+/// The row appears once `style.mcp_startup.delay_secs` has elapsed from
+/// creation, so the timer covers both phases together.
+/// If both phases finish within the delay, the row is never shown.
+/// Dropping `McpWait` clears the row.
 pub(super) struct McpWait {
     region: StatusRegion,
 }
 
 impl McpWait {
-    /// Claim the row, inert when `style.mcp_startup.show` is off or the
-    /// terminal cannot carry one.
+    /// Claim the status row.
+    ///
+    /// Returns an inert wait when `style.mcp_startup.show` is false or the
+    /// terminal is non-interactive.
     pub(super) fn claim(printer: &Printer, config: &McpStartupConfig) -> Self {
         Self {
             region: claim_region(printer, config),
         }
     }
 
-    /// A wait that shows nothing, for a turn with no MCP server to wait on.
+    /// Return an inert wait that displays nothing.
     pub(super) fn none() -> Self {
         Self {
             region: StatusRegion::inert(),
@@ -47,7 +49,8 @@ impl McpWait {
 
     /// Show which servers are still listing their tools.
     ///
-    /// An empty `pending` leaves the row as it is, to be erased by the drop.
+    /// Leaves the row unchanged when `pending` is empty; dropping `McpWait`
+    /// clears it.
     pub(super) fn show_listing(&self, pending: &[McpServerId]) {
         if !pending.is_empty() {
             self.region.set_detail(listing_status(pending));
@@ -59,10 +62,10 @@ impl McpWait {
     /// The row names the servers still starting, with a rolling window of their
     /// own stderr above it.
     ///
-    /// Returns the optional servers that failed and were skipped, so the caller
-    /// can account for the tools that went with them.
-    /// A required server's failure is returned as an error instead; drop the
-    /// wait before reporting it, so it renders on a clean line.
+    /// Returns the IDs of optional servers that failed to start so the caller
+    /// can report their unavailable tools.
+    /// Returns an error if a required server fails to start; drop `McpWait`
+    /// before printing the error so it renders on a clean line.
     pub(super) async fn wait_for_startup(
         &self,
         startup: StartupSet,
@@ -253,20 +256,22 @@ fn line(secs: f64, status: Option<&str>, width: Option<u16>) -> String {
     }
 }
 
-/// The status while `pending` servers start: `Starting MCP server bookworm`, or
-/// `Starting 2 MCP servers (bookworm, grizzly)`.
+/// Format the status while `pending` servers start: `Starting MCP server
+/// bookworm`, or `Starting 2 MCP servers (bookworm, grizzly)`.
 fn starting_status(pending: &[McpServerId]) -> String {
-    format!("Starting {}", servers(pending))
+    format!("Starting {}", format_server_list(pending))
 }
 
-/// The status while `pending` servers list their tools: `Listing tools of MCP
-/// server bookworm`, or `Listing tools of 2 MCP servers (bookworm, grizzly)`.
+/// Format the status while `pending` servers list their tools: `Listing tools
+/// from MCP server bookworm`, or `Listing tools from 2 MCP servers (bookworm,
+/// grizzly)`.
 fn listing_status(pending: &[McpServerId]) -> String {
-    format!("Listing tools of {}", servers(pending))
+    format!("Listing tools from {}", format_server_list(pending))
 }
 
-/// `MCP server bookworm`, or `2 MCP servers (bookworm, grizzly)`.
-fn servers(pending: &[McpServerId]) -> String {
+/// Format a server list as `MCP server bookworm` or `2 MCP servers (bookworm,
+/// grizzly)`.
+fn format_server_list(pending: &[McpServerId]) -> String {
     match pending {
         [id] => format!("MCP server {id}"),
         ids => format!(

@@ -315,8 +315,8 @@ impl TurnInputs {
             .providers
             .provider(model_id.provider, &cfg.providers.llm)?;
 
-        // The model lookup can be a network round trip, and so can listing an
-        // MCP server's tools; neither needs the other, so they run together.
+        // Model metadata lookup and MCP tool listing can both require network
+        // round trips; run them concurrently.
         let lookup = async {
             debug!(model = %model_id, "Fetching model details.");
             let model = provider.model_details(&model_id.name).await?;
@@ -340,7 +340,7 @@ impl TurnInputs {
         };
 
         let (tools, model) = tokio::select! {
-            result = tools_and_model(prepare_tools, lookup, show_lookup) => result?,
+            result = await_tools_and_model(prepare_tools, lookup, show_lookup) => result?,
 
             notified = turn_interrupt.recv() => {
                 // Nothing has been appended to the conversation yet: the request
@@ -404,9 +404,9 @@ impl TurnInputs {
     }
 }
 
-/// Wait for the MCP servers the turn's tools need, then resolve the tools.
+/// Wait for required MCP servers to start, then resolve tool definitions.
 ///
-/// One status row covers both waits, shown once they take longer than
+/// One status row covers both phases, shown once they take longer than
 /// `style.mcp_startup.delay_secs`.
 async fn resolve_tools(
     cfg: &AppConfig,
@@ -440,7 +440,8 @@ async fn resolve_tools(
     })
     .await;
 
-    // Erased first, so the reports below print on a clean line.
+    // Drop the status row first so skipped-server reports print on a clean
+    // line.
     drop(wait);
     mcp_startup::report_skipped_servers(printer, cfg, &skipped);
     let tools = tools?;
@@ -449,13 +450,13 @@ async fn resolve_tools(
     Ok(tools)
 }
 
-/// Wait for the turn's tools and its model, which are prepared concurrently.
+/// Concurrently await tool resolution and model metadata lookup.
 ///
-/// The model lookup usually finishes first.
-/// When it outlasts the tools, `show_lookup` is called with how long the lookup
-/// has run so far, and the row it returns stays up until the lookup finishes.
-/// Either error ends the wait at once.
-async fn tools_and_model<T>(
+/// If the model lookup is still running after tool resolution completes, calls
+/// `show_lookup` with the elapsed duration and keeps the returned status row
+/// visible until the lookup finishes.
+/// Fails immediately if either future errors.
+async fn await_tools_and_model<T>(
     tools: impl Future<Output = Result<T>>,
     lookup: impl Future<Output = Result<ModelDetails>>,
     show_lookup: impl FnOnce(Duration) -> StatusRegion,
@@ -482,13 +483,13 @@ async fn tools_and_model<T>(
     Ok((tools, model))
 }
 
-/// Claim the status row for a model lookup still running once the turn's tools
-/// are ready.
+/// Claim a status row for an in-flight model lookup.
 ///
-/// The row counts from the lookup's start, `elapsed` ago, and appears once
-/// `style.streaming.progress.delay_secs` have passed since then.
-/// Returns an inert region when `style.streaming.progress.show` is off, or when
-/// the terminal cannot carry one.
+/// The displayed timer includes `elapsed` time already spent, and the row
+/// appears once total elapsed time reaches
+/// `style.streaming.progress.delay_secs`.
+/// Returns an inert region when `style.streaming.progress.show` is false or the
+/// terminal is non-interactive.
 fn claim_lookup_region(
     printer: &Printer,
     config: &ProgressConfig,
@@ -508,7 +509,7 @@ fn claim_lookup_region(
     ))
 }
 
-/// The status row while `model` has been looked up for `secs`.
+/// Format the status row for a model metadata lookup.
 fn lookup_line(model: &str, secs: f64) -> String {
     format!("⏱ Looking up model {model}… {secs:.1}s")
 }

@@ -343,12 +343,12 @@ enum Plan {
 /// A check that the login in a directory can serve subscription requests.
 pub(super) type CheckLogin = fn(Option<Utf8PathBuf>) -> BoxFuture<'static, Result<(), Error>>;
 
-/// The logins this process has checked, shared by every provider instance.
+/// Process-wide cache of verified logins shared across provider instances.
 static VERIFIED_LOGINS: LazyLock<VerifiedLogins> =
     LazyLock::new(|| VerifiedLogins::new(verified::VERIFIED_FOR));
 
-/// Run [`inspect`] for the login in `directory`, unless the login passed it
-/// recently in this process.
+/// Run [`inspect`] for `directory` unless it passed within
+/// [`verified::VERIFIED_FOR`].
 pub(super) fn inspect_login(
     directory: Option<Utf8PathBuf>,
 ) -> BoxFuture<'static, Result<(), Error>> {

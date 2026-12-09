@@ -47,7 +47,7 @@ pub fn from_config(
 /// Apply configured overrides to a schema declared by an MCP server.
 ///
 /// The server's document is preserved, including any `$defs` block, except that
-/// a `true` subschema is written as the equivalent `{}`.
+/// boolean `true` subschemas are normalized to `{}`.
 /// An override may narrow a parameter, but may not contradict the type the
 /// server declared.
 ///
@@ -100,13 +100,12 @@ pub fn with_overrides(
     Ok(Value::Object(schema))
 }
 
-/// Rewrite every `true` subschema of `node` as `{}`.
+/// Rewrite boolean `true` subschemas in `node` to `{}`.
 ///
-/// Both accept any value.
-/// `{}` is the form JP validates and providers accept; `true` is what schemars
-/// emits for a `serde_json::Value` field.
-/// `additionalProperties` is left alone: there `true` is the usual spelling,
-/// and it is read as a flag rather than as a schema.
+/// Both forms accept any JSON value, but `{}` is accepted by JP's validator and
+/// LLM providers whereas schemars emits `true` for `serde_json::Value` fields.
+/// `additionalProperties` is left untouched because `true` is handled there as
+/// a boolean flag rather than a subschema.
 fn expand_true_subschemas(node: &mut Value) {
     let Some(object) = node.as_object_mut() else {
         return;

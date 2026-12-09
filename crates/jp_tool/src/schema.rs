@@ -2,9 +2,9 @@
 //!
 //! A tool's parameters are one JSON Schema object, held as its source declared
 //! it.
-//! For an MCP tool that is the server's `inputSchema` with the user's
-//! configured overrides applied, and any `true` subschema written as `{}`; for
-//! a local or built-in tool it is generated from configuration.
+//! For an MCP tool, that is the server's `inputSchema` with configured
+//! overrides applied and boolean `true` subschemas normalized to `{}`; for a
+//! local or built-in tool, it is generated from configuration.
 //! Nothing else rewrites it: adapting a schema to what a given API accepts is
 //! the responsibility of that provider.
 //!

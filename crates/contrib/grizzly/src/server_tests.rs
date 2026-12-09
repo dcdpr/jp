@@ -2,8 +2,7 @@ use serde_json::json;
 
 use super::*;
 
-/// The schema `tool` advertises for its `name` parameter.
-fn parameter(tool: &str, name: &str) -> Value {
+fn parameter_schema(tool: &str, name: &str) -> Value {
     let service = GrizzlyService::new(ServerConfig {
         jp_protocol: false,
         note_create: true,
@@ -13,12 +12,11 @@ fn parameter(tool: &str, name: &str) -> Value {
     tool.input_schema["properties"][name].clone()
 }
 
-/// A client that validates the schema, as JP does, rejects one that leaves a
-/// line's type open.
+/// Strict schema validators (such as JP) reject untyped array items.
 #[test]
 fn note_get_lines_are_integers_or_ranges() {
     assert_eq!(
-        parameter("note_get", "lines"),
+        parameter_schema("note_get", "lines"),
         json!({
             "description": "Optional line ranges.\nEach element can be an integer (single line) or \
                             a string like \"10:20\"\nfor a range.",
@@ -29,12 +27,11 @@ fn note_get_lines_are_integers_or_ranges() {
     );
 }
 
-/// The schema says what the server accepts, so a client may send one query
-/// without wrapping it in an array.
+/// The advertised schema accepts either a single string or an array of strings.
 #[test]
 fn note_search_queries_are_a_string_or_strings() {
     assert_eq!(
-        parameter("note_search", "queries"),
+        parameter_schema("note_search", "queries"),
         json!({
             "description": "Search queries.\nCan be a single string or an array of strings.",
             "type": ["string", "array"],

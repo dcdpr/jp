@@ -112,8 +112,6 @@ async fn an_expired_check_is_run_again() {
     assert_eq!(check.runs(), 2);
 }
 
-/// The turn and a background task can ask at the same moment; the second waits
-/// for the first one's check instead of starting its own processes.
 #[tokio::test]
 async fn concurrent_calls_share_one_check() {
     let logins = VerifiedLogins::new(VERIFIED_FOR);

@@ -114,11 +114,11 @@ pub struct NoteCreateRequest {
     pub content: String,
 }
 
-/// Line numbers and `start:end` ranges, each read by [`LineSpec::parse`].
+/// Line numbers and `start:end` ranges parsed by [`LineSpec::parse`].
 ///
-/// Its own type so the schema can say which JSON types an element may be.
-///
-/// `Serialize` lets the schema state the default, an empty list.
+/// Wrapped in a newtype so the generated JSON Schema declares each element as
+/// `integer` or `string`.
+/// Derives `Serialize` so schemars can emit the empty-array default.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct LineSpecs(pub Vec<Value>);
@@ -140,9 +140,9 @@ impl JsonSchema for LineSpecs {
     }
 }
 
-/// Search queries, accepted as one string or an array of strings.
+/// Search queries, accepted as a single string or an array of strings.
 ///
-/// Its own type so the schema can say both forms are accepted.
+/// Wrapped in a newtype so the generated JSON Schema declares both forms.
 #[derive(Debug, Deserialize)]
 #[serde(transparent)]
 pub struct Queries(#[serde(deserialize_with = "deserialize_string_or_vec")] pub Vec<String>);

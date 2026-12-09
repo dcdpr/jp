@@ -63,7 +63,7 @@ use super::{
         executor::Review,
         inquiry::{
             DynInquiryBackend, InquiryConfig, InquiryFallback, InquiryModel, LlmInquiryBackend,
-            Unusable,
+            SharedError,
         },
         unresponded_requests,
     },
@@ -1236,13 +1236,14 @@ fn client_interrupt_between_phases(
     if takes { interrupts.try_next() } else { None }
 }
 
-/// Assemble the backend that answers the turn's tool questions.
+/// Build the inquiry backend for a turn.
 ///
-/// A model other than `model` is looked up when an inquiry first needs it, and
-/// a provider that cannot be set up (a missing API key) fails only the
-/// inquiries sent to it, so a turn that asks none is unaffected by either.
-/// `conversation.inquiry.on_error` decides whether those inquiries are asked on
-/// `model` instead.
+/// Inquiry models other than the turn's main `model` are resolved lazily on
+/// first use, and provider initialization errors are deferred until an inquiry
+/// targets that provider.
+/// Turns with no inquiries never trigger either.
+/// `conversation.inquiry.on_error` controls whether unreachable inquiry models
+/// fall back to `model` or fail the tool call.
 fn build_inquiry_backend(
     cfg: &AppConfig,
     tools: Vec<ToolDefinition>,
@@ -1273,10 +1274,9 @@ fn build_inquiry_backend(
         InquiryOnError::Fail => None,
     };
 
-    // The main model is known already, so a question that names it, by the
-    // same configured ID, asks it without a lookup. Sharing that one entry is
-    // also what the fallback recognises as the main model.
-    let mut models = Models::new(cfg.assistant.model.id.resolved().clone(), provider, model);
+    // Pre-populate the main model so inquiries targeting it skip
+    // `model_details` and are recognized as the main model by fallback checks.
+    let mut models = InquiryModels::new(cfg.assistant.model.id.resolved().clone(), provider, model);
 
     // Models are matched on their configured IDs rather than on the passed-in
     // details, so a CLI model override on the main request is not mistaken for
@@ -1301,21 +1301,19 @@ fn build_inquiry_backend(
     ))
 }
 
-/// The models inquiries are sent to, and their providers, each set up once per
-/// turn.
+/// Per-turn cache of inquiry models and their providers.
 ///
-/// Every question naming one model shares one [`InquiryModel`], so the model is
-/// looked up once however many questions name it.
-/// A provider that cannot be constructed keeps its error, which the inquiries
-/// sent to it report.
-struct Models {
+/// Questions targeting the same model share one [`InquiryModel`] so
+/// `model_details` is fetched at most once per turn.
+/// Provider initialization errors are cached and surfaced only when an inquiry
+/// uses that provider.
+struct InquiryModels {
     models: BTreeMap<ModelIdConfig, InquiryModel>,
-    providers: IndexMap<ProviderId, Result<Arc<dyn DynProvider>, Unusable>>,
+    providers: IndexMap<ProviderId, Result<Arc<dyn DynProvider>, SharedError>>,
 }
 
-impl Models {
-    /// Models starting with the main one, configured as `id`, served by
-    /// `provider`, with its `details` already known.
+impl InquiryModels {
+    /// Create a cache seeded with the turn's main model.
     fn new(id: ModelIdConfig, provider: Arc<dyn DynProvider>, details: ModelDetails) -> Self {
         let main = InquiryModel::known(Arc::clone(&provider), details);
 
@@ -1325,7 +1323,8 @@ impl Models {
         }
     }
 
-    /// The model configured as `id`, set up from `cfg` the first time.
+    /// Return the cached [`InquiryModel`] for `id`, initializing its provider
+    /// on first access.
     fn get(&mut self, id: &ModelIdConfig, cfg: &AppConfig) -> InquiryModel {
         if let Some(model) = self.models.get(id) {
             return model.clone();
@@ -1337,7 +1336,7 @@ impl Models {
             .or_insert_with(|| {
                 get_provider(id.provider, &cfg.providers.llm)
                     .map(Arc::from)
-                    .map_err(|error| Arc::new(error) as Unusable)
+                    .map_err(|error| Arc::new(error) as SharedError)
             })
             .clone();
         let model = InquiryModel::deferred(provider, id.clone());
@@ -1351,7 +1350,7 @@ impl Models {
 fn build_inquiry_overrides(
     cfg: &AppConfig,
     default_config: &InquiryConfig,
-    models: &mut Models,
+    models: &mut InquiryModels,
 ) -> Result<IndexMap<(String, String), InquiryConfig>, Error> {
     let mut overrides = IndexMap::new();
 

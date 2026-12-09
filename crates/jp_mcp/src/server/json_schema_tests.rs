@@ -102,11 +102,8 @@ mod from_config {
 mod with_overrides {
     use super::*;
 
-    /// `true` is JSON Schema for "any value", the same as `{}`, and is what
-    /// schemars emits for a `serde_json::Value` field.
-    /// JP reads, validates, and sends `{}`, so the server's `true` becomes `{}`
-    /// wherever a subschema goes, and the tool is offered rather than dropped
-    /// as malformed.
+    /// Boolean `true` subschemas (emitted by schemars for `serde_json::Value`)
+    /// are normalized to `{}` so validation accepts the tool schema.
     #[test]
     fn a_true_subschema_reads_as_an_empty_one() {
         let source = json!({

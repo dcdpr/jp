@@ -1,9 +1,9 @@
-//! Login checks remembered across the providers of one process.
+//! Process-wide cache for ACP login verification checks.
 //!
-//! Checking a login spawns three processes and takes over half a second.
-//! A query checks before its model lookup, before its request, and again for an
-//! inquiry or a background task on another provider instance, all within
-//! seconds of each other, so a success is remembered for [`VERIFIED_FOR`].
+//! Verifying a login spawns three subprocesses and takes over 500 ms.
+//! A single query checks before model lookup, before the chat request, and
+//! again for inquiries or background tasks on separate provider instances, so
+//! successful checks are cached for [`VERIFIED_FOR`].
 
 use std::{
     collections::HashMap,
@@ -15,18 +15,19 @@ use std::{
 use camino::Utf8PathBuf;
 use tokio::sync::Mutex as AsyncMutex;
 
-/// How long a successful check stands before the login is checked again.
+/// TTL for a successful login verification check.
 ///
-/// Short enough that a long-running host notices a login that lapsed.
+/// Short enough that a long-running process detects a lapsed login.
 pub(super) const VERIFIED_FOR: Duration = Duration::from_secs(300);
 
-/// When one login last passed its check, held while the check runs.
+/// Timestamp of the last successful check for one login, guarded by a mutex
+/// while a check is in flight.
 type LastVerified = Arc<AsyncMutex<Option<Instant>>>;
 
-/// When each login, keyed by its directory, last passed its check.
+/// Cache of recent login verification timestamps, keyed by login directory.
 ///
-/// A failed check is never remembered, so fixing the installation or signing in
-/// again takes effect on the next call.
+/// Failed checks are not cached so fixing the installation or signing in takes
+/// effect on the next call.
 #[derive(Debug)]
 pub(super) struct VerifiedLogins {
     ttl: Duration,
@@ -41,11 +42,11 @@ impl VerifiedLogins {
         }
     }
 
-    /// Run `check` for the login in `directory`, unless it passed within the
+    /// Run `check` for `directory` unless a previous check succeeded within the
     /// TTL.
     ///
-    /// Concurrent calls for one login wait for the check already running rather
-    /// than starting their own.
+    /// Concurrent callers for the same login wait for the in-flight check
+    /// rather than running duplicate checks.
     pub(super) async fn verify<F, Fut, E>(
         &self,
         directory: Option<Utf8PathBuf>,

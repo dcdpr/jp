@@ -1098,17 +1098,16 @@ pub fn is_offered(name: &str, config: &ToolConfigWithDefaults, forced_tool: Opti
 /// A locked-off tool (`state = false`, `allow_toggle = never`) is the
 /// exception: it is always dropped, even when named by `forced_tool`.
 ///
-/// Each MCP server backing an offered tool is listed once, all of them
-/// concurrently.
-/// `listing` is called with the servers still being listed, sorted by name:
-/// before the first request, then each time a server answers, the last time
-/// with none left.
+/// Each MCP server backing an offered tool is listed once, concurrently.
+/// `on_listing` is called with the sorted slice of servers still pending: once
+/// before requests start, after each server responds, and finally with an empty
+/// slice.
 /// It is not called when no MCP server backs an offered tool.
 pub async fn tool_definitions(
     configs: impl Iterator<Item = (&str, ToolConfigWithDefaults)>,
     mcp_client: &Client,
     forced_tool: Option<&str>,
-    mut listing: impl FnMut(&[McpServerId]),
+    mut on_listing: impl FnMut(&[McpServerId]),
 ) -> Result<Vec<ToolDefinition>, ToolError> {
     let mut offered = Vec::new();
 
@@ -1135,7 +1134,7 @@ pub async fn tool_definitions(
         offered.push((name, config));
     }
 
-    let listings = list_servers(&offered, mcp_client, &mut listing).await;
+    let listings = list_servers(&offered, mcp_client, &mut on_listing).await;
 
     let mut definitions = Vec::with_capacity(offered.len());
     for (name, config) in offered {
@@ -1163,18 +1162,18 @@ pub async fn tool_definitions(
     Ok(definitions)
 }
 
-/// The tools each MCP server lists, by server name, or the error listing it
-/// failed with.
+/// Tool lists keyed by MCP server name, or the error from listing that server.
 type Listings = HashMap<String, Result<Vec<Tool>, Arc<McpError>>>;
 
-/// List every MCP server that backs one of the `offered` tools, once each.
+/// Concurrently list tools from every MCP server backing `offered`, once per
+/// server.
 ///
-/// The servers are listed concurrently; `listing` is told which are still
-/// pending, as [`tool_definitions`] describes.
+/// Reports pending servers to `on_listing` as described on
+/// [`tool_definitions`].
 async fn list_servers(
     offered: &[(&str, ToolConfigWithDefaults)],
     mcp_client: &Client,
-    listing: &mut impl FnMut(&[McpServerId]),
+    on_listing: &mut impl FnMut(&[McpServerId]),
 ) -> Listings {
     let mut pending = offered
         .iter()
@@ -1190,13 +1189,13 @@ async fn list_servers(
     if pending.is_empty() {
         return listings;
     }
-    listing(&pending);
+    on_listing(&pending);
 
     let mut requests = pending
         .iter()
         .cloned()
         .map(|server| async move {
-            trace!(%server, "Listing tools of MCP server.");
+            trace!(%server, "Listing tools from MCP server.");
             let tools = mcp_client.tools(&server).await.map_err(Arc::new);
             (server, tools)
         })
@@ -1204,7 +1203,7 @@ async fn list_servers(
 
     while let Some((server, tools)) = requests.next().await {
         pending.retain(|id| id != &server);
-        listing(&pending);
+        on_listing(&pending);
         listings.insert(server.as_str().to_owned(), tools);
     }
 
@@ -1213,7 +1212,7 @@ async fn list_servers(
 
 /// Resolve a single tool definition and its documentation.
 ///
-/// An MCP tool is looked up in `listings`, which must hold its server.
+/// An MCP tool is looked up in `listings`, which must contain its server.
 fn resolve_tool(
     name: &str,
     config: &ToolConfigWithDefaults,
@@ -1238,8 +1237,8 @@ fn resolve_tool(
     Ok(definition)
 }
 
-/// Resolve an MCP tool: find it in its server's listing, merge config
-/// overrides, auto-split descriptions into summary + detail.
+/// Resolve an MCP tool by looking it up in `listings`, merging config
+/// overrides, and splitting descriptions into summary and detail.
 fn resolve_mcp_tool(
     server: &str,
     name: &str,

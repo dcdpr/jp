@@ -431,8 +431,6 @@ fn test_model() -> ModelDetails {
     ModelDetails::empty("test/model".parse().unwrap())
 }
 
-/// The lookup row is for a lookup that outlasts the tools; one that finishes
-/// first has nothing to wait on.
 #[tokio::test]
 async fn a_lookup_finished_before_the_tools_shows_no_row() {
     let (tools_done, tools_ready) = tokio::sync::oneshot::channel::<()>();
@@ -445,7 +443,7 @@ async fn a_lookup_finished_before_the_tools_shows_no_row() {
         Ok(test_model())
     };
 
-    let (tools, model) = tools_and_model(tools, lookup, |_| panic!("no row is wanted"))
+    let (tools, model) = await_tools_and_model(tools, lookup, |_| panic!("no row is wanted"))
         .await
         .unwrap();
 
@@ -453,8 +451,6 @@ async fn a_lookup_finished_before_the_tools_shows_no_row() {
     assert_eq!(model, test_model());
 }
 
-/// Once the tools are ready, a lookup still running is what the turn waits on,
-/// so it gets a row of its own.
 #[tokio::test]
 async fn a_lookup_outlasting_the_tools_shows_its_row() {
     let (release, released) = tokio::sync::oneshot::channel::<()>();
@@ -464,7 +460,7 @@ async fn a_lookup_outlasting_the_tools_shows_its_row() {
     };
     let mut shown = 0;
 
-    let (tools, model) = tools_and_model(async { Ok("tools") }, lookup, |_| {
+    let (tools, model) = await_tools_and_model(async { Ok("tools") }, lookup, |_| {
         shown += 1;
         release.send(()).unwrap();
         StatusRegion::inert()
@@ -477,7 +473,6 @@ async fn a_lookup_outlasting_the_tools_shows_its_row() {
     assert_eq!(model, test_model());
 }
 
-/// A failed lookup fails the turn without waiting for its tools.
 #[tokio::test]
 async fn a_failed_lookup_ends_the_wait_at_once() {
     let tools = future::pending::<Result<()>>();
@@ -485,7 +480,7 @@ async fn a_failed_lookup_ends_the_wait_at_once() {
 
     let error = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        tools_and_model(tools, lookup, |_| StatusRegion::inert()),
+        await_tools_and_model(tools, lookup, |_| StatusRegion::inert()),
     )
     .await
     .expect("the error ended the wait; a hang here means it waited for the tools")
@@ -531,8 +526,7 @@ impl jp_llm::Provider for UnansweredLookup {
     }
 }
 
-/// Providers whose model lookup never finishes, for a test that has to end the
-/// turn some other way.
+/// Provider factory whose `model_details` call hangs forever.
 fn unanswered_lookup() -> Arc<dyn ProviderFactory> {
     let provider: Arc<dyn DynProvider> = Arc::new(UnansweredLookup {
         asked: Arc::new(Notify::new()),

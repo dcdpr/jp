@@ -336,7 +336,7 @@ impl TerminalExecutorSource {
 
 /// Pair each tool definition with its config and compiled access policy.
 ///
-/// A definition without a config in `tools` is left out.
+/// Definitions without a matching entry in `tools` are omitted.
 fn configure_tools(
     definitions: &[ToolDefinition],
     tools: &ToolsConfig,

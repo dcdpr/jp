@@ -254,36 +254,36 @@ pub struct InquiryConfig {
     #[setting(nested)]
     pub assistant: AssistantConfig,
 
-    /// What to do when the inquiry model cannot be reached.
+    /// Action to take when the inquiry model cannot be reached.
     ///
-    /// - `assistant`: ask the main assistant model instead (the default).
-    /// - `fail`: fail the tool call that asked the question.
+    /// - `assistant`: Fall back to the main assistant model (default).
+    /// - `fail`: Fail the tool call that initiated the inquiry.
     ///
-    /// Either way the model and the error are logged as a warning.
-    /// Applies when the model's provider cannot be set up (a missing API key),
-    /// when its details cannot be looked up (an unknown model, a lapsed login),
-    /// or when the request fails after its retries.
-    /// An answer the model gives in the wrong shape is not retried elsewhere.
-    /// Questions that set their own model fall back to the main assistant model
-    /// too.
+    /// In both cases, the model ID and error are logged as a warning.
+    /// Applies when the provider cannot be initialized (for example, a missing
+    /// API key), when model details cannot be fetched (an unknown model or
+    /// expired login), or when the request fails after retries.
+    /// Malformed or invalid responses from the inquiry model are not retried on
+    /// the fallback model.
+    /// Per-question model overrides also fall back to the main assistant model.
     ///
-    /// With `assistant`, the question and any supporting text the tool sends
-    /// with it go to the main assistant's provider.
-    /// Set `fail` if inquiries must stay on their own provider, such as a local
-    /// model kept for privacy.
+    /// With `assistant`, the question and its conversation context are sent to
+    /// the main assistant's provider.
+    /// Set `fail` if inquiries must stay on their configured provider, such as
+    /// a local model kept for privacy.
     #[setting(default)]
     pub on_error: InquiryOnError,
 }
 
-/// What to do when the inquiry model cannot be reached.
+/// Action to take when the inquiry model cannot be reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ConfigEnum)]
 #[config(rename_all = "snake_case", serde_as_string)]
 pub enum InquiryOnError {
-    /// Ask the main assistant model instead.
+    /// Fall back to the main assistant model.
     #[default]
     Assistant,
 
-    /// Fail the tool call that asked the question.
+    /// Fail the tool call that initiated the inquiry.
     Fail,
 }
 
