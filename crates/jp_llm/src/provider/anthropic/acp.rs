@@ -20,7 +20,9 @@ use serde_json::from_slice;
 use tokio::{io::AsyncReadExt as _, process::Command, time::timeout};
 use tracing::{debug, warn};
 
-use super::{BETWEEN_TOOLS_THINKING, MODEL_OVERRIDES, model_overrides};
+use super::{
+    BETWEEN_TOOLS_THINKING, MODEL_OVERRIDES, block_binding::PRESERVED_THINKING, model_overrides,
+};
 use crate::{
     credential::AccountIdentity,
     error::StreamError,
@@ -524,6 +526,12 @@ pub(super) fn model_details(name: &Name) -> ModelDetails {
         }
         if overrides.between_tools {
             model.features.push(BETWEEN_TOOLS_THINKING);
+        }
+        // The ACP route does not send `block_binding`, but a mid-turn
+        // credential switch sends the rest of the turn over HTTP using these
+        // `ModelDetails`.
+        if overrides.preserved_thinking {
+            model.features.push(PRESERVED_THINKING);
         }
     }
 
