@@ -56,7 +56,8 @@ pub struct DisplayStyleConfig {
     /// reasoning block, its call header, arguments, and results carry the
     /// reasoning background, so the reasoning reads as one continuous span.
     ///
-    /// Has no effect when `style.reasoning.background` is unset or
+    /// Has no effect when reasoning has no background (see
+    /// `style.reasoning.background`) or
     /// `style.reasoning.extend_across_tool_calls` is `false`, since there is no
     /// region to join.
     #[setting(default = true)]

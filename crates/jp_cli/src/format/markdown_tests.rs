@@ -1,6 +1,105 @@
 use jp_config::{AppConfig, style::markdown::elements::ElementsConfig};
+use jp_md::theme;
+use jp_term::palette::Rgb;
 
 use super::*;
+
+const WHITE: Rgb = Rgb {
+    r: 0xff,
+    g: 0xff,
+    b: 0xff,
+};
+const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 };
+
+const LIGHT_TERMINAL: TerminalPalette = TerminalPalette {
+    foreground: BLACK,
+    background: WHITE,
+};
+const DARK_TERMINAL: TerminalPalette = TerminalPalette {
+    foreground: WHITE,
+    background: BLACK,
+};
+
+fn with_theme(theme: Option<&str>) -> MarkdownConfig {
+    let mut markdown = AppConfig::new_test().style.markdown;
+    markdown.theme = theme.map(str::to_owned);
+    markdown
+}
+
+#[test]
+fn the_theme_follows_the_terminal_by_default() {
+    let markdown = AppConfig::new_test().style.markdown;
+
+    assert_eq!(theme_name(&markdown, Some(LIGHT_TERMINAL)), "gruvbox-light");
+    assert_eq!(theme_name(&markdown, Some(DARK_TERMINAL)), "gruvbox-dark");
+}
+
+/// The shipped defaults of the pair match the themes JP falls back to, so a
+/// misspelled name lands on the same theme as leaving the key out.
+#[test]
+fn the_default_pair_is_the_fallback_pair() {
+    let markdown = AppConfig::new_test().style.markdown;
+
+    assert_eq!(markdown.theme_light, theme::default_name(true));
+    assert_eq!(markdown.theme_dark, theme::default_name(false));
+}
+
+#[test]
+fn an_auto_theme_is_dark_when_the_terminal_colors_are_unknown() {
+    assert_eq!(theme_name(&with_theme(Some("auto")), None), "gruvbox-dark");
+}
+
+#[test]
+fn an_unknown_theme_is_treated_as_auto() {
+    let mut markdown = with_theme(Some("Nrod"));
+    markdown.theme_light = "Solarized (light)".to_owned();
+
+    assert_eq!(
+        theme_name(&markdown, Some(LIGHT_TERMINAL)),
+        "Solarized (light)"
+    );
+}
+
+#[test]
+fn an_unset_theme_is_treated_as_auto() {
+    assert_eq!(
+        theme_name(&with_theme(None), Some(LIGHT_TERMINAL)),
+        "gruvbox-light"
+    );
+}
+
+/// A misspelled light theme must not put the dark default on a light terminal.
+#[test]
+fn an_unknown_scheme_theme_falls_back_to_the_default_for_that_scheme() {
+    let mut markdown = with_theme(Some("auto"));
+    markdown.theme_light = "Solarised (light)".to_owned();
+    markdown.theme_dark = "Nrod".to_owned();
+
+    assert_eq!(theme_name(&markdown, Some(LIGHT_TERMINAL)), "gruvbox-light");
+    assert_eq!(theme_name(&markdown, Some(DARK_TERMINAL)), "gruvbox-dark");
+}
+
+#[test]
+fn an_auto_theme_picks_the_configured_pair() {
+    let mut markdown = with_theme(Some("auto"));
+    markdown.theme_light = "Solarized (light)".to_owned();
+    markdown.theme_dark = "Nord".to_owned();
+
+    assert_eq!(
+        theme_name(&markdown, Some(LIGHT_TERMINAL)),
+        "Solarized (light)"
+    );
+    assert_eq!(theme_name(&markdown, Some(DARK_TERMINAL)), "Nord");
+    assert_eq!(theme_name(&markdown, None), "Nord");
+}
+
+#[test]
+fn a_named_theme_ignores_the_terminal_colors() {
+    assert_eq!(
+        theme_name(&with_theme(Some("Nord")), Some(LIGHT_TERMINAL)),
+        "Nord"
+    );
+}
 
 fn elements() -> ElementsConfig {
     AppConfig::new_test().style.markdown.elements
