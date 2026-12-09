@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use jp_config::model::id::Name;
-use jp_llm::{EventStream, query::ChatQuery};
+use jp_llm::{EventStream, error::StreamError, query::ChatQuery};
 
 use super::*;
 
@@ -160,6 +160,46 @@ async fn without_a_fallback_the_inquiry_fails() {
     assert_eq!(
         error.to_string(),
         "Inquiry model test/cheap is unusable: Missing environment variable: CHEAP_API_KEY"
+    );
+    assert_eq!(main_requests.lock().unwrap().len(), 0);
+}
+
+/// A response cut off at `max_response_bytes` came from a model that was
+/// reached, so the inquiry fails rather than running the same question up to
+/// the same ceiling on the main model.
+#[tokio::test]
+async fn a_response_past_the_byte_ceiling_is_not_asked_again_elsewhere() {
+    let runaway = MockProvider::new(vec![
+        Event::structured(0, "0123456789".repeat(10)),
+        Event::flush(0),
+        Event::Finished(FinishReason::Completed),
+    ]);
+    let (main, main_requests) = structured_provider(json!({ "answer": true })).capturing_requests();
+    let fallback = InquiryFallback::new(
+        Arc::new(main),
+        ModelDetails::empty("test/main".parse().unwrap()),
+        PartialModelConfig::default(),
+    );
+    let config = InquiryConfig {
+        model: InquiryModel::known(Arc::new(runaway), ModelDetails::empty(cheap_model())),
+        max_response_bytes: Some(10),
+        ..test_inquiry_config(MockProvider::new(vec![]))
+    };
+    let backend =
+        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices())
+            .with_fallback(Some(fallback));
+
+    let error = ask(&backend, 1).await.unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            InquiryError::Provider(jp_llm::Error::Stream(StreamError {
+                kind: StreamErrorKind::OutputLimit,
+                ..
+            }))
+        ),
+        "got: {error:?}"
     );
     assert_eq!(main_requests.lock().unwrap().len(), 0);
 }

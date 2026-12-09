@@ -8320,18 +8320,35 @@ impl jp_llm::Provider for LookupCountingProvider {
 }
 
 /// A model lookup can be a network round trip, and most turns ask no inquiry,
-/// so an inquiry model is looked up when an inquiry first needs it, and once.
+/// so an inquiry model is looked up when an inquiry first needs it, and once
+/// per turn however many questions name it.
+/// A question naming the main model uses the details the turn already has.
 #[tokio::test]
 async fn inquiry_models_are_looked_up_on_first_use() {
     let mut config = AppConfig::new_test();
-    let mut per_question = PartialAssistantConfig::default();
-    per_question.model.id = "test/question-model".into();
-    let mut tool = inquiry_tool_config(&["confirm"]);
-    tool.questions
-        .insert("confirm".to_string(), QuestionConfig {
+    // A question that missed the main model's details would otherwise reach
+    // them anyway, through the fallback.
+    config.conversation.inquiry.on_error = InquiryOnError::Fail;
+    // The main model and the questions' model share the test provider, which
+    // counts lookups. `AppConfig::new_test()` is already resolved, so both the
+    // primary and inquiry IDs are set.
+    let main = id::ModelIdOrAliasConfig::Id(inquiry_mock_model().id);
+    config.assistant.model.id = main.clone();
+    config.conversation.inquiry.assistant.model.id = main;
+    let main_model = config.assistant.model.id.resolved().to_string();
+    let mut tool = inquiry_tool_config(&[]);
+    for (question, model) in [
+        ("confirm", "test/question-model"),
+        ("other", "test/question-model"),
+        ("main", main_model.as_str()),
+    ] {
+        let mut per_question = PartialAssistantConfig::default();
+        per_question.model.id = model.into();
+        tool.questions.insert(question.to_string(), QuestionConfig {
             target: QuestionTarget::Assistant(Box::new(per_question)),
             answer: None,
         });
+    }
     config
         .conversation
         .tools
@@ -8354,14 +8371,13 @@ async fn inquiry_models_are_looked_up_on_first_use() {
         "building the backend looked up a model"
     );
 
-    let question = Question::boolean("confirm", "Continue?").unwrap();
-    for attempt in 1..=2 {
+    for question in ["confirm", "confirm", "other", "main"] {
         let answer = backend
             .inquire(
                 jp_conversation::ConversationStream::new_test().with_turn("Modify file X"),
-                &format!("call.confirm.{attempt}"),
+                &format!("call.{question}.1"),
                 "inquiry_tool",
-                &question,
+                &Question::boolean(question, "Continue?").unwrap(),
                 CancellationToken::new(),
             )
             .await

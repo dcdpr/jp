@@ -27,6 +27,7 @@ use jp_config::{
 use jp_conversation::{ConversationStream, event::ChatRequest, thread::Thread};
 use jp_llm::{
     DynProvider,
+    error::StreamErrorKind,
     event::{Event, NoticeSink},
     event_builder::structured_data,
     model::ModelDetails,
@@ -117,8 +118,18 @@ pub enum InquiryError {
 impl InquiryError {
     /// Whether the model could not be reached at all, as opposed to answering
     /// badly or being cancelled.
-    const fn is_unreachable(&self) -> bool {
-        matches!(self, Self::Provider(_) | Self::ModelUnusable { .. })
+    ///
+    /// A response cut off at an output limit came from a model that was
+    /// reached, so it counts as a bad answer.
+    fn is_unreachable(&self) -> bool {
+        match self {
+            Self::Provider(jp_llm::Error::Stream(error)) => !matches!(
+                error.kind,
+                StreamErrorKind::OutputLimit | StreamErrorKind::MaxOutputTokens
+            ),
+            Self::Provider(_) | Self::ModelUnusable { .. } => true,
+            _ => false,
+        }
     }
 
     /// What went wrong, without naming the model.

@@ -266,6 +266,11 @@ pub struct InquiryConfig {
     /// An answer the model gives in the wrong shape is not retried elsewhere.
     /// Questions that set their own model fall back to the main assistant model
     /// too.
+    ///
+    /// With `assistant`, the question and any supporting text the tool sends
+    /// with it go to the main assistant's provider.
+    /// Set `fail` if inquiries must stay on their own provider, such as a local
+    /// model kept for privacy.
     #[setting(default)]
     pub on_error: InquiryOnError,
 }

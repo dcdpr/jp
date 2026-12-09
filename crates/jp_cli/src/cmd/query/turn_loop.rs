@@ -4,7 +4,7 @@
 //! to enable integration testing with mock providers.
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -22,7 +22,7 @@ use jp_config::{
     AppConfig, PartialConfig, ToPartial as _,
     assistant::{request::MaxResponseBytes, tool_choice::ToolChoice},
     conversation::{InquiryOnError, tool::QuestionTarget},
-    model::id::ProviderId,
+    model::id::{ModelIdConfig, ProviderId},
     style::streaming::StreamingConfig,
 };
 use jp_conversation::{
@@ -1264,8 +1264,6 @@ fn build_inquiry_backend(
     // request's stream as a config delta.
     let default_assistant = inquiry_cfg.to_partial();
 
-    // Track providers we've already constructed to avoid duplicates.
-    let mut providers = Providers::new();
     let fallback = match cfg.conversation.inquiry.on_error {
         InquiryOnError::Assistant => Some(InquiryFallback::new(
             Arc::clone(&provider),
@@ -1275,36 +1273,27 @@ fn build_inquiry_backend(
         InquiryOnError::Fail => None,
     };
 
-    // Inquiries reuse the caller's provider and model details unless the config
-    // points them at a different model than the assistant uses, in which case a
-    // second provider is constructed for it. Comparing against the assistant's
-    // configured id (rather than the passed-in details) keeps a CLI model
-    // override on the main request from being mistaken for an inquiry override.
+    // The main model is known already, so a question that names it, by the
+    // same configured ID, asks it without a lookup. Sharing that one entry is
+    // also what the fallback recognises as the main model.
+    let mut models = Models::new(cfg.assistant.model.id.resolved().clone(), provider, model);
+
+    // Models are matched on their configured IDs rather than on the passed-in
+    // details, so a CLI model override on the main request is not mistaken for
+    // an inquiry override.
     let inquiry_model_id = inquiry_cfg.model.id.resolved();
-    let default_config = if inquiry_model_id == cfg.assistant.model.id.resolved() {
-        providers.insert(model.id.provider, Ok(Arc::clone(&provider)));
-
-        InquiryConfig {
-            model: InquiryModel::known(provider, model),
-            system_prompt: default_system_prompt,
-            sections: sections.clone(),
-            max_response_bytes: default_max_response_bytes,
-            assistant: default_assistant,
-        }
-    } else {
+    if inquiry_model_id != cfg.assistant.model.id.resolved() {
         info!(model = %inquiry_model_id, "Using dedicated model for inquiries.");
-        let inquiry_provider = providers.get(inquiry_model_id.provider, cfg);
-
-        InquiryConfig {
-            model: InquiryModel::deferred(inquiry_provider, inquiry_model_id.clone()),
-            system_prompt: default_system_prompt,
-            sections: sections.clone(),
-            max_response_bytes: default_max_response_bytes,
-            assistant: default_assistant,
-        }
+    }
+    let default_config = InquiryConfig {
+        model: models.get(inquiry_model_id, cfg),
+        system_prompt: default_system_prompt,
+        sections,
+        max_response_bytes: default_max_response_bytes,
+        assistant: default_assistant,
     };
 
-    let overrides = build_inquiry_overrides(cfg, &default_config, &mut providers)?;
+    let overrides = build_inquiry_overrides(cfg, &default_config, &mut models)?;
 
     Ok(Arc::new(
         LlmInquiryBackend::new(default_config, overrides, attachments, tools, notices)
@@ -1312,31 +1301,48 @@ fn build_inquiry_backend(
     ))
 }
 
-/// The providers inquiries are sent to, each constructed once per turn.
+/// The models inquiries are sent to, and their providers, each set up once per
+/// turn.
 ///
+/// Every question naming one model shares one [`InquiryModel`], so the model is
+/// looked up once however many questions name it.
 /// A provider that cannot be constructed keeps its error, which the inquiries
 /// sent to it report.
-struct Providers(IndexMap<ProviderId, Result<Arc<dyn DynProvider>, Unusable>>);
+struct Models {
+    models: BTreeMap<ModelIdConfig, InquiryModel>,
+    providers: IndexMap<ProviderId, Result<Arc<dyn DynProvider>, Unusable>>,
+}
 
-impl Providers {
-    fn new() -> Self {
-        Self(IndexMap::new())
+impl Models {
+    /// Models starting with the main one, configured as `id`, served by
+    /// `provider`, with its `details` already known.
+    fn new(id: ModelIdConfig, provider: Arc<dyn DynProvider>, details: ModelDetails) -> Self {
+        let main = InquiryModel::known(Arc::clone(&provider), details);
+
+        Self {
+            providers: IndexMap::from([(id.provider, Ok(provider))]),
+            models: BTreeMap::from([(id, main)]),
+        }
     }
 
-    fn insert(&mut self, id: ProviderId, provider: Result<Arc<dyn DynProvider>, Unusable>) {
-        self.0.insert(id, provider);
-    }
+    /// The model configured as `id`, set up from `cfg` the first time.
+    fn get(&mut self, id: &ModelIdConfig, cfg: &AppConfig) -> InquiryModel {
+        if let Some(model) = self.models.get(id) {
+            return model.clone();
+        }
 
-    /// The provider for `id`, constructed from `cfg` the first time.
-    fn get(&mut self, id: ProviderId, cfg: &AppConfig) -> Result<Arc<dyn DynProvider>, Unusable> {
-        self.0
-            .entry(id)
+        let provider = self
+            .providers
+            .entry(id.provider)
             .or_insert_with(|| {
-                get_provider(id, &cfg.providers.llm)
+                get_provider(id.provider, &cfg.providers.llm)
                     .map(Arc::from)
                     .map_err(|error| Arc::new(error) as Unusable)
             })
-            .clone()
+            .clone();
+        let model = InquiryModel::deferred(provider, id.clone());
+        self.models.insert(id.clone(), model.clone());
+        model
     }
 }
 
@@ -1345,7 +1351,7 @@ impl Providers {
 fn build_inquiry_overrides(
     cfg: &AppConfig,
     default_config: &InquiryConfig,
-    providers: &mut Providers,
+    models: &mut Models,
 ) -> Result<IndexMap<(String, String), InquiryConfig>, Error> {
     let mut overrides = IndexMap::new();
 
@@ -1367,9 +1373,8 @@ fn build_inquiry_overrides(
                     .id
                     .resolve(&cfg.providers.llm.aliases)
                     .map_err(|e| Error::CliConfig(e.to_string()))?;
-                let provider = providers.get(model_id.provider, cfg);
 
-                InquiryModel::deferred(provider, model_id)
+                models.get(&model_id, cfg)
             } else {
                 default_config.model.clone()
             };

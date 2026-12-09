@@ -77,12 +77,16 @@ Fixed together with the slow-startup work.
   inquiry backend, and the turn-summary task each build their own `Anthropic`
   instance.
 - `build_inquiry_backend` is synchronous.
-  Providers are still constructed at turn start, so a missing API key fails the
-  turn before it runs, but a model other than the turn's own is looked up
-  (`InquiryModel::deferred`) on the first inquiry that needs it, once.
-  A lookup failure fails that tool call with `InquiryError::ModelLookup` instead
-  of the turn.
+  A model other than the turn's own is looked up (`InquiryModel::deferred`) on
+  the first inquiry that needs it, once per turn however many questions name
+  it; a provider that cannot be constructed keeps its error until then.
+  An inquiry whose model cannot be reached reports `InquiryError::ModelUnusable`
+  (or the provider's error), and `conversation.inquiry.on_error` decides whether
+  it is asked on the main model (`assistant`, the default) or fails the tool
+  call (`fail`).
+  A turn that asks no inquiry is unaffected either way.
 
 The tests are `acp::verified::tests` (counting fake check: once per TTL,
-failures retried, concurrent calls share one check) and
-`turn_loop::tests::inquiry_models_are_looked_up_on_first_use`.
+failures retried, concurrent calls share one check),
+`turn_loop::tests::inquiry_models_are_looked_up_on_first_use`, and
+`inquiry::tests::fallback_tests`.
