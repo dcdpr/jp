@@ -3,9 +3,11 @@ use std::{path::PathBuf, process::Command};
 fn main() {
     let pkg_version = env!("CARGO_PKG_VERSION");
 
-    let commit = git(&["rev-parse", "--short", "HEAD"]).zip(git(&["log", "-1", "--format=%cs"]));
+    // One invocation, so the hash and date describe the same commit even if
+    // `HEAD` moves while this script runs.
+    let commit = git(&["log", "-1", "--format=%h %cs"]);
 
-    let Some((hash, date)) = commit else {
+    let Some((hash, date)) = commit.as_deref().and_then(|line| line.split_once(' ')) else {
         // Not built from a git checkout (or git is missing). Without any
         // `rerun-if-changed` line, Cargo reruns this script when a file in the
         // package changes.
