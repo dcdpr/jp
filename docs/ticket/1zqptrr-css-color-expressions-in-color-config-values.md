@@ -13,8 +13,8 @@ Every config value that takes a color (`style.reasoning.background`, the `fg`
 and `bg` of `style.markdown.elements.*`) accepts a palette index, a named ANSI
 color, or `#rrggbb`.
 There is no way to say "this color, a little dimmer" or "halfway between the
-terminal's background and its text" without working the hex value out by hand,
-and a hand-picked hex value suits only one terminal theme.
+terminal's background and its text" without computing the hex value by hand, and
+a hand-picked hex value suits only one terminal theme.
 
 The proposal is to accept CSS Color 4 expressions in those values, relative
 colors and `color-mix()` included:
@@ -31,8 +31,8 @@ not list `color-mix()`.
 ## Settled in discussion
 
 - **Stored as written, resolved when rendering.** Colors live in conversation
-  configs and are rewritten by `jp config set`, so the expression is what is
-  stored.
+  configs and are rewritten by `jp config set`, so the expression is stored
+  verbatim.
   Resolving at load time would replace it with a hex value on the next write.
 - **Terminal colors as names.** `terminal-background` and `terminal-foreground`
   stand for the colors the terminal reports (`jp_term::palette::detect`, OSC
@@ -42,18 +42,18 @@ not list `color-mix()`.
   JP asks the terminal for it (OSC 4), as it does for its foreground and
   background.
 - **Bare names keep their JP meaning.** `"yellow"` is the terminal's palette
-  entry 3 in every config written so far, so it stays that.
+  entry 3 in every config written so far, so it keeps that meaning.
   The CSS named color needs a prefix; `css:yellow` (and `term:yellow` as an
-  explicit spelling of the palette entry) is the current lean.
+  explicit spelling of the palette entry) is the leading option.
 
 ## Open questions
 
 - **Fallback when the terminal does not answer.** An expression naming
   `terminal-background`, or blending with alpha (terminals have no transparency,
-  so `/ 50%` has to be blended into something), needs a color to stand in.
-  Candidates: a `style.terminal.background` the user sets (D57 already has this
-  key as an override for detection), or black for a dark scheme and white for a
-  light one.
+  so `/ 50%` has to be blended into something), needs a fallback color.
+  Candidates: a user-configured `style.terminal.background` (D57 already has
+  this key as an override for detection), or black for a dark scheme and white
+  for a light one.
   The second needs the scheme, which is also unknown when the terminal does not
   answer.
 - **Where the parser lives.** `jp_config` stores and validates the expression;

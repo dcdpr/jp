@@ -101,24 +101,26 @@ pub struct MarkdownConfig {
 
     /// Syntax highlighting theme for code.
     ///
-    /// Defaults to `auto`: `theme_light` on a terminal with a light background,
-    /// and `theme_dark` on a dark one, or when the terminal does not report its
-    /// colors.
-    /// Otherwise a `bat` / `syntect` theme name (e.g. `"Monokai Extended"`,
-    /// `"OneHalfDark"`, `"base16"`), used whatever the terminal's colors.
-    /// `jp config show --themes` lists the names.
+    /// Defaults to `auto`, which selects `style.markdown.theme_light` on a
+    /// light terminal and `style.markdown.theme_dark` on a dark terminal (or
+    /// when terminal colors cannot be detected).
+    ///
+    /// Set to any `bat` / `syntect` theme name (such as `"Monokai Extended"`,
+    /// `"OneHalfDark"`, or `"base16"`) to use that theme regardless of the
+    /// terminal's color scheme.
+    /// Run `jp config show --themes` to list available themes.
     #[setting(default = "auto")]
     pub theme: Option<String>,
 
-    /// Syntax highlighting theme `auto` uses on a terminal with a light
-    /// background.
+    /// Syntax highlighting theme used on light terminals when
+    /// `style.markdown.theme` is `auto`.
     ///
     /// Defaults to `gruvbox-light`.
     #[setting(default = "gruvbox-light")]
     pub theme_light: String,
 
-    /// Syntax highlighting theme `auto` uses on a terminal with a dark
-    /// background, and when the terminal does not report its colors.
+    /// Syntax highlighting theme used on dark terminals (or when terminal
+    /// colors cannot be detected) when `style.markdown.theme` is `auto`.
     ///
     /// Defaults to `gruvbox-dark`.
     #[setting(default = "gruvbox-dark")]

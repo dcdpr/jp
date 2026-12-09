@@ -84,9 +84,8 @@ parameters = "just serve-tools {{context}} {{tool}}"
 inline_results = "off"
 results_file_link = "off"
 
-# What this tool may change, and where. The root rule is its ordinary reach; the
-# deeper rule withholds `update` under `.config/supply-chain`, whose audits and
-# exemptions only a maintainer writes, after vetting a dependency by hand.
+# Allow updates across the workspace, except `.config/supply-chain`, where
+# `cargo vet` audits and exemptions are maintained by hand.
 [[conversation.tools.fs_modify_file.access.fs]]
 path = "."
 update = true

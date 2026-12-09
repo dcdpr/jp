@@ -10,15 +10,13 @@ use two_face::theme::{self, EmbeddedLazyThemeSet, EmbeddedThemeName};
 
 use crate::style::Color;
 
-/// The default theme for a terminal with a dark background, and for a name that
-/// matches no theme.
+/// Default theme for dark terminals and unrecognized theme names.
 const DEFAULT_DARK: EmbeddedThemeName = EmbeddedThemeName::GruvboxDark;
 
-/// The default theme for a terminal with a light background.
+/// Default theme for light terminals.
 const DEFAULT_LIGHT: EmbeddedThemeName = EmbeddedThemeName::GruvboxLight;
 
-/// The name of the default theme for a terminal with a light or a dark
-/// background.
+/// Return the default theme name for a light or dark terminal.
 #[must_use]
 pub fn default_name(light: bool) -> &'static str {
     if light {
@@ -76,7 +74,7 @@ fn resolve_by_name(themes: &EmbeddedLazyThemeSet, name: &str) -> Theme {
         }
     }
 
-    // No match — fall back to default.
+    // No match: fall back to the default theme.
     themes[DEFAULT_DARK].clone()
 }
 

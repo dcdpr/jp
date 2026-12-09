@@ -255,8 +255,8 @@ fn doc_check<R: ProcessRunner>(
 /// Run `jp wiki check` over the workspace, returning what it found as a note;
 /// `None` when the wiki has no problems.
 ///
-/// A run that exits without printing a finding is reported as a failed check,
-/// with what `jp` wrote to stderr, or its exit status when it wrote nothing.
+/// A run that exits without printing a finding is reported as a failed check
+/// using stderr output, or the exit status if both streams are empty.
 ///
 /// A wiki page links to source, so a code change can break one; checking the
 /// wiki with the code catches that.

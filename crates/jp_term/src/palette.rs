@@ -1,9 +1,10 @@
-//! The terminal's own foreground and background colors.
+//! Terminal foreground and background color detection.
 //!
-//! [`detect`] asks the terminal for them, and [`TerminalPalette::tint`] derives
-//! a background that sits a shade off the terminal's own, so text in the
-//! terminal's foreground stays readable on it whether the terminal is light or
-//! dark.
+//! [`detect`] queries the terminal for its default foreground and background
+//! colors.
+//! [`TerminalPalette::tint`] blends the background toward the foreground so
+//! text rendered in the terminal's foreground remains readable on both light
+//! and dark terminals.
 
 use std::time::Duration;
 
@@ -28,9 +29,10 @@ pub struct Rgb {
 const LUMA_WEIGHTS: [u32; 3] = [2126, 7152, 722];
 
 impl Rgb {
-    /// How light the color looks, as the Rec. 709 weighted sum of its channels.
+    /// Relative luminance as the Rec. 709 weighted sum of the RGB channels.
     ///
-    /// Good enough to compare two colors; not a perceptual lightness scale.
+    /// Sufficient for comparing brightness between two colors; not a perceptual
+    /// lightness scale.
     fn luminance(self) -> u32 {
         let [r, g, b] = LUMA_WEIGHTS;
         r * u32::from(self.r) + g * u32::from(self.g) + b * u32::from(self.b)
@@ -43,30 +45,30 @@ impl From<Rgb> for Color {
     }
 }
 
-/// The colors a terminal draws text in and draws it on.
+/// The terminal's default foreground and background colors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerminalPalette {
-    /// The default text color.
+    /// Default text color.
     pub foreground: Rgb,
-    /// The default background color.
+    /// Default background color.
     pub background: Rgb,
 }
 
 impl TerminalPalette {
-    /// Whether the terminal draws dark text on a light background.
+    /// Return `true` if the background is lighter than the foreground.
     ///
-    /// Decided by which of the two colors is lighter, so a terminal with muted
-    /// colors on both sides is still told apart.
+    /// Comparing the two colors directly distinguishes light and dark schemes
+    /// even when both colors are muted (such as Solarized Light).
     #[must_use]
     pub fn is_light(self) -> bool {
         self.background.luminance() > self.foreground.luminance()
     }
 
-    /// The background moved `percent`% of the way toward the foreground.
+    /// Blend the background `percent`% toward the foreground.
     ///
-    /// Lighter than the background on a dark terminal and darker on a light
-    /// one.
-    /// A `percent` above 100 is treated as 100.
+    /// Produces a lighter shade on a dark terminal and a darker shade on a
+    /// light terminal.
+    /// Values above `100` are clamped to `100`.
     #[must_use]
     pub fn tint(self, percent: u8) -> Color {
         let percent = u16::from(percent.min(100));
@@ -87,18 +89,18 @@ impl TerminalPalette {
     }
 }
 
-/// Ask the controlling terminal for its foreground and background colors.
+/// Query the controlling terminal for its foreground and background colors.
 ///
 /// Sends `OSC 10` and `OSC 11` queries to the terminal and waits at most
-/// `timeout` for the answer.
+/// `timeout` for the response.
 /// The terminal is in raw mode while waiting, so nothing else may write to it
 /// or read from it until this returns.
 ///
 /// # Errors
 ///
 /// Fails when there is no controlling terminal, when the terminal does not
-/// answer these queries (or `TERM` is `dumb`), when its answer cannot be
-/// parsed, or when it does not answer within `timeout`.
+/// answer these queries (or `TERM` is `dumb`), when its response cannot be
+/// parsed, or when it does not respond within `timeout`.
 pub fn detect(timeout: Duration) -> Result<TerminalPalette, DetectError> {
     let mut options = QueryOptions::default();
     options.timeout = timeout;

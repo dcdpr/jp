@@ -23,20 +23,20 @@ use jp_md::{
 use jp_term::palette::TerminalPalette;
 use tracing::warn;
 
-/// The value of `style.markdown.theme` that leaves the theme to the terminal's
-/// scheme.
+/// Value of `style.markdown.theme` that selects a light or dark theme from the
+/// terminal's color scheme.
 const AUTO_THEME: &str = "auto";
 
-/// The syntax theme to render with, on a terminal drawn in `palette`.
+/// Resolve the syntax highlighting theme name for `markdown` and `palette`.
 ///
-/// A theme named in `style.markdown.theme` is used as named.
-/// `auto`, an unset theme, and a name that matches no theme pick
-/// `style.markdown.theme_light` on a terminal with a light background, and
-/// `style.markdown.theme_dark` on any other, including one whose colors are
-/// unknown.
-/// A scheme theme that matches no theme falls back to JP's default for that
-/// scheme.
-/// Every unknown name is logged.
+/// An explicit, recognized theme in `style.markdown.theme` is returned as-is.
+/// When `style.markdown.theme` is `auto`, unset, or unrecognized, selects
+/// `style.markdown.theme_light` on a light terminal and
+/// `style.markdown.theme_dark` on a dark terminal (or when `palette` is
+/// `None`).
+/// If the selected light/dark theme is unrecognized, falls back to JP's
+/// built-in default for that scheme.
+/// Unrecognized theme names are logged as warnings.
 pub(crate) fn theme_name(markdown: &MarkdownConfig, palette: Option<TerminalPalette>) -> &str {
     if let Some(name) = markdown.theme.as_deref()
         && !name.eq_ignore_ascii_case(AUTO_THEME)

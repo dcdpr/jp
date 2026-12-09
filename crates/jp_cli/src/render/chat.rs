@@ -127,13 +127,13 @@ pub(crate) enum RenderFlow {
 /// longer reasoning appears with its window rows already buffered.
 const REASONING_REGION_DELAY: Duration = Duration::from_millis(300);
 
-/// How far an `auto` reasoning background moves from the terminal's background
-/// toward its foreground, in percent.
+/// Percentage to blend the terminal's background toward its foreground for an
+/// `auto` reasoning background.
 ///
-/// Turns a `#282828` background with `#ebdbb2` text into `#32312f`, and a white
-/// background with black text into `#f2f2f2`.
-/// Half the shift `jp_md` gives the background of code, so inline code still
-/// stands out inside reasoning.
+/// For example, `#282828` with `#ebdbb2` text becomes `#32312f`, and white with
+/// black text becomes `#f2f2f2`.
+/// This is half the 10% shift `jp_md` uses for code backgrounds, so inline code
+/// remains distinct inside reasoning blocks.
 const AUTO_REASONING_TINT_PERCENT: u8 = 5;
 
 /// Where the reasoning block being rendered goes.
@@ -1054,15 +1054,13 @@ impl ChatRenderer {
         }
     }
 
-    /// The full-width background fill configured for reasoning content, if any.
+    /// Resolve the background fill for reasoning content, if any.
     ///
-    /// `auto` is a shade off the terminal's own background, so reasoning text
-    /// in the terminal's foreground stays readable on light and dark terminals
-    /// alike.
-    /// Without the terminal's colors there is no shade known to be readable,
-    /// and reasoning is left unshaded.
-    /// On a terminal without 24-bit color, an RGB background is the nearest
-    /// entry of the 256-color palette.
+    /// `auto` blends the terminal's background toward its foreground so
+    /// reasoning text remains readable on both light and dark terminals; when
+    /// terminal colors are unknown, reasoning is left unshaded.
+    /// When the terminal does not support 24-bit color, RGB backgrounds are
+    /// mapped to the nearest 256-color palette entry.
     fn reasoning_background(&self) -> Option<DefaultBackground> {
         let color = match self.config.reasoning.background {
             ReasoningBackground::None => return None,
@@ -1570,8 +1568,7 @@ fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatte
     formatter_from_config(config, printer, width.columns(), region_fill(width))
 }
 
-/// Build a markdown formatter from the style config, for output through
-/// `printer`.
+/// Build a markdown formatter from `config` for output through `printer`.
 ///
 /// `terminal_width` bounds blocks that can't be soft-wrapped (tables); `None`
 /// leaves them at their natural width.

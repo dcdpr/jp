@@ -35,13 +35,13 @@ const GRAY_BASE: u8 = 8;
 const GRAY_STEP: u8 = 10;
 
 impl Color {
-    /// The nearest entry of the 256-color palette, for a terminal without
-    /// 24-bit color.
+    /// Map an RGB color to the nearest entry in the 256-color palette.
     ///
-    /// Picks between the nearest color of the 6x6x6 cube and the nearest step
-    /// of the gray ramp, by squared distance in RGB.
-    /// Entries `0..=15` are never picked, since terminals redefine them.
-    /// A palette color is returned as it is.
+    /// Selects between the nearest entry in the 6x6x6 color cube and the
+    /// nearest step in the 24-step gray ramp by squared Euclidean distance in
+    /// RGB.
+    /// Entries `0..=15` are excluded because terminals redefine them.
+    /// Returns `Ansi256` colors unchanged.
     #[must_use]
     pub fn to_ansi256(self) -> Self {
         let Self::Rgb { r, g, b } = self else {

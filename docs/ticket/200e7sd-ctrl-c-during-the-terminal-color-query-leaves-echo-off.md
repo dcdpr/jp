@@ -46,5 +46,5 @@ next may inherit echo off.
   Pinned by a pty test against a terminal that answers neither query, sending
   SIGINT during the probe and checking echo afterwards.
 
-Done when a signal delivered while the color query is out leaves the terminal's
-echo and line editing as they were.
+Done when a signal delivered while the color query is in flight restores the
+terminal's echo and canonical mode.

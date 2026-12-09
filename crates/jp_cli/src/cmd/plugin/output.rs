@@ -63,7 +63,7 @@ pub(crate) fn stream(channel: &str) -> Stream {
     }
 }
 
-/// Render a print for the host's output format, on a terminal drawn in
+/// Render a plugin print message for the host's output format and terminal
 /// `palette`.
 pub(crate) fn render(
     print: &PrintMessage,

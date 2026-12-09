@@ -48,17 +48,17 @@ pub struct ReasoningConfig {
     /// Background color for reasoning content.
     ///
     /// Reasoning blocks are rendered on this background, spanning the full
-    /// terminal width, to set them apart from the answer.
+    /// terminal width, to distinguish them from the assistant's response.
     ///
-    /// - `auto`: A shade off the terminal's own background, lighter on a dark
-    ///   terminal and darker on a light one (default).
-    ///   JP asks the terminal for its colors when stdout is a terminal; when
-    ///   the terminal does not answer, reasoning has no background.
+    /// - `auto`: A tint of the terminal's background, slightly lighter on dark
+    ///   terminals and slightly darker on light terminals (default).
+    ///   When stdout is a terminal, JP queries its colors at startup; if the
+    ///   terminal does not respond, reasoning is rendered without a background.
     /// - `none`: No background.
     /// - An ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     ///   `"black"`), or a hex RGB string (e.g. `"#1d2021"`).
-    ///   Reasoning text keeps the terminal's text color, so pick a color close
-    ///   to the terminal's background.
+    ///   Reasoning text uses the terminal's default foreground color, so choose
+    ///   a color close to the terminal's background.
     #[setting(default = "auto")]
     pub background: ReasoningBackground,
 
@@ -325,22 +325,22 @@ impl fmt::Display for TruncateChars {
     }
 }
 
-/// The background reasoning content is rendered on.
+/// Background color setting for reasoning content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReasoningBackground {
-    /// A shade off the terminal's own background, or no background when the
-    /// terminal's colors are unknown.
+    /// Tint of the terminal's background, or no background when terminal colors
+    /// are unknown.
     #[default]
     Auto,
 
     /// No background.
     None,
 
-    /// A fixed color.
+    /// Fixed color.
     Color(Color),
 }
 
-/// A string that is neither a keyword nor a color.
+/// Error returned when parsing a [`ReasoningBackground`] fails.
 #[derive(Debug, thiserror::Error)]
 #[error(
     "invalid reasoning background {0:?}: expected `auto`, `none`, a number 0-255, #RRGGBB, or a \
@@ -435,7 +435,8 @@ impl<'de> Deserialize<'de> for ReasoningBackground {
     }
 }
 
-/// Convert an integer in `0..=255` into a palette-entry background.
+/// Convert an integer in `0..=255` into an ANSI 256-color
+/// [`ReasoningBackground`].
 fn palette_index<T, E>(index: T) -> Result<ReasoningBackground, E>
 where
     T: Copy + fmt::Display + TryInto<u8>,

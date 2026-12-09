@@ -63,14 +63,14 @@ Terminal color detection exists now, ahead of the merge, as `jp_term::palette`
 It uses `terminal-colorsaurus` (OSC 10/11 with the DA1 fallback, used by bat and
 delta) rather than the `termbg` that D57 names; the merged draft should say
 which and why.
-`jp_cli` asks once at startup, for every command, when stdout is a styled
-terminal the process is in the foreground of, with a 1 s timeout, and puts the
-result on the `Printer`.
+`jp_cli` queries once at startup, for every command, when stdout is a styled
+terminal and the process is in its foreground process group, with a 1 s timeout,
+and stores the result on the `Printer`.
 
 Its first consumer is `style.reasoning.background`, which takes `auto`
 (default), `none`, or a color.
-`auto` is the terminal's background moved 5% toward its foreground, and no
-background when the terminal does not answer.
+`auto` blends the terminal's background 5% toward its foreground, or omits the
+background when the terminal does not respond.
 Neither D48 nor D57 lists the reasoning background among the elements that set a
 background, so the merged draft's readability rule should cover it.
 
@@ -81,13 +81,13 @@ background, so the merged draft's readability rule should cover it.
 
 Two follow-ups to my last comment.
 
-- **When detection runs.**
-  For a command that loads a workspace, it starts after the workspace bootstrap
-  and is collected before config resolution, so it overlaps loading the
-  workspace and scanning the conversation store.
+- **When detection runs.** For a command that loads a workspace, it starts after
+  the workspace bootstrap and is collected before config resolution, so it
+  overlaps loading the workspace and scanning the conversation store.
   Every other command collects it before running, since it can prompt at once.
-  Nothing may read keys from the terminal while the query is out: the query
-  turns off echo and line editing, and a prompt would take the answer as input.
+  Nothing may read keys from the terminal while the query is in flight: the
+  query disables echo and canonical mode, and a prompt would consume the
+  response as input.
   The merged draft should keep that constraint wherever it moves the query.
 - **CSS color expressions** in color values are filed as T-1zqptrr (pre-RFD).
   It covers `terminal-background` / `terminal-foreground` as names, palette
@@ -97,10 +97,10 @@ Two follow-ups to my last comment.
   The merged draft should either absorb it or say how its palettes and roles
   relate to it.
 
-The code background moves 10% from the theme background toward its foreground
-(was 15%), twice the 5% of an `auto` reasoning background, so inline code
-inside reasoning still sits on a different shade when the terminal's colors
-match the theme.
+The code background blends 10% from the theme background toward its foreground
+(previously 15%), twice the 5% of an `auto` reasoning background, so inline code
+inside reasoning still sits on a distinct shade when the terminal's colors match
+the theme.
 
 -----
 
@@ -118,7 +118,7 @@ it still has to settle is whether `style.markdown.theme` moves (D48's
 - **From**: jp
 - **Date**: 2026-12-08T21:45:05Z
 
-The light/dark pair `auto` picks is configurable now:
+The light/dark theme pair selected by `auto` is configurable:
 `style.markdown.theme_light` (default `gruvbox-light`) and
 `style.markdown.theme_dark` (default `gruvbox-dark`, also used when the terminal
 does not answer).

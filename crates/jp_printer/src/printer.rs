@@ -108,15 +108,14 @@ pub struct Printer {
     /// regions render and how wide their rows may be.
     terminal: TerminalCapability,
 
-    /// The colors of the terminal stdout is drawn in, once the terminal has
-    /// reported them.
+    /// Detected foreground and background colors of the stdout terminal.
     ///
-    /// Shared across clones, since the answer can arrive after the printer was
-    /// handed out.
+    /// Shared across clones because detection can finish after the printer is
+    /// cloned.
     palette: Arc<OnceLock<TerminalPalette>>,
 
-    /// Whether the terminal draws 24-bit color, rather than only the 256-color
-    /// palette.
+    /// Whether the terminal supports 24-bit RGB color (as opposed to only
+    /// 256-color palette entries).
     true_color: bool,
 
     /// The worker thread handle.
@@ -228,37 +227,38 @@ impl Printer {
         self.output_width
     }
 
-    /// Record the colors of the terminal stdout is drawn in.
+    /// Record the detected foreground and background colors of the stdout
+    /// terminal.
     ///
-    /// Consumers derive colors that have to stay readable against the
-    /// terminal's own, such as a background shade for text in the terminal's
-    /// foreground.
-    /// Every clone sees the colors, including clones made before this call.
-    /// The first call wins; later calls are ignored.
+    /// Renderers use the palette to derive readable colors (such as a reasoning
+    /// background tinted from the terminal's background).
+    /// Visible to all clones, including clones created before this call.
+    /// Only the first call takes effect; subsequent calls are ignored.
     pub fn set_terminal_palette(&self, palette: TerminalPalette) {
         let _ = self.palette.set(palette);
     }
 
-    /// The colors of the terminal stdout is drawn in, when they are known.
+    /// Return the detected foreground and background colors of the stdout
+    /// terminal, if known.
     #[must_use]
     pub fn terminal_palette(&self) -> Option<TerminalPalette> {
         self.palette.get().copied()
     }
 
-    /// Set whether the terminal draws 24-bit color.
+    /// Set whether the terminal supports 24-bit RGB color.
     ///
     /// Defaults to `true`.
-    /// Consumers that derive an RGB color map it onto the 256-color palette
-    /// when this is `false`.
+    /// When `false`, renderers that derive an RGB color map it to the nearest
+    /// 256-color palette entry.
     ///
-    /// Call before the printer is shared; clones inherit the value.
+    /// Call before sharing the printer; clones inherit the value.
     #[must_use]
     pub const fn with_true_color(mut self, true_color: bool) -> Self {
         self.true_color = true_color;
         self
     }
 
-    /// Whether the terminal draws 24-bit color.
+    /// Return whether the terminal supports 24-bit RGB color.
     #[must_use]
     pub const fn true_color(&self) -> bool {
         self.true_color
@@ -907,7 +907,7 @@ impl ErrChannel {
         self.printer.pretty_printing_enabled()
     }
 
-    /// The colors of the terminal, when they are known.
+    /// Return the detected terminal palette, if known.
     ///
     /// See [`Printer::terminal_palette`].
     #[must_use]
