@@ -781,8 +781,8 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     ///
     /// Any URL with a scheme is linked, and the terminal decides which schemes
     /// it opens.
-    /// A URL without one, such as a relative path, gives the terminal nothing
-    /// it can open.
+    /// A URL without a scheme (such as a relative path) stays plain text
+    /// because the terminal cannot open it.
     fn should_hyperlink(&self, url: &str) -> bool {
         self.options.hyperlinks != Hyperlinks::Off && has_scheme(url)
     }

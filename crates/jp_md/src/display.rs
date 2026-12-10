@@ -38,8 +38,8 @@ impl DisplayMode {
 ///
 /// Any destination with a URL scheme is linked, and the terminal decides which
 /// schemes it opens.
-/// A destination without one, such as a relative path, stays plain text with
-/// its URL shown.
+/// A destination without a scheme, such as a relative path, stays plain text
+/// with its URL shown.
 /// A linked label is underlined unless the link style sets `underline`
 /// explicitly.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

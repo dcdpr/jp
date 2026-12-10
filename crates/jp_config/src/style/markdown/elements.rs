@@ -713,8 +713,8 @@ pub struct LinkStyleConfig {
     /// In `source` display the URL is always shown.
     /// Links without a URL scheme, such as relative paths, are shown as text
     /// with their URL.
-    /// Links with any scheme, `vscode://` included, are hyperlinks, and the
-    /// terminal decides which it opens.
+    /// Links with any URL scheme (such as `https://` or `vscode://`) become
+    /// hyperlinks, and the terminal decides which schemes it opens.
     /// Piped or redirected output never contains hyperlinks, regardless of this
     /// setting.
     pub hyperlink: Option<Hyperlink>,

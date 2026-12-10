@@ -93,8 +93,7 @@ Answers to the open points:
 
 Also changed: link labels are underlined only when they are hyperlinks.
 An explicit `label.underline` setting takes precedence.
-Destinations without a URL scheme, such as relative paths, are never
-hyperlinks.
-Any scheme is linked; the terminal decides which it opens.
+Destinations without a URL scheme, such as relative paths, are never hyperlinks.
+Any URL scheme is linked; the terminal decides which schemes it opens.
 
 [RFD 096]: https://jp.computer/rfd/096
