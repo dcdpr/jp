@@ -58,6 +58,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
                 t.req("path")?,
                 t.opt("start_line")?,
                 t.opt("end_line")?,
+                t.opt("ranges")?,
             )
             .await
         }

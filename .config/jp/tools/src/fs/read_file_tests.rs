@@ -68,6 +68,7 @@ async fn test_fs_read_file() {
             "file.txt".to_owned(),
             start_line,
             end_line,
+            None,
         )
         .await
         .unwrap();
@@ -117,6 +118,7 @@ async fn reads_through_approved_external_mount() {
         &ctx,
         &Gitignore::empty(),
         "fork/lib.rs".to_owned(),
+        None,
         None,
         None,
     )
@@ -171,6 +173,7 @@ async fn refuses_a_workspace_file_named_through_an_ancestor_mount() {
         "up/ws/lib.rs".to_owned(),
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -219,6 +222,7 @@ async fn read_through_internal_symlink_respects_deny_rule() {
         "secret/f.txt".to_owned(),
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -233,6 +237,7 @@ async fn read_through_internal_symlink_respects_deny_rule() {
         &ctx,
         &Gitignore::empty(),
         "alias/f.txt".to_owned(),
+        None,
         None,
         None,
     )
@@ -265,6 +270,7 @@ async fn refuses_a_suppressed_path() {
         &ctx,
         &suppress_matcher(workspace.path(), &[".git/".to_owned()]).unwrap(),
         ".git/HEAD".to_owned(),
+        None,
         None,
         None,
     )
@@ -305,9 +311,16 @@ async fn a_pattern_naming_a_symlink_closes_that_route() {
     };
     let suppress = suppress_matcher(workspace.path(), &["alias/".to_owned()]).unwrap();
 
-    let via_alias = fs_read_file(&ctx, &suppress, "alias/secret.txt".to_owned(), None, None)
-        .await
-        .unwrap();
+    let via_alias = fs_read_file(
+        &ctx,
+        &suppress,
+        "alias/secret.txt".to_owned(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
     assert!(
         matches!(via_alias, Outcome::Error { .. }),
         "the configured spelling should be refused, got: {via_alias:?}"
@@ -316,9 +329,16 @@ async fn a_pattern_naming_a_symlink_closes_that_route() {
     // The other half of the same fact: a pattern naming a link closes that
     // spelling and nothing else. Patterns belong on real locations; matching the
     // as-written form is a convenience, not a boundary.
-    let via_real = fs_read_file(&ctx, &suppress, "real/secret.txt".to_owned(), None, None)
-        .await
-        .unwrap();
+    let via_real = fs_read_file(
+        &ctx,
+        &suppress,
+        "real/secret.txt".to_owned(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
     assert!(
         matches!(via_real, Outcome::Success { .. }),
         "a pattern on the link name does not cover the target, got: {via_real:?}"
@@ -352,8 +372,120 @@ async fn denies_in_workspace_path_with_no_matching_grant() {
         "secret.txt".to_owned(),
         None,
         None,
+        None,
     )
     .await
     .unwrap();
     assert!(matches!(result, Outcome::Error { .. }));
+}
+
+const TEN_LINES: &str = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\n";
+
+fn range(start_line: usize, end_line: usize) -> LineRange {
+    LineRange {
+        start_line: Some(start_line),
+        end_line: Some(end_line),
+    }
+}
+
+/// Read `file.txt` holding `contents`, returning the content on success and the
+/// message on error.
+async fn read(
+    contents: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+    ranges: Option<Vec<LineRange>>,
+) -> String {
+    let tmp = tempdir().unwrap();
+    std::fs::write(tmp.path().join("file.txt"), contents).unwrap();
+    let ctx = Context {
+        root: tmp.path().to_path_buf(),
+        action: Action::Run,
+        access: None,
+        workspace_id: "test".into(),
+        conversation_id: "test".into(),
+    };
+
+    let result = fs_read_file(
+        &ctx,
+        &Gitignore::empty(),
+        "file.txt".to_owned(),
+        start_line,
+        end_line,
+        ranges,
+    )
+    .await
+    .unwrap();
+
+    match result {
+        Outcome::Success { content } => content,
+        Outcome::Error { message, .. } => message,
+        Outcome::NeedsInput { .. } => panic!("read_file never asks a question"),
+    }
+}
+
+#[tokio::test]
+async fn reads_several_ranges_in_one_block() {
+    let out = read(TEN_LINES, None, None, Some(vec![range(1, 2), range(5, 6)])).await;
+
+    assert_eq!(
+        out,
+        "```txt\n1: l1\n2: l2\n... (skipped to line #5) ...\n5: l5\n6: l6\n... (truncated after \
+         line #6) ...\n```\n"
+    );
+}
+
+#[tokio::test]
+async fn sorts_and_merges_overlapping_and_adjacent_ranges() {
+    // `3-3` touches `1-2` and `6-9` overlaps `5-6`, so each pair prints as one
+    // run of lines, with no line printed twice.
+    let ranges = vec![range(5, 6), range(1, 2), range(3, 3), range(6, 9)];
+    let out = read(TEN_LINES, None, None, Some(ranges)).await;
+
+    assert_eq!(
+        out,
+        "```txt\n1: l1\n2: l2\n3: l3\n... (skipped to line #5) ...\n5: l5\n6: l6\n7: l7\n8: \
+         l8\n9: l9\n... (truncated after line #9) ...\n```\n"
+    );
+}
+
+#[tokio::test]
+async fn pads_line_numbers_to_the_widest_across_ranges() {
+    let out = read(
+        TEN_LINES,
+        None,
+        None,
+        Some(vec![range(1, 1), range(10, 10)]),
+    )
+    .await;
+
+    assert_eq!(
+        out,
+        "```txt\n 1: l1\n... (skipped to line #10) ...\n10: l10\n... (truncated after line #10) \
+         ...\n```\n"
+    );
+}
+
+#[tokio::test]
+async fn refuses_ranges_alongside_start_or_end_line() {
+    let out = read(TEN_LINES, Some(1), None, Some(vec![range(5, 6)])).await;
+
+    assert_eq!(
+        out,
+        "Pass either `start_line` and `end_line`, or `ranges`, not both."
+    );
+}
+
+#[tokio::test]
+async fn refuses_empty_ranges() {
+    let out = read(TEN_LINES, None, None, Some(vec![])).await;
+
+    assert_eq!(out, "`ranges` must not be empty.");
+}
+
+#[tokio::test]
+async fn names_the_invalid_range() {
+    let out = read(TEN_LINES, None, None, Some(vec![range(1, 2), range(0, 3)])).await;
+
+    assert_eq!(out, "`ranges[1]`: `start_line` must be greater than 0.");
 }
