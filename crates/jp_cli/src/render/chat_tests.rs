@@ -2730,9 +2730,8 @@ fn create_sanitizing_renderer(
     create_renderer_with_config(config)
 }
 
-/// A replay renderer showing markdown rendered and untrusted content stripped,
-/// with `hyperlink` configured, writing to a stdout that shows hyperlinks as
-/// `support` says.
+/// Build a replay renderer with rendered markdown, stripped sanitization, and
+/// the given hyperlink config and terminal support.
 fn create_linking_renderer(
     hyperlink: Option<Hyperlink>,
     support: HyperlinkSupport,
@@ -2784,9 +2783,9 @@ fn a_link_label_is_plain_text_on_a_terminal_not_known_to_show_hyperlinks() {
 }
 
 #[test]
-fn redirected_output_keeps_the_url_osc8_would_leave_out() {
-    // `--format text-pretty > answer.txt` with `hyperlink = "osc8"`: a file has
-    // nothing to open a hyperlink with, so the URL is all a reader gets.
+fn redirected_output_keeps_the_url_even_with_osc8() {
+    // Redirected output cannot open hyperlinks, so the URL stays visible even
+    // under `hyperlink = "osc8"`.
     let (mut renderer, out) =
         create_linking_renderer(Some(Hyperlink::Osc8), HyperlinkSupport::NotTerminal);
 

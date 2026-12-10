@@ -64,8 +64,8 @@ Implemented as `style.markdown.elements.link.hyperlink`, with values `off`,
 
 - `osc8-safe` links the label and keeps the URL printed after it, as this ticket
   proposed.
-- `osc8` links the label and leaves the URL out, for terminals that preview a
-  link's address before opening it (Ghostty, for one).
+- `osc8` links the label and omits the URL, for terminals that preview a link's
+  address before opening it (Ghostty, for one).
 - `auto` is `osc8-safe` when stdout is a terminal that
   `jp_term::osc::supports_hyperlinks` recognizes from the environment
   (`$TERM_PROGRAM`, `$TERM`, `$VTE_VERSION`, `$WT_SESSION`, `$KONSOLE_VERSION`,
@@ -93,6 +93,8 @@ Answers to the open points:
 
 Also changed: link labels are underlined only when they are hyperlinks.
 An explicit `label.underline` setting takes precedence.
-Destinations without a URL scheme, such as relative paths, are never hyperlinks.
+Destinations without a URL scheme, such as relative paths, are never
+hyperlinks.
+Any scheme is linked; the terminal decides which it opens.
 
 [RFD 096]: https://jp.computer/rfd/096

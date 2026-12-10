@@ -219,7 +219,7 @@ pub struct TerminalWriter<'w> {
     /// [`push_style`]: Self::push_style
     style_stack: Vec<AnsiState>,
 
-    /// The hyperlink the text being written belongs to.
+    /// Active OSC 8 hyperlink for subsequent output.
     pub(crate) link: OpenLink,
 
     /// Optional default background color for all content.
@@ -407,7 +407,8 @@ impl<'w> TerminalWriter<'w> {
         //   - `≤ break_pos`: replay onto attrs_at_break.
         //   - `> break_pos`:  carry forward onto the new line.
         let mut attrs_at_break = self.batch_initial_attrs.clone();
-        // Every line ends its hyperlink, so a batch starts outside one.
+        // Every line closes its hyperlink, so each batch starts without an
+        // active link.
         let mut link_at_break = None;
         let mut late_escapes: Vec<(usize, String)> = Vec::new();
         for (offset, code) in self.escapes.drain(..) {
@@ -883,41 +884,40 @@ impl Write for TerminalWriter<'_> {
     }
 }
 
-/// The OSC 8 hyperlink around the text a [`TerminalWriter`] writes.
+/// Active OSC 8 hyperlink state for a [`TerminalWriter`].
 ///
-/// A hyperlink is ended before every line break and started again ahead of the
-/// next visible character, so it never covers a line's prefix, its background
-/// fill, or the line break itself.
+/// The hyperlink is closed before every line break and reopened before the next
+/// visible character, so it never covers line prefixes, background fill, or
+/// newlines.
 #[derive(Default)]
 pub struct OpenLink {
-    /// The sequence that starts the hyperlink, while one is open.
+    /// OSC 8 start sequence for the active hyperlink, if any.
     start: Option<String>,
 
-    /// Whether `start` has been written on the current line.
+    /// Whether `start` has been emitted on the current line.
     on_line: bool,
 }
 
 impl OpenLink {
-    /// Make the text written from here on an OSC 8 hyperlink to `uri`, or plain
-    /// text with `None`.
+    /// Set the active OSC 8 hyperlink to `uri`, or clear it with `None`.
     ///
-    /// Every control character is removed from `uri`.
-    /// Returns the escape to write for the change: the end of the previous
-    /// hyperlink if the current line started it, and `""` otherwise.
-    /// The new hyperlink starts ahead of the next visible character.
+    /// Control characters are stripped from `uri`.
+    /// Returns [`HYPERLINK_END`] if the previous hyperlink was emitted on the
+    /// current line, or `""` otherwise.
+    /// The new hyperlink is emitted before the next visible character.
     pub(crate) fn set(&mut self, uri: Option<&str>) -> &'static str {
         let end = self.suspend();
         self.start = uri.map(osc::hyperlink_start);
         end
     }
 
-    /// The escape to write ahead of a line break, or ahead of a visible
-    /// character when `line_break` is `false`.
+    /// Return the escape sequence to emit before a line break (`line_break =
+    /// true`) or before a visible character (`line_break = false`).
     ///
-    /// A line break ends the hyperlink the line started, leaving it open to be
-    /// started again on the next line.
-    /// A visible character starts the open hyperlink, unless its line already
-    /// has.
+    /// A line break closes the hyperlink on the current line while keeping it
+    /// active for the next line.
+    /// A visible character emits the start sequence if the hyperlink is active
+    /// and has not yet been opened on this line.
     fn escape_before(&mut self, line_break: bool) -> Option<String> {
         if line_break {
             let end = self.suspend();
@@ -932,8 +932,8 @@ impl OpenLink {
         Some(start)
     }
 
-    /// The end sequence if the current line started the hyperlink, and `""`
-    /// otherwise.
+    /// Return [`HYPERLINK_END`] if the hyperlink is open on the current line,
+    /// marking it closed for this line, or `""` otherwise.
     fn suspend(&mut self) -> &'static str {
         if mem::take(&mut self.on_line) {
             HYPERLINK_END

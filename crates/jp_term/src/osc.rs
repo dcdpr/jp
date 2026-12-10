@@ -2,18 +2,18 @@
 //!
 //! [`hyperlink`] wraps text in an OSC 8 hyperlink.
 //! [`hyperlink_start`] and [`HYPERLINK_END`] are its two halves, for a writer
-//! that has to end a hyperlink at a line break and start it again on the next
-//! line, and [`hyperlink_after`] tracks which hyperlink a stream of escapes
-//! leaves open.
-//! [`supports_hyperlinks`] decides from the environment whether a terminal is
-//! known to show them.
+//! that closes a hyperlink before a line break and reopens it on the next line,
+//! and [`hyperlink_after`] tracks which hyperlink a stream of escapes leaves
+//! open.
+//! [`supports_hyperlinks`] detects from environment variables whether the
+//! terminal supports OSC 8 hyperlinks.
 
 use crate::sanitize::strip_controls;
 
-/// The OSC 8 sequence that ends a hyperlink.
+/// OSC 8 sequence that closes a hyperlink.
 pub const HYPERLINK_END: &str = "\x1b]8;;\x07";
 
-/// The prefix of every OSC 8 sequence, a start or an end.
+/// Prefix of every OSC 8 escape sequence (start or end).
 pub const HYPERLINK_PREFIX: &str = "\x1b]8;";
 
 /// Wrap `text` in an OSC 8 hyperlink to `uri`.
@@ -38,12 +38,13 @@ pub fn hyperlink_start(uri: &str) -> String {
     format!("{HYPERLINK_PREFIX};{}\x07", strip_controls(uri, &[]))
 }
 
-/// The hyperlink left open after `escape`, given the one `open` before it.
+/// Return the active OSC 8 hyperlink start sequence after processing `escape`,
+/// given the previously `open` hyperlink.
 ///
-/// An OSC 8 sequence with a target starts a hyperlink, returned as that
-/// sequence so writing it again starts the hyperlink again.
-/// An OSC 8 sequence without a target ends it.
-/// Every other escape returns `open` unchanged.
+/// An OSC 8 sequence with a non-empty URI starts a hyperlink and returns that
+/// sequence so callers can re-emit it to reopen the link.
+/// An OSC 8 sequence with an empty URI closes the hyperlink and returns `None`.
+/// Any other escape sequence returns `open` unchanged.
 #[must_use]
 pub fn hyperlink_after(escape: &str, open: Option<String>) -> Option<String> {
     let Some(body) = escape.strip_prefix(HYPERLINK_PREFIX) else {
@@ -59,8 +60,7 @@ pub fn hyperlink_after(escape: &str, open: Option<String>) -> Option<String> {
     (!target.is_empty()).then(|| escape.to_owned())
 }
 
-/// Terminal programs, as `$TERM_PROGRAM` names them, known to show OSC 8
-/// hyperlinks.
+/// `$TERM_PROGRAM` values for terminals known to support OSC 8 hyperlinks.
 const HYPERLINK_PROGRAMS: &[&str] = &[
     "ghostty",
     "Hyper",
@@ -71,7 +71,7 @@ const HYPERLINK_PROGRAMS: &[&str] = &[
     "zed",
 ];
 
-/// Terminal types, as `$TERM` names them, known to show OSC 8 hyperlinks.
+/// `$TERM` values for terminals known to support OSC 8 hyperlinks.
 const HYPERLINK_TERMS: &[&str] = &[
     "alacritty",
     "alacritty-direct",
@@ -79,20 +79,19 @@ const HYPERLINK_TERMS: &[&str] = &[
     "xterm-kitty",
 ];
 
-/// The first VTE version (0.50, written `5000`) that shows OSC 8 hyperlinks.
+/// Minimum VTE version (0.50, encoded as `5000`) that supports OSC 8
+/// hyperlinks.
 const VTE_HYPERLINK_VERSION: u32 = 5000;
 
-/// Whether the terminal the environment describes is known to show OSC 8
-/// hyperlinks.
+/// Return `true` if the environment variables looked up via `var` identify a
+/// terminal known to support OSC 8 hyperlinks.
 ///
-/// `var` looks up an environment variable.
-/// The terminal is recognized by the variables it sets: `$TERM_PROGRAM`,
-/// `$TERM`, `$VTE_VERSION`, `$WT_SESSION` (Windows Terminal),
-/// `$KONSOLE_VERSION`, and `$DOMTERM`.
-/// Inside tmux or screen (`$TMUX` or `$STY`) the answer is `false`: the
-/// variables describe the terminal outside the multiplexer, which may not pass
-/// hyperlinks through.
-/// A terminal that supports hyperlinks but sets none of these is not
+/// Checks `$TERM_PROGRAM`, `$TERM`, `$VTE_VERSION`, `$WT_SESSION` (Windows
+/// Terminal), `$KONSOLE_VERSION`, and `$DOMTERM`.
+/// Inside tmux or screen (`$TMUX` or `$STY`), this returns `false` because
+/// those variables describe the outer terminal, and the multiplexer may not
+/// pass hyperlinks through.
+/// Terminals that support OSC 8 without setting any of these variables are not
 /// recognized.
 pub fn supports_hyperlinks(var: impl Fn(&str) -> Option<String>) -> bool {
     let set = |name: &str| var(name).is_some_and(|value| !value.is_empty());

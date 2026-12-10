@@ -672,7 +672,7 @@ pub enum Hyperlink {
     #[variant(value = "auto")]
     Auto,
 
-    /// Labels are hyperlinks, and the URL is not shown.
+    /// Labels are hyperlinks, and the URL is omitted.
     #[serde(rename = "osc8")]
     #[variant(value = "osc8")]
     Osc8,
@@ -704,18 +704,19 @@ pub struct LinkStyleConfig {
     /// - `auto`: `osc8-safe` in a terminal known to support hyperlinks, such as
     ///   Ghostty, iTerm2, kitty, or WezTerm, and `off` elsewhere, including
     ///   inside tmux and screen.
-    /// - `osc8-safe`: Labels are hyperlinks, and the URL is still shown after
-    ///   the label.
-    /// - `osc8`: Labels are hyperlinks, and the URL is not shown.
+    /// - `osc8-safe`: Labels are hyperlinks, and the URL is shown after the
+    ///   label.
+    /// - `osc8`: Labels are hyperlinks, and the URL is omitted.
     ///
-    /// The label of a link in an assistant's reply can name a different address
-    /// than the one it opens, so `osc8` is only safe in a terminal that shows a
-    /// link's address before opening it.
+    /// A link label can display a different URL than its target, so `osc8` is
+    /// only safe in a terminal that previews the target URL before opening it.
     /// In `source` display the URL is always shown.
-    /// Only `http`, `https`, and `mailto` links are hyperlinks; others, such as
-    /// relative paths or `vscode://` links, are shown as text with their URL.
-    /// Piped or redirected output never contains hyperlinks, whatever is
-    /// configured here.
+    /// Links without a URL scheme, such as relative paths, are shown as text
+    /// with their URL.
+    /// Links with any scheme, `vscode://` included, are hyperlinks, and the
+    /// terminal decides which it opens.
+    /// Piped or redirected output never contains hyperlinks, regardless of this
+    /// setting.
     pub hyperlink: Option<Hyperlink>,
 
     /// Style for the link label.

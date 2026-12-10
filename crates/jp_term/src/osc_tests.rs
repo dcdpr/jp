@@ -52,9 +52,9 @@ fn hyperlink_after_tracks_the_open_hyperlink() {
 
     assert_eq!(hyperlink_after(&start, None), Some(start.clone()));
     assert_eq!(hyperlink_after(HYPERLINK_END, Some(start.clone())), None);
-    // An end written with ST rather than BEL ends it too.
+    // An ST terminator closes the hyperlink as well as BEL.
     assert_eq!(hyperlink_after("\x1b]8;;\x1b\\", Some(start.clone())), None);
-    // An SGR escape is not a hyperlink, and leaves the open one alone.
+    // Non-OSC-8 escapes leave the open hyperlink unchanged.
     assert_eq!(hyperlink_after("\x1b[4m", Some(start.clone())), Some(start));
     assert_eq!(hyperlink_after("\x1b[4m", None), None);
 }
@@ -106,8 +106,8 @@ fn unknown_terminals_do_not_support_hyperlinks() {
 
 #[test]
 fn a_multiplexer_hides_the_outer_terminal() {
-    // tmux keeps the variables of the terminal it was started from, which
-    // does not mean tmux passes hyperlinks through to it.
+    // Multiplexers inherit the outer terminal's environment variables, even
+    // when they do not pass hyperlinks through.
     assert!(!supports_hyperlinks(env(&[
         ("TERM_PROGRAM", "ghostty"),
         ("TMUX", "/tmp/tmux-501/default,1234,0"),

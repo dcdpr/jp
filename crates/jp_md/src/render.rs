@@ -731,7 +731,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     ///
     /// The URL is written even when the label is a hyperlink, because link
     /// labels are untrusted text and may not reflect the actual target.
-    /// [`Hyperlinks::HideUrl`] leaves it out after a linked label.
+    /// [`Hyperlinks::HideUrl`] omits the URL after a linked label.
     fn format_rendered_link(
         &mut self,
         node: Node<'a>,
@@ -756,11 +756,11 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
         self.writer.pop_style()?;
         self.end_link()?;
-        // A label with no text writes no hyperlink, so its URL is the only
-        // trace of the link left on screen.
+        // An empty or whitespace-only label emits no clickable text, so keep
+        // the URL visible.
         let label = plain_text(node);
         let hidden = self.options.hyperlinks == Hyperlinks::HideUrl
-            && self.links_to(&url)
+            && self.should_hyperlink(&url)
             && !label.trim().is_empty();
         if shown.is_empty() || hidden || label == shown {
             return Ok(true);
@@ -776,19 +776,21 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         Ok(true)
     }
 
-    /// Whether a label linking to `url` is written as a hyperlink.
+    /// Return `true` if a link to `url` should be emitted as an OSC 8
+    /// hyperlink.
     ///
-    /// Only [`LINKED_SCHEMES`] are linked: a relative path gives the terminal
-    /// nothing it can open, and a scheme an application registers for itself
-    /// would make a click on an assistant's label run that application.
-    fn links_to(&self, url: &str) -> bool {
-        self.options.hyperlinks != Hyperlinks::Off && has_linked_scheme(url)
+    /// Any URL with a scheme is linked, and the terminal decides which schemes
+    /// it opens.
+    /// A URL without one, such as a relative path, gives the terminal nothing
+    /// it can open.
+    fn should_hyperlink(&self, url: &str) -> bool {
+        self.options.hyperlinks != Hyperlinks::Off && has_scheme(url)
     }
 
-    /// Start a hyperlink to `url` for the label that follows, if labels linking
-    /// to it are hyperlinks.
+    /// Start an OSC 8 hyperlink to `url` if [`Self::should_hyperlink`] returns
+    /// `true`.
     fn start_link(&mut self, url: &str) -> fmt::Result {
-        if !self.links_to(url) {
+        if !self.should_hyperlink(url) {
             return Ok(());
         }
 
@@ -796,17 +798,17 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         self.writer.write_escape(end)
     }
 
-    /// End the hyperlink [`Self::start_link`] started, if it started one.
+    /// Close the active OSC 8 hyperlink, if one is open.
     fn end_link(&mut self) -> fmt::Result {
         let end = self.writer.link.set(None);
         self.writer.write_escape(end)
     }
 
-    /// The style of a label linking to `url`: underlined when it is a
-    /// hyperlink, unless the link style sets `underline` itself.
+    /// Return the style for a link label, enabling underline for hyperlinks
+    /// unless the stylesheet sets `underline` explicitly.
     fn label_style(&self, url: &str) -> Style {
         let label = self.sheet.link.label;
-        if label.underline.is_some() || !self.links_to(url) {
+        if label.underline.is_some() || !self.should_hyperlink(url) {
             return label;
         }
 
@@ -918,18 +920,6 @@ fn get_in_tight_list_item(node: Node<'_>) -> bool {
     }
 
     false
-}
-
-/// The URL schemes a link label is made a hyperlink for.
-const LINKED_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
-
-/// Whether `url` starts with one of [`LINKED_SCHEMES`], in any letter case.
-fn has_linked_scheme(url: &str) -> bool {
-    url.split_once(':').is_some_and(|(scheme, _)| {
-        LINKED_SCHEMES
-            .iter()
-            .any(|linked| scheme.eq_ignore_ascii_case(linked))
-    })
 }
 
 /// Return `true` if `node` can be formatted as a CommonMark autolink (`<url>`).

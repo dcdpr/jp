@@ -68,20 +68,20 @@ impl OutputWidth {
     }
 }
 
-/// Whether stdout can show OSC 8 hyperlinks.
+/// Whether stdout supports OSC 8 hyperlinks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HyperlinkSupport {
     /// Stdout is not a terminal: it is piped, redirected, or a buffer.
     ///
-    /// Hyperlinks have nothing to open them, and the text they wrap may be read
-    /// by something that is not a terminal.
+    /// Hyperlinks cannot be opened in non-terminal output, and downstream
+    /// consumers may not strip OSC 8 sequences.
     #[default]
     NotTerminal,
 
-    /// Stdout is a terminal that is not known to show hyperlinks.
+    /// Stdout is a terminal not recognized as supporting OSC 8 hyperlinks.
     Unrecognized,
 
-    /// Stdout is a terminal known to show hyperlinks.
+    /// Stdout is a terminal recognized as supporting OSC 8 hyperlinks.
     Recognized,
 }
 
@@ -123,7 +123,7 @@ pub struct Printer {
     /// where there is no width to lay content out against.
     output_width: OutputWidth,
 
-    /// Whether stdout can show OSC 8 hyperlinks.
+    /// Whether stdout supports OSC 8 hyperlinks.
     hyperlinks: HyperlinkSupport,
 
     /// What the chrome channel (stderr) can do, which decides whether status
@@ -251,11 +251,11 @@ impl Printer {
         self.output_width
     }
 
-    /// Declare whether stdout can show OSC 8 hyperlinks.
+    /// Declare whether stdout supports OSC 8 hyperlinks.
     ///
     /// Defaults to [`HyperlinkSupport::NotTerminal`].
-    /// The printer writes hyperlinks either way; consumers ask
-    /// [`Self::hyperlink_support`] whether to write them.
+    /// The printer does not filter hyperlinks itself; consumers query
+    /// [`Self::hyperlink_support`] to decide whether to emit them.
     ///
     /// Call before the printer is shared; clones inherit the value.
     #[must_use]
@@ -264,7 +264,7 @@ impl Printer {
         self
     }
 
-    /// Whether stdout can show OSC 8 hyperlinks.
+    /// Whether stdout supports OSC 8 hyperlinks.
     #[must_use]
     pub const fn hyperlink_support(&self) -> HyperlinkSupport {
         self.hyperlinks
@@ -467,8 +467,8 @@ impl Printer {
     /// The chrome channel's capabilities are measured here, stderr's tty-ness
     /// and the terminal's width, so status regions know whether they may
     /// render.
-    /// Whether stdout is a terminal, and one known to show hyperlinks, is
-    /// decided here too, from the environment.
+    /// Also detects whether stdout is a terminal and whether the environment
+    /// indicates OSC 8 hyperlink support.
     #[must_use]
     pub fn terminal(format: OutputFormat) -> Self {
         let tty = open_tty().map(|f| Box::new(f) as Box<dyn io::Write + Send>);

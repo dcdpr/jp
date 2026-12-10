@@ -469,11 +469,8 @@ fn rendered_link_shows_its_destination_once_when_the_label_is_the_destination() 
     );
 }
 
-/// `rendered` with each OSC 8 start written as `{link:<uri>}`, each end as
-/// `{/link}`, and every other escape removed.
-///
-/// The hyperlinks are what these tests are about; the colors around them are
-/// pinned by the tests above.
+/// Replace OSC 8 start/end sequences with `{link:<uri>}` and `{/link}` and
+/// strip all other escape sequences.
 fn link_markers(rendered: &str) -> String {
     segments(rendered)
         .map(|segment| match segment {
@@ -514,7 +511,7 @@ fn a_rendered_link_label_is_an_underlined_hyperlink_followed_by_its_url() {
 }
 
 #[test]
-fn hide_url_leaves_out_the_url_after_a_linked_label() {
+fn hide_url_omits_the_url_after_a_linked_label() {
     let rendered = render_linked(
         Hyperlinks::HideUrl,
         80,
@@ -541,8 +538,7 @@ fn a_link_without_a_scheme_is_never_a_hyperlink() {
 
 #[test]
 fn hide_url_keeps_the_url_of_a_link_with_an_empty_label() {
-    // The label writes nothing to link, so the URL is all that is left of the
-    // link on screen.
+    // An empty label has no clickable text, so the URL stays visible.
     let rendered = render_linked(
         Hyperlinks::HideUrl,
         80,
@@ -556,26 +552,13 @@ fn hide_url_keeps_the_url_of_a_link_with_an_empty_label() {
 }
 
 #[test]
-fn a_link_to_a_scheme_outside_http_and_mailto_is_never_a_hyperlink() {
-    // A scheme an application registers for itself would make a click on an
-    // assistant's label run that application.
+fn a_link_with_any_scheme_is_a_hyperlink() {
+    // The terminal, not the renderer, decides which schemes it opens.
     let rendered = render_linked(Hyperlinks::HideUrl, 80, "[open](vscode://file/a.rs)");
 
     assert_eq!(
-        rendered,
-        "\x1b[38;5;4mopen\x1b[39m \x1b[2m(vscode://file/a.rs)\x1b[22m\n"
-    );
-}
-
-#[test]
-fn a_linked_scheme_is_recognized_in_any_letter_case() {
-    assert_eq!(
-        link_markers(&render_linked(
-            Hyperlinks::HideUrl,
-            80,
-            "[a](HTTPS://e.example)"
-        )),
-        "{link:HTTPS://e.example}a{/link}\n"
+        link_markers(&rendered),
+        "{link:vscode://file/a.rs}open{/link}\n"
     );
 }
 
@@ -682,8 +665,8 @@ fn a_truncated_source_table_header_keeps_its_hyperlink() {
         .format_terminal("| [Docs](https://e.example/long/path) |\n|---|\n| x |\n")
         .unwrap();
 
-    // The label's hyperlink ends before the cut, so it survives truncation;
-    // the marker after the cut URL is not part of it.
+    // The hyperlink closes before the truncation point, so it survives
+    // truncation without covering the ellipsis.
     assert_eq!(
         link_markers(&rendered),
         "| [{link:https://e.example/long/path}Docs{/link}](https:… |\n\

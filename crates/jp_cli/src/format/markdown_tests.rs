@@ -141,7 +141,7 @@ fn hyperlinks_follow_the_terminal_unless_configured() {
         Hyperlinks::Off
     );
 
-    // An explicit choice holds whatever the terminal is detected as.
+    // An explicit setting overrides terminal detection.
     assert_eq!(
         hyperlinks(&with(Some(Hyperlink::Off)), recognized),
         Hyperlinks::Off
@@ -157,7 +157,7 @@ fn hyperlinks_follow_the_terminal_unless_configured() {
 }
 
 #[test]
-fn output_that_is_not_a_terminal_has_no_hyperlinks_whatever_is_configured() {
+fn non_terminal_output_always_disables_hyperlinks() {
     let with = |hyperlink: Option<Hyperlink>| {
         let mut elements = elements();
         elements.link.hyperlink = hyperlink;

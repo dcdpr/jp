@@ -638,13 +638,13 @@ fn break_offsets(text: &str, base: usize, limit: usize) -> Vec<usize> {
 /// The cut falls between grapheme clusters, so a retained character keeps the
 /// marks that modify it.
 ///
-/// A retained SGR escape is followed by a reset, since its own closer may have
-/// been cut and [`AnsiState`] recognizes only some attributes.
-/// A retained OSC 8 hyperlink is kept, and ended ahead of the marker when its
-/// end was cut, so the marker, the cell padding, and the border are not part of
-/// it.
-/// Escapes of any other kind are dropped: nothing here can close one whose
-/// terminator sits in the discarded suffix.
+/// A retained SGR escape is followed by a reset, since its closing sequence may
+/// have been truncated and [`AnsiState`] tracks only a subset of attributes.
+/// A retained OSC 8 hyperlink is closed before the truncation marker if its
+/// terminator was truncated, so the marker, cell padding, and border are not
+/// linked.
+/// Other escapes are dropped because nothing here can close an unterminated
+/// sequence.
 fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
     let visible = ansi::visible_text(content);
     if max_width == 0 || visible.width() <= max_width {
@@ -679,7 +679,7 @@ fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
         out.pop();
     }
 
-    // The marker is not part of a hyperlink the cut left open.
+    // Close any open hyperlink before the truncation marker.
     if kept.link.is_some() {
         out.push_str(HYPERLINK_END);
     }
@@ -694,23 +694,22 @@ fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
     out
 }
 
-/// The escapes a truncated cell keeps, and what they leave open at the cut.
+/// Escape sequences retained in a truncated cell and the state they leave open.
 #[derive(Default)]
 struct KeptEscapes {
-    /// Whether any SGR escape was kept.
+    /// Whether any SGR escape was retained.
     sgr: bool,
 
-    /// The start sequence of the hyperlink the kept escapes leave open.
+    /// Start sequence of the open OSC 8 hyperlink, if any.
     link: Option<String>,
 }
 
 impl KeptEscapes {
-    /// Append `escape` to `out` if a truncated cell keeps it.
+    /// Append `escape` to `out` if a truncated cell can safely retain it.
     ///
-    /// SGR and OSC 8 escapes are kept, because the cell can close both after
-    /// the cut.
-    /// Any other escape whose terminator is cut would outlive the cell, so it
-    /// is dropped.
+    /// SGR and OSC 8 escapes are retained because the cell can close both after
+    /// truncation.
+    /// Other escapes are dropped so they cannot leak past the cell.
     fn keep(&mut self, escape: &str, out: &mut String) {
         if ansi::is_sgr(escape) {
             self.sgr = true;
@@ -732,8 +731,8 @@ impl KeptEscapes {
 /// Words are split at space boundaries; a single word longer than `max_width`
 /// is hard-broken at the character level.
 ///
-/// ANSI escape state, a hyperlink included, is closed at each line break and
-/// re-opened on the continuation line.
+/// ANSI escape state (including OSC 8 hyperlinks) is closed at each line break
+/// and reopened on the continuation line.
 fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
     if max_width == 0 || ansi::visual_width(content) <= max_width {
         return vec![content.to_string()];
@@ -853,20 +852,20 @@ fn flush_word(
     hard_break_into(lines, current, state, word, max_width);
 }
 
-/// Close the current line: end what `state` has open, then push the line and
-/// prepare `current` for the next line.
+/// Close active escapes in `state`, push `current` to `lines`, and reset
+/// `current` for the next line.
 fn finalize_line(lines: &mut Vec<String>, current: &mut String, state: &CarriedState) {
     current.push_str(&state.close_sequence());
     lines.push(std::mem::take(current));
 }
 
-/// The escape state a wrapped cell carries from one line to the next.
+/// Escape state carried across wrapped lines of a table cell.
 #[derive(Default)]
 struct CarriedState {
-    /// The SGR attributes in effect.
+    /// Active SGR attributes.
     attrs: AnsiState,
 
-    /// The start sequence of the hyperlink the text is inside, if any.
+    /// Start sequence of the active OSC 8 hyperlink, if any.
     link: Option<String>,
 }
 
@@ -886,8 +885,8 @@ impl CarriedState {
         }
     }
 
-    /// The escapes that end the hyperlink and reset the attributes at the end
-    /// of a line, so neither runs into the cell padding or the border.
+    /// Escapes that close the active hyperlink and reset SGR attributes at a
+    /// line break, preventing either from leaking into cell padding or borders.
     fn close_sequence(&self) -> String {
         let mut close = String::new();
         if self.link.is_some() {
@@ -899,7 +898,7 @@ impl CarriedState {
         close
     }
 
-    /// The escapes that open the attributes and the hyperlink again on the next
+    /// Escapes that reopen the active SGR attributes and hyperlink on the next
     /// line.
     fn restore_sequence(&self) -> String {
         let mut restore = self.attrs.restore_sequence();

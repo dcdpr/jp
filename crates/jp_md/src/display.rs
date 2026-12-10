@@ -36,22 +36,24 @@ impl DisplayMode {
 
 /// Whether link labels are written as OSC 8 hyperlinks to their destinations.
 ///
-/// Only an `http`, `https`, or `mailto` destination is linked.
-/// Any other destination, such as a relative path or a URI an application
-/// registers a scheme for, stays plain text with its URL shown.
-/// A linked label is underlined unless the link style sets `underline` itself.
+/// Any destination with a URL scheme is linked, and the terminal decides which
+/// schemes it opens.
+/// A destination without one, such as a relative path, stays plain text with
+/// its URL shown.
+/// A linked label is underlined unless the link style sets `underline`
+/// explicitly.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Hyperlinks {
     /// Labels are plain text.
     #[default]
     Off,
 
-    /// Labels are hyperlinks, and the destination is still written after the
-    /// label, so a label naming a different address than it opens is visible.
+    /// Labels are hyperlinks, and the destination URL is also printed after the
+    /// label so a misleading label cannot hide the target address.
     ShowUrl,
 
-    /// Labels are hyperlinks, and in [`DisplayMode::Rendered`] the destination
-    /// is not written after a linked label.
+    /// Labels are hyperlinks; in [`DisplayMode::Rendered`], the destination URL
+    /// is omitted after a linked label.
     HideUrl,
 }
 

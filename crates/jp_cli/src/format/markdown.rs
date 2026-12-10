@@ -163,13 +163,13 @@ pub(crate) fn display_overrides(markdown: &MarkdownConfig) -> DisplayOverrides {
     }
 }
 
-/// Whether link labels are hyperlinks, given `style.markdown.elements` and
-/// whether stdout can show them.
+/// Resolve the [`Hyperlinks`] mode from
+/// `style.markdown.elements.link.hyperlink` and stdout's [`HyperlinkSupport`].
 ///
-/// An unset `hyperlink` is `auto`.
-/// Output that does not go to a terminal has no hyperlinks whatever is
-/// configured, so a URL `osc8` leaves out of a label is never lost to a file or
-/// a pipe.
+/// An unset `hyperlink` defaults to `auto`.
+/// Non-terminal output always resolves to [`Hyperlinks::Off`] regardless of
+/// configuration, so `osc8` never omits URLs when output is piped or redirected
+/// to a file.
 pub(crate) fn hyperlinks(markdown: &MarkdownConfig, support: HyperlinkSupport) -> Hyperlinks {
     if support == HyperlinkSupport::NotTerminal {
         return Hyperlinks::Off;

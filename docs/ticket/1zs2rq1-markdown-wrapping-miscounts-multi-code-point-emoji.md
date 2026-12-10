@@ -44,7 +44,7 @@ in `table.rs`) gives cluster-correct widths and stays O(n).
 One catch: a cluster can arrive split across two `output()` calls, and streamed
 text is written in chunks.
 
-Which width function `jp_term` ends up with is T-0fk64t3.
+T-0fk64t3 tracks which width function `jp_term` will standardize on.
 Use that one, rather than adding a third way to measure.
 
 - [ ] Reproduction tests for the two cases above, asserting exact output

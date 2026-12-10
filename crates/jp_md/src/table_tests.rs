@@ -101,8 +101,8 @@ fn test_wrap_ansi_across_lines() {
 
 #[test]
 fn a_hyperlink_wrapped_in_a_cell_is_ended_and_started_on_each_line() {
-    // Left open at the end of a line, the hyperlink would cover the cell
-    // padding and the border after it.
+    // Closing the hyperlink at each line break prevents it from covering cell
+    // padding and borders.
     let input = "\x1b]8;;https://e.example\x07\x1b[4malpha beta\x1b[24m\x1b]8;;\x07";
 
     assert_eq!(wrap_to_visual_width(input, 5), vec![
@@ -209,9 +209,10 @@ fn test_prefix_scan_measurements_stay_bounded_across_ligatures() {
 }
 
 #[test]
-fn truncation_ends_a_hyperlink_whose_end_was_cut() {
-    // OSC 8 is not an SGR sequence, so `RESET` cannot end it. Left open, it
-    // would link the marker, every following cell, and the rest of the output.
+fn truncation_closes_an_unterminated_hyperlink() {
+    // OSC 8 is not an SGR sequence, so `RESET` cannot close it. Without an
+    // explicit close, the hyperlink would cover the truncation marker and all
+    // subsequent output.
     let input = "\x1b]8;;url\x1b\\abcdef\x1b]8;;\x1b\\";
     assert_eq!(
         truncate_to_visual_width(input, 4),
@@ -220,9 +221,9 @@ fn truncation_ends_a_hyperlink_whose_end_was_cut() {
 }
 
 #[test]
-fn truncation_keeps_a_hyperlink_that_ends_before_the_cut() {
-    // An underlined label with its hyperlink gone would look clickable and not
-    // be.
+fn truncation_keeps_a_hyperlink_closed_before_truncation() {
+    // Dropping a closed hyperlink while keeping its underline would leave the
+    // label looking clickable without a target.
     let input = "\x1b[4m\x1b]8;;u\x07ab\x1b[24m\x1b]8;;\x07 cdef";
     assert_eq!(
         truncate_to_visual_width(input, 4),
