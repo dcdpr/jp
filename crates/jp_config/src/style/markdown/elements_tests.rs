@@ -153,6 +153,35 @@ fn display_is_assigned_per_element_from_the_command_line() {
 }
 
 #[test]
+fn link_hyperlinks_are_assigned_from_the_command_line_and_read_from_toml() {
+    assert_eq!(
+        assigned(&[("link.hyperlink", "osc8-safe")]).link.hyperlink,
+        Some(Hyperlink::Osc8Safe)
+    );
+    assert_eq!(
+        assigned(&[("link.hyperlink", "osc8")]).link.hyperlink,
+        Some(Hyperlink::Osc8)
+    );
+    assert_eq!(
+        assigned(&[("link.hyperlink", "auto")]).link.hyperlink,
+        Some(Hyperlink::Auto)
+    );
+    assert!(!accepts("link.hyperlink", "osc8_safe"));
+
+    let parsed: PartialAppConfig = toml::from_str(
+        r#"
+        [style.markdown.elements.link]
+        hyperlink = "off"
+        "#,
+    )
+    .unwrap();
+    let link = &parsed.style.markdown.elements.link;
+
+    assert_eq!(link.hyperlink, Some(Hyperlink::Off));
+    assert_eq!(toml::to_string(link).unwrap(), "hyperlink = \"off\"\n");
+}
+
+#[test]
 fn elements_are_read_from_toml() {
     let parsed: PartialAppConfig = toml::from_str(
         r##"

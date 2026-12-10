@@ -2,17 +2,20 @@
 //!
 //! [`style_sheet`] maps element colors and attributes from
 //! `style.markdown.elements`; [`display_overrides`] maps marker text and
-//! per-element display modes.
+//! per-element display modes; [`hyperlinks`] maps
+//! `style.markdown.elements.link.hyperlink`.
 
 use jp_config::{
     style::markdown::{
         MarkdownConfig, MarkdownDisplay,
-        elements::{ElementStyleConfig, HeadingMarkersConfig, HeadingStylesConfig, Intensity},
+        elements::{
+            ElementStyleConfig, HeadingMarkersConfig, HeadingStylesConfig, Hyperlink, Intensity,
+        },
     },
     types::color::{Color, ElementColor},
 };
 use jp_md::{
-    display::{DisplayMode, DisplayOverrides, HeadingMarkers},
+    display::{DisplayMode, DisplayOverrides, HeadingMarkers, Hyperlinks},
     style::{
         BlockquoteStyles, CodeBlockStyles, Color as MdColor, ElementColor as MdElementColor,
         HeadingStyles, Intensity as MdIntensity, LinkStyles, MarkdownStyleSheet, Style,
@@ -20,6 +23,7 @@ use jp_md::{
     },
     theme,
 };
+use jp_printer::HyperlinkSupport;
 use jp_term::palette::TerminalPalette;
 use tracing::warn;
 
@@ -156,6 +160,26 @@ pub(crate) fn display_overrides(markdown: &MarkdownConfig) -> DisplayOverrides {
         code_block: elements.code_block.display.map(display_mode),
         link: elements.link.display.map(display_mode),
         table: elements.table.display.map(display_mode),
+    }
+}
+
+/// Resolve the [`Hyperlinks`] mode from
+/// `style.markdown.elements.link.hyperlink` and stdout's [`HyperlinkSupport`].
+///
+/// An unset `hyperlink` defaults to `auto`.
+/// Non-terminal output always resolves to [`Hyperlinks::Off`] regardless of
+/// configuration, so `osc8` never omits URLs when output is piped or redirected
+/// to a file.
+pub(crate) fn hyperlinks(markdown: &MarkdownConfig, support: HyperlinkSupport) -> Hyperlinks {
+    if support == HyperlinkSupport::NotTerminal {
+        return Hyperlinks::Off;
+    }
+
+    match markdown.elements.link.hyperlink.unwrap_or(Hyperlink::Auto) {
+        Hyperlink::Auto if support == HyperlinkSupport::Recognized => Hyperlinks::ShowUrl,
+        Hyperlink::Auto | Hyperlink::Off => Hyperlinks::Off,
+        Hyperlink::Osc8Safe => Hyperlinks::ShowUrl,
+        Hyperlink::Osc8 => Hyperlinks::HideUrl,
     }
 }
 

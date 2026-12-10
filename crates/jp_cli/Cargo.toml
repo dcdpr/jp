@@ -122,9 +122,6 @@ windows-sys = { workspace = true, features = [
     "Win32_Security",
 ] }
 
-[build-dependencies]
-chrono = { workspace = true }
-
 [dev-dependencies]
 jp_clock = { workspace = true, features = ["mock"] }
 jp_config = { workspace = true, features = ["fixtures"] }
