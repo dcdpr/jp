@@ -2179,6 +2179,33 @@ async fn list_files_at_a_revision_is_relative_to_a_workspace_inside_the_reposito
 }
 
 #[tokio::test]
+async fn grep_user_docs_at_a_revision_searches_only_the_committed_docs() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::create_dir(root.join("docs")).unwrap();
+    fs::write(root.join("docs/guide.md"), "needle then\n").unwrap();
+    fs::write(root.join("docs/theme.css"), "needle\n").unwrap();
+    fs::write(root.join("README.md"), "needle\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-m", "docs"]);
+    fs::write(root.join("docs/guide.md"), "needle now\n").unwrap();
+
+    let content = run_ok(
+        ctx(&root),
+        fs_tool(
+            "fs_grep_user_docs",
+            &json!({"pattern": "needle", "revision": "HEAD"}),
+        ),
+    )
+    .await;
+
+    assert_eq!(content, "docs/guide.md (1 matches)\n1:needle then\n");
+}
+
+#[tokio::test]
 async fn grep_files_at_a_revision_searches_the_committed_contents() {
     if !has_git() {
         return;

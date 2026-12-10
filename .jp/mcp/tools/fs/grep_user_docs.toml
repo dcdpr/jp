@@ -15,6 +15,13 @@ run = "allow"
 # log stays retrievable (issue #626).
 options.suppress = [".git/", "**/target/"]
 
+# `allow_revision`: whether the tool honours the `revision` argument, which
+# searches the documentation as a git commit holds it instead of the working
+# tree. Defaults to `false`, in which case a `revision` request is refused with
+# an explanation. Access rules and `suppress` apply at any revision; `.ignore`
+# files do not, since a commit holds only tracked files.
+options.allow_revision = true
+
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"
 
@@ -50,3 +57,11 @@ summary = "Regular expression to filter the results by. Lookaround and backrefer
 type = "integer"
 default = 0
 summary = "Number of lines of context to include before and after the matching lines."
+
+[conversation.tools.fs_grep_user_docs.parameters.revision]
+type = "string"
+summary = "Search the documentation as this git commit holds it (hash, branch, tag, or `HEAD~2`)."
+description = """
+Omit to search the working tree. Deployments can switch this off, in which case \
+the request is refused with an explanation.
+"""

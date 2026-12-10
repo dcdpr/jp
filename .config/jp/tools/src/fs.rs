@@ -56,10 +56,12 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     let name = t.name.trim_start_matches("fs_");
     // An empty `revision` is the model filling in an optional argument it does
     // not need, and reads the working tree like an omitted one.
-    if matches!(name, "list_files" | "read_file" | "grep_files")
-        && let Some(revision) = t
-            .opt::<String>("revision")?
-            .filter(|revision| !revision.trim().is_empty())
+    if matches!(
+        name,
+        "list_files" | "read_file" | "grep_files" | "grep_user_docs"
+    ) && let Some(revision) = t
+        .opt::<String>("revision")?
+        .filter(|revision| !revision.trim().is_empty())
     {
         if !t.option_or("allow_revision", false) {
             return error(REVISION_DISABLED);
@@ -191,6 +193,19 @@ fn run_at(ctx: &Context, t: &Tool, suppress: &Gitignore, revision: &Revision<'_>
             t.req("pattern")?,
             t.opt("context")?,
             t.opt("paths")?,
+            None,
+            suppress,
+        )
+        .map(Into::into),
+
+        // Same scope as the working-tree `grep_user_docs` in `run`.
+        "grep_user_docs" => fs_grep_files_at(
+            revision,
+            access,
+            t.req("pattern")?,
+            t.opt("context")?,
+            Some(vec!["docs".to_owned()].into()),
+            Some(&vec!["md".to_owned()].into()),
             suppress,
         )
         .map(Into::into),

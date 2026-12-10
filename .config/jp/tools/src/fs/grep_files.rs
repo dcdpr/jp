@@ -56,10 +56,11 @@ pub(crate) fn fs_grep_files_at(
     pattern: String,
     context: Option<usize>,
     paths: Option<OneOrMany<String>>,
+    extensions: Option<&OneOrMany<String>>,
     suppress: &Gitignore,
 ) -> std::result::Result<String, Error> {
     let tracked = revision.tracked_files()?;
-    let listing = list_tracked(&tracked, paths, None, access, suppress)?;
+    let listing = list_tracked(&tracked, paths, extensions, access, suppress)?;
     let notes = listing.notes();
     let files = listing.into_files();
 
