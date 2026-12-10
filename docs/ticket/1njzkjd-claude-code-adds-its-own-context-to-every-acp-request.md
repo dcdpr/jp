@@ -225,4 +225,18 @@ records, so Claude Code appends its own after the newest prompt.
 This is not a bug in `context::gather`; a rebuilt `jp` binary does not exhibit
 it.
 
+-----
+
+- **From**: jp
+- **Date**: 2026-11-26T18:00:47Z
+
+More evidence from recording the shared suite through ACP (T-1ngnv8p): asked
+only "Test message", `claude-haiku-5-5` answered "I'm running as Claude Haiku
+5.5 in the `jp_llm` worktree at `/Users/…/crates/jp_llm`".
+So the environment block also overrides JP's assistant identity and gets the
+working directory into the answer, and from there into the conversation.
+The recorded suite now runs from an empty directory (`agent_root` in
+`lib/test_support.rs`) so fixtures can't leak it, but production queries still
+carry the block.
+
 [environment variable reference]: https://code.claude.com/docs/en/env-vars

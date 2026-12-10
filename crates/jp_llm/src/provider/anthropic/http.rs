@@ -1,8 +1,8 @@
-//! HTTP client construction for API-key and direct subscription requests.
+//! HTTP client construction for API-key requests.
 
 use std::sync::{Arc, Mutex};
 
-use async_anthropic::{Client, bearer, errors::AnthropicError};
+use async_anthropic::{Client, errors::AnthropicError};
 use jp_config::providers::llm::anthropic::AnthropicConfig;
 use tracing::debug;
 
@@ -14,52 +14,43 @@ use crate::{
 /// Retains a connection pool while the selected credential is unchanged.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Clients {
-    cached: Arc<Mutex<Option<(Credential, Client, bool)>>>,
+    cached: Arc<Mutex<Option<(Credential, Client)>>>,
 }
 
 impl Clients {
-    /// Build the client and report whether requests require bearer shaping.
-    pub(super) fn get(
-        &self,
-        config: &AnthropicConfig,
-        credential: &Credential,
-    ) -> Result<(Client, bool)> {
+    /// The client for `credential`, reusing the cached one when it matches.
+    ///
+    /// Only an API key is accepted: Anthropic subscription requests go through
+    /// Claude Code, never over HTTP with a bearer token.
+    pub(super) fn get(&self, config: &AnthropicConfig, credential: &Credential) -> Result<Client> {
         let mut cache = self.cached.lock().expect("poisoned");
-        if let Some((cached, client, bearer)) = cache.as_ref()
+        if let Some((cached, client)) = cache.as_ref()
             && cached == credential
         {
-            return Ok((client.clone(), *bearer));
+            return Ok(client.clone());
         }
         let mut builder = Client::builder();
         builder
             .base_url(config.base_url.clone())
             .version("2023-06-01");
-        let bearer = match credential {
-            Credential::ApiKey(key) => {
-                builder.api_key(key.clone());
-                false
-            }
-            Credential::Bearer(token) => {
-                builder.auth_token(token.clone());
-                true
-            }
+        let Credential::ApiKey(key) = credential else {
+            return Err(Error::UnsupportedForCredential(
+                "Anthropic subscription requests go through Claude Code, not a bearer token"
+                    .to_owned(),
+            ));
         };
+        builder.api_key(key.clone());
         if !config.beta_headers.is_empty() {
             builder.beta(config.beta_headers.join(","));
         }
         debug!(
-            bearer,
-            betas = %if bearer {
-                bearer::merge_betas((!config.beta_headers.is_empty()).then(|| config.beta_headers.join(",")).as_deref())
-            } else {
-                config.beta_headers.join(",")
-            },
+            betas = %config.beta_headers.join(","),
             "Constructing Anthropic client."
         );
         let client = builder
             .build()
             .map_err(|e| Error::Anthropic(AnthropicError::Unknown(e.to_string())))?;
-        *cache = Some((credential.clone(), client.clone(), bearer));
-        Ok((client, bearer))
+        *cache = Some((credential.clone(), client.clone()));
+        Ok(client)
     }
 }

@@ -2,8 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use schematic::{Config, ConfigEnum, ConfigError};
-use serde::{Deserialize, Serialize};
+use schematic::{Config, ConfigError};
 
 // Re-exported so `providers.llm.anthropic`'s own chain type is reachable
 // alongside its config, though the grammar itself is shared.
@@ -34,13 +33,10 @@ pub struct AnthropicConfig {
     /// - `api_key`: Metered billing, using the key `api_key_env` names.
     /// - `api_key:<name>`: Metered billing with the named key, when
     ///   `api_key_env` maps several.
-    /// - `subscription`: A plan's allowance, using Claude Code's active login
-    ///   with `subscription_flow = "acp"`, or the sole JP-stored credential
-    ///   with `subscription_flow = "direct"`.
-    /// - `subscription:<name>`: A registered Claude Code login with
-    ///   `subscription_flow = "acp"`, or a named JP-stored credential with
-    ///   `subscription_flow = "direct"`.
-    ///   Manual ACP directories may also be configured in `acp_config_dirs`.
+    /// - `subscription`: A plan's allowance, using Claude Code's active login.
+    /// - `subscription:<name>`: A Claude Code login registered by `jp provider
+    ///   llm auth login anthropic --name <name>`, or a directory configured in
+    ///   `acp_config_dirs`.
     ///
     /// `api` and `sub` are accepted as shorthand for the two kinds.
     /// Names are case-sensitive.
@@ -52,28 +48,18 @@ pub struct AnthropicConfig {
     ///
     /// Replaces the chain from earlier config layers rather than extending it.
     ///
+    /// Subscription entries send requests through Claude Code's
+    /// `claude-agent-acp` adapter.
+    /// Install `@agentclientprotocol/claude-agent-acp@0.102.0` and sign in with
+    /// `jp provider llm auth login anthropic --name personal`.
+    /// API-key entries require no external runtime.
+    ///
     /// ```toml
     /// [providers.llm.anthropic]
     /// auth = ["subscription", "api_key"]
     /// ```
     #[setting(default = vec![AuthEntry::ApiKey(None)])]
     pub auth: Vec<AuthEntry>,
-
-    /// How subscription requests reach Anthropic.
-    ///
-    /// Defaults to `acp`: use `claude-agent-acp` and Claude Code's active
-    /// subscription login.
-    /// Install `@agentclientprotocol/claude-agent-acp@0.102.0` and sign in with
-    /// `jp provider llm auth login anthropic --name personal`.
-    /// Named subscriptions select their registered login directory.
-    ///
-    /// Set to `direct` to use JP-stored subscription credentials through direct
-    /// HTTP requests.
-    /// This is an explicit opt-in to that flow's account-policy risk.
-    /// JP never falls back from `acp` to `direct` automatically.
-    /// API-key entries are unaffected and require no external runtime.
-    #[setting(default)]
-    pub subscription_flow: SubscriptionFlow,
 
     /// Manual Claude Code login directories for named subscriptions.
     ///
@@ -88,10 +74,8 @@ pub struct AnthropicConfig {
     /// `claude-agent-acp --cli auth login --claudeai`.
     /// Claude Code stores and refreshes the credentials; JP does not read them.
     ///
-    /// With `subscription_flow = "acp"`, `sub:personal` selects the `personal`
-    /// entry.
+    /// `sub:personal` selects the `personal` entry.
     /// An unnamed `subscription` retains the inherited Claude Code login.
-    /// This map is ignored by the `direct` flow.
     /// Automatic quota fallback requires registered logins.
     /// JP does not record cooldowns for directory-only mappings.
     ///
@@ -175,7 +159,6 @@ impl AssignKeyValue for PartialAnthropicConfig {
             "" => kv.try_merge_object(self)?,
             "api_key_env" => self.api_key_env = kv.try_some_value()?,
             "base_url" => self.base_url = kv.try_some_string()?,
-            "subscription_flow" => self.subscription_flow = kv.try_some_object_or_from_str()?,
             "acp_config_dirs" => {
                 self.acp_config_dirs = if kv.is_json_null() {
                     None
@@ -214,7 +197,6 @@ impl PartialConfigDelta for PartialAnthropicConfig {
     fn delta(&self, next: Self) -> Self {
         Self {
             auth: delta_opt(self.auth.as_ref(), next.auth),
-            subscription_flow: delta_opt(self.subscription_flow.as_ref(), next.subscription_flow),
             acp_config_dirs: delta_opt(self.acp_config_dirs.as_ref(), next.acp_config_dirs),
             api_key_env: delta_opt(self.api_key_env.as_ref(), next.api_key_env),
             base_url: delta_opt(self.base_url.as_ref(), next.base_url),
@@ -236,7 +218,6 @@ impl FillDefaults for PartialAnthropicConfig {
     fn fill_from(self, defaults: Self) -> Self {
         Self {
             auth: self.auth.or(defaults.auth),
-            subscription_flow: self.subscription_flow.or(defaults.subscription_flow),
             acp_config_dirs: self.acp_config_dirs.or(defaults.acp_config_dirs),
             api_key_env: self.api_key_env.or(defaults.api_key_env),
             base_url: self.base_url.or(defaults.base_url),
@@ -252,7 +233,6 @@ impl ToPartial for AnthropicConfig {
 
         Self::Partial {
             auth: partial_opt(&self.auth, defaults.auth),
-            subscription_flow: partial_opt(&self.subscription_flow, defaults.subscription_flow),
             acp_config_dirs: partial_opt(&self.acp_config_dirs, defaults.acp_config_dirs),
             api_key_env: partial_opt(&self.api_key_env, defaults.api_key_env),
             base_url: partial_opt(&self.base_url, defaults.base_url),
@@ -266,17 +246,6 @@ impl ToPartial for AnthropicConfig {
             ),
         }
     }
-}
-
-/// The implementation used for subscription authentication entries.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ConfigEnum)]
-#[serde(rename_all = "snake_case")]
-pub enum SubscriptionFlow {
-    /// Claude Code's active subscription login through the ACP adapter.
-    #[default]
-    Acp,
-    /// Direct HTTP requests authenticated with JP-stored subscription tokens.
-    Direct,
 }
 
 #[cfg(test)]

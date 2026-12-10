@@ -2,17 +2,16 @@
 //! the credential chain, the request-building seam, and the recorded-test
 //! routes.
 
-use std::result;
+use std::{path::Path, result};
 
 use async_anthropic::types::PrefixMismatchBehavior;
 use jp_config::{
     model::id::ProviderId,
     providers::llm::{
         LlmProviderConfig,
-        anthropic::{AnthropicConfig, AuthEntry, SubscriptionFlow},
+        anthropic::{AnthropicConfig, AuthEntry},
     },
 };
-use jp_credentials::PROVIDER_ANTHROPIC;
 use serde_json::Value;
 
 use crate::{
@@ -22,13 +21,14 @@ use crate::{
     provider::{
         DynProvider,
         anthropic::{
-            Anthropic, BetaFeatures, CLAUDE_CODE_IDENTITY_LINE, IDENTITY_LINE_OVERRIDE, acp,
+            Anthropic, BetaFeatures, acp,
+            acp::tests::test_support::{Observed, recording_login},
             create_request, http,
         },
         notices::SeenNotices,
         tests::test_support::{
-            ApiTestRoute, ProviderTestRoute, ProviderTestSupport, first_stored_profile, number_ids,
-            replay_credential_env,
+            AgentTestProvider, AgentTestRoute, ApiTestRoute, ProviderTestRoute,
+            ProviderTestSupport, TestRoute, replay_credential_env,
         },
     },
     query::ChatQuery,
@@ -47,6 +47,7 @@ impl Anthropic {
             fixed_credential: Some(credential),
             client_cache: http::Clients::default(),
             seen_notices: SeenNotices::default(),
+            acp: acp::Runtime::default(),
             check_login: acp::inspect_login,
             prefix_mismatch: PrefixMismatchBehavior::DropBlock,
         }
@@ -63,17 +64,13 @@ impl Anthropic {
     /// Test-only seam for snapshotting request construction (notably compaction
     /// projection) across providers.
     pub(crate) fn request_value(&self, model: &ModelDetails, query: ChatQuery) -> Result<Value> {
-        let bearer = matches!(self.fixed_credential, Some(Credential::Bearer(_)));
-        let (request, ..) = create_request(model, query, true, &self.beta, bearer)?;
+        let (request, ..) = create_request(model, query, true, &self.beta)?;
         Ok(serde_json::to_value(request)?)
     }
 }
 
-/// Anthropic's recorded-test routes.
-///
-/// Both reach the same host; a subscription request differs by its bearer
-/// token, the Claude Code fingerprint, and the identity line leading its system
-/// content.
+/// Anthropic's recorded-test routes: the metered API over HTTP, and the
+/// subscription through Claude Code.
 pub(crate) static TEST_SUPPORT: AnthropicTestSupport = AnthropicTestSupport;
 
 pub(crate) struct AnthropicTestSupport;
@@ -83,162 +80,70 @@ impl ProviderTestSupport for AnthropicTestSupport {
         &API_ROUTE
     }
 
-    fn subscription(&self) -> Option<&'static dyn ProviderTestRoute> {
-        Some(&SUBSCRIPTION_ROUTE)
-    }
-
-    /// Strip the transport-mandated identity line, then erase what the model
-    /// authored.
-    fn project_request(&self, body: &Value) -> Value {
-        let mut body = body.clone();
-
-        strip_identity_line(&mut body);
-
-        // Only an assistant turn holds the model's words. A `text` block in
-        // `system` is JP's own prompt and stays compared.
-        for message in body
-            .get_mut("messages")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            if message.get("role").and_then(Value::as_str) != Some("assistant") {
-                continue;
-            }
-
-            for block in message
-                .get_mut("content")
-                .and_then(Value::as_array_mut)
-                .into_iter()
-                .flatten()
-            {
-                erase_model_output(block);
-            }
-        }
-
-        // `id` names a tool call, `tool_use_id` is how its result answers it.
-        // Both are minted by the host.
-        number_ids(&mut body, &["id", "tool_use_id"]);
-
-        body
+    fn subscription(&self) -> Option<TestRoute> {
+        Some(TestRoute::Agent(&SUBSCRIPTION_ROUTE))
     }
 }
 
-/// Remove the Claude Code identity line block from `system`, and omit `system`
-/// entirely if no blocks remain so the request matches one built without a
-/// system prompt.
-fn strip_identity_line(body: &mut Value) {
-    let Some(system) = body.get_mut("system").and_then(Value::as_array_mut) else {
-        return;
-    };
-
-    system.retain(|block| {
-        let text = block
-            .get("text")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        text != CLAUDE_CODE_IDENTITY_LINE && text != IDENTITY_LINE_OVERRIDE
-    });
-
-    if system.is_empty()
-        && let Some(body) = body.as_object_mut()
-    {
-        body.remove("system");
-    }
-}
-
-/// Replace model-generated fields in an assistant content block with fixed
-/// placeholders for snapshot comparison.
-fn erase_model_output(block: &mut Value) {
-    match block
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-    {
-        "text" => replace_string(block, "text", "<model prose>"),
-
-        // The thinking text is the model's; the signature is that text in a
-        // form only the host can verify.
-        "thinking" => {
-            replace_string(block, "thinking", "<model prose>");
-            replace_string(block, "signature", "<opaque>");
-        }
-
-        "tool_use" => {
-            if let Some(input) = block.get_mut("input") {
-                *input = Value::from("<model arguments>");
-            }
-        }
-
-        _ => {}
-    }
-}
-
-fn replace_string(block: &mut Value, key: &str, placeholder: &str) {
-    if let Some(value) = block.get_mut(key)
-        && value.is_string()
-    {
-        *value = Value::from(placeholder);
-    }
-}
+/// The name a recording selects its Claude Code login by.
+const RECORDING_LOGIN: &str = "recording";
 
 static SUBSCRIPTION_ROUTE: SubscriptionTestRoute = SubscriptionTestRoute;
 
-/// The direct HTTP subscription route.
+/// The subscription route, through Claude Code's ACP adapter.
 ///
-/// Recording authenticates exactly as a user's own machine does: through the
-/// credential store, resolved by the same chain a real request walks.
-/// Logging in is a one-time `jp provider llm auth login anthropic`, and refresh
-/// and rotation are then the production code's problem rather than the
-/// harness's.
-pub(crate) struct SubscriptionTestRoute;
+/// Requests take the production path, `start_query`, with only the provider's
+/// ACP runtime swapped: recording reaches the installed adapter and writes its
+/// JSON-RPC traffic into the cassette, and replay answers from that traffic
+/// without spawning anything.
+/// Replay also skips the login check, which would otherwise run the installed
+/// adapter.
+struct SubscriptionTestRoute;
 
-impl ProviderTestRoute for SubscriptionTestRoute {
-    fn base_url(&self, config: &LlmProviderConfig) -> String {
-        config.anthropic.base_url.clone()
-    }
-
-    fn set_base_url(&self, config: &mut LlmProviderConfig, url: String) {
-        config.anthropic.base_url = url;
-    }
-
+impl AgentTestRoute for SubscriptionTestRoute {
     fn provider(
         &self,
         config: &LlmProviderConfig,
+        cassette: &Path,
         recording: bool,
-    ) -> result::Result<Box<dyn DynProvider>, String> {
-        // A replayed cassette answers without authenticating, so the token only
-        // has to exist. Reading the store on replay would make the suite
-        // depend on the machine running it.
-        if !recording {
-            return Ok(Box::new(
-                Anthropic::with_credential(
-                    &config.anthropic,
-                    Credential::Bearer("test-token".to_owned()),
-                )
-                .with_prefix_mismatch(PrefixMismatchBehavior::Error),
-            ));
-        }
-
-        let profile = first_stored_profile(PROVIDER_ANTHROPIC).ok_or(
-            "recording needs a stored Claude subscription; run `jp provider llm auth login \
-             anthropic` once",
-        )?;
-
+    ) -> result::Result<AgentTestProvider, String> {
+        let observed = Observed::new(cassette.with_extension("jsonl"));
         let mut config = config.anthropic.clone();
-        config.auth = vec![AuthEntry::Subscription(Some(profile))];
-        config.subscription_flow = SubscriptionFlow::Direct;
 
-        Anthropic::new(&config)
-            .map(|provider| {
-                Box::new(provider.with_prefix_mismatch(PrefixMismatchBehavior::Error))
-                    as Box<dyn DynProvider>
-            })
-            .map_err(|error| error.to_string())
+        let runtime = if recording {
+            // A registered login is selected by name, the way `--auth
+            // sub:<name>` selects one; without one, Claude Code's inherited
+            // login is used.
+            config.auth = match recording_login() {
+                Some(directory) => {
+                    config
+                        .acp_config_dirs
+                        .insert(RECORDING_LOGIN.to_owned(), directory.into_string());
+                    vec![AuthEntry::Subscription(Some(RECORDING_LOGIN.to_owned()))]
+                }
+                None => vec![AuthEntry::Subscription(None)],
+            };
+            acp::Runtime::recording(&observed)
+        } else {
+            config.auth = vec![AuthEntry::Subscription(None)];
+            acp::Runtime::replaying(&observed)?
+        };
+
+        let mut provider = Anthropic::new(&config)
+            .map_err(|error| error.to_string())?
+            .with_prefix_mismatch(PrefixMismatchBehavior::Error);
+        provider.acp = runtime;
+        if !recording {
+            provider.check_login = |_| Box::pin(async { Ok(()) });
+        }
+        Ok(AgentTestProvider {
+            provider: Box::new(provider),
+            observer: Box::new(observed),
+        })
     }
 
     fn model(&self) -> ModelDetails {
-        API_ROUTE.model()
+        acp::model_details(&"claude-haiku-5-5".parse().unwrap())
     }
 }
 

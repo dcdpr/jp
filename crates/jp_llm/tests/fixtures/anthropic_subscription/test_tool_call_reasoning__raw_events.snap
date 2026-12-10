@@ -4,6 +4,18 @@ expression: v
 ---
 [
     [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
@@ -15,759 +27,21 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                "The user wants me",
+                "I need to p",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " to run the",
+                "ass a",
             ),
             metadata: {},
         },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "run_me\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " tool with whatever arguments",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " I",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " want. Let",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " me look",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " at the function schema",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                ":\n\n```json",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n{\n  ",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\"name\": \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "run_me\",",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n  \"parameters",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\": {\n    ",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\"properties\": {",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n      \"bar",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\": {\n        ",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\"enum\": [\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "foo\"],\n        ",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\"items\": {",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n          \"enum",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\": [\"foo\",",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " \"bar\"],",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n          \"type\":",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " \"string\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n        },\n        ",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\"type\": [\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "string\", \"array",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\"]\n      },",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n      \"foo",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\": {\n        ",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\"default\": \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "foo\",\n        ",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\"type\": \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "string\"\n      ",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "}\n    },",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n    \"required",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\": [\"bar\"],",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n    \"type",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\": \"object\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n  }",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n}\n```",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n\nSo the",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " function takes:",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n- `bar",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "`",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " (required): Can",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " be either",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " a",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " string (",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "must",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " be \"foo\")",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " or an array of",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " strings (each",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " must be \"foo",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\" or \"bar",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\")\n- `",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "foo` (optional",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "): A",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " string with",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " default value \"foo",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\"\n\nSince",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " I",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " can",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " provide",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " whatever",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " arguments I want,",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " I'll provide",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                ":",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\n- `",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "bar`:",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " I",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " could",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " use \"foo\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " as",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " a",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " string,",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " or an array like",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " [\"foo\", \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "bar\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "]. Let me use",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " an",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " array to",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " make",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " it interesting:",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " [\"foo\", \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "bar\"]\n-",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " `foo`: I",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " could",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " use the",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " default or",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " provide",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " a",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " custom",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " value. Let me",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " just",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " use the",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " default by",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " not",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " providing it,",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " or I",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " could provide \"foo",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\" explicitly",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                ".",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " Actually",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                ", let me provide",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " a",
-            ),
-            metadata: {},
-        },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
@@ -775,69 +49,35 @@ expression: v
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " like",
+                " for \"",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " \"foo\" or",
+                "bar\",",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " something",
+                " and",
             ),
             metadata: {},
         },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " else. Since",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " the default is \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "foo\", I'll",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " just",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " let",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " it use",
-            ),
-            metadata: {},
-        },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
@@ -845,115 +85,146 @@ expression: v
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " default.",
+                " only allowed option",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                "\n\nActually, let me",
+                " is \"foo\", so I'",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " provide",
+                "ll set",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " both",
+                " that",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " to make the",
+                ".",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " call",
+                " The",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " more complete",
+                " \"foo\" parameter def",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                ". I'll set",
+                "aults to \"foo\"",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " bar",
+                " anyway, so I can",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " to [\"foo\",",
+                " just make",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " \"bar\"] and",
+                " the call.",
             ),
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
-                " foo to \"foo",
+                "\n\n",
             ),
             metadata: {},
         },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "\".",
-            ),
-            metadata: {},
-        },
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
             part: Reasoning(
                 "",
             ),
             metadata: {
-                "anthropic_thinking_signature": String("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"),
+                "anthropic_thinking_signature": String("CAQSlAYKEAgUGAI4AUIIdGhpbmtpbmcSDAg3zTxUX2KIJaD9KRoMpv1G/sVHgI0y1bOIIjCqocCQlTBZ+S0/xk3Rw3wcfoecR6myHy9npf/QxsS3DHpwT2kedB6Qv7bjYhsR5jcqsQUDbIRqJfsIe8NDsq3Kjmx1owqn/2lVEgkvcVZGRnnj1VWz3g9FrBiikkfSQ8nx6jFEHpIWkQgwrnQd3HRbiXTKnHyTEL8f/b13+MI+4V2ZZInWPa/fKwroJgLWUVzpoOBb8jk1UysCQ1Dz+mvttQVdFU1mr4dfWJGDBf87ncwSoThWsUdwdRvc4k5GaYA1tOPhCZCZoJbtLJ8H3kCQ80BaYoehVF6lUaiqT6n863Yoc+taJ4LauAjjIFMAaLQn9lVpUyqorGF4YEyTcJI9bRDYaPqkOwNP1zBQgVu8r0uZXX3Zi1v8jBgzAxvwV1YBEqT3HI0j8GT/dXQ5Yj3eaU8qU1W95/i2jEWgr0vuhhFEkVwxH+OCu01cLNagv9b6kkVEi/EGLtsbhbk4hBlTgo9bAkDrR4xbudi4RsOz0P/oyAtl34BapLVhxb/TojDhHptr0Y2lOHKwUDl++rMK9nox1m8Iaa52fq7PZjUr9XVdGHpYWEBZEdUGCVqTjPfXnsaYRGc0AnnTElxKS28hlAIQnzFCoMi7w6uH9+PJWL11fc5V+rlGVyiCkFq+1m9lCDGj8HU+wIMhl1c3M9+EpkE297c4uzUBmrCfgg2QCxb/VO7HhKeGQghrOe2GCL/hwpRbSxns8nxCXeP7MhfdJ8kKpbzpt/ay2HDr71hUR6oEOZitzBxWuNcXF2E/yBTXMupScq4nXl2JFqYTR1AiTD3RLeFRMf4qmcQKz02fPEnVqjh8kPJ0b1QA/X56HgRhsP2PUnag/9ArdlH1vE3n7haIW/6djSQXaZbouLbXjDjCHANHQcjOiH57VG/JFyCxAvO6fdy2guA0kkmHRr1lO34/1kFaF47q6Tb+9PRiBcGmsbNF0C2911wYTOTS6ak6yD5KrT2kddGBBJF57nWi7ljNJBgB"),
             },
         },
+        KeepAlive,
         Flush {
             index: 0,
             metadata: {},
         },
+        ToolCallPending {
+            id: "toolu_01LS86poneLmyUfuctqqKzmk",
+            name: "run_me",
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         Part {
-            index: 1,
+            index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01VF4Z6KsrQ12necALfY2Cnn",
+                    id: "toolu_01LS86poneLmyUfuctqqKzmk",
                     name: "run_me",
                     decoding: None,
                 },
@@ -961,248 +232,101 @@ expression: v
             metadata: {},
         },
         Part {
-            index: 1,
+            index: 2,
             part: ToolCall(
                 ArgumentChunk(
-                    "",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 1,
-            part: ToolCall(
-                ArgumentChunk(
-                    "{\"bar\":",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 1,
-            part: ToolCall(
-                ArgumentChunk(
-                    " [\"foo\"",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 1,
-            part: ToolCall(
-                ArgumentChunk(
-                    ",\"bar\"]",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 1,
-            part: ToolCall(
-                ArgumentChunk(
-                    ", \"foo\"",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 1,
-            part: ToolCall(
-                ArgumentChunk(
-                    ": \"foo\"}",
+                    "{\"bar\":\"foo\"}",
                 ),
             ),
             metadata: {},
         },
         Flush {
-            index: 1,
+            index: 2,
             metadata: {},
         },
         Finished(
             Completed,
         ),
-    ],
-    [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                "Great",
+                "I ran the tool with",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                "! The tool ran",
+                " `bar=\"",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                " successfully. I",
+                "foo\"` and left",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                " called",
+                " `foo` at",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                " the `run_",
+                " its default. It",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                "me` function with",
+                " returned \"",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                ":\n- `",
+                "working!\".",
             ),
             metadata: {},
         },
-        Part {
-            index: 0,
-            part: Message(
-                "bar`: `",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "[\"foo\", \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "bar\"]` -",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " an",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " array containing",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " both",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " valid",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " enum",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " values\n- `",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "foo`: `\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "foo\"` -",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " using",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " the default string",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " value\n\nThe tool",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " returned \"working!\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " indicating",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " it executed properly",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                ".",
-            ),
-            metadata: {},
-        },
+        KeepAlive,
+        KeepAlive,
         Flush {
-            index: 0,
+            index: 3,
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         Finished(
             Completed,
         ),

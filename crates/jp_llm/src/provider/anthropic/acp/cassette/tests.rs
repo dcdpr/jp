@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use serde_json::json;
-use test_support::{Recorded, check_versions, connections, parse, read};
+use test_support::{Recorded, check_versions, connections, parse, read, tool_results};
 use tokio::time::timeout;
 
 use super::*;
@@ -40,6 +40,35 @@ impl Request for Pong {
     const METHOD: &'static str = "pong";
 
     type Response = Value;
+}
+
+/// A `session/new` carrying whatever parameters a test gives it.
+#[derive(Serialize)]
+#[serde(transparent)]
+struct NewSession(Value);
+
+impl Request for NewSession {
+    const METHOD: &'static str = "session/new";
+
+    type Response = Value;
+}
+
+/// A foreground that sends one `session/new` with `params`.
+fn new_session(params: Value) -> Foreground {
+    Box::new(move |peer| {
+        Box::pin(async move {
+            peer.request(NewSession(params)).await?;
+            Ok(())
+        })
+    })
+}
+
+/// A recording of one `session/new` with `params`, and its answer.
+fn new_session_script(params: &Value) -> Vec<Framed> {
+    vec![
+        jp(json!({"jsonrpc": "2.0", "id": 7, "method": "session/new", "params": params})),
+        agent(json!({"jsonrpc": "2.0", "id": 7, "result": {}})),
+    ]
 }
 
 fn jp(message: Value) -> Framed {
@@ -202,6 +231,123 @@ async fn a_script_that_expects_another_method_reports_both() {
     assert_eq!(
         outcome.unwrap_err().message,
         "the recording has `ping` where JP sent `pong`"
+    );
+}
+
+/// The same method with different parameters is a different request: a replay
+/// that only compared methods would answer a prompt JP never recorded.
+#[tokio::test]
+async fn a_request_with_other_params_reports_where_it_differs() {
+    let script = new_session_script(&json!({"_meta": {"systemPrompt": "recorded"}}));
+
+    let (outcome, _) = against(
+        script,
+        new_session(json!({"_meta": {"systemPrompt": "sent"}})),
+    )
+    .await;
+
+    assert_eq!(
+        outcome.unwrap_err().message,
+        "JP's `session/new` differs from the recording at `/params/_meta/systemPrompt`: recorded \
+         \"recorded\", sent \"sent\""
+    );
+}
+
+/// The tool host listens on a port picked per run, and a replay points the
+/// agent at an address nothing answers.
+#[tokio::test]
+async fn the_tool_hosts_address_is_not_compared() {
+    let script = new_session_script(&json!({
+        "mcpServers": [{"type": "http", "name": "jp", "url": "http://127.0.0.1:52586/mcp"}]
+    }));
+
+    let (outcome, _) = against(
+        script,
+        new_session(json!({
+            "mcpServers": [{"type": "http", "name": "jp", "url": "http://127.0.0.1:1/mcp"}]
+        })),
+    )
+    .await;
+
+    outcome.unwrap();
+}
+
+/// A recording signs in through a named login and a replay through none, so the
+/// environment that selects the login differs and nothing else does.
+#[tokio::test]
+async fn the_login_environment_is_not_compared() {
+    let env = |login: Value| json!({"_meta": {"claudeCode": {"options": {"env": login}}}});
+    let script = new_session_script(&env(json!({
+        "DISABLE_AUTO_COMPACT": "1",
+        "CLAUDE_CONFIG_DIR": "[redacted]",
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR": "[redacted]",
+        "CLAUDE_CODE_PROJECT_DIR_NAME": "jp-aux-0123"
+    })));
+
+    let (outcome, _) = against(
+        script,
+        new_session(env(json!({"DISABLE_AUTO_COMPACT": "1"}))),
+    )
+    .await;
+
+    outcome.unwrap();
+}
+
+/// The rest of the environment is JP's choice, and is compared.
+#[tokio::test]
+async fn an_environment_jp_chose_differently_is_reported() {
+    let env = |value| json!({"_meta": {"claudeCode": {"options": {"env": {"DISABLE_AUTO_COMPACT": value}}}}});
+    let script = new_session_script(&env("1"));
+
+    let (outcome, _) = against(script, new_session(env("0"))).await;
+
+    assert_eq!(
+        outcome.unwrap_err().message,
+        "JP's `session/new` differs from the recording at \
+         `/params/_meta/claudeCode/options/env/DISABLE_AUTO_COMPACT`: recorded \"1\", sent \"0\""
+    );
+}
+
+#[test]
+fn tool_results_are_read_by_call_id() {
+    let result = |content: Value, is_error: Option<bool>| {
+        let mut block = json!({"type": "tool_result", "tool_use_id": "", "content": content});
+        if let Some(is_error) = is_error {
+            block["is_error"] = json!(is_error);
+        }
+        block
+    };
+    let sdk = |id: &str, block: Value| {
+        let mut block = block;
+        block["tool_use_id"] = json!(id);
+        agent(json!({
+            "jsonrpc": "2.0",
+            "method": "_claude/sdkMessage",
+            "params": {"message": {"type": "user", "message": {"content": [block]}}}
+        }))
+    };
+    let frames = vec![
+        sdk(
+            "toolu_a",
+            result(json!([{"type": "text", "text": "working!"}]), None),
+        ),
+        sdk("toolu_b", result(json!("the disk is full."), Some(true))),
+        // An assistant message names calls too, and holds no result.
+        agent(json!({
+            "jsonrpc": "2.0",
+            "method": "_claude/sdkMessage",
+            "params": {"message": {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "toolu_c", "name": "run_me", "input": {}}
+            ]}}}
+        })),
+    ];
+
+    assert_eq!(
+        tool_results(&frames),
+        HashMap::from([
+            ("toolu_a".to_owned(), Ok("working!".to_owned())),
+            ("toolu_b".to_owned(), Err("the disk is full.".to_owned())),
+        ])
     );
 }
 

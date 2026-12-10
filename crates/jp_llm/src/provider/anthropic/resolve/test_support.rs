@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use datetime_literal::datetime;
 use jp_config::{
     AppConfig,
-    providers::llm::anthropic::{AnthropicConfig, AuthEntry, SubscriptionFlow},
+    providers::llm::anthropic::{AnthropicConfig, AuthEntry},
 };
 use jp_credentials::{
     CATEGORY_LLM, CredentialSecret, CredentialStore, InMemoryCredentialBackend, PROVIDER_ANTHROPIC,
@@ -24,23 +24,49 @@ pub(in crate::provider::anthropic) const SET_ENV_VAR: &str =
 
 pub(in crate::provider::anthropic) const MODEL: &str = "claude-opus-4-6";
 
+/// Claude Code login directories for registered subscriptions.
+pub(in crate::provider::anthropic) const ACP_SUB_DIR: &str = if cfg!(windows) {
+    "C:/accounts/sub"
+} else {
+    "/accounts/sub"
+};
+pub(in crate::provider::anthropic) const ACP_SUB2_DIR: &str = if cfg!(windows) {
+    "C:/accounts/sub2"
+} else {
+    "/accounts/sub2"
+};
+
 pub(in crate::provider::anthropic) fn anthropic_config(
     auth: &[&str],
     api_key_env: &str,
 ) -> AnthropicConfig {
     let mut config = AppConfig::new_test().providers.llm.anthropic;
-    config.subscription_flow = SubscriptionFlow::Direct;
     config.auth = auth.iter().map(|s| s.parse().unwrap()).collect();
     config.api_key_env = api_key_env.to_owned().into();
     config
 }
 
+/// A profile that holds a token rather than a Claude Code login.
 pub(in crate::provider::anthropic) fn token_profile(token: &str) -> StoredCredential {
     StoredCredential {
         secret: CredentialSecret::Token {
             token: token.to_owned(),
         },
         account_id: Some("uuid-1".to_owned()),
+        email: None,
+        cooldowns: BTreeMap::new(),
+        needs_relogin: false,
+        generation: 0,
+    }
+}
+
+/// A Claude Code login registered with `jp provider llm auth login anthropic`.
+pub(in crate::provider::anthropic) fn external_profile(directory: &str) -> StoredCredential {
+    StoredCredential {
+        secret: CredentialSecret::External {
+            directory: directory.into(),
+        },
+        account_id: None,
         email: None,
         cooldowns: BTreeMap::new(),
         needs_relogin: false,
