@@ -23,10 +23,11 @@ use crate::error::StreamError;
 /// Why a credential chain entry cannot serve a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Condition {
-    /// The entry's allowance is spent until a recorded reset.
+    /// The credential's quota or rate limit is exhausted until a recorded reset
+    /// time.
     Cooldown,
 
-    /// The provider refused the credential, and it needs a fresh login.
+    /// The provider rejected the credential, so it requires a fresh login.
     Relogin,
 
     /// The credential cannot serve the requested model.
@@ -36,23 +37,26 @@ pub(crate) enum Condition {
     KeyUnset,
 }
 
-/// A credential chain entry resolution skipped, before it knows where it lands.
+/// A credential chain entry skipped during resolution, before the final
+/// credential is chosen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Skip {
-    /// The skipped entry, naming the profile a bare `subscription` resolved to.
+    /// The skipped entry, with any bare `subscription` resolved to its profile
+    /// name.
     pub entry: AuthEntry,
 
     pub condition: Condition,
 
-    /// Why the entry was skipped, as reported when the whole chain is out.
+    /// Why the entry was skipped, included in the error when the entire chain
+    /// is exhausted.
     pub reason: String,
 
-    /// When the entry's spent allowance resets, for a [`Condition::Cooldown`].
+    /// Cooldown expiration time for [`Condition::Cooldown`].
     pub cooldown_until: Option<DateTime<Utc>>,
 }
 
 impl Skip {
-    /// A skip for any condition other than a cooldown.
+    /// Create a skip for any condition other than a cooldown.
     pub(crate) fn new(entry: &AuthEntry, condition: Condition, reason: String) -> Self {
         Self {
             entry: entry.clone(),
@@ -62,25 +66,25 @@ impl Skip {
         }
     }
 
-    /// A skip of an entry whose allowance is spent until `until`.
-    pub(crate) fn cooling(entry: &AuthEntry, until: DateTime<Utc>, reason: String) -> Self {
+    /// Create a cooldown skip for an entry exhausted until `until`.
+    pub(crate) fn cooldown(entry: &AuthEntry, until: DateTime<Utc>, reason: String) -> Self {
         Self {
             cooldown_until: Some(until),
             ..Self::new(entry, Condition::Cooldown, reason)
         }
     }
 
-    /// The notice for this skip, once resolution has landed on `landed`.
+    /// Build a [`SkipNotice`] for this skip once `selected` has been chosen.
     ///
-    /// A cooldown names when the allowance resets and which credential serves
-    /// the request instead; any other skip states its reason.
-    pub(crate) fn notice(self, landed: &AuthEntry, now: DateTime<Utc>) -> SkipNotice {
+    /// Cooldown notices name the reset time and the replacement credential; all
+    /// other skips report their `reason`.
+    pub(crate) fn into_notice(self, selected: &AuthEntry, now: DateTime<Utc>) -> SkipNotice {
         let text = match self.cooldown_until {
             Some(until) => format!(
                 "{} exhausted, resetting in {}. Using {} instead.",
-                label(&self.entry),
-                reset_text(until, now),
-                destination(&self.entry, landed),
+                format_entry(&self.entry),
+                format_reset_duration(until, now),
+                format_replacement(&self.entry, selected),
             ),
             None => format!("skipping {}", self.reason),
         };
@@ -106,27 +110,28 @@ pub(crate) struct SkipNotice {
 pub(crate) struct Switch {
     pub text: String,
 
-    /// The entry the request left because its allowance was spent.
+    /// The entry the request switched away from because its quota was
+    /// exhausted.
     ///
-    /// A later cooldown skip of this entry restates the switch, so it is not
-    /// reported.
-    /// A refused credential sets none: the re-login skip that follows names the
-    /// command that fixes it, which the switch does not.
-    pub spent: Option<AuthEntry>,
+    /// A subsequent cooldown skip for this entry restates the switch and is
+    /// suppressed.
+    /// For a rejected credential this is `None`, because the subsequent
+    /// re-login skip includes the login command that the switch notice omits.
+    pub exhausted: Option<AuthEntry>,
 }
 
 impl Switch {
-    /// The switch away from `from` after `error`.
+    /// Create a switch notice for moving off `from` after `error`.
     pub(crate) fn new(text: String, from: &AuthEntry, error: &StreamError) -> Self {
         Self {
             text,
-            spent: (!error.is_auth_rejected()).then(|| from.clone()),
+            exhausted: (!error.is_auth_rejected()).then(|| from.clone()),
         }
     }
 }
 
-/// An entry's kind in words, with the name it was given in quotes.
-fn label(entry: &AuthEntry) -> String {
+/// Format an entry as its kind, followed by its quoted name when present.
+fn format_entry(entry: &AuthEntry) -> String {
     let kind = match entry {
         AuthEntry::ApiKey(_) => "api key",
         AuthEntry::Subscription(_) => "subscription",
@@ -139,20 +144,20 @@ fn label(entry: &AuthEntry) -> String {
     }
 }
 
-/// The credential used in place of `skipped`, named by its name alone when it
-/// is the same kind.
-fn destination(skipped: &AuthEntry, landed: &AuthEntry) -> String {
-    match landed.name() {
-        Some(name) if skipped.kind() == landed.kind() => format!("\"{name}\""),
-        _ => label(landed),
+/// Format the replacement credential, omitting its kind when it matches
+/// `skipped`.
+fn format_replacement(skipped: &AuthEntry, selected: &AuthEntry) -> String {
+    match selected.name() {
+        Some(name) if skipped.kind() == selected.kind() => format!("\"{name}\""),
+        _ => format_entry(selected),
     }
 }
 
-/// The time until `until`, rounded to its largest whole unit.
+/// Format the remaining time until `until` in its largest whole unit.
 ///
-/// Minutes round up, so the shortest reading is one minute; hours and days
-/// round to the nearest.
-fn reset_text(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
+/// Minutes round up with a minimum of one minute; hours and days round to the
+/// nearest whole unit.
+fn format_reset_duration(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
     const MINUTE: i64 = 60;
     const HOUR: i64 = 60 * MINUTE;
     const DAY: i64 = 24 * HOUR;
@@ -196,25 +201,28 @@ impl SeenNotices {
             .insert(key.to_owned())
     }
 
-    /// Record that `entry` was reported unusable for `condition`, and return
+    /// Record that `entry` was reported unusable for `condition`, returning
     /// `true` the first time.
     ///
-    /// Keyed by the entry and condition rather than the notice text, so a
-    /// cooldown whose reset reads differently on each request is reported once,
+    /// Keyed by entry and condition rather than notice text, so a cooldown
+    /// whose remaining reset time changes between requests is reported once,
     /// while a different condition on the same entry is still reported.
     pub(crate) fn first_skip(&self, entry: &AuthEntry, condition: Condition) -> bool {
         self.first(&format!("skip:{entry}:{condition:?}"))
     }
 
-    /// The text of the notices to show for `skips` and `switches`, recording
-    /// the skips as reported.
+    /// Return the notice strings to display for `skips` and `switches`,
+    /// recording each reported skip.
     ///
-    /// Every switch is shown.
-    /// A skip is shown the first time its entry and condition come up, unless a
-    /// switch shown with it or before it already reported the entry's allowance
-    /// as spent.
+    /// Every switch notice is returned.
+    /// A skip notice is returned the first time its entry and condition occur,
+    /// unless a current or earlier switch already reported that entry as
+    /// exhausted.
     pub(crate) fn report(&self, skips: Vec<SkipNotice>, switches: Vec<Switch>) -> Vec<String> {
-        for spent in switches.iter().filter_map(|switch| switch.spent.as_ref()) {
+        for spent in switches
+            .iter()
+            .filter_map(|switch| switch.exhausted.as_ref())
+        {
             self.first_skip(spent, Condition::Cooldown);
         }
 

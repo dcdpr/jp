@@ -193,13 +193,13 @@ pub(super) struct Attempt {
     /// User-facing notices for skipped entries, surfaced as chrome.
     pub notices: Vec<SkipNotice>,
 
-    /// The notices announcing that failed requests moved onto this credential,
+    /// Notices announcing that failed requests moved onto this credential,
     /// oldest first.
     ///
-    /// Kept apart from `notices` because a switch is a new event each time it
-    /// happens, while a skip restates the same standing condition.
-    /// Advancing carries forward the switches not yet taken, so a request that
-    /// moves past several credentials before it is sent reports every move.
+    /// Stored separately from `notices` because each switch is a distinct
+    /// event, whereas a skip restates a standing condition.
+    /// Advancing preserves any unconsumed switches, so a request that fails
+    /// over multiple credentials before sending reports every switch.
     pub switches: Vec<Switch>,
 
     /// Chain entries this request has already tried and had fail.
@@ -324,7 +324,7 @@ async fn resolve_skipping(
         let (landing, selected, skips) = walk_chain(config, snapshot.as_ref(), model, now, &tried)?;
         let notices: Vec<SkipNotice> = skips
             .into_iter()
-            .map(|skip| skip.notice(&selected.entry, now))
+            .map(|skip| skip.into_notice(&selected.entry, now))
             .collect();
 
         let (profile, refresh_token) = match landing {
@@ -811,7 +811,8 @@ fn walk_chain(
                         });
 
                     if let Some((profile, stored)) = registered
-                        && let Some(unavailable) = unavailable(entry, profile, stored, model, now)
+                        && let Some(unavailable) =
+                            skip_if_unavailable(entry, profile, stored, model, now)
                     {
                         skip(&mut skips, &mut reasons, unavailable);
                         continue;
@@ -848,12 +849,10 @@ enum ProfileStep {
     /// The entry produced a credential, or one a refresh can make usable.
     Landed(Landing, Selected),
 
-    /// The request already tried the entry, named by the profile it resolved
-    /// to.
+    /// The request already tried this entry, resolved to its profile name.
     Tried(AuthEntry),
 
-    /// The entry, named by the profile it resolved to, cannot serve this
-    /// request.
+    /// The entry cannot serve this request, with its resolved profile name.
     Skip(Skip),
 }
 
@@ -881,7 +880,7 @@ fn walk_profile(
         return Ok(ProfileStep::Tried(selected.entry));
     }
 
-    if let Some(unavailable) = unavailable(&selected.entry, profile, stored, model, now) {
+    if let Some(unavailable) = skip_if_unavailable(&selected.entry, profile, stored, model, now) {
         return Ok(ProfileStep::Skip(unavailable));
     }
 
@@ -913,9 +912,9 @@ fn walk_profile(
     Ok(ProfileStep::Landed(landing, selected))
 }
 
-/// Why the stored `profile` behind `entry` cannot serve a request right now, if
-/// it cannot.
-fn unavailable(
+/// Return a [`Skip`] if `stored` cannot currently serve `model`, or `None` if
+/// it is usable.
+fn skip_if_unavailable(
     entry: &AuthEntry,
     profile: &str,
     stored: &StoredCredential,
@@ -933,7 +932,7 @@ fn unavailable(
         ));
     }
     stored.active_cooldown(model, now).map(|(scope, until)| {
-        Skip::cooling(
+        Skip::cooldown(
             entry,
             until,
             format!("subscription:{profile} cooling down until {until} ({scope})"),
@@ -1034,17 +1033,19 @@ fn classify(
     }
 }
 
-/// Record a skipped entry for a chrome notice and as an exhaustion reason.
+/// Record a skipped entry as both a chrome notice and a chain-exhaustion
+/// reason.
 fn skip(skips: &mut Vec<Skip>, reasons: &mut Vec<String>, skip: Skip) {
     debug!("Skipping credential chain entry: {}", skip.reason);
     reasons.push(skip.reason.clone());
     skips.push(skip);
 }
 
-/// Record an entry this request already tried as an exhaustion reason only.
+/// Record an entry already tried by this request as a chain-exhaustion reason
+/// only.
 ///
-/// The switch notice that moved the request off the entry already told the
-/// user, so there is no chrome notice.
+/// No chrome notice is emitted because the switch notice already informed the
+/// user.
 fn skip_tried(reasons: &mut Vec<String>, entry: &AuthEntry) {
     let reason = format!("{entry}: already tried for this request");
     debug!("Skipping credential chain entry: {reason}");

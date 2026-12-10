@@ -294,8 +294,8 @@ fn test_a_family_window_cools_down_only_that_family() {
     assert_eq!(credential.active_cooldown("claude-opus-5-5", now), None);
 }
 
-// Overlapping windows keep the credential out until the last one covering the
-// model expires, whichever scope sorts first.
+// Overlapping cooldown windows keep the credential unavailable until the latest
+// window covering the model expires, regardless of scope sort order.
 #[test]
 fn test_overlapping_cooldowns_report_the_latest_covering_window() {
     let mut credential = token_credential("sk-a");

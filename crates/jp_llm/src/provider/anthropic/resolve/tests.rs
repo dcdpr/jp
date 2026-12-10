@@ -1045,7 +1045,7 @@ fn test_skip_notices_are_reported_once_and_switches_always() {
         }],
         switches: vec![Switch {
             text: "credential rejected (work) \u{2014} continuing with personal".to_owned(),
-            spent: None,
+            exhausted: None,
         }],
         ..attempt_on(selected_profile("personal"))
     };

@@ -212,9 +212,9 @@ fn sub_and_sub2_signed_out(
     })
 }
 
-// Each signed-out login the request moves past before it is sent is reported,
-// and a later request on the provider still says how to sign each one back
-// in.
+// Every signed-out login encountered before the request is sent produces a
+// switch notice, and a subsequent request still reports the re-login command
+// for each one.
 #[tokio::test]
 async fn every_signed_out_login_is_reported() {
     let (mut provider, model, store) = provider(&["sub:sub", "sub:sub2", "sub:sub3"]);

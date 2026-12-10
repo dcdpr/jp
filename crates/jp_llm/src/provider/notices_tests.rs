@@ -8,7 +8,7 @@ fn sub(name: &str) -> AuthEntry {
 }
 
 fn cooling(until: DateTime<Utc>) -> Skip {
-    Skip::cooling(
+    Skip::cooldown(
         &sub("sub"),
         until,
         "subscription:sub cooling down".to_owned(),
@@ -29,30 +29,30 @@ fn a_cooldown_names_the_reset_and_the_credential_used_instead() {
 
     assert_eq!(
         cooling(datetime!(2026-12-12 00:00:00 Z))
-            .notice(&sub("sub2"), now)
+            .into_notice(&sub("sub2"), now)
             .text,
         r#"subscription "sub" exhausted, resetting in 2 days. Using "sub2" instead."#
     );
     assert_eq!(
         cooling(now + TimeDelta::minutes(190))
-            .notice(&AuthEntry::ApiKey(None), now)
+            .into_notice(&AuthEntry::ApiKey(None), now)
             .text,
         r#"subscription "sub" exhausted, resetting in 3 hours. Using api key instead."#
     );
     assert_eq!(
         cooling(now + TimeDelta::seconds(30))
-            .notice(&AuthEntry::ApiKey(Some("work".to_owned())), now)
+            .into_notice(&AuthEntry::ApiKey(Some("work".to_owned())), now)
             .text,
         r#"subscription "sub" exhausted, resetting in 1 minute. Using api key "work" instead."#
     );
 }
 
-/// The reset is rounded to its largest unit, and never reads as sooner than a
-/// minute away.
+/// The reset duration is rounded to its largest unit and never formats as less
+/// than one minute.
 #[test]
 fn a_reset_reads_in_its_largest_unit() {
     let now = datetime!(2026-12-10 10:00:00 Z);
-    let reset = |delta| reset_text(now + delta, now);
+    let reset = |delta| format_reset_duration(now + delta, now);
 
     assert_eq!(reset(TimeDelta::zero()), "1 minute");
     assert_eq!(reset(TimeDelta::seconds(61)), "2 minutes");
@@ -74,7 +74,7 @@ fn any_other_skip_keeps_its_reason() {
     );
 
     assert_eq!(
-        skip.notice(&sub("sub"), datetime!(2026-12-10 10:00:00 Z)),
+        skip.into_notice(&sub("sub"), datetime!(2026-12-10 10:00:00 Z)),
         skip_notice(
             AuthEntry::ApiKey(None),
             Condition::KeyUnset,
@@ -93,8 +93,8 @@ fn a_key_is_first_once() {
 }
 
 /// A skip is keyed by its entry and condition: the same condition on the same
-/// entry is reported once, while another condition or another entry is not held
-/// back by it.
+/// entry is reported once, while another condition or another entry is still
+/// reported.
 #[test]
 fn a_skip_is_first_once_per_entry_and_condition() {
     let seen = SeenNotices::default();
@@ -105,9 +105,9 @@ fn a_skip_is_first_once_per_entry_and_condition() {
     assert!(seen.first_skip(&sub("sub2"), Condition::Cooldown));
 }
 
-/// One provider serves several models, so a subscription skipped for a model it
-/// does not serve can later be skipped for needing a login, and that second
-/// skip carries the command to fix it.
+/// One provider serves multiple models, so a subscription skipped for an
+/// unsupported model can later be skipped for needing re-login, and that second
+/// skip carries the login command.
 #[test]
 fn a_new_condition_on_a_reported_entry_is_reported() {
     let seen = SeenNotices::default();
@@ -131,21 +131,21 @@ fn a_new_condition_on_a_reported_entry_is_reported() {
     assert_eq!(seen.report(vec![relogin], vec![]), Vec::<String>::new());
 }
 
-/// A switch that reported an allowance spent stands in for the cooldown skip
-/// that follows from it; a switch that reported a refusal does not stand in for
-/// the re-login skip, which names the command to run.
+/// A switch caused by an exhausted quota suppresses the subsequent cooldown
+/// skip; a switch caused by a rejected credential does not suppress the
+/// re-login skip, which includes the login command.
 #[test]
-fn a_switch_holds_back_only_the_cooldown_it_reported() {
+fn a_switch_suppresses_only_the_cooldown_it_reported() {
     let seen = SeenNotices::default();
     let switches = vec![
         Switch {
             text: "subscription (sub) limit reached, continuing with subscription (sub2)"
                 .to_owned(),
-            spent: Some(sub("sub")),
+            exhausted: Some(sub("sub")),
         },
         Switch {
             text: "subscription (sub2) rejected, continuing with api key".to_owned(),
-            spent: None,
+            exhausted: None,
         },
     ];
 
