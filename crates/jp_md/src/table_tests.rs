@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    display::{DisplayMode, DisplayOverrides, Markup},
+    display::{DisplayMode, DisplayOverrides, Hyperlinks, Markup},
     format::{Formatter, HrStyle},
     style::{Color, MarkdownStyleSheet, Style, TableStyles},
 };
@@ -97,6 +97,18 @@ fn test_wrap_ansi_across_lines() {
     assert_eq!(ansi::visual_width(&lines[0]), 4);
     // Second line should contain the bold word.
     assert!(lines[1].contains("**bb**"));
+}
+
+#[test]
+fn a_hyperlink_wrapped_in_a_cell_is_ended_and_started_on_each_line() {
+    // Closing the hyperlink at each line break prevents it from covering cell
+    // padding and borders.
+    let input = "\x1b]8;;https://e.example\x07\x1b[4malpha beta\x1b[24m\x1b]8;;\x07";
+
+    assert_eq!(wrap_to_visual_width(input, 5), vec![
+        "\x1b]8;;https://e.example\x07\x1b[4malpha\x1b]8;;\x07\x1b[0m",
+        "\x1b[4m\x1b]8;;https://e.example\x07beta\x1b[24m\x1b]8;;\x07",
+    ]);
 }
 
 #[test]
@@ -197,12 +209,26 @@ fn test_prefix_scan_measurements_stay_bounded_across_ligatures() {
 }
 
 #[test]
-fn test_truncate_drops_a_hyperlink_it_cannot_close() {
-    // OSC 8 is not an SGR sequence, so `RESET` cannot close it. Keeping the
-    // opener while its terminator falls in the dropped suffix would leave every
-    // following cell, and the rest of the output, linked.
+fn truncation_closes_an_unterminated_hyperlink() {
+    // OSC 8 is not an SGR sequence, so `RESET` cannot close it. Without an
+    // explicit close, the hyperlink would cover the truncation marker and all
+    // subsequent output.
     let input = "\x1b]8;;url\x1b\\abcdef\x1b]8;;\x1b\\";
-    assert_eq!(truncate_to_visual_width(input, 4), "abc…");
+    assert_eq!(
+        truncate_to_visual_width(input, 4),
+        "\x1b]8;;url\x1b\\abc\x1b]8;;\x07…"
+    );
+}
+
+#[test]
+fn truncation_keeps_a_hyperlink_closed_before_truncation() {
+    // Dropping a closed hyperlink while keeping its underline would leave the
+    // label looking clickable without a target.
+    let input = "\x1b[4m\x1b]8;;u\x07ab\x1b[24m\x1b]8;;\x07 cdef";
+    assert_eq!(
+        truncate_to_visual_width(input, 4),
+        "\x1b[4m\x1b]8;;u\x07ab\x1b[24m\x1b]8;;\x07…\x1b[0m"
+    );
 }
 
 #[test]
@@ -498,6 +524,7 @@ fn test_format_table_fits_the_budget() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -548,6 +575,7 @@ fn test_format_simple_table() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -608,6 +636,7 @@ fn test_format_table_with_wrapping() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -675,6 +704,7 @@ fn test_format_table_wrapping_respects_alignment() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -749,6 +779,7 @@ fn test_wrapped_rows_open_with_the_continuation_edge() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -794,6 +825,7 @@ fn test_continuation_edge_can_be_disabled() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -841,6 +873,7 @@ fn test_wide_header_is_truncated_not_wrapped() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,
@@ -885,6 +918,7 @@ fn test_format_aligned_table() {
             theme: &theme,
             default_background: None,
             markup: &source_markup(),
+            hyperlinks: Hyperlinks::Off,
             code_background: None,
             style_sheet: &MarkdownStyleSheet::default(),
             indent: 0,

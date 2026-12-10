@@ -116,6 +116,7 @@ expression: "AppConfig::fields()"
     "style.markdown.elements.math.strikethrough",
     "style.markdown.elements.math.underline",
     "style.markdown.elements.link.display",
+    "style.markdown.elements.link.hyperlink",
     "style.markdown.elements.link.url.bg",
     "style.markdown.elements.link.url.fg",
     "style.markdown.elements.link.url.intensity",

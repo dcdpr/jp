@@ -566,6 +566,7 @@ Ok(
                         },
                         link: PartialLinkStyleConfig {
                             display: None,
+                            hyperlink: None,
                             label: PartialElementStyleConfig {
                                 fg: None,
                                 bg: None,

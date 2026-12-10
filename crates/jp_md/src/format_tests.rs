@@ -1542,8 +1542,8 @@ fn link_destinations_and_titles_are_filtered_after_decoding() {
             ContentClass::ModelOutput,
             SanitizeMode::Strip
         ),
-        "\x1b[2m[\x1b[22m\x1b[4m\x1b[38;5;4ma\x1b[24m\x1b[39m\x1b[2m](\x1b[22m\x1b[2mhttp://x/[2J\x1b[22m\
-         \x1b[2m \"\x1b[22m\x1b[2mt[1A\x1b[22m\x1b[2m\"\x1b[22m\x1b[2m)\x1b[22m\n"
+        "\x1b[2m[\x1b[22m\x1b[38;5;4ma\x1b[39m\x1b[2m](\x1b[22m\x1b[2mhttp://x/[2J\x1b[22m\x1b[2m \
+         \"\x1b[22m\x1b[2mt[1A\x1b[22m\x1b[2m\"\x1b[22m\x1b[2m)\x1b[22m\n"
     );
     assert_eq!(
         format_as(
@@ -1559,7 +1559,7 @@ fn link_destinations_and_titles_are_filtered_after_decoding() {
             ContentClass::ModelOutput,
             SanitizeMode::Strip
         ),
-        "\x1b[2m<\x1b[22m\x1b[4m\x1b[38;5;4mhttp://x/\x1b[24m\x1b[39m\x1b[2m>\x1b[22m\n"
+        "\x1b[2m<\x1b[22m\x1b[38;5;4mhttp://x/\x1b[39m\x1b[2m>\x1b[22m\n"
     );
 }
 
