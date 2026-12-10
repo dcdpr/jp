@@ -473,7 +473,7 @@ conversation: ConversationConfig
         |: null
       format: "ask" | "allow" | null
       result?: "allow" | "ask" | "edit" | "skip"
-      run: "ask" | "allow" | "edit" | "skip"
+      run?: "ask" | "allow" | "edit" | "skip"
       size_threshold?: int | string
       style: DisplayStyleConfig
         error: ErrorStyleConfig

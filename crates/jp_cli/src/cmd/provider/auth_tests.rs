@@ -603,8 +603,8 @@ async fn two_names_cannot_share_a_registered_login_directory() {
     assert!(auth.calls.lock().unwrap().is_empty());
 }
 
-#[test]
-fn non_interactive_login_fails_before_opening_the_store_or_runtime() {
+#[tokio::test]
+async fn non_interactive_login_fails_before_opening_the_store() {
     let cli = Cli::try_parse_from([
         "jp",
         "provider",
@@ -620,7 +620,10 @@ fn non_interactive_login_fails_before_opening_the_store_or_runtime() {
         panic!("expected provider command")
     };
     let (printer, out, err) = Printer::memory(OutputFormat::Text);
-    let error = provider.run(&printer, true).unwrap_err();
+    let error = provider
+        .run(&printer, &AppConfig::new_test(), true)
+        .await
+        .unwrap_err();
     printer.shutdown();
     assert_eq!(
         error.message.as_deref(),

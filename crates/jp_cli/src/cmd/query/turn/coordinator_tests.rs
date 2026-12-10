@@ -910,7 +910,15 @@ fn a_turn_with_a_response_is_not_restarted() {
     coordinator.start_turn(&mut stream, ChatRequest::from("test"));
     coordinator.handle_event(&mut stream, Event::message(0, "answer"));
     coordinator.handle_event(&mut stream, Event::flush(0));
-    let model_before = stream.config().unwrap().assistant.model.id.to_string();
+    let model_before = stream
+        .config()
+        .unwrap()
+        .assistant
+        .model
+        .id
+        .resolved()
+        .unwrap()
+        .to_string();
 
     let picked: ModelIdConfig = "test/picked".parse().unwrap();
     assert!(!coordinator.restart_turn_on(&mut stream, &picked));
@@ -921,7 +929,15 @@ fn a_turn_with_a_response_is_not_restarted() {
         "ChatResponse"
     ]);
     assert_eq!(
-        stream.config().unwrap().assistant.model.id.to_string(),
+        stream
+            .config()
+            .unwrap()
+            .assistant
+            .model
+            .id
+            .resolved()
+            .unwrap()
+            .to_string(),
         model_before
     );
 }

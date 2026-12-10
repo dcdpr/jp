@@ -11,7 +11,7 @@ use super::*;
 use crate::{
     assistant::instructions::PartialInstructionsConfig,
     conversation::tool::RunMode,
-    model::id::{PartialModelIdConfig, ProviderId},
+    model::id::{MissingModelError, PartialModelIdConfig, ProviderId},
     types::vec::{MergedVec, MergedVecStrategy},
 };
 
@@ -114,12 +114,6 @@ fn test_load_envs_overrides_file_config() {
 
 #[test]
 fn test_build() {
-    let error = build(PartialAppConfig::default_values(&()).unwrap().unwrap()).unwrap_err();
-    assert_matches!(
-        error,
-        Error::Schematic(schematic::ConfigError::MissingRequired { .. })
-    );
-
     let mut partial = PartialAppConfig::default_values(&()).unwrap().unwrap();
     partial.assistant.model.id = PartialModelIdConfig {
         provider: Some(ProviderId::Openrouter),
@@ -142,19 +136,20 @@ fn test_build_without_required_fields() {
 
     let mut partial = PartialAppConfig::default_values(&()).unwrap().unwrap();
 
-    let error = build(partial.clone()).unwrap_err();
-    assert_matches!(error, Error::Schematic(MissingRequired { fields }) if fields == vec!["assistant", "model", "id", "provider"]);
+    // Program defaults alone build: tools ask before running, and the model is
+    // asked for where a query needs one.
+    let config = build(partial.clone()).unwrap();
+    assert_eq!(config.conversation.tools.defaults.run, RunMode::Ask);
+    assert_eq!(config.assistant.model.id.resolved(), Err(MissingModelError));
+
+    // Half a model id is still an error.
     partial.assistant.model.id = PartialModelIdConfig {
         provider: Some(ProviderId::Openrouter),
-        name: Some("foo".parse().unwrap()),
+        name: None,
     }
     .into();
-
-    let error = build(partial.clone()).unwrap_err();
-    assert_matches!(error, Error::Schematic(MissingRequired{ fields }) if fields == vec!["conversation", "tools", "*", "run"]);
-    partial.conversation.tools.defaults.run = Some(RunMode::Allow);
-
-    build(partial).unwrap();
+    let error = build(partial).unwrap_err();
+    assert_matches!(error, Error::Schematic(MissingRequired { fields }) if fields == vec!["assistant", "model", "id", "name"]);
 }
 
 #[test]

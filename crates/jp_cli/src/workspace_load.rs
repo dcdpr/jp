@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use camino::Utf8Path;
 use crossterm::style::Stylize as _;
-use jp_config::util::build;
+use jp_config::{PartialAppConfig, util::build};
 use jp_printer::Printer;
 use jp_storage::backend::{FsStorageBackend, RecoveryBackend};
 use jp_workspace::{
@@ -21,7 +21,7 @@ use tracing::{info, trace, warn};
 use crate::{
     USER_WORKSPACES_DIR, cmd, deferred_report,
     error::{Error, Result},
-    load_base_partial, load_failure, trash_restore,
+    load_failure, trash_restore,
 };
 
 /// What a workspace load is allowed to change about the workspace it opens.
@@ -62,18 +62,20 @@ pub(crate) struct StoreReports {
 /// Restore any legacy `.trash/` entries (when `fs` is `Some`), scan for
 /// conversations that fail validation, and return the deferred stderr report
 /// guards.
+///
+/// A restored draft-only conversation is initialized with `base`, the files and
+/// environment layer of this run's configuration.
 pub(crate) fn prepare_conversation_store(
     fs: Option<&FsStorageBackend>,
     recovery: Arc<dyn RecoveryBackend>,
-    config_cwd: &Utf8Path,
+    base: &PartialAppConfig,
     printer: &Printer,
 ) -> Result<StoreReports> {
     // Before the scan, so a restored conversation that still fails to load is
     // reported below.
     let trash = fs.map(|fs| {
         let leftovers = trash_restore::restore_trash(fs, || {
-            load_base_partial(Some(fs), config_cwd.to_owned())
-                .and_then(|partial| Ok(build(partial)?))
+            build(base.clone())
                 .map(Arc::new)
                 .inspect_err(|error| warn!(%error, "Not restoring drafts from the trash."))
                 .ok()

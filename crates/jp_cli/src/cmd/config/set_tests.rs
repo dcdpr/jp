@@ -18,6 +18,7 @@ use super::*;
 use crate::{
     Globals, KeyValueOrPath,
     bootstrap::WorkspaceRequirement,
+    cli::tests::test_support::parse_args,
     cmd::{
         config::{Commands, Config},
         conversation_id::FlagIds,
@@ -32,11 +33,18 @@ fn kv(s: &str) -> KeyValueOrPath {
     KeyValueOrPath::KeyValue(s.parse::<KvAssignment>().unwrap())
 }
 
+/// A `jp config set` writing `values` to the workspace's configuration file, or
+/// to the conversations it runs with.
+fn set(values: Vec<KeyValueOrPath>) -> Set {
+    Set {
+        file_target: Target::default(),
+        conversation: FlagIds::default(),
+        values,
+    }
+}
+
 /// Set up a Ctx with a persisted workspace and optional conversations.
-fn setup(
-    cfg_args: Vec<KeyValueOrPath>,
-    conversation_ids: &[ConversationId],
-) -> (Ctx, camino_tempfile::Utf8TempDir) {
+fn setup(conversation_ids: &[ConversationId]) -> (Ctx, camino_tempfile::Utf8TempDir) {
     let tmp = tempdir().unwrap();
     let storage = tmp.path().join(".jp");
     fs::create_dir_all(&storage).unwrap();
@@ -56,17 +64,13 @@ fn setup(
     }
 
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
-    let globals = Globals {
-        config: cfg_args,
-        ..Default::default()
-    };
     let fs_backend = Some(fs);
     let ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
         fs_backend,
         Runtime::new().unwrap(),
-        globals,
+        Globals::default(),
         config,
         None,
         printer,
@@ -74,13 +78,6 @@ fn setup(
     );
 
     (ctx, tmp)
-}
-
-#[test]
-fn build_partial_errors_when_no_args() {
-    let base = PartialAppConfig::default();
-    let result = build_partial_from_cfg_args(&[], &base, None, None);
-    assert!(result.is_err());
 }
 
 #[test]
@@ -148,14 +145,11 @@ fn build_partial_errors_on_missing_file() {
 #[test]
 fn set_in_conversation_applies_config_delta() {
     let id = make_id(1000);
-    let (mut ctx, _tmp) = setup(vec![kv("conversation.start_local=true")], &[id]);
+    let (mut ctx, _tmp) = setup(&[id]);
     let rt = ctx.handle().clone();
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
+    let set = set(vec![kv("conversation.start_local=true")]);
     rt.block_on(set.run(&mut ctx, vec![handle])).unwrap();
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
@@ -172,7 +166,7 @@ fn set_in_conversation_applies_config_delta() {
 fn set_in_conversation_skips_a_value_already_in_effect() {
     let id = make_id(1000);
     // `conversation.start_local` already resolves to `false`.
-    let (mut ctx, _tmp) = setup(vec![kv("conversation.start_local=false")], &[id]);
+    let (mut ctx, _tmp) = setup(&[id]);
     let rt = ctx.handle().clone();
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
@@ -184,10 +178,7 @@ fn set_in_conversation_skips_a_value_already_in_effect() {
         .count();
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
+    let set = set(vec![kv("conversation.start_local=false")]);
     rt.block_on(set.run(&mut ctx, vec![handle])).unwrap();
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
@@ -208,15 +199,12 @@ fn set_in_conversation_skips_a_value_already_in_effect() {
 #[test]
 fn set_in_conversation_twice_records_one_delta() {
     let id = make_id(1000);
-    let (mut ctx, _tmp) = setup(vec![kv("conversation.start_local=true")], &[id]);
+    let (mut ctx, _tmp) = setup(&[id]);
     let rt = ctx.handle().clone();
 
     for _ in 0..2 {
         let handle = ctx.workspace.acquire_conversation(&id).unwrap();
-        let set = Set {
-            file_target: Target::default(),
-            conversation: FlagIds::default(),
-        };
+        let set = set(vec![kv("conversation.start_local=true")]);
         rt.block_on(set.run(&mut ctx, vec![handle])).unwrap();
     }
 
@@ -231,15 +219,12 @@ fn set_in_conversation_twice_records_one_delta() {
 fn set_in_multiple_conversations() {
     let id1 = make_id(1000);
     let id2 = make_id(2000);
-    let (mut ctx, _tmp) = setup(vec![kv("conversation.start_local=true")], &[id1, id2]);
+    let (mut ctx, _tmp) = setup(&[id1, id2]);
     let rt = ctx.handle().clone();
 
     let h1 = ctx.workspace.acquire_conversation(&id1).unwrap();
     let h2 = ctx.workspace.acquire_conversation(&id2).unwrap();
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
+    let set = set(vec![kv("conversation.start_local=true")]);
     rt.block_on(set.run(&mut ctx, vec![h1, h2])).unwrap();
 
     for id in [id1, id2] {
@@ -252,17 +237,14 @@ fn set_in_multiple_conversations() {
 
 #[test]
 fn set_in_workspace_file() {
-    let (mut ctx, tmp) = setup(vec![kv("conversation.start_local=true")], &[]);
+    let (mut ctx, tmp) = setup(&[]);
     let rt = ctx.handle().clone();
 
     // ConfigLoader expects a file to exist.
     let config_path = tmp.path().join(".jp/config.toml");
     fs::write(&config_path, "").unwrap();
 
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
+    let set = set(vec![kv("conversation.start_local=true")]);
     rt.block_on(set.run(&mut ctx, vec![])).unwrap();
 
     let content = fs::read_to_string(config_path).unwrap();
@@ -274,22 +256,16 @@ fn set_in_workspace_file() {
 
 #[test]
 fn set_multiple_values_in_file() {
-    let (mut ctx, tmp) = setup(
-        vec![
-            kv("conversation.start_local=true"),
-            kv("conversation.default_id=last"),
-        ],
-        &[],
-    );
+    let (mut ctx, tmp) = setup(&[]);
     let rt = ctx.handle().clone();
 
     let config_path = tmp.path().join(".jp/config.toml");
     fs::write(&config_path, "").unwrap();
 
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
+    let set = set(vec![
+        kv("conversation.start_local=true"),
+        kv("conversation.default_id=last"),
+    ]);
     rt.block_on(set.run(&mut ctx, vec![])).unwrap();
 
     let content = fs::read_to_string(config_path).unwrap();
@@ -307,14 +283,11 @@ fn set_from_toml_file_into_conversation() {
     let cfg_file = tmp_cfg.path().join("profile.toml");
     fs::write(&cfg_file, "[conversation]\nstart_local = true\n").unwrap();
 
-    let (mut ctx, _tmp) = setup(vec![KeyValueOrPath::Path(cfg_file)], &[id]);
+    let (mut ctx, _tmp) = setup(&[id]);
     let rt = ctx.handle().clone();
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
+    let set = set(vec![KeyValueOrPath::Path(cfg_file)]);
     rt.block_on(set.run(&mut ctx, vec![handle])).unwrap();
 
     let handle = ctx.workspace.acquire_conversation(&id).unwrap();
@@ -324,21 +297,8 @@ fn set_from_toml_file_into_conversation() {
 }
 
 #[test]
-fn set_errors_without_cfg_args() {
-    let (mut ctx, _tmp) = setup(vec![], &[]);
-    let rt = ctx.handle().clone();
-
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
-    let result = rt.block_on(set.run(&mut ctx, vec![]));
-    assert!(result.is_err());
-}
-
-#[test]
 fn set_in_file_preserves_existing_formatting() {
-    let (mut ctx, tmp) = setup(vec![kv("conversation.default_id=ask")], &[]);
+    let (mut ctx, tmp) = setup(&[]);
     let rt = ctx.handle().clone();
 
     let config_path = tmp.path().join(".jp/config.toml");
@@ -357,10 +317,7 @@ fn set_in_file_preserves_existing_formatting() {
     "#};
     fs::write(&config_path, original).unwrap();
 
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
+    let set = set(vec![kv("conversation.default_id=ask")]);
     rt.block_on(set.run(&mut ctx, vec![])).unwrap();
 
     let content = fs::read_to_string(&config_path).unwrap();
@@ -391,7 +348,7 @@ fn set_in_file_preserves_existing_formatting() {
 /// the file as they were.
 #[test]
 fn set_auth_chain_in_file_preserves_the_rest_of_the_file() {
-    let (mut ctx, tmp) = setup(vec![kv("providers.llm.anthropic.auth=sub:default")], &[]);
+    let (mut ctx, tmp) = setup(&[]);
     let rt = ctx.handle().clone();
 
     let config_path = tmp.path().join(".jp/config.toml");
@@ -406,10 +363,7 @@ fn set_auth_chain_in_file_preserves_the_rest_of_the_file() {
     "#};
     fs::write(&config_path, original).unwrap();
 
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
+    let set = set(vec![kv("providers.llm.anthropic.auth=sub:default")]);
     rt.block_on(set.run(&mut ctx, vec![])).unwrap();
 
     assert_eq!(
@@ -516,7 +470,7 @@ fn write_user_global_rejects_a_file_in_place_of_the_directory() {
 #[test]
 #[serial(env_vars)]
 fn set_user_global_inside_a_workspace_creates_the_file() {
-    let (mut ctx, tmp) = setup(vec![kv("providers.llm.anthropic.auth=sub:default")], &[]);
+    let (mut ctx, tmp) = setup(&[]);
     let rt = ctx.handle().clone();
     let global = tmp.path().join("global");
     let _global = EnvVarGuard::set("JP_GLOBAL_CONFIG_DIR", global.as_str());
@@ -528,7 +482,7 @@ fn set_user_global_inside_a_workspace_creates_the_file() {
             user_global: true,
             ..Target::default()
         },
-        conversation: FlagIds::default(),
+        ..set(vec![kv("providers.llm.anthropic.auth=sub:default")])
     };
     rt.block_on(set.run(&mut ctx, vec![])).unwrap();
 
@@ -546,7 +500,7 @@ fn config_set(file_target: Target) -> Config {
     Config {
         command: Commands::Set(Set {
             file_target,
-            conversation: FlagIds::default(),
+            ..set(vec![kv("conversation.start_local=true")])
         }),
     }
 }
@@ -576,12 +530,64 @@ fn only_user_global_set_runs_with_or_without_a_workspace() {
     );
 }
 
+/// What the values parsed from `args` set, applied to nothing.
+fn values_of(args: &[&str]) -> PartialAppConfig {
+    let set = parse_args::<Set>(args).unwrap();
+    build_partial_from_cfg_args(&set.values, &PartialAppConfig::default(), None, None).unwrap()
+}
+
+#[test]
+fn values_are_the_positional_arguments() {
+    let partial = values_of(&[
+        "--user-global",
+        "providers.llm.anthropic.auth=sub:default,api_key",
+        "conversation.start_local=true",
+    ]);
+
+    assert_eq!(
+        partial.providers.llm.anthropic.auth,
+        Some(vec![
+            "sub:default".parse().unwrap(),
+            "api_key".parse().unwrap()
+        ])
+    );
+    assert_eq!(partial.conversation.start_local, Some(true));
+}
+
+/// A value written after a bare `--id` is a value to write, and `--id` opens
+/// the picker; it is not read as a picker filter.
+#[test]
+fn a_value_after_a_bare_id_is_a_value() {
+    let set = parse_args::<Set>(&[
+        "--id",
+        "conversation.start_local=true",
+        "conversation.default_id=last",
+    ])
+    .unwrap();
+
+    assert_eq!(set.values.len(), 2);
+    assert!(set.conversation_load_request().targets.is_some());
+}
+
+#[test]
+fn a_value_is_required() {
+    let error = parse_args::<Set>(&["--user-global"]).unwrap_err();
+
+    assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+}
+
+/// A reset keyword names a point in a conversation's history, not a value a
+/// file or delta can hold.
+#[test]
+fn a_reset_keyword_is_not_a_value() {
+    let error = parse_args::<Set>(&["NONE"]).unwrap_err();
+
+    assert_eq!(error.kind(), ErrorKind::ValueValidation);
+}
+
 #[test]
 fn load_request_none_when_no_ids() {
-    let set = Set {
-        file_target: Target::default(),
-        conversation: FlagIds::default(),
-    };
+    let set = set(vec![kv("conversation.start_local=true")]);
     let req = set.conversation_load_request();
     assert!(req.targets.is_none());
 }
@@ -589,8 +595,8 @@ fn load_request_none_when_no_ids() {
 #[test]
 fn load_request_explicit_when_ids_present() {
     let set = Set {
-        file_target: Target::default(),
         conversation: FlagIds::from_targets(vec![ConversationTarget::Recent]),
+        ..set(vec![kv("conversation.start_local=true")])
     };
     let req = set.conversation_load_request();
     assert!(req.targets.is_some());

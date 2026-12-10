@@ -30,7 +30,7 @@ use clap::{
 pub(crate) use self::spelling::Spelling;
 use self::{flag::Parsed, spelling::attach_from_end_values};
 use crate::{
-    CliFormat, KeyValueOrPath,
+    CfgKeyword, CliFormat, KeyValueOrPath,
     cmd::{Commands, workspace::target::WorkspaceTarget},
     logging::LogFormat,
 };
@@ -278,8 +278,9 @@ impl RootOpts {
 #[derive(Debug)]
 pub(crate) struct Globals {
     /// `--cfg` values, in the order given.
+    ///
+    /// `--no-cfg` reads as a leading `NONE` keyword, which it is shorthand for.
     pub(crate) config: Vec<KeyValueOrPath>,
-    pub(crate) no_config: bool,
     /// How many times `-v` was given.
     pub(crate) verbose: u8,
     pub(crate) quiet: bool,
@@ -298,7 +299,6 @@ impl Default for Globals {
     fn default() -> Self {
         Self {
             config: vec![],
-            no_config: false,
             verbose: 0,
             quiet: false,
             no_interactive: false,
@@ -500,11 +500,15 @@ impl Globals {
     }
 
     fn from_matches(matches: &ArgMatches) -> Self {
+        let no_config = matches
+            .get_flag("no_config")
+            .then_some(KeyValueOrPath::Keyword(CfgKeyword::None));
+
         Self {
-            config: matches
-                .get_many("config")
-                .map_or_default(|values| values.cloned().collect()),
-            no_config: matches.get_flag("no_config"),
+            config: no_config
+                .into_iter()
+                .chain(matches.get_many("config").into_iter().flatten().cloned())
+                .collect(),
             verbose: matches.get_count("verbose"),
             quiet: matches.get_flag("quiet"),
             no_interactive: matches.get_flag("no_interactive"),

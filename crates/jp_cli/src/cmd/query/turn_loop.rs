@@ -295,7 +295,7 @@ async fn drive_turn(
         cfg.style.clone(),
         cfg.user.name.clone(),
         cfg.assistant.name.clone(),
-        Some(cfg.assistant.model.id.resolved().to_string()),
+        Some(cfg.assistant.model.id.resolved()?.to_string()),
     );
     let query_invocation = invocation;
     let mut tool_renderer = ToolRenderer::new(
@@ -1264,8 +1264,8 @@ async fn build_inquiry_backend(
     // second provider is constructed for it. Comparing against the assistant's
     // configured id (rather than the passed-in details) keeps a CLI model
     // override on the main request from being mistaken for an inquiry override.
-    let inquiry_model_id = inquiry_cfg.model.id.resolved();
-    let default_config = if inquiry_model_id == cfg.assistant.model.id.resolved() {
+    let inquiry_model_id = inquiry_cfg.model.id.resolved()?;
+    let default_config = if inquiry_model_id == cfg.assistant.model.id.resolved()? {
         providers.insert(model.id.provider, Arc::clone(&provider));
 
         InquiryConfig {

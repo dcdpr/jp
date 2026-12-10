@@ -389,10 +389,7 @@ pub(super) async fn login(directory: &Utf8Path) -> Result<AccountIdentity, Error
         .await
         .map_err(|source| io_error(Check::Login, source))?;
     if !status.success() {
-        return Err(Error::CommandFailed {
-            check: Check::Login,
-            status,
-        });
+        return Err(command_failed(Check::Login, status));
     }
     let output = run(Check::Authentication, Some(directory)).await?;
     validate_auth(&output, Login::Named(directory.to_owned()))
@@ -444,6 +441,20 @@ fn io_error(check: Check, source: io::Error) -> Error {
         return Error::NotInstalled;
     }
     Error::Io { check, source }
+}
+
+/// The exit status `cmd.exe` reports for a command it cannot find.
+const CMD_NOT_FOUND: i32 = 9009;
+
+/// Classify an adapter that ran and exited unsuccessfully.
+///
+/// On Windows the adapter's `.cmd` shim runs through `cmd.exe`, which starts
+/// even when the shim is missing and reports that with [`CMD_NOT_FOUND`].
+fn command_failed(check: Check, status: ExitStatus) -> Error {
+    if cfg!(windows) && status.code() == Some(CMD_NOT_FOUND) {
+        return Error::NotInstalled;
+    }
+    Error::CommandFailed { check, status }
 }
 
 fn qualify_versions(adapter: &[u8], claude: &[u8]) -> Result<(), Error> {
@@ -784,7 +795,7 @@ async fn read_output(mut command: Command, check: Check) -> Result<Vec<u8>, Erro
             && status.code() == Some(1)
             && from_slice::<AuthStatus>(&bytes).is_ok_and(|status| !status.logged_in);
         if !(status.success() || signed_out) {
-            return Err(Error::CommandFailed { check, status });
+            return Err(command_failed(check, status));
         }
         Ok(bytes)
     })

@@ -22,7 +22,7 @@ pub struct UserConfig {
     /// transcripts attribute each turn correctly even when teammates with
     /// different local configs continue the conversation.
     ///
-    /// Typically set in user-local config (run `jp init` for an interactive
+    /// Typically set in user-global config (run `jp init` for an interactive
     /// setup).
     /// When unset, transcripts fall back to a generic `"user"` label.
     pub name: Option<String>,

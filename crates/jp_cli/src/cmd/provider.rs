@@ -4,8 +4,11 @@
 //! named plainly (`anthropic`) and a future category can offer different
 //! commands.
 //!
-//! Credentials are user-global, so these commands bypass workspace discovery
-//! entirely, the same startup exception `jp init` uses.
+//! The credential store is user-global, so these commands run from any
+//! directory.
+//! The `auth` chain and the API keys `api_key_env` names are configuration like
+//! any other: inside a workspace, `list` reports the keys that workspace's
+//! configuration names.
 //! `list` and `logout` require no TTY; `login` reads its setup token from
 //! stdin, never from process arguments.
 
@@ -26,10 +29,10 @@ use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use comfy_table::{Cell, Row};
 use crossterm::style::{Color, Stylize as _};
 use jp_config::{
-    FillDefaults as _, PartialAppConfig, PartialConfig as _,
+    AppConfig,
     fs::user_data_dir,
     model::id::ProviderId,
-    providers::llm::{AuthEntry, PartialLlmProviderConfig},
+    providers::llm::{AuthEntry, LlmProviderConfig},
     types::api_key_env::ApiKeyEnv,
 };
 use jp_credentials::{
@@ -55,7 +58,6 @@ use crate::{
     cmd::{Error, Output},
     error::error_chain,
     output::print_table,
-    runtime::build_runtime,
 };
 
 /// `jp provider` subcommand group.
@@ -395,11 +397,16 @@ impl FromStr for AuthTarget {
 }
 
 impl Provider {
-    /// Run the command against the user-global credential store.
+    /// Run the command against the user-global credential store, with the run's
+    /// configuration.
     ///
-    /// Runs before workspace discovery.
     /// Runtime-owned logins are inspected without exposing their credentials.
-    pub(crate) fn run(&self, printer: &Printer, no_interactive: bool) -> Output {
+    pub(crate) async fn run(
+        &self,
+        printer: &Printer,
+        config: &AppConfig,
+        no_interactive: bool,
+    ) -> Output {
         let ProviderCmd::Llm(llm) = &self.command;
         let LlmCmd::Auth(auth) = &llm.command;
         if no_interactive
@@ -410,17 +417,14 @@ impl Provider {
             ));
         }
         let store = CredentialStore::file_default().map_err(|error| store_error(&error))?;
-        let runtime = build_runtime(None, "jp-provider-auth").map_err(Error::from)?;
-        runtime.block_on(async {
-            match &auth.command {
-                AuthCmd::Login(args) => args.run(&store, printer).await,
-                AuthCmd::List(args) => {
-                    args.run(&store, &configured_api_keys(printer), printer)
-                        .await
-                }
-                AuthCmd::Logout(args) => args.run(&store, printer).await,
+        match &auth.command {
+            AuthCmd::Login(args) => args.run(&store, printer).await,
+            AuthCmd::List(args) => {
+                let api_keys = configured_api_keys(&config.providers.llm);
+                args.run(&store, &api_keys, printer).await
             }
-        })
+            AuthCmd::Logout(args) => args.run(&store, printer).await,
+        }
     }
 }
 
@@ -451,13 +455,7 @@ impl Login {
         self.run_with_auth(store, printer, auth.as_ref(), user_data_dir().as_deref())
             .await?;
 
-        // An unreadable configuration cannot show the chain already selects
-        // this login, so the guidance is printed regardless.
-        let llm = read_llm_config().ok();
-        if let Some(hint) = selection_hint(self.target, &self.name, llm.as_ref()) {
-            printer.println(hint);
-        }
-
+        printer.println(selection_hint(self.target, &self.name));
         Ok(())
     }
 
@@ -1044,66 +1042,36 @@ impl List {
     }
 }
 
-/// Every API key the configuration names, as `(provider, name, variable)`.
-///
-/// An unreadable configuration yields nothing and reports why on stderr, so the
-/// stored credentials still list.
-fn configured_api_keys(printer: &Printer) -> Vec<(String, String, String)> {
-    match read_api_keys() {
-        Ok(keys) => keys,
-        Err(error) => {
-            printer.eprintln(format!(
-                "could not read the configured API keys, so only stored credentials are listed: \
-                 {error}"
-            ));
-            vec![]
-        }
-    }
-}
-
-/// Read `api_key_env` for every model provider that has one.
-///
-/// Reads the user-global config and the `.jp.toml` chain, but not a workspace's
-/// own config: the command runs before workspace discovery, since credentials
-/// are user-global.
-///
-/// Reads the partial rather than a built [`AppConfig`], so a validation error
-/// anywhere else in the config does not erase every row.
-///
-/// [`AppConfig`]: jp_config::AppConfig
-fn read_api_keys() -> Result<Vec<(String, String, String)>, crate::Error> {
-    let config = read_llm_config()?;
-
+/// Every API key `llm` names, as `(provider, name, variable)`.
+fn configured_api_keys(llm: &LlmProviderConfig) -> Vec<(String, String, String)> {
     // `llamacpp` and `ollama` are absent: they are reached over a local socket
     // and have no key to name.
     let keys = [
-        (ProviderId::Anthropic, config.anthropic.api_key_env),
-        (ProviderId::Cerebras, config.cerebras.api_key_env),
-        (ProviderId::Deepseek, config.deepseek.api_key_env),
-        (ProviderId::Google, config.google.api_key_env),
-        (ProviderId::Openai, config.openai.api_key_env),
-        (ProviderId::Openrouter, config.openrouter.api_key_env),
-        (ProviderId::Vllm, config.vllm.api_key_env),
+        (ProviderId::Anthropic, &llm.anthropic.api_key_env),
+        (ProviderId::Cerebras, &llm.cerebras.api_key_env),
+        (ProviderId::Deepseek, &llm.deepseek.api_key_env),
+        (ProviderId::Google, &llm.google.api_key_env),
+        (ProviderId::Openai, &llm.openai.api_key_env),
+        (ProviderId::Openrouter, &llm.openrouter.api_key_env),
+        (ProviderId::Vllm, &llm.vllm.api_key_env),
     ];
 
-    Ok(keys
-        .into_iter()
-        .filter_map(|(provider, env)| Some((provider, env?)))
+    keys.into_iter()
         .flat_map(|(provider, env)| {
             let target = provider.to_string();
 
             match env {
                 // Named for the chain entry that selects it.
-                ApiKeyEnv::One(variable) => vec![(target, "api_key".to_owned(), variable)],
+                ApiKeyEnv::One(variable) => vec![(target, "api_key".to_owned(), variable.clone())],
 
                 // One key read from several places: a row per variable, in
                 // the order they are tried, so the table shows which is set.
                 ApiKeyEnv::FirstOf(variables) => variables
-                    .into_iter()
-                    .map(|variable| (target.clone(), "api_key".to_owned(), variable))
+                    .iter()
+                    .map(|variable| (target.clone(), "api_key".to_owned(), variable.clone()))
                     .collect(),
                 ApiKeyEnv::Many(keys) => keys
-                    .into_iter()
+                    .iter()
                     .flat_map(|(name, variables)| {
                         variables
                             .as_slice()
@@ -1114,60 +1082,22 @@ fn read_api_keys() -> Result<Vec<(String, String, String)>, crate::Error> {
                     .collect(),
             }
         })
-        .collect())
-}
-
-/// Read the model provider configuration, with defaults filled in.
-///
-/// Reads the user-global config and the `.jp.toml` chain, but not a workspace's
-/// own config: credential commands run before workspace discovery.
-fn read_llm_config() -> Result<PartialLlmProviderConfig, crate::Error> {
-    let cwd = env::current_dir().map_err(|error| {
-        crate::Error::CliConfig(format!("cannot read the current directory: {error}"))
-    })?;
-    let cwd = Utf8PathBuf::from_path_buf(cwd).map_err(|path| {
-        crate::Error::CliConfig(format!("path is not UTF-8: {}", path.display()))
-    })?;
-
-    let partial = crate::load_base_partial(None, cwd)?;
-    let defaults = PartialAppConfig::default_values(&())
-        .map_err(|error| crate::Error::CliConfig(error.to_string()))?
-        .unwrap_or_default();
-
-    Ok(partial.fill_from(defaults).providers.llm)
+        .collect()
 }
 
 /// Where selecting a credential through the `auth` chain is described.
 const AUTH_GUIDE: &str = "https://jp.computer/help/auth";
 
-/// How to route requests through the subscription a login registered.
+/// How to route requests through the subscription a login registered as `name`.
 ///
-/// Returns `None` when `llm` shows the `auth` chain already names the
-/// subscription.
-/// Without a configuration to check, the guidance is always returned.
-fn selection_hint(
-    target: AuthTarget,
-    name: &str,
-    llm: Option<&PartialLlmProviderConfig>,
-) -> Option<String> {
-    let chain = match (target.provider, llm) {
-        (ProviderId::Anthropic, Some(llm)) => llm.anthropic.auth.as_deref(),
-        (ProviderId::Openai, Some(llm)) => llm.openai.auth.as_deref(),
-        _ => None,
-    };
-
-    let named = chain.into_iter().flatten().any(|entry| match entry {
-        AuthEntry::Subscription(Some(entry)) | AuthEntry::Named(entry) => entry == name,
-        AuthEntry::ApiKey(_) | AuthEntry::Subscription(None) => false,
-    });
-    if named {
-        return None;
-    }
-
-    Some(format!(
+/// The `auth` chain a request uses depends on the workspace and the
+/// conversation it runs in, so a login cannot tell whether any chain already
+/// names the subscription, and always says how.
+fn selection_hint(target: AuthTarget, name: &str) -> String {
+    format!(
         "\nTo configure:\n1. see {AUTH_GUIDE}\n2. this conversation: `--auth=sub:{name}`\n3. \
          config:\n\n```toml\n[providers.llm.{target}]\nauth = [\"sub:{name}\"]\n```"
-    ))
+    )
 }
 
 impl Logout {

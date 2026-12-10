@@ -684,7 +684,50 @@ impl Validator for AppConfig {
         self.assistant.validate()?;
         self.conversation.validate()?;
         self.providers.validate()?;
+        reject_model_blocks_without_id(self)?;
         reject_locked_off_tool_choice(self)
+    }
+}
+
+/// Reject a model block, other than the assistant's, that names no model.
+///
+/// The assistant's model may stay unset until a query needs it, but a block
+/// such as `conversation.title.generate.model` exists only to name a model, and
+/// one that names none is a mistake in the file that wrote it.
+fn reject_model_blocks_without_id(config: &AppConfig) -> Result<(), ConfigError> {
+    let compaction = config
+        .conversation
+        .compaction
+        .rules
+        .iter()
+        .filter_map(|rule| rule.summary.as_ref()?.model.as_ref())
+        .map(|model| ("conversation.compaction.rules[].summary.model", model));
+
+    let blocks = [
+        (
+            "conversation.title.generate.model",
+            config.conversation.title.generate.model.as_ref(),
+        ),
+        (
+            "conversation.turn_summary.generate.model",
+            config.conversation.turn_summary.generate.model.as_ref(),
+        ),
+        (
+            "style.reasoning.summary_model",
+            config.style.reasoning.summary_model.as_ref(),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, model)| Some((key, model?)));
+
+    match blocks
+        .chain(compaction)
+        .find(|(_, model)| model.id.get().is_none())
+    {
+        Some((key, _)) => {
+            Err(HandlerError::new(format!("{key} names no model: set {key}.id")).into())
+        }
+        None => Ok(()),
     }
 }
 

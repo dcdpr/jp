@@ -507,6 +507,7 @@ fn inquiry_inheritance_survives_a_partial_round_trip() {
             .model
             .id
             .resolved()
+            .unwrap()
             .name
             .as_ref(),
         "first-model",
@@ -533,6 +534,7 @@ fn inquiry_inheritance_survives_a_partial_round_trip() {
             .model
             .id
             .resolved()
+            .unwrap()
             .name
             .as_ref(),
         "second-model",
@@ -602,6 +604,7 @@ fn inquiry_model_survives_an_aliased_assistant_layer() {
             .model
             .id
             .resolved()
+            .unwrap()
             .to_string(),
         "anthropic/claude-haiku-4-5",
         "the inquiry keeps its own model, provider included"
@@ -654,12 +657,13 @@ fn an_inquiry_model_keeps_its_provider_when_the_assistant_changes_provider() {
             .model
             .id
             .resolved()
+            .unwrap()
             .to_string(),
         "anthropic/claude-haiku-4-5",
         "the inquiry keeps the provider its own model needs"
     );
     assert_eq!(
-        config.assistant.model.id.resolved().to_string(),
+        config.assistant.model.id.resolved().unwrap().to_string(),
         "openai/gpt-5.6-sol",
         "and the assistant moves to the model its alias names"
     );
@@ -701,12 +705,13 @@ fn a_half_written_inquiry_model_id_inherits_from_an_aliased_assistant() {
             .model
             .id
             .resolved()
+            .unwrap()
             .to_string(),
         "anthropic/claude-haiku-4-5",
         "the inquiry keeps its own name and inherits the assistant's provider"
     );
     assert_eq!(
-        config.assistant.model.id.resolved().to_string(),
+        config.assistant.model.id.resolved().unwrap().to_string(),
         "anthropic/claude-opus-5",
         "and the assistant keeps the model its alias names"
     );
@@ -1534,6 +1539,7 @@ fn build_resolves_the_reasoning_summary_model_alias() {
             "ollama/llama3.2:3b"
                 .parse::<ModelIdOrAliasConfig>()
                 .unwrap()
+                .into()
         )
     );
 }
@@ -1583,14 +1589,41 @@ fn build_resolves_aliases() {
     let config = build(partial).expect("valid config");
 
     assert!(
-        matches!(&config.assistant.model.id, ModelIdOrAliasConfig::Id(_)),
+        matches!(
+            config.assistant.model.id.get(),
+            Some(ModelIdOrAliasConfig::Id(_))
+        ),
         "expected Id variant after build, got: {:?}",
         config.assistant.model.id
     );
 
-    let resolved = config.assistant.model.id.resolved();
+    let resolved = config.assistant.model.id.resolved().unwrap();
     assert_eq!(resolved.provider, ProviderId::Anthropic);
     assert_eq!(resolved.name.to_string(), "claude-haiku-4-5");
+}
+
+/// A model block other than the assistant's exists to name a model, so one that
+/// names none is rejected rather than left for a query to trip over.
+#[test]
+fn a_title_model_without_an_id_is_rejected() {
+    let mut partial = PartialAppConfig::new_test();
+    partial
+        .assign(
+            KvAssignment::try_from_cli(
+                "conversation.title.generate.model.parameters.max_tokens",
+                "10",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+    let error = util::build(partial).unwrap_err().to_string();
+
+    assert_eq!(
+        error,
+        "conversation.title.generate.model names no model: set \
+         conversation.title.generate.model.id"
+    );
 }
 
 #[test]
@@ -1620,7 +1653,7 @@ fn build_resolves_chained_aliases() {
 
     let config = build(partial).expect("valid config");
 
-    let resolved = config.assistant.model.id.resolved();
+    let resolved = config.assistant.model.id.resolved().unwrap();
     assert_eq!(resolved.provider, ProviderId::Anthropic);
     assert_eq!(resolved.name.to_string(), "claude-opus-4");
 }

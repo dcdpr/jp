@@ -22,7 +22,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::NamedUtf8TempFile;
 use chrono::{DateTime, TimeDelta, Utc};
 use jp_config::{
-    AppConfig,
+    AppConfig, PartialAppConfig,
     interrupt::{StreamingInterruptAction, ToolInterruptAction},
     plugins::PluginsConfig,
     util::{build, list_configs_in_load_path},
@@ -80,7 +80,7 @@ use crate::{
         },
         last_request_id, resolve_new_title, turn_answer, turn_structured_data,
     },
-    config_pipeline::{ConfigPipeline, build_partial_over, config_search_roots},
+    config_pipeline::{ConfigPipeline, config_search_roots},
     ctx::McpServerScope,
     editor::{draft_query_text, draft_revision, report_editor_failure},
     output::background_notice_sink,
@@ -357,9 +357,7 @@ fn config_value(config: &AppConfig) -> Result<Value, String> {
 
 /// Read the configuration again, the way this run read it at startup.
 ///
-/// The files layer (every config file and its `extends` chain, plus the
-/// environment) is read from disk, and `overrides` is the invocation's `--cfg`
-/// list.
+/// `overrides` is the invocation's `--cfg` list.
 /// No conversation layer: a plugin run has no conversation to take one from.
 fn reload_config(
     overrides: &[KeyValueOrPath],
@@ -367,8 +365,31 @@ fn reload_config(
     fs: Option<&FsStorageBackend>,
     cwd: &Utf8Path,
 ) -> Result<Value, String> {
+    config_value(&resolve_request_config(
+        overrides, workspace, fs, cwd, None,
+    )?)
+}
+
+/// A conversation's own configuration layer, and the paths it explicitly
+/// clears.
+type ConversationLayer = (PartialAppConfig, Vec<String>);
+
+/// Resolve a configuration through the config pipeline, as a `jp` run does.
+///
+/// The files layer (every config file and its `extends` chain, plus the
+/// environment) is read from disk, `conversation` is layered over it when
+/// given, and `overrides` is applied on top.
+/// A reset point in `overrides` discards the conversation's layer, as it does
+/// for a `jp` run.
+fn resolve_request_config(
+    overrides: &[KeyValueOrPath],
+    workspace: &Workspace,
+    fs: Option<&FsStorageBackend>,
+    cwd: &Utf8Path,
+    conversation: Option<ConversationLayer>,
+) -> Result<AppConfig, String> {
     let pipeline = ConfigPipeline::new(overrides, Some(workspace), fs, || {
-        crate::load_base_partial(fs, cwd.to_owned())
+        crate::load_base_partial(fs, cwd)
     })
     .map_err(|error| {
         format!(
@@ -377,7 +398,12 @@ fn reload_config(
         )
     })?;
 
-    let mut partial = pipeline.partial_without_conversation().map_err(|error| {
+    let conversation = conversation.filter(|_| pipeline.config_reset().is_none());
+    let mut partial = match conversation {
+        Some((config, unsets)) => pipeline.partial_with_conversation(config, &unsets),
+        None => pipeline.partial_without_conversation(),
+    }
+    .map_err(|error| {
         format!(
             "failed to apply the configuration arguments: {}",
             error_chain(&error)
@@ -388,14 +414,20 @@ fn reload_config(
     // not part of the configuration the run ended up with.
     partial.conversation.default_id.take();
 
-    let config = build(partial).map_err(|error| {
+    build(partial).map_err(|error| {
         format!(
             "the resolved configuration is invalid: {}",
             error_chain(&error)
         )
-    })?;
+    })
+}
 
-    config_value(&config)
+/// Parse the `--cfg` arguments a plugin's request names.
+fn parse_cfg(cfg: &[String]) -> Result<Vec<KeyValueOrPath>, String> {
+    cfg.iter()
+        .map(|arg| arg.parse::<KeyValueOrPath>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("invalid configuration argument: {error}"))
 }
 
 /// Run a plugin binary, handling the full protocol lifecycle.
@@ -905,7 +937,7 @@ async fn message_loop(
             // context, which `handle_request` is not given.
             PluginToHost::ReadConfig(request) if request.reload => {
                 let reloaded = reload_config(
-                    &crate::effective_cfg_overrides(&ctx.term.args),
+                    &ctx.term.args.config,
                     &ctx.workspace,
                     ctx.fs_backend.as_deref(),
                     ctx.exec.config_cwd(),
@@ -1105,7 +1137,7 @@ async fn run_query(
 
     debug!(
         conversation = %lock.id(),
-        model = %config.assistant.model.id.resolved(),
+        model = ?config.assistant.model.id.resolved().ok().map(ToString::to_string),
         "Running a delegated query.",
     );
 
@@ -1357,73 +1389,42 @@ fn completed(
 
 /// The configuration an existing conversation's next turn runs under.
 ///
-/// The conversation's own configuration with any named `cfg` layered over it.
-/// With nothing named, this is what the stream already resolves to.
-///
-/// The base layer is the one frozen when the conversation was created, so edits
-/// to config files since then are not picked up.
-/// Layering stored deltas over freshly read files needs the config pipeline,
-/// which belongs with the caller that owns startup.
+/// The conversation's own configuration over the files layer read fresh, with
+/// any named `cfg` on top: what `jp query` resolves for the same conversation.
 fn conversation_config(
     ctx: &Ctx,
     lock: &ConversationLock,
     cfg: &[String],
 ) -> Result<AppConfig, String> {
-    let stored = lock
-        .events()
+    let events = lock.events();
+    let layer = events
         .config()
+        .and_then(|config| Ok((config.to_partial(), events.config_unsets()?)))
         .map_err(|error| format!("the conversation's config is invalid: {error}"))?;
 
-    if cfg.is_empty() {
-        return Ok(stored);
-    }
-
-    let args = cfg
-        .iter()
-        .map(|arg| arg.parse::<KeyValueOrPath>())
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("invalid configuration argument: {error}"))?;
-
-    let partial = build_partial_over(
-        stored.to_partial(),
-        &args,
-        Some(&ctx.workspace),
+    resolve_request_config(
+        &parse_cfg(cfg)?,
+        &ctx.workspace,
         ctx.fs_backend.as_deref(),
+        ctx.exec.config_cwd(),
+        Some(layer),
     )
-    .map_err(|error| error.to_string())?;
-
-    jp_config::util::build(partial)
-        .map_err(|error| format!("the resolved configuration is invalid: {error}"))
 }
 
 /// The configuration a conversation created by a query starts from.
 ///
-/// The files layer, every config file and its `extends` chain plus the
-/// environment, read fresh, with the named configurations on top.
+/// The files layer read fresh, with the named configurations on top.
 /// A host that stays up for hours should start a conversation from the
 /// configuration as it is now, not as it was when the process booted.
 fn new_conversation_config(ctx: &Ctx, cfg: &[String]) -> Result<Arc<AppConfig>, String> {
-    let base =
-        crate::load_base_partial(ctx.fs_backend.as_deref(), ctx.exec.config_cwd().to_owned())
-            .map_err(|error| {
-                format!(
-                    "failed to read the workspace configuration: {}",
-                    error_chain(&error)
-                )
-            })?;
-
-    let args = cfg
-        .iter()
-        .map(|arg| arg.parse::<KeyValueOrPath>())
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("invalid configuration argument: {error}"))?;
-
-    let partial = build_partial_over(base, &args, Some(&ctx.workspace), ctx.fs_backend.as_deref())
-        .map_err(|error| error.to_string())?;
-
-    jp_config::util::build(partial)
-        .map(Arc::new)
-        .map_err(|error| format!("the resolved configuration is invalid: {error}"))
+    resolve_request_config(
+        &parse_cfg(cfg)?,
+        &ctx.workspace,
+        ctx.fs_backend.as_deref(),
+        ctx.exec.config_cwd(),
+        None,
+    )
+    .map(Arc::new)
 }
 
 /// Collect what the turn needs, which is the only part that needs the context.

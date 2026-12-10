@@ -87,7 +87,7 @@ impl Query {
         mut turn_interrupt: TurnInterrupt,
         mut interrupts: TurnInterrupts,
     ) -> Result<TurnEnding> {
-        let model_id = cfg.assistant.model.id.resolved();
+        let model_id = cfg.assistant.model.id.resolved()?;
 
         debug!(model = %model_id, "Fetching model details.");
 
@@ -392,7 +392,7 @@ impl TurnInputs {
         // messages, etc.) before sending the stream to the provider.
         lock.as_mut().update_events(ConversationStream::sanitize);
 
-        let provider_id = cfg.assistant.model.id.resolved().provider;
+        let provider_id = cfg.assistant.model.id.resolved()?.provider;
         let provider = self.providers.provider(provider_id, &cfg.providers.llm)?;
 
         Query::run_turn(

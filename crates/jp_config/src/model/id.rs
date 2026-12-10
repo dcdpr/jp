@@ -77,6 +77,16 @@ impl PartialConfigDelta for PartialModelIdOrAliasConfig {
             (_, next) => next,
         }
     }
+
+    fn delta_with_unsets(&self, next: Self, prefix: &str, unsets: &mut Vec<String>) -> Self {
+        // A cleared id is an empty one, which merging reads as "no change".
+        if !self.is_empty() && next.is_empty() {
+            unsets.push(prefix.to_owned());
+            return Self::empty();
+        }
+
+        self.delta(next)
+    }
 }
 
 impl FillDefaults for PartialModelIdOrAliasConfig {
@@ -203,6 +213,115 @@ impl ModelIdOrAliasConfig {
         Ok(())
     }
 }
+
+/// A model ID or alias that the configuration may leave unset.
+///
+/// Configured the same way as a [`ModelIdOrAliasConfig`]: its partial form is a
+/// [`PartialModelIdOrAliasConfig`], and a partial that names nothing finalizes
+/// to an unset model rather than failing.
+/// Code that needs the model asks for it with [`Self::resolved`], which reports
+/// a missing one as [`MissingModelError`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OptionalModelIdConfig(Option<ModelIdOrAliasConfig>);
+
+/// The partial form of [`OptionalModelIdConfig`], under the name the `Config`
+/// derive of a struct holding one refers to it by.
+pub type PartialOptionalModelIdConfig = PartialModelIdOrAliasConfig;
+
+impl OptionalModelIdConfig {
+    /// The configured model ID or alias, if one is set.
+    #[must_use]
+    pub const fn get(&self) -> Option<&ModelIdOrAliasConfig> {
+        self.0.as_ref()
+    }
+
+    /// The resolved model ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MissingModelError`] when no model is set.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the model ID is an unresolved alias, as
+    /// [`ModelIdOrAliasConfig::resolved`] does.
+    pub fn resolved(&self) -> Result<&ModelIdConfig, MissingModelError> {
+        self.0
+            .as_ref()
+            .map(ModelIdOrAliasConfig::resolved)
+            .ok_or(MissingModelError)
+    }
+
+    /// Resolve an alias in place using the alias map.
+    ///
+    /// A no-op for an unset model and for a model ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the alias cannot be resolved.
+    pub fn resolve_in_place(
+        &mut self,
+        aliases: &IndexMap<String, ModelIdOrAliasConfig>,
+    ) -> Result<(), ModelIdConfigError> {
+        self.0
+            .as_mut()
+            .map_or(Ok(()), |id| id.resolve_in_place(aliases))
+    }
+}
+
+impl From<ModelIdOrAliasConfig> for OptionalModelIdConfig {
+    fn from(id: ModelIdOrAliasConfig) -> Self {
+        Self(Some(id))
+    }
+}
+
+impl From<ModelIdConfig> for OptionalModelIdConfig {
+    fn from(id: ModelIdConfig) -> Self {
+        Self(Some(ModelIdOrAliasConfig::Id(id)))
+    }
+}
+
+impl Config for OptionalModelIdConfig {
+    type Partial = PartialModelIdOrAliasConfig;
+
+    fn from_partial(
+        partial: Self::Partial,
+        fields: Vec<String>,
+    ) -> Result<Self, schematic::ConfigError> {
+        if partial.is_empty() {
+            return Ok(Self(None));
+        }
+
+        ModelIdOrAliasConfig::from_partial(partial, fields).map(|id| Self(Some(id)))
+    }
+
+    fn settings() -> schematic::ConfigSettingMap {
+        ModelIdOrAliasConfig::settings()
+    }
+}
+
+impl Schematic for OptionalModelIdConfig {
+    fn schema_name() -> Option<String> {
+        ModelIdOrAliasConfig::schema_name()
+    }
+
+    fn build_schema(schema: schematic::SchemaBuilder) -> schematic::Schema {
+        ModelIdOrAliasConfig::build_schema(schema)
+    }
+}
+
+impl ToPartial for OptionalModelIdConfig {
+    fn to_partial(&self) -> Self::Partial {
+        self.0
+            .as_ref()
+            .map_or_else(Self::Partial::empty, ToPartial::to_partial)
+    }
+}
+
+/// No configuration layer names a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("no model is configured: set `assistant.model.id`")]
+pub struct MissingModelError;
 
 impl PartialModelIdOrAliasConfig {
     /// Resolve to a [`PartialModelIdConfig`] using a partial alias map.

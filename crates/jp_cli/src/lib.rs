@@ -31,7 +31,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf, absolute_utf8};
 use cmd::Commands;
 use crossterm::terminal;
 use ctx::{Ctx, IntoPartialAppConfig, recovery_backend};
@@ -50,7 +50,7 @@ use jp_inquire::prompt::TerminalPromptBackend;
 use jp_printer::{Chrome, OutputFormat, OutputWidth, Printer, RegionStyle};
 use jp_storage::backend::FsStorageBackend;
 use jp_term::table::{DetailRow, Details, details, details_markdown};
-use jp_workspace::{DEFAULT_STORAGE_DIR, Workspace};
+use jp_workspace::{ConversationHandle, DEFAULT_STORAGE_DIR, Workspace, session::Session};
 use relative_path::RelativePath;
 use serde_json::Value;
 use tracing::trace;
@@ -61,7 +61,7 @@ use crate::{
     bootstrap::WorkspaceRequirement,
     cli::flag::{ArgPrompts, Parsed},
     cmd::{plugin::help::print_root_section, target::resolve_request},
-    config_pipeline::{ConfigPipeline, ConfigReset, ConfigResetEvents, build_partial_over},
+    config_pipeline::{ConfigPipeline, ConfigReset, ConfigResetEvents},
     logging::{TracingGuard, configure_logging, logs_to_stderr},
     runtime::build_runtime,
     shutdown::{on_shutdown, until_shutdown},
@@ -408,29 +408,16 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     let requirement = cli.command.workspace_requirement();
     let (session, exec) = match requirement {
         // Nothing to resolve: `jp init` creates the workspace another command
-        // would need selected, and `jp provider` and `jp plugin` work on
-        // user-global credentials and plugins, so the consumers that assume a
-        // root — config loading, MCP and plugin child cwd, path parsing — do
-        // not run.
+        // would need selected, so the consumers that assume a root — config
+        // loading, MCP and plugin child cwd, path parsing — do not run.
         WorkspaceRequirement::None => {
-            let no_interactive = cli.globals.no_interactive;
-            let output = match cli.command {
-                Commands::Init(args) => args.run(&printer, no_interactive),
-                Commands::Provider(args) => args.run(&printer, no_interactive),
-                Commands::Plugin(args) => {
-                    let cfg = effective_cfg_overrides(&cli.globals);
-                    build_runtime(cli.root.threads, "jp-worker")?.block_on(args.run(
-                        &printer,
-                        stdin_interactive(no_interactive),
-                        &cfg,
-                    ))
-                }
-                _ => unreachable!(
-                    "`None` is declared by `jp init`, `jp provider`, and `jp plugin` alone"
-                ),
+            let Commands::Init(args) = cli.command else {
+                unreachable!("`None` is declared by `jp init` alone");
             };
 
-            return output.map_err(Into::into);
+            return args
+                .run(&printer, cli.globals.no_interactive)
+                .map_err(Into::into);
         }
 
         // `jp w` takes a workspace as its subject: it resolves its own target
@@ -508,10 +495,7 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
                 cli.globals.no_interactive,
             )?;
             let Some(exec) = exec else {
-                return cli
-                    .command
-                    .run_without_workspace(&printer, &cli.globals.config)
-                    .map_err(Into::into);
+                return run_without_workspace(cli, &printer, session.as_ref());
             };
 
             (session, exec)
@@ -535,27 +519,25 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     let (mut workspace, fs_backend) =
         load_workspace(&exec.root, cli.globals.persist, LoadIntent::Run)?;
 
+    let pipeline = ConfigPipeline::new(
+        &cli.globals.config,
+        Some(&workspace),
+        fs_backend.as_deref(),
+        || load_base_partial(fs_backend.as_deref(), exec.config_cwd()),
+    )?;
+
     // Held until the run ends, whichever way it ends, so the reports follow the
     // command's own output.
     let _store_reports = prepare_conversation_store(
         fs_backend.as_deref().filter(|_| workspace.persists()),
         recovery_backend(fs_backend.as_ref(), workspace.persists()),
-        exec.config_cwd(),
+        pipeline.base(),
         &printer,
     )?;
 
     // Populate the conversation index. This does NOT load the contents of
     // individual conversations, this is done lazily as needed.
     workspace.load_conversation_index();
-
-    // `--no-cfg` is shorthand for a leading `--cfg=NONE`, applied to config
-    // resolution only. `Globals.config` stays as the user typed it: commands
-    // re-consume the raw `--cfg` args (e.g. `config set` persists them), and
-    // must not see a synthetic reset keyword they'd have to reject
-    // ([RFD 038]).
-    //
-    // [RFD 038]: https://jp.computer/rfd/038
-    let cfg_overrides = effective_cfg_overrides(&cli.globals);
 
     let Resolved {
         command,
@@ -565,11 +547,9 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
         config_reset,
     } = resolve_config(
         cli.command,
-        || load_base_partial(fs_backend.as_deref(), exec.config_cwd().to_owned()),
-        &cfg_overrides,
-        &mut workspace,
+        &pipeline,
+        Some(&mut workspace),
         session.as_ref(),
-        fs_backend.as_deref(),
         stdin_interactive(cli.globals.no_interactive),
     )?;
     let config = Arc::new(config);
@@ -666,6 +646,31 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     cleanup_workspace_session_records();
 
     output.map_err(Into::into)
+}
+
+/// Run a command that declared [`WorkspaceRequirement::Optional`] from outside
+/// every workspace.
+///
+/// Its configuration goes through [`resolve_config`] as any run's does, with
+/// the layers that need a workspace absent.
+fn run_without_workspace(cli: Cli, printer: &Printer, session: Option<&Session>) -> Result<()> {
+    let cwd = absolute_utf8(".")?;
+    let pipeline = ConfigPipeline::new(&cli.globals.config, None, None, || {
+        load_base_partial(None, &cwd)
+    })?;
+    let Resolved {
+        command, config, ..
+    } = resolve_config(
+        cli.command,
+        &pipeline,
+        None,
+        session,
+        stdin_interactive(cli.globals.no_interactive),
+    )?;
+
+    build_runtime(cli.root.threads, "jp-worker")?
+        .block_on(command.run_without_workspace(printer, &config, &cli.globals))
+        .map_err(Into::into)
 }
 
 /// Drain background tasks at end of run, with interrupt-aware cancellation.
@@ -812,98 +817,56 @@ fn cli_config_error(error: Box<dyn std::error::Error + Send + Sync>) -> Error {
 
 /// Resolve the final [`AppConfig`] and conversation handles.
 ///
-/// Takes a loader for the base partial (the `files + env` layer) and runs the
-/// full config pipeline:
+/// Takes the run's [`ConfigPipeline`], which holds the files + env layer and
+/// the `--cfg` arguments, and finishes it:
 ///
-/// 1. Build the [`ConfigPipeline`], which invokes `load_base` unless a
-///    `--cfg=NONE` keyword skips implicit loading ([RFD 038]).
-/// 2. Extract `default_id` for conversation resolution (loading-time only).
-/// 3. Resolve conversation handles from the command's load request.
-/// 4. Merge per-conversation config layer.
-/// 5. Settle the command's arguments whose meaning depends on the
+/// 1. Extract `default_id` for conversation resolution (loading-time only).
+/// 2. Resolve conversation handles from the command's load request.
+/// 3. Merge per-conversation config layer.
+/// 4. Settle the command's arguments whose meaning depends on the
 ///    configuration, then apply its CLI flag overrides via
 ///    [`IntoPartialAppConfig`].
-/// 6. Consume `default_id` so it doesn't leak into the runtime config.
-/// 7. Build the final [`AppConfig`].
+/// 5. Consume `default_id` so it doesn't leak into the runtime config.
+/// 6. Build the final [`AppConfig`].
 ///
-/// Step 3 can open the conversation picker, which happens here rather than in
+/// Without a `workspace`, steps 1 to 3 are skipped: there is no conversation to
+/// resolve or take a layer from.
+///
+/// Step 2 can open the conversation picker, which happens here rather than in
 /// the command because the conversation it selects supplies a config layer.
-/// Step 5 can ask the user to confirm what an argument means, since that too
+/// Step 4 can ask the user to confirm what an argument means, since that too
 /// depends on the configuration.
 /// `interactive` decides whether either prompt is available; without it, a
 /// target that resolves to nothing fails with keyword help, and an argument
 /// that needs confirming is refused.
-///
-/// [RFD 038]: https://jp.computer/rfd/038
 pub(crate) fn resolve_config(
     command: Commands<Parsed>,
-    load_base: impl FnOnce() -> Result<PartialAppConfig>,
-    cfg_overrides: &[KeyValueOrPath],
-    workspace: &mut Workspace,
-    session: Option<&jp_workspace::session::Session>,
-    fs: Option<&FsStorageBackend>,
+    pipeline: &ConfigPipeline,
+    mut workspace: Option<&mut Workspace>,
+    session: Option<&Session>,
     interactive: bool,
 ) -> Result<Resolved> {
-    let pipeline = ConfigPipeline::new(cfg_overrides, Some(workspace), fs, load_base)?;
-
-    // Repair values for a stored conversation config that lost a required
-    // field to schema drift. The files + env layer rather than
-    // `partial_without_conversation`, so the repair does not depend on which
-    // `--cfg` flags this invocation happened to carry: a transient override
-    // would be written back into the conversation on its next save and stay
-    // there. Set before anything reads a conversation.
-    workspace.set_fallback_config(Arc::new(pipeline.base().clone()));
-
     // The effective reset point of this invocation, if any ([RFD 038]).
     let config_reset = pipeline.config_reset();
 
-    // Extract default_id — a loading-time concern consumed here, not
-    // propagated to the runtime config.
-    let default_id = pipeline
-        .partial_without_conversation()?
-        .conversation
-        .default_id
-        .unwrap_or_default();
-
-    let request = command.conversation_load_request();
-    let outcome = resolve_request(
-        &request,
-        workspace,
-        session,
-        default_id,
-        command.allows_new_from_picker(),
-        interactive,
-    )?;
-    let handles = outcome.handles;
-
-    // Phase 2: per-conversation layer.
-    //
-    // Skipped when this invocation contains a reset point: the reset discards
-    // everything accumulated before it — including this layer — and resolving
-    // the stream's current config can itself fail, which must not block the
-    // reset (recovering from broken conversation config is a reset use case,
-    // [RFD 038]).
-    let config_handle = request.config_conversation.and_then(|idx| handles.get(idx));
-    let conversation_partial = match config_handle {
-        Some(handle) if config_reset.is_none() => {
-            if let Err(error) = workspace.eager_load_conversation(handle) {
-                tracing::warn!(error = ?error, "Failed to eager-load conversation.");
-            }
-
-            Some(
-                command
-                    .apply_conversation_config(workspace, PartialAppConfig::default(), handle)
-                    .map_err(|error| Error::CliConfig(error.to_string()))?,
-            )
-        }
-        _ => None,
-    };
-
-    let mut partial = match conversation_partial {
-        Some((conversation_config, unsets)) => {
-            pipeline.partial_with_conversation(conversation_config, &unsets)?
-        }
-        None => pipeline.partial_without_conversation()?,
+    let ConversationLayer {
+        handles,
+        start_new,
+        mut partial,
+    } = match workspace.as_deref_mut() {
+        Some(workspace) => conversation_layer(
+            &command,
+            pipeline,
+            config_reset.is_some(),
+            workspace,
+            session,
+            interactive,
+        )?,
+        None => ConversationLayer {
+            handles: vec![],
+            start_new: false,
+            partial: pipeline.partial_without_conversation()?,
+        },
     };
 
     // Phase 3: CLI flag overrides.
@@ -916,7 +879,7 @@ pub(crate) fn resolve_config(
         .settle(&partial, &prompts)
         .map_err(cli_config_error)?;
     partial = command
-        .apply_cli_config(Some(workspace), partial, None)
+        .apply_cli_config(workspace.as_deref(), partial, None)
         .map_err(cli_config_error)?;
 
     // Consume default_id so it doesn't appear in the runtime config.
@@ -957,9 +920,96 @@ pub(crate) fn resolve_config(
         command,
         config,
         handles,
-        start_new: outcome.start_new,
+        start_new,
         config_reset,
     })
+}
+
+/// The conversations a command asked for, and the configuration with the
+/// conversation's own layer applied.
+struct ConversationLayer {
+    handles: Vec<ConversationHandle>,
+    start_new: bool,
+    partial: PartialAppConfig,
+}
+
+/// Resolve the conversations `command` asks for, and layer the configuration of
+/// the one it reads config from (steps 2 to 4 of [`resolve_config`]).
+///
+/// `reset` is whether this invocation carries a reset point, which discards the
+/// conversation's layer.
+fn conversation_layer(
+    command: &Commands<Parsed>,
+    pipeline: &ConfigPipeline,
+    reset: bool,
+    workspace: &mut Workspace,
+    session: Option<&Session>,
+    interactive: bool,
+) -> Result<ConversationLayer> {
+    // Repair values for a stored conversation config that lost a required
+    // field to schema drift. The files + env layer rather than
+    // `partial_without_conversation`, so the repair does not depend on which
+    // `--cfg` flags this invocation happened to carry: a transient override
+    // would be written back into the conversation on its next save and stay
+    // there. Set before anything reads a conversation.
+    workspace.set_fallback_config(Arc::new(pipeline.base().clone()));
+
+    // Extract default_id — a loading-time concern consumed here, not
+    // propagated to the runtime config.
+    let default_id = pipeline
+        .partial_without_conversation()?
+        .conversation
+        .default_id
+        .unwrap_or_default();
+
+    let request = command.conversation_load_request();
+    let outcome = resolve_request(
+        &request,
+        workspace,
+        session,
+        default_id,
+        command.allows_new_from_picker(),
+        interactive,
+    )?;
+    let handles = outcome.handles;
+
+    // Phase 2: per-conversation layer.
+    //
+    // Skipped when this invocation contains a reset point: the reset discards
+    // everything accumulated before it — including this layer — and resolving
+    // the stream's current config can itself fail, which must not block the
+    // reset (recovering from broken conversation config is a reset use case,
+    // [RFD 038]).
+    let config_handle = request.config_conversation.and_then(|idx| handles.get(idx));
+    let partial = match config_handle {
+        Some(handle) if !reset => {
+            let (config, unsets) = stored_layer(command, workspace, handle)?;
+            pipeline.partial_with_conversation(config, &unsets)?
+        }
+        _ => pipeline.partial_without_conversation()?,
+    };
+
+    Ok(ConversationLayer {
+        handles,
+        start_new: outcome.start_new,
+        partial,
+    })
+}
+
+/// The configuration layer of the conversation `handle` names, as `command`
+/// reads it, and the paths it explicitly clears.
+fn stored_layer(
+    command: &Commands<Parsed>,
+    workspace: &mut Workspace,
+    handle: &ConversationHandle,
+) -> Result<(PartialAppConfig, Vec<String>)> {
+    if let Err(error) = workspace.eager_load_conversation(handle) {
+        tracing::warn!(error = ?error, "Failed to eager-load conversation.");
+    }
+
+    command
+        .apply_conversation_config(workspace, PartialAppConfig::default(), handle)
+        .map_err(|error| Error::CliConfig(error.to_string()))
 }
 
 /// A command settled against its configuration, and what it runs with.
@@ -972,29 +1022,13 @@ pub(crate) struct Resolved {
     pub(crate) config: AppConfig,
 
     /// The conversations the command asked for.
-    pub(crate) handles: Vec<jp_workspace::ConversationHandle>,
+    pub(crate) handles: Vec<ConversationHandle>,
 
     /// Whether the user chose to start a new conversation from the picker.
     pub(crate) start_new: bool,
 
     /// The reset point this invocation records, if any.
     pub(crate) config_reset: Option<ConfigResetEvents>,
-}
-
-/// The `--cfg` directive list used for config resolution.
-///
-/// Prepends the `NONE` keyword when `--no-cfg` is set, without mutating
-/// [`Globals::config`]: the raw `--cfg` args are re-consumed by commands (e.g.
-/// `config set` persisting them), which reject reset keywords ([RFD 038]).
-///
-/// [RFD 038]: https://jp.computer/rfd/038
-pub(crate) fn effective_cfg_overrides(globals: &Globals) -> Vec<KeyValueOrPath> {
-    let mut overrides = Vec::with_capacity(globals.config.len() + 1);
-    if globals.no_config {
-        overrides.push(KeyValueOrPath::Keyword(CfgKeyword::None));
-    }
-    overrides.extend(globals.config.iter().cloned());
-    overrides
 }
 
 /// Load the base partial config from files and environment variables.
@@ -1011,28 +1045,17 @@ pub(crate) fn effective_cfg_overrides(globals: &Globals) -> Vec<KeyValueOrPath> 
 /// See: <https://jp.computer/configuration>
 pub(crate) fn load_base_partial(
     fs: Option<&FsStorageBackend>,
-    cwd: Utf8PathBuf,
+    cwd: &Utf8Path,
 ) -> Result<PartialAppConfig> {
-    let partials = load_partial_configs_from_files(fs, Some(cwd))?;
+    let partials = load_partial_configs_from_files(fs, cwd)?;
     let partial = load_partials_with_inheritance(partials)?;
 
     load_envs(partial).map_err(|error| Error::CliConfig(error.to_string()))
 }
 
-/// Load the configuration that holds outside any workspace: the user-global
-/// config file, `JP_CFG_*` environment variables, and the `--cfg` arguments
-/// `cfg` carries.
-pub(crate) fn load_user_global_partial(cfg: &[KeyValueOrPath]) -> Result<PartialAppConfig> {
-    let partials = load_partial_configs_from_files(None, None)?;
-    let partial = load_partials_with_inheritance(partials)?;
-    let partial = load_envs(partial).map_err(|error| Error::CliConfig(error.to_string()))?;
-
-    build_partial_over(partial, cfg, None, None)
-}
-
 fn load_partial_configs_from_files(
     fs: Option<&FsStorageBackend>,
-    cwd: Option<Utf8PathBuf>,
+    cwd: &Utf8Path,
 ) -> Result<Vec<PartialAppConfig>> {
     let config_path = RelativePath::new("config.toml");
     let mut partials = vec![];
@@ -1057,15 +1080,9 @@ fn load_partial_configs_from_files(
 
     // Load `$CWD/.jp.{toml,json,yaml}`, recursing up the directory tree until
     // either the root of the workspace, or filesystem is reached.
-    if let Some(cwd_config) = cwd
-        .and_then(|cwd| {
-            load_partial_at_path_recursive(
-                cwd.join(".jp.toml"),
-                Workspace::find_root(cwd, DEFAULT_STORAGE_DIR).as_deref(),
-            )
-            .transpose()
-        })
-        .transpose()?
+    let stop_at = Workspace::find_root(cwd.to_owned(), DEFAULT_STORAGE_DIR);
+    if let Some(cwd_config) =
+        load_partial_at_path_recursive(cwd.join(".jp.toml"), stop_at.as_deref())?
     {
         partials.push(cwd_config);
     }

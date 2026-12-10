@@ -1,9 +1,9 @@
 use std::{env, fs};
 
 use camino::{Utf8Path, Utf8PathBuf};
-use clap::{ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command, error::ErrorKind};
 use jp_config::{
-    PartialAppConfig,
+    AppConfig, PartialAppConfig,
     fs::{ConfigFile, ConfigLoader, ConfigLoaderError, Format, user_global_config_dir},
 };
 use jp_conversation::stream::ApplyDelta;
@@ -13,10 +13,13 @@ use jp_workspace::ConversationHandle;
 use super::Target;
 use crate::{
     KeyValueOrPath,
-    cli::CommandArgs,
+    cli::{
+        CommandArgs, Spelling,
+        flag::{Flag, FreeText as _, PositionalWords},
+    },
     cmd::{
         ConversationLoadRequest, Error, Output,
-        conversation_id::FlagIds,
+        conversation_id::{FlagIds, Ids},
         lock::{LockOutcome, LockRequest, acquire_lock},
     },
     config_pipeline,
@@ -25,13 +28,17 @@ use crate::{
 
 /// `jp config set`.
 ///
-/// Writes to the conversations `--id` names, or else to one configuration file:
-/// the workspace's, when no target flag is given.
+/// Writes `values` to the conversations `--id` names, or else to one
+/// configuration file: the workspace's, when no target flag is given.
 #[derive(Debug)]
 pub(crate) struct Set {
     file_target: Target,
     conversation: FlagIds<false, true>,
+    values: Vec<KeyValueOrPath>,
 }
+
+/// The clap id of the values to write.
+const VALUES: &str = "values";
 
 impl CommandArgs for Set {
     fn augment(cmd: Command) -> Command {
@@ -46,22 +53,80 @@ impl CommandArgs for Set {
             Some("id"),
         );
 
-        FlagIds::<false, true>::augment(cmd)
+        // Not `required`: a word clap gives `--id` may turn out to be the first
+        // value, which only `from_spelled_matches` can tell.
+        FlagIds::<false, true>::augment(cmd).arg(
+            Arg::new(VALUES)
+                .value_name("VALUE")
+                .num_args(1..)
+                .help("The configuration values to write")
+                .long_help(
+                    "The configuration values to write.\n\nEach takes what `--cfg` takes: a \
+                     `KEY=VALUE` assignment, a JSON object, or the path to a config file. Values \
+                     apply left to right.",
+                ),
+        )
     }
 
     fn from_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
+        Self::from_spelled_matches(matches, &Spelling::default())
+    }
+
+    fn from_spelled_matches(
+        matches: &ArgMatches,
+        spelling: &Spelling,
+    ) -> Result<Self, clap::Error> {
+        let mut words = PositionalWords::read(matches, VALUES);
+        let conversation =
+            Flag::<Ids<false, true, false>>::decide_now(matches, spelling, &mut words)?;
+
         Ok(Self {
             file_target: Target::from_matches(matches),
-            conversation: FlagIds::from_matches(matches)?,
+            conversation,
+            values: parse_values(&words.into_words())?,
         })
     }
+}
+
+/// Parse the words given as values to write.
+///
+/// # Errors
+///
+/// Returns an error when there are none, or a word is not a value: a reset
+/// keyword names a point in a conversation's history, which no file or delta
+/// can hold.
+fn parse_values(words: &[String]) -> Result<Vec<KeyValueOrPath>, clap::Error> {
+    if words.is_empty() {
+        return Err(clap::Error::raw(
+            ErrorKind::MissingRequiredArgument,
+            "the following required arguments were not provided:\n  <VALUE>...\n",
+        ));
+    }
+
+    words
+        .iter()
+        .map(|word| match word.parse::<KeyValueOrPath>() {
+            Ok(KeyValueOrPath::Keyword(_)) => Err(format!(
+                "`{word}` is a reset keyword, which sets no value; pass it to `--cfg` on a query \
+                 instead"
+            )),
+            Ok(value) => Ok(value),
+            Err(error) => Err(error.to_string()),
+        })
+        .collect::<Result<_, _>>()
+        .map_err(|error| {
+            clap::Error::raw(
+                ErrorKind::ValueValidation,
+                format!("invalid value for '<VALUE>...': {error}\n"),
+            )
+        })
 }
 
 impl Set {
     pub(crate) async fn run(self, ctx: &mut Ctx, handles: Vec<ConversationHandle>) -> Output {
         let base = ctx.config().to_partial();
         let config_delta = config_pipeline::build_partial_from_cfg_args(
-            &ctx.term.args.config,
+            &self.values,
             &base,
             Some(&ctx.workspace),
             ctx.fs_backend.as_deref(),
@@ -129,20 +194,20 @@ impl Set {
         self.file_target.user_global
     }
 
-    /// Write `cfg_args` to the user-global configuration file, from outside
+    /// Write the values to the user-global configuration file, from outside
     /// every workspace.
     ///
-    /// A bare `--cfg` path is searched for in the user-global config directory
-    /// only.
-    pub(crate) fn run_user_global(&self, printer: &Printer, cfg_args: &[KeyValueOrPath]) -> Output {
+    /// `config` is the run's configuration, whose `config_load_paths` a value
+    /// naming a config file is searched for in.
+    pub(crate) fn run_user_global(&self, printer: &Printer, config: &AppConfig) -> Output {
         debug_assert!(self.targets_user_global());
 
-        let cwd = env::current_dir()?;
-        let cwd = Utf8PathBuf::from_path_buf(cwd)
-            .map_err(|path| format!("path is not UTF-8: {}", path.display()))?;
-        let base = crate::load_base_partial(None, cwd)?;
-        let config_delta =
-            config_pipeline::build_partial_from_cfg_args(cfg_args, &base, None, None)?;
+        let config_delta = config_pipeline::build_partial_from_cfg_args(
+            &self.values,
+            &config.to_partial(),
+            None,
+            None,
+        )?;
 
         let path = write_user_global(&user_global_directory()?, &config_delta)?;
         printer.println(format!("Set configuration in {path}"));

@@ -1,8 +1,8 @@
 # claude-agent-acp
 
 `claude-agent-acp` is the [Agent Client Protocol] adapter for Claude Code.
-JP sends Anthropic subscription requests (Claude Pro, Max, or Ultra) through
-it, so they draw on the plan's allowance the way Claude Code does.
+JP sends Anthropic subscription requests (Claude Pro, Max, or Ultra) through it,
+so they draw on the plan's allowance the way Claude Code does.
 Claude Code signs in and stores the tokens; JP never reads them.
 
 Requests billed to an API key don't need it.
@@ -55,6 +55,7 @@ Sign in, which registers the login as `default`:
 jp provider llm auth login anthropic
 ```
 
-Then [select it in the `auth` chain](./auth).
+Then [select it in the `auth` chain].
 
 [Agent Client Protocol]: https://agentclientprotocol.com
+[select it in the `auth` chain]: ./auth

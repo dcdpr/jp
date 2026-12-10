@@ -697,7 +697,8 @@ fn test_conversation_config_preserved_across_reload() {
 
     let mut custom_config = AppConfig::new_test();
     custom_config.assistant.model.id =
-        ModelIdOrAliasConfig::Id((ProviderId::Anthropic, "custom-model").try_into().unwrap());
+        ModelIdOrAliasConfig::Id((ProviderId::Anthropic, "custom-model").try_into().unwrap())
+            .into();
     let id = ConversationId::try_from(datetime!(2024-05-20 10:00:00 Z)).unwrap();
 
     // Persist via flush.
@@ -726,7 +727,7 @@ fn test_conversation_config_preserved_across_reload() {
     let merged = load_partial(bare_partial, stream_config).expect("merge ok");
     let final_config = build(merged).expect("valid config");
 
-    let resolved = final_config.assistant.model.id.resolved();
+    let resolved = final_config.assistant.model.id.resolved().unwrap();
     assert_eq!(
         resolved.name.as_ref(),
         "custom-model",

@@ -119,21 +119,11 @@ fn test_auth_target_store_key_matches_resolver_key() {
     );
 }
 
-fn anthropic_chain(chain: &[&str]) -> PartialLlmProviderConfig {
-    let mut llm = PartialLlmProviderConfig::default();
-    llm.anthropic.auth = Some(chain.iter().map(|entry| entry.parse().unwrap()).collect());
-    llm
-}
-
 #[test]
 fn test_selection_hint_shows_how_to_configure() {
-    let llm = anthropic_chain(&["api_key"]);
-
-    let hint = selection_hint(anthropic_target(), "default", Some(&llm));
-
     assert_eq!(
-        hint.as_deref(),
-        Some(indoc::indoc! {r#"
+        selection_hint(anthropic_target(), "default"),
+        indoc::indoc! {r#"
 
             To configure:
             1. see https://jp.computer/help/auth
@@ -143,39 +133,34 @@ fn test_selection_hint_shows_how_to_configure() {
             ```toml
             [providers.llm.anthropic]
             auth = ["sub:default"]
-            ```"#})
+            ```"#}
     );
 }
 
+/// The keys listed are the ones the run's configuration names.
 #[test]
-fn test_selection_hint_is_omitted_when_the_chain_names_the_subscription() {
-    for chain in [
-        &["sub:personal", "api_key"][..],
-        &["subscription:personal"],
-        &["personal"],
-    ] {
-        let llm = anthropic_chain(chain);
+fn test_configured_api_keys_reads_the_given_configuration() {
+    let mut config = AppConfig::new_test();
+    config.providers.llm.anthropic.api_key_env =
+        ApiKeyEnv::FirstOf(vec!["WORK_KEY".to_owned(), "HOME_KEY".to_owned()]);
 
-        assert_eq!(
-            selection_hint(anthropic_target(), "personal", Some(&llm)),
-            None,
-            "chain: {chain:?}"
-        );
-    }
-}
+    let anthropic: Vec<_> = configured_api_keys(&config.providers.llm)
+        .into_iter()
+        .filter(|(provider, ..)| provider == "anthropic")
+        .collect();
 
-/// A bare `subscription` selects Claude Code's inherited login under ACP, not
-/// the registered one, so it does not count as naming the new login.
-#[test]
-fn test_selection_hint_is_shown_for_a_bare_subscription_entry() {
-    let llm = anthropic_chain(&["subscription"]);
-
-    assert!(selection_hint(anthropic_target(), "personal", Some(&llm)).is_some());
-}
-
-#[test]
-fn test_selection_hint_is_shown_when_the_config_cannot_be_read() {
-    assert!(selection_hint(anthropic_target(), "personal", None).is_some());
+    assert_eq!(anthropic, vec![
+        (
+            "anthropic".to_owned(),
+            "api_key".to_owned(),
+            "WORK_KEY".to_owned()
+        ),
+        (
+            "anthropic".to_owned(),
+            "api_key".to_owned(),
+            "HOME_KEY".to_owned()
+        ),
+    ]);
 }
 
 #[test(tokio::test)]

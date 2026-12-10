@@ -357,8 +357,8 @@ async fn run_rejected_turn(
     });
     // `AppConfig::new_test()` is already resolved, so set both the primary and
     // inquiry model IDs explicitly.
-    config.assistant.model.id = glm.clone();
-    config.conversation.inquiry.assistant.model.id = glm;
+    config.assistant.model.id = glm.clone().into();
+    config.conversation.inquiry.assistant.model.id = glm.into();
     // Enable retries so the request count verifies that `UnknownModel` is not
     // retried.
     config.assistant.request.max_retries = 5;
@@ -414,6 +414,7 @@ async fn run_rejected_turn(
         .model
         .id
         .resolved()
+        .unwrap()
         .name
         .to_string();
 
@@ -10003,7 +10004,7 @@ async fn test_live_header_uses_configured_model_id_not_provider_returned() {
         // configured id, so the assertions below have something to bite on.
         assert_eq!(model.id.to_string(), "test/api-rewritten");
         assert_eq!(
-            config.assistant.model.id.resolved().to_string(),
+            config.assistant.model.id.resolved().unwrap().to_string(),
             "anthropic/test"
         );
 

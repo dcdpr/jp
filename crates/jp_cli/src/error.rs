@@ -198,6 +198,11 @@ pub(crate) enum Error {
     #[error("Model ID error")]
     ModelId(#[from] jp_config::model::id::ModelIdConfigError),
 
+    /// The command sends a request to a model, and no configuration layer names
+    /// one.
+    #[error("No model configured")]
+    MissingModel(#[from] jp_config::model::id::MissingModelError),
+
     // TODO: we should not have this error variant.
     #[error("Failed to inquire")]
     Inquire(#[from] inquire::error::InquireError),
