@@ -714,10 +714,13 @@ pub async fn execute(
     if let Some(object) = arguments.as_object_mut() {
         execution.definition.coerce_arguments(object);
     }
+    // A tool that asks a question runs again once answered, with the same
+    // arguments; logging the answered question IDs distinguishes the runs.
     info!(
         tool = %execution.definition.name,
         action = ?execution.action,
         arguments = ?arguments,
+        answers = ?answers.keys().collect::<Vec<_>>(),
         "Executing tool."
     );
 
