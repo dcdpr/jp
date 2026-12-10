@@ -91,9 +91,9 @@ const REDACTED: &str = "[redacted]";
 
 /// Values a recording must not carry into the repository.
 ///
-/// Each identifies the account that recorded it or the machine it ran on, and
-/// none is read back: a replay answers by method rather than by arguments, and
-/// JP supplies its own working directory either way.
+/// Each identifies the account that recorded it or the machine it ran on.
+/// Replay excludes these fields when comparing requests, and JP supplies its
+/// own working directory either way.
 ///
 /// Named fields rather than a shape, so a field the adapter adds later is
 /// recorded as-is.
@@ -131,21 +131,27 @@ const SENSITIVE: &[&[&str]] = &[
     ],
 ];
 
-/// Replace the value at `path`, if the message has one there.
-fn redact(message: &mut Value, path: &[&str]) {
-    let Some((leaf, parents)) = path.split_last() else {
-        return;
-    };
+/// Navigate `message` to the parent object of the leaf key in `path`, returning
+/// the parent and leaf key if all intermediate keys exist.
+fn parent_mut<'a, 'p>(
+    message: &'a mut Value,
+    path: &[&'p str],
+) -> Option<(&'a mut Value, &'p str)> {
+    let (leaf, parents) = path.split_last()?;
 
     let mut node = message;
     for key in parents {
-        match node.get_mut(*key) {
-            Some(next) => node = next,
-            None => return,
-        }
+        node = node.get_mut(*key)?;
     }
 
-    if let Some(value) = node.get_mut(*leaf) {
+    Some((node, leaf))
+}
+
+/// Replace the value at `path`, if the message has one there.
+fn redact(message: &mut Value, path: &[&str]) {
+    if let Some((node, leaf)) = parent_mut(message, path)
+        && let Some(value) = node.get_mut(leaf)
+    {
         *value = Value::String(REDACTED.to_owned());
     }
 }

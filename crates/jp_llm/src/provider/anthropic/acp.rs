@@ -8,7 +8,7 @@ use std::{
     env, fmt, fs, io,
     process::{ExitStatus, Stdio},
     str::{self, Utf8Error},
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
     time::Duration,
 };
 
@@ -27,6 +27,8 @@ use crate::{
     credential::AccountIdentity,
     error::StreamError,
     model::{ModelDetails, ReasoningDetails},
+    query::{ChatQuery, QueryContext},
+    stream::EventStream,
 };
 
 mod cassette;
@@ -43,8 +45,34 @@ mod verified;
 
 use rpc::RpcError;
 use schema::{SessionConfigId, SessionConfigSelectOption};
-pub(super) use transport::stream;
 use verified::VerifiedLogins;
+
+/// The ACP runtime that handles subscription requests for a provider.
+///
+/// Defaults to spawning the `claude-agent-acp` adapter found on `PATH`.
+#[derive(Debug, Clone)]
+pub(super) struct Runtime(Arc<dyn transport::Connector>);
+
+impl Default for Runtime {
+    fn default() -> Self {
+        Self(Arc::new(transport::Installed))
+    }
+}
+
+impl Runtime {
+    /// Send `query` through Claude Code under `login`.
+    ///
+    /// See [`transport::stream`].
+    pub(super) fn stream(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+        context: QueryContext,
+        login: Option<Utf8PathBuf>,
+    ) -> crate::error::Result<EventStream> {
+        transport::stream(model, query, context, login, self.0.clone())
+    }
+}
 
 /// A failure in the Claude Code subscription flow.
 #[derive(Debug, thiserror::Error)]
@@ -795,4 +823,4 @@ async fn read_output(mut command: Command, check: Check) -> Result<Vec<u8>, Erro
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

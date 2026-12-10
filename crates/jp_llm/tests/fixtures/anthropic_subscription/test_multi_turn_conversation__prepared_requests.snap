@@ -1,0 +1,210 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [],
+    "prompt": [
+      "Test message"
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": null,
+    "schema": null
+  },
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Test message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello! I'm running in the environment at `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). The message came through fine.\n\nWhat would you like to do? I can help with files in that directory, write or run scripts, or work on something else you have in mind."
+          }
+        ]
+      }
+    ],
+    "prompt": [
+      "Repeat my previous message"
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "adaptive",
+      "display": "summarized",
+      "block_binding": {
+        "prefix_mismatch_behavior": "drop_block"
+      }
+    },
+    "effort": "low",
+    "schema": null
+  },
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "IMPORTANT: You MUST use AT LEAST ONE tool available to you. DO NOT QUESTION THIS DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT.\n\nYour tools are served by an MCP server named `jp`, so a tool named `<name>` in these instructions is listed as `mcp__jp__<name>`. When calling a tool, use the name from your tool list, including the `mcp__jp__` prefix.",
+    "history": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Test message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello! I'm running in the environment at `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). The message came through fine.\n\nWhat would you like to do? I can help with files in that directory, write or run scripts, or work on something else you have in mind."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Repeat my previous message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Your previous message was \"Test message.\""
+          }
+        ]
+      }
+    ],
+    "prompt": [
+      "Please run the tool, providing whatever arguments you want."
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": null,
+    "schema": null
+  },
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Test message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello! I'm running in the environment at `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). The message came through fine.\n\nWhat would you like to do? I can help with files in that directory, write or run scripts, or work on something else you have in mind."
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Repeat my previous message"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Your previous message was \"Test message.\""
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Please run the tool, providing whatever arguments you want."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "CAQSnAkKEAgUGAI4AUIIdGhpbmtpbmcSDOJlmH+qM1PUsYO4nRoMzhNRd54ypcg3kj14IjDnmGXTEzM61eqiOIHNgNky0lquYbx8Os9zxSm1dOJawodzQ1UnJq+HYmQjx9g5JfYquQg7KyOCC3ZjnNHIezynkKiMfmSBmDXcLqk4E6ZooNNJj0f9yp62eFZUWrh9UM5cp2/adgJgqCX9Byx+tE3Oa6+j9VhnqrGJVVC+HhZksUpdO5/N0KX6Zc4mF9/hBGrgraU5AttP8h03+9Nd/D7WZVybFkYKcTc0LfDXNvvQ1uRKAyg1R7aJCbSmYeQFaA0K4TU5/7yMDM6Kh+JbIP/OZ66A6XrwLlzD3BJNqcG7eCx/Dr/XYNg4FoKpY8E+DPieEYMNbP3wzzIMF4DrqI7GA4MiEU7kWyjaXXhdVEhoYMRZIANDW3s/SgY0pCeuYUcKAPDvTt79cukHc9jigEo+S6XYue1rzgvRWiA2fVyNFl8yzIdG3UdsUWTVJMMpBTVmefnelj063gChtkIInuep7mc9hYwllkVCcQpsXS51AxU1evz9/4oAzAblV/zZpIeL/T1xyrH39z7i7z+U91PZ6WYUbhg/qurTsnB/qT7syP9Ckcoer0GOUsgWdapwpk9PaEGwDxM1PDj/YMg7X2uRnANmfdBWJk1P8pXVBkIOX8PxZTFKeE8IV5sa5S16qEGnqFYhhGHET6FSt+Kq1EMr/0Z4yNhl5cCkDd2eR1cKKyJaUrJ8IqyTNy+LQfzkF7p5vfqI2Nlz9ya02OOPHBpOoDpf/zZli/avyeKrmsMss2ys7oo2BLg+jZwRPgxWIGrP68NEmtoVJpRxXQD0iic9vlVd0NFCDkm1j2d8smx6Q/ElQ5fYEE5mAHOVd+unoQxqEABIGR4DI6aL5DBKIA07edLOC2verSrsBs//giuXDX06GGAgcL6Tq0jEN4qkQRW9UYifk7ZZWgOJvfcMe1kcHANyAnAJb+Ki6m7rQJKB7NKR2Kxr1uRMtB9c4wryYXxYcCVilEFR5/lkiSH04ILGUblh/8rFAQ+mfHt2Z76otFE+u9WZDErjZCK+BSSGsndwdo9arpbBWqkjkB8yh18eE9IZ6ZHCNiCuJ0SjyGxr2oAkh93dTb09w7V7JJ7oCR4iZ4jIw4XYaQH7smdf//URrL/nritmiV0HZjMgpwvbmDTABRX+NKis8vhK973RhNwt7OI/4DheXlIofmRgST0edHqe9g1Lglx/eyOM3EzdLQPH/LQk3LK3nTZm9JaEkLrn0c8DTXJ83LIivW/vCL+JR8lyZ6AETDsxjKncoDMskLGL72YQ35mJM+PrW5C6zJQqQCWPPa08TEqRyUBfeuNCr2XRCQY+rYaaQBuUgxz+Y1Koia+w2bhTsj4DU3Nw08K7PWS36KD++v3C5sCPFPeo7nvMn0moHv2gGvuUHtTN/08Iadd8NBqBKU8zZGjSqfT9fXVpjoKknQUlzrHxlyMdwR6u36hkdkLZu7Ne1b55DmbsHTeAkY3rqAUZDW9N4xdcADjxlCw3qSGTIfUjU5S2eeJbdkp7vdgle4fZGAE="
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_01MHTAHR5Thud2WUfZvtNZkT",
+            "input": {
+              "bar": "foo"
+            },
+            "name": "mcp__jp__run_me"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_01MHTAHR5Thud2WUfZvtNZkT",
+            "content": "The secret code is: 42",
+            "is_error": false
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "The tool ran with `bar` set to `\"foo\"` and returned: \"The secret code is: 42.\""
+          }
+        ]
+      }
+    ],
+    "prompt": [
+      "What was the result of the previous tool call?"
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "adaptive",
+      "display": "summarized",
+      "block_binding": {
+        "prefix_mismatch_behavior": "drop_block"
+      }
+    },
+    "effort": "low",
+    "schema": null
+  }
+]

@@ -205,9 +205,9 @@ failing only when the attachment is read back.
 
 ### Store the original absolute path
 
-Recording `file:///Users/jean/Downloads/report.pdf` as the attachment reference
-is **rejected** because it leaks the user's filesystem structure into shared
-state and cannot resolve on other machines.
+Recording `file:///Users/bartsimpson/Downloads/report.pdf` as the attachment
+reference is **rejected** because it leaks the user's filesystem structure into
+shared state and cannot resolve on other machines.
 
 ### Wait for the blob-backed design (RFD D03 / 065 / 066 / 067)
 

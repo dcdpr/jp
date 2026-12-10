@@ -20,7 +20,7 @@ struct ConversationTurnDecodingTests {
     func decodesLibraryPayload() throws {
         let json = """
             [{"index":0,"events":[\
-            {"type":"user_message","timestamp":"2024-09-01T10:00:01Z","author":"Jean",\
+            {"type":"user_message","timestamp":"2024-09-01T10:00:01Z","author":"Bart",\
             "text":"What does this do?"},\
             {"type":"assistant_message","timestamp":"2024-09-01T10:00:03Z",\
             "text":"It reads conversations."}]}]
@@ -33,7 +33,7 @@ struct ConversationTurnDecodingTests {
                     events: [
                         .userMessage(
                             timestamp: "2024-09-01T10:00:01Z",
-                            author: "Jean",
+                            author: "Bart",
                             text: "What does this do?"
                         ),
                         .assistantMessage(
@@ -141,13 +141,13 @@ struct ConversationTurnDecodingTests {
     func readsTimestampAndSpeaker() throws {
         let json = """
             [{"index":0,"events":[\
-            {"type":"user_message","timestamp":"2024-09-01T10:00:00Z","author":"Jean","text":"hi"},\
+            {"type":"user_message","timestamp":"2024-09-01T10:00:00Z","author":"Bart","text":"hi"},\
             {"type":"assistant_message","timestamp":"2024-09-01T10:00:01Z","text":"hello"}]}]
             """
 
         let events = try #require(decode(json).first?.events)
 
         #expect(events.map(\.timestamp) == ["2024-09-01T10:00:00Z", "2024-09-01T10:00:01Z"])
-        #expect(events.map(\.speaker) == ["Jean", "Assistant"])
+        #expect(events.map(\.speaker) == ["Bart", "Assistant"])
     }
 }

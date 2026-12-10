@@ -12,6 +12,7 @@ doc-valid-idents = [
     "OpenRouter",
     "SQLite",
     "VitePress",
+    "WezTerm",
 
     # Append Clippy's own list of valid identifiers.
     "..",

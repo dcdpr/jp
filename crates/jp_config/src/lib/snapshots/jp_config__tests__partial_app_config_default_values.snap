@@ -566,6 +566,7 @@ Ok(
                         },
                         link: PartialLinkStyleConfig {
                             display: None,
+                            hyperlink: None,
                             label: PartialElementStyleConfig {
                                 fg: None,
                                 bg: None,
@@ -773,7 +774,6 @@ Ok(
                                 ),
                             ],
                         ),
-                        subscription_flow: None,
                         acp_config_dirs: None,
                         api_key_env: Some(
                             One(

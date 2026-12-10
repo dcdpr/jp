@@ -1425,7 +1425,6 @@ providers: ProviderConfig
           strategy?: "append" | "prepend" | "replace" | null
           value?: [string]
       chain_on_max_tokens?: bool
-      subscription_flow?: "acp" | "direct"
     cerebras: CerebrasConfig
       api_key_env?: ApiKeyEnv
         |: string
@@ -1718,6 +1717,7 @@ style: StyleConfig
         underline: bool | null
       link: LinkStyleConfig
         display: "source" | "rendered" | null
+        hyperlink: "off" | "auto" | "osc8" | "osc8-safe" | null
         label: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null

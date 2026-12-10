@@ -7,7 +7,7 @@ const DOCUMENT: &str = "\
 
 - **Status**: Accepted
 - **Category**: Design
-- **Authors**: Jean Mertz <git@jeanmertz.com>
+- **Authors**: Bart Simpson <bart@example.com>
 - **Date**: 2026-03-07
 - **Extends**: [RFD 001], [RFD 100]
 - **Requires**: [RFD 072](072-command-plugin-system.md), [RFD D05],
@@ -36,7 +36,7 @@ fn a_field_is_read_from_the_metadata_block() {
     assert_eq!(header.field("Category").as_deref(), Some("Design"));
     assert_eq!(
         header.field("Authors").as_deref(),
-        Some("Jean Mertz <git@jeanmertz.com>")
+        Some("Bart Simpson <bart@example.com>")
     );
     assert_eq!(header.field("Supersedes"), None);
 }

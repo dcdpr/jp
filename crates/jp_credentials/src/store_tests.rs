@@ -11,7 +11,7 @@ fn token_credential(token: &str) -> StoredCredential {
             token: token.to_owned(),
         },
         account_id: Some("11111111-1111-1111-1111-111111111111".to_owned()),
-        email: Some("jean@example.com".to_owned()),
+        email: Some("bart@example.com".to_owned()),
         cooldowns: BTreeMap::new(),
         needs_relogin: false,
         generation: 0,
@@ -194,7 +194,7 @@ fn test_wire_format_matches_rfd_shape() {
                         "refresh_token": "rt",
                         "expires_at": "2026-07-03T12:00:00Z",
                         "account_id": "11111111-1111-1111-1111-111111111111",
-                        "email": "jean@example.com",
+                        "email": "bart@example.com",
                         "cooldowns": {}
                     },
                     "ci": {

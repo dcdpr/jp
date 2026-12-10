@@ -3,7 +3,6 @@
     reason = "we don't host the docs, and use them mainly for LSP integration"
 )]
 
-pub mod bearer;
 mod client;
 pub mod errors;
 pub mod messages;

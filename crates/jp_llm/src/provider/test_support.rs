@@ -2,7 +2,7 @@
 //! the registry that finds them, and the request-building seam the
 //! cross-provider request snapshots go through.
 
-use std::result;
+use std::{collections::HashMap, path::Path, result};
 
 use jp_config::{model::id::ProviderId, providers::llm::LlmProviderConfig};
 use jp_credentials::{CATEGORY_LLM, CredentialStore};
@@ -95,6 +95,77 @@ pub(crate) trait ProviderTestRoute: Sync {
     fn model(&self) -> ModelDetails;
 }
 
+/// A billing route served through an agent the provider runs, such as Claude
+/// Code.
+///
+/// The agent talks to its upstream over a channel the HTTP recorder cannot see,
+/// so the route records and replays that channel itself.
+/// It also executes tool calls on its own, through the MCP endpoint in the
+/// query's context, instead of handing them back to the caller.
+pub(crate) trait AgentTestRoute: Sync {
+    /// Build the provider for this route, recording into `cassette` or
+    /// replaying it.
+    ///
+    /// `cassette` names the recording without its extension, which the route
+    /// chooses.
+    fn provider(
+        &self,
+        config: &LlmProviderConfig,
+        cassette: &Path,
+        recording: bool,
+    ) -> result::Result<AgentTestProvider, String>;
+
+    /// The model this route records against.
+    fn model(&self) -> ModelDetails;
+}
+
+/// A provider built by an [`AgentTestRoute`] paired with its [`AgentObserver`].
+pub(crate) struct AgentTestProvider {
+    pub provider: Box<dyn DynProvider>,
+    pub observer: Box<dyn AgentObserver>,
+}
+
+/// Observes prepared requests and tool results for an agent route.
+///
+/// Neither is visible in the query's event stream: prepared requests are passed
+/// to the agent outside the event protocol, and the agent consumes tool results
+/// directly.
+pub(crate) trait AgentObserver: Send + Sync {
+    /// Drain the prepared requests recorded since the last call, in connection
+    /// order.
+    fn take_prepared(&self) -> Vec<Value>;
+
+    /// Return all tool results received by the agent so far, keyed by tool call
+    /// ID (`Err` for failed calls).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the recorded tool results cannot be read.
+    fn tool_results(
+        &self,
+    ) -> result::Result<HashMap<String, result::Result<String, String>>, String>;
+}
+
+/// One billing route, as the recorded test harness reaches it.
+#[derive(Clone, Copy)]
+pub(crate) enum TestRoute {
+    /// Reached over HTTP, and recorded by proxying it.
+    Http(&'static dyn ProviderTestRoute),
+
+    /// Reached through an agent that runs the tool loop itself.
+    Agent(&'static dyn AgentTestRoute),
+}
+
+impl TestRoute {
+    /// The model this route records against.
+    pub(crate) fn model(&self) -> ModelDetails {
+        match self {
+            Self::Http(route) => route.model(),
+            Self::Agent(route) => route.model(),
+        }
+    }
+}
+
 /// A provider's integration with the recorded test harness.
 ///
 /// Implemented once per provider, in that provider's `test_support` module.
@@ -106,7 +177,7 @@ pub(crate) trait ProviderTestSupport: Sync {
     /// The provider's subscription route, when it sells one.
     ///
     /// `None` skips the subscription suite for this provider.
-    fn subscription(&self) -> Option<&'static dyn ProviderTestRoute> {
+    fn subscription(&self) -> Option<TestRoute> {
         None
     }
 

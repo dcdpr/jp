@@ -58,7 +58,7 @@ use jp_config::style::{
 use jp_conversation::event::ChatResponse;
 use jp_md::{
     buffer::{Buffer, Event, Fixups},
-    display::{DisplayMode, DisplayOverrides},
+    display::{DisplayMode, DisplayOverrides, Hyperlinks},
     format::{CodeBlockState, Formatter, TerminalOptions, render_separator},
 };
 use jp_printer::{
@@ -287,7 +287,8 @@ impl ChatRenderer {
     pub fn new(printer: Arc<Printer>, config: StyleConfig, flow: RenderFlow) -> Self {
         let formatter = transcript_formatter(&config, &printer);
         // The window shades each of its rows to the edge itself, so the
-        // formatter colors only the text.
+        // formatter colors only the text. Its rows are erased when the block
+        // ends, before a link in them could be followed.
         let window_formatter =
             (flow == RenderFlow::Live && config.reasoning.window.rows.is_enabled()).then(|| {
                 formatter_from_config(
@@ -295,6 +296,7 @@ impl ChatRenderer {
                     &printer,
                     printer.chrome_columns(),
                     BackgroundFill::Content,
+                    Hyperlinks::Off,
                 )
             });
         // Configure the printer's bounded-latency controller from the
@@ -1565,7 +1567,13 @@ fn region_fill(width: OutputWidth) -> BackgroundFill {
 fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatter> {
     let width = printer.output_width();
 
-    formatter_from_config(config, printer, width.columns(), region_fill(width))
+    formatter_from_config(
+        config,
+        printer,
+        width.columns(),
+        region_fill(width),
+        markdown::hyperlinks(&config.markdown, printer.hyperlink_support()),
+    )
 }
 
 /// Build a markdown formatter from `config` for output through `printer`.
@@ -1574,11 +1582,14 @@ fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatte
 /// leaves them at their natural width.
 /// `code_fill` is how far the background of a code block extends on each line,
 /// when code blocks are shown on one.
+/// `hyperlinks` is ignored when `printer` does not pretty-print: unstyled
+/// output carries no escape sequences.
 fn formatter_from_config(
     config: &StyleConfig,
     printer: &Printer,
     terminal_width: Option<u16>,
     code_fill: BackgroundFill,
+    hyperlinks: Hyperlinks,
 ) -> Box<Formatter> {
     let pretty = printer.pretty_printing_enabled();
     let theme_name =
@@ -1604,6 +1615,7 @@ fn formatter_from_config(
         .pretty_hr(pretty && config.markdown.hr_style.is_line())
         .display_mode(display_mode)
         .display_overrides(display_overrides)
+        .hyperlinks(if pretty { hyperlinks } else { Hyperlinks::Off })
         .code_fill(code_fill)
         .style_sheet(markdown::style_sheet(&config.markdown));
 

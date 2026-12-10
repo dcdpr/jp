@@ -1,8 +1,5 @@
 use assert_matches::assert_matches;
-use jp_config::{
-    AppConfig,
-    providers::llm::{AuthEntry, anthropic::SubscriptionFlow},
-};
+use jp_config::{AppConfig, providers::llm::AuthEntry};
 use test_log::test;
 
 use super::*;
@@ -414,27 +411,24 @@ fn model_details_carry_the_preserved_thinking_flag() {
     assert!(!flagged("claude-opus-5"));
 }
 
-#[test(tokio::test)]
-async fn subscription_construction_uses_no_store_or_external_runtime() {
+#[test]
+fn subscription_construction_uses_no_store_or_external_runtime() {
     let mut config = AppConfig::new_test().providers.llm.anthropic;
     config.auth = vec![AuthEntry::Subscription(None)];
     let provider = Anthropic::new(&config).unwrap();
     assert!(!resolve::needs_store(&config));
     assert_matches!(
-        provider.resolve("claude-opus-5").await.unwrap().route,
+        provider.resolve("claude-opus-5").unwrap().route,
         Route::Acp(None)
     );
 }
 
 #[test]
-fn api_construction_ignores_subscription_flow() {
+fn api_construction_needs_no_store() {
     let mut config = AppConfig::new_test().providers.llm.anthropic;
     config.api_key_env = "JP_TEST_PHASE1_MISSING_API_KEY".into();
-    for flow in [SubscriptionFlow::Acp, SubscriptionFlow::Direct] {
-        config.subscription_flow = flow;
-        assert!(!resolve::needs_store(&config));
-        assert_matches!(Anthropic::new(&config), Err(LlmError::MissingEnv(variable)) if variable == "JP_TEST_PHASE1_MISSING_API_KEY");
-    }
+    assert!(!resolve::needs_store(&config));
+    assert_matches!(Anthropic::new(&config), Err(LlmError::MissingEnv(variable)) if variable == "JP_TEST_PHASE1_MISSING_API_KEY");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # OAuth refresh must survive caller cancellation and not block executor threads
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-09-23
 - **Label**: domain=llm
@@ -53,3 +53,18 @@ does for the refresh.
 
 **Test:** on a single-worker runtime, a pending refresh competes with an outcome
 write, and both complete.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-26T15:40:16Z
+
+Closing: T-19mv6rh removed Anthropic token refresh (`refresh_under_lock`,
+`provider/anthropic/oauth.rs`) along with the direct flow, and RFD 090 Phase 3
+is dropped.
+Problem 1 has no refresh left to cancel.
+Problem 2 needed a refresh holding the store lock across a network await;
+nothing holds it across an await now, so `record_outcome` and
+`QuotaWatch::observe` only wait for another short synchronous write.

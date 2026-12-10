@@ -1,0 +1,40 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [],
+    "prompt": [
+      "Generate a title for this conversation."
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": null,
+    "schema": {
+      "type": "json_schema",
+      "schema": {
+        "properties": {
+          "titles": {
+            "items": {
+              "description": "A concise, descriptive title for the conversation",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "description": "{maxItems: 1}"
+          }
+        },
+        "required": [
+          "titles"
+        ],
+        "additionalProperties": false,
+        "type": "object"
+      }
+    }
+  }
+]

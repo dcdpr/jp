@@ -75,13 +75,13 @@ fn explicit_form_never_consults_the_filesystem() {
 #[test]
 fn bare_path_derives_name_from_basename() {
     let spec = MountSpec::parse(
-        "/Users/jean/Projects/jp-todo",
-        only(&["/Users/jean/Projects/jp-todo"]),
+        "/Users/bartsimpson/Projects/jp-todo",
+        only(&["/Users/bartsimpson/Projects/jp-todo"]),
     )
     .unwrap();
     assert_eq!(spec.tool, None);
     assert_eq!(spec.name, "jp-todo");
-    assert_eq!(spec.path, "/Users/jean/Projects/jp-todo");
+    assert_eq!(spec.path, "/Users/bartsimpson/Projects/jp-todo");
     assert_eq!(spec.mode, MountMode::Ro);
 }
 

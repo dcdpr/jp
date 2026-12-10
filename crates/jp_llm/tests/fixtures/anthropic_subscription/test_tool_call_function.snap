@@ -9,11 +9,10 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01R8uMVN6mbmNtqFQUsWiFTE",
+                        id: "toolu_01Df4bNfsjVNAFiWeEPQiB8T",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
-                            "foo": String("foo"),
                         },
                     },
                 ),
@@ -23,14 +22,12 @@ expression: v
         Finished(
             Completed,
         ),
-    ],
-    [
         Flushed(
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "Great! The tool executed successfully. I called `run_me` with:\n- `bar`: \"foo\"\n- `foo`: \"foo\"\n\nAnd it returned the result: \"working!\"",
+                        message: "I ran the tool with `bar=\"foo\"`, and it returned \"working!\" The `foo` parameter was left at its default value.",
                     },
                 ),
                 metadata: {},

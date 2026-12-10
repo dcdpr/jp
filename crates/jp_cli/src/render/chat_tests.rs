@@ -4,13 +4,13 @@ use jp_config::{
     AppConfig,
     style::{
         Sanitization,
-        markdown::MarkdownDisplay,
+        markdown::{MarkdownDisplay, elements::Hyperlink},
         typewriter::DelayDuration,
         window_rows::{RowCount, WindowRows},
     },
     types::color::{Color, ElementColor},
 };
-use jp_printer::{OutputFormat, OutputWidth, SharedBuffer, TerminalCapability};
+use jp_printer::{HyperlinkSupport, OutputFormat, OutputWidth, SharedBuffer, TerminalCapability};
 use jp_pty::{Screen, Size, Terminal};
 use jp_term::{
     color::Color as MdColor,
@@ -2728,6 +2728,75 @@ fn create_sanitizing_renderer(
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
     config.style.reasoning.background = ReasoningBackground::None;
     create_renderer_with_config(config)
+}
+
+/// Build a replay renderer with rendered markdown, stripped sanitization, and
+/// the given hyperlink config and terminal support.
+fn create_linking_renderer(
+    hyperlink: Option<Hyperlink>,
+    support: HyperlinkSupport,
+) -> (ChatRenderer, SharedBuffer) {
+    let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let mut config = rendered_config();
+    config.style.sanitize = Sanitization::Strip;
+    config.style.markdown.elements.link.hyperlink = hyperlink;
+    let renderer = ChatRenderer::new(
+        Arc::new(printer.with_hyperlinks(support)),
+        config.style,
+        RenderFlow::Replay,
+    );
+
+    (renderer, out)
+}
+
+#[test]
+fn a_link_label_is_a_hyperlink_on_a_terminal_that_shows_them() {
+    // The message's own OSC 8 sequence is dropped by the sanitizer; the one the
+    // renderer writes for the label reaches the terminal.
+    let (mut renderer, out) = create_linking_renderer(None, HyperlinkSupport::Recognized);
+
+    renderer.render_response(&ChatResponse::message(
+        "[PR #1](https://e.example/1) \x1b]8;;https://evil.example\x07x\x1b]8;;\x07\n\n",
+    ));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "\x1b[4m\x1b[38;5;4m\x1b]8;;https://e.example/1\x07PR #1\x1b[24m\x1b[39m\x1b]8;;\x07 \
+         \x1b[2m(https://e.example/1)\x1b[22m x\n\n"
+    );
+}
+
+#[test]
+fn a_link_label_is_plain_text_on_a_terminal_not_known_to_show_hyperlinks() {
+    let (mut renderer, out) = create_linking_renderer(None, HyperlinkSupport::Unrecognized);
+
+    renderer.render_response(&ChatResponse::message("[PR #1](https://e.example/1)\n\n"));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "\x1b[38;5;4mPR #1\x1b[39m \x1b[2m(https://e.example/1)\x1b[22m\n\n"
+    );
+}
+
+#[test]
+fn redirected_output_keeps_the_url_even_with_osc8() {
+    // Redirected output cannot open hyperlinks, so the URL stays visible even
+    // under `hyperlink = "osc8"`.
+    let (mut renderer, out) =
+        create_linking_renderer(Some(Hyperlink::Osc8), HyperlinkSupport::NotTerminal);
+
+    renderer.render_response(&ChatResponse::message("[PR #1](https://e.example/1)\n\n"));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "\x1b[38;5;4mPR #1\x1b[39m \x1b[2m(https://e.example/1)\x1b[22m\n\n"
+    );
 }
 
 #[test]
