@@ -17,13 +17,19 @@ command = "just serve-tools {{context}} {{tool}}"
 
 # Reads are independent of each other and have no side effects, so they run
 # unbounded and every failure is reported rather than stopping the rest: a
-# missing file in one operation says nothing about the next.
+# missing file in one operation says nothing about the next. Reading multiple
+# ranges from the same file uses one operation with `ranges` rather than
+# multiple fan-out operations.
 fan_out = true
 
 summary = "Read the contents of a file in the project's local filesystem."
 description = """
 You can use `fs_grep_files` to search for specific patterns in the file
 contents, before reading the entire contents of a specific file using this tool.
+
+To read multiple ranges from one file, pass them in `ranges` rather than calling
+this tool once per range. Overlapping and adjacent ranges are merged, and a
+`... (skipped to line #N) ...` line marks each gap between them.
 """
 
 examples = """
@@ -34,7 +40,12 @@ Read an entire file:
 
 Read a specific line range:
 ```json
-{"path": "crates/jp_llm/src/tool.rs", "start_line": 100, "end_line": 150}
+{"path": "crates/jp_tool/src/definition.rs", "start_line": 100, "end_line": 150}
+```
+
+Read multiple line ranges from one file:
+```json
+{"path": "crates/jp_tool/src/definition.rs", "ranges": [{"start_line": 1, "end_line": 40}, {"start_line": 100, "end_line": 150}]}
 ```
 """
 
@@ -55,3 +66,12 @@ summary = "The line number to start reading from."
 [conversation.tools.fs_read_file.parameters.end_line]
 type = "integer"
 summary = "The line number to stop reading at."
+
+[conversation.tools.fs_read_file.parameters.ranges]
+type = "array"
+summary = "One or more line ranges to read from the file, instead of `start_line` and `end_line`."
+
+[conversation.tools.fs_read_file.parameters.ranges.items]
+type = "object"
+properties.start_line = { type = "integer", description = "The line number to start reading from. Defaults to the first line.", required = false }
+properties.end_line = { type = "integer", description = "The line number to stop reading at. Defaults to the last line.", required = false }
