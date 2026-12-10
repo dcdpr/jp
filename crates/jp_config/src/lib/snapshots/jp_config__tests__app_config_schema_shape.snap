@@ -1718,6 +1718,7 @@ style: StyleConfig
         underline: bool | null
       link: LinkStyleConfig
         display: "source" | "rendered" | null
+        hyperlink: "off" | "auto" | "osc8" | "osc8-safe" | null
         label: ElementStyleConfig
           bg: int | string | null
           fg: int | string | null
