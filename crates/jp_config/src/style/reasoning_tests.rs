@@ -5,6 +5,96 @@ use super::*;
 use crate::{AppConfig, PartialAppConfig, style::window_rows::RowCount};
 
 #[test]
+fn the_background_follows_the_terminal_by_default() {
+    let p = PartialReasoningConfig::default_values(&())
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(p.background, Some(ReasoningBackground::Auto));
+}
+
+#[test]
+fn the_background_parses_from_toml() {
+    let parse = |value: &str| {
+        let p: PartialAppConfig =
+            toml::from_str(&format!("[style.reasoning]\nbackground = {value}")).unwrap();
+        p.style.reasoning.background
+    };
+
+    assert_eq!(parse(r#""auto""#), Some(ReasoningBackground::Auto));
+    assert_eq!(parse(r#""none""#), Some(ReasoningBackground::None));
+    assert_eq!(
+        parse("236"),
+        Some(ReasoningBackground::Color(Color::Ansi256(236)))
+    );
+    assert_eq!(
+        parse(r##""#1d2021""##),
+        Some(ReasoningBackground::Color(Color::Rgb {
+            r: 0x1d,
+            g: 0x20,
+            b: 0x21,
+        }))
+    );
+}
+
+#[test]
+fn an_unknown_background_is_rejected() {
+    let result = toml::from_str::<PartialAppConfig>(indoc! {r#"
+        [style.reasoning]
+        background = "dimmer"
+    "#});
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn assign_background_via_cli() {
+    let mut p = PartialReasoningConfig::default();
+
+    let kv = KvAssignment::try_from_cli("background", "none").unwrap();
+    p.assign(kv).unwrap();
+    assert_eq!(p.background, Some(ReasoningBackground::None));
+
+    let kv = KvAssignment::try_from_cli("background", "auto").unwrap();
+    p.assign(kv).unwrap();
+    assert_eq!(p.background, Some(ReasoningBackground::Auto));
+
+    let kv = KvAssignment::try_from_cli("background:", "236").unwrap();
+    p.assign(kv).unwrap();
+    assert_eq!(
+        p.background,
+        Some(ReasoningBackground::Color(Color::Ansi256(236)))
+    );
+}
+
+/// A conversation stores its config as JSON, so each spelling has to survive
+/// being written out and read back.
+#[test]
+fn the_background_round_trips_through_json() {
+    let cases = [
+        (ReasoningBackground::Auto, r#""auto""#),
+        (ReasoningBackground::None, r#""none""#),
+        (ReasoningBackground::Color(Color::Ansi256(236)), "236"),
+        (
+            ReasoningBackground::Color(Color::Rgb {
+                r: 0x1d,
+                g: 0x20,
+                b: 0x21,
+            }),
+            r##""#1d2021""##,
+        ),
+    ];
+
+    for (background, json) in cases {
+        assert_eq!(serde_json::to_string(&background).unwrap(), json);
+        assert_eq!(
+            serde_json::from_str::<ReasoningBackground>(json).unwrap(),
+            background
+        );
+    }
+}
+
+#[test]
 fn the_window_is_off_by_default_and_shows_a_timer() {
     let p = PartialReasoningWindowConfig::default_values(&())
         .unwrap()

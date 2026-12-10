@@ -183,9 +183,6 @@ struct Login {
     /// Store a setup token read from the first line of stdin.
     setup_token: bool,
 
-    /// Opt in to direct Anthropic subscription tokens.
-    direct: bool,
-
     /// An existing runtime login directory to use.
     config_dir: Option<Utf8PathBuf>,
 }
@@ -256,18 +253,6 @@ impl CommandArgs for Login {
                     ),
             )
             .arg(
-                Arg::new("direct")
-                    .long("direct")
-                    .action(ArgAction::SetTrue)
-                    .requires("setup_token")
-                    .conflicts_with("config_dir")
-                    .help(
-                        "Opt in to direct Anthropic subscription tokens and their account-policy \
-                         risk. Requires `--setup-token`. Queries also require \
-                         `subscription_flow=direct`",
-                    ),
-            )
-            .arg(
                 Arg::new("config_dir")
                     .long("config-dir")
                     .value_name("CONFIG_DIR")
@@ -288,7 +273,6 @@ impl CommandArgs for Login {
             device_auth: matches.get_flag("device_auth"),
             import_codex: matches.get_flag("import_codex"),
             setup_token: matches.get_flag("setup_token"),
-            direct: matches.get_flag("direct"),
             config_dir: matches.get_one("config_dir").cloned(),
         })
     }
@@ -496,11 +480,11 @@ impl Login {
         auth: &dyn DynProviderAuth,
         data_root: Option<&Utf8Path>,
     ) -> Result<Acquired, Error> {
-        if let Some(external) = auth.external_auth().filter(|_| !self.direct) {
+        if let Some(external) = auth.external_auth() {
             if self.setup_token {
                 return Err(Error::from(
-                    "Anthropic login uses Claude Code; direct token login requires --direct \
-                     --setup-token",
+                    "Anthropic login uses Claude Code, which keeps its own tokens; --setup-token \
+                     is only supported for OpenAI",
                 ));
             }
             if self.import_codex || self.device_auth {
@@ -533,12 +517,8 @@ impl Login {
                 identity,
             });
         }
-        if self.config_dir.is_some()
-            || (self.direct && self.target.provider != ProviderId::Anthropic)
-        {
-            return Err(Error::from(
-                "--config-dir and --direct are only supported for Anthropic",
-            ));
+        if self.config_dir.is_some() {
+            return Err(Error::from("--config-dir is only supported for Anthropic"));
         }
         let snapshot = store.load().map_err(|error| store_error(&error))?;
         if snapshot
@@ -676,11 +656,6 @@ impl Login {
         auth: &dyn DynProviderAuth,
         printer: &Printer,
     ) -> Result<Acquired, Error> {
-        if self.setup_token && self.target.provider == ProviderId::Anthropic && !self.direct {
-            return Err(Error::from(
-                "direct token login requires --direct --setup-token",
-            ));
-        }
         if self.setup_token {
             return Ok(Acquired::Token(read_setup_token(
                 printer,

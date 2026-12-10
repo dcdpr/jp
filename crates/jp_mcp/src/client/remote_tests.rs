@@ -24,7 +24,7 @@ use tokio::{net::TcpListener, runtime::Handle, task::JoinHandle, time::timeout};
 use crate::{
     Client, Error,
     client::{Startup, bearer_token, connect_http, parse_url},
-    id::{McpServerId, McpToolId},
+    id::McpServerId,
 };
 
 fn http_config(url: &str, bearer_token_env: Option<&str>, optional: bool) -> HttpConfig {
@@ -280,14 +280,11 @@ async fn a_tool_definition_comes_from_an_http_server() {
         McpProviderConfig::Http(http_config(&url, None, false)),
     )]));
 
-    let tool = client
-        .get_tool(
-            &McpToolId::new("transactions"),
-            &McpServerId::new("moneybird"),
-        )
-        .await
-        .unwrap();
+    let tools = client.tools(&McpServerId::new("moneybird")).await.unwrap();
 
+    assert_eq!(tools.len(), 1);
+    let tool = &tools[0];
+    assert_eq!(tool.name, "transactions");
     assert_eq!(tool.description.as_deref(), Some("List bank transactions."));
     assert_eq!(
         Value::Object(tool.input_schema.as_ref().clone()),
@@ -392,14 +389,7 @@ async fn a_stalled_tool_listing_holds_no_lock() {
 
     let lookup = tokio::spawn({
         let client = client.clone();
-        async move {
-            client
-                .get_tool(
-                    &McpToolId::new("transactions"),
-                    &McpServerId::new("moneybird"),
-                )
-                .await
-        }
+        async move { client.tools(&McpServerId::new("moneybird")).await }
     });
     received_request(&received, "tools/list").await;
 
@@ -423,11 +413,8 @@ async fn a_stalled_tool_listing_times_out() {
         McpProviderConfig::Http(config),
     )]));
 
-    let (tool, server_id) = (
-        McpToolId::new("transactions"),
-        McpServerId::new("moneybird"),
-    );
-    let error = timeout(Duration::from_secs(10), client.get_tool(&tool, &server_id))
+    let server_id = McpServerId::new("moneybird");
+    let error = timeout(Duration::from_secs(10), client.tools(&server_id))
         .await
         .expect("the tool listing was never given up on")
         .unwrap_err();

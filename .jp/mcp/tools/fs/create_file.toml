@@ -15,6 +15,9 @@ from an allocator that never hands the same one out twice, and an RFD's carries
 a number the draft flow assigns; a file written by hand under `docs/ticket/` or
 `docs/rfd/` gets neither. Use `ticket_create` and `rfd_draft` instead. Both
 trees stay editable once the file exists.
+
+Files under `.config/supply-chain/` cannot be created or overwritten. The
+`cargo vet` audits and exemptions record what a maintainer has vetted by hand.
 """
 
 examples = """
@@ -53,6 +56,12 @@ update = true
 path = "docs/rfd"
 create = false
 update = true
+
+# Only a maintainer writes the `cargo vet` records, after vetting by hand.
+[[conversation.tools.fs_create_file.access.fs]]
+path = ".config/supply-chain"
+create = false
+update = false
 
 [conversation.tools.fs_create_file.parameters.path]
 type = "string"

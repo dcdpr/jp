@@ -10,7 +10,7 @@ use jp_config::{
         ToolConfig, ToolSource,
         style::{DisplayStyleConfig, ErrorStyleConfig, InlineResults, LinkStyle, ParametersStyle},
     },
-    style::reasoning::{ReasoningDisplayConfig, TruncateChars},
+    style::reasoning::{ReasoningBackground, ReasoningDisplayConfig, TruncateChars},
 };
 use jp_conversation::{
     Conversation, ConversationEvent, ConversationId,
@@ -164,7 +164,7 @@ fn prints_user_message() {
 fn prints_reasoning_events_split_by_a_redacted_event_as_one_region() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
 
     let (mut ctx, id, out, _err, _tmp) = setup_ctx_with_config(config, vec![
         ConversationEvent::new(
@@ -203,7 +203,7 @@ fn prints_reasoning_events_split_by_a_redacted_event_as_one_region() {
 fn prints_reasoning_separator_as_a_block_break() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
 
     let (mut ctx, id, out, _err, _tmp) = setup_ctx_with_config(config, vec![
         ConversationEvent::new(ChatResponse::reasoning("First section."), ts(0, 0, 0)),

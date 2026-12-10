@@ -11,7 +11,7 @@ fn token_credential(token: &str) -> StoredCredential {
             token: token.to_owned(),
         },
         account_id: Some("11111111-1111-1111-1111-111111111111".to_owned()),
-        email: Some("jean@example.com".to_owned()),
+        email: Some("bart@example.com".to_owned()),
         cooldowns: BTreeMap::new(),
         needs_relogin: false,
         generation: 0,
@@ -194,7 +194,7 @@ fn test_wire_format_matches_rfd_shape() {
                         "refresh_token": "rt",
                         "expires_at": "2026-07-03T12:00:00Z",
                         "account_id": "11111111-1111-1111-1111-111111111111",
-                        "email": "jean@example.com",
+                        "email": "bart@example.com",
                         "cooldowns": {}
                     },
                     "ci": {
@@ -265,6 +265,15 @@ fn test_active_cooldown_scoping() {
         overage.active_cooldown("claude-haiku-4-5", now),
         Some(("overage", future))
     );
+
+    // Claude Code reports a spent Fable allowance as
+    // `seven_day_overage_included`, while the login still serves other models,
+    // so that window is not account-wide.
+    let mut included = token_credential("sk-c");
+    included
+        .cooldowns
+        .insert("seven_day_overage_included".to_owned(), future);
+    assert_eq!(included.active_cooldown("claude-haiku-5-5", now), None);
 }
 
 // A family's usage window, as Claude Code reports it, leaves the login's other
@@ -283,6 +292,31 @@ fn test_a_family_window_cools_down_only_that_family() {
         Some(("seven_day_fable", future))
     );
     assert_eq!(credential.active_cooldown("claude-opus-5-5", now), None);
+}
+
+// Overlapping cooldown windows keep the credential unavailable until the latest
+// window covering the model expires, regardless of scope sort order.
+#[test]
+fn test_overlapping_cooldowns_report_the_latest_covering_window() {
+    let mut credential = token_credential("sk-a");
+    let now = datetime!(2026-07-03 12:00:00 Z);
+    let five_hour = datetime!(2026-07-03 12:30:00 Z);
+    let seven_day_opus = datetime!(2026-07-05 12:00:00 Z);
+    credential
+        .cooldowns
+        .insert("five_hour".to_owned(), five_hour);
+    credential
+        .cooldowns
+        .insert("seven_day_opus".to_owned(), seven_day_opus);
+
+    assert_eq!(
+        credential.active_cooldown("claude-opus-4-6", now),
+        Some(("seven_day_opus", seven_day_opus))
+    );
+    assert_eq!(
+        credential.active_cooldown("claude-haiku-4-5", now),
+        Some(("five_hour", five_hour))
+    );
 }
 
 #[test]

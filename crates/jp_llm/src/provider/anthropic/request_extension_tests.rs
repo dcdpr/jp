@@ -405,7 +405,7 @@ fn fable_request(
         truncation: Truncation::default(),
     };
 
-    let (request, ..) = create_request(&model, query, true, &BetaFeatures(vec![]), false).unwrap();
+    let (request, ..) = create_request(&model, query, true, &BetaFeatures(vec![])).unwrap();
     request
 }
 

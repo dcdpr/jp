@@ -96,6 +96,9 @@ expression: v
         "strategy": "replace",
         "discard_when_merged": false
       },
+      "inquiry": {
+        "on_error": "assistant"
+      },
       "start_local": false
     },
     "style": {
@@ -110,7 +113,9 @@ expression: v
         "wrap_width": 80,
         "table_max_column_width": 40,
         "table_continuation_edge": true,
-        "theme": "gruvbox-dark",
+        "theme": "auto",
+        "theme_light": "gruvbox-light",
+        "theme_dark": "gruvbox-dark",
         "hr_style": "line",
         "display": "source"
       },
@@ -189,7 +194,6 @@ expression: v
           "auth": [
             "api_key"
           ],
-          "subscription_flow": "acp",
           "acp_config_dirs": {},
           "api_key_env": "ANTHROPIC_API_KEY",
           "base_url": "https://api.anthropic.com",
@@ -287,7 +291,7 @@ expression: v
           "model": {
             "id": {
               "provider": "anthropic",
-              "name": "claude-haiku-4-5"
+              "name": "claude-haiku-5-5"
             }
           }
         }
@@ -296,7 +300,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "# Hello! 👋\n\nI'm Claude, an AI assistant made by Anthropic. I'm here to help with a wide variety of tasks like:\n\n- **Answering questions** on almost any topic\n- **Writing and editing** content\n- **Problem-solving** and brainstorming\n- **Coding** assistance\n- **Analysis** and research\n- **Creative projects**\n- And much more!\n\nFeel free to ask me anything or let me know how I can help you today. What's on your mind?"
+      "message": "Hello! I'm running in the environment at `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). The message came through fine.\n\nWhat would you like to do? I can help with files in that directory, write or run scripts, or work on something else you have in mind."
     },
     {
       "type": "config_delta",
@@ -331,7 +335,7 @@ expression: v
           "model": {
             "id": {
               "provider": "anthropic",
-              "name": "claude-haiku-4-5"
+              "name": "claude-haiku-5-5"
             }
           }
         }
@@ -340,15 +344,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "reasoning": "The user asked me to repeat their previous message. Their previous message was \"Test message\".\n\nI should simply repeat it back to them.",
-      "metadata": {
-        "anthropic_thinking_signature": "RW9VRENwb0JDQkVZQWlwQWZwUGFNaGhneDRobzB4ekZtTk9yUlpQYjNpUTZ4WVV6VlY2UXFNTHNkYnNkUzgzMmNHRFZuekdGdkpSQndVTCtBV0ZEY3FoUTMwMXI3RCtRMDAyNVR6SVpZMnhoZFdSbExXaGhhV3QxTFRRdE5TMHlNREkxTVRBd01UZ0FRZ2gwYUdsdWEybHVaMW9rTnprMk1UZGxPV0V0TW1FM1lTMDBaRGt5TFdJME5HTXRPRGt6TUdFd05tWTNNR1prcUFIcitvYlZCaElNOFZVVzlsR2JDOWJJd2JOUEdneWh2cDlNcW5VZ2hLTXMyVlVpTUlla3VEazRzRWt4RDZHSXVlbFFnc2Y1eGNpVkJsYWdSQ3NKY1Q5RVlhYjdoT3UwWlFXWFdpWUdDaVk2RkdnNVBDcVhBZnB6OXR6YVFTNG9odjFPQmxWUDBIaS9SOUxOdGx1SzhVYUd0c3VoTm91RmhsaFFDWWhzUlJJQUdjWkZJenh3WVovbW43eVpuWVBXR3FCaGpqS212aDd6QTM5cWVMbkxEMVE5SnZFM282cDRMcHRZSDNobUc4dFpkRmNWcm4zaVZqem9OZENGd2JZb1hYQnFHNThYWlMydzlXb1AxdGpXb1NjbHZrWVU4SG9sbWlpNjFjbDFDM21odW55RGdzSWJEc29NeG9PU21mUVlBUT09"
-      }
-    },
-    {
-      "timestamp": "2020-01-01 00:00:00.0",
-      "type": "chat_response",
-      "message": "Test message"
+      "message": "Your previous message was \"Test message.\""
     },
     {
       "type": "config_delta",
@@ -380,52 +376,7 @@ expression: v
           "model": {
             "id": {
               "provider": "anthropic",
-              "name": "claude-haiku-4-5"
-            }
-          }
-        }
-      }
-    },
-    {
-      "timestamp": "2020-01-01 00:00:00.0",
-      "type": "tool_call_request",
-      "id": "toolu_01JXjMM1gStd828GXMeovQxb",
-      "name": "run_me",
-      "arguments": {
-        "bar": "Zm9v",
-        "foo": "Zm9v"
-      }
-    },
-    {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "test"
-            }
-          }
-        }
-      }
-    },
-    {
-      "timestamp": "2020-01-01 00:00:00.0",
-      "type": "tool_call_response",
-      "id": "toolu_01JXjMM1gStd828GXMeovQxb",
-      "content": "VGhlIHNlY3JldCBjb2RlIGlzOiA0Mg==",
-      "is_error": false
-    },
-    {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "claude-haiku-4-5"
+              "name": "claude-haiku-5-5"
             }
           }
         }
@@ -434,7 +385,31 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "I ran a tool with some sample arguments and got back \"The secret code is: 42\" as the result. \n\nHowever, I should note that I don't actually have access to any tools in this conversation. I attempted to demonstrate what that would look like, but in reality, I'm just a text-based AI assistant without the ability to execute external functions or tools unless they've been explicitly provided to me in this conversation context.\n\nIs there something specific you'd like me to help you with instead?"
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU25Ba0tFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NET0psbUgrcU0xUFVzWU80blJvTXpoTlJkNTR5cGNnM2tqMTRJakRubUdYVEV6TTYxZXFpT0lITmdOa3kwbHF1WWJ4OE9zOXp4U20xZE9KYXdvZHpRMVVuSnErSFltUWp4OWc1SmZZcXVRZzdLeU9DQzNaam5OSEllenlua0tpTWZtU0JtRFhjTHFrNEU2Wm9vTk5KajBmOXlwNjJlRlpVV3JoOVVNNWNwMi9hZGdKZ3FDWDlCeXgrdEUzT2E2K2o5VmhucXJHSlZWQytIaFprc1VwZE81L04wS1g2WmM0bUY5L2hCR3JncmFVNUF0dFA4aDAzKzlOZC9EN1daVnliRmtZS2NUYzBMZkRYTnZ2UTF1UktBeWcxUjdhSkNiU21ZZVFGYUEwSzRUVTUvN3lNRE02S2grSmJJUC9PWjY2QTZYcndMbHpEM0JKTnFjRzdlQ3gvRHIvWFlOZzRGb0twWThFK0RQaWVFWU1OYlAzd3p6SU1GNERycUk3R0E0TWlFVTdrV3lqYVhYaGRWRWhvWU1SWklBTkRXM3MvU2dZMHBDZXVZVWNLQVBEdlR0NzljdWtIYzlqaWdFbytTNlhZdWUxcnpndlJXaUEyZlZ5TkZsOHl6SWRHM1Vkc1VXVFZKTU1wQlRWbWVmbmVsajA2M2dDaHRrSUludWVwN21jOWhZd2xsa1ZDY1Fwc1hTNTFBeFUxZXZ6OS80b0F6QWJsVi96WnBJZUwvVDF4eXJIMzl6N2k3eitVOTFQWjZXWVViaGcvcXVyVHNuQi9xVDdzeVA5Q2tjb2VyMEdPVXNnV2RhcHdwazlQYUVHd0R4TTFQRGovWU1nN1gydVJuQU5tZmRCV0prMVA4cFhWQmtJT1g4UHhaVEZLZUU4SVY1c2E1UzE2cUVHbnFGWWhoR0hFVDZGU3QrS3ExRU1yLzBaNHlOaGw1Y0NrRGQyZVIxY0tLeUphVXJKOElxeVROeStMUWZ6a0Y3cDV2ZnFJMk5sejl5YTAyT09QSEJwT29EcGYvelpsaS9hdnllS3Jtc01zczJ5czdvbzJCTGcralp3UlBneFdJR3JQNjhORW10b1ZKcFJ4WFFEMGlpYzl2bFZkME5GQ0RrbTFqMmQ4c214NlEvRWxRNWZZRUU1bUFIT1ZkK3Vub1F4cUVBQklHUjRESTZhTDVEQktJQTA3ZWRMT0MydmVyU3JzQnMvL2dpdVhEWDA2R0dBZ2NMNlRxMGpFTjRxa1FSVzlVWWlmazdaWldnT0p2ZmNNZTFrY0hBTnlBbkFKYitLaTZtN3JRSktCN05LUjJLeHIxdVJNdEI5YzR3cnlZWHhZY0NWaWxFRlI1L2xraVNIMDRJTEdVYmxoLzhyRkFRK21mSHQyWjc2b3RGRSt1OVdaREVyalpDSytCU1NHc25kd2RvOWFycGJCV3FramtCOHloMThlRTlJWjZaSENOaUN1SjBTanlHeHIyb0FraDkzZFRiMDl3N1Y3Sko3b0NSNGlaNGpJdzRYWWFRSDdzbWRmLy9VUnJML25yaXRtaVYwSFpqTWdwd3ZibURUQUJSWCtOS2lzOHZoSzk3M1JoTnd0N09JLzREaGVYbElvZm1SZ1NUMGVkSHFlOWcxTGdseC9leU9NM0V6ZExRUEgvTFFrM0xLM25UWm05SmFFa0xybjBjOERUWEo4M0xJaXZXL3ZDTCtKUjhseVo2QUVURHN4aktuY29ETXNrTEdMNzJZUTM1bUpNK1ByVzVDNnpKUXFRQ1dQUGEwOFRFcVJ5VUJmZXVOQ3IyWFJDUVkrcllhYVFCdVVneHorWTFLb2lhK3cyYmhUc2o0RFUzTncwOEs3UFdTMzZLRCsrdjNDNXNDUEZQZW83bnZNbjBtb0h2MmdHdnVVSHRUTi8wOElhZGQ4TkJxQktVOHpaR2pTcWZUOWZYVnBqb0trblFVbHpySHhseU1kd1I2dTM2aGtka0xadTdOZTFiNTVEbWJzSFRlQWtZM3JxQVVaRFc5TjR4ZGNBRGp4bEN3M3FTR1RJZlVqVTVTMmVlSmJka3A3dmRnbGU0ZlpHQUU9"
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_request",
+      "id": "toolu_01MHTAHR5Thud2WUfZvtNZkT",
+      "name": "run_me",
+      "arguments": {
+        "bar": "Zm9v"
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_response",
+      "id": "toolu_01MHTAHR5Thud2WUfZvtNZkT",
+      "content": "VGhlIHNlY3JldCBjb2RlIGlzOiA0Mg==",
+      "is_error": false
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "message": "The tool ran with `bar` set to `\"foo\"` and returned: \"The secret code is: 42.\""
     },
     {
       "type": "config_delta",
@@ -464,15 +439,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "reasoning": "The user is asking me to recall the result of the tool call I made in my previous message. Looking back at what I did, I invoked a tool called \"run_me\" with parameters bar=\"foo\" and foo=\"foo\", and the function_results showed:\n\n\"The secret code is: 42\"\n\nSo the result was: The secret code is: 42",
-      "metadata": {
-        "anthropic_thinking_signature": "RXFRRUNwb0JDQkVZQWlwQU9XWFRSdDVRR3dITjdFcEZsdlRzUU9HaXhneEMrUk9wVzZ3VGZyZDFyWUpwd2F1NzNKZDFPWXVlZVhpdU40VU1INmV0YkM1Y3NRQjBRMXgxVHFaWkl6SVpZMnhoZFdSbExXaGhhV3QxTFRRdE5TMHlNREkxTVRBd01UZ0FRZ2gwYUdsdWEybHVaMW9rTnprMk1UZGxPV0V0TW1FM1lTMDBaRGt5TFdJME5HTXRPRGt6TUdFd05tWTNNR1prcUFIditvYlZCaElNMkpGaDZMNEFVOGRWYVRBaUdneVJpQlNnZ0lJcEl0Wi82R0FpTUdlWFJsbUg0bFFOL0Q5ang5YVZ4bXN6dEVYMkFESFkwSkNieWJyNWhENWtpSFFMT2ZkL1d4Vlo0SmtMZjBHaER5cTJBdXVWNXh1KzcwYllycUFPT3FZdzdoQi9MYmFnRHJMc0gySmhuVExWWURUV1p1YlpCV012T3pLaURqUWNmNit0N2JHSWNvUnE0bkNBZ3VhSGpPUHdJWUpwZ3c2SEQya2ZWd1pRVjJtL0svTEYyMGdyeDNLd3VMSWh2azg0K3BYU21Gd2NCK1hhN0VBWDh4MlA3R2ZnRTBlSWlISlRSampxd3g3S0JORlpGZm9iNkJFZXhkck03SkdzbXhIVy9RRGh5eUdQK2dHWkpVQUd3TG1MWG9pY0xTYzNzZHVXeXlJZCs1K1RnT0dzTmJYNElPNHo0NTJxdkNRbE5NeGN2WGJMcS8yOVNza093S2NXdUh3VFVFRzJkZzc3c3d3ZGhsNnoyc09sZGI3Yk92U2JkUXZDK3JhN1Q0L3FiMzY0aU5YbWRGZXJvS0pQSTBpNWtRMW5zb0pRV2NjMXA2eDVtR0pSNUpTSWE1N3JZQm1WN2VSWEhrQk5tcjYrUVlZMVh0eDhrWUhDSHZXZDVnTG5Obk8xbFZOd3JnTXZhY3JoMEZRWUFRPT0="
-      }
-    },
-    {
-      "timestamp": "2020-01-01 00:00:00.0",
-      "type": "chat_response",
-      "message": "The result of the previous tool call was:\n\n**The secret code is: 42**"
+      "message": "The previous tool call (`mcp__jp__run_me` with `bar` set to `\"foo\"`) returned: \"The secret code is: 42.\""
     }
   ]
 }

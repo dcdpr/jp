@@ -28,7 +28,10 @@ expression: v
           "name": "test"
         },
         "parameters": {
-          "reasoning": "off",
+          "reasoning": {
+            "effort": "low",
+            "exclude": false
+          },
           "stop_words": []
         }
       },
@@ -93,6 +96,9 @@ expression: v
         "strategy": "replace",
         "discard_when_merged": false
       },
+      "inquiry": {
+        "on_error": "assistant"
+      },
       "start_local": false
     },
     "style": {
@@ -107,7 +113,9 @@ expression: v
         "wrap_width": 80,
         "table_max_column_width": 40,
         "table_continuation_edge": true,
-        "theme": "gruvbox-dark",
+        "theme": "auto",
+        "theme_light": "gruvbox-light",
+        "theme_dark": "gruvbox-dark",
         "hr_style": "line",
         "display": "source"
       },
@@ -186,7 +194,6 @@ expression: v
           "auth": [
             "api_key"
           ],
-          "subscription_flow": "acp",
           "acp_config_dirs": {},
           "api_key_env": "ANTHROPIC_API_KEY",
           "base_url": "https://api.anthropic.com",
@@ -259,89 +266,38 @@ expression: v
   },
   "events": [
     {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "parameters": {
-              "reasoning": {
-                "effort": "low",
-                "exclude": false
-              }
-            }
-          }
-        }
-      }
-    },
-    {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_request",
       "content": "Please run the tool, providing whatever arguments you want."
     },
     {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "claude-haiku-4-5"
-            }
-          }
-        }
-      }
-    },
-    {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "reasoning": "The user wants me to run the \"run_me\" tool with whatever arguments I want. Let me look at the function schema:\n\n```json\n{\n  \"name\": \"run_me\",\n  \"parameters\": {\n    \"properties\": {\n      \"bar\": {\n        \"enum\": [\"foo\"],\n        \"items\": {\n          \"enum\": [\"foo\", \"bar\"],\n          \"type\": \"string\"\n        },\n        \"type\": [\"string\", \"array\"]\n      },\n      \"foo\": {\n        \"default\": \"foo\",\n        \"type\": \"string\"\n      }\n    },\n    \"required\": [\"bar\"],\n    \"type\": \"object\"\n  }\n}\n```\n\nSo the function takes:\n- `bar` (required): Can be either a string (must be \"foo\") or an array of strings (each must be \"foo\" or \"bar\")\n- `foo` (optional): A string with default value \"foo\"\n\nSince I can provide whatever arguments I want, I'll provide:\n- `bar`: I could use \"foo\" as a string, or an array like [\"foo\", \"bar\"]. Let me use an array to make it interesting: [\"foo\", \"bar\"]\n- `foo`: I could use the default or provide a custom value. Let me just use the default by not providing it, or I could provide \"foo\" explicitly. Actually, let me provide a value like \"foo\" or something else. Since the default is \"foo\", I'll just let it use the default.\n\nActually, let me provide both to make the call more complete. I'll set bar to [\"foo\", \"bar\"] and foo to \"foo\".",
+      "reasoning": "I need to pass a value for \"bar\", and the only allowed option is \"foo\", so I'll set that. The \"foo\" parameter defaults to \"foo\" anyway, so I can just make the call.\n\n",
       "metadata": {
-        "anthropic_thinking_signature": "RXVrTENwb0JDQkVZQWlwQXBZZDFRU1d6bzRxRExncitWVUNkM2xRemlvNkZTMlBHQ0RQQjJEcFJpOHBZTzJiQjdMVEZHcVc3QVR2RUpTQkFxT2o4WWJFVS9SMDd4UERBMlBydG96SVpZMnhoZFdSbExXaGhhV3QxTFRRdE5TMHlNREkxTVRBd01UZ0FRZ2gwYUdsdWEybHVaMW9rTnprMk1UZGxPV0V0TW1FM1lTMDBaRGt5TFdJME5HTXRPRGt6TUdFd05tWTNNR1prcUFIcytvYlZCaElNTXdlV1dMOUtremJoWlU0M0dneEZLcW03N00wZTJwaStKQ2tpTUZnZlhEWXBqWWpZbDRaZDA3bGMyZWJSMnAzb2pwZ0lZSk5UbmVlTVJsVVgwVTgrYjE2U2NDMERTcUE0WUpla3F5cjdDV3B5SW53ZWpnU0drRHlUT1lXbW5yQW9WMWpKb1NlNXZ3Z08rR3J3RlpEOWdySlY2Ui9hckJCU3hhM1pCSThXdTdsOWlKeWVFU0NkWjBmTG5kUVpqV3RaQUw4NFFEK0MrZHlSL05jTERZM21DNEFDUHNpNGRKRzdjWHVMY3l6WGVmWmRzTUNTbUVVK0FQQU1hN1dXZTY0RGZ3RUx1YUhtK0JOMUtKbGNEK2tIUitoSDJiT3NaaWxWVWJpeVRPbEpzWWoreUhpeGs3a1FNT1hFYWpqdCtYZXdyUUFuY2RxK09oU3E5N21zNThFc3R1a1ZlcmF2c2tjbmVMeHgvVEE2RGtUdnpVYmZHNkJyU2l3ck92TEZhUXdxMzRqUkFVNXcrVXR0a3JUcHZoZzh2bTBCY3FwQVVSOFh1UHF1UnNubk0yOW5MQkIwOGdBT3R3S1RVQUVkWDgra2F0UW9jS2RmdlNRWmtxT05mUmoyaXpQS3ZUbXVZajVZRXhib1JrNjlmTnVDekZsNDZTMkdjTWZ2UDAzSTA2QzU2RHl2N2syY3pxRzJBKy83UTN6RDV5ZFQyTjAyd2oxMmNYWnVWRHJOZEgzSlVFZ1poWGxqZ0dpWlBUSEJOR3hGNzIxWG1pTUlYbVJrdjZkMithbW55STZBcFFaUVJtSUorYmgxcnIrUVoxRHVKUTVBOGNNK3ZsTHViTFFhOUh4cHozME93TlA5eFl4eXJhU0lxSndDeEJZK2d6TFlRUTJ6eVh1T1BRWjBZMzFPQVk1RFd3cXZkQUhoNDFmbjdCL0V2OS9uM1ZCYU1nZ1BBM1pmUkhHak0xcWxRWXI0M0RQMzNKNWNWSDN4RDFvRHY5ZUNodDBzbkNPSjVvUC94UmdUK3k2ZTdhb0xSc1ltckNrbFE4QjVaT2dyQ0xTZ0p6cmYwb0VKNFQyUGFOWXpGK1hxRHN4ZkxCQmpzekxud3laNm8vUnU0aExzVXdyVWZGZ3ZqOXNZc1puNTBiN0ZCK3AxRHdhc2dXWExkYXlWaUpra3pZOTNSbXg4OUthZnJhZ3dHY0N5V2k4U2REVTlzUTljYkJkMENQdks1dHNJTUJ4elFGZnNkZ1NFNVRoNmpOLzBjZGl3NEJKSnk3Nkk5RVRoRmw2TGdjSllsUmlxcGt2QzFBbTZPOVJUM2FKeDI3OCtkVk11UG5pVzYvQ3JxUExkazE5Y2dEbkozYVdTR3JFTGhWVFZJbzZDV205RnhtMmlXWldaMC9Ya3ZEUVN1Wk5MUVhOejlJWDlqZjJKZTROdlBzeXRFYWVCczkwSjJuSEdpT2RSVjk4RWQzS3N0MUFCckFmWGU1aFR1SU1wZjZoelE1UVZYZFNGUlc3alRwWklVRllUckkzMXZxUDVzbU0vbVA0YXY2YUpHNGVRNkQ1bTlhRzZmS2Y4NmIvK1ZnWS9WdVJrRnZ2MVgrQVFDbE91V0l0RVBzY3UwMWdrWHNjMjVTdjJmTE9MY0JDMFU3ZDVmR29oOHpZODhwUFJLUTRzNWhqN2dJTmVqK2NwWnV6TDk0L0trZitYLzdNd3BZOGtZMFFqcTZIb1pNRkNNQ1VOdTdMMHBNVmhsYlZ1TENTVnQvSzU4aFVrZ3VtT1lOMGNGd2tGYThrWHJkZ29DUXRxVmRvN1JydmRHaFY3UDhGM0M1YlR3SnRBK1F5YjRPb2VyQXlmTjZ6SXlUQWRpdjBRTGV4SjFCT1V6anZNR1R4MVFmd2czQ1haZm1yYlNJTzQ3Zy9SNmxqekMrU3BaNzVkeEVDOUhaVkdBUVhYREtKd2tIeE43REhrRk1vYTBJL3UycS9WQTQyeE5HN3pTUUdoS2toWDBBUjNXU3NuZ28yeEJYQ3IzcFlERDlHbE9CdWlXZlpFU2pZOVZqLzBLQThTbUlZeG1FZTI0UnN6Z3hFazRoWHBRaHBUTlc1N3hncWlaenZ6WUEwN3plYWpaaVF1MTRBTnV5eUNFazRXUEQvZGtUWWVucVo1dXFWUlh6WFN3dVY2bE8yZzY3YWhiNGxsOUVnR2FURkU1NUd4VFEyQ3ZQTmdUS2ZlUk4rczVTYjBmUzNqUHUrQUszeUJyamtWOHZTQlJMSHlYR2ZDZVQzemZXZS9sVFNXUzFWQk9IRnhGL05iZjVxeEE3bWp5LzZvL21JbE1rczlvN1hGZmcrZHMyQVBoNEd2UDU5VVRQMkFlN1BXMEp0aXVzQUNhbzAzMlZnaFhWNDM2MDE1STZ1elM1OURJYkpVK1R1bzhoZ0I="
+        "anthropic_thinking_signature": "Q0FRU2xBWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NEQWczelR4VVgyS0lKYUQ5S1JvTXB2MUcvc1ZIZ0kweTFiT0lJakNxb2NDUWxUQlorUzAveGszUnczd2Nmb2VjUjZteUh5OW5wZi9ReHNTM0RIcHdUMmtlZEI2UXY3YmpZaHNSNWpjcXNRVURiSVJxSmZzSWU4TkRzcTNLam14MW93cW4vMmxWRWdrdmNWWkdSbm5qMVZXejNnOUZyQmlpa2tmU1E4bng2akZFSHBJV2tRZ3dyblFkM0hSYmlYVEtuSHlURUw4Zi9iMTMrTUkrNFYyWlpJbldQYS9mS3dyb0pnTFdVVnpwb09CYjhqazFVeXNDUTFEeittdnR0UVZkRlUxbXI0ZGZXSkdEQmY4N25jd1NvVGhXc1Vkd2RSdmM0azVHYVlBMXRPUGhDWkNab0pidExKOEgza0NRODBCYVlvZWhWRjZsVWFpcVQ2bjg2M1lvYyt0YUo0TGF1QWpqSUZNQWFMUW45bFZwVXlxb3JHRjRZRXlUY0pJOWJSRFlhUHFrT3dOUDF6QlFnVnU4cjB1WlhYM1ppMXY4akJnekF4dndWMVlCRXFUM0hJMGo4R1QvZFhRNVlqM2VhVThxVTFXOTUvaTJqRVdncjB2dWhoRkVrVnd4SCtPQ3UwMWNMTmFndjliNmtrVkVpL0VHTHRzYmhiazRoQmxUZ285YkFrRHJSNHhidWRpNFJzT3owUC9veUF0bDM0QmFwTFZoeGIvVG9qRGhIcHRyMFkybE9IS3dVRGwrK3JNSzlub3gxbThJYWE1MmZxN1BaalVyOVhWZEdIcFlXRUJaRWRVR0NWcVRqUGZYbnNhWVJHYzBBbm5URWx4S1MyOGhsQUlRbnpGQ29NaTd3NnVIOStQSldMMTFmYzVWK3JsR1Z5aUNrRnErMW05bENER2o4SFUrd0lNaGwxYzNNOStFcGtFMjk3YzR1elVCbXJDZmdnMlFDeGIvVk83SGhLZUdRZ2hyT2UyR0NML2h3cFJiU3huczhueENYZVA3TWhmZEo4a0twYnpwdC9heTJIRHI3MWhVUjZvRU9aaXR6QnhXdU5jWEYyRS95QlRYTXVwU2NxNG5YbDJKRnFZVFIxQWlURDNSTGVGUk1mNHFtY1FLejAyZlBFblZxamg4a1BKMGIxUUEvWDU2SGdSaHNQMlBVbmFnLzlBcmRsSDF2RTNuN2hhSVcvNmRqU1FYYVpib3VMYlhqRGpDSEFOSFFjak9pSDU3VkcvSkZ5Q3hBdk82ZmR5Mmd1QTBra21IUnIxbE8zNC8xa0ZhRjQ3cTZUYis5UFJpQmNHbXNiTkYwQzI5MTF3WVRPVFM2YWs2eUQ1S3JUMmtkZEdCQkpGNTduV2k3bGpOSkJnQg=="
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01VF4Z6KsrQ12necALfY2Cnn",
+      "id": "toolu_01LS86poneLmyUfuctqqKzmk",
       "name": "run_me",
       "arguments": {
-        "bar": [
-          "Zm9v",
-          "YmFy"
-        ],
-        "foo": "Zm9v"
-      }
-    },
-    {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "test"
-            },
-            "parameters": {
-              "reasoning": "off"
-            }
-          }
-        }
+        "bar": "Zm9v"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01VF4Z6KsrQ12necALfY2Cnn",
+      "id": "toolu_01LS86poneLmyUfuctqqKzmk",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Great! The tool ran successfully. I called the `run_me` function with:\n- `bar`: `[\"foo\", \"bar\"]` - an array containing both valid enum values\n- `foo`: `\"foo\"` - using the default string value\n\nThe tool returned \"working!\" indicating it executed properly."
+      "message": "I ran the tool with `bar=\"foo\"` and left `foo` at its default. It returned \"working!\"."
     }
   ]
 }

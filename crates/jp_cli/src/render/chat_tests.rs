@@ -4,14 +4,18 @@ use jp_config::{
     AppConfig,
     style::{
         Sanitization,
-        markdown::MarkdownDisplay,
+        markdown::{MarkdownDisplay, elements::Hyperlink},
         typewriter::DelayDuration,
         window_rows::{RowCount, WindowRows},
     },
     types::color::{Color, ElementColor},
 };
-use jp_printer::{OutputFormat, OutputWidth, SharedBuffer, TerminalCapability};
+use jp_printer::{HyperlinkSupport, OutputFormat, OutputWidth, SharedBuffer, TerminalCapability};
 use jp_pty::{Screen, Size, Terminal};
+use jp_term::{
+    color::Color as MdColor,
+    palette::{Rgb, TerminalPalette},
+};
 
 use super::*;
 
@@ -195,7 +199,7 @@ fn reasoning_fill_defers_to_the_terminal_for_a_measured_width() {
     // response still shades whole lines. Padding to the width sampled at startup
     // would bake that width into the output.
     let mut config = AppConfig::new_test();
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
 
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
     let renderer = ChatRenderer::new(
@@ -210,12 +214,101 @@ fn reasoning_fill_defers_to_the_terminal_for_a_measured_width() {
     );
 }
 
+/// A gruvbox-dark terminal: text `#ebdbb2` on `#282828`.
+const DARK_TERMINAL: TerminalPalette = TerminalPalette {
+    foreground: Rgb {
+        r: 0xeb,
+        g: 0xdb,
+        b: 0xb2,
+    },
+    background: Rgb {
+        r: 0x28,
+        g: 0x28,
+        b: 0x28,
+    },
+};
+
+fn reasoning_background_color(
+    background: ReasoningBackground,
+    palette: Option<TerminalPalette>,
+) -> Option<MdColor> {
+    let mut config = AppConfig::new_test();
+    config.style.reasoning.background = background;
+
+    let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
+    if let Some(palette) = palette {
+        printer.set_terminal_palette(palette);
+    }
+    let renderer = ChatRenderer::new(Arc::new(printer), config.style, RenderFlow::Replay);
+
+    renderer.reasoning_background().map(|bg| bg.color)
+}
+
+#[test]
+fn an_auto_reasoning_background_is_a_shade_off_the_terminal_background() {
+    // 5% of the way from `#282828` toward `#ebdbb2`.
+    assert_eq!(
+        reasoning_background_color(ReasoningBackground::Auto, Some(DARK_TERMINAL)),
+        Some(MdColor::Rgb {
+            r: 0x32,
+            g: 0x31,
+            b: 0x2f,
+        })
+    );
+}
+
+/// A terminal without 24-bit color misreads an RGB background escape, so the
+/// shade is the nearest palette entry: `#32312f` is nearest gray 236.
+#[test]
+fn an_rgb_reasoning_background_is_a_palette_color_without_true_color() {
+    let mut config = AppConfig::new_test();
+    config.style.reasoning.background = ReasoningBackground::Auto;
+
+    let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = printer.with_true_color(false);
+    printer.set_terminal_palette(DARK_TERMINAL);
+    let renderer = ChatRenderer::new(Arc::new(printer), config.style, RenderFlow::Replay);
+
+    assert_eq!(
+        renderer.reasoning_background().map(|bg| bg.color),
+        Some(MdColor::Ansi256(236))
+    );
+}
+
+#[test]
+fn an_auto_reasoning_background_is_off_when_the_terminal_colors_are_unknown() {
+    // A guessed shade would be dark text on a dark band on a light terminal.
+    assert_eq!(
+        reasoning_background_color(ReasoningBackground::Auto, None),
+        None
+    );
+}
+
+#[test]
+fn a_reasoning_background_of_none_is_off_whatever_the_terminal() {
+    assert_eq!(
+        reasoning_background_color(ReasoningBackground::None, Some(DARK_TERMINAL)),
+        None
+    );
+}
+
+#[test]
+fn a_configured_reasoning_background_ignores_the_terminal_colors() {
+    assert_eq!(
+        reasoning_background_color(
+            ReasoningBackground::Color(Color::Ansi256(236)),
+            Some(DARK_TERMINAL)
+        ),
+        Some(MdColor::Ansi256(236))
+    );
+}
+
 #[test]
 fn reasoning_fill_pads_with_spaces_for_a_declared_width() {
     // A declared width describes an area some other program lays out, and such a
     // host does not implement the erase, so the fill has to be real characters.
     let mut config = AppConfig::new_test();
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
 
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
     let renderer = ChatRenderer::new(
@@ -238,7 +331,7 @@ fn reasoning_code_block_in_a_list_stays_within_the_declared_width() {
     // columns, which wraps in a terminal and is clipped in a pane that doesn't.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
     let mut renderer = ChatRenderer::new(
         Arc::new(printer.with_output_width(OutputWidth::Declared(40))),
@@ -372,7 +465,7 @@ fn test_renders_message() {
 #[test]
 fn test_terminal_list_flush_emits_trailing_separator() {
     let mut config = AppConfig::new_test();
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Message {
@@ -392,7 +485,7 @@ fn test_terminal_list_flush_emits_trailing_separator() {
 fn test_renders_reasoning_full_mode() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -576,7 +669,7 @@ fn test_truncate_reasoning() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display =
         ReasoningDisplayConfig::Truncate(TruncateChars { characters: 10 });
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
 
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
@@ -593,7 +686,7 @@ fn test_truncate_reasoning() {
 fn test_no_separator_between_reasoning_and_message() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -612,7 +705,7 @@ fn test_no_separator_between_reasoning_and_message() {
 fn test_reasoning_buffer_flushed_on_message_transition() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     // Reasoning without a trailing block boundary (no double newline)
@@ -648,7 +741,7 @@ fn test_reasoning_buffer_flushed_on_message_transition() {
 fn test_consecutive_reasoning_events_form_one_region() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -672,10 +765,10 @@ fn test_consecutive_reasoning_events_form_one_region() {
 #[test]
 fn reasoning_terminator_does_not_add_spacing_at_end_of_stream() {
     for (terminator, background) in [
-        ("", None),
-        ("\n\n", None),
-        ("", Some(Color::Ansi256(236))),
-        ("\n\n", Some(Color::Ansi256(236))),
+        ("", ReasoningBackground::None),
+        ("\n\n", ReasoningBackground::None),
+        ("", ReasoningBackground::Color(Color::Ansi256(236))),
+        ("\n\n", ReasoningBackground::Color(Color::Ansi256(236))),
     ] {
         let mut config = AppConfig::new_test();
         config.style.reasoning.display = ReasoningDisplayConfig::Full;
@@ -695,10 +788,10 @@ fn reasoning_terminator_does_not_add_spacing_at_end_of_stream() {
 #[test]
 fn reasoning_terminator_does_not_add_spacing_before_message() {
     for (terminator, background) in [
-        ("", None),
-        ("\n\n", None),
-        ("", Some(Color::Ansi256(236))),
-        ("\n\n", Some(Color::Ansi256(236))),
+        ("", ReasoningBackground::None),
+        ("\n\n", ReasoningBackground::None),
+        ("", ReasoningBackground::Color(Color::Ansi256(236))),
+        ("\n\n", ReasoningBackground::Color(Color::Ansi256(236))),
     ] {
         let mut config = AppConfig::new_test();
         config.style.reasoning.display = ReasoningDisplayConfig::Full;
@@ -722,10 +815,10 @@ fn reasoning_terminator_does_not_add_spacing_before_message() {
 #[test]
 fn reasoning_terminator_does_not_add_spacing_at_tool_boundary() {
     for (terminator, background) in [
-        ("", None),
-        ("\n\n", None),
-        ("", Some(Color::Ansi256(236))),
-        ("\n\n", Some(Color::Ansi256(236))),
+        ("", ReasoningBackground::None),
+        ("\n\n", ReasoningBackground::None),
+        ("", ReasoningBackground::Color(Color::Ansi256(236))),
+        ("\n\n", ReasoningBackground::Color(Color::Ansi256(236))),
     ] {
         let mut config = AppConfig::new_test();
         config.style.reasoning.display = ReasoningDisplayConfig::Full;
@@ -755,7 +848,7 @@ fn reasoning_terminator_consumes_truncation_budget() {
         let mut config = AppConfig::new_test();
         config.style.reasoning.display =
             ReasoningDisplayConfig::Truncate(TruncateChars { characters: 6 });
-        config.style.reasoning.background = None;
+        config.style.reasoning.background = ReasoningBackground::None;
         let (mut renderer, out, err) = create_renderer_with_config(config);
 
         renderer.render_response(&ChatResponse::reasoning("Think"));
@@ -783,7 +876,7 @@ fn reasoning_terminator_consumes_truncation_budget() {
 fn test_provider_supplied_separator_splits_reasoning_blocks() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -811,7 +904,7 @@ fn test_provider_supplied_separator_splits_reasoning_blocks() {
 fn test_reasoning_block_gap_is_shaded() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -840,7 +933,7 @@ fn test_reasoning_block_gap_is_shaded() {
 fn test_reasoning_gap_across_a_continuation_is_shaded() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -871,7 +964,7 @@ fn test_reasoning_gap_across_a_continuation_is_shaded() {
 fn test_reasoning_gap_across_a_continuation_into_a_message_is_unshaded() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -945,7 +1038,7 @@ fn test_whitespace_only_block_not_printed() {
 fn test_reasoning_background_color_applied() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -977,7 +1070,7 @@ fn test_reasoning_background_color_applied() {
 fn a_textless_reasoning_chunk_does_not_open_a_reasoning_region() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -999,7 +1092,7 @@ fn a_textless_reasoning_chunk_does_not_open_a_reasoning_region() {
 fn a_textless_reasoning_chunk_does_not_close_an_open_region() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, _out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -1020,7 +1113,7 @@ fn a_textless_reasoning_chunk_does_not_close_an_open_region() {
 fn test_reasoning_background_not_applied_to_messages() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Message {
@@ -1047,7 +1140,7 @@ fn test_reasoning_background_not_applied_to_messages() {
 fn a_message_after_reasoning_closes_the_region_for_later_prompts() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
 
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
     let printer = Arc::new(printer);
@@ -1096,7 +1189,7 @@ fn a_message_after_reasoning_closes_the_region_for_later_prompts() {
 fn a_tool_calls_region_does_not_outlive_the_reasoning_it_came_from() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
 
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
     let printer = Arc::new(printer);
@@ -1135,7 +1228,7 @@ fn test_reasoning_background_separator_unshaded_before_message() {
     // line with actual reasoning content.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -1168,7 +1261,7 @@ fn test_reasoning_background_shades_gap_between_paragraphs() {
     // to the following message does not.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -1388,35 +1481,35 @@ fn test_fenced_code_block_syntax_highlighting() {
     renderer.printer.flush();
 
     let output = out.lock().clone();
-    // Monokai Extended theme highlighting for the Rust snippet.
+    // gruvbox-dark highlighting for the Rust snippet.
     //
     // Each line is highlighted individually by the streaming code path,
     // so each line ends with a \x1b[0m reset before the next line's
     // escape sequences begin.
     let expected = concat!(
         // A dim fence, and the language in the theme's inline-code color.
-        "\x1b[2m`````\x1b[22m\x1b[38;2;236;53;51mrust\x1b[39m\n",
-        "\x1b[38;2;102;217;239mfn",
-        "\x1b[38;2;248;248;242m ",
-        "\x1b[38;2;166;226;46mmain",
-        "\x1b[38;2;248;248;242m(",
-        "\x1b[38;2;248;248;242m)",
-        "\x1b[38;2;248;248;242m ",
-        "\x1b[38;2;248;248;242m{",
-        "\x1b[38;2;248;248;242m\n",
+        "\x1b[2m`````\x1b[22m\x1b[38;2;250;189;47mrust\x1b[39m\n",
+        "\x1b[38;2;142;192;124mfn",
+        "\x1b[38;2;251;241;199m ",
+        "\x1b[38;2;184;187;38mmain",
+        "\x1b[38;2;251;241;199m(",
+        "\x1b[38;2;251;241;199m)",
+        "\x1b[38;2;251;241;199m ",
+        "\x1b[38;2;251;241;199m{",
+        "\x1b[38;2;251;241;199m\n",
         "\x1b[0m",
-        "\x1b[38;2;248;248;242m    ",
-        "\x1b[38;2;248;248;242mprintln!",
-        "\x1b[38;2;248;248;242m(",
-        "\x1b[38;2;230;219;116m\"",
-        "\x1b[38;2;230;219;116mtest",
-        "\x1b[38;2;230;219;116m\"",
-        "\x1b[38;2;248;248;242m)",
-        "\x1b[38;2;248;248;242m;",
-        "\x1b[38;2;248;248;242m\n",
+        "\x1b[38;2;251;241;199m    ",
+        "\x1b[38;2;251;241;199mprintln!",
+        "\x1b[38;2;251;241;199m(",
+        "\x1b[38;2;251;241;199m\"",
+        "\x1b[38;2;184;187;38mtest",
+        "\x1b[38;2;251;241;199m\"",
+        "\x1b[38;2;251;241;199m)",
+        "\x1b[38;2;251;241;199m;",
+        "\x1b[38;2;251;241;199m\n",
         "\x1b[0m",
-        "\x1b[38;2;248;248;242m}",
-        "\x1b[38;2;248;248;242m\n",
+        "\x1b[38;2;251;241;199m}",
+        "\x1b[38;2;251;241;199m\n",
         "\x1b[0m",
         "\x1b[2m`````\x1b[22m\n",
         // render_closing_fence appends a block separator after the fence
@@ -1444,8 +1537,8 @@ fn rendered_display_streams_a_code_block_on_a_background_with_a_line_for_each_fe
     // The blank line after them separates the block from what follows.
     assert_eq!(
         *out.lock(),
-        "\x1b[48;2;66;66;65m\x1b[K\x1b[0m\n\x1b[48;2;66;66;65m\x1b[38;2;248;248;242mecho \
-         hi\x1b[K\x1b[0m\n\x1b[48;2;66;66;65m\x1b[K\x1b[0m\n\n"
+        "\x1b[48;2;60;58;54m\x1b[K\x1b[0m\n\x1b[48;2;60;58;54m\x1b[38;2;137;129;109mecho \
+         hi\x1b[K\x1b[0m\n\x1b[48;2;60;58;54m\x1b[K\x1b[0m\n\n"
     );
 }
 
@@ -1465,7 +1558,7 @@ fn rendered_display_shows_the_language_of_a_streamed_code_block() {
     assert_eq!(strip_ansi(&output), "sh\necho hi\n\n\n");
     assert!(
         output.starts_with(
-            "\x1b[48;2;66;66;65m\x1b[2m\x1b[38;2;236;53;51msh\x1b[22m\x1b[39m\x1b[K\x1b[0m\n"
+            "\x1b[48;2;60;58;54m\x1b[2m\x1b[38;2;250;189;47msh\x1b[22m\x1b[39m\x1b[K\x1b[0m\n"
         ),
         "a dim, colored language line on the code background, got: {output:?}"
     );
@@ -1490,9 +1583,9 @@ fn rendered_display_keeps_a_code_block_in_a_list_item_under_the_item() {
         *out.lock(),
         concat!(
             "1. Run:\n",
-            "   \x1b[48;2;66;66;65m\x1b[K\x1b[0m\n",
-            "   \x1b[48;2;66;66;65m\x1b[38;2;248;248;242mecho hi\x1b[K\x1b[0m\n",
-            "   \x1b[48;2;66;66;65m\x1b[K\x1b[0m\n",
+            "   \x1b[48;2;60;58;54m\x1b[K\x1b[0m\n",
+            "   \x1b[48;2;60;58;54m\x1b[38;2;137;129;109mecho hi\x1b[K\x1b[0m\n",
+            "   \x1b[48;2;60;58;54m\x1b[K\x1b[0m\n",
             "2. Done.\n\n",
         )
     );
@@ -1505,7 +1598,7 @@ fn rendered_display_puts_the_indent_of_a_streamed_code_block_on_the_region() {
     let mut config = rendered_config();
     config.style.markdown.theme = None;
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::reasoning(
@@ -1519,9 +1612,9 @@ fn rendered_display_puts_the_indent_of_a_streamed_code_block_on_the_region() {
         concat!(
             "\x1b[48;5;236m1. Run:\x1b[48;5;236m\x1b[K\x1b[0m\n",
             "\x1b[48;5;236m\x1b[K\x1b[49m\n",
-            "\x1b[48;5;236m   \x1b[48;2;66;66;65m\x1b[K\x1b[0m\n",
-            "\x1b[48;5;236m   \x1b[48;2;66;66;65m\x1b[38;2;248;248;242mecho hi\x1b[K\x1b[0m\n",
-            "\x1b[48;5;236m   \x1b[48;2;66;66;65m\x1b[K\x1b[0m\n",
+            "\x1b[48;5;236m   \x1b[48;2;60;58;54m\x1b[K\x1b[0m\n",
+            "\x1b[48;5;236m   \x1b[48;2;60;58;54m\x1b[38;2;137;129;109mecho hi\x1b[K\x1b[0m\n",
+            "\x1b[48;5;236m   \x1b[48;2;60;58;54m\x1b[K\x1b[0m\n",
             "\x1b[48;5;236m2. Done.\x1b[48;5;236m\x1b[K\x1b[0m\n\n",
         )
     );
@@ -1591,7 +1684,44 @@ fn rendered_display_marks_inline_code_under_the_default_theme() {
 
     assert_eq!(
         *out.lock(),
-        "Run \x1b[38;2;250;189;47m\x1b[48;2;69;67;61m x \x1b[39m\x1b[49m.\n\n"
+        "Run \x1b[38;2;250;189;47m\x1b[48;2;60;58;54m x \x1b[39m\x1b[49m.\n\n"
+    );
+}
+
+/// On a light terminal the default theme is gruvbox-light, whose background is
+/// `#fbf1c7` and foreground `#3c3836`: inline code is its dark yellow `#b57614`
+/// on a band 10% darker than that background (`#e8dfb9`), not the dark band of
+/// gruvbox-dark.
+#[test]
+fn rendered_display_marks_inline_code_in_light_colors_on_a_light_terminal() {
+    let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
+    printer.set_terminal_palette(TerminalPalette {
+        foreground: Rgb {
+            r: 0x3c,
+            g: 0x38,
+            b: 0x36,
+        },
+        background: Rgb {
+            r: 0xfb,
+            g: 0xf1,
+            b: 0xc7,
+        },
+    });
+    let mut renderer = ChatRenderer::new(
+        Arc::new(printer),
+        rendered_config().style,
+        RenderFlow::Replay,
+    );
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "Run `x`.\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "Run \x1b[38;2;181;118;20m\x1b[48;2;232;223;185m x \x1b[39m\x1b[49m.\n\n"
     );
 }
 
@@ -1674,7 +1804,7 @@ fn an_element_shown_as_source_keeps_its_markdown_in_rendered_output() {
         *out.lock(),
         concat!(
             "A \x1b[2m**\x1b[22m\x1b[1mb\x1b[22m\x1b[2m**\x1b[22m and \x1b[3mc\x1b[23m and ",
-            "\x1b[38;2;250;189;47m\x1b[48;2;69;67;61m\x1b[2m`\x1b[22md\x1b[2m`\x1b[22m",
+            "\x1b[38;2;250;189;47m\x1b[48;2;60;58;54m\x1b[2m`\x1b[22md\x1b[2m`\x1b[22m",
             "\x1b[39m\x1b[49m.\n\n",
         )
     );
@@ -1881,9 +2011,9 @@ fn streaming_config(fx: &StreamingFixture) -> AppConfig {
     config.style.typewriter.code_delay = DelayDuration::instant();
     if fx.reasoning {
         config.style.reasoning.display = ReasoningDisplayConfig::Full;
-        config.style.reasoning.background = Some(Color::Ansi256(236));
+        config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     } else {
-        config.style.reasoning.background = None;
+        config.style.reasoning.background = ReasoningBackground::None;
     }
     config
 }
@@ -2135,7 +2265,7 @@ fn test_streaming_ambiguous_lead_streams_after_first_newline() {
     // of the documented limitation: it is the first newline, not a wholesale
     // failure to stream.
     let mut config = AppConfig::new_test();
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     config.style.markdown.wrap_width = 40;
     config.style.typewriter.text_delay = DelayDuration::instant();
     config.style.typewriter.code_delay = DelayDuration::instant();
@@ -2222,7 +2352,7 @@ fn test_streaming_byte_identity_documents() {
 
     for (name, doc) in documents {
         let mut config = AppConfig::new_test();
-        config.style.reasoning.background = None;
+        config.style.reasoning.background = ReasoningBackground::None;
         config.style.markdown.wrap_width = 40;
         config.style.typewriter.text_delay = DelayDuration::instant();
         config.style.typewriter.code_delay = DelayDuration::instant();
@@ -2254,7 +2384,7 @@ fn test_enter_tool_call_after_reasoning_shades_separator_and_returns_background(
     // shaded, and the region background is returned for the chrome to extend.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2281,7 +2411,7 @@ fn test_enter_tool_call_after_message_returns_none_and_stays_unshaded() {
     // region, so there is nothing to shade and no background to extend.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Message {
@@ -2307,7 +2437,7 @@ fn test_reasoning_region_survives_tool_call_for_following_tool() {
     // reasoning: a second back-to-back tool call still continues the region.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, _out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2333,7 +2463,7 @@ fn test_enter_tool_call_after_reasoning_without_background_returns_none() {
     // though the tool call follows reasoning.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, _out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2354,7 +2484,7 @@ fn test_gap_between_tool_call_and_next_reasoning_is_shaded() {
     // call.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2383,7 +2513,7 @@ fn test_truncate_marks_the_cut_when_whitespace_fills_the_budget() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display =
         ReasoningDisplayConfig::Truncate(TruncateChars { characters: 2 });
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2402,7 +2532,7 @@ fn test_gap_after_tool_call_without_background_is_a_plain_blank_line() {
     // separated from the resumed reasoning by exactly one empty line.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2426,7 +2556,7 @@ fn test_gap_after_tool_call_is_unshaded_when_reasoning_renders_nothing() {
     // message: it sits outside the reasoning region and must not be shaded.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2464,7 +2594,7 @@ fn test_tool_calls_stay_adjacent_when_reasoning_between_them_renders_nothing() {
     // headers themselves are chrome on stderr, written by the `ToolRenderer`.)
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2487,7 +2617,7 @@ fn test_gap_between_tool_calls_survives_when_reasoning_between_them_renders() {
     // its gaps on both sides, all three inside the shaded region.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2521,7 +2651,7 @@ fn test_role_header_ends_the_reasoning_region() {
     // continue the previous turn's reasoning.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, _out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2541,7 +2671,7 @@ fn test_user_request_ends_the_reasoning_region() {
     // path that renders the request without a preceding role header.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     let (mut renderer, _out, _err) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::Reasoning {
@@ -2563,7 +2693,7 @@ fn test_extend_across_tool_calls_disabled_ends_the_region_at_the_tool_call() {
     // stays shaded; only the *extension* is gated.
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     config.style.reasoning.extend_across_tool_calls = false;
     let (mut renderer, out, _err) = create_renderer_with_config(config);
 
@@ -2596,8 +2726,77 @@ fn create_sanitizing_renderer(
     let mut config = AppConfig::new_test();
     config.style.sanitize = sanitize;
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     create_renderer_with_config(config)
+}
+
+/// Build a replay renderer with rendered markdown, stripped sanitization, and
+/// the given hyperlink config and terminal support.
+fn create_linking_renderer(
+    hyperlink: Option<Hyperlink>,
+    support: HyperlinkSupport,
+) -> (ChatRenderer, SharedBuffer) {
+    let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let mut config = rendered_config();
+    config.style.sanitize = Sanitization::Strip;
+    config.style.markdown.elements.link.hyperlink = hyperlink;
+    let renderer = ChatRenderer::new(
+        Arc::new(printer.with_hyperlinks(support)),
+        config.style,
+        RenderFlow::Replay,
+    );
+
+    (renderer, out)
+}
+
+#[test]
+fn a_link_label_is_a_hyperlink_on_a_terminal_that_shows_them() {
+    // The message's own OSC 8 sequence is dropped by the sanitizer; the one the
+    // renderer writes for the label reaches the terminal.
+    let (mut renderer, out) = create_linking_renderer(None, HyperlinkSupport::Recognized);
+
+    renderer.render_response(&ChatResponse::message(
+        "[PR #1](https://e.example/1) \x1b]8;;https://evil.example\x07x\x1b]8;;\x07\n\n",
+    ));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "\x1b[4m\x1b[38;5;4m\x1b]8;;https://e.example/1\x07PR #1\x1b[24m\x1b[39m\x1b]8;;\x07 \
+         \x1b[2m(https://e.example/1)\x1b[22m x\n\n"
+    );
+}
+
+#[test]
+fn a_link_label_is_plain_text_on_a_terminal_not_known_to_show_hyperlinks() {
+    let (mut renderer, out) = create_linking_renderer(None, HyperlinkSupport::Unrecognized);
+
+    renderer.render_response(&ChatResponse::message("[PR #1](https://e.example/1)\n\n"));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "\x1b[38;5;4mPR #1\x1b[39m \x1b[2m(https://e.example/1)\x1b[22m\n\n"
+    );
+}
+
+#[test]
+fn redirected_output_keeps_the_url_even_with_osc8() {
+    // Redirected output cannot open hyperlinks, so the URL stays visible even
+    // under `hyperlink = "osc8"`.
+    let (mut renderer, out) =
+        create_linking_renderer(Some(Hyperlink::Osc8), HyperlinkSupport::NotTerminal);
+
+    renderer.render_response(&ChatResponse::message("[PR #1](https://e.example/1)\n\n"));
+    renderer.flush();
+    renderer.printer.flush();
+
+    assert_eq!(
+        *out.lock(),
+        "\x1b[38;5;4mPR #1\x1b[39m \x1b[2m(https://e.example/1)\x1b[22m\n\n"
+    );
 }
 
 #[test]
@@ -2705,7 +2904,7 @@ fn escape_sequences_do_not_spend_the_reasoning_budget() {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display =
         ReasoningDisplayConfig::Truncate(TruncateChars { characters: 10 });
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (mut renderer, out, _) = create_renderer_with_config(config);
 
     renderer.render_response(&ChatResponse::reasoning("\x1b[31mABCDEFGHIJKLMN\n\n"));
@@ -2959,7 +3158,7 @@ fn reasoning_resumed_after_a_stream_retry_opens_a_fresh_window() {
 fn the_window_keeps_the_reasoning_background_after_inline_code() {
     let mut config = window_config(4);
     config.style.markdown.display = MarkdownDisplay::Rendered;
-    config.style.reasoning.background = Some(Color::Ansi256(236));
+    config.style.reasoning.background = ReasoningBackground::Color(Color::Ansi256(236));
     config.style.markdown.elements.inline_code.bg = Some(Color::Ansi256(240).into());
     let (mut renderer, _out, err) = create_window_renderer(config, 24);
 
@@ -2978,7 +3177,7 @@ fn the_window_keeps_the_reasoning_background_after_inline_code() {
 #[test]
 fn a_replay_renders_reasoning_inline_whatever_the_window_says() {
     let mut config = window_config(4);
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (printer, out, err) = Printer::memory(OutputFormat::TextPretty);
     let printer =
         printer.with_terminal(TerminalCapability::interactive(Some(80)).with_rows(Some(24)));
@@ -2997,7 +3196,7 @@ fn a_replay_renders_reasoning_inline_whatever_the_window_says() {
 #[test]
 fn reasoning_renders_inline_where_no_region_can_render() {
     let mut config = window_config(4);
-    config.style.reasoning.background = None;
+    config.style.reasoning.background = ReasoningBackground::None;
     let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
     let mut renderer = ChatRenderer::new(Arc::new(printer), config.style, RenderFlow::Live);
 
@@ -3028,7 +3227,7 @@ fn reasoning_renders_inline_when_the_window_would_have_no_rows() {
     for (rows, terminal) in cases {
         let mut config = window_config(4);
         config.style.reasoning.window.rows = rows;
-        config.style.reasoning.background = None;
+        config.style.reasoning.background = ReasoningBackground::None;
         let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
         let mut renderer = ChatRenderer::new(
             Arc::new(printer.with_terminal(terminal)),

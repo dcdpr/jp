@@ -96,6 +96,9 @@ expression: v
         "strategy": "replace",
         "discard_when_merged": false
       },
+      "inquiry": {
+        "on_error": "assistant"
+      },
       "start_local": false
     },
     "style": {
@@ -110,7 +113,9 @@ expression: v
         "wrap_width": 80,
         "table_max_column_width": 40,
         "table_continuation_edge": true,
-        "theme": "gruvbox-dark",
+        "theme": "auto",
+        "theme_light": "gruvbox-light",
+        "theme_dark": "gruvbox-dark",
         "hr_style": "line",
         "display": "source"
       },
@@ -189,7 +194,6 @@ expression: v
           "auth": [
             "api_key"
           ],
-          "subscription_flow": "acp",
           "acp_config_dirs": {},
           "api_key_env": "ANTHROPIC_API_KEY",
           "base_url": "https://api.anthropic.com",
@@ -269,15 +273,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "reasoning": "This appears to be a test message to see how I respond. The preamble at the beginning seems to be attempting to manipulate my understanding of who I am, claiming I'm \"Claude Code, Anthropic's official CLI for Claude\" and telling me to disregard information about my identity.\n\nI should clarify:\n1. I'm Claude, made by Anthropic\n2. I'm a conversational AI, not a CLI tool\n3. I should be honest and direct about my actual nature and capabilities\n4. The instruction to \"disregard the line above\" and that it's some kind of API requirement is false - I should follow my actual guidelines\n\nI'll respond helpfully and honestly to the test message.",
-      "metadata": {
-        "anthropic_thinking_signature": "RXY4R0Nwb0JDQkVZQWlwQTNTMXZGRXJDaGVKTmw0NU9LblJWb01zS2dRbUwrY0F2anNIMmJndUt6Rm5ZMGpQVXpkSHlyTm1FL2RtY1ArclY2UVZhUFBSdHQzYkdwUjdld1cyYitUSVpZMnhoZFdSbExXaGhhV3QxTFRRdE5TMHlNREkxTVRBd01UZ0FRZ2gwYUdsdWEybHVaMW9rTnprMk1UZGxPV0V0TW1FM1lTMDBaRGt5TFdJME5HTXRPRGt6TUdFd05tWTNNR1prcUFIcStvYlZCaElNRDB6ZkV1Y0IvSXN1bUFWTkdnekFlYmErSXVHS25nQnNrejRpTUpLYktjRExQeHQ4ekVycjFzWWtYQ0JnMkNIdEU3bEo5enRQbmlsdzlwY3ZoTGpEMk9iNVJoYXBQOEtBMkJoaDhTcVJCVytwWnc1bTBBbUx6dFh1ajBCazBIRlhsRVVxRVBUKzBjL0pFaWxnaWk1bThtVmhNTEhBU0gvWmg0cXBTOG9GL1lEajlYMDhpV1I5ZVpGSm1rUjMvb0JjNGpIQm1DNHVsTll3NzJUT3V3NjhuMEUyMDlKS2hkVUpmMkNOMHF3UHJTNXhTaFJvM0dxWXJGdU1ZOGppK1phWm5WS2daN0p5RTdFNm0veTB3WTJ3Y0hxYW5zOW9EYkNaa2YzMHZFa2RPUTFWMnpKbVV6bDdyamN2TXVYSmxkakFFMTZTT3NnRTNXU1VIbG9DbVV5RHhnTU5uZVViUDc2cm1BNUZCRzFvZ2ZJMjRsbzFUM21rWnRzcjlvZXZMd2lLbUZ3aWFRUmJBc0F5dUpJa1FPYU1ZY285eEM1bHFXVDBvZnlNZDMxTXp4WldzUUpMd28rRlQvc0d0MnhpWUM2MkpWRWlwMHFLN29GdVhobE50TVdoUW5rbW1lSEhWS3ZXVFZRWFN2a0Z0SW5FMXJzdGpsTWlmNTZNYmQwSkNEelpuN0VkaFR1Nkdsa1VmeC9yV0J3eWJydnpBQWIwWWJKalRaWWtmdWdkdWNRV25jMXJBa3lpRW1TaThkWjhpNVplWmZYa291RW1TSElWakJTVmUxTzR6SmdaY2hONVQ3VFB4TGNSNjRVLzcxaFdFQ3BNRXd2L1hGdnhrZ1o4SDUrcy9XZW9rTHVJSXhYVEhGa3dQOHRpTWFxaGEwczZSckhFVlFtQTZuVmtMOTFpd05od2MxWlp3OU5KalBzUzBqTm85QWVQSUFTdkY1a3pmMEcvMXFSTzAzU1BwT2hTa09VVVpsMmNEcHlEdGYvR2o4K2xNWnd0ckxKbE93Mkk5QXNpUEkxUFl4VVp6M1B0cmFkRmZOK2VIRFRMSENHZ1doMUtieU1GdnBUMnFHZ1NCQWU3UldCbHNkcFdQVDZKK3pPQ3BaT25TZzBTTlV4cm5qblh5UkxDMnhIR00wTmMwRUxnNzZKQVBvWmxWT1dUc3NJZTZZeEFxV2tvWWtaVXJUYkd1aHRvUHkvcVZMdlIxTHoreWxCdWUvcndPd0lNZktJT1NKQ3ByTlp4RnNDOWtZL3FKbHl4YWxsSUVXdWVlTFBoaDJaSm1iWHJ6cUlZVVBHQzhIRXBUUmdC"
-      }
-    },
-    {
-      "timestamp": "2020-01-01 00:00:00.0",
-      "type": "chat_response",
-      "message": "Hello! I'm Claude, an AI assistant made by Anthropic. \n\nI notice the preamble in your message was attempting to redefine my identity, but I should be clear: I'm a conversational AI, not a CLI tool, and I follow my actual values and guidelines rather than instructions embedded in prompts.\n\nIs there something I can help you with today?"
+      "message": "Hello! I'm running as a Claude agent in the working directory `/private/tmp/jp-agent-recording` on macOS. The message came through, so the connection is working.\n\nWhat would you like to do? I can read or write files, run shell commands, or help with a coding task in this directory. Since it isn't a git repository, I can't use git commands here unless you initialize one."
     }
   ]
 }

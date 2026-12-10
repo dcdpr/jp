@@ -93,6 +93,9 @@ expression: v
         "strategy": "replace",
         "discard_when_merged": false
       },
+      "inquiry": {
+        "on_error": "assistant"
+      },
       "start_local": false
     },
     "style": {
@@ -107,7 +110,9 @@ expression: v
         "wrap_width": 80,
         "table_max_column_width": 40,
         "table_continuation_edge": true,
-        "theme": "gruvbox-dark",
+        "theme": "auto",
+        "theme_light": "gruvbox-light",
+        "theme_dark": "gruvbox-dark",
         "hr_style": "line",
         "display": "source"
       },
@@ -186,7 +191,6 @@ expression: v
           "auth": [
             "api_key"
           ],
-          "subscription_flow": "acp",
           "acp_config_dirs": {},
           "api_key_env": "ANTHROPIC_API_KEY",
           "base_url": "https://api.anthropic.com",
@@ -284,9 +288,17 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU21nY0tFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NESWRvSWhMK3VxcUh1Zml6dHhvTXBnQmNRU1F1L0M0Q0pRTHpJakFLMmlQZzRkN3BjNTYwd1JsQ09Wem8yemI5Vmx6RVhoSzdsaTltVEc0dlZiMjFmcS92K2d4M25UWjNibjNuYVY4cXR3YjVlSk1kWkZQVWVrc2xvbjZORmVMbTBEZ0dxWVFuMkVhV3VsSExyYlJQcEt3ZnlCSWd6Rm9Tc3IycU1WNDJZSk9Eb1V3MlZFSSthRXRjTjlPdnlRcHlHNzZVYmpTSkVYSVVmZTZQRzl1WFRwVjhHMXRvc0cxa0dRTXFGTFFhQ1RlSjQ4SzlsUkMyTWFSMytVUXpKTWRZTHRYb3duMmJpellkbk0wU2h1SmNJSTBYOExTb2NMN3N5Vk02SE50Q1ZyRFA1cHJHaGZDcmowblErV3Vsc2NUYVY1ZEprR2ZnblRod0dGZHQwNVJCOW04RzhPZU45UUoyekRTa3F0ZUxYL3Zya3A3dWJOQkNvalJ1eE1aRFEvNzZKUDBvdHorSXRyVlRWUjBISUNwci9CdlMxblRZQ3EzY1d2ejlJaU8rV1FIMEZKZVNFSTlwZndmQ2ViTE1BeWV4Skx5Q1Z5R1F5MFFXZlhJZmFZZmVZcENtL0dINkUzSVhGVFZmVXNXaXRrWXZhWktWa2llM093ZWh3UityeWw4OW1tQjFOVytIbHVWN0JraTA1ejRKKzNCMy9CaWQyQW95SWVhWEtPSUZIT1QyVzl4QVBveHR5SStZcUdDSDhIVEFFVWphMFZUR0NpYmRwWENDSGlUWjU3NzkyajI0djJobkIrU3RaM3BLRUdIK1VhV0lXNVgxZGs5YUtOSVgrUTl4RCtIbzJqVWFVQ0xjVER0S3MvOWtHSWs5WTJMUlVnTXErWHU0OXBqTkR0QmZjNU9CYVIzWEVmMWNmY3VvYytyM0N5bmQzWktRczBKUFV1YzFkOFZWeUh1MSs1VlpMMEN1THRxbi9yQTdTK1RzallPZlFXTEhTOWpvempwWER1T3lXbTZSOEtocldEZ3JKUjRjYUxZL3JpdkdEd3BTMXR0Yld6VnRaSE9XVXNaWGhhSTlLOXhsK1BDSWFzYTNyekpuSC93OTJqcWlGSFpra0dueFk3cFR0cytULzdPbW1kUUJhdU44MDE1QmJwMzZJUnRDTm50SFBKa1dtVDlQRnYzWm80UlB0amtsUTdHc0lkWjhvaEo5cHBma0ZjZkQ5akh4N0dxeCt6WkdjcHV4cGUzVGtvcllTOERWZk11SlBnS0pDRnlXUnZrOFVKTm9sbmNJdTdCaFMxQ1hGUVZleWt0T0hlV1ZWS3c3THFTTnNkQkNjS1hIczJ2RlBhK00zOUp5ODVVSkFwSk1UWCtZY3JoNjQ2WGNDSGNGKzg2MGxHekplSnlHTVArSkExS3I2SUhuTDhXNkJ0MkFrY1AvRWs1Q3piTThHeXpiWXQ1ZnVIa2Z2bFFvMU9rdW1UZlNqT253ZkNycW9rRUdWdGRwMzJOandIY2ZJa1JielVqNWhudXIwOHF0QVhQakNWNHU5dUlzYmlCa2I2MTI1MXlRQkh5ajRSV3hXNnlFNzdkU2EyVVdmTVNvR0FFPQ=="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
       "data": {
         "titles": [
-          "Conversation Title Generation Request"
+          "Generating a Conversation Title"
         ]
       }
     }

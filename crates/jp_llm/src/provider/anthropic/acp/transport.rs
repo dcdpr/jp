@@ -2,7 +2,7 @@
 
 use std::{
     collections::BTreeMap,
-    env, fs,
+    env, fmt, fs,
     io::{self, Write as _},
     mem,
     ops::Range,
@@ -49,11 +49,14 @@ use crate::{
 /// the Host is processing their events.
 /// Dropping the stream closes the channel and cancels the connection, including
 /// the SDK-owned process group.
-pub(crate) fn stream(
+///
+/// `connector` opens the connection: [`Installed`] in production.
+pub(super) fn stream(
     model: &ModelDetails,
     query: ChatQuery,
     context: QueryContext,
     directory: Option<Utf8PathBuf>,
+    connector: Arc<dyn Connector>,
 ) -> crate::error::Result<EventStream> {
     let cache = query.thread.events.config()?.assistant.request.cache;
     let prepared = PreparedRequest::new(model, query)?;
@@ -67,7 +70,7 @@ pub(crate) fn stream(
         let result = tokio::select! {
             biased;
             () = sender.closed() => return,
-            result = run(prepared, context, tools, cache, directory, sender.clone()) => result,
+            result = run(prepared, context, tools, cache, directory, &*connector, sender.clone()) => result,
         };
         if let Err(error) = result {
             let error = match error {
@@ -147,6 +150,65 @@ where
 /// The request sequence JP drives once the connection is up.
 pub(super) type Foreground =
     Box<dyn FnOnce(Peer) -> BoxFuture<'static, Result<(), RpcError>> + Send>;
+
+/// Prepares an ACP connection to Claude Code for a single request.
+///
+/// [`Installed`] spawns the adapter on `PATH`.
+/// Tests substitute a recording or replaying connector so requests exercise the
+/// same provider path without spawning a real process.
+pub(super) trait Connector: Send + Sync + fmt::Debug {
+    /// Prepare the connection for `prepared` under `login`.
+    fn connect(
+        &self,
+        prepared: &PreparedRequest,
+        context: &QueryContext,
+        cache: CachePolicy,
+        login: Option<&Utf8Path>,
+    ) -> Result<Connection, Error>;
+}
+
+/// One prepared connection, ready for [`drive`].
+pub(super) struct Connection {
+    /// The transcript artifact the connection resumes from.
+    pub(super) artifact: NativeArtifact,
+
+    /// The adapter's environment, from which the session options derive.
+    pub(super) environment: BTreeMap<String, String>,
+
+    /// The JSON-RPC transport for the session.
+    pub(super) transport: Box<dyn Transport>,
+}
+
+/// The installed `claude-agent-acp`, spawned once per request.
+///
+/// Records under `RECORD` into `tests/fixtures/acp/live.jsonl`.
+#[derive(Debug)]
+pub(super) struct Installed;
+
+impl Connector for Installed {
+    fn connect(
+        &self,
+        prepared: &PreparedRequest,
+        context: &QueryContext,
+        cache: CachePolicy,
+        login: Option<&Utf8Path>,
+    ) -> Result<Connection, Error> {
+        let Launch {
+            artifact,
+            environment,
+            command,
+        } = launch(prepared, context, cache, login)?;
+
+        Ok(Connection {
+            artifact,
+            environment,
+            transport: Box::new(Spawned {
+                command,
+                tap: cassette::tap("live"),
+            }),
+        })
+    }
+}
 
 /// Spawn the adapter and speak ACP over its stdio.
 ///
@@ -271,13 +333,14 @@ async fn run(
     tools: Vec<String>,
     cache: CachePolicy,
     login_directory: Option<Utf8PathBuf>,
+    connector: &dyn Connector,
     sender: mpsc::Sender<Result<Event, StreamError>>,
 ) -> Result<(), Error> {
-    let Launch {
+    let Connection {
         artifact,
         environment,
-        command,
-    } = launch(&prepared, &context, cache, login_directory.as_deref())?;
+        transport,
+    } = connector.connect(&prepared, &context, cache, login_directory.as_deref())?;
 
     drive(
         prepared,
@@ -285,10 +348,7 @@ async fn run(
         tools,
         environment,
         artifact,
-        Box::new(Spawned {
-            command,
-            tap: cassette::tap("live"),
-        }),
+        transport,
         sender,
     )
     .await
@@ -558,7 +618,7 @@ pub(super) async fn drive(
             },
             _ = tick.tick() => {
                 // Anthropic can buffer an entire argument value. Keep the same
-                // liveness policy as the direct flow while that block is open.
+                // liveness policy as the API-key route while that block is open.
                 let pending = state.lock().unwrap_or_else(PoisonError::into_inner).has_tool_activity();
                 if pending {
                     emit(&heartbeat, vec![Event::KeepAlive]).await.map_err(Error::Protocol)?;

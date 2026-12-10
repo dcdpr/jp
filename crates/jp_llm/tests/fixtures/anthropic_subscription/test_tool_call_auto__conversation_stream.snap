@@ -93,6 +93,9 @@ expression: v
         "strategy": "replace",
         "discard_when_merged": false
       },
+      "inquiry": {
+        "on_error": "assistant"
+      },
       "start_local": false
     },
     "style": {
@@ -107,7 +110,9 @@ expression: v
         "wrap_width": 80,
         "table_max_column_width": 40,
         "table_continuation_edge": true,
-        "theme": "gruvbox-dark",
+        "theme": "auto",
+        "theme_light": "gruvbox-light",
+        "theme_dark": "gruvbox-dark",
         "hr_style": "line",
         "display": "source"
       },
@@ -186,7 +191,6 @@ expression: v
           "auth": [
             "api_key"
           ],
-          "subscription_flow": "acp",
           "acp_config_dirs": {},
           "api_key_env": "ANTHROPIC_API_KEY",
           "base_url": "https://api.anthropic.com",
@@ -264,54 +268,33 @@ expression: v
       "content": "Please run the tool, providing whatever arguments you want."
     },
     {
-      "type": "config_delta",
       "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "claude-haiku-4-5"
-            }
-          }
-        }
+      "type": "chat_response",
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU2xRWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NEQWxTK0I0UkcxVzFKbml6eGhvTTVjU1dzS2ZCYkg0dWFXUEtJakRldkdHZTNJRlRoQm1iVW1BYTl3SEZGS2RsQ08wRFNYb0RvQStIOVJmMXpjbmgwcmc2K0c4MWgyek9kaGNQNnJ3cXNnWHo2MjU4MEpabnNOOEhCZVF4Q3JoZGFoWVJCTkw5TjV2NWsxNWxCR3VFZGZ2bTFrL1JkZkNKT0M1UVJPeHNoQ1RHTHd6SndWQmNDbERBOWhNU0VPdkhFQldlQ1o0eWZjWVgra2Y2NWtZdVhuSnZxZ2M5RlNidTgyRStybHFwSDNpc1I2MUdreVFkY3AyQ2Z0Y0tmRnYwQnRwQmhCSndROHVISXNHWnVkajl3djIycDYyVTl4VldxZnI0VmpzQ0lyUGljcEYzRi85ZXd5a0hON29GbVZ2a3kyRFFQMUJZT2t5em9meWlTS1RpWit2WmQrdnF5NmRXK2s5THpCWWpVaU9rTTdMbFhXa0drbXZqSlB1eHd4N0RGbHNXUUZJeWhNUDF5WUl6WGxkS3lNdldSTUN6Zi9XVFVXVVdhQ1BJVDBNTkRleXBlNWJaY3A0S3F3ZkVPRTU5TmpRNkdUS2hKYnk2L0JUV2MxTUdZZUY0cGoxQys5L3pKQ252dUtYNDA0QUIyL3VWemx3L0tTaGdMZGtScjBIZ3NBZXA3RGxQWEgySm1IMW9hcENGaG95d3FkRVZxeUZzQ1FRZzFsZklrdWdaNHNHekM2WjJsZnh1L2NBM0pmREdPUy95dlNENVRuTitXaXNTQzZPNzZ1Z1U4N2xLZ0w1b2VSaGMvQ0RORGpvRjJYT1ArcFNJT1Z4RHhtWlBJQjNlaGlaaUdsMGo1SldXWlVQaWxZcjZzbEhQVTE1QWRJZUZNMVlYc3FPNHMvdnlxZGkyQWRMbXJpcXp5RmRoQVNIbXZRdUtkWDRkbUVVV3ZMV1E1OGZCL21XMkxkakhoVU1nTVZXQlRsd0FTNzE5bTQ4UFAwKys2Skx3cDh0VGRyQ1NIb1RJcjhvclNGYy9XalRSTS81bnM5M29pTlNmNjBlYmtmL1NFYnVjRlFXYWd1WHc1VjJJRnFxRmpmRTgwMm1OdWR4Wm1Mczh6RlhMWFdHRk8rck1oOXpzaXhjQkZabjZMYVY5ZHVabWgzaTNjcUVJcXlCQ2RjUWtkVnQ2RXdaazFGOU1Vek52NzJPVWVVOExSVDh2ZExJQWdCbWhsbUFmaWRrWjd4SzdsaXNiTWVERFd2K3E3dk53WGdTRkViek52b01ablhMT0R4USsrc0MrZjJTNjQwTWY0QkdkS0JJdG4rYkgwTVcxZ1dIMjU3M2V2SHpBbHROZkhIYlk2aHNnYkwwWUFRPT0="
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01Tzv38DTh5ZUc7fU1R3cKxQ",
+      "id": "toolu_017sLiLUy91vHgPJSbQqmavj",
       "name": "run_me",
       "arguments": {
-        "bar": "Zm9v",
-        "foo": "Zm9v"
-      }
-    },
-    {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "test"
-            }
-          }
-        }
+        "bar": "Zm9v"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01Tzv38DTh5ZUc7fU1R3cKxQ",
+      "id": "toolu_017sLiLUy91vHgPJSbQqmavj",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Great! The tool ran successfully. I called the `run_me` function with two parameters:\n- `bar`: \"foo\"\n- `foo`: \"foo\"\n\nAnd it returned the result: \"working!\"\n\nIs there anything specific you'd like me to do with this tool?"
+      "message": "I ran the tool with `bar: \"foo\"`, leaving `foo` at its default. It returned \"working!\"."
     }
   ]
 }

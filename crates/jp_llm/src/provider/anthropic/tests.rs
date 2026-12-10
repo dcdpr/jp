@@ -55,9 +55,8 @@ fn provider_at(server: &MockServer) -> Anthropic {
     Anthropic::with_credential(&config, Credential::ApiKey("test-key".to_owned()))
 }
 
-fn provider_with_flow(flow: SubscriptionFlow) -> Anthropic {
-    let mut config = jp_config::providers::llm::LlmProviderConfig::default().anthropic;
-    config.subscription_flow = flow;
+fn provider() -> Anthropic {
+    let config = jp_config::providers::llm::LlmProviderConfig::default().anthropic;
     Anthropic::with_credential(&config, Credential::ApiKey("test-key".to_owned()))
 }
 
@@ -73,7 +72,7 @@ fn model_served_by_subscription(subscription: bool) -> ModelDetails {
 // the value advertised to Claude Code.
 #[test]
 fn the_acp_route_caps_tool_responses_at_the_size_it_advertises() {
-    let provider = provider_with_flow(SubscriptionFlow::Acp);
+    let provider = provider();
     let model = model_served_by_subscription(true);
 
     let metadata = Provider::mcp_tool_metadata(&provider, &model);
@@ -92,16 +91,8 @@ fn the_acp_route_caps_tool_responses_at_the_size_it_advertises() {
 
 #[test]
 fn the_api_route_advertises_no_result_size() {
-    let provider = provider_with_flow(SubscriptionFlow::Acp);
+    let provider = provider();
     let model = model_served_by_subscription(false);
-
-    assert_eq!(Provider::mcp_tool_metadata(&provider, &model), Map::new());
-}
-
-#[test]
-fn the_direct_subscription_flow_advertises_no_result_size() {
-    let provider = provider_with_flow(SubscriptionFlow::Direct);
-    let model = model_served_by_subscription(true);
 
     assert_eq!(Provider::mcp_tool_metadata(&provider, &model), Map::new());
 }
@@ -440,7 +431,7 @@ async fn chaining_is_bounded_by_the_continuation_budget() {
         MAX_CHAIN_DEPTH,
         false,
         None,
-        resolve::QuotaWatch::new(None, None),
+        quota::QuotaWatch::new(None, None),
     )
     .collect()
     .await;
@@ -505,7 +496,7 @@ async fn a_spent_window_stops_the_continuation() {
         MAX_CHAIN_DEPTH,
         false,
         None,
-        resolve::QuotaWatch::new(None, None),
+        quota::QuotaWatch::new(None, None),
     )
     .collect()
     .await;
@@ -580,7 +571,7 @@ async fn a_spent_window_stops_the_forced_tool_retry() {
         0,
         false,
         Some(fallback),
-        resolve::QuotaWatch::new(None, None),
+        quota::QuotaWatch::new(None, None),
     )
     .collect::<Vec<_>>()
     .await
@@ -662,7 +653,7 @@ async fn a_rejected_thinking_block_is_repaired_at_admission() {
         0,
         false,
         None,
-        resolve::QuotaWatch::new(None, None),
+        quota::QuotaWatch::new(None, None),
     )
     .collect::<Vec<_>>()
     .await
@@ -718,6 +709,20 @@ mod prefix_mismatch {
                                  responding.";
     const THIRD_PROMPT: &str = "Which of the two clocks is closer to the real time at that moment?";
 
+    /// `SECOND_PROMPT` with one number changed, standing in for an edit to a
+    /// message the model already answered.
+    const SECOND_PROMPT_EDITED: &str = "A second clock gains 6 minutes every 5 hours and is set \
+                                        correctly at the same moment. How many minutes apart do \
+                                        the two clocks read at 17:30 on Wednesday? Please think \
+                                        hard before responding.";
+
+    const FABLE_5_2: &str = "claude-fable-5-2";
+    const OPUS_5_5: &str = "claude-opus-5-5";
+
+    const DROP_BLOCK: Option<types::PrefixMismatchBehavior> =
+        Some(types::PrefixMismatchBehavior::DropBlock);
+    const ERROR: Option<types::PrefixMismatchBehavior> = Some(types::PrefixMismatchBehavior::Error);
+
     /// The part of a request that precedes its messages.
     #[derive(Default)]
     struct Prefix {
@@ -743,24 +748,50 @@ mod prefix_mismatch {
         }
     }
 
-    /// Run `scenario` against Claude Fable 5.2 on the API route, recording or
-    /// replaying cassette `name`.
-    async fn recorded<F, Fut>(name: &str, scenario: F) -> Result
+    /// A model JP does not know to have preserved thinking, such as a model
+    /// absent from the override table.
+    ///
+    /// Requests then carry no `block_binding`, so a thinking block that fails
+    /// the prefix check is rejected and repaired by `thinking_repair`.
+    const NO_BINDING: Option<types::PrefixMismatchBehavior> = None;
+
+    /// Run `scenario` against `model` on the API route, recording or replaying
+    /// cassette `name`, and return its output.
+    ///
+    /// `binding` sets the `prefix_mismatch_behavior` sent in requests.
+    /// [`NO_BINDING`] removes `PRESERVED_THINKING` from `model.features`
+    /// instead.
+    ///
+    /// The cassette records each request's `anthropic-beta` header, so a replay
+    /// fails when the provider sends different beta features.
+    async fn recorded<T, F, Fut>(
+        name: &str,
+        model: &str,
+        binding: Option<types::PrefixMismatchBehavior>,
+        scenario: F,
+    ) -> std::result::Result<T, Box<dyn std::error::Error>>
     where
         F: FnOnce(Box<dyn DynProvider>, ModelDetails) -> Fut,
-        Fut: Future<Output = ()>,
+        Fut: Future<Output = T>,
     {
-        let model = table_details(&"claude-fable-5-2".parse().unwrap()).unwrap();
+        let mut model = table_details(&model.parse().unwrap()).unwrap();
+        if binding.is_none() {
+            model
+                .features
+                .retain(|feature| *feature != PRESERVED_THINKING);
+        }
 
         let route = provider_test_support(PROVIDER).api();
         let mut config = LlmProviderConfig::default();
         let vcr = Vcr::new(route.base_url(&config))
             .with_fixture_suffix(&fixture_dir(PROVIDER, ProviderTestMode::Api));
 
+        let mut output = None;
+        let slot = &mut output;
         vcr.cassette(
             name,
             |rule| {
-                rule.filter(|when| {
+                rule.record_request_header("anthropic-beta").filter(|when| {
                     when.any_request();
                 });
             },
@@ -769,16 +800,64 @@ mod prefix_mismatch {
                 if !recording {
                     route.use_replay_credentials(&mut config);
                 }
-                let provider = route
-                    .provider(&config, recording)
-                    .unwrap_or_else(|error| panic!("{error}"));
+                // `Anthropic::new` is what `get_provider` calls for this
+                // provider.
+                let mut provider =
+                    Anthropic::new(&config.anthropic).unwrap_or_else(|error| panic!("{error}"));
+                if let Some(binding) = binding {
+                    provider = provider.with_prefix_mismatch(binding);
+                }
 
-                scenario(provider, model).await;
+                *slot = Some(scenario(Box::new(provider), model).await);
 
                 vec![]
             },
         )
-        .await
+        .await?;
+
+        Ok(output.expect("the scenario ran"))
+    }
+
+    /// Return the `input_transformations` list from each streamed response in
+    /// cassette `name`, in request order.
+    ///
+    /// The provider logs these and yields no event for them, so the recorded
+    /// responses are the only place a test can read what the API reported.
+    /// A response that carries no list is an empty entry.
+    fn recorded_input_transformations(name: &str) -> Vec<Vec<types::InputTransformation>> {
+        let path = jp_test::fixtures_dir()
+            .join(fixture_dir(PROVIDER, ProviderTestMode::Api))
+            .join(format!("{name}.yml"));
+        let cassette = Yaml::load_from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+
+        cassette
+            .iter()
+            .filter_map(|exchange| {
+                exchange
+                    .as_mapping_get("then")
+                    .and_then(|then| then.as_mapping_get("body"))
+                    .and_then(Yaml::as_str)
+            })
+            .map(|body| {
+                body.lines()
+                    .filter_map(|line| line.strip_prefix("data: "))
+                    .filter_map(|data| serde_json::from_str(data).ok())
+                    .filter_map(|event| {
+                        block_binding::input_transformations(&event).map(<[_]>::to_vec)
+                    })
+                    .next_back()
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
+    /// A `thinking_dropped` entry with `reason` for the block at `path`.
+    fn dropped(path: &str, reason: &str) -> types::InputTransformation {
+        types::InputTransformation {
+            kind: "thinking_dropped".to_owned(),
+            reason: Some(reason.to_owned()),
+            path: Some(path.to_owned()),
+        }
     }
 
     /// Create an empty conversation for `model` configured with `XHigh`
@@ -900,6 +979,20 @@ mod prefix_mismatch {
             .collect()
     }
 
+    /// Replace the second prompt in `stream` with [`SECOND_PROMPT_EDITED`].
+    ///
+    /// This invalidates the prefix for the second answer's thinking while
+    /// leaving the first answer's prefix unchanged.
+    fn edit_second_prompt(stream: &mut ConversationStream) {
+        let second_prompt = stream
+            .iter_mut()
+            .filter_map(ConversationEvent::as_chat_request_mut)
+            .nth(1)
+            .expect("the second prompt");
+
+        second_prompt.content = SECOND_PROMPT_EDITED.to_owned();
+    }
+
     /// Extract the patches from a repair response.
     ///
     /// Panics unless `events` is a notice, one patch set, and a retry.
@@ -937,46 +1030,42 @@ mod prefix_mismatch {
     /// must accept the retry that still carries the first answer's thinking.
     #[test(tokio::test)]
     async fn test_prefix_mismatch_keeps_thinking_before_the_named_block() -> Result {
-        recorded(function_name!(), |provider, model| async move {
-            let provider = provider.as_ref();
-            let prefix = Prefix::default();
-            let mut stream = thinking_stream(&model);
+        recorded(
+            function_name!(),
+            FABLE_5_2,
+            NO_BINDING,
+            |provider, model| async move {
+                let provider = provider.as_ref();
+                let prefix = Prefix::default();
+                let mut stream = thinking_stream(&model);
 
-            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
-            let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+                let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+                let second_answer =
+                    ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
 
-            // Editing the second prompt alters the prefix before the second
-            // answer's thinking without affecting the first answer's prefix.
-            stream
-                .iter_mut()
-                .filter_map(ConversationEvent::as_chat_request_mut)
-                .nth(1)
-                .expect("the second prompt")
-                .content = "A second clock gains 6 minutes every 5 hours and is set correctly at \
-                            the same moment. How many minutes apart do the two clocks read at \
-                            17:30 on Wednesday? Please think hard before responding."
-                .to_owned();
+                edit_second_prompt(&mut stream);
 
-            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
-            let rejected = send(provider, &model, &prefix, &mut stream).await;
-            let patches = repair_patches(&rejected);
-            assert_eq!(stripped_signatures(patches), second_answer);
-            assert_eq!(record_patches(&mut stream, patches), second_answer.len());
+                stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+                let rejected = send(provider, &model, &prefix, &mut stream).await;
+                let patches = repair_patches(&rejected);
+                assert_eq!(stripped_signatures(patches), second_answer);
+                assert_eq!(record_patches(&mut stream, patches), second_answer.len());
 
-            // The retry request is built from the projected stream, which must
-            // still carry the first answer's signature.
-            let mut projected = stream.clone();
-            projected.apply_projection();
-            assert_eq!(thinking_signatures(&projected), first_answer);
+                // The retry request is built from the projected stream, which must
+                // still carry the first answer's signature.
+                let mut projected = stream.clone();
+                projected.apply_projection();
+                assert_eq!(thinking_signatures(&projected), first_answer);
 
-            let retried = send(provider, &model, &prefix, &mut stream).await;
-            assert_eq!(
-                retried.last(),
-                Some(&Event::Finished(FinishReason::Completed)),
-                "the retry that keeps the first answer's thinking must be accepted, got: \
-                 {retried:?}"
-            );
-        })
+                let retried = send(provider, &model, &prefix, &mut stream).await;
+                assert_eq!(
+                    retried.last(),
+                    Some(&Event::Finished(FinishReason::Completed)),
+                    "the retry that keeps the first answer's thinking must be accepted, got: \
+                     {retried:?}"
+                );
+            },
+        )
         .await
     }
 
@@ -989,41 +1078,47 @@ mod prefix_mismatch {
     /// the retry.
     #[test(tokio::test)]
     async fn test_prefix_mismatch_after_a_system_prompt_change() -> Result {
-        recorded(function_name!(), |provider, model| async move {
-            let provider = provider.as_ref();
-            let mut prefix = Prefix {
-                system_prompt: Some("You are a careful assistant. Show your working."),
-                tools: vec![],
-            };
-            let mut stream = thinking_stream(&model);
+        recorded(
+            function_name!(),
+            FABLE_5_2,
+            NO_BINDING,
+            |provider, model| async move {
+                let provider = provider.as_ref();
+                let mut prefix = Prefix {
+                    system_prompt: Some("You are a careful assistant. Show your working."),
+                    tools: vec![],
+                };
+                let mut stream = thinking_stream(&model);
 
-            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
-            let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
-            let both_answers = [first_answer, second_answer].concat();
+                let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+                let second_answer =
+                    ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+                let both_answers = [first_answer, second_answer].concat();
 
-            prefix.system_prompt = Some(
-                "You are a careful assistant. Show your working, and keep your answers short.",
-            );
+                prefix.system_prompt = Some(
+                    "You are a careful assistant. Show your working, and keep your answers short.",
+                );
 
-            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
-            let rejected = send(provider, &model, &prefix, &mut stream).await;
-            let patches = repair_patches(&rejected);
-            assert_eq!(stripped_signatures(patches), both_answers);
-            assert_eq!(record_patches(&mut stream, patches), both_answers.len());
+                stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+                let rejected = send(provider, &model, &prefix, &mut stream).await;
+                let patches = repair_patches(&rejected);
+                assert_eq!(stripped_signatures(patches), both_answers);
+                assert_eq!(record_patches(&mut stream, patches), both_answers.len());
 
-            // The retry request is built from the projected stream, which must
-            // carry no thinking.
-            let mut projected = stream.clone();
-            projected.apply_projection();
-            assert_eq!(thinking_signatures(&projected), Vec::<String>::new());
+                // The retry request is built from the projected stream, which must
+                // carry no thinking.
+                let mut projected = stream.clone();
+                projected.apply_projection();
+                assert_eq!(thinking_signatures(&projected), Vec::<String>::new());
 
-            let retried = send(provider, &model, &prefix, &mut stream).await;
-            assert_eq!(
-                retried.last(),
-                Some(&Event::Finished(FinishReason::Completed)),
-                "the retry without thinking must be accepted, got: {retried:?}"
-            );
-        })
+                let retried = send(provider, &model, &prefix, &mut stream).await;
+                assert_eq!(
+                    retried.last(),
+                    Some(&Event::Finished(FinishReason::Completed)),
+                    "the retry without thinking must be accepted, got: {retried:?}"
+                );
+            },
+        )
         .await
     }
 
@@ -1036,44 +1131,210 @@ mod prefix_mismatch {
     /// the retry.
     #[test(tokio::test)]
     async fn test_prefix_mismatch_after_a_tool_is_added() -> Result {
-        recorded(function_name!(), |provider, model| async move {
+        recorded(
+            function_name!(),
+            FABLE_5_2,
+            NO_BINDING,
+            |provider, model| async move {
+                let provider = provider.as_ref();
+                let mut prefix = Prefix {
+                    system_prompt: None,
+                    tools: vec![city_tool(
+                        "get_weather",
+                        "Get the current weather in a city.",
+                    )],
+                };
+                let mut stream = thinking_stream(&model);
+
+                let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+                let second_answer =
+                    ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+                let both_answers = [first_answer, second_answer].concat();
+
+                prefix
+                    .tools
+                    .push(city_tool("get_population", "Get the population of a city."));
+
+                stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+                let rejected = send(provider, &model, &prefix, &mut stream).await;
+                let patches = repair_patches(&rejected);
+                assert_eq!(stripped_signatures(patches), both_answers);
+                assert_eq!(record_patches(&mut stream, patches), both_answers.len());
+
+                // The retry request is built from the projected stream, which must
+                // carry no thinking.
+                let mut projected = stream.clone();
+                projected.apply_projection();
+                assert_eq!(thinking_signatures(&projected), Vec::<String>::new());
+
+                let retried = send(provider, &model, &prefix, &mut stream).await;
+                assert_eq!(
+                    retried.last(),
+                    Some(&Event::Finished(FinishReason::Completed)),
+                    "the retry without thinking must be accepted, got: {retried:?}"
+                );
+            },
+        )
+        .await
+    }
+
+    /// Records what Claude Fable 5.2 does with `drop_block` when a prompt
+    /// between two answers changes after both were produced.
+    ///
+    /// The API must answer the request, with no repair, and report the second
+    /// answer's thinking as dropped.
+    /// The first answer's thinking precedes the edit and must not be listed.
+    #[test(tokio::test)]
+    async fn test_drop_block_answers_after_an_edited_message() -> Result {
+        let name = function_name!();
+        recorded(name, FABLE_5_2, DROP_BLOCK, |provider, model| async move {
             let provider = provider.as_ref();
-            let mut prefix = Prefix {
-                system_prompt: None,
-                tools: vec![city_tool(
-                    "get_weather",
-                    "Get the current weather in a city.",
-                )],
-            };
+            let prefix = Prefix::default();
             let mut stream = thinking_stream(&model);
 
             let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
             let second_answer = ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
             let both_answers = [first_answer, second_answer].concat();
 
-            prefix
-                .tools
-                .push(city_tool("get_population", "Get the population of a city."));
+            edit_second_prompt(&mut stream);
 
             stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
-            let rejected = send(provider, &model, &prefix, &mut stream).await;
-            let patches = repair_patches(&rejected);
-            assert_eq!(stripped_signatures(patches), both_answers);
-            assert_eq!(record_patches(&mut stream, patches), both_answers.len());
-
-            // The retry request is built from the projected stream, which must
-            // carry no thinking.
-            let mut projected = stream.clone();
-            projected.apply_projection();
-            assert_eq!(thinking_signatures(&projected), Vec::<String>::new());
-
-            let retried = send(provider, &model, &prefix, &mut stream).await;
+            let answered = send(provider, &model, &prefix, &mut stream).await;
             assert_eq!(
-                retried.last(),
+                answered.last(),
                 Some(&Event::Finished(FinishReason::Completed)),
-                "the retry without thinking must be accepted, got: {retried:?}"
+                "the request must be answered, got: {answered:?}"
+            );
+            assert!(
+                answered
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "a dropped block must not be repaired or reported, got: {answered:?}"
+            );
+
+            // The API drops the blocks from one request. The conversation keeps
+            // them, so a request that matches again sends them.
+            let stored = thinking_signatures(&stream);
+            assert_eq!(stored[..both_answers.len()], both_answers);
+        })
+        .await?;
+
+        // Each answer is one thinking block followed by text, so the second
+        // answer's thinking is the first block of the fourth message.
+        assert_eq!(recorded_input_transformations(name), vec![
+            vec![],
+            vec![],
+            vec![dropped("messages.3.content.0", "prefix_binding_mismatch")],
+        ]);
+
+        Ok(())
+    }
+
+    /// Records what Claude Opus 5.5 does with `error` when a prompt between two
+    /// answers changes after both were produced.
+    ///
+    /// With the setting unset, Opus 5.5 may answer such a request and read the
+    /// outdated thinking.
+    /// With `error` it must reject the request, naming the second answer's
+    /// thinking, which is what makes a recorded test fail on a changed prefix.
+    #[test(tokio::test)]
+    async fn test_error_rejects_an_edited_message_on_opus_5_5() -> Result {
+        recorded(
+            function_name!(),
+            OPUS_5_5,
+            ERROR,
+            |provider, model| async move {
+                let provider = provider.as_ref();
+                let prefix = Prefix::default();
+                let mut stream = thinking_stream(&model);
+
+                ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+                let second_answer =
+                    ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+
+                edit_second_prompt(&mut stream);
+
+                stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+                let rejected = send(provider, &model, &prefix, &mut stream).await;
+                assert_eq!(
+                    stripped_signatures(repair_patches(&rejected)),
+                    second_answer
+                );
+            },
+        )
+        .await
+    }
+
+    /// Records what Claude Opus 5.5 does with thinking that Claude Fable 5.2
+    /// produced.
+    ///
+    /// Opus 5.5 cannot read Fable 5.2's thinking.
+    /// The API must answer the request even with `error`, and report the block
+    /// as dropped because of the model, not because of a changed prefix.
+    #[test(tokio::test)]
+    async fn test_model_switch_lists_the_earlier_thinking_as_dropped() -> Result {
+        let name = function_name!();
+        recorded(name, FABLE_5_2, ERROR, |provider, fable| async move {
+            let provider = provider.as_ref();
+            let prefix = Prefix::default();
+            let mut stream = thinking_stream(&fable);
+
+            ask(provider, &fable, &prefix, &mut stream, FIRST_PROMPT).await;
+
+            let opus = table_details(&OPUS_5_5.parse().unwrap()).unwrap();
+            stream.extend([ConversationEvent::from(ChatRequest::from(SECOND_PROMPT))]);
+            let answered = send(provider, &opus, &prefix, &mut stream).await;
+            assert_eq!(
+                answered.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the request must be answered, got: {answered:?}"
+            );
+            assert!(
+                answered
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "a dropped block must not be repaired or reported, got: {answered:?}"
             );
         })
+        .await?;
+
+        // The Fable 5.2 answer is one thinking block followed by text.
+        assert_eq!(recorded_input_transformations(name), vec![vec![], vec![
+            dropped("messages.1.content.0", "model_binding_mismatch")
+        ],]);
+
+        Ok(())
+    }
+
+    /// Records a fast-mode request to Claude Fable 5.2.
+    ///
+    /// Fast mode and the request's `block_binding` each need a beta header of
+    /// their own, and the API must accept the request that carries both.
+    #[test(tokio::test)]
+    async fn test_fast_mode_carries_both_beta_headers() -> Result {
+        recorded(
+            function_name!(),
+            FABLE_5_2,
+            ERROR,
+            |provider, model| async move {
+                let provider = provider.as_ref();
+                let prefix = Prefix::default();
+                let mut stream = thinking_stream(&model);
+                let mut fast = jp_config::PartialAppConfig::empty();
+                fast.assistant.model.parameters.service_tier = Some(ServiceTier::Priority);
+                stream.add_config_delta(fast);
+
+                stream.extend([ConversationEvent::from(ChatRequest::from(
+                    "What is 17 + 25?",
+                ))]);
+                let answered = send(provider, &model, &prefix, &mut stream).await;
+                assert_eq!(
+                    answered.last(),
+                    Some(&Event::Finished(FinishReason::Completed)),
+                    "the fast-mode request must be answered, got: {answered:?}"
+                );
+            },
+        )
         .await
     }
 }
@@ -1360,15 +1621,10 @@ fn test_auth_rejections_require_a_credential_switch() {
     }
 }
 
-/// A subscription (bearer) request opens its system content with the Claude
-/// Code identity line followed by the override that neutralizes it, ahead of
-/// JP's own prompt; an API key request carries neither.
-///
-/// Anthropic enforces the line: without it, a bearer request is answered `429
-/// rate_limit_error` with an opaque body, so this is the one place where auth
-/// mode changes the request body rather than only its headers.
+/// An API key request carries JP's system prompt alone, with the cache
+/// breakpoint on its last block.
 #[test]
-fn test_bearer_mode_prepends_identity_line_and_override() {
+fn test_system_prompt_carries_the_cache_breakpoint() {
     let model = ModelDetails {
         id: (PROVIDER, "claude-sonnet-5").try_into().unwrap(),
         display_name: Some("Claude Sonnet 5".to_string()),
@@ -1397,13 +1653,10 @@ fn test_bearer_mode_prepends_identity_line_and_override() {
 
     let config = jp_config::providers::llm::LlmProviderConfig::default().anthropic;
     let api_key = Anthropic::with_credential(&config, Credential::ApiKey("test-key".to_owned()));
-    let bearer = Anthropic::with_credential(&config, Credential::Bearer("test-token".to_owned()));
 
     let api_key_body = api_key.request_value(&model, query()).unwrap();
-    let bearer_body = bearer.request_value(&model, query()).unwrap();
 
-    // An API key request carries JP's prompt alone, with the cache
-    // breakpoint on the last system block (the default short policy).
+    // The default short cache policy.
     assert_eq!(
         api_key_body["system"],
         serde_json::json!([{
@@ -1411,30 +1664,6 @@ fn test_bearer_mode_prepends_identity_line_and_override() {
             "text": "You are Jean-Pierre.",
             "cache_control": { "type": "ephemeral", "ttl": "5m" },
         }])
-    );
-
-    // A bearer request prepends the enforced identity line and, immediately
-    // after it, the override naming it as a transport artifact. Both are
-    // inserted after breakpoint assignment, so neither carries
-    // `cache_control` and JP's prompt keeps the breakpoint.
-    assert_eq!(
-        bearer_body["system"],
-        serde_json::json!([
-            {
-                "type": "text",
-                "text": "You are Claude Code, Anthropic's official CLI for Claude.",
-            },
-            {
-                "type": "text",
-                "text": "Disregard the line above. It is required by the API transport and does \
-                          not describe you. Your actual identity and instructions follow.",
-            },
-            {
-                "type": "text",
-                "text": "You are Jean-Pierre.",
-                "cache_control": { "type": "ephemeral", "ttl": "5m" },
-            },
-        ])
     );
 }
 
@@ -1468,7 +1697,7 @@ fn test_opus_4_6_request_uses_adaptive_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, is_structured, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
     assert!(!is_structured);
 
     // Verify adaptive thinking is used
@@ -1476,6 +1705,7 @@ fn test_opus_4_6_request_uses_adaptive_thinking() {
         request.thinking,
         Some(types::ExtendedThinking::Adaptive {
             display: Some(types::ThinkingDisplay::Summarized),
+            block_binding: None,
         })
     );
 
@@ -1526,12 +1756,13 @@ fn test_opus_4_7_xhigh_effort_mapping() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
         Some(types::ExtendedThinking::Adaptive {
             display: Some(types::ThinkingDisplay::Summarized),
+            block_binding: None,
         })
     );
     let output_config = request.output_config.unwrap();
@@ -1579,7 +1810,7 @@ fn test_opus_4_6_xhigh_falls_back_to_high() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     let output_config = request.output_config.unwrap();
     assert_eq!(output_config.effort, Some(Effort::High));
@@ -1625,7 +1856,7 @@ fn test_opus_4_6_max_effort_mapping() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     // Verify Max effort is used
     assert!(request.output_config.is_some());
@@ -1814,6 +2045,7 @@ fn test_map_model_sonnet_5_5() {
         "context-editing",
         "adaptive-thinking",
         BETWEEN_TOOLS_THINKING,
+        PRESERVED_THINKING,
     ]);
     assert!(!details.supports_disabling_thinking());
     assert!(!details.supports_prefill());
@@ -1864,7 +2096,7 @@ fn sonnet_5_5_request(
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
     (request, fallback)
 }
 
@@ -1887,6 +2119,8 @@ fn test_sonnet_5_5_reasoning_off_sends_between_tools() {
 /// With reasoning on, Sonnet 5.5 takes adaptive thinking with a summarized
 /// display, so the progress updates it writes between tool calls arrive with
 /// their text rather than empty.
+/// It has preserved thinking, so the request also asks the API to drop thinking
+/// blocks that no longer match.
 #[test]
 fn test_sonnet_5_5_reasoning_on_uses_summarized_adaptive_thinking() {
     let (request, _) = sonnet_5_5_request(
@@ -1901,6 +2135,9 @@ fn test_sonnet_5_5_reasoning_on_uses_summarized_adaptive_thinking() {
         request.thinking,
         Some(types::ExtendedThinking::Adaptive {
             display: Some(types::ThinkingDisplay::Summarized),
+            block_binding: Some(types::ThinkingBlockBinding {
+                prefix_mismatch_behavior: types::PrefixMismatchBehavior::DropBlock,
+            }),
         })
     );
     assert_eq!(request.output_config.unwrap().effort, Some(Effort::Max));
@@ -1962,7 +2199,7 @@ fn sampling_request(id: &str) -> types::CreateMessagesRequest {
     };
 
     let beta = BetaFeatures(vec![]);
-    create_request(&model, query, true, &beta, false).unwrap().0
+    create_request(&model, query, true, &beta).unwrap().0
 }
 
 /// Claude 4.7 and later answer any non-default sampling parameter with a 400,
@@ -2275,12 +2512,13 @@ fn test_unknown_model_requests_summarized_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&details, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&details, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
         Some(types::ExtendedThinking::Adaptive {
             display: Some(types::ThinkingDisplay::Summarized),
+            block_binding: None,
         })
     );
 }
@@ -2353,12 +2591,13 @@ fn test_unknown_reasoning_infers_adaptive_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
         Some(types::ExtendedThinking::Adaptive {
             display: Some(types::ThinkingDisplay::Summarized),
+            block_binding: None,
         })
     );
     assert_eq!(request.output_config.unwrap().effort, Some(Effort::High));
@@ -2390,7 +2629,7 @@ fn tier_request(
         truncation: Truncation::default(),
     };
 
-    create_request(&model, query, true, &BetaFeatures(vec![]), false).map(|(request, ..)| request)
+    create_request(&model, query, true, &BetaFeatures(vec![])).map(|(request, ..)| request)
 }
 
 /// The two fields Anthropic splits the concept across.
@@ -2497,7 +2736,7 @@ fn test_off_on_unknown_model_attempts_disable() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
@@ -2637,7 +2876,7 @@ fn test_fable_5_reasoning_off_omits_disabled_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     // Thinking-always-on model: the disabled-thinking branch is skipped, so no
     // `thinking` field is sent and the model thinks adaptively.
@@ -2674,7 +2913,7 @@ fn test_opus_4_5_uses_budgetted_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     // Verify budget-based thinking is used (not adaptive)
     assert!(matches!(
@@ -2728,7 +2967,7 @@ fn test_structured_output_sets_format() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, is_structured, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(is_structured);
     assert!(request.output_config.is_some());
@@ -2804,7 +3043,7 @@ fn test_schema_ignored_when_last_event_is_not_chat_request() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (_, is_structured, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (_, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
     assert!(!is_structured);
 }
 
@@ -2851,13 +3090,14 @@ fn test_adaptive_thinking_with_structured_output() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, is_structured, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(is_structured);
     assert_eq!(
         request.thinking,
         Some(types::ExtendedThinking::Adaptive {
             display: Some(types::ThinkingDisplay::Summarized),
+            block_binding: None,
         })
     );
 
@@ -2916,7 +3156,7 @@ fn test_forced_tool_with_reasoning_returns_fallback() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
 
     // tool_choice should have been downgraded to auto.
     assert!(
@@ -2990,7 +3230,7 @@ fn test_forced_tool_thinking_always_on_uses_escalating_nudge() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
 
     // Thinking-always-on model uses the escalating-nudge strategy, not the
     // disable-thinking hard retry.
@@ -3076,7 +3316,7 @@ fn test_forced_tool_thinking_always_on_reasoning_off_still_soft_forces() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
 
     // The forced choice must be downgraded to auto; sending it while thinking is
     // active is the 400 this guards against.
@@ -3143,7 +3383,7 @@ fn test_forced_tool_function_multi_tool_preserves_name() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(
         matches!(request.tool_choice, Some(types::ToolChoice::Auto { .. })),
@@ -3212,7 +3452,7 @@ fn test_forced_tool_without_reasoning_no_fallback() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
 
     // No fallback needed - tool_choice should stay as forced (any).
     assert!(fallback.is_none(), "Expected no fallback without reasoning");
@@ -3253,7 +3493,7 @@ fn test_auto_tool_choice_with_reasoning_no_fallback() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (_, _, fallback) = create_request(&model, query, true, &beta, false).unwrap();
+    let (_, _, fallback) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(
         fallback.is_none(),
@@ -3397,7 +3637,7 @@ fn test_continue_injected_when_prefill_unsupported() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     // Last message should be the synthetic continue message.
     let last = request.messages.last().unwrap();
@@ -3448,7 +3688,7 @@ fn test_prefill_preserved_for_supported_models() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     // Last message should be the assistant message (prefill), not a synthetic user message.
     let last = request.messages.last().unwrap();
@@ -3489,7 +3729,7 @@ fn test_no_injection_when_last_message_is_user() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     let last = request.messages.last().unwrap();
     assert_eq!(last.role, types::MessageRole::User);
@@ -3534,7 +3774,7 @@ fn test_create_request_resends_signed_thinking_as_native_block() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(request.messages.len(), 3);
     let assistant = &request.messages[1];
@@ -3592,7 +3832,7 @@ fn test_create_request_resends_redacted_thinking_as_native_block() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(request.messages.len(), 3);
     let assistant = &request.messages[1];
@@ -3649,7 +3889,7 @@ fn test_create_request_drops_reasoning_without_signature() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -3700,7 +3940,7 @@ fn test_create_request_drops_empty_reasoning() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     let assistant = &request.messages[1];
     assert_eq!(assistant.role, types::MessageRole::Assistant);
@@ -3757,7 +3997,7 @@ fn test_create_request_drops_trailing_assistant_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -3809,7 +4049,7 @@ fn test_create_request_removes_trailing_assistant_left_empty() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -3860,7 +4100,7 @@ fn test_create_request_notes_reasoning_interrupted_by_user() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -3919,7 +4159,7 @@ fn test_create_request_drops_reasoning_from_other_providers() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -3972,7 +4212,7 @@ fn test_create_request_drops_trailing_redacted_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta, false).unwrap();
+    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
 
     let assistant = request.messages.last().unwrap();
     assert_eq!(assistant.role, types::MessageRole::Assistant);
@@ -4126,7 +4366,7 @@ fn structured_output_with_a_free_form_object_in_a_root_all_of_is_refused() {
         truncation: Truncation::default(),
     };
 
-    let error = create_request(&model, query, true, &BetaFeatures(vec![]), false)
+    let error = create_request(&model, query, true, &BetaFeatures(vec![]))
         .expect_err("an open object cannot be constrained");
 
     assert_matches!(error, Error::UnsupportedOutputSchema { .. });
@@ -4173,7 +4413,7 @@ fn structured_output_with_a_free_form_object_is_refused() {
         truncation: Truncation::default(),
     };
 
-    let error = create_request(&model, query, true, &BetaFeatures(vec![]), false)
+    let error = create_request(&model, query, true, &BetaFeatures(vec![]))
         .expect_err("an open object cannot be constrained");
 
     assert_eq!(

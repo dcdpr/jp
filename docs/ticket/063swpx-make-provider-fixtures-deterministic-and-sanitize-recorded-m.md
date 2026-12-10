@@ -13,7 +13,6 @@ Several fixtures contain avoidable nondeterminism or local machine data:
 - `banana.jpg` depicts an apple and the test uses a substring assertion.
 - Every generic OpenAI fixture uses the same conversation timestamp and
   prompt-cache key.
-- llama.cpp cassettes record `/Users/jean/...`.
 - Other recorded fixtures contain host names, UUIDs, process IDs, and absolute
   paths.
 
@@ -29,3 +28,17 @@ Acceptance criteria:
   UUIDs, process IDs, and timestamps when those values are not under test.
 - Add a fixture lint test that rejects common absolute home-directory patterns
   and known secret header/query fields.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-27T15:30:14Z
+
+T-1sb5a1g took the home-path part: `Vcr` redacts the home and per-user temp
+directories from recorded responses, the three llama.cpp cassettes are clean,
+and `assert_no_private_paths` fails a recording that still names either.
+Host names, UUIDs, process IDs, and timestamps remain.
+Conventions for fictional data are on the development wiki page about personal
+data in tests.

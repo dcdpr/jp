@@ -16,6 +16,9 @@ use test_support::MockInquiryBackend;
 
 use super::*;
 
+#[path = "fallback_tests.rs"]
+mod fallback_tests;
+
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
@@ -46,8 +49,7 @@ fn test_model() -> ModelDetails {
 
 fn test_inquiry_config(provider: MockProvider) -> InquiryConfig {
     InquiryConfig {
-        provider: Arc::new(provider),
-        model: test_model(),
+        model: InquiryModel::known(Arc::new(provider), test_model()),
         system_prompt: None,
         sections: vec![],
         max_response_bytes: Some(1_048_576),
@@ -554,8 +556,10 @@ async fn llm_backend_uses_per_question_override() {
 
     let override_config = InquiryConfig {
         assistant: PartialAssistantConfig::default(),
-        provider: Arc::new(structured_provider(json!({ "answer": true }))),
-        model: test_model(),
+        model: InquiryModel::known(
+            Arc::new(structured_provider(json!({ "answer": true }))),
+            test_model(),
+        ),
         system_prompt: Some("Override prompt.".into()),
         sections: vec![],
         max_response_bytes: Some(1_048_576),
@@ -647,11 +651,13 @@ async fn dedicated_model_backend_returns_answer() {
     let inquiry_id = tool_call_inquiry_id("call_dedicated", "confirm", 1);
     let config = InquiryConfig {
         assistant: PartialAssistantConfig::default(),
-        provider: Arc::new(structured_provider(json!({ "answer": true }))),
-        model: ModelDetails::empty(ModelIdConfig {
-            provider: ProviderId::Test,
-            name: "cheap-model".parse().unwrap(),
-        }),
+        model: InquiryModel::known(
+            Arc::new(structured_provider(json!({ "answer": true }))),
+            ModelDetails::empty(ModelIdConfig {
+                provider: ProviderId::Test,
+                name: "cheap-model".parse().unwrap(),
+            }),
+        ),
         system_prompt: Some("Answer concisely.".to_string()),
         sections: vec![],
         max_response_bytes: Some(1_048_576),

@@ -36,8 +36,11 @@ const MAGENTA: Color = Color::Ansi256(5);
 const CYAN: Color = Color::Ansi256(6);
 
 /// Percentage to blend the theme's background color toward its foreground color
-/// for rendered code blocks.
-const CODE_BG_SHIFT: u16 = 15;
+/// for the background of code.
+///
+/// Under `gruvbox-dark` this is `#3c3a36` on `#282828`, close to the theme's
+/// own raised surface color `#3c3836`.
+const CODE_BG_SHIFT: u16 = 10;
 
 /// The whole that [`CODE_BG_SHIFT`] is a percentage of.
 const PERCENT: u16 = 100;
@@ -105,11 +108,9 @@ fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
             marker: dim,
             body: colored(theme_blockquote_fg(theme).map(ElementColor::Color)),
         },
+        // The renderer underlines a label only when it is a hyperlink.
         link: LinkStyles {
-            label: Style {
-                underline: Some(true),
-                ..colored(Some(ElementColor::Color(BLUE)))
-            },
+            label: colored(Some(ElementColor::Color(BLUE))),
             url: dim,
         },
         thematic_break: dim,

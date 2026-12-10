@@ -12,8 +12,8 @@
 
 RFD 105, phase 1, with its part of phase 3's tests.
 
-**Starts**: after the `Tool Usage` section is reworded (T-1zgv8kv), since this
-phase keeps that section once a tool was enabled.
+**Starts**: after the `Tool Usage` section is removed (T-1zgv8kv), so that the
+system content of a request depends on the config alone.
 
 **Not at the same time as** RFD 065 phase 3 or RFD 105 phase 2: all three
 rewrite `ThreadParts` and the request building of the eight providers.
@@ -52,9 +52,6 @@ Three points of the RFD that are easy to get wrong:
 - [ ] Derive system and parameter directives, anchored between events, each with
       its resulting state
 
-- [ ] Keep the `Tool Usage` unit from the first position at which a tool is
-      enabled
-
 - [ ] Fold the directive that directly follows a summary opening the
       conversation into `initial`
 
@@ -64,5 +61,19 @@ Three points of the RFD that are easy to get wrong:
       nothing, and a config change inside a summarized range, under a summary
       that opens the conversation and under one that starts later
 
-Done when every existing provider request test passes unchanged, apart from
-conversations whose last tool was disabled.
+Done when every existing provider request test passes unchanged.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T17:35:21Z
+
+T-1zgv8kv removed the `Tool Usage` section instead of rewording it, so this
+phase has no section to keep.
+The checklist item for it and the exception under "Done when" are removed from
+the description, and RFD 105 is updated to match.
+
+`build_sections` takes only the `AssistantConfig`: the `has_tools` parameter
+existed for that section alone.

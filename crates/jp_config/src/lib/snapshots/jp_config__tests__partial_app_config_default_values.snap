@@ -294,6 +294,7 @@ Ok(
                             cache: None,
                         },
                     },
+                    on_error: None,
                 },
                 start_local: None,
                 default_id: None,
@@ -325,6 +326,12 @@ Ok(
                         true,
                     ),
                     theme: Some(
+                        "auto",
+                    ),
+                    theme_light: Some(
+                        "gruvbox-light",
+                    ),
+                    theme_dark: Some(
                         "gruvbox-dark",
                     ),
                     hr_style: None,
@@ -559,6 +566,7 @@ Ok(
                         },
                         link: PartialLinkStyleConfig {
                             display: None,
+                            hyperlink: None,
                             label: PartialElementStyleConfig {
                                 fg: None,
                                 bg: None,
@@ -631,9 +639,7 @@ Ok(
                     display: None,
                     summary_model: None,
                     background: Some(
-                        Ansi256(
-                            236,
-                        ),
+                        Auto,
                     ),
                     extend_across_tool_calls: Some(
                         true,
@@ -768,7 +774,6 @@ Ok(
                                 ),
                             ],
                         ),
-                        subscription_flow: None,
                         acp_config_dirs: None,
                         api_key_env: Some(
                             One(
