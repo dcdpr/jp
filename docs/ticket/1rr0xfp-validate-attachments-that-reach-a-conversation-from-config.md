@@ -16,8 +16,7 @@ it.
 That is how a retired `mcp+…` URI is refused before it is stored.
 
 An attachment that arrives through config is not checked: one declared in a
-config file, or set with `jp config set --id <id>
-conversation.attachments=…`.
+config file, or set with `jp config set --id <id> conversation.attachments=…`.
 A retired MCP URI declared in a knowledge file is copied into every new
 conversation, and every query on it fails with `UnsupportedResolution` until it
 is removed.

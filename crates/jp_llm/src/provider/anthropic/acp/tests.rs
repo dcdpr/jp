@@ -489,22 +489,6 @@ async fn missing_runtime_has_setup_guidance() {
     );
 }
 
-/// On Windows the adapter's shim runs through `cmd.exe`, which starts whether
-/// or not the shim exists; a missing shim is still reported as not installed.
-#[cfg(windows)]
-#[test(tokio::test)]
-async fn missing_shim_behind_the_shell_has_setup_guidance() {
-    // The shell invocation `process::command` uses, with a shim name no runner
-    // has installed.
-    let mut command = Command::new("cmd.exe");
-    command.args(["/D", "/C", "jp-test-nonexistent-claude-agent-acp.cmd"]);
-
-    let error = read_output(command, Check::AdapterVersion)
-        .await
-        .unwrap_err();
-    assert_matches!(error, Error::NotInstalled);
-}
-
 /// A runtime that exists but cannot be started is not reported as missing.
 #[cfg(unix)]
 #[test(tokio::test)]

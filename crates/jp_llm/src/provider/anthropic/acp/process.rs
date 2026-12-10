@@ -1,5 +1,7 @@
 //! ACP process lifecycle using Unix process groups or Windows job objects.
 
+#[cfg(windows)]
+use std::ffi::OsStr;
 use std::{
     collections::{BTreeMap, VecDeque},
     env, io,
@@ -26,7 +28,7 @@ use tokio::{
 use tracing::debug;
 
 use super::{
-    removes_variable,
+    Error, removes_variable,
     rpc::{self, Handler, Peer, RpcError, Tap},
 };
 
@@ -47,13 +49,49 @@ pub(super) fn login_environment(directory: Option<&Utf8Path>) -> BTreeMap<String
     ])
 }
 
-pub(super) fn command(directory: Option<&Utf8Path>) -> Command {
+/// The `.cmd` shim npm installs for the adapter on Windows.
+#[cfg(windows)]
+const SHIM: &str = "claude-agent-acp.cmd";
+
+/// The command that runs the adapter with the login in `directory`.
+///
+/// On Windows the adapter is an npm `.cmd` shim run through `cmd.exe`, which
+/// starts whether or not the shim exists and exits with an ambiguous status
+/// when it does not, so a shim missing from `PATH` is reported here as
+/// [`Error::NotInstalled`].
+/// Elsewhere a missing adapter is reported when the command is spawned.
+#[cfg_attr(
+    not(windows),
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "only the Windows launcher checks for the adapter up front"
+    )
+)]
+pub(super) fn command(directory: Option<&Utf8Path>) -> Result<Command, Error> {
+    #[cfg(windows)]
+    if !shim_on_path(env::var_os("PATH").as_deref()) {
+        return Err(Error::NotInstalled);
+    }
+
+    Ok(launcher(directory))
+}
+
+/// Whether a directory in `path`, a `PATH`-style list, holds [`SHIM`].
+#[cfg(windows)]
+fn shim_on_path(path: Option<&OsStr>) -> bool {
+    path.into_iter()
+        .flat_map(env::split_paths)
+        .any(|directory| directory.join(SHIM).is_file())
+}
+
+/// The adapter command, without checking that the adapter is installed.
+fn launcher(directory: Option<&Utf8Path>) -> Command {
     #[cfg(windows)]
     let mut command = {
-        // npm installs a .cmd shim on Windows. No prompt or model data is
-        // interpolated here; those values travel over the ACP connection.
+        // No prompt or model data is interpolated here; those values travel
+        // over the ACP connection.
         let mut command = Command::new("cmd.exe");
-        command.args(["/D", "/C", "claude-agent-acp.cmd"]);
+        command.args(["/D", "/C", SHIM]);
         command
     };
     #[cfg(not(windows))]
