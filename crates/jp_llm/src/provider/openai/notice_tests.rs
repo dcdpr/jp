@@ -226,8 +226,8 @@ async fn test_a_skipped_credential_is_reported_once_per_provider() {
 
 /// An API key the host refuses leaves no record behind, so every request tries
 /// it again and switches again.
-/// Each switch is an event and is reported; the skip that follows from it
-/// restates the first one.
+/// Each switch is an event and is reported; the refused key is not reported
+/// again as skipped, since the switch already named it.
 #[tokio::test]
 async fn test_a_credential_switch_is_reported_every_time() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -250,7 +250,6 @@ async fn test_a_credential_switch_is_reported_every_time() {
     server.abort();
 
     assert_eq!(first, vec![
-        Event::Notice("skipping api_key:work: already tried for this request".to_owned()),
         Event::Notice("api key (work) rejected, continuing with api key (personal)".to_owned()),
         Event::Finished(FinishReason::Completed),
     ]);
