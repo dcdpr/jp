@@ -58,6 +58,10 @@ Once the stream takes its time from an injected clock, a test can build one with
       the chrono conversions in `Ctx::now()` and `serve-chat`
 - [ ] Remove `ConversationStream::new_test` once the stream reads an injected
       clock
+- [ ] Format remaining durations in one shared style: `humanize` in
+      `jp_cli::cmd::provider` prints `1day 14h` through humantime, while
+      `reset_text` in `jp_llm::provider::notices` prints `2 days` for the same
+      cooldown
 - [ ] Remove the RUSTSEC-2026-0542 and RUSTSEC-2026-0543 entries from
       `deny.toml`
 
