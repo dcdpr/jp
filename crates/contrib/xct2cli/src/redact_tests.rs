@@ -8,7 +8,7 @@ fn strip(xml: &str) -> String {
 fn removes_the_items_but_keeps_the_document() {
     let input = "<info><target><process pid=\"42\"/><environment>\n    <item \
                  key=\"ANTHROPIC_API_KEY\" value=\"sk-ant-secret\"/>\n    <item key=\"HOME\" \
-                 value=\"/Users/jean\"/>\n  </environment></target></info>";
+                 value=\"/Users/bartsimpson\"/>\n  </environment></target></info>";
 
     assert_eq!(
         strip(input),

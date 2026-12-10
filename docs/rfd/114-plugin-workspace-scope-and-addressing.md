@@ -260,8 +260,8 @@ frontend concern, not part of the protocol.
       "launch": true,
       "roots": [
         {
-          "path": "/Users/jean/Projects/jp",
-          "storage": "/Users/jean/Projects/jp/.jp",
+          "path": "/Users/bartsimpson/Projects/jp",
+          "storage": "/Users/bartsimpson/Projects/jp/.jp",
           "last_used": "2026-09-08T10:12:00Z"
         }
       ]
@@ -290,7 +290,7 @@ the conversation's user-local directory alongside the query draft:
 ```json
 {
   "last_root": {
-    "path": "/Users/jean/Projects/jp.git/my-feature",
+    "path": "/Users/bartsimpson/Projects/jp.git/my-feature",
     "last_used": "2026-09-26T09:14:00Z"
   }
 }
@@ -337,7 +337,7 @@ a checkout.
 
 ```json
 "last_root": {
-  "path": "/Users/jean/Projects/jp.git/my-feature",
+  "path": "/Users/bartsimpson/Projects/jp.git/my-feature",
   "last_used": "2026-09-26T09:14:00Z",
   "live": true
 }

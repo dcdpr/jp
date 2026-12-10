@@ -7,13 +7,25 @@ expression: v
         Flushed(
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
+                kind: ChatResponse(
+                    Reasoning {
+                        reasoning: "",
+                    },
+                ),
+                metadata: {
+                    "anthropic_thinking_signature": String("CAQSiQYKEAgUGAI4AUIIdGhpbmtpbmcSDMI5kaAA2f69vXimAhoMtxC1f64acp6elVfGIjAlRCFce24KmC7wp2dlpn3+wonjtRHa/FIIgb4qu0dtUZiyQpv+etRN2Ckmhz3cZb0qpgWlHuSb1TqzSjyFt0LFCqB6PERi0X/lshwnCs79g1G+8zO6su5kAe/sDSgwzGznc7EIxYdW/Ng3Rp9a7ouGe/2citM1zLBIIB5tFnr2jEGzmjBnzNR5RFxDDLwNMnfNMB1cFl9bSRg0PCGxDPvZf3HEqxJ+By274ACdKrD59KZqbx4gDepYu4EN0phXLAoDcz75or/QU3/A1qBEHnkUIlhEX35sIBfipdzMafwk33rtnSHHGyJUyhUkw/WwjR+iooR7QsvtRyQBDdZpUgTpTRJZKuX5nKCvvwDgp3iVOtO8CNBVZgMizapdf33Z+OY5yAsK2cZrcwlMGnIDe8HNQKLi4ZRCwxsqWrU8PuaGWIzVLfhDcp/Qc7OtnMu7e7+2YqgoDdIpcHWKBsU87Z8lyK1UFljpladD23ZG7tfvysfH0AqQbReRagf96cZ0GHcaa9/gyruyKXza3SUGzQesGQQ3K/LO5szq5gxeumev7Atxm59xUofWNwRJGqUp7LZIFTdhmbS7+avfxqeNTEhZ99vr56AhmfFgDrJ8wniBz1p5RirH8BPE3jXA5ybN4QXMSs0NmDtDkvKOaLlAfQrAcW03f5MLxcNVO+olJ44qvffHtK9/5dzO8WFZHln5oc+U9ECpn0slxT95oj/GvXesrRIiUxoValRzTusqrdTLKRtMQdz7j0HjQwyXU2WKt9pj19WktrcHl87asUFRprfL31MwlrSHor0EsMGf6YaK42u+dmkQ4lfZLMOfmFnGbltxWtoYlaaJ2jzgsoAtE61iHIfn1+1q6TI1UZk+OJ+HLouMAybYGrbDglA5Nkxmq7H6/eOxBK9wDtX4Kki+q831mGt/TDp4xkhzqq7mlooWJGd/k5aydKbxGNt83FqZQ5cpqtDjT9fL8vIYAQ=="),
+                },
+            },
+        ),
+        Flushed(
+            ConversationEvent {
+                timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_011hUajCCsyjdPcn1YT33QNp",
+                        id: "toolu_01Uu7L9Lv5KRFYfb65cKFfea",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
-                            "foo": String("foo"),
                         },
                     },
                 ),
@@ -23,14 +35,12 @@ expression: v
         Finished(
             Completed,
         ),
-    ],
-    [
         Flushed(
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "The tool executed successfully! I called the `run_me` function with:\n- `bar`: \"foo\"\n- `foo`: \"foo\"\n\nAnd it returned the result: \"working!\"",
+                        message: "I ran the tool with `bar=\"foo\"` and left `foo` at its default. It returned \"working!\".",
                     },
                 ),
                 metadata: {},

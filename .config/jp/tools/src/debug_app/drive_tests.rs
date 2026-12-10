@@ -441,7 +441,12 @@ fn the_header_names_the_scope_and_no_process_id() {
 
     // Relative to the repository: a report is meant to be pasteable into an
     // issue, and an absolute path here says whose machine produced it.
-    let shortenings = shortenings_from(Utf8Path::new("/repo"), Some("/Users/jean"), None, None);
+    let shortenings = shortenings_from(
+        Utf8Path::new("/repo"),
+        Some("/Users/bartsimpson"),
+        None,
+        None,
+    );
 
     assert_eq!(
         header(&session, 9, 9, &opts, Reads::EveryStep, false, &shortenings),

@@ -1,14 +1,16 @@
 use jp_term::{
-    ansi::{visible_text, visual_width},
+    ansi::{Segment, segments, visible_text, visual_width},
     background::{BackgroundFill, DefaultBackground},
+    osc::hyperlink_after,
+    sanitize::{ContentClass, SanitizeMode},
 };
 
 use crate::{
-    display::{DisplayMode, DisplayOverrides, HeadingMarkers},
+    display::{DisplayMode, DisplayOverrides, HeadingMarkers, Hyperlinks},
     format::{Formatter, TerminalOptions},
     style::{
         BlockquoteStyles, CodeBlockStyles, Color, ElementColor, HeadingStyles, Intensity,
-        MarkdownStyleSheet, Style, TaskCheckboxStyles,
+        LinkStyles, MarkdownStyleSheet, Style, TaskCheckboxStyles,
     },
 };
 
@@ -411,8 +413,7 @@ fn rendered_quote_bar_repeats_on_the_blank_line_between_paragraphs() {
 fn rendered_link_shows_its_label_and_then_its_destination() {
     assert_eq!(
         render("See [the docs](https://example.com/docs) now."),
-        "See \x1b[4m\x1b[38;5;4mthe docs\x1b[24m\x1b[39m \
-         \x1b[2m(https://example.com/docs)\x1b[22m now.\n"
+        "See \x1b[38;5;4mthe docs\x1b[39m \x1b[2m(https://example.com/docs)\x1b[22m now.\n"
     );
 }
 
@@ -455,7 +456,7 @@ fn a_link_to_a_path_is_written_as_an_inline_link_in_source() {
 
 #[test]
 fn rendered_link_shows_its_destination_once_when_the_label_is_the_destination() {
-    let expected = "\x1b[4m\x1b[38;5;4mhttps://example.com\x1b[24m\x1b[39m\n";
+    let expected = "\x1b[38;5;4mhttps://example.com\x1b[39m\n";
 
     assert_eq!(render("<https://example.com>"), expected);
     assert_eq!(
@@ -465,6 +466,244 @@ fn rendered_link_shows_its_destination_once_when_the_label_is_the_destination() 
     assert_eq!(
         render("[https://example.com](https://example.com \"title\")"),
         expected
+    );
+}
+
+/// Replace OSC 8 start/end sequences with `{link:<uri>}` and `{/link}` and
+/// strip all other escape sequences.
+fn link_markers(rendered: &str) -> String {
+    segments(rendered)
+        .map(|segment| match segment {
+            Segment::Text(text) => text.to_owned(),
+            Segment::Escape(escape) => match hyperlink_after(escape, None) {
+                Some(start) => format!(
+                    "{{link:{}}}",
+                    start
+                        .trim_start_matches("\x1b]8;;")
+                        .trim_end_matches('\x07')
+                ),
+                None if escape.starts_with("\x1b]8;") => "{/link}".to_owned(),
+                None => String::new(),
+            },
+        })
+        .collect()
+}
+
+fn render_linked(hyperlinks: Hyperlinks, width: usize, input: &str) -> String {
+    Formatter::with_width(width)
+        .display_mode(DisplayMode::Rendered)
+        .hyperlinks(hyperlinks)
+        .format_terminal(input)
+        .unwrap()
+}
+
+#[test]
+fn a_rendered_link_label_is_an_underlined_hyperlink_followed_by_its_url() {
+    assert_eq!(
+        render_linked(
+            Hyperlinks::ShowUrl,
+            80,
+            "See [the docs](https://example.com/docs) now."
+        ),
+        "See \x1b[4m\x1b[38;5;4m\x1b]8;;https://example.com/docs\x07the docs\x1b[24m\x1b[39m\
+         \x1b]8;;\x07 \x1b[2m(https://example.com/docs)\x1b[22m now.\n"
+    );
+}
+
+#[test]
+fn hide_url_omits_the_url_after_a_linked_label() {
+    let rendered = render_linked(
+        Hyperlinks::HideUrl,
+        80,
+        "See [the docs](https://example.com/docs) now.",
+    );
+
+    assert_eq!(
+        link_markers(&rendered),
+        "See {link:https://example.com/docs}the docs{/link} now.\n"
+    );
+}
+
+#[test]
+fn a_link_without_a_scheme_is_never_a_hyperlink() {
+    // A relative path gives the terminal nothing to open, so the label stays
+    // plain, keeps its URL, and is not underlined.
+    let rendered = render_linked(Hyperlinks::HideUrl, 80, "[the file](src/lib.rs)");
+
+    assert_eq!(
+        rendered,
+        "\x1b[38;5;4mthe file\x1b[39m \x1b[2m(src/lib.rs)\x1b[22m\n"
+    );
+}
+
+#[test]
+fn hide_url_keeps_the_url_of_a_link_with_an_empty_label() {
+    // An empty label has no clickable text, so the URL stays visible.
+    let rendered = render_linked(
+        Hyperlinks::HideUrl,
+        80,
+        "Release notes: [](https://e.example/notes)",
+    );
+
+    assert_eq!(
+        rendered,
+        "Release notes: \x1b[4m\x1b[38;5;4m\x1b[24m\x1b[39m \x1b[2m(https://e.example/notes)\x1b[22m\n"
+    );
+}
+
+#[test]
+fn a_link_with_any_scheme_is_a_hyperlink() {
+    // The terminal, not the renderer, decides which schemes it opens.
+    let rendered = render_linked(Hyperlinks::HideUrl, 80, "[open](vscode://file/a.rs)");
+
+    assert_eq!(
+        link_markers(&rendered),
+        "{link:vscode://file/a.rs}open{/link}\n"
+    );
+}
+
+#[test]
+fn a_linked_autolink_and_email_keep_their_full_target() {
+    assert_eq!(
+        link_markers(&render_linked(
+            Hyperlinks::ShowUrl,
+            80,
+            "<https://example.com> and <me@example.com>"
+        )),
+        "{link:https://example.com}https://example.com{/link} and \
+         {link:mailto:me@example.com}me@example.com{/link}\n"
+    );
+}
+
+#[test]
+fn a_configured_underline_overrides_the_hyperlink_underline() {
+    let sheet = |underline| MarkdownStyleSheet {
+        link: LinkStyles {
+            label: Style {
+                underline: Some(underline),
+                ..Style::default()
+            },
+            ..LinkStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    };
+    let linked = |underline, hyperlinks| {
+        Formatter::new()
+            .display_mode(DisplayMode::Rendered)
+            .hyperlinks(hyperlinks)
+            .style_sheet(sheet(underline))
+            .format_terminal("[a](https://b.example)")
+            .unwrap()
+    };
+
+    assert_eq!(
+        linked(false, Hyperlinks::ShowUrl),
+        "\x1b[38;5;4m\x1b]8;;https://b.example\x07a\x1b[39m\x1b]8;;\x07 \
+         \x1b[2m(https://b.example)\x1b[22m\n"
+    );
+    assert_eq!(
+        linked(true, Hyperlinks::Off),
+        "\x1b[4m\x1b[38;5;4ma\x1b[24m\x1b[39m \x1b[2m(https://b.example)\x1b[22m\n"
+    );
+}
+
+#[test]
+fn a_wrapped_label_is_linked_on_each_line_without_its_prefix() {
+    // The quote bar opens every line, and is not part of the link; neither is
+    // the line break.
+    let rendered = render_linked(
+        Hyperlinks::ShowUrl,
+        14,
+        "> see [alpha beta gamma](https://e.example)",
+    );
+
+    assert_eq!(
+        link_markers(&rendered),
+        "│ see {link:https://e.example}alpha{/link}\n\
+         │ {link:https://e.example}beta gamma{/link}\n\
+         │ (https://e.example)\n"
+    );
+}
+
+#[test]
+fn a_label_across_a_line_break_is_linked_on_each_line() {
+    // With wrapping off, the soft break inside the label is a line break.
+    let rendered = render_linked(Hyperlinks::ShowUrl, 0, "[alpha\nbeta](https://e.example)");
+
+    assert_eq!(
+        link_markers(&rendered),
+        "{link:https://e.example}alpha{/link}\n\
+         {link:https://e.example}beta{/link} (https://e.example)\n"
+    );
+}
+
+#[test]
+fn a_label_wrapped_in_a_table_cell_is_linked_on_each_line_without_the_border() {
+    let rendered = Formatter::new()
+        .display_mode(DisplayMode::Rendered)
+        .hyperlinks(Hyperlinks::HideUrl)
+        .table_max_column_width(5)
+        .format_terminal("| h |\n|---|\n| [alpha beta](https://e.example) |\n")
+        .unwrap();
+
+    assert_eq!(
+        link_markers(&rendered),
+        "┌───────┐\n\
+         │ h     │\n\
+         ├───────┤\n\
+         │ {link:https://e.example}alpha{/link} │\n\
+         │ {link:https://e.example}beta{/link}  │\n\
+         └───────┘\n"
+    );
+}
+
+#[test]
+fn a_truncated_source_table_header_keeps_its_hyperlink() {
+    let rendered = Formatter::new()
+        .hyperlinks(Hyperlinks::ShowUrl)
+        .table_max_column_width(14)
+        .format_terminal("| [Docs](https://e.example/long/path) |\n|---|\n| x |\n")
+        .unwrap();
+
+    // The hyperlink closes before the truncation point, so it survives
+    // truncation without covering the ellipsis.
+    assert_eq!(
+        link_markers(&rendered),
+        "| [{link:https://e.example/long/path}Docs{/link}](https:… |\n\
+         |----------------|\n\
+         | x              |\n"
+    );
+}
+
+#[test]
+fn a_link_in_source_markdown_is_a_hyperlink_and_keeps_its_url() {
+    let rendered = Formatter::new()
+        .hyperlinks(Hyperlinks::HideUrl)
+        .format_terminal("[a](https://b.example) <https://c.example>")
+        .unwrap();
+
+    assert_eq!(
+        link_markers(&rendered),
+        "[{link:https://b.example}a{/link}](https://b.example) \
+         <{link:https://c.example}https://c.example{/link}>\n"
+    );
+}
+
+#[test]
+fn a_hyperlink_target_is_filtered_like_the_url_shown() {
+    // `&#7;` decodes to BEL, which would end the OSC 8 sequence early.
+    let rendered = Formatter::new()
+        .display_mode(DisplayMode::Rendered)
+        .hyperlinks(Hyperlinks::ShowUrl)
+        .format_terminal_with("[a](https://x.example/&#7;z)", &TerminalOptions {
+            content: Some((ContentClass::ModelOutput, SanitizeMode::Strip)),
+            ..TerminalOptions::default()
+        })
+        .unwrap();
+
+    assert_eq!(
+        link_markers(&rendered),
+        "{link:https://x.example/z}a{/link} (https://x.example/z)\n\n"
     );
 }
 
@@ -1037,8 +1276,7 @@ fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() 
         format!("{FENCE}\nplain\n{FENCE}\n")
     );
 
-    // A link is written out as markdown: its label blue and underlined, the
-    // rest dim.
+    // A link is written out as markdown: its label blue, the rest dim.
     assert_eq!(
         render_with(
             DisplayMode::Rendered,
@@ -1049,7 +1287,7 @@ fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() 
             "[a](https://b.example)"
         ),
         format!(
-            "{DIM}[{UNDIM}\x1b[4m\x1b[38;5;4ma\x1b[24m\x1b[39m{DIM}]({UNDIM}{DIM}https://b.example{UNDIM}\
+            "{DIM}[{UNDIM}\x1b[38;5;4ma\x1b[39m{DIM}]({UNDIM}{DIM}https://b.example{UNDIM}\
              {DIM}){UNDIM}\n"
         )
     );

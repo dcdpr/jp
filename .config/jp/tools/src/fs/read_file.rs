@@ -1,6 +1,7 @@
 use camino::Utf8Path;
 use ignore::gitignore::Gitignore;
 use jp_tool::{AccessPolicy, Capability, Context};
+use serde::Deserialize;
 
 use super::{
     revision::{Revision, git_path},
@@ -8,12 +9,24 @@ use super::{
 };
 use crate::util::{ToolResult, error};
 
+/// An inclusive 1-based line range to read.
+///
+/// An unset `start_line` defaults to the first line; an unset `end_line`
+/// defaults to the last line.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LineRange {
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+}
+
 pub(crate) async fn fs_read_file(
     ctx: &Context,
     suppress: &Gitignore,
     path: String,
     start_line: Option<usize>,
     end_line: Option<usize>,
+    ranges: Option<Vec<LineRange>>,
 ) -> ToolResult {
     let resolved = match resolve_workspace_path(&ctx.root, &path, ctx.access.as_ref()) {
         Ok(r) => r,
@@ -38,7 +51,7 @@ pub(crate) async fn fs_read_file(
     let ext = absolute_path.extension().unwrap_or_default();
     let contents = std::fs::read_to_string(&absolute_path)?;
 
-    render(ext, &contents, start_line, end_line)
+    render(ext, &contents, start_line, end_line, ranges)
 }
 
 /// Read `path` as `revision` holds it.
@@ -53,6 +66,7 @@ pub(crate) fn fs_read_file_at(
     path: &str,
     start_line: Option<usize>,
     end_line: Option<usize>,
+    ranges: Option<Vec<LineRange>>,
 ) -> ToolResult {
     let path = match git_path(path) {
         Ok(path) => path,
@@ -85,51 +99,72 @@ pub(crate) fn fs_read_file_at(
     let contents = revision.read_blobs(&[&file.oid])?.concat();
     let ext = relative.extension().unwrap_or_default();
 
-    render(ext, &contents, start_line, end_line)
+    render(ext, &contents, start_line, end_line, ranges)
 }
 
-/// Number each line of `contents` within the requested range, in a code block
+/// Number each line of `contents` within the requested ranges, in a code block
 /// tagged `ext`.
+///
+/// The ranges are either `start_line` and `end_line`, or `ranges`, not both.
 fn render(
     ext: &str,
     contents: &str,
     start_line: Option<usize>,
     end_line: Option<usize>,
+    ranges: Option<Vec<LineRange>>,
 ) -> ToolResult {
-    let lines = contents.split('\n').count();
+    let lines = contents.split('\n').collect::<Vec<_>>();
+    let count = lines.len();
 
-    if start_line.is_some_and(|v| v > end_line.unwrap_or(usize::MAX)) {
-        return error("`start_line` must be less than or equal to `end_line`.");
-    } else if start_line.is_some_and(|v| v == 0) {
-        return error("`start_line` must be greater than 0.");
-    } else if end_line.is_some_and(|v| v == 0) {
-        return error("`end_line` must be greater than 0.");
-    } else if start_line.is_some_and(|v| v > contents.lines().count()) {
-        return error(format!(
-            "`start_line` is greater than the number of lines in the file ({lines})."
-        ));
-    }
+    let spans = match ranges {
+        None => resolve_range(
+            LineRange {
+                start_line,
+                end_line,
+            },
+            contents,
+            count,
+        )
+        .map(|span| vec![span]),
+        Some(_) if start_line.is_some() || end_line.is_some() => {
+            Err("Pass either `start_line` and `end_line`, or `ranges`, not both.".to_owned())
+        }
+        Some(ranges) if ranges.is_empty() => Err("`ranges` must not be empty.".to_owned()),
+        Some(ranges) => ranges
+            .into_iter()
+            .enumerate()
+            .map(|(index, range)| {
+                resolve_range(range, contents, count)
+                    .map_err(|msg| format!("`ranges[{index}]`: {msg}"))
+            })
+            .collect(),
+    };
+    let spans = match spans {
+        Ok(spans) => merge_spans(spans),
+        Err(msg) => return error(msg),
+    };
 
-    let start = start_line.unwrap_or(1);
-    let end = end_line.unwrap_or(lines).min(lines);
-    let width = end.to_string().len();
+    // Spans are sorted and non-overlapping, so the last span has the highest
+    // end line.
+    let last_end = spans.last().map_or(count, |&(_, end)| end);
+    let width = last_end.to_string().len();
 
     // Number every line with its absolute position so the model can feed a
     // range straight back to this tool (or to the line-addressed git tools).
-    let mut body = contents
-        .split('\n')
-        .enumerate()
-        .filter(|(idx, _)| {
-            let num = idx + 1;
-            num >= start && num <= end
-        })
-        .map(|(idx, line)| format!("{num:>width$}: {line}", num = idx + 1))
-        .collect::<Vec<_>>()
-        .join("\n");
-
-    if end < lines {
-        body.push_str(&format!("\n... (truncated after line #{end}) ..."));
+    let mut body = vec![];
+    for (span_index, &(start, end)) in spans.iter().enumerate() {
+        if span_index > 0 {
+            body.push(format!("... (skipped to line #{start}) ..."));
+        }
+        for (line_index, line) in lines.iter().enumerate().take(end).skip(start - 1) {
+            body.push(format!("{num:>width$}: {line}", num = line_index + 1));
+        }
     }
+
+    if last_end < count {
+        body.push(format!("... (truncated after line #{last_end}) ..."));
+    }
+    let body = body.join("\n");
 
     Ok(indoc::formatdoc! {"
         ```{ext}
@@ -137,6 +172,47 @@ fn render(
         ```
     "}
     .into())
+}
+
+/// Validate `range` against `contents` and resolve omitted bounds to `1` and
+/// `count`.
+fn resolve_range(range: LineRange, contents: &str, count: usize) -> Result<(usize, usize), String> {
+    let LineRange {
+        start_line,
+        end_line,
+    } = range;
+
+    if start_line.is_some_and(|v| v > end_line.unwrap_or(usize::MAX)) {
+        return Err("`start_line` must be less than or equal to `end_line`.".to_owned());
+    } else if start_line.is_some_and(|v| v == 0) {
+        return Err("`start_line` must be greater than 0.".to_owned());
+    } else if end_line.is_some_and(|v| v == 0) {
+        return Err("`end_line` must be greater than 0.".to_owned());
+    } else if start_line.is_some_and(|v| v > contents.lines().count()) {
+        return Err(format!(
+            "`start_line` is greater than the number of lines in the file ({count})."
+        ));
+    }
+
+    Ok((
+        start_line.unwrap_or(1),
+        end_line.unwrap_or(count).min(count),
+    ))
+}
+
+/// Sort `spans` and merge overlapping or adjacent spans so no line is printed
+/// twice.
+fn merge_spans(mut spans: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    spans.sort_unstable();
+
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+    for (start, end) in spans {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 + 1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    merged
 }
 
 #[cfg(test)]

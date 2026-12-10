@@ -5,8 +5,8 @@ use super::*;
 use crate::provider::anthropic::resolve::{
     resolve,
     tests::test_support::{
-        MODEL, NOW, SET_ENV_VAR, anthropic_config, entry_of, memory_store, selected_profile,
-        stored, token_profile,
+        ACP_SUB_DIR, MODEL, NOW, SET_ENV_VAR, anthropic_config, entry_of, external_profile,
+        memory_store, selected_profile, stored,
     },
 };
 
@@ -28,9 +28,9 @@ fn spent_window_limits() -> UnifiedRateLimit {
 ///
 /// Recording the cooldown is what makes the *next* request move off the profile
 /// rather than silently spending money on it again.
-#[test(tokio::test)]
-async fn test_spent_window_on_a_successful_response_records_a_cooldown() {
-    let store = memory_store(&[("personal", token_profile("sk-personal"))]);
+#[test]
+fn test_spent_window_on_a_successful_response_records_a_cooldown() {
+    let store = memory_store(&[("personal", external_profile(ACP_SUB_DIR))]);
     let watch = QuotaWatch::new(Some(&store), Some(&selected_profile("personal")));
 
     let notices = watch.observe(&spent_window_limits(), NOW());
@@ -48,7 +48,7 @@ async fn test_spent_window_on_a_successful_response_records_a_cooldown() {
 
     // The next resolution moves off the profile on its own.
     let config = anthropic_config(&["subscription:personal", "api_key"], SET_ENV_VAR);
-    let after = resolve(&config, Some(&store), MODEL, NOW()).await.unwrap();
+    let after = resolve(&config, Some(&store), MODEL, NOW()).unwrap();
     assert_eq!(entry_of(&after), Some(AuthEntry::ApiKey(None)));
 }
 
@@ -56,7 +56,7 @@ async fn test_spent_window_on_a_successful_response_records_a_cooldown() {
 /// against; the notice still tells the user what happened.
 #[test]
 fn test_spent_window_without_a_profile_records_nothing() {
-    let store = memory_store(&[("personal", token_profile("sk-personal"))]);
+    let store = memory_store(&[("personal", external_profile(ACP_SUB_DIR))]);
     let watch = QuotaWatch::new(
         Some(&store),
         Some(&Selected {
@@ -78,7 +78,7 @@ fn test_spent_window_without_a_profile_records_nothing() {
 /// recorded: the allowance is not spent yet.
 #[test]
 fn test_warning_threshold_is_surfaced_without_recording() {
-    let store = memory_store(&[("personal", token_profile("sk-personal"))]);
+    let store = memory_store(&[("personal", external_profile(ACP_SUB_DIR))]);
     let watch = QuotaWatch::new(Some(&store), Some(&selected_profile("personal")));
 
     let limits = UnifiedRateLimit {
@@ -145,7 +145,7 @@ fn test_notices_for_a_standing_condition_are_reported_once() {
 /// that stopped sending them) says nothing and changes nothing.
 #[test]
 fn test_response_without_quota_headers_is_silent() {
-    let store = memory_store(&[("personal", token_profile("sk-personal"))]);
+    let store = memory_store(&[("personal", external_profile(ACP_SUB_DIR))]);
     let watch = QuotaWatch::new(Some(&store), Some(&selected_profile("personal")));
 
     assert_eq!(watch.observe(&UnifiedRateLimit::default(), NOW()), []

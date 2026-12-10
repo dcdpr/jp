@@ -45,7 +45,7 @@ use jp_term::{
 use syntect::highlighting::Theme;
 
 use crate::{
-    display::{DisplayMode, Markup, spaced},
+    display::{DisplayMode, Hyperlinks, Markup, spaced},
     format::HrStyle,
     style::{MarkdownStyleSheet, Style},
     table,
@@ -91,6 +91,9 @@ pub struct RenderOptions<'a> {
 
     /// The characters every element is written with.
     pub markup: &'a Markup,
+
+    /// Whether link labels are written as hyperlinks.
+    pub hyperlinks: Hyperlinks,
 
     /// The background fenced code is shaded with when it is shown without its
     /// fences.
@@ -688,25 +691,28 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             return self.format_rendered_link(node, nl, entering);
         }
 
-        let label = self.sheet.link.label;
+        let url = self.decoded(&nl.url);
+        let label = self.label_style(&url);
         let destination = self.sheet.link.url;
 
         if is_autolink(node, nl) {
             if entering {
-                let url = self.decoded(&nl.url);
-                let url = url.strip_prefix("mailto:").unwrap_or(&url);
+                let shown = url.strip_prefix("mailto:").unwrap_or(&url);
                 self.write_delimiter("<")?;
-                self.write_styled(url, &label)?;
+                self.start_link(&url)?;
+                self.write_styled(shown, &label)?;
+                self.end_link()?;
                 self.write_delimiter(">")?;
                 return Ok(false);
             }
         } else if entering {
             self.write_delimiter("[")?;
+            self.start_link(&url)?;
             self.writer.push_style(&label)?;
         } else {
             self.writer.pop_style()?;
+            self.end_link()?;
             self.write_delimiter("](")?;
-            let url = self.decoded(&nl.url);
             self.write_styled(&url, &destination)?;
             if !nl.title.is_empty() {
                 let title = self.decoded(&nl.title);
@@ -723,8 +729,9 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     /// Format a link as its styled label, followed by the URL in parentheses
     /// unless the label matches the URL.
     ///
-    /// Always displays the destination URL because link labels are untrusted
-    /// text and may not reflect the actual target.
+    /// The URL is written even when the label is a hyperlink, because link
+    /// labels are untrusted text and may not reflect the actual target.
+    /// [`Hyperlinks::HideUrl`] omits the URL after a linked label.
     fn format_rendered_link(
         &mut self,
         node: Node<'a>,
@@ -732,32 +739,83 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         entering: bool,
     ) -> Result<bool, fmt::Error> {
         let url = self.decoded(&nl.url);
-        let url = url.strip_prefix("mailto:").unwrap_or(&url);
+        let shown = url.strip_prefix("mailto:").unwrap_or(&url);
 
         if entering {
-            self.writer.push_style(&self.sheet.link.label)?;
+            self.start_link(&url)?;
+            self.writer.push_style(&self.label_style(&url))?;
             if !is_autolink(node, nl) {
                 return Ok(true);
             }
 
-            self.writer.output(url, false)?;
+            self.writer.output(shown, false)?;
             self.writer.pop_style()?;
+            self.end_link()?;
             return Ok(false);
         }
 
         self.writer.pop_style()?;
-        if url.is_empty() || plain_text(node) == url {
+        self.end_link()?;
+        // An empty or whitespace-only label emits no clickable text, so keep
+        // the URL visible.
+        let label = plain_text(node);
+        let hidden = self.options.hyperlinks == Hyperlinks::HideUrl
+            && self.should_hyperlink(&url)
+            && !label.trim().is_empty();
+        if shown.is_empty() || hidden || label == shown {
             return Ok(true);
         }
 
         self.writer.output(" ", true)?;
         self.writer.push_style(&self.sheet.link.url)?;
         self.writer.output("(", false)?;
-        self.writer.output(url, false)?;
+        self.writer.output(shown, false)?;
         self.writer.output(")", false)?;
         self.writer.pop_style()?;
 
         Ok(true)
+    }
+
+    /// Return `true` if a link to `url` should be emitted as an OSC 8
+    /// hyperlink.
+    ///
+    /// Any URL with a scheme is linked, and the terminal decides which schemes
+    /// it opens.
+    /// A URL without a scheme (such as a relative path) stays plain text
+    /// because the terminal cannot open it.
+    fn should_hyperlink(&self, url: &str) -> bool {
+        self.options.hyperlinks != Hyperlinks::Off && has_scheme(url)
+    }
+
+    /// Start an OSC 8 hyperlink to `url` if [`Self::should_hyperlink`] returns
+    /// `true`.
+    fn start_link(&mut self, url: &str) -> fmt::Result {
+        if !self.should_hyperlink(url) {
+            return Ok(());
+        }
+
+        let end = self.writer.link.set(Some(url));
+        self.writer.write_escape(end)
+    }
+
+    /// Close the active OSC 8 hyperlink, if one is open.
+    fn end_link(&mut self) -> fmt::Result {
+        let end = self.writer.link.set(None);
+        self.writer.write_escape(end)
+    }
+
+    /// Return the style for a link label, enabling underline for hyperlinks
+    /// unless the stylesheet sets `underline` explicitly.
+    fn label_style(&self, url: &str) -> Style {
+        let label = self.sheet.link.label;
+        if label.underline.is_some() || !self.should_hyperlink(url) {
+            return label;
+        }
+
+        Style {
+            underline: Some(true),
+            ..label
+        }
     }
 
     /// Format an image.

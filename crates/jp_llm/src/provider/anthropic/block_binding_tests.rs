@@ -57,7 +57,7 @@ fn fast_mode() -> PartialAppConfig {
 
 /// The request built for `model`, with no beta headers configured.
 fn request_for(model: &ModelDetails, delta: PartialAppConfig) -> CreateMessagesRequest {
-    create_request(model, query(delta), true, &BetaFeatures::default(), false)
+    create_request(model, query(delta), true, &BetaFeatures::default())
         .unwrap()
         .0
 }

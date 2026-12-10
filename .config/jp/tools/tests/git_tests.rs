@@ -1988,6 +1988,38 @@ async fn read_file_at_a_revision_reads_the_committed_contents() {
 }
 
 #[tokio::test]
+async fn read_file_at_a_revision_reads_several_ranges() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(root.join("abc.txt"), "a\nb\nc\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-m", "abc"]);
+    fs::write(root.join("abc.txt"), "x\n").unwrap();
+
+    let content = run_ok(
+        ctx(&root),
+        fs_tool(
+            "fs_read_file",
+            &json!({
+                "path": "abc.txt",
+                "revision": "HEAD",
+                "ranges": [{"start_line": 1, "end_line": 1}, {"start_line": 3, "end_line": 3}],
+            }),
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        content,
+        "```txt\n1: a\n... (skipped to line #3) ...\n3: c\n... (truncated after line #3) \
+         ...\n```\n"
+    );
+}
+
+#[tokio::test]
 async fn read_file_at_a_commit_message_search_reads_that_commit() {
     if !has_git() {
         return;

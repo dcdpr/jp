@@ -191,7 +191,6 @@ expression: v
           "auth": [
             "api_key"
           ],
-          "subscription_flow": "acp",
           "acp_config_dirs": {},
           "api_key_env": "ANTHROPIC_API_KEY",
           "base_url": "https://api.anthropic.com",
@@ -269,54 +268,33 @@ expression: v
       "content": "Please run the tool, providing whatever arguments you want."
     },
     {
-      "type": "config_delta",
       "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "claude-haiku-4-5"
-            }
-          }
-        }
+      "type": "chat_response",
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU2lRWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NETUk1a2FBQTJmNjl2WGltQWhvTXR4QzFmNjRhY3A2ZWxWZkdJakFsUkNGY2UyNEttQzd3cDJkbHBuMyt3b25qdFJIYS9GSUlnYjRxdTBkdFVaaXlRcHYrZXRSTjJDa21oejNjWmIwcXBnV2xIdVNiMVRxelNqeUZ0MExGQ3FCNlBFUmkwWC9sc2h3bkNzNzlnMUcrOHpPNnN1NWtBZS9zRFNnd3pHem5jN0VJeFlkVy9OZzNScDlhN291R2UvMmNpdE0xekxCSUlCNXRGbnIyakVHem1qQm56TlI1UkZ4RERMd05NbmZOTUIxY0ZsOWJTUmcwUENHeERQdlpmM0hFcXhKK0J5Mjc0QUNkS3JENTlLWnFieDRnRGVwWXU0RU4wcGhYTEFvRGN6NzVvci9RVTMvQTFxQkVIbmtVSWxoRVgzNXNJQmZpcGR6TWFmd2szM3J0blNISEd5SlV5aFVrdy9Xd2pSK2lvb1I3UXN2dFJ5UUJEZFpwVWdUcFRSSlpLdVg1bktDdnZ3RGdwM2lWT3RPOENOQlZaZ01pemFwZGYzM1orT1k1eUFzSzJjWnJjd2xNR25JRGU4SE5RS0xpNFpSQ3d4c3FXclU4UHVhR1dJelZMZmhEY3AvUWM3T3RuTXU3ZTcrMllxZ29EZElwY0hXS0JzVTg3WjhseUsxVUZsanBsYWREMjNaRzd0ZnZ5c2ZIMEFxUWJSZVJhZ2Y5NmNaMEdIY2FhOS9neXJ1eUtYemEzU1VHelFlc0dRUTNLL0xPNXN6cTVneGV1bWV2N0F0eG01OXhVb2ZXTndSSkdxVXA3TFpJRlRkaG1iUzcrYXZmeHFlTlRFaFo5OXZyNTZBaG1mRmdEcko4d25pQnoxcDVSaXJIOEJQRTNqWEE1eWJONFFYTVNzME5tRHREa3ZLT2FMbEFmUXJBY1cwM2Y1TUx4Y05WTytvbEo0NHF2ZmZIdEs5LzVkek84V0ZaSGxuNW9jK1U5RUNwbjBzbHhUOTVvai9Hdlhlc3JSSWlVeG9WYWxSelR1c3FyZFRMS1J0TVFkejdqMEhqUXd5WFUyV0t0OXBqMTlXa3RyY0hsODdhc1VGUnByZkwzMU13bHJTSG9yMEVzTUdmNllhSzQydStkbWtRNGxmWkxNT2ZtRm5HYmx0eFd0b1lsYWFKMmp6Z3NvQXRFNjFpSElmbjErMXE2VEkxVVprK09KK0hMb3VNQXliWUdyYkRnbEE1Tmt4bXE3SDYvZU94Qks5d0R0WDRLa2krcTgzMW1HdC9URHA0eGtoenFxN21sb29XSkdkL2s1YXlkS2J4R050ODNGcVpRNWNwcXREalQ5Zkw4dklZQVE9PQ=="
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_011hUajCCsyjdPcn1YT33QNp",
+      "id": "toolu_01Uu7L9Lv5KRFYfb65cKFfea",
       "name": "run_me",
       "arguments": {
-        "bar": "Zm9v",
-        "foo": "Zm9v"
-      }
-    },
-    {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "test"
-            }
-          }
-        }
+        "bar": "Zm9v"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_011hUajCCsyjdPcn1YT33QNp",
+      "id": "toolu_01Uu7L9Lv5KRFYfb65cKFfea",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "The tool executed successfully! I called the `run_me` function with:\n- `bar`: \"foo\"\n- `foo`: \"foo\"\n\nAnd it returned the result: \"working!\""
+      "message": "I ran the tool with `bar=\"foo\"` and left `foo` at its default. It returned \"working!\"."
     }
   ]
 }

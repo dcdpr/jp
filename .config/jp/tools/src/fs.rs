@@ -95,6 +95,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
                 t.req("path")?,
                 t.opt("start_line")?,
                 t.opt("end_line")?,
+                t.opt("ranges")?,
             )
             .await
         }
@@ -185,6 +186,7 @@ fn run_at(ctx: &Context, t: &Tool, suppress: &Gitignore, revision: &Revision<'_>
             &t.req::<String>("path")?,
             t.opt("start_line")?,
             t.opt("end_line")?,
+            t.opt("ranges")?,
         ),
 
         "grep_files" => fs_grep_files_at(

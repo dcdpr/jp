@@ -630,8 +630,10 @@ fn non_interactive_login_fails_before_opening_the_store_or_runtime() {
     assert_eq!(err.lock().as_str(), "");
 }
 
+/// Subscription requests go through Claude Code, so there is no flag that opts
+/// Anthropic into sending a JP-stored token.
 #[test]
-fn direct_login_requires_a_setup_token() {
+fn direct_login_is_not_a_flag() {
     let error = Cli::try_parse_from([
         "jp",
         "provider",
@@ -640,27 +642,15 @@ fn direct_login_requires_a_setup_token() {
         "login",
         "anthropic",
         "--direct",
+        "--setup-token",
     ])
     .err()
     .unwrap();
-    assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
-    assert!(
-        Cli::try_parse_from([
-            "jp",
-            "provider",
-            "llm",
-            "auth",
-            "login",
-            "anthropic",
-            "--direct",
-            "--setup-token"
-        ])
-        .is_ok()
-    );
+    assert_eq!(error.kind(), ErrorKind::UnknownArgument);
 }
 
 #[tokio::test]
-async fn token_login_requires_explicit_direct_opt_in() {
+async fn anthropic_token_login_is_refused() {
     let root = Utf8TempDir::new().unwrap();
     let store = store_at(root.path());
     let auth = FakeAuth::default();
@@ -675,7 +665,8 @@ async fn token_login_requires_explicit_direct_opt_in() {
     assert_eq!(
         error.message.as_deref(),
         Some(
-            "Anthropic login uses Claude Code; direct token login requires --direct --setup-token"
+            "Anthropic login uses Claude Code, which keeps its own tokens; --setup-token is only \
+             supported for OpenAI"
         )
     );
     assert!(auth.calls.lock().unwrap().is_empty());
