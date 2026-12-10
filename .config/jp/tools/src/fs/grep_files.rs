@@ -1,4 +1,4 @@
-use std::mem;
+use std::{collections::HashMap, mem};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use grep_printer::StandardBuilder;
@@ -7,7 +7,7 @@ use ignore::gitignore::Gitignore;
 use jp_tool::AccessPolicy;
 use matcher::FancyMatcher;
 
-use super::fs_list_files;
+use super::{fs_list_files, list_files::list_tracked, revision::Revision};
 use crate::{Error, util::OneOrMany};
 
 mod matcher;
@@ -15,7 +15,7 @@ mod matcher;
 pub(crate) async fn fs_grep_files(
     root: &Utf8Path,
     access: Option<&AccessPolicy>,
-    mut pattern: String,
+    pattern: String,
     context: Option<usize>,
     paths: Option<OneOrMany<String>>,
     extensions: Option<OneOrMany<String>>,
@@ -33,15 +33,79 @@ pub(crate) async fn fs_grep_files(
     // nothing, and `""`/`.` mean the workspace root. Escape attempts surface
     // as a hard error from the shared path validation. The access policy is
     // threaded through so an approved external mount can be searched.
-    let listing = fs_list_files(root, access, paths.clone(), extensions.clone(), suppress).await?;
+    let listing = fs_list_files(root, access, paths, extensions, suppress).await?;
 
     let notes = listing.notes();
-    let files: Vec<Utf8PathBuf> = listing
+    let haystacks: Vec<Haystack> = listing
         .into_files()
         .into_iter()
-        .map(Utf8PathBuf::from)
+        .map(|file| Haystack {
+            source: Source::Path(root.join(&file)),
+            display: file,
+        })
         .collect();
 
+    search(pattern, context, &haystacks, &notes)
+}
+
+/// Search the files `revision` tracks, as [`fs_grep_files`] searches the
+/// working tree.
+pub(crate) fn fs_grep_files_at(
+    revision: &Revision<'_>,
+    access: Option<&AccessPolicy>,
+    pattern: String,
+    context: Option<usize>,
+    paths: Option<OneOrMany<String>>,
+    suppress: &Gitignore,
+) -> std::result::Result<String, Error> {
+    let tracked = revision.tracked_files()?;
+    let listing = list_tracked(&tracked, paths, None, access, suppress)?;
+    let notes = listing.notes();
+    let files = listing.into_files();
+
+    let oids: HashMap<&str, &str> = tracked
+        .iter()
+        .map(|file| (file.path.as_str(), file.oid.as_str()))
+        .collect();
+    let selected = files
+        .iter()
+        .map(|file| {
+            oids.get(file.as_str())
+                .copied()
+                .ok_or_else(|| format!("no blob listed for `{file}`"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let contents = revision.read_blobs(&selected)?;
+
+    let haystacks: Vec<Haystack> = files
+        .into_iter()
+        .zip(contents)
+        .map(|(display, contents)| Haystack {
+            display,
+            source: Source::Contents(contents),
+        })
+        .collect();
+
+    search(pattern, context, &haystacks, &notes)
+}
+
+/// A file to search, and the name it is reported under.
+struct Haystack {
+    display: String,
+    source: Source,
+}
+
+enum Source {
+    Path(Utf8PathBuf),
+    Contents(String),
+}
+
+fn search(
+    mut pattern: String,
+    context: Option<usize>,
+    haystacks: &[Haystack],
+    notes: &[String],
+) -> std::result::Result<String, Error> {
     // Guard against a common mistake LLMs seem to make when using this tool.
     // Often the pattern ends with an escaped double quote, which will cause the
     // pattern to not match anything.
@@ -77,11 +141,15 @@ pub(crate) async fn fs_grep_files(
         .build();
 
     let mut matches = String::new();
-    for file in files {
-        let absolute = root.join(&file);
+    for Haystack { display, source } in haystacks {
         let count = {
             let mut sink = printer.sink(&matcher);
-            searcher.search_path(&matcher, &absolute, &mut sink)?;
+            match source {
+                Source::Path(path) => searcher.search_path(&matcher, path, &mut sink)?,
+                Source::Contents(contents) => {
+                    searcher.search_slice(&matcher, contents.as_bytes(), &mut sink)?;
+                }
+            }
             sink.match_count()
         };
 
@@ -92,7 +160,7 @@ pub(crate) async fn fs_grep_files(
             continue;
         }
 
-        matches.push_str(&format!("{file} ({count} matches)\n{group}"));
+        matches.push_str(&format!("{display} ({count} matches)\n{group}"));
     }
 
     let lines = matches.lines().count();
@@ -107,11 +175,7 @@ pub(crate) async fn fs_grep_files(
         }
     } else if lines > 200 && context.is_some() {
         // The inner call reproduces the notes, so they are not appended twice.
-        return Box::pin(fs_grep_files(
-            root, access, pattern, None, paths, extensions, suppress,
-        ))
-        .await
-        .map(|v| {
+        return search(pattern, None, haystacks, notes).map(|v| {
             format!(
                 "{v}\n[Hidden contextual lines due to excessive number of lines returned. Narrow \
                  down your search to see more.]"
@@ -127,7 +191,7 @@ pub(crate) async fn fs_grep_files(
         matches
     };
 
-    Ok(append_notes(body, &notes))
+    Ok(append_notes(body, notes))
 }
 
 /// Append the listing's skip notes to a search result.

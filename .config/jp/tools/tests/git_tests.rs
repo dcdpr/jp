@@ -11,7 +11,7 @@ use std::{fs, process::Command};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::Utf8TempDir;
-use jp_tool::{Action, Context, Outcome};
+use jp_tool::{AccessPolicy, Action, Context, FsRule, Outcome};
 use serde_json::{Map, Value, json};
 use tools::Tool;
 
@@ -1319,6 +1319,50 @@ async fn show_bad_revision_errors() {
 }
 
 #[tokio::test]
+async fn show_refuses_a_blob_revision() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+
+    let outcome = run_outcome(
+        ctx(&root),
+        tool("git_show", &json!({"revision": "HEAD:.gitkeep"})),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected an error, got {outcome:?}");
+    };
+    assert_eq!(
+        message,
+        "Revision `HEAD:.gitkeep` names a blob, not a commit. `git_show` shows commits only. To \
+         read a file as it was at a revision, use `fs_read_file` with its `revision` argument."
+    );
+}
+
+#[tokio::test]
+async fn show_peels_an_annotated_tag() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    git(&root, &["tag", "-a", "v1.0", "-m", "release notes"]);
+    let hash = git(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+
+    let content = run_ok(ctx(&root), tool("git_show", &json!({"revision": "v1.0"}))).await;
+
+    assert!(
+        content.starts_with(&format!("<git_show>\n  <hash>{hash}</hash>\n")),
+        "{content}"
+    );
+    assert!(content.contains("    init\n"), "{content}");
+    assert!(!content.contains("release notes"), "{content}");
+}
+
+#[tokio::test]
 async fn diff_commit_shows_file_diff() {
     if !has_git() {
         return;
@@ -1890,5 +1934,270 @@ async fn blame_bad_revision_errors() {
     assert!(
         matches!(outcome, Outcome::Error { .. }),
         "expected error for bad revision, got {outcome:?}"
+    );
+}
+
+/// A read tool with `revision` enabled, isolated from host git config.
+fn fs_tool(name: &str, arguments: &Value) -> Tool {
+    let mut t = tool(name, arguments);
+    t.options.insert("allow_revision".to_owned(), json!(true));
+    t
+}
+
+/// A repository whose `HEAD~1` holds `old.rs` and `lib.rs` at its first
+/// version, and whose `HEAD` deletes `old.rs`, adds `new.rs`, and rewrites
+/// `lib.rs`.
+/// The working tree has a third, uncommitted `lib.rs`.
+fn history_repo() -> (Utf8TempDir, Utf8PathBuf) {
+    let (dir, root) = init_repo();
+
+    fs::write(root.join("old.rs"), "fn old() {}\n").unwrap();
+    fs::write(root.join("lib.rs"), "fn first() {}\nfn shared() {}\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-m", "first"]);
+
+    fs::remove_file(root.join("old.rs")).unwrap();
+    fs::write(root.join("new.rs"), "fn new() {}\n").unwrap();
+    fs::write(root.join("lib.rs"), "fn second() {}\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-m", "second"]);
+
+    fs::write(root.join("lib.rs"), "fn uncommitted() {}\n").unwrap();
+
+    (dir, root)
+}
+
+#[tokio::test]
+async fn read_file_at_a_revision_reads_the_committed_contents() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+
+    let content = run_ok(
+        ctx(&root),
+        fs_tool(
+            "fs_read_file",
+            &json!({"path": "lib.rs", "revision": "HEAD~1", "start_line": 2}),
+        ),
+    )
+    .await;
+
+    assert_eq!(content, "```rs\n2: fn shared() {}\n3: \n```\n");
+}
+
+#[tokio::test]
+async fn read_file_at_a_revision_reads_a_file_deleted_since() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+
+    let content = run_ok(
+        ctx(&root),
+        fs_tool(
+            "fs_read_file",
+            &json!({"path": "old.rs", "revision": "HEAD~1"}),
+        ),
+    )
+    .await;
+
+    assert_eq!(content, "```rs\n1: fn old() {}\n2: \n```\n");
+}
+
+#[tokio::test]
+async fn read_file_at_a_revision_reports_a_missing_file() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+
+    let outcome = run_outcome(
+        ctx(&root),
+        fs_tool(
+            "fs_read_file",
+            &json!({"path": "new.rs", "revision": "HEAD~1"}),
+        ),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected an error, got {outcome:?}");
+    };
+    assert_eq!(message, "`new.rs` does not exist at revision `HEAD~1`.");
+}
+
+#[tokio::test]
+async fn read_file_at_an_unknown_revision_is_refused() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+
+    let outcome = run_outcome(
+        ctx(&root),
+        fs_tool(
+            "fs_read_file",
+            &json!({"path": "lib.rs", "revision": "HEAD:lib.rs"}),
+        ),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected an error, got {outcome:?}");
+    };
+    assert_eq!(message, "Revision `HEAD:lib.rs` does not name a commit.");
+}
+
+#[tokio::test]
+async fn read_file_refuses_a_revision_unless_enabled() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+
+    let outcome = run_outcome(
+        ctx(&root),
+        tool(
+            "fs_read_file",
+            &json!({"path": "lib.rs", "revision": "HEAD~1"}),
+        ),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected an error, got {outcome:?}");
+    };
+    assert_eq!(
+        message,
+        "Reading at a revision is disabled for this tool. Retry without `revision`, or ask the \
+         user to set `options.allow_revision = true` in the tool's configuration."
+    );
+}
+
+#[tokio::test]
+async fn read_file_with_an_empty_revision_reads_the_working_tree() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+
+    let content = run_ok(
+        ctx(&root),
+        tool("fs_read_file", &json!({"path": "lib.rs", "revision": ""})),
+    )
+    .await;
+
+    assert_eq!(content, "```rs\n1: fn uncommitted() {}\n2: \n```\n");
+}
+
+#[tokio::test]
+async fn read_file_at_a_revision_honors_a_deny_rule() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+    let mut ctx = ctx(&root);
+    ctx.access = Some(AccessPolicy {
+        fs: vec![
+            FsRule::new("").with_read(true),
+            FsRule::new("old.rs").with_read(false),
+        ],
+        ..AccessPolicy::default()
+    });
+
+    let outcome = run_outcome(
+        ctx,
+        fs_tool(
+            "fs_read_file",
+            &json!({"path": "old.rs", "revision": "HEAD~1"}),
+        ),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected a refusal, got {outcome:?}");
+    };
+    assert_eq!(
+        message,
+        "Access denied: cannot read 'old.rs'. Paths granting read: [.]. If required, ask the user \
+         for explicit access."
+    );
+}
+
+#[tokio::test]
+async fn list_files_at_a_revision_lists_the_tracked_files_then() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+
+    let content = run_ok(
+        ctx(&root),
+        fs_tool(
+            "fs_list_files",
+            &json!({"extensions": ["rs"], "revision": "HEAD~1"}),
+        ),
+    )
+    .await;
+
+    // `.gitkeep` has no extension, which an extension filter lets through.
+    assert_eq!(
+        content,
+        "<results>\n- .gitkeep\n- lib.rs\n- old.rs\n</results>"
+    );
+}
+
+#[tokio::test]
+async fn list_files_at_a_revision_is_relative_to_a_workspace_inside_the_repository() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::create_dir(root.join("ws")).unwrap();
+    fs::write(root.join("ws/inner.rs"), "").unwrap();
+    fs::write(root.join("outer.rs"), "").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-m", "nested"]);
+
+    let content = run_ok(
+        ctx(&root.join("ws")),
+        fs_tool("fs_list_files", &json!({"revision": "HEAD"})),
+    )
+    .await;
+
+    assert_eq!(content, "<results>\n- inner.rs\n</results>");
+}
+
+#[tokio::test]
+async fn grep_files_at_a_revision_searches_the_committed_contents() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+
+    let content = run_ok(
+        ctx(&root),
+        fs_tool(
+            "fs_grep_files",
+            &json!({"pattern": "fn \\w+", "revision": "HEAD~1"}),
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        content,
+        "lib.rs (2 matches)\n1:fn first() {}\n2:fn shared() {}\nold.rs (1 matches)\n1:fn old() \
+         {}\n"
     );
 }

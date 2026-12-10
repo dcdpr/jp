@@ -15,6 +15,13 @@ run = "allow"
 # log stays retrievable (issue #626).
 options.suppress = [".git/", "**/target/"]
 
+# `allow_revision`: whether the tool honours the `revision` argument, which lists
+# the files a git commit tracks instead of walking the working tree. Defaults to
+# `false`, in which case a `revision` request is refused with an explanation.
+# Access rules and `suppress` apply at any revision; `.ignore` files do not, since
+# a commit holds only tracked files.
+options.allow_revision = true
+
 # No `fan_out` here on purpose. `prefixes` and `extensions` already scope a
 # single walk, so listing several trees is one operation with several filters,
 # not several operations. Fanning out would walk the workspace once per
@@ -59,4 +66,12 @@ items.type = "string"
 summary = "Optional list of file extensions to filter the results by."
 description = """
 If unspecified, all extensions will be returned.
+"""
+
+[conversation.tools.fs_list_files.parameters.revision]
+type = "string"
+summary = "List the files this git commit tracks (hash, branch, tag, or `HEAD~2`)."
+description = """
+Omit to list the working tree. Deployments can switch this off, in which case \
+the request is refused with an explanation.
 """

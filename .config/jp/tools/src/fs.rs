@@ -1,8 +1,12 @@
+use ignore::gitignore::Gitignore;
+use jp_process::SystemProcessRunner;
+use revision::Revision;
 use utils::suppress_matcher;
 
 use crate::{
     Context, Tool,
-    util::{OneOrMany, ToolResult},
+    git::env_from_options,
+    util::{OneOrMany, ToolResult, error},
 };
 
 mod create_file;
@@ -12,16 +16,26 @@ mod list_files;
 mod modify_file;
 mod move_file;
 mod read_file;
+mod revision;
 pub(crate) mod utils;
 
 use create_file::fs_create_file;
 use delete_file::fs_delete_file;
-use grep_files::fs_grep_files;
-use list_files::fs_list_files;
+use grep_files::{fs_grep_files, fs_grep_files_at};
+use list_files::{fs_list_files, fs_list_files_at};
 use modify_file::fs_modify_file;
 pub(crate) use modify_file::{Change, write_changes};
 use move_file::fs_move_file;
-use read_file::fs_read_file;
+use read_file::{fs_read_file, fs_read_file_at};
+
+/// Refusal returned when `revision` is passed but not enabled.
+///
+/// The argument stays in the tool's declared schema either way, so the model
+/// can pass it on any deployment; this says why it was not honored and who can
+/// change that.
+const REVISION_DISABLED: &str = "Reading at a revision is disabled for this tool. Retry without \
+                                 `revision`, or ask the user to set `options.allow_revision = \
+                                 true` in the tool's configuration.";
 
 pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     // Paths these tools may read but never return. Honored by the tools that exist
@@ -39,7 +53,28 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     };
     let suppress = suppress_matcher(&ctx.root, &patterns)?;
 
-    match t.name.trim_start_matches("fs_") {
+    let name = t.name.trim_start_matches("fs_");
+    // An empty `revision` is the model filling in an optional argument it does
+    // not need, and reads the working tree like an omitted one.
+    if matches!(name, "list_files" | "read_file" | "grep_files")
+        && let Some(revision) = t
+            .opt::<String>("revision")?
+            .filter(|revision| !revision.trim().is_empty())
+    {
+        if !t.option_or("allow_revision", false) {
+            return error(REVISION_DISABLED);
+        }
+
+        let env = env_from_options(&t.options);
+        let revision = match Revision::resolve(&ctx.root, &revision, &SystemProcessRunner, &env)? {
+            Ok(revision) => revision,
+            Err(message) => return error(message),
+        };
+
+        return run_at(&ctx, &t, &suppress, &revision);
+    }
+
+    match name {
         "list_files" => fs_list_files(
             &ctx.root,
             ctx.access.as_ref(),
@@ -123,6 +158,44 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         }
 
         _ => Err(format!("Unknown tool '{}'", t.name).into()),
+    }
+}
+
+/// Run a read tool against the files `revision` holds instead of the working
+/// tree.
+fn run_at(ctx: &Context, t: &Tool, suppress: &Gitignore, revision: &Revision<'_>) -> ToolResult {
+    let access = ctx.access.as_ref();
+
+    match t.name.trim_start_matches("fs_") {
+        "list_files" => fs_list_files_at(
+            revision,
+            access,
+            t.opt("prefixes")?,
+            t.opt::<OneOrMany<String>>("extensions")?.as_ref(),
+            suppress,
+        )
+        .map(|files| files.render().into()),
+
+        "read_file" => fs_read_file_at(
+            revision,
+            access,
+            suppress,
+            &t.req::<String>("path")?,
+            t.opt("start_line")?,
+            t.opt("end_line")?,
+        ),
+
+        "grep_files" => fs_grep_files_at(
+            revision,
+            access,
+            t.req("pattern")?,
+            t.opt("context")?,
+            t.opt("paths")?,
+            suppress,
+        )
+        .map(Into::into),
+
+        _ => Err(format!("Tool '{}' cannot read at a revision", t.name).into()),
     }
 }
 

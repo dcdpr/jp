@@ -736,3 +736,148 @@ fn renders_skip_notes_below_the_block() {
         Note: 'secret' is not readable by this tool and was skipped. If you need it, ask the user to provide it.
         Note: 'vendor' is suppressed from this tool's results. If you need it, ask the user to provide it."});
 }
+
+fn tracked(paths: &[&str]) -> Vec<TrackedFile> {
+    paths
+        .iter()
+        .map(|path| TrackedFile {
+            path: (*path).to_owned(),
+            oid: "0".repeat(40),
+        })
+        .collect()
+}
+
+fn tracked_listing(
+    prefixes: Option<Vec<&str>>,
+    extensions: Option<Vec<&str>>,
+    access: Option<&AccessPolicy>,
+    suppress: &Gitignore,
+) -> Files {
+    let files = tracked(&[
+        "docs/a.md",
+        "docs/b.rs",
+        "docs2/c.md",
+        "rfd/D01.md",
+        "rfd/D02.md",
+        "rfd/001.md",
+        "secret/key.txt",
+        "src/lib.rs",
+        "src/lib.rs.orig",
+    ]);
+    let to_owned = |values: Vec<&str>| -> OneOrMany<String> {
+        values
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect::<Vec<_>>()
+            .into()
+    };
+
+    list_tracked(
+        &files,
+        prefixes.map(to_owned),
+        extensions.map(to_owned).as_ref(),
+        access,
+        suppress,
+    )
+    .unwrap()
+}
+
+#[test]
+fn tracked_listing_of_a_directory_excludes_a_sibling_sharing_its_name() {
+    let files = tracked_listing(Some(vec!["docs"]), None, None, &unsuppressed());
+
+    assert_eq!(files.into_files(), vec!["docs/a.md", "docs/b.rs"]);
+}
+
+#[test]
+fn tracked_listing_of_a_file_returns_only_that_file() {
+    let files = tracked_listing(Some(vec!["./src/lib.rs"]), None, None, &unsuppressed());
+
+    assert_eq!(files.into_files(), vec!["src/lib.rs"]);
+}
+
+#[test]
+fn tracked_listing_accepts_a_partial_path() {
+    let files = tracked_listing(Some(vec!["rfd/D"]), None, None, &unsuppressed());
+
+    assert_eq!(files.into_files(), vec!["rfd/D01.md", "rfd/D02.md"]);
+}
+
+#[test]
+fn tracked_listing_filters_by_extension() {
+    let files = tracked_listing(None, Some(vec!["md"]), None, &unsuppressed());
+
+    assert_eq!(files.into_files(), vec![
+        "docs/a.md",
+        "docs2/c.md",
+        "rfd/001.md",
+        "rfd/D01.md",
+        "rfd/D02.md",
+    ]);
+}
+
+#[test]
+fn tracked_listing_applies_the_access_policy_to_every_path() {
+    let policy = AccessPolicy {
+        fs: vec![
+            FsRule::new("").with_read(true),
+            FsRule::new("secret").with_read(false),
+        ],
+        ..AccessPolicy::default()
+    };
+
+    let whole = tracked_listing(None, None, Some(&policy), &unsuppressed());
+    assert_eq!(whole.into_files(), vec![
+        "docs/a.md",
+        "docs/b.rs",
+        "docs2/c.md",
+        "rfd/001.md",
+        "rfd/D01.md",
+        "rfd/D02.md",
+        "src/lib.rs",
+        "src/lib.rs.orig",
+    ]);
+
+    let named = tracked_listing(Some(vec!["secret"]), None, Some(&policy), &unsuppressed());
+    assert_eq!(
+        named.render(),
+        "No files found.\n\nNote: 'secret' is not readable by this tool and was skipped. If you \
+         need it, ask the user to provide it."
+    );
+}
+
+#[test]
+fn tracked_listing_applies_suppress_to_every_path() {
+    let root = tempdir().unwrap();
+    let suppress = suppress_matcher(root.path(), &["secret/".to_owned()]).unwrap();
+
+    let files = tracked_listing(Some(vec![""]), None, None, &suppress);
+
+    assert_eq!(files.into_files(), vec![
+        "docs/a.md",
+        "docs/b.rs",
+        "docs2/c.md",
+        "rfd/001.md",
+        "rfd/D01.md",
+        "rfd/D02.md",
+        "src/lib.rs",
+        "src/lib.rs.orig",
+    ]);
+}
+
+#[test]
+fn tracked_listing_refuses_a_prefix_escaping_the_workspace() {
+    let error = list_tracked(
+        &tracked(&["a.txt"]),
+        Some(vec!["../a.txt".to_owned()].into()),
+        None,
+        None,
+        &unsuppressed(),
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Path must be relative and must not escape the workspace root."
+    );
+}

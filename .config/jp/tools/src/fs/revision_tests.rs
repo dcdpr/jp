@@ -1,0 +1,132 @@
+use camino_tempfile::tempdir;
+use jp_process::MockProcessRunner;
+
+use super::*;
+
+const OID_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const OID_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+#[test]
+fn ls_tree_keeps_regular_blobs_only() {
+    let stdout = format!(
+        "100644 blob {OID_A}\tsrc/lib.rs\0100755 blob {OID_B}\tscript.sh\0120000 blob \
+         {OID_A}\tlink\0160000 commit {OID_B}\tvendor/sub\0"
+    );
+
+    assert_eq!(parse_ls_tree(&stdout), vec![
+        TrackedFile {
+            path: "src/lib.rs".to_owned(),
+            oid: OID_A.to_owned(),
+        },
+        TrackedFile {
+            path: "script.sh".to_owned(),
+            oid: OID_B.to_owned(),
+        },
+    ]);
+}
+
+#[test]
+fn ls_tree_keeps_paths_with_spaces_and_tabs() {
+    let stdout = format!("100644 blob {OID_A}\tdocs/a b\tc.md\0");
+
+    assert_eq!(parse_ls_tree(&stdout), vec![TrackedFile {
+        path: "docs/a b\tc.md".to_owned(),
+        oid: OID_A.to_owned(),
+    }]);
+}
+
+#[test]
+fn batch_splits_objects_by_size() {
+    let stdout = format!("{OID_A} blob 4\nfoo\n\n{OID_B} blob 3\nbar\n");
+
+    let contents = parse_batch(&stdout, &[OID_A, OID_B]).unwrap();
+
+    assert_eq!(contents, vec!["foo\n".to_owned(), "bar".to_owned()]);
+}
+
+#[test]
+fn batch_reads_an_empty_blob() {
+    let stdout = format!("{OID_A} blob 0\n\n{OID_B} blob 1\nx\n");
+
+    let contents = parse_batch(&stdout, &[OID_A, OID_B]).unwrap();
+
+    assert_eq!(contents, vec![String::new(), "x".to_owned()]);
+}
+
+#[test]
+fn batch_finds_the_next_header_when_lossy_decoding_changed_the_size() {
+    // The blob was two invalid bytes, which decoded to two three-byte
+    // replacement characters: the declared size no longer lands on the end.
+    let stdout = format!("{OID_A} blob 2\n\u{fffd}\u{fffd}\n{OID_B} blob 3\nbar\n");
+
+    let contents = parse_batch(&stdout, &[OID_A, OID_B]).unwrap();
+
+    assert_eq!(contents, vec![
+        "\u{fffd}\u{fffd}".to_owned(),
+        "bar".to_owned()
+    ]);
+}
+
+#[test]
+fn batch_rejects_an_unexpected_object() {
+    let stdout = format!("{OID_B} blob 3\nbar\n");
+
+    let error = parse_batch(&stdout, &[OID_A]).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!("git cat-file returned {OID_B} where {OID_A} was expected")
+    );
+}
+
+#[test]
+fn batch_rejects_a_missing_object() {
+    let stdout = format!("{OID_A} missing\n");
+
+    let error = parse_batch(&stdout, &[OID_A]).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        format!("unexpected git cat-file header: `{OID_A} missing`")
+    );
+}
+
+#[test]
+fn git_path_normalizes_to_forward_slashes() {
+    assert_eq!(git_path("./src/../src/lib.rs").unwrap(), "src/lib.rs");
+    assert_eq!(git_path("docs/").unwrap(), "docs");
+}
+
+#[test]
+fn git_path_refuses_an_escape() {
+    assert_eq!(
+        git_path("../outside.rs").unwrap_err(),
+        "Path must be relative and must not escape the workspace root."
+    );
+}
+
+#[test]
+fn resolve_passes_the_name_after_end_of_options() {
+    let dir = tempdir().unwrap();
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(&[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            "--output=/tmp/leak^{commit}",
+        ])
+        .returns(jp_process::ProcessOutput {
+            stdout: String::new(),
+            stderr: String::new(),
+            status: jp_process::ExitCode::from_code(1),
+        });
+
+    let resolved = Revision::resolve(dir.path(), "--output=/tmp/leak", &runner, &[]).unwrap();
+
+    assert_eq!(
+        resolved.err().as_deref(),
+        Some("Revision `--output=/tmp/leak` does not name a commit.")
+    );
+}

@@ -1,7 +1,11 @@
+use camino::Utf8Path;
 use ignore::gitignore::Gitignore;
-use jp_tool::{Capability, Context};
+use jp_tool::{AccessPolicy, Capability, Context};
 
-use super::utils::{authorize, is_suppressed, resolve_workspace_path, suppressed_note};
+use super::{
+    revision::{Revision, git_path},
+    utils::{authorize, authorize_entry, is_suppressed, resolve_workspace_path, suppressed_note},
+};
 use crate::util::{ToolResult, error};
 
 pub(crate) async fn fs_read_file(
@@ -33,6 +37,65 @@ pub(crate) async fn fs_read_file(
 
     let ext = absolute_path.extension().unwrap_or_default();
     let contents = std::fs::read_to_string(&absolute_path)?;
+
+    render(ext, &contents, start_line, end_line)
+}
+
+/// Read `path` as `revision` holds it.
+///
+/// The access policy and `suppress` are checked against the normalized path.
+/// Symlinks are not followed at a revision, so the path has no other form to
+/// check.
+pub(crate) fn fs_read_file_at(
+    revision: &Revision<'_>,
+    access: Option<&AccessPolicy>,
+    suppress: &Gitignore,
+    path: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+) -> ToolResult {
+    let path = match git_path(path) {
+        Ok(path) => path,
+        Err(message) => return error(message),
+    };
+    let relative = Utf8Path::new(&path);
+
+    // Not a directory: a directory has no contents of its own to read.
+    if let Err(message) = authorize_entry(access, Capability::Read, relative, false) {
+        return error(message);
+    }
+    if is_suppressed(suppress, &[relative]) {
+        return error(suppressed_note(&path));
+    }
+
+    let tracked = revision.tracked_files()?;
+    let Some(file) = tracked.iter().find(|file| file.path == path) else {
+        let directory = format!("{path}/");
+        let reason = if tracked.iter().any(|file| file.path.starts_with(&directory)) {
+            "is not a file"
+        } else {
+            "does not exist"
+        };
+        return error(format!(
+            "`{path}` {reason} at revision `{}`.",
+            revision.name()
+        ));
+    };
+
+    let contents = revision.read_blobs(&[&file.oid])?.concat();
+    let ext = relative.extension().unwrap_or_default();
+
+    render(ext, &contents, start_line, end_line)
+}
+
+/// Number each line of `contents` within the requested range, in a code block
+/// tagged `ext`.
+fn render(
+    ext: &str,
+    contents: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+) -> ToolResult {
     let lines = contents.split('\n').count();
 
     if start_line.is_some_and(|v| v > end_line.unwrap_or(usize::MAX)) {

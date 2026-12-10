@@ -4,7 +4,10 @@ use camino::{Utf8Path, Utf8PathBuf};
 use ignore::{IncrementalIgnore, WalkBuilder, WalkState, gitignore::Gitignore};
 use jp_tool::{AccessPolicy, Capability};
 
-use super::utils::{is_suppressed, resolve_workspace_path, suppressed_note};
+use super::{
+    revision::{Revision, TrackedFile, git_path},
+    utils::{is_suppressed, resolve_workspace_path, suppressed_note},
+};
 use crate::{Error, to_list_with_root, util::OneOrMany};
 
 /// Outcome of a listing: the files found, plus any requested path that
@@ -111,6 +114,102 @@ pub(crate) async fn fs_list_files(
     files.dedup();
 
     Ok(Files { files, skipped })
+}
+
+/// List the files `revision` tracks, as [`fs_list_files`] lists the working
+/// tree.
+pub(crate) fn fs_list_files_at(
+    revision: &Revision<'_>,
+    access: Option<&AccessPolicy>,
+    prefixes: Option<OneOrMany<String>>,
+    extensions: Option<&OneOrMany<String>>,
+    suppress: &Gitignore,
+) -> std::result::Result<Files, Error> {
+    let tracked = revision.tracked_files()?;
+    list_tracked(&tracked, prefixes, extensions, access, suppress)
+}
+
+/// List the files a commit tracks, scoped and filtered as the working-tree
+/// listing is.
+///
+/// `tracked` is the commit's full file list.
+/// A prefix names an exact file, a directory (matching what is under it, not a
+/// sibling sharing its name as a prefix), or failing both a partial path such
+/// as `rfd/D`.
+///
+/// The access policy and `suppress` apply to each path as they do in the
+/// working tree, so a path closed today stays closed in history.
+/// `.ignore` files do not apply: a commit holds only tracked files.
+pub(crate) fn list_tracked(
+    tracked: &[TrackedFile],
+    prefixes: Option<OneOrMany<String>>,
+    extensions: Option<&OneOrMany<String>>,
+    access: Option<&AccessPolicy>,
+    suppress: &Gitignore,
+) -> std::result::Result<Files, Error> {
+    let prefixes = prefixes.unwrap_or(OneOrMany::One(String::new())).into_vec();
+
+    let mut files = vec![];
+    let mut skipped = vec![];
+    for prefix in &prefixes {
+        let scope = if prefix.is_empty() || prefix == "." {
+            Scope::Under(String::new())
+        } else {
+            let cleaned = git_path(prefix)?;
+            let path = Utf8Path::new(&cleaned);
+
+            if access.is_some_and(|policy| !policy.permits(Capability::Read, path)) {
+                skipped.push(Skipped::Denied(cleaned));
+                continue;
+            }
+            if is_suppressed(suppress, &[path]) {
+                skipped.push(Skipped::Suppressed(cleaned));
+                continue;
+            }
+
+            let directory = format!("{cleaned}/");
+            if tracked.iter().any(|file| file.path == cleaned) {
+                Scope::Exact(cleaned)
+            } else if tracked.iter().any(|file| file.path.starts_with(&directory)) {
+                Scope::Under(directory)
+            } else {
+                Scope::Under(cleaned)
+            }
+        };
+
+        files.extend(
+            tracked
+                .iter()
+                .map(|file| file.path.as_str())
+                .filter(|path| match &scope {
+                    Scope::Exact(exact) => path == exact,
+                    Scope::Under(prefix) => path.starts_with(prefix.as_str()),
+                })
+                .filter(|path| {
+                    let path = Utf8Path::new(path);
+                    extensions.is_none_or(|extensions| {
+                        path.extension()
+                            .is_none_or(|ext| extensions.iter().any(|allowed| allowed == ext))
+                    }) && !is_suppressed(suppress, &[path])
+                        && access.is_none_or(|policy| policy.permits(Capability::Read, path))
+                })
+                .map(ToOwned::to_owned),
+        );
+    }
+
+    files.sort();
+    files.dedup();
+
+    Ok(Files { files, skipped })
+}
+
+/// Which tracked paths a prefix selects.
+enum Scope {
+    /// The one file the prefix names.
+    Exact(String),
+    /// Every path starting with this string: a directory with its trailing `/`,
+    /// a partial path, or empty for the whole workspace.
+    Under(String),
 }
 
 /// What a single prefix resolves to.

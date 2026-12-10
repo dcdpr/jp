@@ -12,6 +12,13 @@ run = "allow"
 # knows the file they want. Disclosure blocks like `.git/` belong on every tool
 # that returns contents; flood blocks belong only where flooding is possible.
 options.suppress = [".git/"]
+
+# `allow_revision`: whether the tool honours the `revision` argument, which reads
+# the file as a git commit holds it instead of from the working tree. Defaults to
+# `false`, in which case a `revision` request is refused with an explanation.
+# Access rules and `suppress` apply to the path at any revision.
+options.allow_revision = true
+
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"
 
@@ -55,3 +62,12 @@ summary = "The line number to start reading from."
 [conversation.tools.fs_read_file.parameters.end_line]
 type = "integer"
 summary = "The line number to stop reading at."
+
+[conversation.tools.fs_read_file.parameters.revision]
+type = "string"
+summary = "Read the file as this git commit holds it (hash, branch, tag, or `HEAD~2`)."
+description = """
+Omit to read the working tree. Pass a commit, not a `<rev>:<path>` spec: the path \
+goes in `path`. Deployments can switch this off, in which case the request is \
+refused with an explanation.
+"""

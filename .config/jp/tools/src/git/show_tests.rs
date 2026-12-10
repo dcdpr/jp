@@ -56,10 +56,37 @@ fn parses_no_file_changes() {
     assert_eq!(show.files, [] as [FileStat; 0]);
 }
 
+const BATCH_CHECK: &[&str] = &["cat-file", "--batch-check=%(objectname) %(objecttype)"];
+
+fn show_args(object: &str) -> Vec<String> {
+    vec![
+        "show".to_owned(),
+        format!("--format={SHOW_FORMAT}{STAT_SEPARATOR}"),
+        "--numstat".to_owned(),
+        "--end-of-options".to_owned(),
+        format!("{object}^{{commit}}"),
+    ]
+}
+
+/// A runner that resolves the revision to `abc123full` of type `kind`, then
+/// answers `git show` with the sample output.
+fn resolving_to(kind: &str) -> MockProcessRunner {
+    let args = show_args("abc123full");
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    MockProcessRunner::builder()
+        .expect("git")
+        .args(BATCH_CHECK)
+        .returns_success(format!("abc123full {kind}\n"))
+        .expect("git")
+        .args(&args)
+        .returns_success(sample_show_output())
+}
+
 #[test]
 fn basic_show() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(sample_show_output());
+    let runner = resolving_to("commit");
 
     let content = git_show_impl(dir.path(), "abc123", &runner, &[])
         .unwrap()
@@ -72,34 +99,91 @@ fn basic_show() {
 }
 
 #[test]
+fn an_annotated_tag_is_peeled_to_its_commit() {
+    // `resolving_to` expects `git show abc123full^{commit}`, which is what
+    // peels the tag.
+    let dir = tempdir().unwrap();
+    let runner = resolving_to("tag");
+
+    let content = git_show_impl(dir.path(), "v1.0", &runner, &[])
+        .unwrap()
+        .unwrap_content();
+
+    assert!(content.contains("  <short_hash>abc123</short_hash>"));
+}
+
+#[test]
+fn a_blob_revision_is_refused_without_running_git_show() {
+    let dir = tempdir().unwrap();
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(BATCH_CHECK)
+        .returns_success("0123abcd blob\n");
+
+    let outcome = git_show_impl(dir.path(), "HEAD~1:src/lib.rs", &runner, &[]).unwrap();
+
+    let jp_tool::Outcome::Error { message, .. } = outcome else {
+        panic!("expected an error, got {outcome:?}");
+    };
+    assert_eq!(
+        message,
+        "Revision `HEAD~1:src/lib.rs` names a blob, not a commit. `git_show` shows commits only. \
+         To read a file as it was at a revision, use `fs_read_file` with its `revision` argument."
+    );
+}
+
+#[test]
+fn an_unknown_revision_is_reported_as_not_found() {
+    let dir = tempdir().unwrap();
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(BATCH_CHECK)
+        .returns_success("no such ref missing\n");
+
+    let outcome = git_show_impl(dir.path(), "no such ref", &runner, &[]).unwrap();
+
+    let jp_tool::Outcome::Error { message, .. } = outcome else {
+        panic!("expected an error, got {outcome:?}");
+    };
+    assert_eq!(message, "Revision `no such ref` not found.");
+}
+
+#[test]
 fn show_git_error() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::error("fatal: bad object abc");
+    let runner = MockProcessRunner::error("fatal: not a git repository");
 
     let outcome = git_show_impl(dir.path(), "abc", &runner, &[]).unwrap();
     assert!(outcome.into_content().is_none(), "expected error outcome");
 }
 
 #[test]
-fn option_like_revision_is_passed_as_positional() {
-    // `--end-of-options` must appear immediately before the revision so
-    // an option-shaped value like `--output=/tmp/leak` reaches git as a
-    // positional (where it'll fail revision resolution) rather than as
-    // an option to `git show`.
+fn option_like_revision_is_passed_on_stdin() {
+    // The revision reaches git only as a line of `--batch-check` input, so an
+    // option-shaped value like `--output=/tmp/leak` is looked up as an object
+    // name, not parsed as an option to `git show`.
     let dir = tempdir().unwrap();
-    let format_arg = format!("--format={SHOW_FORMAT}{STAT_SEPARATOR}");
     let runner = MockProcessRunner::builder()
         .expect("git")
-        .args(&[
-            "show",
-            &format_arg,
-            "--numstat",
-            "--end-of-options",
-            "--output=/tmp/leak",
-        ])
-        .returns_success(sample_show_output());
+        .args(BATCH_CHECK)
+        .returns_success("--output=/tmp/leak missing\n");
 
-    let _outcome = git_show_impl(dir.path(), "--output=/tmp/leak", &runner, &[]).unwrap();
+    let outcome = git_show_impl(dir.path(), "--output=/tmp/leak", &runner, &[]).unwrap();
+
+    assert!(outcome.into_content().is_none(), "expected error outcome");
+    let calls = runner.calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].stdin.as_deref(), Some("--output=/tmp/leak\n"));
+}
+
+#[test]
+fn a_multi_line_revision_is_refused_without_running_git() {
+    let dir = tempdir().unwrap();
+    let runner = MockProcessRunner::never_called();
+
+    let outcome = git_show_impl(dir.path(), "HEAD\nHEAD~1", &runner, &[]).unwrap();
+
+    assert!(outcome.into_content().is_none(), "expected error outcome");
 }
 
 #[test]
