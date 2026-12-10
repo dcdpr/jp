@@ -116,8 +116,8 @@ pub(crate) async fn fs_list_files(
     Ok(Files { files, skipped })
 }
 
-/// List the files `revision` tracks, as [`fs_list_files`] lists the working
-/// tree.
+/// List files tracked at `revision`, applying prefix, extension, access,
+/// suppress, and `.ignore` filters.
 pub(crate) fn fs_list_files_at(
     revision: &Revision<'_>,
     access: Option<&AccessPolicy>,
@@ -136,22 +136,18 @@ pub(crate) fn fs_list_files_at(
     )
 }
 
-/// List the files a commit tracks, scoped and filtered as the working-tree
-/// listing is.
+/// Filter `tracked` files by `prefixes`, `extensions`, `access`, `suppress`,
+/// and workspace `.ignore` rules.
 ///
-/// `tracked` is the commit's full file list.
-/// A prefix names an exact file, a directory (matching what is under it, not a
-/// sibling sharing its name as a prefix), or failing both a partial path such
-/// as `rfd/D`.
+/// Each entry in `prefixes` matches either an exact file path, a directory
+/// (matching descendants under `<dir>/` without matching sibling names like
+/// `<dir>2/`), or a literal path prefix such as `rfd/D` when neither exists.
 ///
-/// The access policy and `suppress` apply to each path as they do in the
-/// working tree, so a path closed today stays closed in history.
+/// `access` and `suppress` are evaluated against every tracked path.
 ///
-/// The `.ignore` files under `root` prune the listing as they prune the
-/// working-tree walk, since a commit can track files they exclude.
-/// The rules are read from the working tree, not from the commit.
-/// As in the working tree, they do not apply to a prefix naming a file, or a
-/// directory they exclude.
+/// `.ignore` rules are read from the working tree under `root` (not from the
+/// commit) and prune matching tracked files, except when a prefix explicitly
+/// names a file or an ignored directory.
 pub(crate) fn list_tracked(
     root: &Utf8Path,
     tracked: &[TrackedFile],
@@ -219,12 +215,12 @@ pub(crate) fn list_tracked(
     Ok(Files { files, skipped })
 }
 
-/// Which tracked paths a prefix selects.
+/// Path filter derived from a single listing prefix.
 enum Scope {
-    /// The one file the prefix names.
+    /// Exact file path.
     Exact(String),
-    /// Every path starting with this string: a directory with its trailing `/`,
-    /// a partial path, or empty for the whole workspace.
+    /// Path prefix: a directory with trailing `/`, a partial path, or `""` for
+    /// the entire workspace.
     Under(String),
 }
 

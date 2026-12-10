@@ -18,13 +18,14 @@ compiles to a deny on `real`, and the name `link` is dropped.
 In the working tree that is enough: a request for `link/x` resolves through the
 symlink to `real/x`, which the rule covers.
 The `revision` argument of the `fs_*` read tools
-(`.config/jp/tools/src/fs/revision.rs`) checks git paths as written, with
-nothing to resolve them through.
+(`.config/jp/tools/src/fs/revision.rs`) checks git paths lexically without
+resolving symlinks.
 At a commit where `link/` was a regular directory, `link/x` matches no deny rule
 and its contents are returned.
 
-Reaching it takes a restricted `access.fs` policy, a deny rule on a path that is
-a symlink today, and a commit where that path held regular files.
+Triggering this bug requires a restricted `access.fs` policy, a deny rule on a
+path that is currently a symlink in the working tree, and a commit where that
+path held regular files.
 
 Raised in review of #1452.
 

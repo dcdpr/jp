@@ -1,13 +1,13 @@
-//! The workspace's files as a git commit holds them.
+//! Reading workspace files tracked at a git revision.
 //!
-//! Backs the `revision` argument of `fs_read_file`, `fs_list_files`, and
-//! `fs_grep_files`.
-//! [`Revision::resolve`] turns the caller's revision into a commit,
-//! [`Revision::tracked_files`] lists what that commit tracks, and
-//! [`Revision::read_blobs`] reads file contents out of the object database.
+//! Backs the `revision` argument of the read-only `fs_*` tools.
+//! [`Revision::resolve`] resolves a revision string to a commit,
+//! [`Revision::tracked_files`] lists the regular files tracked at that commit,
+//! and [`Revision::read_blobs`] reads blob contents from the git object
+//! database.
 //!
-//! Paths are workspace-relative and `/`-separated: git is run from the
-//! workspace root, and `git ls-tree` prints paths relative to it.
+//! Paths are workspace-relative and `/`-separated: git runs from the workspace
+//! root, and `git ls-tree` prints paths relative to the workspace root.
 
 use camino::Utf8Path;
 use jp_process::ProcessRunner;
@@ -22,28 +22,28 @@ pub(crate) struct Revision<'a> {
     runner: &'a dyn ProcessRunner,
     env: &'a [(&'a str, &'a str)],
 
-    /// The revision as the caller wrote it, for messages.
+    /// Original revision string passed by the caller, used in error messages.
     name: String,
 
-    /// The full commit id `name` resolved to.
+    /// Full commit OID resolved from `name`.
     commit: String,
 }
 
 /// A file tracked at a revision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TrackedFile {
-    /// Workspace-relative, `/`-separated.
+    /// Workspace-relative path using `/` separators.
     pub(crate) path: String,
 
-    /// The blob id of the file's contents.
+    /// Git blob OID for the file's contents.
     pub(crate) oid: String,
 }
 
 impl<'a> Revision<'a> {
-    /// Resolve `name` to the commit it names, peeling tags.
+    /// Resolve `name` to a commit, peeling annotated tags.
     ///
-    /// The outer `Result` carries failures to run git; the inner one carries a
-    /// message for a name that does not resolve to a commit.
+    /// Returns `Err` when invoking git fails, and `Ok(Err(message))` when
+    /// `name` does not resolve to a commit.
     pub(crate) fn resolve(
         root: &'a Utf8Path,
         name: &str,
@@ -52,16 +52,16 @@ impl<'a> Revision<'a> {
     ) -> Result<Result<Self, String>, Error> {
         let not_a_commit = || Ok(Err(format!("Revision `{name}` does not name a commit.")));
 
-        // The name is resolved as written before it is peeled: appending
-        // `^{commit}` to it would change what some spellings mean, such as
-        // `:/<text>`, whose search pattern runs to the end of the name.
-        // `--end-of-options` keeps an option-shaped name (`--output=<file>`)
-        // a positional, where it fails to resolve.
+        // Resolve `name` before peeling: appending `^{commit}` directly would
+        // alter specs like `:/<text>`, where the search pattern runs to the end
+        // of the string. `--end-of-options` ensures option-shaped values (such
+        // as `--output=<file>`) are treated as positional arguments.
         let Some(object) = rev_parse(root, runner, env, name)? else {
             return not_a_commit();
         };
 
-        // A hex id from the step above, so it cannot be read as an option.
+        // `object` is a hex OID from `rev_parse`, so it cannot be parsed as an
+        // option.
         let Some(commit) = rev_parse(root, runner, env, &format!("{object}^{{commit}}"))? else {
             return not_a_commit();
         };
@@ -75,17 +75,18 @@ impl<'a> Revision<'a> {
         }))
     }
 
-    /// The workspace root git runs in, which listed paths are relative to.
+    /// Workspace root passed to git; all listed paths are relative to this
+    /// root.
     pub(crate) fn root(&self) -> &Utf8Path {
         self.root
     }
 
-    /// The revision as the caller wrote it.
+    /// Original revision string passed by the caller.
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
-    /// Every regular file the commit tracks under the workspace root.
+    /// List all regular files tracked by this commit under the workspace root.
     ///
     /// Symlinks and submodules are omitted, matching the working-tree listing,
     /// which does not follow links.
@@ -104,9 +105,10 @@ impl<'a> Revision<'a> {
         Ok(parse_ls_tree(&output.stdout))
     }
 
-    /// The contents of each blob in `oids`, in the same order.
+    /// Read the contents of each blob in `oids`, preserving order.
     ///
-    /// Contents are decoded lossily, as all process output is.
+    /// Non-UTF-8 bytes are replaced with U+FFFD because process stdout is
+    /// decoded lossily.
     pub(crate) fn read_blobs(&self, oids: &[&str]) -> Result<Vec<String>, Error> {
         if oids.is_empty() {
             return Ok(vec![]);
@@ -131,7 +133,7 @@ impl<'a> Revision<'a> {
     }
 }
 
-/// The object id `spec` resolves to, or `None` if it does not resolve.
+/// Resolve `spec` to a git object ID, returning `None` if it does not exist.
 fn rev_parse(
     root: &Utf8Path,
     runner: &dyn ProcessRunner,
@@ -149,12 +151,13 @@ fn rev_parse(
     Ok((output.success() && !id.is_empty()).then(|| id.to_owned()))
 }
 
-/// Normalize a tool-call path to the form `git ls-tree` prints.
+/// Normalize a workspace path to the `/`-separated form emitted by `git
+/// ls-tree`.
 ///
 /// # Errors
 ///
-/// Returns a message for a path that is empty, absolute, escapes the workspace,
-/// or exceeds the input limits.
+/// Returns an error message if `path` is empty, absolute, escapes the workspace
+/// root, or exceeds input limits.
 pub(crate) fn git_path(path: &str) -> Result<String, String> {
     check_input_limits(path)?;
 
@@ -195,12 +198,13 @@ fn parse_ls_tree(stdout: &str) -> Vec<TrackedFile> {
         .collect()
 }
 
-/// Split `git cat-file --batch` output into the contents of each of `oids`.
+/// Parse `git cat-file --batch` output into one string per blob in `oids`.
 ///
-/// Each object is printed as `<oid> <type> <size>\n<contents>\n`.
-/// `size` counts bytes, and is exact for contents that decoded as UTF-8.
-/// For contents that did not, lossy decoding changed their length, so the end
-/// is found by looking for the next object's header instead.
+/// Each object has the format `<oid> <type> <size>\n<contents>\n`.
+/// `size` is the raw byte count, which matches the decoded string's byte size
+/// for valid UTF-8.
+/// When lossy decoding replaces invalid bytes and changes the byte size, the
+/// parser falls back to scanning for the next object's header.
 fn parse_batch(stdout: &str, oids: &[&str]) -> Result<Vec<String>, Error> {
     let mut rest = stdout;
     let mut contents = Vec::with_capacity(oids.len());
@@ -222,8 +226,8 @@ fn parse_batch(stdout: &str, oids: &[&str]) -> Result<Vec<String>, Error> {
             .parse()
             .map_err(|_| format!("unexpected git cat-file header: `{header}`"))?;
 
-        // What follows an object's contents: a newline, then the next header,
-        // or nothing after the last object.
+        // Each object's contents end with `\n` followed by the next object's
+        // header, or EOF after the last object.
         let next = oids.get(index + 1).map(|next| format!("{next} "));
         let ends_at = |end: usize| {
             after.get(end..).is_some_and(|tail| {

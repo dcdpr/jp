@@ -2086,7 +2086,7 @@ async fn read_file_at_a_revision_reports_a_missing_file() {
 }
 
 #[tokio::test]
-async fn read_file_at_an_unknown_revision_is_refused() {
+async fn read_file_at_a_non_commit_revision_is_refused() {
     if !has_git() {
         return;
     }
@@ -2188,7 +2188,7 @@ async fn read_file_at_a_revision_honors_a_deny_rule() {
 }
 
 #[tokio::test]
-async fn list_files_at_a_revision_lists_the_tracked_files_then() {
+async fn list_files_at_a_revision_lists_tracked_files() {
     if !has_git() {
         return;
     }

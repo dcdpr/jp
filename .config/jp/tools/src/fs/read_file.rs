@@ -54,11 +54,11 @@ pub(crate) async fn fs_read_file(
     render(ext, &contents, start_line, end_line, ranges)
 }
 
-/// Read `path` as `revision` holds it.
+/// Read `path` at `revision`.
 ///
-/// The access policy and `suppress` are checked against the normalized path.
-/// Symlinks are not followed at a revision, so the path has no other form to
-/// check.
+/// `access` and `suppress` are checked against the normalized workspace path.
+/// Symlinks are not followed at a revision, so only the lexical path is
+/// checked.
 pub(crate) fn fs_read_file_at(
     revision: &Revision<'_>,
     access: Option<&AccessPolicy>,
@@ -102,10 +102,10 @@ pub(crate) fn fs_read_file_at(
     render(ext, &contents, start_line, end_line, ranges)
 }
 
-/// Number each line of `contents` within the requested ranges, in a code block
-/// tagged `ext`.
+/// Format the requested line ranges of `contents` as a numbered code block
+/// tagged with `ext`.
 ///
-/// The ranges are either `start_line` and `end_line`, or `ranges`, not both.
+/// Accepts either `start_line`/`end_line` or `ranges`, not both.
 fn render(
     ext: &str,
     contents: &str,

@@ -13,10 +13,10 @@ run = "allow"
 # that returns contents; flood blocks belong only where flooding is possible.
 options.suppress = [".git/"]
 
-# `allow_revision`: whether the tool honours the `revision` argument, which reads
-# the file as a git commit holds it instead of from the working tree. Defaults to
-# `false`, in which case a `revision` request is refused with an explanation.
-# Access rules and `suppress` apply to the path at any revision.
+# `allow_revision`: whether the tool accepts the `revision` argument to read a
+# file at a git revision instead of from the working tree. Defaults to `false`,
+# rejecting `revision` requests with an error. Access rules and `suppress` apply
+# to the path at any revision.
 options.allow_revision = true
 
 source = "local"
@@ -86,9 +86,9 @@ properties.end_line = { type = "integer", description = "The line number to stop
 
 [conversation.tools.fs_read_file.parameters.revision]
 type = "string"
-summary = "Read the file as this git commit holds it (hash, branch, tag, or `HEAD~2`)."
+summary = "Read the file at this git revision (hash, branch, tag, or `HEAD~2`)."
 description = """
-Omit to read the working tree. Pass a commit, not a `<rev>:<path>` spec: the path \
-goes in `path`. Deployments can switch this off, in which case the request is \
-refused with an explanation.
+Omit to read the working tree. Pass a commit revision, not a `<rev>:<path>` \
+spec (put the file path in `path`). Returns an error if revision reading is \
+disabled for this tool.
 """

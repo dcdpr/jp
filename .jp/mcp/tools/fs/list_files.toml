@@ -15,11 +15,10 @@ run = "allow"
 # log stays retrievable (issue #626).
 options.suppress = [".git/", "**/target/"]
 
-# `allow_revision`: whether the tool honours the `revision` argument, which lists
-# the files a git commit tracks instead of walking the working tree. Defaults to
-# `false`, in which case a `revision` request is refused with an explanation.
-# Access rules, `suppress`, and the working tree's `.ignore` files apply at any
-# revision.
+# `allow_revision`: whether the tool accepts the `revision` argument to list
+# files tracked at a git revision instead of walking the working tree. Defaults
+# to `false`, rejecting `revision` requests with an error. Access rules,
+# `suppress`, and the working tree's `.ignore` files apply at any revision.
 options.allow_revision = true
 
 # No `fan_out` here on purpose. `prefixes` and `extensions` already scope a
@@ -70,8 +69,8 @@ If unspecified, all extensions will be returned.
 
 [conversation.tools.fs_list_files.parameters.revision]
 type = "string"
-summary = "List the files this git commit tracks (hash, branch, tag, or `HEAD~2`)."
+summary = "List files tracked at this git revision (hash, branch, tag, or `HEAD~2`)."
 description = """
-Omit to list the working tree. Deployments can switch this off, in which case \
-the request is refused with an explanation.
+Omit to list the working tree. Returns an error if revision reading is \
+disabled for this tool.
 """

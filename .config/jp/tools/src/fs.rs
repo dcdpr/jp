@@ -28,11 +28,11 @@ pub(crate) use modify_file::{Change, write_changes};
 use move_file::fs_move_file;
 use read_file::{fs_read_file, fs_read_file_at};
 
-/// Refusal returned when `revision` is passed but not enabled.
+/// Error message returned when `revision` is passed while
+/// `options.allow_revision` is disabled.
 ///
-/// The argument stays in the tool's declared schema either way, so the model
-/// can pass it on any deployment; this says why it was not honored and who can
-/// change that.
+/// The `revision` parameter stays in the tool's declared schema regardless of
+/// configuration, so callers may still pass it.
 const REVISION_DISABLED: &str = "Reading at a revision is disabled for this tool. Retry without \
                                  `revision`, or ask the user to set `options.allow_revision = \
                                  true` in the tool's configuration.";
@@ -54,8 +54,9 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     let suppress = suppress_matcher(&ctx.root, &patterns)?;
 
     let name = t.name.trim_start_matches("fs_");
-    // An empty `revision` is the model filling in an optional argument it does
-    // not need, and reads the working tree like an omitted one.
+    // Treat an empty or whitespace-only `revision` as omitted, reading the
+    // working tree instead. Models occasionally pass `""` for unused optional
+    // parameters.
     if matches!(
         name,
         "list_files" | "read_file" | "grep_files" | "grep_user_docs"
@@ -164,8 +165,8 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     }
 }
 
-/// Run a read tool against the files `revision` holds instead of the working
-/// tree.
+/// Run a read tool against the files tracked at `revision` instead of the
+/// working tree.
 fn run_at(ctx: &Context, t: &Tool, suppress: &Gitignore, revision: &Revision<'_>) -> ToolResult {
     let access = ctx.access.as_ref();
 

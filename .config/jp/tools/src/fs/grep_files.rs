@@ -48,8 +48,8 @@ pub(crate) async fn fs_grep_files(
     search(pattern, context, &haystacks, &notes)
 }
 
-/// Search the files `revision` tracks, as [`fs_grep_files`] searches the
-/// working tree.
+/// Search files tracked at `revision` for `pattern`, applying path, extension,
+/// access, suppress, and `.ignore` filters.
 pub(crate) fn fs_grep_files_at(
     revision: &Revision<'_>,
     access: Option<&AccessPolicy>,
@@ -97,7 +97,7 @@ pub(crate) fn fs_grep_files_at(
     search(pattern, context, &haystacks, &notes)
 }
 
-/// A file to search, and the name it is reported under.
+/// A file to search and the relative path displayed in match headers.
 struct Haystack {
     display: String,
     source: Source,

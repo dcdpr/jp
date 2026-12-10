@@ -42,7 +42,7 @@ D09's `ProjectFiles::materialize()` is the materialization step.
 - **Opt-in and write tools.** Run against a throwaway checkout, a write tool
   (`fs_modify_file`, `git_commit`) would report success for an edit that is then
   deleted.
-  Whether a tool only reads can't be inferred, so it has to be declared.
+  JP cannot infer whether a tool is read-only, so the tool must declare it.
   Decide where that declaration lives (tool config, or a `Capability` the tool
   already declares), and whether JP refuses to wrap a tool that declares a write
   capability.

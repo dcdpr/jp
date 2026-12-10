@@ -85,9 +85,9 @@ fn git_show_impl<R: ProcessRunner>(
     // header from the --numstat output that follows.
     let format_arg = format!("--format={SHOW_FORMAT}{STAT_SEPARATOR}");
 
-    // `^{commit}` peels an annotated tag to the commit it points at; on a
-    // commit it is a no-op. The object name is a hex id from `resolve_object`,
-    // so it cannot be read as an option.
+    // `^{commit}` peels an annotated tag to its commit; on a commit it is a
+    // no-op. `object` is a hex OID from `resolve_object`, so it cannot be
+    // parsed as an option.
     let commit = format!("{object}^{{commit}}");
     let output = runner.run_with_env(
         "git",
@@ -110,15 +110,14 @@ fn git_show_impl<R: ProcessRunner>(
     Ok(format_show_output(&show)?.into())
 }
 
-/// Resolve `revision` to the id of the commit or tag object it names.
+/// Resolve `revision` to the OID of the commit or tag object it names.
 ///
-/// The outer `Result` carries failures to run git; the inner one carries a
-/// message for a revision that does not name a commit or tag, such as a
-/// `<rev>:<path>` blob, a tree, or a name git cannot find.
+/// Returns `Err` when invoking git fails, and `Ok(Err(message))` when
+/// `revision` names a non-commit/tag object (such as a `<rev>:<path>` blob or a
+/// tree) or cannot be resolved.
 ///
-/// The revision is passed on standard input to `git cat-file --batch-check`,
-/// never as an argument, so an option-shaped value cannot reach git as an
-/// option.
+/// Passes `revision` on stdin to `git cat-file --batch-check` rather than as a
+/// CLI argument, so option-shaped values cannot be parsed as flags.
 fn resolve_object<R: ProcessRunner>(
     root: &Utf8Path,
     revision: &str,
@@ -147,7 +146,7 @@ fn resolve_object<R: ProcessRunner>(
     }
 
     // A found object prints `<id> <type>`; an unknown name prints `<name>
-    // missing` or `<name> ambiguous`, where the name itself may hold spaces.
+    // missing` or `<name> ambiguous`, where the name itself may contain spaces.
     let line = output.stdout.lines().next().unwrap_or_default();
     let Some((object, kind)) = line.rsplit_once(' ') else {
         return Err(format!("unexpected git cat-file output: `{line}`").into());
