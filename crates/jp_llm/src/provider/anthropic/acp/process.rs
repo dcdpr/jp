@@ -53,13 +53,14 @@ pub(super) fn login_environment(directory: Option<&Utf8Path>) -> BTreeMap<String
 #[cfg(windows)]
 const SHIM: &str = "claude-agent-acp.cmd";
 
-/// The command that runs the adapter with the login in `directory`.
+/// Build the command that runs the adapter with the login in `directory`.
 ///
-/// On Windows the adapter is an npm `.cmd` shim run through `cmd.exe`, which
-/// starts whether or not the shim exists and exits with an ambiguous status
-/// when it does not, so a shim missing from `PATH` is reported here as
-/// [`Error::NotInstalled`].
-/// Elsewhere a missing adapter is reported when the command is spawned.
+/// On Windows, the adapter is an npm `.cmd` shim invoked through `cmd.exe`,
+/// which starts even when the shim is missing and exits with an ambiguous
+/// status.
+/// Checking `PATH` here reports a missing shim as [`Error::NotInstalled`].
+/// On other platforms, a missing binary is reported when the command is
+/// spawned.
 #[cfg_attr(
     not(windows),
     expect(
@@ -76,7 +77,8 @@ pub(super) fn command(directory: Option<&Utf8Path>) -> Result<Command, Error> {
     Ok(launcher(directory))
 }
 
-/// Whether a directory in `path`, a `PATH`-style list, holds [`SHIM`].
+/// Return whether any directory in the `PATH`-style list `path` contains
+/// [`SHIM`].
 #[cfg(windows)]
 fn shim_on_path(path: Option<&OsStr>) -> bool {
     path.into_iter()
@@ -84,7 +86,7 @@ fn shim_on_path(path: Option<&OsStr>) -> bool {
         .any(|directory| directory.join(SHIM).is_file())
 }
 
-/// The adapter command, without checking that the adapter is installed.
+/// Build the adapter command without checking whether the adapter is installed.
 fn launcher(directory: Option<&Utf8Path>) -> Command {
     #[cfg(windows)]
     let mut command = {

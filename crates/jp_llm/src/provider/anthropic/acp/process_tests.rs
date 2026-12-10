@@ -31,11 +31,11 @@ fn adapter_launcher_uses_the_platform_entry_point() {
     assert_eq!(command.as_std().get_program(), "claude-agent-acp");
 }
 
-/// `cmd.exe` starts whether or not the shim exists, so whether the adapter is
-/// installed is decided by finding the shim on `PATH`.
+/// `cmd.exe` starts even when the shim is missing, so installation is checked
+/// by looking up [`SHIM`] on `PATH`.
 #[cfg(windows)]
 #[test]
-fn the_shim_is_found_only_in_a_path_directory_that_holds_it() {
+fn shim_on_path_finds_shim_in_listed_directories() {
     let with_shim = camino_tempfile::tempdir().unwrap();
     std::fs::write(with_shim.path().join(SHIM), "").unwrap();
     let without_shim = camino_tempfile::tempdir().unwrap();
