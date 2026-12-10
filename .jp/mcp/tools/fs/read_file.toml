@@ -39,12 +39,12 @@ Read an entire file:
 
 Read a specific line range:
 ```json
-{"path": "crates/jp_llm/src/tool.rs", "start_line": 100, "end_line": 150}
+{"path": "crates/jp_tool/src/definition.rs", "start_line": 100, "end_line": 150}
 ```
 
 Read several line ranges of one file:
 ```json
-{"path": "crates/jp_llm/src/tool.rs", "ranges": [{"start_line": 1, "end_line": 40}, {"start_line": 240, "end_line": 330}]}
+{"path": "crates/jp_tool/src/definition.rs", "ranges": [{"start_line": 1, "end_line": 40}, {"start_line": 100, "end_line": 150}]}
 ```
 """
 
