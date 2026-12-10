@@ -50,6 +50,12 @@ D09's `ProjectFiles::materialize()` is the materialization step.
   `.git`), `git archive | tar`, or `git checkout` into a temp dir under a temp
   `GIT_INDEX_FILE`.
   Writing to `.git` matters for a tool declared read-only.
+  D09's `materialize()` guard syncs changes back to non-filesystem backends when
+  dropped.
+  A commit is immutable, so a revision checkout has nothing to sync to: decide
+  whether the git backend returns a cleanup-only guard, or whether D09 needs a
+  separate read-only materialization mode, and whether writes made inside the
+  checkout are discarded silently or reported.
 - **Caching and cleanup.** Commits are immutable, so a checkout cached by commit
   SHA can be reused across calls.
   That needs a size bound, eviction, and cleanup when a call is cancelled

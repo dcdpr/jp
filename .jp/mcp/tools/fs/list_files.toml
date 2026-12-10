@@ -18,8 +18,8 @@ options.suppress = [".git/", "**/target/"]
 # `allow_revision`: whether the tool honours the `revision` argument, which lists
 # the files a git commit tracks instead of walking the working tree. Defaults to
 # `false`, in which case a `revision` request is refused with an explanation.
-# Access rules and `suppress` apply at any revision; `.ignore` files do not, since
-# a commit holds only tracked files.
+# Access rules, `suppress`, and the working tree's `.ignore` files apply at any
+# revision.
 options.allow_revision = true
 
 # No `fan_out` here on purpose. `prefixes` and `extensions` already scope a

@@ -18,8 +18,8 @@ options.suppress = [".git/", "**/target/"]
 # `allow_revision`: whether the tool honours the `revision` argument, which
 # searches the documentation as a git commit holds it instead of the working
 # tree. Defaults to `false`, in which case a `revision` request is refused with
-# an explanation. Access rules and `suppress` apply at any revision; `.ignore`
-# files do not, since a commit holds only tracked files.
+# an explanation. Access rules, `suppress`, and the working tree's `.ignore`
+# files apply at any revision.
 options.allow_revision = true
 
 source = "local"

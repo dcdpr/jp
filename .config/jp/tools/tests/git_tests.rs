@@ -1988,6 +1988,29 @@ async fn read_file_at_a_revision_reads_the_committed_contents() {
 }
 
 #[tokio::test]
+async fn read_file_at_a_commit_message_search_reads_that_commit() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = history_repo();
+
+    let content = run_ok(
+        ctx(&root),
+        fs_tool(
+            "fs_read_file",
+            &json!({"path": "lib.rs", "revision": ":/first"}),
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        content,
+        "```rs\n1: fn first() {}\n2: fn shared() {}\n3: \n```\n"
+    );
+}
+
+#[tokio::test]
 async fn read_file_at_a_revision_reads_a_file_deleted_since() {
     if !has_git() {
         return;
@@ -2203,6 +2226,50 @@ async fn grep_user_docs_at_a_revision_searches_only_the_committed_docs() {
     .await;
 
     assert_eq!(content, "docs/guide.md (1 matches)\n1:needle then\n");
+}
+
+#[tokio::test]
+async fn grep_files_at_a_revision_skips_tracked_files_the_ignore_rules_exclude() {
+    if !has_git() {
+        return;
+    }
+
+    // The shape of this repository's `.ignore`: a whitelist that excludes
+    // committed conversations inside a whitelisted tree.
+    let (_dir, root) = init_repo();
+    fs::write(
+        root.join(".ignore"),
+        "*\n!/*\n!.jp/\n!.jp/**\n.jp/conversations/\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join(".jp/conversations/x")).unwrap();
+    fs::write(root.join(".jp/conversations/x/events.json"), "needle\n").unwrap();
+    fs::write(root.join("lib.rs"), "needle\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-m", "conversation"]);
+
+    let unscoped = run_ok(
+        ctx(&root),
+        fs_tool(
+            "fs_grep_files",
+            &json!({"pattern": "needle", "revision": "HEAD"}),
+        ),
+    )
+    .await;
+    assert_eq!(unscoped, "lib.rs (1 matches)\n1:needle\n");
+
+    let named = run_ok(
+        ctx(&root),
+        fs_tool(
+            "fs_grep_files",
+            &json!({"pattern": "needle", "revision": "HEAD", "paths": [".jp/conversations"]}),
+        ),
+    )
+    .await;
+    assert_eq!(
+        named,
+        ".jp/conversations/x/events.json (1 matches)\n1:needle\n"
+    );
 }
 
 #[tokio::test]

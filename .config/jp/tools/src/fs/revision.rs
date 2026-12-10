@@ -50,34 +50,34 @@ impl<'a> Revision<'a> {
         runner: &'a dyn ProcessRunner,
         env: &'a [(&'a str, &'a str)],
     ) -> Result<Result<Self, String>, Error> {
+        let not_a_commit = || Ok(Err(format!("Revision `{name}` does not name a commit.")));
+
+        // The name is resolved as written before it is peeled: appending
+        // `^{commit}` to it would change what some spellings mean, such as
+        // `:/<text>`, whose search pattern runs to the end of the name.
         // `--end-of-options` keeps an option-shaped name (`--output=<file>`)
         // a positional, where it fails to resolve.
-        let spec = format!("{name}^{{commit}}");
-        let output = runner.run_with_env(
-            "git",
-            &[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                "--end-of-options",
-                &spec,
-            ],
-            root,
-            env,
-        )?;
+        let Some(object) = rev_parse(root, runner, env, name)? else {
+            return not_a_commit();
+        };
 
-        let commit = output.stdout.trim();
-        if !output.success() || commit.is_empty() {
-            return Ok(Err(format!("Revision `{name}` does not name a commit.")));
-        }
+        // A hex id from the step above, so it cannot be read as an option.
+        let Some(commit) = rev_parse(root, runner, env, &format!("{object}^{{commit}}"))? else {
+            return not_a_commit();
+        };
 
         Ok(Ok(Self {
             root,
             runner,
             env,
             name: name.to_owned(),
-            commit: commit.to_owned(),
+            commit,
         }))
+    }
+
+    /// The workspace root git runs in, which listed paths are relative to.
+    pub(crate) fn root(&self) -> &Utf8Path {
+        self.root
     }
 
     /// The revision as the caller wrote it.
@@ -129,6 +129,24 @@ impl<'a> Revision<'a> {
 
         parse_batch(&output.stdout, oids)
     }
+}
+
+/// The object id `spec` resolves to, or `None` if it does not resolve.
+fn rev_parse(
+    root: &Utf8Path,
+    runner: &dyn ProcessRunner,
+    env: &[(&str, &str)],
+    spec: &str,
+) -> Result<Option<String>, Error> {
+    let output = runner.run_with_env(
+        "git",
+        &["rev-parse", "--verify", "--quiet", "--end-of-options", spec],
+        root,
+        env,
+    )?;
+
+    let id = output.stdout.trim();
+    Ok((output.success() && !id.is_empty()).then(|| id.to_owned()))
 }
 
 /// Normalize a tool-call path to the form `git ls-tree` prints.

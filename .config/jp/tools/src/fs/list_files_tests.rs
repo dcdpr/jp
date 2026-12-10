@@ -771,8 +771,11 @@ fn tracked_listing(
             .collect::<Vec<_>>()
             .into()
     };
+    // No `.ignore` file, so nothing is pruned.
+    let root = tempdir().unwrap();
 
     list_tracked(
+        root.path(),
         &files,
         prefixes.map(to_owned),
         extensions.map(to_owned).as_ref(),
@@ -866,8 +869,47 @@ fn tracked_listing_applies_suppress_to_every_path() {
 }
 
 #[test]
+fn tracked_listing_applies_the_workspace_ignore_rules() {
+    let root = tempdir().unwrap();
+    std::fs::write(
+        root.path().join(".ignore"),
+        "*\n!/*\n!src/\n!src/**\n!logs/\n!logs/**\nlogs/\n",
+    )
+    .unwrap();
+    let files = tracked(&["logs/a.log", "logs/nested/b.log", "src/lib.rs"]);
+    let list = |prefixes: Option<Vec<String>>| {
+        list_tracked(
+            root.path(),
+            &files,
+            prefixes.map(Into::into),
+            None,
+            None,
+            &unsuppressed(),
+        )
+        .unwrap()
+        .into_files()
+    };
+
+    // `!logs/**` whitelists the files, but the walk never descends into the
+    // pruned `logs/` to reach them.
+    assert_eq!(list(None), vec!["src/lib.rs"]);
+
+    // Naming the ignored directory, or a file in it, lists it, as it does in
+    // the working tree.
+    assert_eq!(list(Some(vec!["logs".to_owned()])), vec![
+        "logs/a.log",
+        "logs/nested/b.log"
+    ]);
+    assert_eq!(list(Some(vec!["logs/a.log".to_owned()])), vec![
+        "logs/a.log"
+    ]);
+}
+
+#[test]
 fn tracked_listing_refuses_a_prefix_escaping_the_workspace() {
+    let root = tempdir().unwrap();
     let error = list_tracked(
+        root.path(),
         &tracked(&["a.txt"]),
         Some(vec!["../a.txt".to_owned()].into()),
         None,

@@ -126,7 +126,14 @@ pub(crate) fn fs_list_files_at(
     suppress: &Gitignore,
 ) -> std::result::Result<Files, Error> {
     let tracked = revision.tracked_files()?;
-    list_tracked(&tracked, prefixes, extensions, access, suppress)
+    list_tracked(
+        revision.root(),
+        &tracked,
+        prefixes,
+        extensions,
+        access,
+        suppress,
+    )
 }
 
 /// List the files a commit tracks, scoped and filtered as the working-tree
@@ -139,8 +146,14 @@ pub(crate) fn fs_list_files_at(
 ///
 /// The access policy and `suppress` apply to each path as they do in the
 /// working tree, so a path closed today stays closed in history.
-/// `.ignore` files do not apply: a commit holds only tracked files.
+///
+/// The `.ignore` files under `root` prune the listing as they prune the
+/// working-tree walk, since a commit can track files they exclude.
+/// The rules are read from the working tree, not from the commit.
+/// As in the working tree, they do not apply to a prefix naming a file, or a
+/// directory they exclude.
 pub(crate) fn list_tracked(
+    root: &Utf8Path,
     tracked: &[TrackedFile],
     prefixes: Option<OneOrMany<String>>,
     extensions: Option<&OneOrMany<String>>,
@@ -148,12 +161,13 @@ pub(crate) fn list_tracked(
     suppress: &Gitignore,
 ) -> std::result::Result<Files, Error> {
     let prefixes = prefixes.unwrap_or(OneOrMany::One(String::new())).into_vec();
+    let mut ignore_rules = IgnoreRules::for_workspace(root);
 
     let mut files = vec![];
     let mut skipped = vec![];
     for prefix in &prefixes {
-        let scope = if prefix.is_empty() || prefix == "." {
-            Scope::Under(String::new())
+        let (scope, apply_ignore) = if prefix.is_empty() || prefix == "." {
+            (Scope::Under(String::new()), true)
         } else {
             let cleaned = git_path(prefix)?;
             let path = Utf8Path::new(&cleaned);
@@ -169,11 +183,12 @@ pub(crate) fn list_tracked(
 
             let directory = format!("{cleaned}/");
             if tracked.iter().any(|file| file.path == cleaned) {
-                Scope::Exact(cleaned)
+                (Scope::Exact(cleaned), false)
             } else if tracked.iter().any(|file| file.path.starts_with(&directory)) {
-                Scope::Under(directory)
+                let named_ignored = ignore_rules.prunes(path, true);
+                (Scope::Under(directory), !named_ignored)
             } else {
-                Scope::Under(cleaned)
+                (Scope::Under(cleaned), true)
             }
         };
 
@@ -192,6 +207,7 @@ pub(crate) fn list_tracked(
                             .is_none_or(|ext| extensions.iter().any(|allowed| allowed == ext))
                     }) && !is_suppressed(suppress, &[path])
                         && access.is_none_or(|policy| policy.permits(Capability::Read, path))
+                        && !(apply_ignore && ignore_rules.prunes(path, false))
                 })
                 .map(ToOwned::to_owned),
         );

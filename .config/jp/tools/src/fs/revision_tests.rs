@@ -115,7 +115,7 @@ fn resolve_passes_the_name_after_end_of_options() {
             "--verify",
             "--quiet",
             "--end-of-options",
-            "--output=/tmp/leak^{commit}",
+            "--output=/tmp/leak",
         ])
         .returns(jp_process::ProcessOutput {
             stdout: String::new(),
@@ -129,4 +129,37 @@ fn resolve_passes_the_name_after_end_of_options() {
         resolved.err().as_deref(),
         Some("Revision `--output=/tmp/leak` does not name a commit.")
     );
+}
+
+#[test]
+fn resolve_peels_the_resolved_id_not_the_name() {
+    // `:/<text>` searches commit messages up to the end of the name, so the
+    // peel goes on the id the name resolved to.
+    let dir = tempdir().unwrap();
+    let peel = format!("{OID_A}^{{commit}}");
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(&[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            ":/Fix checkout",
+        ])
+        .returns_success(format!("{OID_A}\n"))
+        .expect("git")
+        .args(&[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &peel,
+        ])
+        .returns_success(format!("{OID_B}\n"));
+
+    let revision = Revision::resolve(dir.path(), ":/Fix checkout", &runner, &[])
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(revision.commit, OID_B);
 }

@@ -60,7 +60,14 @@ pub(crate) fn fs_grep_files_at(
     suppress: &Gitignore,
 ) -> std::result::Result<String, Error> {
     let tracked = revision.tracked_files()?;
-    let listing = list_tracked(&tracked, paths, extensions, access, suppress)?;
+    let listing = list_tracked(
+        revision.root(),
+        &tracked,
+        paths,
+        extensions,
+        access,
+        suppress,
+    )?;
     let notes = listing.notes();
     let files = listing.into_files();
 
