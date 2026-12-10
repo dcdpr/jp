@@ -1,12 +1,12 @@
 //! Anthropic credential-chain resolution.
 //!
 //! Walks the `providers.llm.anthropic.auth` chain in order and produces the
-//! first usable credential.
-//! Config-shaped problems (an entry naming no stored profile, a malformed
-//! store, a chain with no possibly-resolvable entry) are hard errors; per-entry
-//! state (a profile needing re-login, an active cooldown, a missing environment
-//! variable in a multi-entry chain) is a skip that falls through to the next
-//! entry.
+//! first usable route: an API key sent over HTTP, or a Claude Code login
+//! reached through the ACP adapter.
+//! Config-shaped problems (an entry naming no login, a malformed store, a chain
+//! with no possibly-resolvable entry) are hard errors; per-entry state (a login
+//! needing re-login, an active cooldown, a missing environment variable in a
+//! multi-entry chain) is a skip that falls through to the next entry.
 //!
 //! Outcomes are recorded through the core-owned credential store
 //! (`jp_credentials`): a spent profile gets a scoped cooldown, a refused one a
@@ -23,15 +23,14 @@ use std::{collections::HashSet, mem};
 
 use camino::Utf8PathBuf;
 use chrono::{DateTime, Utc};
-use jp_config::providers::llm::anthropic::{AnthropicConfig, AuthEntry, SubscriptionFlow};
+use jp_config::providers::llm::anthropic::{AnthropicConfig, AuthEntry};
 use jp_credentials::{
     CATEGORY_LLM, CredentialSecret, CredentialStore, PROVIDER_ANTHROPIC, SCOPE_ACCOUNT,
-    StoreDocument, StoreError, StoreGuard, StoredCredential, UpdateOutcome, cooldown_until,
-    scope_covers,
+    StoreDocument, StoreError, StoredCredential, UpdateOutcome, cooldown_until, scope_covers,
 };
 use tracing::{debug, warn};
 
-use super::{acp::Error as AcpError, oauth};
+use super::acp::Error as AcpError;
 use crate::{
     credential::Credential,
     error::StreamError,
@@ -41,42 +40,11 @@ use crate::{
 /// Errors from walking the credential chain.
 #[derive(Debug, thiserror::Error)]
 pub enum ResolveError {
-    /// A runtime-owned login cannot authenticate direct HTTP requests.
-    #[error("subscription `{name}` requires runtime authentication, not a direct token flow")]
-    ExternalCredential { name: String },
     /// ACP selection failed before a request could be sent.
     #[error(transparent)]
     Acp(#[from] AcpError),
     #[error(transparent)]
     Store(#[from] StoreError),
-
-    /// A `subscription:<name>` entry names a profile that is not stored.
-    #[error(
-        "providers.llm.anthropic.auth entry `subscription:{name}` matches no stored credential; \
-         run `jp provider llm auth login anthropic --name {name}` to create it"
-    )]
-    UnknownProfile {
-        /// The profile name the chain entry refers to.
-        name: String,
-    },
-
-    /// A bare `subscription` entry with zero stored profiles.
-    #[error(
-        "providers.llm.anthropic.auth entry `subscription` matches no stored credential; run `jp \
-         provider llm auth login anthropic` to create one"
-    )]
-    NoProfiles,
-
-    /// A bare `subscription` entry with multiple stored profiles.
-    #[error(
-        "providers.llm.anthropic.auth entry `subscription` is ambiguous: several credentials are \
-         stored ({}); name one with `subscription:<name>`",
-        names.join(", ")
-    )]
-    AmbiguousProfile {
-        /// Every stored profile name the bare entry could refer to.
-        names: Vec<String>,
-    },
 
     /// The single-entry `["api_key"]` chain with its environment variable
     /// unset.
@@ -126,36 +94,6 @@ pub enum ResolveError {
     ChainExhausted {
         /// Why each chain entry was skipped, in chain order.
         reasons: Vec<String>,
-    },
-
-    /// An expired access token could not be refreshed.
-    ///
-    /// Distinct from a refused refresh, which retires the profile: this is the
-    /// token endpoint being unreachable, which the retry layer above may
-    /// outlast.
-    #[error("could not refresh the access token for profile `{profile}`")]
-    Refresh {
-        profile: String,
-        #[source]
-        source: oauth::OauthError,
-    },
-}
-
-/// What a walk of the chain landed on.
-#[derive(Debug)]
-enum Landing {
-    /// Use Claude Code's own authentication without reading stored tokens.
-    Acp(Option<Utf8PathBuf>),
-    /// A credential that can be sent as-is.
-    Ready(Credential),
-
-    /// An OAuth profile whose access token is spent or nearly so.
-    ///
-    /// Resolution refreshes it before use; preflight treats it as usable, since
-    /// it has no business making a network call.
-    Stale {
-        profile: String,
-        refresh_token: String,
     },
 }
 
@@ -252,26 +190,24 @@ impl Attempt {
 /// The selected request implementation and its authentication material.
 #[derive(Debug)]
 pub(super) enum Route {
-    /// An API key or an explicitly selected direct subscription token.
+    /// An API key sent over HTTP.
     Http(Credential),
     /// Authentication is owned by Claude Code, not by JP's token store.
     Acp(Option<Utf8PathBuf>),
 }
 
 /// Whether resolving this chain requires consulting JP's credential store.
+///
+/// A named entry may select a registered login; an unnamed `subscription` uses
+/// Claude Code's inherited login and needs nothing from the store.
 pub(super) fn needs_store(config: &AnthropicConfig) -> bool {
     config.auth.iter().any(|entry| match entry {
-        AuthEntry::ApiKey(_) => false,
-        AuthEntry::Subscription(None) => config.subscription_flow == SubscriptionFlow::Direct,
+        AuthEntry::ApiKey(_) | AuthEntry::Subscription(None) => false,
         AuthEntry::Subscription(Some(_)) | AuthEntry::Named(_) => true,
     })
 }
 
 /// Check that some entry of the chain could resolve, without any network use.
-///
-/// An access token that has expired counts as usable: [`resolve`] refreshes it
-/// before the request, and refreshing is a network call preflight must not
-/// make.
 ///
 /// # Errors
 ///
@@ -287,225 +223,45 @@ pub(super) fn preflight(
     walk_chain(config, snapshot.as_ref(), model, now, &HashSet::new()).map(drop)
 }
 
-/// Resolve the first usable credential in the chain.
+/// Resolve the first usable route in the chain.
 ///
-/// An expired or nearly-expired OAuth access token is refreshed in place and
-/// the rotated tokens persisted, so a long-lived profile keeps working without
-/// the user logging in again.
-///
-/// The store is only read for profile entries, so the default `["api_key"]`
-/// chain works without touching the store at all.
-pub(super) async fn resolve(
+/// The store is only read for subscription entries, so the default
+/// `["api_key"]` chain works without touching the store at all.
+pub(super) fn resolve(
     config: &AnthropicConfig,
     store: Option<&CredentialStore>,
     model: &str,
     now: DateTime<Utc>,
 ) -> Result<Attempt, ResolveError> {
-    resolve_skipping(config, store, model, now, HashSet::new()).await
+    resolve_skipping(config, store, model, now, HashSet::new())
 }
 
 /// Resolve the chain, ignoring the entries in `tried`.
-async fn resolve_skipping(
+fn resolve_skipping(
     config: &AnthropicConfig,
     store: Option<&CredentialStore>,
     model: &str,
     now: DateTime<Utc>,
     tried: HashSet<AuthEntry>,
 ) -> Result<Attempt, ResolveError> {
-    // Each pass either resolves or retires one chain entry, so the walk
-    // cannot cycle; the bound is belt against a profile that refuses to
-    // settle.
-    for _ in 0..=config.auth.len() {
-        let snapshot = store.map(CredentialStore::load).transpose()?;
-        let (landing, selected, notices) =
-            walk_chain(config, snapshot.as_ref(), model, now, &tried)?;
+    let snapshot = store.map(CredentialStore::load).transpose()?;
+    let (route, selected, notices) = walk_chain(config, snapshot.as_ref(), model, now, &tried)?;
 
-        let (profile, refresh_token) = match landing {
-            Landing::Acp(directory) => {
-                debug!(entry = %selected.entry, model, "Resolved ACP subscription route.");
+    debug!(
+        entry = %selected.entry,
+        acp = matches!(route, Route::Acp(_)),
+        model,
+        skipped = notices.len(),
+        "Resolved Anthropic request route."
+    );
 
-                return Ok(Attempt {
-                    route: Route::Acp(directory),
-                    selected: Some(selected),
-                    notices,
-                    switch: None,
-                    tried,
-                });
-            }
-            Landing::Ready(credential) => {
-                debug!(
-                    entry = %selected.entry,
-                    mechanism = credential.kind(),
-                    model,
-                    skipped = notices.len(),
-                    "Resolved provider credential."
-                );
-
-                return Ok(Attempt {
-                    route: Route::Http(credential),
-                    selected: Some(selected),
-                    notices,
-                    switch: None,
-                    tried,
-                });
-            }
-            Landing::Stale {
-                profile,
-                refresh_token,
-            } => (profile, refresh_token),
-        };
-
-        // Whatever this returns, the next pass re-walks the chain and reads
-        // the state it left: a rotated token resolves, a retired profile is
-        // skipped with a notice the walk produces itself.
-        refresh_under_lock(store, &profile, &refresh_token, now).await?;
-    }
-
-    Err(ResolveError::ChainExhausted {
-        reasons: vec!["every profile needs a fresh login".to_owned()],
+    Ok(Attempt {
+        route,
+        selected: Some(selected),
+        notices,
+        switch: None,
+        tried,
     })
-}
-
-/// Bring a stale profile's access token up to date, holding the store's
-/// mutation lock across the exchange.
-///
-/// The lock is what makes the exchange safe to make at all.
-/// Refresh tokens rotate, so two callers that read the same stale token and
-/// both present it leave one holding a token the endpoint has already retired,
-/// and an endpoint that treats reuse as a breach retires the whole grant.
-/// Two JP requests are enough to reach that without any second terminal: a turn
-/// and the title generation it spawns build their own providers and resolve
-/// independently.
-///
-/// The document is re-read under the lock before anything is sent, so the
-/// common case — another caller refreshed while this one waited — costs a
-/// lock acquisition and no network call.
-async fn refresh_under_lock(
-    store: Option<&CredentialStore>,
-    profile: &str,
-    presented: &str,
-    now: DateTime<Utc>,
-) -> Result<(), ResolveError> {
-    // A chain with no profile entries never lands on `Stale`, so there is no
-    // store here to lock.
-    let Some(store) = store else {
-        return Ok(());
-    };
-
-    let guard = acquire(store).await?;
-    let mut document = guard.load()?;
-
-    let Some(refresh_token) = still_stale(&document, profile, presented, now) else {
-        debug!(
-            profile,
-            "Access token was refreshed while this request waited for the lock."
-        );
-        return Ok(());
-    };
-
-    debug!(profile, "Access token expired; refreshing.");
-
-    match oauth::refresh(&refresh_token).await {
-        Ok(tokens) => rotate(&mut document, profile, &tokens),
-
-        // The grant was refused: this profile cannot serve requests again
-        // until the user logs in.
-        Err(error) if error.is_rejection() => {
-            warn!(%error, profile, "Refresh rejected; profile needs a fresh login.");
-            retire(&mut document, profile);
-        }
-
-        // The endpoint could not be reached. The credential is probably fine,
-        // and so is the next attempt; falling to another chain entry would not
-        // help, since the request itself needs the same network.
-        Err(source) => {
-            return Err(ResolveError::Refresh {
-                profile: profile.to_owned(),
-                source,
-            });
-        }
-    }
-
-    guard.persist(&document)?;
-
-    Ok(())
-}
-
-/// Take the store's mutation lock without parking an executor thread on it.
-///
-/// The lock is held across a network call, so a contender can wait as long as
-/// the token endpoint takes to answer.
-async fn acquire(store: &CredentialStore) -> Result<StoreGuard, ResolveError> {
-    let store = store.clone();
-
-    tokio::task::spawn_blocking(move || store.lock())
-        .await
-        .map_err(|error| {
-            StoreError::Rejected(format!("credential store lock task failed: {error}"))
-        })?
-        .map_err(Into::into)
-}
-
-/// The refresh token to present, when `profile` still needs the refresh this
-/// caller planned.
-///
-/// `None` once another caller has rotated the token or moved the expiry out,
-/// which is the whole point of re-reading under the lock.
-fn still_stale(
-    document: &StoreDocument,
-    profile: &str,
-    presented: &str,
-    now: DateTime<Utc>,
-) -> Option<String> {
-    match &document
-        .profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC)?
-        .get(profile)?
-        .secret
-    {
-        CredentialSecret::Oauth {
-            refresh_token,
-            expires_at,
-            ..
-        } if *expires_at <= now + oauth::EXPIRY_BUFFER && refresh_token == presented => {
-            Some(refresh_token.clone())
-        }
-        _ => None,
-    }
-}
-
-/// Write the tokens a refresh produced into the document.
-///
-/// The profile keeps its generation: rotating a token is the same credential
-/// renewed, not a different one, and the outcome of a request already in flight
-/// under it is still its own.
-fn rotate(document: &mut StoreDocument, profile: &str, tokens: &oauth::Tokens) {
-    let Some(credential) = document.profile_mut(CATEGORY_LLM, PROVIDER_ANTHROPIC, profile) else {
-        return;
-    };
-
-    credential.secret = CredentialSecret::Oauth {
-        access_token: tokens.access_token.clone(),
-        refresh_token: tokens.refresh_token.clone(),
-        expires_at: tokens.expires_at,
-    };
-    credential.needs_relogin = false;
-
-    // A refresh that reports identity verifies a profile stored without one.
-    if credential.account_id.is_none() {
-        credential
-            .account_id
-            .clone_from(&tokens.identity.account_id);
-        credential.email.clone_from(&tokens.identity.email);
-    }
-
-    debug!(profile, "Rotated stored OAuth tokens.");
-}
-
-/// Mark a profile as needing a fresh login after its refresh was refused.
-fn retire(document: &mut StoreDocument, profile: &str) {
-    if let Some(credential) = document.profile_mut(CATEGORY_LLM, PROVIDER_ANTHROPIC, profile) {
-        credential.needs_relogin = true;
-    }
 }
 
 /// Move to the next usable credential after `error`.
@@ -518,7 +274,7 @@ fn retire(document: &mut StoreDocument, profile: &str) {
 ///
 /// Returns `None` when the chain has nothing further to offer, which the caller
 /// surfaces as the original, now-terminal error.
-pub(super) async fn advance(
+pub(super) fn advance(
     config: &AnthropicConfig,
     store: Option<&CredentialStore>,
     spent: &Attempt,
@@ -532,10 +288,7 @@ pub(super) async fn advance(
     // JP keeps no state for it, so there is no cooldown to record and nothing
     // to route the next resolution past it. Advancing would just land on it
     // again in the next invocation.
-    if config.subscription_flow == SubscriptionFlow::Acp
-        && matches!(selected.entry, AuthEntry::Subscription(Some(_)))
-        && selected.generation.is_none()
-    {
+    if matches!(selected.entry, AuthEntry::Subscription(Some(_))) && selected.generation.is_none() {
         return None;
     }
 
@@ -553,7 +306,7 @@ pub(super) async fn advance(
     // so a cooldown that starts now is already in effect for this walk.
     // An exhausted chain is not a new failure to report: the caller surfaces
     // the error that prompted the switch.
-    let mut attempt = match resolve_skipping(config, store, model, now, tried).await {
+    let mut attempt = match resolve_skipping(config, store, model, now, tried) {
         Ok(attempt) => attempt,
         Err(error) => {
             debug!(%error, "Credential chain exhausted after a failed request.");
@@ -579,7 +332,7 @@ pub(super) async fn advance(
 /// written leaves no such record, and the rebuild would land on the spent
 /// credential again.
 ///
-/// Reads the store only: an expired token is not refreshed.
+/// Reads the store only.
 pub(super) fn switch_persists(
     config: &AnthropicConfig,
     store: Option<&CredentialStore>,
@@ -708,15 +461,15 @@ fn label(entry: &AuthEntry) -> String {
     }
 }
 
-/// Walk the chain and return the first usable credential, the entry that
-/// produced it, and the notices for entries skipped along the way.
+/// Walk the chain and return the first usable route, the entry that produced
+/// it, and the notices for entries skipped along the way.
 fn walk_chain(
     config: &AnthropicConfig,
     store: Option<&StoreDocument>,
     model: &str,
     now: DateTime<Utc>,
     tried: &HashSet<AuthEntry>,
-) -> Result<(Landing, Selected, Vec<String>), ResolveError> {
+) -> Result<(Route, Selected, Vec<String>), ResolveError> {
     let mut notices = vec![];
     let mut reasons = vec![];
 
@@ -752,7 +505,7 @@ fn walk_chain(
 
                 if let Some(key) = api_key_chain::read_first_key(variables) {
                     return Ok((
-                        Landing::Ready(Credential::ApiKey(key)),
+                        Route::Http(Credential::ApiKey(key)),
                         Selected {
                             entry: entry.clone(),
                             generation: None,
@@ -780,52 +533,43 @@ fn walk_chain(
                 // to refresh. A registered login is still a stored profile:
                 // its cooldowns and re-login marker gate it, and its
                 // generation guards what a failed request records against it.
-                if config.subscription_flow == SubscriptionFlow::Acp {
-                    let directory = acp_directory(config, store, name.as_deref())?;
+                let directory = acp_directory(config, store, name.as_deref())?;
 
-                    if tried.contains(entry) {
-                        skip(
-                            &mut notices,
-                            &mut reasons,
-                            format!("{entry}: already tried for this request"),
-                        );
-                        continue;
-                    }
-
-                    let registered = name
-                        .as_deref()
-                        .and_then(|profile| {
-                            store
-                                .and_then(|store| store.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC))
-                                .and_then(|profiles| profiles.get_key_value(profile))
-                        })
-                        .filter(|(_, stored)| {
-                            matches!(stored.secret, CredentialSecret::External { .. })
-                        });
-
-                    if let Some((profile, stored)) = registered
-                        && let Some(reason) = unavailable_reason(profile, stored, model, now)
-                    {
-                        skip(&mut notices, &mut reasons, reason);
-                        continue;
-                    }
-
-                    return Ok((
-                        Landing::Acp(directory),
-                        Selected {
-                            entry: entry.clone(),
-                            generation: registered.map(|(_, stored)| stored.generation),
-                        },
-                        notices,
-                    ));
+                if tried.contains(entry) {
+                    skip(
+                        &mut notices,
+                        &mut reasons,
+                        format!("{entry}: already tried for this request"),
+                    );
+                    continue;
                 }
 
-                match walk_profile(store, name.as_deref(), entry, model, now, tried)? {
-                    ProfileStep::Landed(landing, selected) => {
-                        return Ok((landing, selected, notices));
-                    }
-                    ProfileStep::Skip(reason) => skip(&mut notices, &mut reasons, reason),
+                let registered = name
+                    .as_deref()
+                    .and_then(|profile| {
+                        store
+                            .and_then(|store| store.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC))
+                            .and_then(|profiles| profiles.get_key_value(profile))
+                    })
+                    .filter(|(_, stored)| {
+                        matches!(stored.secret, CredentialSecret::External { .. })
+                    });
+
+                if let Some((profile, stored)) = registered
+                    && let Some(reason) = unavailable_reason(profile, stored, model, now)
+                {
+                    skip(&mut notices, &mut reasons, reason);
+                    continue;
                 }
+
+                return Ok((
+                    Route::Acp(directory),
+                    Selected {
+                        entry: entry.clone(),
+                        generation: registered.map(|(_, stored)| stored.generation),
+                    },
+                    notices,
+                ));
             }
 
             AuthEntry::Named(_) => unreachable!("classified above"),
@@ -833,73 +577,6 @@ fn walk_chain(
     }
 
     Err(ResolveError::ChainExhausted { reasons })
-}
-
-/// What one `subscription` entry of the chain offered.
-enum ProfileStep {
-    /// The entry produced a credential, or one a refresh can make usable.
-    Landed(Landing, Selected),
-
-    /// The entry cannot serve this request, for the reason given.
-    Skip(String),
-}
-
-/// Evaluate one `subscription` chain entry under the direct flow.
-fn walk_profile(
-    store: Option<&StoreDocument>,
-    name: Option<&str>,
-    entry: &AuthEntry,
-    model: &str,
-    now: DateTime<Utc>,
-    tried: &HashSet<AuthEntry>,
-) -> Result<ProfileStep, ResolveError> {
-    let (profile, stored) = lookup_profile(store, name)?;
-
-    // A bare `subscription` entry is reported as the profile it resolved to,
-    // so callers and logs name a concrete credential.
-    let selected = Selected {
-        entry: AuthEntry::Subscription(Some(profile.to_owned())),
-        generation: Some(stored.generation),
-    };
-
-    // Both spellings are checked: the chain may hold the bare entry while the
-    // tried set holds the profile it resolved to.
-    if tried.contains(entry) || tried.contains(&selected.entry) {
-        return Ok(ProfileStep::Skip(format!(
-            "subscription:{profile}: already tried for this request"
-        )));
-    }
-
-    if let Some(reason) = unavailable_reason(profile, stored, model, now) {
-        return Ok(ProfileStep::Skip(reason));
-    }
-
-    let landing = match &stored.secret {
-        CredentialSecret::External { .. } => {
-            return Err(ResolveError::ExternalCredential {
-                name: profile.to_owned(),
-            });
-        }
-
-        CredentialSecret::Token { token } => Landing::Ready(Credential::Bearer(token.clone())),
-
-        // Refreshed slightly before the deadline, so a token cannot expire
-        // between being resolved and being used.
-        CredentialSecret::Oauth {
-            refresh_token,
-            expires_at,
-            ..
-        } if *expires_at <= now + oauth::EXPIRY_BUFFER => Landing::Stale {
-            profile: profile.to_owned(),
-            refresh_token: refresh_token.clone(),
-        },
-
-        CredentialSecret::Oauth { access_token, .. } => {
-            Landing::Ready(Credential::Bearer(access_token.clone()))
-        }
-    };
-
-    Ok(ProfileStep::Landed(landing, selected))
 }
 
 /// Why a stored profile cannot serve a request right now, if it cannot.
@@ -972,27 +649,21 @@ fn classify(
     name: &str,
 ) -> Result<AuthEntry, ResolveError> {
     let keys = config.api_key_env.names();
-    let mut subscriptions: Vec<&str> = if config.subscription_flow == SubscriptionFlow::Acp {
-        config
-            .acp_config_dirs
-            .keys()
-            .map(String::as_str)
-            .chain(
-                store
-                    .and_then(|store| store.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC))
-                    .into_iter()
-                    .flat_map(|profiles| profiles.iter())
-                    .filter(|(_, credential)| {
-                        matches!(credential.secret, CredentialSecret::External { .. })
-                    })
-                    .map(|(name, _)| name.as_str()),
-            )
-            .collect()
-    } else {
-        store
-            .and_then(|document| document.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC))
-            .map_or_default(|profiles| profiles.keys().map(String::as_str).collect())
-    };
+    let mut subscriptions: Vec<&str> = config
+        .acp_config_dirs
+        .keys()
+        .map(String::as_str)
+        .chain(
+            store
+                .and_then(|store| store.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC))
+                .into_iter()
+                .flat_map(|profiles| profiles.iter())
+                .filter(|(_, credential)| {
+                    matches!(credential.secret, CredentialSecret::External { .. })
+                })
+                .map(|(name, _)| name.as_str()),
+        )
+        .collect();
 
     subscriptions.sort_unstable();
     subscriptions.dedup();
@@ -1018,43 +689,6 @@ fn skip(notices: &mut Vec<String>, reasons: &mut Vec<String>, reason: String) {
     debug!("Skipping credential chain entry: {reason}");
     notices.push(format!("skipping {reason}"));
     reasons.push(reason);
-}
-
-/// Look up the profile a chain entry refers to.
-///
-/// A named entry must exist; a bare `subscription` entry refers to the sole
-/// stored profile and errors on zero or multiple candidates.
-fn lookup_profile<'a>(
-    store: Option<&'a StoreDocument>,
-    name: Option<&str>,
-) -> Result<(&'a str, &'a StoredCredential), ResolveError> {
-    let profiles = store
-        .expect("store is loaded when the chain contains profile entries")
-        .profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC);
-
-    if let Some(name) = name {
-        return profiles
-            .and_then(|p| p.get_key_value(name))
-            .map(|(profile, stored)| (profile.as_str(), stored))
-            .ok_or_else(|| ResolveError::UnknownProfile {
-                name: name.to_owned(),
-            });
-    }
-
-    let mut iter = profiles.into_iter().flatten();
-    let first = iter.next().ok_or(ResolveError::NoProfiles)?;
-
-    if iter.next().is_some() {
-        return Err(ResolveError::AmbiguousProfile {
-            names: profiles
-                .into_iter()
-                .flatten()
-                .map(|(name, _)| name.clone())
-                .collect(),
-        });
-    }
-
-    Ok((first.0.as_str(), first.1))
 }
 
 #[cfg(test)]

@@ -28,7 +28,10 @@ expression: v
           "name": "test"
         },
         "parameters": {
-          "reasoning": "off",
+          "reasoning": {
+            "effort": "low",
+            "exclude": false
+          },
           "stop_words": []
         }
       },
@@ -191,7 +194,6 @@ expression: v
           "auth": [
             "api_key"
           ],
-          "subscription_flow": "acp",
           "acp_config_dirs": {},
           "api_key_env": "ANTHROPIC_API_KEY",
           "base_url": "https://api.anthropic.com",
@@ -264,89 +266,30 @@ expression: v
   },
   "events": [
     {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "parameters": {
-              "reasoning": {
-                "effort": "low",
-                "exclude": false
-              }
-            }
-          }
-        }
-      }
-    },
-    {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_request",
       "content": "Please run the tool, providing whatever arguments you want."
     },
     {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "claude-haiku-4-5"
-            }
-          }
-        }
-      }
-    },
-    {
-      "timestamp": "2020-01-01 00:00:00.0",
-      "type": "chat_response",
-      "reasoning": "The user wants me to run the `run_me` tool with whatever arguments I want. Let me look at the schema:\n\n```\n{\n  \"name\": \"run_me\",\n  \"parameters\": {\n    \"properties\": {\n      \"bar\": {\n        \"enum\": [\"foo\"],\n        \"items\": {\"enum\": [\"foo\", \"bar\"], \"type\": \"string\"},\n        \"type\": [\"string\", \"array\"]\n      },\n      \"foo\": {\n        \"default\": \"foo\",\n        \"type\": \"string\"\n      }\n    },\n    \"required\": [\"bar\"],\n    \"type\": \"object\"\n  }\n}\n```\n\nSo the function takes:\n- `bar` (required): Can be either a string or an array. If it's a string, the enum says it must be \"foo\". If it's an array, the items can be \"foo\" or \"bar\".\n- `foo` (optional): A string with default value \"foo\"\n\nThe user said I can provide whatever arguments I want. I'll call it with `bar` as a required parameter. I could use:\n- `bar` as the string \"foo\"\n- `bar` as an array like `[\"foo\", \"bar\"]` or `[\"foo\"]`\n\nI'll call it with `bar` as an array with both values for variety.",
-      "metadata": {
-        "anthropic_thinking_signature": "RXJZSkNwb0JDQkVZQWlwQXZMR3NzenFJZ3dsNlFyR050ZEJIVVZJanBJb216VVBqcUF4enk0ZTlrZ1JaeDhWbDJRNFU3WVBoUytKQmJaQVkwdE03Y3Q2RkVvT1FMOER5VzJsQk1qSVpZMnhoZFdSbExXaGhhV3QxTFRRdE5TMHlNREkxTVRBd01UZ0FRZ2gwYUdsdWEybHVaMW9rTnprMk1UZGxPV0V0TW1FM1lTMDBaRGt5TFdJME5HTXRPRGt6TUdFd05tWTNNR1prcUFIdCtvYlZCaElNM1ZObDErMGdmTy9LYkRVeEdndzA1bjBYOUFMZ0FJdHVjRUlpTUp5WnA1QjBITWVSK3ZsVDlzNlNYaXgvaXlsU3JqTndTc1lQMUZVR0N4cjQyZFFneUZZTUVDblhJOTRGSnlhc1hpcklCeTJpUk03dXY4cFBCM3lxeXJmWjdSRUVVbzNxOFVuMmFULzg2YUJRVTNUb3EwZFF0eVRYWEhwUlJiV0Q4ZjJyOU0ydHRlenY2M29UbDlkK0hWNjJHNVdXWVcrazFuMVEvdGdSV05oaklneVNiZUFGOW96WHNBT1k1OUpjaFlBUm0vcVFoTjFEZFNURjJJUFRUb04zNnJLbUZ4bE1TZFBDK1JaemQ4QW5jc2NCdnlrRUZ5b0NxNk9CTVhSOTZvSjd3eWtSYTI5eTV5MTIzd2RpUkpwTUVwNncvbUFvVWdxUGJ1WUIyV3FnZ2hKeWFJN0hOTk9sSEgvSHJORlZ0eWdNbHN2Y2pjVUZUQjlqNTBaOThaY1NHTHRTS2FjNTB2OWV4dlgwRVp6U3ZLNGFsT25mVjFza2xKenFFdHBvKzlTYkU2OHJqdjVQMHE2c0wrVldLaVoxczkzdUtRQXVFeTZZM29kcE1zY1Z3ZnhQZW0rYUwyV0hiWkkwQXlOaUNqYldDdVdIc2hXZlp1VWlzUXpYejFGS2tSc1pvSmx4bitxNHh1dTlzUHIxTDl1RCtxcmU4bXRzVFNDQmlEVm9PY0ZCdUw0T3piMHEvK0oyVlM0eTJWaDlMSXJrYlQrSldRUEpZV2tJTFBLZXdxZER5SStPY0FEK29HM1JCNVhrWE1mS2FJL2JITm03dnhNQmV3WmZRSkZQWTl3LzJoR0pYTjF0cVNxZlQyc3liWTlUVFNVUlFCckNNUlc5U1djeWV2NzRaOXRxSllyWnVkSi9zVVY4Y25xK2RDV0VaekhybENQMmYwcE5VLys0MjNaSlRLOGkzV0htanpNVlJJK0FRWlBZN3h1MHBtVENBbnpxV21ib1QyT3p4YzJQdUZSMEg3SmNydmF4VXQrR0dMM3lCeFZnMGd0cWcxVUs0RVZrR3UzZUxrSHRJd296K1dKTDNrTTlzSm5tOCs4MkVhNk5tdFBiQVRCb1ZORG5GaVY1VHJya0pST0pPZUpzTUk3MUZtaFFZRE9BelFCWkxySVlrYXpXSWd6YzJpMllZcDZ5RjNKRnh3ODBVN3lUTW1wQ0wvYWZXOUlURzVqUi9Td0NzRExJcWhrU2VTOUl4NGQ5YVVMaE9KTHozalZsVzVDVGFDWm9NWklPYi80QVN3S3lpRjJ0aE51MXp2RHh1QkRZZUlXV0taa0NNNUtpMmxyQkYybDhnbmd0Y1BCY0gwbm1oTWRuWVg3UTAzTDk2elowdEJOTlpLVkVtL2RRZTVuL2VJTisyNEVSZ1grVU50MEQ3ek1vTGEwZ3lRN0gyWHlrekZ3bmU1V1BvamR4UWtaYXZReVFydUdqaFVzUVhSaUhWaUE4QkZUV3BycEk2TXRSclhQQUduWmJnS2FDWDZwK2kvOUR6SnVseWVrRGZXYlNIMnFyVWt4anZsYTh2TlU2ZVYvaDdhUEs5SlJxWGJVYjk0MHlnK242NlVoWnRDZHR0Y1owL2VJa1JoZkxsa1BBT3BYREtQRVEwWDR5R3NDdkRpTndjU3NLU1RLU1RySCttS0JWdldKOW5hRVlTMWJUNkZLRWhFazQ4RFRIT2xENkk3aGc1N250UWFWV2VmLy9HWDROMzVDZ2luUjNMdEhDdWowbzR6czIyVExYWXUzamNvN3J1cHZSdUZMb0lENDV5a3NxZXpSaTFtdGYya3M3MHgvQjAyQ2RWNlNwaVFlNkdBRT0="
-      }
-    },
-    {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_018cSiucvAcwo4FK1jStQtah",
+      "id": "toolu_011DntcFtyvfV8QsvNUbD6Z2",
       "name": "run_me",
       "arguments": {
-        "bar": [
-          "Zm9v",
-          "YmFy"
-        ],
-        "foo": "Zm9v"
-      }
-    },
-    {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "test"
-            },
-            "parameters": {
-              "reasoning": "off"
-            }
-          }
-        }
+        "bar": "Zm9v"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_018cSiucvAcwo4FK1jStQtah",
+      "id": "toolu_011DntcFtyvfV8QsvNUbD6Z2",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Great! The `run_me` tool executed successfully. I called it with:\n- `bar`: an array containing `[\"foo\", \"bar\"]` (which satisfies the array type with enum values)\n- `foo`: `\"foo\"` (the default string value)\n\nThe tool returned \"working!\" indicating successful execution."
+      "message": "I ran the tool with `bar=\"foo\"` and `foo` left at its default. It returned \"working!\"."
     }
   ]
 }

@@ -160,8 +160,8 @@ pub fn shorten_within(text: &str, shortenings: &[Shortening]) -> String {
 /// edge of a match.
 ///
 /// `/` is not one: a match starting right after a separator starts at a
-/// component of its own, which is what makes `file:///Users/jean` shorten while
-/// `/Volumes/Backup/Users/jean` does not.
+/// component of its own, which is what makes `file:///Users/bartsimpson`
+/// shorten while `/Volumes/Backup/Users/bartsimpson` does not.
 fn continues_component(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | '.')
 }
@@ -170,9 +170,10 @@ fn continues_component(c: char) -> bool {
 /// boundaries at both ends.
 ///
 /// Both ends are checked, and for the same reason.
-/// Without the trailing test `/Users/jean` rewrites the front of
-/// `/Users/jeanne`; without the leading one it rewrites the middle of
-/// `/Volumes/Backup/Users/jean`, which is a different file on a mounted disk.
+/// Without the trailing test `/Users/bartsimpson` rewrites the front of
+/// `/Users/bartsimpson2`; without the leading one it rewrites the middle of
+/// `/Volumes/Backup/Users/bartsimpson`, which is a different file on a mounted
+/// disk.
 fn replace_at_boundaries(text: &str, prefix: &str, label: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -224,7 +225,7 @@ fn replace_at_boundaries(text: &str, prefix: &str, label: &str) -> String {
 /// components.
 ///
 /// The boundary check is the point: a plain string prefix would rewrite
-/// `/Users/jeanne/src` against a home of `/Users/jean`.
+/// `/Users/bartsimpson2/src` against a home of `/Users/bartsimpson`.
 fn strip<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
     let rest = path.strip_prefix(prefix)?;
     if rest.is_empty() {

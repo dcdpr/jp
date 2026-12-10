@@ -7,7 +7,7 @@
 
 use async_anthropic::types::{
     Effort, ExtendedThinking, JsonOutputFormat, Message, MessageContent, MessageContentList,
-    MessageRole, System, SystemContent,
+    MessageRole, System, SystemContent, ToolChoice as ApiToolChoice,
 };
 use camino::Utf8Path;
 use chrono::{DateTime, Utc};
@@ -27,7 +27,7 @@ use crate::{
     model::ModelDetails,
     provider::{
         CONTINUE_MESSAGE,
-        anthropic::{BetaFeatures, create_request},
+        anthropic::{BetaFeatures, create_request, forced_tool_nudge},
     },
     query::ChatQuery,
 };
@@ -108,8 +108,16 @@ impl PreparedRequest {
                 .beta_headers
                 .clone(),
         );
-        let (mut request, _, _) = create_request(model, query, true, &beta, false)?;
-        let system_prompt = system_prompt(request.system.take(), !tools.is_empty());
+        let (mut request, _, _) = create_request(model, query, true, &beta)?;
+        // Claude Code does not support `tool_choice`, so enforce forced tool
+        // calls via the system prompt (the same fallback used when thinking is
+        // active).
+        let forced = match request.tool_choice.take() {
+            Some(ApiToolChoice::Any { .. }) => Some(forced_tool_nudge(None)),
+            Some(ApiToolChoice::Tool { name, .. }) => Some(forced_tool_nudge(Some(&name))),
+            Some(ApiToolChoice::None | ApiToolChoice::Auto { .. }) | None => None,
+        };
+        let system_prompt = system_prompt(request.system.take(), forced, !tools.is_empty());
         for message in &mut request.messages {
             for block in &mut message.content.0 {
                 match block {
@@ -341,8 +349,9 @@ impl RecordWriter<'_> {
 
 /// Flatten Anthropic system blocks into a single system prompt string.
 ///
-/// Appends [`TOOL_NAME_NOTE`] when `advertises_tools` is true.
-fn system_prompt(system: Option<System>, advertises_tools: bool) -> String {
+/// Appends `forced` (if present) and [`TOOL_NAME_NOTE`] (when
+/// `advertises_tools` is true), separated by blank lines.
+fn system_prompt(system: Option<System>, forced: Option<String>, advertises_tools: bool) -> String {
     let mut prompt = match system {
         Some(System::String(text)) => text,
         Some(System::Content(blocks)) => blocks
@@ -355,13 +364,13 @@ fn system_prompt(system: Option<System>, advertises_tools: bool) -> String {
             .join("\n\n"),
         None => String::new(),
     };
-    if !advertises_tools {
-        return prompt;
+    let note = advertises_tools.then(|| TOOL_NAME_NOTE.to_owned());
+    for addition in forced.into_iter().chain(note) {
+        if !prompt.is_empty() {
+            prompt.push_str("\n\n");
+        }
+        prompt.push_str(&addition);
     }
-    if !prompt.is_empty() {
-        prompt.push_str("\n\n");
-    }
-    prompt.push_str(TOOL_NAME_NOTE);
     prompt
 }
 

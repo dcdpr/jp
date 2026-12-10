@@ -239,7 +239,7 @@ For each rule with `external = true`:
    ```
    Approve this target binding?
    
-     fork → /Users/jean/code/forks/serde-yaml
+     fork → /Users/bartsimpson/code/forks/serde-yaml
    
    Current grants under this mount:
      fs_read_file:    read
@@ -259,7 +259,7 @@ For each rule with `external = true`:
 
    ```
    Symlink `fork` retargeted:
-     was: /Users/jean/code/forks/serde-yaml
+     was: /Users/bartsimpson/code/forks/serde-yaml
      now: /etc/passwd
    Allow new target? [y/N]
    ```
@@ -306,12 +306,12 @@ The file is a JSON object with a `mounts` array:
   "mounts": [
     {
       "rule_path": "fork",
-      "canonical_target": "/Users/jean/code/forks/serde-yaml",
+      "canonical_target": "/Users/bartsimpson/code/forks/serde-yaml",
       "approved_at": "2026-05-26T13:00:00Z"
     },
     {
       "rule_path": "vendor/openssl",
-      "canonical_target": "/Users/jean/code/vendor/openssl-fixed",
+      "canonical_target": "/Users/bartsimpson/code/vendor/openssl-fixed",
       "approved_at": "2026-05-12T09:14:00Z"
     }
   ]

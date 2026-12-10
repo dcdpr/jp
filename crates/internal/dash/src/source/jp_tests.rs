@@ -109,7 +109,7 @@ fn test_parse_ps_reads_the_tty_and_keeps_spaces_in_the_command() {
   812     1 ??       /Applications/Ghostty.app/Contents/MacOS/ghostty
  4100   812 ttys001  /usr/bin/login
  4101  4100 ttys001  -fish
- 4200  4101 ttys001  /Users/jean/.cargo/bin/jp query --edit
+ 4200  4101 ttys001  /Users/bartsimpson/.cargo/bin/jp query --edit
 ";
 
     assert_eq!(
@@ -123,7 +123,11 @@ fn test_parse_ps_reads_the_tty_and_keeps_spaces_in_the_command() {
             (4101, on_tty(4100, "ttys001", "-fish")),
             (
                 4200,
-                on_tty(4101, "ttys001", "/Users/jean/.cargo/bin/jp query --edit")
+                on_tty(
+                    4101,
+                    "ttys001",
+                    "/Users/bartsimpson/.cargo/bin/jp query --edit"
+                )
             ),
         ])
     );

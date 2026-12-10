@@ -263,7 +263,7 @@ fn the_json_listing_tags_every_rfd() {
 
 - **Status**: Accepted
 - **Category**: Design
-- **Authors**: Jean Mertz
+- **Authors**: Bart Simpson
 - **Date**: 2026-03-07
 - **Requires**: [RFD 001](001-jp-rfd-process.md)
 - **Summary**: Keeps order.
@@ -289,7 +289,7 @@ fn the_json_listing_tags_every_rfd() {
     "status": "Accepted",
     "category": "Design",
     "supersededBy": null,
-    "authors": "Jean Mertz",
+    "authors": "Bart Simpson",
     "date": "2026-03-07",
     "summary": "Keeps order.",
     "slug": "042-ordered",

@@ -261,7 +261,7 @@ one per checkout, matching the layout used for sessions and locks:
 
 ```json
 // ~/.local/share/jp/workspace/<id>/roots/<root-key>.json
-{ "path": "/Users/jean/Projects/jp.git/my-feature", "last_used": "2026-06-01T18:25:00Z" }
+{ "path": "/Users/bartsimpson/Projects/jp.git/my-feature", "last_used": "2026-06-01T18:25:00Z" }
 ```
 
 The roots registry is workspace-scoped under the user-workspace directory
@@ -514,7 +514,7 @@ the session source:
   "history": [
     {
       "workspace_id": "...",
-      "root": "/Users/jean/Projects/jp.git/my-feature",
+      "root": "/Users/bartsimpson/Projects/jp.git/my-feature",
       "selected_at": "2026-06-01T18:25:00Z"
     }
   ],
