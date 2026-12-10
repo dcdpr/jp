@@ -31,9 +31,17 @@ fn attempt_on(entry: AuthEntry, generation: Option<u64>) -> Attempt {
         selected: Some(entry),
         generation,
         notices: vec![],
-        switch: None,
+        switches: vec![],
         tried: HashSet::new(),
     }
+}
+
+fn switch_texts(attempt: &Attempt) -> Vec<&str> {
+    attempt
+        .switches
+        .iter()
+        .map(|switch| switch.text.as_str())
+        .collect()
 }
 
 /// A stored OAuth profile whose access token has expired.
@@ -233,6 +241,7 @@ async fn test_skips_a_profile_needing_relogin_and_reports_why() {
     );
     assert_eq!(attempt.notices, vec![SkipNotice {
         entry: AuthEntry::Subscription(Some("spent".to_owned())),
+        condition: Condition::Relogin,
         text: "skipping subscription:spent needs re-login; run `jp provider llm auth login openai \
                --name spent`"
             .to_owned(),
@@ -267,6 +276,7 @@ async fn test_skips_a_cooling_down_profile() {
     );
     assert_eq!(attempt.notices, vec![SkipNotice {
         entry: AuthEntry::Subscription(Some("cooling".to_owned())),
+        condition: Condition::Cooldown,
         text: r#"subscription "cooling" exhausted, resetting in 7 days. Using "fresh" instead."#
             .to_owned(),
     }]);
@@ -442,6 +452,7 @@ async fn test_a_missing_api_key_is_skipped_in_a_multi_entry_chain() {
     );
     assert_eq!(attempt.notices, vec![SkipNotice {
         entry: AuthEntry::ApiKey(None),
+        condition: Condition::KeyUnset,
         text: "skipping api_key: environment variable JP_TEST_OPENAI_KEY_UNSET is not set"
             .to_owned(),
     }]);
@@ -570,10 +581,9 @@ async fn test_advance_records_relogin_and_moves_to_the_next_entry() {
     .unwrap();
 
     assert_eq!(next.credential, Credential::Bearer("bearer-2".to_owned()));
-    assert_eq!(
-        next.switch.as_deref(),
-        Some("subscription (first) rejected, continuing with subscription (second)")
-    );
+    assert_eq!(switch_texts(&next), vec![
+        "subscription (first) rejected, continuing with subscription (second)"
+    ]);
 
     // The refusal is persisted, so a fresh invocation skips the profile too
     // rather than rediscovering it with another failed request.
@@ -953,10 +963,9 @@ async fn test_a_refused_api_key_falls_through_to_a_subscription() {
         next.selected,
         Some(AuthEntry::Subscription(Some("personal".to_owned())))
     );
-    assert_eq!(
-        next.switch.as_deref(),
-        Some("api key quota exhausted, continuing with subscription (personal)")
-    );
+    assert_eq!(switch_texts(&next), vec![
+        "api key quota exhausted, continuing with subscription (personal)"
+    ]);
 }
 
 /// Two named keys: the first one refused moves the request onto the second, and
@@ -1008,6 +1017,7 @@ async fn test_an_api_only_model_skips_the_subscription() {
     // The bare entry is reported as the profile it resolved to.
     assert_eq!(attempt.notices, vec![SkipNotice {
         entry: AuthEntry::Subscription(Some("personal".to_owned())),
+        condition: Condition::ModelNotServed,
         text: "skipping subscription:personal does not serve gpt-4.1; only an `api_key` entry \
                reaches it"
             .to_owned(),

@@ -37,7 +37,7 @@ use crate::{
     error::StreamError,
     provider::{
         api_key_chain,
-        notices::{SeenNotices, Skip, SkipNotice},
+        notices::{Condition, SeenNotices, Skip, SkipNotice, Switch},
     },
 };
 
@@ -193,11 +193,14 @@ pub(super) struct Attempt {
     /// User-facing notices for skipped entries, surfaced as chrome.
     pub notices: Vec<SkipNotice>,
 
-    /// The notice announcing that a failed request moved onto this credential.
+    /// The notices announcing that failed requests moved onto this credential,
+    /// oldest first.
     ///
     /// Kept apart from `notices` because a switch is a new event each time it
     /// happens, while a skip restates the same standing condition.
-    pub switch: Option<String>,
+    /// Advancing carries forward the switches not yet taken, so a request that
+    /// moves past several credentials before it is sent reports every move.
+    pub switches: Vec<Switch>,
 
     /// Chain entries this request has already tried and had fail.
     ///
@@ -219,21 +222,16 @@ impl Attempt {
             route: Route::Http(credential),
             selected: None,
             notices: vec![],
-            switch: None,
+            switches: vec![],
             tried: HashSet::new(),
         }
     }
 
     /// Drain and return the notices to surface for this attempt.
     ///
-    /// A skip is reported once per entry per provider, and entries this request
-    /// switched away from count as reported; the switch notice is always
-    /// retained.
+    /// See [`SeenNotices::report`] for which skips are shown.
     pub(super) fn take_notices(&mut self, seen: &SeenNotices) -> Vec<String> {
-        let mut notices = seen.unreported_skips(mem::take(&mut self.notices), &self.tried);
-
-        notices.extend(self.switch.take());
-        notices
+        seen.report(mem::take(&mut self.notices), mem::take(&mut self.switches))
     }
 
     /// Log and drain this attempt's notices as warnings without marking them as
@@ -246,7 +244,10 @@ impl Attempt {
         let skips = mem::take(&mut self.notices)
             .into_iter()
             .map(|skip| skip.text);
-        for notice in skips.chain(self.switch.take()) {
+        let switches = mem::take(&mut self.switches)
+            .into_iter()
+            .map(|switch| switch.text);
+        for notice in skips.chain(switches) {
             warn!("{notice}");
         }
     }
@@ -334,7 +335,7 @@ async fn resolve_skipping(
                     route: Route::Acp(directory),
                     selected: Some(selected),
                     notices,
-                    switch: None,
+                    switches: vec![],
                     tried,
                 });
             }
@@ -351,7 +352,7 @@ async fn resolve_skipping(
                     route: Route::Http(credential),
                     selected: Some(selected),
                     notices,
-                    switch: None,
+                    switches: vec![],
                     tried,
                 });
             }
@@ -567,11 +568,15 @@ pub(super) async fn advance(
         }
     };
 
-    attempt.switch = Some(switch_notice(
+    let text = switch_notice(
         error,
         &selected.entry,
         attempt.selected.as_ref().map(|next| &next.entry),
-    ));
+    );
+    attempt.switches = spent.switches.clone();
+    attempt
+        .switches
+        .push(Switch::new(text, &selected.entry, error));
 
     Some(attempt)
 }
@@ -775,6 +780,7 @@ fn walk_chain(
                     &mut reasons,
                     Skip::new(
                         entry,
+                        Condition::KeyUnset,
                         format!("{entry}: environment variable {variable} is not set"),
                     ),
                 );
@@ -919,21 +925,20 @@ fn unavailable(
     if stored.needs_relogin {
         return Some(Skip::new(
             entry,
+            Condition::Relogin,
             format!(
                 "subscription:{profile} needs re-login; run `jp provider llm auth login anthropic \
                  --name {profile}`"
             ),
         ));
     }
-    stored
-        .active_cooldown(model, now)
-        .map(|(scope, until)| Skip {
-            cooldown_until: Some(until),
-            ..Skip::new(
-                entry,
-                format!("subscription:{profile} cooling down until {until} ({scope})"),
-            )
-        })
+    stored.active_cooldown(model, now).map(|(scope, until)| {
+        Skip::cooling(
+            entry,
+            until,
+            format!("subscription:{profile} cooling down until {until} ({scope})"),
+        )
+    })
 }
 
 /// The Claude Code configuration directory a named ACP subscription uses.

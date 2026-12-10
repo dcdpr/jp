@@ -58,9 +58,17 @@ fn attempt_on(selected: Selected) -> Attempt {
         route: Route::Http(Credential::Bearer("resolved".to_owned())),
         selected: Some(selected),
         notices: vec![],
-        switch: None,
+        switches: vec![],
         tried: HashSet::new(),
     }
+}
+
+fn switch_texts(attempt: &Attempt) -> Vec<&str> {
+    attempt
+        .switches
+        .iter()
+        .map(|switch| switch.text.as_str())
+        .collect()
 }
 
 /// The credential a walk landed on, failing the test if it needs a refresh.
@@ -607,11 +615,10 @@ async fn test_a_refused_api_key_falls_through_to_a_profile() {
     .expect("the profile behind the key can serve the request");
 
     assert_eq!(entry_of(&next), Some(profile("personal")));
-    assert_matches!(next.route, Route::Http(Credential::Bearer(token)) if token == "sk-personal");
-    assert_eq!(
-        next.switch.as_deref().unwrap(),
+    assert_matches!(&next.route, Route::Http(Credential::Bearer(token)) if token == "sk-personal");
+    assert_eq!(switch_texts(&next), vec![
         "api key rejected, continuing with subscription (personal)"
-    );
+    ]);
 }
 
 /// An entry already tried is not offered again, even when the store write that
@@ -931,11 +938,10 @@ async fn test_advance_records_scoped_cooldown_and_moves_to_next_profile() {
     .expect("the chain has a second profile to fall to");
 
     assert_eq!(entry_of(&next), Some(profile("work")));
-    assert_matches!(next.route, Route::Http(Credential::Bearer(token)) if token == "sk-work");
-    assert_eq!(
-        next.switch.as_deref().unwrap(),
+    assert_matches!(&next.route, Route::Http(Credential::Bearer(token)) if token == "sk-work");
+    assert_eq!(switch_texts(&next), vec![
         "subscription (personal) limit reached, continuing with subscription (work)"
-    );
+    ]);
 
     // The cooldown is persisted against the spent profile, at the scope and
     // expiry the provider reported.
@@ -947,6 +953,12 @@ async fn test_advance_records_scoped_cooldown_and_moves_to_next_profile() {
     // without being told which entry was spent.
     let after = resolve(&config, Some(&store), MODEL, NOW()).await.unwrap();
     assert_eq!(entry_of(&after), Some(profile("work")));
+    assert_eq!(after.notices, vec![SkipNotice {
+        entry: profile("personal"),
+        condition: Condition::Cooldown,
+        text: r#"subscription "personal" exhausted, resetting in 4 hours. Using "work" instead."#
+            .to_owned(),
+    }]);
 
     // The cooldown is scoped to the Opus family, so a Haiku request on the
     // same account still resolves the profile that was spent for Opus.
@@ -981,10 +993,9 @@ async fn test_advance_marks_refused_credential_for_relogin() {
     .expect("the chain has a second profile to fall to");
 
     assert_eq!(entry_of(&next), Some(profile("work")));
-    assert_eq!(
-        next.switch.as_deref().unwrap(),
+    assert_eq!(switch_texts(&next), vec![
         "subscription (personal) rejected, continuing with subscription (work)"
-    );
+    ]);
 
     let spent = stored(&store, "personal");
     assert!(spent.needs_relogin);
@@ -1029,9 +1040,13 @@ fn test_skip_notices_are_reported_once_and_switches_always() {
     let attempt = || Attempt {
         notices: vec![SkipNotice {
             entry: AuthEntry::ApiKey(None),
+            condition: Condition::KeyUnset,
             text: "skipping api_key: environment variable X is not set".to_owned(),
         }],
-        switch: Some("credential rejected (work) \u{2014} continuing with personal".to_owned()),
+        switches: vec![Switch {
+            text: "credential rejected (work) \u{2014} continuing with personal".to_owned(),
+            spent: None,
+        }],
         ..attempt_on(selected_profile("personal"))
     };
 

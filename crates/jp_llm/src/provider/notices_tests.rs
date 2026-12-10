@@ -8,10 +8,18 @@ fn sub(name: &str) -> AuthEntry {
 }
 
 fn cooling(until: DateTime<Utc>) -> Skip {
-    Skip {
-        entry: sub("sub"),
-        reason: "subscription:sub cooling down".to_owned(),
-        cooldown_until: Some(until),
+    Skip::cooling(
+        &sub("sub"),
+        until,
+        "subscription:sub cooling down".to_owned(),
+    )
+}
+
+fn skip_notice(entry: AuthEntry, condition: Condition, text: &str) -> SkipNotice {
+    SkipNotice {
+        entry,
+        condition,
+        text: text.to_owned(),
     }
 }
 
@@ -59,18 +67,19 @@ fn a_reset_reads_in_its_largest_unit() {
 
 #[test]
 fn any_other_skip_keeps_its_reason() {
-    let skip = Skip {
-        entry: AuthEntry::ApiKey(None),
-        reason: "api_key: environment variable X is not set".to_owned(),
-        cooldown_until: None,
-    };
+    let skip = Skip::new(
+        &AuthEntry::ApiKey(None),
+        Condition::KeyUnset,
+        "api_key: environment variable X is not set".to_owned(),
+    );
 
     assert_eq!(
         skip.notice(&sub("sub"), datetime!(2026-12-10 10:00:00 Z)),
-        SkipNotice {
-            entry: AuthEntry::ApiKey(None),
-            text: "skipping api_key: environment variable X is not set".to_owned(),
-        }
+        skip_notice(
+            AuthEntry::ApiKey(None),
+            Condition::KeyUnset,
+            "skipping api_key: environment variable X is not set"
+        )
     );
 }
 
@@ -83,16 +92,77 @@ fn a_key_is_first_once() {
     assert!(seen.first("skipping api_key: environment variable Y is not set"));
 }
 
-/// A skip is keyed by its entry, so a second reason for skipping the same entry
-/// is not reported again, while another entry is.
+/// A skip is keyed by its entry and condition: the same condition on the same
+/// entry is reported once, while another condition or another entry is not held
+/// back by it.
 #[test]
-fn a_skip_is_first_once_per_entry() {
+fn a_skip_is_first_once_per_entry_and_condition() {
     let seen = SeenNotices::default();
-    let sub = AuthEntry::Subscription(Some("sub".to_owned()));
 
-    assert!(seen.first_skip(&sub));
-    assert!(!seen.first_skip(&sub));
-    assert!(seen.first_skip(&AuthEntry::Subscription(Some("sub2".to_owned()))));
+    assert!(seen.first_skip(&sub("sub"), Condition::Cooldown));
+    assert!(!seen.first_skip(&sub("sub"), Condition::Cooldown));
+    assert!(seen.first_skip(&sub("sub"), Condition::Relogin));
+    assert!(seen.first_skip(&sub("sub2"), Condition::Cooldown));
+}
+
+/// One provider serves several models, so a subscription skipped for a model it
+/// does not serve can later be skipped for needing a login, and that second
+/// skip carries the command to fix it.
+#[test]
+fn a_new_condition_on_a_reported_entry_is_reported() {
+    let seen = SeenNotices::default();
+    let not_served = skip_notice(
+        sub("personal"),
+        Condition::ModelNotServed,
+        "skipping subscription:personal does not serve gpt-4.1",
+    );
+    let relogin = skip_notice(
+        sub("personal"),
+        Condition::Relogin,
+        "skipping subscription:personal needs re-login",
+    );
+
+    assert_eq!(seen.report(vec![not_served], vec![]), vec![
+        "skipping subscription:personal does not serve gpt-4.1"
+    ]);
+    assert_eq!(seen.report(vec![relogin.clone()], vec![]), vec![
+        "skipping subscription:personal needs re-login"
+    ]);
+    assert_eq!(seen.report(vec![relogin], vec![]), Vec::<String>::new());
+}
+
+/// A switch that reported an allowance spent stands in for the cooldown skip
+/// that follows from it; a switch that reported a refusal does not stand in for
+/// the re-login skip, which names the command to run.
+#[test]
+fn a_switch_holds_back_only_the_cooldown_it_reported() {
+    let seen = SeenNotices::default();
+    let switches = vec![
+        Switch {
+            text: "subscription (sub) limit reached, continuing with subscription (sub2)"
+                .to_owned(),
+            spent: Some(sub("sub")),
+        },
+        Switch {
+            text: "subscription (sub2) rejected, continuing with api key".to_owned(),
+            spent: None,
+        },
+    ];
+
+    assert_eq!(seen.report(vec![], switches), vec![
+        "subscription (sub) limit reached, continuing with subscription (sub2)",
+        "subscription (sub2) rejected, continuing with api key",
+    ]);
+    assert_eq!(
+        seen.report(
+            vec![
+                skip_notice(sub("sub"), Condition::Cooldown, "sub cooling down"),
+                skip_notice(sub("sub2"), Condition::Relogin, "sub2 needs re-login"),
+            ],
+            vec![]
+        ),
+        vec!["sub2 needs re-login"]
+    );
 }
 
 /// A provider is cloned into every stream it opens, and a key one stream

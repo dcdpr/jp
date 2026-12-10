@@ -193,6 +193,71 @@ async fn a_signed_out_login_falls_back_to_the_next_subscription() {
     );
 }
 
+fn sub_and_sub2_signed_out(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+    Box::pin(async move {
+        match directory {
+            Some(directory)
+                if directory.as_str().ends_with("/sub")
+                    || directory.as_str().ends_with("/sub2") =>
+            {
+                Err(acp::Error::LoginRejected {
+                    login: acp::Login::Named(directory),
+                    reason: acp::Rejection::SignedOut,
+                })
+            }
+            _ => Ok(()),
+        }
+    })
+}
+
+// Each signed-out login the request moves past before it is sent is reported,
+// and a later request on the provider still says how to sign each one back
+// in.
+#[tokio::test]
+async fn every_signed_out_login_is_reported() {
+    let (mut provider, model, store) = provider(&["sub:sub", "sub:sub2", "sub:sub3"]);
+    store
+        .mutate(|document| {
+            document.insert_profile(
+                CATEGORY_LLM,
+                PROVIDER_ANTHROPIC,
+                "sub3",
+                registered(if cfg!(windows) {
+                    "C:/accounts/sub3"
+                } else {
+                    "/accounts/sub3"
+                }),
+            );
+            Ok(())
+        })
+        .unwrap();
+    provider.check_login = sub_and_sub2_signed_out;
+
+    let attempt = provider.resolve_usable(model.name()).await.unwrap();
+    let events = provider
+        .with_acp_fallback(&model, attempt, Box::pin(stream::empty()))
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(notices(&events), vec![
+        "subscription (sub) rejected, continuing with subscription (sub2)",
+        "subscription (sub2) rejected, continuing with subscription (sub3)",
+    ]);
+
+    let attempt = provider.resolve_usable(model.name()).await.unwrap();
+    let events = provider
+        .with_acp_fallback(&model, attempt, Box::pin(stream::empty()))
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(notices(&events), vec![
+        "skipping subscription:sub needs re-login; run `jp provider llm auth login anthropic \
+         --name sub`",
+        "skipping subscription:sub2 needs re-login; run `jp provider llm auth login anthropic \
+         --name sub2`",
+    ]);
+}
+
 // The next credential can be an API key, which the query reaches over HTTP.
 #[tokio::test]
 async fn a_query_on_a_signed_out_login_continues_with_the_api_key() {
@@ -267,15 +332,6 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
         Some(&AuthEntry::Subscription(Some("sub2".into())))
     );
     assert!(matches!(next.route, Route::Acp(Some(_))));
-    // What a new invocation shows: the rejection reported no reset, so the
-    // default 30-minute cooldown applies.
-    assert_eq!(
-        next.notices
-            .iter()
-            .map(|notice| notice.text.as_str())
-            .collect::<Vec<_>>(),
-        vec![r#"subscription "sub" exhausted, resetting in 30 minutes. Using "sub2" instead."#]
-    );
     let snapshot = store.load().unwrap();
     let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
     assert_eq!(

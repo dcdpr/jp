@@ -36,7 +36,7 @@ use crate::{
     error::{StreamError, StreamErrorKind},
     provider::{
         api_key_chain,
-        notices::{SeenNotices, Skip, SkipNotice},
+        notices::{Condition, SeenNotices, Skip, SkipNotice, Switch},
         openai::oauth,
     },
 };
@@ -213,11 +213,14 @@ pub(super) struct Attempt {
     /// User-facing notices for skipped entries, surfaced as chrome.
     pub notices: Vec<SkipNotice>,
 
-    /// The notice announcing that a failed request moved onto this credential.
+    /// The notices announcing that failed requests moved onto this credential,
+    /// oldest first.
     ///
     /// Kept apart from `notices` because a switch is a new event each time it
     /// happens, while a skip restates the same standing condition.
-    pub switch: Option<String>,
+    /// Advancing carries forward the switches not yet taken, so a request that
+    /// moves past several credentials before it is sent reports every move.
+    pub switches: Vec<Switch>,
 
     /// Chain entries this request has already tried and had fail.
     ///
@@ -241,7 +244,7 @@ impl Attempt {
             selected: None,
             generation: None,
             notices: vec![],
-            switch: None,
+            switches: vec![],
             tried: HashSet::new(),
         }
     }
@@ -253,14 +256,9 @@ impl Attempt {
 
     /// Drain and return the notices to surface for this attempt.
     ///
-    /// A skip is reported once per entry per provider, and entries this request
-    /// switched away from count as reported; the switch notice is always
-    /// retained.
+    /// See [`SeenNotices::report`] for which skips are shown.
     pub(super) fn take_notices(&mut self, seen: &SeenNotices) -> Vec<String> {
-        let mut notices = seen.unreported_skips(mem::take(&mut self.notices), &self.tried);
-
-        notices.extend(self.switch.take());
-        notices
+        seen.report(mem::take(&mut self.notices), mem::take(&mut self.switches))
     }
 }
 
@@ -337,7 +335,7 @@ async fn resolve_skipping(
                     selected: Some(selected),
                     generation,
                     notices,
-                    switch: None,
+                    switches: vec![],
                     tried,
                 });
             }
@@ -406,7 +404,9 @@ pub(super) async fn advance(
             }
         };
 
-    attempt.switch = Some(switch_notice(error, selected, attempt.selected.as_ref()));
+    let text = switch_notice(error, selected, attempt.selected.as_ref());
+    attempt.switches = spent.switches.clone();
+    attempt.switches.push(Switch::new(text, selected, error));
 
     Some(attempt)
 }
@@ -747,6 +747,7 @@ fn walk_chain(
                     &mut reasons,
                     Skip::new(
                         entry,
+                        Condition::KeyUnset,
                         format!("{entry}: environment variable {variable} is not set"),
                     ),
                 );
@@ -775,6 +776,7 @@ fn walk_chain(
                         &mut reasons,
                         Skip::new(
                             &selected,
+                            Condition::ModelNotServed,
                             format!(
                                 "{selected} does not serve {model}; only an `api_key` entry \
                                  reaches it"
@@ -790,6 +792,7 @@ fn walk_chain(
                         &mut reasons,
                         Skip::new(
                             &selected,
+                            Condition::Relogin,
                             format!(
                                 "{selected} needs re-login; run `jp provider llm auth login \
                                  openai --name {profile}`"
@@ -800,13 +803,15 @@ fn walk_chain(
                 }
 
                 if let Some((scope, until)) = stored.active_cooldown(model, now) {
-                    skip(&mut skips, &mut reasons, Skip {
-                        cooldown_until: Some(until),
-                        ..Skip::new(
+                    skip(
+                        &mut skips,
+                        &mut reasons,
+                        Skip::cooling(
                             &selected,
+                            until,
                             format!("{selected} cooling down until {until} ({scope})"),
-                        )
-                    });
+                        ),
+                    );
                     continue;
                 }
 

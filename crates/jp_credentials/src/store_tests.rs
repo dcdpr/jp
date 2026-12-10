@@ -294,6 +294,31 @@ fn test_a_family_window_cools_down_only_that_family() {
     assert_eq!(credential.active_cooldown("claude-opus-5-5", now), None);
 }
 
+// Overlapping windows keep the credential out until the last one covering the
+// model expires, whichever scope sorts first.
+#[test]
+fn test_overlapping_cooldowns_report_the_latest_covering_window() {
+    let mut credential = token_credential("sk-a");
+    let now = datetime!(2026-07-03 12:00:00 Z);
+    let five_hour = datetime!(2026-07-03 12:30:00 Z);
+    let seven_day_opus = datetime!(2026-07-05 12:00:00 Z);
+    credential
+        .cooldowns
+        .insert("five_hour".to_owned(), five_hour);
+    credential
+        .cooldowns
+        .insert("seven_day_opus".to_owned(), seven_day_opus);
+
+    assert_eq!(
+        credential.active_cooldown("claude-opus-4-6", now),
+        Some(("seven_day_opus", seven_day_opus))
+    );
+    assert_eq!(
+        credential.active_cooldown("claude-haiku-4-5", now),
+        Some(("five_hour", five_hour))
+    );
+}
+
 #[test]
 fn test_cooldown_until_policy() {
     let now = datetime!(2026-07-03 12:00:00 Z);
