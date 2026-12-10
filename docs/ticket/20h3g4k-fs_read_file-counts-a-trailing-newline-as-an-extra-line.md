@@ -6,13 +6,14 @@
 - **Label**: domain=tooling
 - **Label**: type=bug
 
-`fs_read_file` (`.config/jp/tools/src/fs/read_file.rs`) has two definitions of
-where a file ends:
+`fs_read_file` (`.config/jp/tools/src/fs/read_file.rs`) computes the line count
+in two different ways:
 
 - `count` comes from `contents.split('\n')`, so a file ending in `\n` has an
   empty last segment.
   For `"l1\n…l10\n"` that is 11.
-- `bounds` checks `start_line` against `contents.lines().count()`, which is 10.
+- `resolve_range` checks `start_line` against `contents.lines().count()`, which
+  is 10.
 
 The result on a ten-line file with a trailing newline:
 
@@ -24,7 +25,7 @@ The result on a ten-line file with a trailing newline:
 - A full read prints an empty `11: ` line.
 
 This predates the `ranges` parameter (PR #1450) and applies to both the
-single-range and `ranges` forms, which share `bounds`.
+single-range and `ranges` forms, which share `resolve_range`.
 
 Count lines once, without the empty segment after a final `\n`, and use that
 count for the `start_line` check, its error message, the truncation marker, and
@@ -35,4 +36,4 @@ the rendered lines.
 - [ ] An empty file still reads without error
 - [ ] `test_fs_read_file` and `pads_line_numbers_to_the_widest_across_ranges`
       updated to the new output
-- [ ] A test that reading through the last real line prints no truncation marker
+- [ ] A test that reading through the last line prints no truncation marker

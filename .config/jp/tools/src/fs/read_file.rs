@@ -5,10 +5,10 @@ use serde::Deserialize;
 use super::utils::{authorize, is_suppressed, resolve_workspace_path, suppressed_note};
 use crate::util::{ToolResult, error};
 
-/// A run of lines to read, numbered from 1, inclusive at both ends.
+/// An inclusive 1-based line range to read.
 ///
-/// An unset `start_line` starts at the first line, and an unset `end_line` ends
-/// at the last.
+/// An unset `start_line` defaults to the first line; an unset `end_line`
+/// defaults to the last line.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LineRange {
@@ -50,7 +50,7 @@ pub(crate) async fn fs_read_file(
     let count = lines.len();
 
     let spans = match ranges {
-        None => bounds(
+        None => resolve_range(
             LineRange {
                 start_line,
                 end_line,
@@ -67,28 +67,30 @@ pub(crate) async fn fs_read_file(
             .into_iter()
             .enumerate()
             .map(|(index, range)| {
-                bounds(range, &contents, count).map_err(|msg| format!("`ranges[{index}]`: {msg}"))
+                resolve_range(range, &contents, count)
+                    .map_err(|msg| format!("`ranges[{index}]`: {msg}"))
             })
             .collect(),
     };
     let spans = match spans {
-        Ok(spans) => merge(spans),
+        Ok(spans) => merge_spans(spans),
         Err(msg) => return error(msg),
     };
 
-    // Spans are sorted, so the last one ends furthest down.
+    // Spans are sorted and non-overlapping, so the last span has the highest
+    // end line.
     let last_end = spans.last().map_or(count, |&(_, end)| end);
     let width = last_end.to_string().len();
 
     // Number every line with its absolute position so the model can feed a
     // range straight back to this tool (or to the line-addressed git tools).
     let mut body = vec![];
-    for (index, &(start, end)) in spans.iter().enumerate() {
-        if index > 0 {
+    for (span_index, &(start, end)) in spans.iter().enumerate() {
+        if span_index > 0 {
             body.push(format!("... (skipped to line #{start}) ..."));
         }
-        for (idx, line) in lines.iter().enumerate().take(end).skip(start - 1) {
-            body.push(format!("{num:>width$}: {line}", num = idx + 1));
+        for (line_index, line) in lines.iter().enumerate().take(end).skip(start - 1) {
+            body.push(format!("{num:>width$}: {line}", num = line_index + 1));
         }
     }
 
@@ -105,9 +107,9 @@ pub(crate) async fn fs_read_file(
     .into())
 }
 
-/// Validate `range` against `contents`, which splits into `count` lines, and
-/// resolve its unset ends to the first and last line.
-fn bounds(range: LineRange, contents: &str, count: usize) -> Result<(usize, usize), String> {
+/// Validate `range` against `contents` and resolve omitted bounds to `1` and
+/// `count`.
+fn resolve_range(range: LineRange, contents: &str, count: usize) -> Result<(usize, usize), String> {
     let LineRange {
         start_line,
         end_line,
@@ -131,9 +133,9 @@ fn bounds(range: LineRange, contents: &str, count: usize) -> Result<(usize, usiz
     ))
 }
 
-/// Sort `spans` and join the ones that overlap or touch, so no line is printed
+/// Sort `spans` and merge overlapping or adjacent spans so no line is printed
 /// twice.
-fn merge(mut spans: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+fn merge_spans(mut spans: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     spans.sort_unstable();
 
     let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());

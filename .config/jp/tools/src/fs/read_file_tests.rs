@@ -388,8 +388,8 @@ fn range(start_line: usize, end_line: usize) -> LineRange {
     }
 }
 
-/// Read `file.txt` holding `contents`, returning the content on success and the
-/// message on error.
+/// Write `contents` to a temporary `file.txt`, call `fs_read_file`, and return
+/// its output or error message.
 async fn read(
     contents: &str,
     start_line: Option<usize>,
@@ -437,8 +437,8 @@ async fn reads_several_ranges_in_one_block() {
 
 #[tokio::test]
 async fn sorts_and_merges_overlapping_and_adjacent_ranges() {
-    // `3-3` touches `1-2` and `6-9` overlaps `5-6`, so each pair prints as one
-    // run of lines, with no line printed twice.
+    // `3-3` is adjacent to `1-2` and `6-9` overlaps `5-6`, so each pair merges
+    // into one contiguous range with no line printed twice.
     let ranges = vec![range(5, 6), range(1, 2), range(3, 3), range(6, 9)];
     let out = read(TEN_LINES, None, None, Some(ranges)).await;
 
@@ -484,7 +484,7 @@ async fn refuses_empty_ranges() {
 }
 
 #[tokio::test]
-async fn names_the_invalid_range() {
+async fn reports_index_of_invalid_range() {
     let out = read(TEN_LINES, None, None, Some(vec![range(1, 2), range(0, 3)])).await;
 
     assert_eq!(out, "`ranges[1]`: `start_line` must be greater than 0.");

@@ -17,8 +17,9 @@ command = "just serve-tools {{context}} {{tool}}"
 
 # Reads are independent of each other and have no side effects, so they run
 # unbounded and every failure is reported rather than stopping the rest: a
-# missing file in one operation says nothing about the next. Several parts of
-# the same file are one operation with `ranges`, not several operations.
+# missing file in one operation says nothing about the next. Reading multiple
+# ranges from the same file uses one operation with `ranges` rather than
+# multiple fan-out operations.
 fan_out = true
 
 summary = "Read the contents of a file in the project's local filesystem."
@@ -26,8 +27,8 @@ description = """
 You can use `fs_grep_files` to search for specific patterns in the file
 contents, before reading the entire contents of a specific file using this tool.
 
-To read several parts of one file, pass them all in `ranges` rather than reading
-the file once per part. Overlapping ranges are merged, and a
+To read multiple ranges from one file, pass them in `ranges` rather than calling
+this tool once per range. Overlapping and adjacent ranges are merged, and a
 `... (skipped to line #N) ...` line marks each gap between them.
 """
 
@@ -42,7 +43,7 @@ Read a specific line range:
 {"path": "crates/jp_tool/src/definition.rs", "start_line": 100, "end_line": 150}
 ```
 
-Read several line ranges of one file:
+Read multiple line ranges from one file:
 ```json
 {"path": "crates/jp_tool/src/definition.rs", "ranges": [{"start_line": 1, "end_line": 40}, {"start_line": 100, "end_line": 150}]}
 ```
@@ -68,7 +69,7 @@ summary = "The line number to stop reading at."
 
 [conversation.tools.fs_read_file.parameters.ranges]
 type = "array"
-summary = "Several line ranges to read from the file, in place of `start_line` and `end_line`."
+summary = "One or more line ranges to read from the file, instead of `start_line` and `end_line`."
 
 [conversation.tools.fs_read_file.parameters.ranges.items]
 type = "object"
