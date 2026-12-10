@@ -1280,7 +1280,7 @@ async fn test_describe_tools_reaches_the_llm_tool_list() {
 
     let cfg = build(partial).unwrap();
     let client = jp_mcp::Client::new(IndexMap::new());
-    let defs = tool_definitions(cfg.conversation.tools.iter(), &client, None)
+    let defs = tool_definitions(cfg.conversation.tools.iter(), &client, None, |_| {})
         .await
         .unwrap();
 

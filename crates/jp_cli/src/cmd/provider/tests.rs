@@ -66,7 +66,7 @@ fn token_profile(token: &str, account_id: Option<&str>) -> StoredCredential {
             token: token.to_owned(),
         },
         account_id: account_id.map(str::to_owned),
-        email: account_id.map(|_| "jean@example.com".to_owned()),
+        email: account_id.map(|_| "bart@example.com".to_owned()),
         cooldowns: BTreeMap::new(),
         needs_relogin: false,
         generation: 0,

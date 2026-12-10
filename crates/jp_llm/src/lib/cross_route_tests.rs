@@ -67,6 +67,10 @@ fn recorded_requests(dir: &str, scenario: &str) -> Option<Vec<Value>> {
 ///
 /// A scenario only one route has is skipped: recording is per-suite, so a
 /// half-recorded pair means the fixtures are mid-update.
+///
+/// An HTTP route records a `.yml` cassette and an agent route a `.jsonl` one.
+/// [`request_parity`] reads only `.yml` cassettes, since an agent route's
+/// traffic carries no HTTP request body to compare.
 fn shared_scenarios(api_dir: &str, subscription_dir: &str) -> Vec<String> {
     let names = |dir: &str| -> BTreeSet<String> {
         let Ok(entries) = std::fs::read_dir(jp_test::fixtures_dir().join(dir)) else {
@@ -77,7 +81,9 @@ fn shared_scenarios(api_dir: &str, subscription_dir: &str) -> Vec<String> {
             .flatten()
             .filter_map(|entry| {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                name.strip_suffix(".yml").map(str::to_owned)
+                name.strip_suffix(".yml")
+                    .or_else(|| name.strip_suffix(".jsonl"))
+                    .map(str::to_owned)
             })
             .collect()
     };

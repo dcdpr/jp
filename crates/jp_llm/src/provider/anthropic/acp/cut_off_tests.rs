@@ -65,9 +65,10 @@ use jp_conversation::{
     event::{ChatRequest, ChatResponse, ConversationEvent},
     thread::ThreadBuilder,
 };
+use jp_tool::{ToolDefinition, ToolDocs};
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader},
+    io::{AsyncWriteExt as _, BufReader},
     net::{TcpListener, TcpStream},
     sync::{Notify, broadcast, mpsc},
 };
@@ -76,7 +77,7 @@ use crate::{
     event::{Event, EventPart, FinishReason, ToolCallPart},
     event_builder::EventBuilder,
     provider::anthropic::acp::{
-        cassette::{self, tests::test_support::Recorded},
+        cassette::{self, Framed, tests::test_support::Recorded},
         inspect, model_details, options,
         protocol::SdkNotification,
         rpc::{Handler, Inbound, RpcError},
@@ -92,6 +93,9 @@ use crate::{
         transport::{self, Foreground, NativeArtifact, Spawned, Transport},
     },
     query::{ChatQuery, QueryContext},
+    tests::test_support::{
+        UNREACHABLE_TOOL_HOST, read_http_request as read_request, start_tool_host,
+    },
 };
 
 /// Tool whose call completes before the proxy drops the connection.
@@ -207,36 +211,6 @@ fn query(scenario: &Scenario) -> ChatQuery {
         .into()
 }
 
-/// Read the request line and body of an HTTP/1.1 request, or return `None` on
-/// EOF.
-async fn read_request(stream: &mut BufReader<TcpStream>) -> Option<(String, Vec<u8>)> {
-    let mut first = String::new();
-    let mut body_size = 0_usize;
-    loop {
-        let mut line = String::new();
-        if stream.read_line(&mut line).await.ok()? == 0 {
-            return None;
-        }
-        let line = line.trim_end();
-        if line.is_empty() {
-            break;
-        }
-        if first.is_empty() {
-            first = line.to_owned();
-            continue;
-        }
-        if let Some((name, value)) = line.split_once(':')
-            && name.eq_ignore_ascii_case("content-length")
-        {
-            body_size = value.trim().parse().ok()?;
-        }
-    }
-
-    let mut body = vec![0; body_size];
-    stream.read_exact(&mut body).await.ok()?;
-    Some((first, body))
-}
-
 /// HTTP `CONNECT` forward proxy that can drop all active tunnels on demand.
 ///
 /// Tunnels opened after a `cut` signal are unaffected, allowing subsequent
@@ -324,85 +298,47 @@ async fn tunnel(client: TcpStream, mut cut: broadcast::Receiver<()>, log: Arc<Mu
     }
 }
 
-/// Start a stub MCP Streamable HTTP server for [`LOOKUP`] and [`STORE`] and
-/// return its endpoint URL.
+/// Start a stub MCP server for [`LOOKUP`] and [`STORE`] and return its endpoint
+/// URL.
 async fn tool_server() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let tool = |name: &str, summary: &str, parameters| ToolDefinition {
+        name: name.to_owned(),
+        docs: ToolDocs {
+            summary: Some(summary.to_owned()),
+            ..ToolDocs::default()
+        },
+        parameters,
+    };
+    let tools = [
+        tool(
+            LOOKUP,
+            "Look up the active invoice ID.",
+            json!({"type": "object", "properties": {}}),
+        ),
+        tool(
+            STORE,
+            "Store a text.",
+            json!({
+                "type": "object",
+                "properties": {"text": {"type": "string"}},
+                "required": ["text"],
+            }),
+        ),
+    ];
 
-    tokio::spawn(async move {
-        while let Ok((client, _)) = listener.accept().await {
-            tokio::spawn(serve_tools(client));
-        }
-    });
-
-    url
-}
-
-async fn serve_tools(client: TcpStream) {
-    let mut client = BufReader::new(client);
-    while let Some((_, body)) = read_request(&mut client).await {
-        let response = match serde_json::from_slice::<Value>(&body) {
-            Ok(message) => match answer(&message) {
-                Some(answer) => http("200 OK", &answer.to_string()),
-                // JSON-RPC notifications take an empty 202 response.
-                None => http("202 Accepted", ""),
-            },
-            // Reject non-JSON requests (such as GET requests for a server-sent
-            // event stream).
-            Err(_) => http("405 Method Not Allowed", ""),
-        };
-        if client.write_all(response.as_bytes()).await.is_err() {
-            return;
-        }
-    }
-}
-
-fn http(status: &str, body: &str) -> String {
-    format!(
-        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
-        body.len()
-    )
-}
-
-/// Build a JSON-RPC response for an MCP request, or `None` for a notification.
-fn answer(message: &Value) -> Option<Value> {
-    let id = message.get("id")?;
-    let result = match message["method"].as_str()? {
-        "initialize" => json!({
-            "protocolVersion": message["params"]["protocolVersion"],
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "jp", "version": "0.0.0"},
-        }),
-        "tools/list" => json!({"tools": [
-            {
-                "name": LOOKUP,
-                "description": "Look up the active invoice ID.",
-                "inputSchema": {"type": "object", "properties": {}},
-            },
-            {
-                "name": STORE,
-                "description": "Store a text.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {"text": {"type": "string"}},
-                    "required": ["text"],
-                },
-            },
-        ]}),
-        "tools/call" => {
-            let text = if message["params"]["name"] == LOOKUP {
+    start_tool_host(
+        &tools,
+        Arc::new(|name| {
+            Ok(if name == LOOKUP {
                 "INV-1042"
             } else {
                 "Stored."
-            };
-            json!({"content": [{"type": "text", "text": text}], "isError": false})
-        }
-        // Empty response for `ping` and any other method.
-        _ => json!({}),
-    };
-
-    Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+            }
+            .to_owned())
+        }),
+    )
+    .await
+    .to_string()
 }
 
 struct Probe {
@@ -416,6 +352,9 @@ struct Probe {
     /// Maximum duration to wait for a turn result.
     limit: Duration,
 }
+
+/// The variables that route the adapter's traffic through the probe's proxy.
+const PROXY_VARIABLES: [&str; 4] = ["HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"];
 
 /// Configure a live probe that spawns the installed adapter behind `proxy` with
 /// a local stub tool server, recording into the fixture of `scenario`.
@@ -431,11 +370,12 @@ async fn live(
     // Set both uppercase and lowercase proxy variables on the adapter process
     // and in the session options, since Claude Code checks the lowercase form
     // first.
+    let [https, https_lower, no, no_lower] = PROXY_VARIABLES;
     for (name, value) in [
-        ("HTTPS_PROXY", proxy.url.as_str()),
-        ("https_proxy", proxy.url.as_str()),
-        ("NO_PROXY", LOOPBACK),
-        ("no_proxy", LOOPBACK),
+        (https, proxy.url.as_str()),
+        (https_lower, proxy.url.as_str()),
+        (no, LOOPBACK),
+        (no_lower, LOOPBACK),
     ] {
         launch.command.env(name, value);
         launch.environment.insert(name.to_owned(), value.to_owned());
@@ -460,15 +400,37 @@ async fn live(
 /// Configure a probe that replays the fixture of `scenario` without network or
 /// process I/O.
 fn replayed(prepared: &PreparedRequest, scenario: &Scenario) -> Probe {
+    let script = only_connection(scenario.fixture);
+
     Probe {
-        transport: Box::new(Recorded(only_connection(scenario.fixture))),
-        environment: options::environment(prepared, CachePolicy::Off),
-        tools: "http://127.0.0.1:1/mcp".to_owned(),
+        environment: replay_environment(prepared, &script),
+        transport: Box::new(Recorded(script)),
+        tools: UNREACHABLE_TOOL_HOST.to_owned(),
         cut: broadcast::channel(1).0,
         cut_at: scenario.cut_at,
         quiet: Duration::from_millis(250),
         limit: Duration::from_secs(5),
     }
+}
+
+/// Build the adapter environment for replaying `script`.
+///
+/// Copies the proxy environment variables from the recorded session options so
+/// replay matches the recorded request even without a live proxy.
+fn replay_environment(prepared: &PreparedRequest, script: &[Framed]) -> BTreeMap<String, String> {
+    let mut environment = options::environment(prepared, CachePolicy::Off);
+    let recorded = script.iter().find_map(|frame| {
+        frame
+            .message
+            .pointer("/params/_meta/claudeCode/options/env")
+    });
+    for name in PROXY_VARIABLES {
+        if let Some(value) = recorded.and_then(|env| env[name].as_str()) {
+            environment.insert(name.to_owned(), value.to_owned());
+        }
+    }
+
+    environment
 }
 
 fn excerpt(text: &str) -> String {
@@ -768,9 +730,13 @@ async fn observe(probe: Probe, prepared: PreparedRequest) -> Vec<Value> {
                     peer.request(request).await?;
                 }
 
+                let blocks: Vec<Value> = prompt
+                    .iter()
+                    .map(|text| json!({"type": "text", "text": text}))
+                    .collect();
                 let request: PromptRequest = serde_json::from_value(json!({
                     "sessionId": session.session_id,
-                    "prompt": [{"type": "text", "text": prompt}],
+                    "prompt": blocks,
                 }))
                 .map_err(RpcError::into_internal_error)?;
                 let answer = peer.request(request);
@@ -842,19 +808,20 @@ fn position(turn: &[Value], found: impl Fn(&Value) -> bool) -> Option<usize> {
 async fn driven(scenario: &Scenario) -> Vec<Event> {
     let model = model_details(&"claude-opus-5".parse().unwrap());
     let prepared = PreparedRequest::new(&model, query(scenario)).unwrap();
-    let environment = options::environment(&prepared, CachePolicy::Off);
+    let script = only_connection(scenario.fixture);
+    let environment = replay_environment(&prepared, &script);
     let (sender, mut receiver) = mpsc::channel(64);
     let driver = transport::drive(
         prepared,
         QueryContext {
             root: context().root,
-            mcp_endpoint: Some("http://127.0.0.1:1/mcp".parse().unwrap()),
+            mcp_endpoint: Some(UNREACHABLE_TOOL_HOST.parse().unwrap()),
             invocation: None,
         },
         vec![LOOKUP.to_owned(), STORE.to_owned()],
         environment,
         NativeArtifact::resume(None),
-        Box::new(Recorded(only_connection(scenario.fixture))),
+        Box::new(Recorded(script)),
         sender,
     );
     let collect = async {

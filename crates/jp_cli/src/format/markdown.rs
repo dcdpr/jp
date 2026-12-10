@@ -2,23 +2,72 @@
 //!
 //! [`style_sheet`] maps element colors and attributes from
 //! `style.markdown.elements`; [`display_overrides`] maps marker text and
-//! per-element display modes.
+//! per-element display modes; [`hyperlinks`] maps
+//! `style.markdown.elements.link.hyperlink`.
 
 use jp_config::{
     style::markdown::{
         MarkdownConfig, MarkdownDisplay,
-        elements::{ElementStyleConfig, HeadingMarkersConfig, HeadingStylesConfig, Intensity},
+        elements::{
+            ElementStyleConfig, HeadingMarkersConfig, HeadingStylesConfig, Hyperlink, Intensity,
+        },
     },
     types::color::{Color, ElementColor},
 };
 use jp_md::{
-    display::{DisplayMode, DisplayOverrides, HeadingMarkers},
+    display::{DisplayMode, DisplayOverrides, HeadingMarkers, Hyperlinks},
     style::{
         BlockquoteStyles, CodeBlockStyles, Color as MdColor, ElementColor as MdElementColor,
         HeadingStyles, Intensity as MdIntensity, LinkStyles, MarkdownStyleSheet, Style,
         TableStyles, TaskCheckboxStyles,
     },
+    theme,
 };
+use jp_printer::HyperlinkSupport;
+use jp_term::palette::TerminalPalette;
+use tracing::warn;
+
+/// Value of `style.markdown.theme` that selects a light or dark theme from the
+/// terminal's color scheme.
+const AUTO_THEME: &str = "auto";
+
+/// Resolve the syntax highlighting theme name for `markdown` and `palette`.
+///
+/// An explicit, recognized theme in `style.markdown.theme` is returned as-is.
+/// When `style.markdown.theme` is `auto`, unset, or unrecognized, selects
+/// `style.markdown.theme_light` on a light terminal and
+/// `style.markdown.theme_dark` on a dark terminal (or when `palette` is
+/// `None`).
+/// If the selected light/dark theme is unrecognized, falls back to JP's
+/// built-in default for that scheme.
+/// Unrecognized theme names are logged as warnings.
+pub(crate) fn theme_name(markdown: &MarkdownConfig, palette: Option<TerminalPalette>) -> &str {
+    if let Some(name) = markdown.theme.as_deref()
+        && !name.eq_ignore_ascii_case(AUTO_THEME)
+    {
+        if theme::exists(name) {
+            return name;
+        }
+        warn!(
+            name,
+            "Unknown theme in `style.markdown.theme`, using `auto`."
+        );
+    }
+
+    let light = palette.is_some_and(TerminalPalette::is_light);
+    let (key, name) = if light {
+        ("style.markdown.theme_light", markdown.theme_light.as_str())
+    } else {
+        ("style.markdown.theme_dark", markdown.theme_dark.as_str())
+    };
+    if theme::exists(name) {
+        return name;
+    }
+
+    let fallback = theme::default_name(light);
+    warn!(name, key, fallback, "Unknown theme, using the default.");
+    fallback
+}
 
 /// Convert a `style.markdown.display` value into a [`DisplayMode`].
 pub(crate) const fn display_mode(display: MarkdownDisplay) -> DisplayMode {
@@ -111,6 +160,26 @@ pub(crate) fn display_overrides(markdown: &MarkdownConfig) -> DisplayOverrides {
         code_block: elements.code_block.display.map(display_mode),
         link: elements.link.display.map(display_mode),
         table: elements.table.display.map(display_mode),
+    }
+}
+
+/// Resolve the [`Hyperlinks`] mode from
+/// `style.markdown.elements.link.hyperlink` and stdout's [`HyperlinkSupport`].
+///
+/// An unset `hyperlink` defaults to `auto`.
+/// Non-terminal output always resolves to [`Hyperlinks::Off`] regardless of
+/// configuration, so `osc8` never omits URLs when output is piped or redirected
+/// to a file.
+pub(crate) fn hyperlinks(markdown: &MarkdownConfig, support: HyperlinkSupport) -> Hyperlinks {
+    if support == HyperlinkSupport::NotTerminal {
+        return Hyperlinks::Off;
+    }
+
+    match markdown.elements.link.hyperlink.unwrap_or(Hyperlink::Auto) {
+        Hyperlink::Auto if support == HyperlinkSupport::Recognized => Hyperlinks::ShowUrl,
+        Hyperlink::Auto | Hyperlink::Off => Hyperlinks::Off,
+        Hyperlink::Osc8Safe => Hyperlinks::ShowUrl,
+        Hyperlink::Osc8 => Hyperlinks::HideUrl,
     }
 }
 

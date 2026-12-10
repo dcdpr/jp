@@ -32,8 +32,8 @@ use crate::{
             create_request, map_model, prepare_subscription_request, resolve,
         },
         tests::test_support::{
-            ApiTestRoute, ProviderTestRoute, ProviderTestSupport, first_stored_profile, number_ids,
-            replay_credential_env,
+            ApiTestRoute, ProviderTestRoute, ProviderTestSupport, TestRoute, first_stored_profile,
+            number_ids, replay_credential_env,
         },
     },
     query::ChatQuery,
@@ -123,8 +123,8 @@ impl ProviderTestSupport for OpenaiTestSupport {
         &API_ROUTE
     }
 
-    fn subscription(&self) -> Option<&'static dyn ProviderTestRoute> {
-        Some(&SUBSCRIPTION_ROUTE)
+    fn subscription(&self) -> Option<TestRoute> {
+        Some(TestRoute::Http(&SUBSCRIPTION_ROUTE))
     }
 
     fn assert_rewrite_preserves_meaning(&self, model: &ModelDetails, query: ChatQuery) {

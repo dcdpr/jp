@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { data } from '../loaders/tickets.data.js'
-import { createSortable, isDev, loadBoard, saveBoard } from './board.mjs'
+import { createSortable, editable, loadBoard, saveBoard } from './board.mjs'
 import DocLabelFilter from './DocLabelFilter.vue'
 import DocLabels from './DocLabels.vue'
 import { matchesLabelFilter } from './label-filter.mjs'
@@ -10,6 +10,8 @@ import { problem } from './problem.mjs'
 import { childrenOf, inGroup, progress } from './ticket-tree.mjs'
 import { useLabelFilter } from './use-label-filter.mjs'
 import { useParentFilter } from './use-parent-filter.mjs'
+
+const isDev = editable('ticket')
 
 // The ticket board, which a page renders with `<TicketBoard />`.
 //

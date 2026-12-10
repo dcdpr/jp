@@ -1,0 +1,316 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+{
+  "base_config": {
+    "inherit": false,
+    "config_load_paths": [],
+    "extends": [
+      "config.d/**/*"
+    ],
+    "assistant": {
+      "system_prompt": "You are a helpful assistant.",
+      "system_prompt_sections": {
+        "value": [],
+        "strategy": "replace",
+        "discard_when_merged": false
+      },
+      "instructions": {
+        "value": [],
+        "strategy": "replace",
+        "discard_when_merged": false
+      },
+      "tool_choice": "auto",
+      "model": {
+        "id": {
+          "provider": "anthropic",
+          "name": "test"
+        },
+        "parameters": {
+          "reasoning": "off",
+          "stop_words": []
+        }
+      },
+      "request": {
+        "max_retries": 5,
+        "base_backoff_ms": 1000,
+        "max_backoff_secs": 60,
+        "stream_idle_timeout_secs": 60,
+        "max_response_bytes": 1048576,
+        "cache": true
+      }
+    },
+    "conversation": {
+      "title": {
+        "generate": {
+          "auto": false
+        },
+        "from_heading": true
+      },
+      "turn_summary": {
+        "generate": {
+          "auto": false,
+          "batch_size": 5
+        }
+      },
+      "tools": {
+        "*": {
+          "run": "ask",
+          "result": "allow",
+          "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
+          "style": {
+            "hidden": false,
+            "joins_reasoning": true,
+            "inline_results": {
+              "truncate": {
+                "lines": 10
+              }
+            },
+            "results_file_link": "full",
+            "parameters": "json",
+            "print_stderr": true
+          }
+        }
+      },
+      "compaction": {
+        "rules": {
+          "value": [
+            {
+              "keep_first": "1",
+              "keep_last": "1",
+              "reasoning": "strip",
+              "tool_calls": "strip"
+            }
+          ],
+          "strategy": "replace",
+          "discard_when_merged": false
+        }
+      },
+      "attachments": {
+        "value": [],
+        "strategy": "replace",
+        "discard_when_merged": false
+      },
+      "inquiry": {
+        "on_error": "assistant"
+      },
+      "start_local": false
+    },
+    "style": {
+      "sanitize": "strip",
+      "code": {
+        "color": true,
+        "line_numbers": false,
+        "file_link": "osc8",
+        "copy_link": "off"
+      },
+      "markdown": {
+        "wrap_width": 80,
+        "table_max_column_width": 40,
+        "table_continuation_edge": true,
+        "theme": "auto",
+        "theme_light": "gruvbox-light",
+        "theme_dark": "gruvbox-dark",
+        "hr_style": "line",
+        "display": "source"
+      },
+      "mcp_startup": {
+        "show": true,
+        "delay_secs": 4,
+        "interval_ms": 100,
+        "stderr_rows": "auto"
+      },
+      "reasoning": {
+        "display": "full",
+        "background": 236,
+        "extend_across_tool_calls": true,
+        "window": {
+          "rows": "off",
+          "timer": true
+        }
+      },
+      "streaming": {
+        "progress": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100
+        }
+      },
+      "lock_wait": {
+        "show": true,
+        "delay_secs": 1,
+        "interval_ms": 100,
+        "timeout_secs": 10
+      },
+      "tool_call": {
+        "show": true,
+        "progress": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100,
+          "stderr_rows": "auto"
+        },
+        "preparing": {
+          "show": true,
+          "delay_secs": 3,
+          "interval_ms": 100
+        }
+      },
+      "typewriter": {
+        "text_delay": "3ms",
+        "code_delay": "500us",
+        "max_latency": "0s"
+      }
+    },
+    "interrupt": {
+      "escalation_cooldown_secs": 2,
+      "streaming": {
+        "action": "prompt",
+        "compose_in_editor": false
+      },
+      "tool_call": {
+        "action": "prompt",
+        "compose_in_editor": false
+      }
+    },
+    "editor": {
+      "envs": [
+        "JP_EDITOR",
+        "VISUAL",
+        "EDITOR"
+      ],
+      "inline": {
+        "edit_mode": "emacs"
+      }
+    },
+    "providers": {
+      "llm": {
+        "anthropic": {
+          "auth": [
+            "api_key"
+          ],
+          "acp_config_dirs": {},
+          "api_key_env": "ANTHROPIC_API_KEY",
+          "base_url": "https://api.anthropic.com",
+          "chain_on_max_tokens": true,
+          "beta_headers": []
+        },
+        "cerebras": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "CEREBRAS_API_KEY",
+          "base_url": "https://api.cerebras.ai"
+        },
+        "deepseek": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "DEEPSEEK_API_KEY",
+          "base_url": "https://api.deepseek.com"
+        },
+        "google": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "GEMINI_API_KEY",
+          "base_url": "https://generativelanguage.googleapis.com/v1beta",
+          "silence_allowance_secs": 300
+        },
+        "llamacpp": {
+          "base_url": "http://127.0.0.1:8080"
+        },
+        "ollama": {
+          "base_url": "http://localhost:11434"
+        },
+        "openai": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "OPENAI_API_KEY",
+          "base_url": "https://api.openai.com",
+          "base_url_env": "OPENAI_BASE_URL",
+          "codex_base_url": "https://chatgpt.com/backend-api/codex",
+          "codex_base_url_env": "JP_OPENAI_CODEX_BASE_URL"
+        },
+        "openrouter": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "OPENROUTER_API_KEY",
+          "app_name": "JP",
+          "base_url": "https://openrouter.ai"
+        },
+        "vllm": {
+          "auth": [
+            "api_key"
+          ],
+          "api_key_env": "VLLM_API_KEY",
+          "base_url": "http://127.0.0.1:8000"
+        }
+      }
+    },
+    "plugins": {
+      "command": {
+        "*": {
+          "run": "ask",
+          "shutdown_timeout_secs": 5
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_request",
+      "content": "Look up the weather in Paris and in Tokyo. Call `get_weather` once for each city, with both calls in the same response, before you answer."
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_request",
+      "id": "toolu_01SNmHsEjqo1LwcxmrnxY4nY",
+      "name": "get_weather",
+      "arguments": {
+        "city": "UGFyaXM="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_request",
+      "id": "toolu_01XnEWPd6kMjWYL951RUBNuH",
+      "name": "get_weather",
+      "arguments": {
+        "city": "VG9reW8="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_response",
+      "id": "toolu_01SNmHsEjqo1LwcxmrnxY4nY",
+      "content": "MTggZGVncmVlcyBhbmQgc3Vubnk=",
+      "is_error": false
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "tool_call_response",
+      "id": "toolu_01XnEWPd6kMjWYL951RUBNuH",
+      "content": "MTggZGVncmVlcyBhbmQgc3Vubnk=",
+      "is_error": false
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU2dRWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NES1VwTy9zT2dsbFU5NFlLNnhvTUhoUTRsaTZncGZVYkl5UWFJakRwK2pQY05QR1pmb2c2SngvTlIrTldidmtaYlkxb2VjOURxeXZ5R3FiYURjcEgwYXA0RVUrY2twd1ZESHFvNjVFcW5nWFJtV1AyQUp0M1pKWlVlVXJxaFFJbDJWN2xxejNHRTgwdTNibDgvdVBHMXdvWXkyNW1XYk5JS1BXc3dSaWFiUHk3TFE5ZjA0TndDaUVZZVJ0VHZNRi9sQzRGeUFxdml2WFlvL3dOaVlzUHdKakowdHNpSTA0Z3pnNzlKa1JlNCs2Y0NibmZYcTNxTDRkV3FIN0pEU1JCSGJ0TDNDYVRyNURiVTlxUGJaQ1p1eDJtWnE1MEJRTkg4QlRLVEdpSm9kQzVjakFaUmVzKzdLU3htbmdOZjZrVWRtTmdZTnU5WEVXSTBCSkFFVTBDSEh4VDJ5Q0tFMnhncDZNLytqUVE4WjRuTHBTQm1qMEtmRHRPb21iYkRuUHVnMXhVdlI3R3NGeGFkTlB2VmJYaXB1WUI5V2UwcHh6R2Rsanl2Ujd0YjRBUHdmOU0zbXFmejhZU0lNbXYrMTBvRENFMFQrQThNRHZ4MlpFcDNxcUk4LzlzNzRxZUJWZmdTdWwxTkhHUUlIVjREVy80T2MwcitpTi9kYnFKcHBlRVJ0UHhaYVd1MVR0cTZSSGtvOXdvamJRRUl6NFplQk94QWRGaEw1UU4rNXBZcG03NGtkbktPeVlxQVdTd3VJMTlNQzQ4dVJkalRBQ0tQRTZsdGtlMUNMdUZ2ZVh1Y3VTY3RnTjcvc2laaFlRdlJwSmJ3T2JvR050dGtKemdUdWZOTXlDT0ZNSE5HdFgrdEw1VjhQODR1bk4vRE43ZHVoSXZvRTV3VjNJZGlFcDF3WjhSVGpwU0d3ZlVPZU5tczQ1aWRzSDJmQ1A3K1J2TzN3ZlFnbFRPTWg4Y3lwclZHTFIyaFRmVjRwTm9GdjFsckh5QXVMdHZYRjY3UEQvTkI5dklWMTJRQ09PMkZjTzFBWllrOGVscGNBWCtLSDdSR3VOZHpTSHkvaTRybGx2ZFVjampCTEdOOWZIVVlpYWlwaFArSkFHOTQzZEZlTG1zTXo3UWI4RTRDTktaRVBPSzVvRzVHVEM4MWE4elVKUytiRXk0MVRsTmZ6Qm1vRGEwZEprbngxR1hJWlFUTUlDS2FBdW1ndng2QUdBU1NoeTBuOGJmaXEwRll5MTZpb1pnOTQrN3FETXIzVGV5cUpES0hjTHhmb3V5UjgxMFM0SG5GSHlBQWdRcFk1SDVYb2Y1cjZ3a2tDaGVzMllwR0FFPQ=="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "message": "Paris: 18 degrees and sunny.\nTokyo: 18 degrees and sunny.\n\nThe tool didn't say whether 18 is Celsius or Fahrenheit."
+    }
+  ]
+}

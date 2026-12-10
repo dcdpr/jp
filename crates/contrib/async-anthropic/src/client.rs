@@ -9,7 +9,6 @@ use secrecy::ExposeSecret;
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
-    bearer,
     errors::{
         AnthropicError, ApiError, ApiErrorEnvelope, UnifiedRateLimit, map_deserialization_error,
     },
@@ -54,15 +53,6 @@ pub struct Client {
     base_url: String,
     #[builder(default = default_api_key())]
     api_key: secrecy::SecretString,
-    /// OAuth bearer token for subscription (Claude Pro/Max) accounts.
-    ///
-    /// When set, requests authenticate with `Authorization: Bearer <token>` and
-    /// carry the Claude Code request fingerprint (see [`bearer`]); `api_key` is
-    /// ignored and `x-api-key` is never sent.
-    /// User-configured `beta` values merge after the fingerprint's own beta set
-    /// and can neither remove nor duplicate its entries.
-    #[builder(default)]
-    auth_token: Option<secrecy::SecretString>,
     #[builder(default)]
     version: String,
     #[builder(default)]
@@ -83,7 +73,6 @@ impl Default for Client {
         Self {
             http_client: reqwest::Client::new(),
             api_key: default_api_key(), // Default env?
-            auth_token: None,
             version: "2023-06-01".to_string(),
             beta: None,
             base_url: BASE_URL.to_string(),
@@ -156,12 +145,6 @@ impl Client {
 
         let extras = extras.join(",");
         let extras = (!extras.is_empty()).then_some(extras);
-
-        if let Some(token) = &self.auth_token {
-            // The fingerprint's own betas lead and can be neither removed nor
-            // duplicated by these; see `bearer::merge_betas`.
-            return bearer::headers(token.expose_secret(), &self.version, extras.as_deref());
-        }
 
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert("x-api-key", self.api_key.expose_secret().parse().unwrap());

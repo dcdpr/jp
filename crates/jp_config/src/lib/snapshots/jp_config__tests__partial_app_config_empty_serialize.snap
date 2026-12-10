@@ -136,6 +136,7 @@ PartialAppConfig {
                     cache: None,
                 },
             },
+            on_error: None,
         },
         start_local: None,
         default_id: None,
@@ -153,6 +154,8 @@ PartialAppConfig {
             table_max_column_width: None,
             table_continuation_edge: None,
             theme: None,
+            theme_light: None,
+            theme_dark: None,
             hr_style: None,
             display: None,
             elements: PartialElementsConfig {
@@ -385,6 +388,7 @@ PartialAppConfig {
                 },
                 link: PartialLinkStyleConfig {
                     display: None,
+                    hyperlink: None,
                     label: PartialElementStyleConfig {
                         fg: None,
                         bg: None,
@@ -518,7 +522,6 @@ PartialAppConfig {
             ),
             anthropic: PartialAnthropicConfig {
                 auth: None,
-                subscription_flow: None,
                 acp_config_dirs: None,
                 api_key_env: None,
                 base_url: None,

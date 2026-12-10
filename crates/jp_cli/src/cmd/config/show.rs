@@ -1,7 +1,8 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, iter};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use jp_config::{AppConfig, PartialAppConfig};
+use jp_config::{AppConfig, PartialAppConfig, style::markdown::PartialMarkdownConfig};
+use jp_md::theme::all_theme_names;
 use schematic::PartialConfig as _;
 
 use crate::{Ctx, cli::CommandArgs, cmd::Output};
@@ -51,7 +52,11 @@ impl Show {
         }
 
         if self.themes {
-            ctx.printer.println(list_themes());
+            let defaults = PartialMarkdownConfig::default_values(&())?.unwrap_or_default();
+            ctx.printer.println(list_themes(
+                defaults.theme_light.as_deref(),
+                defaults.theme_dark.as_deref(),
+            ));
             return Ok(());
         }
 
@@ -95,19 +100,31 @@ fn config_skeleton() -> String {
 }
 
 /// Build a human-readable list of available syntax highlighting themes.
-fn list_themes() -> String {
-    let default_name = jp_md::theme::default_theme_name();
+///
+/// `auto` leads the list, since it is the default value of
+/// `style.markdown.theme`, and the themes it picks by default are marked.
+fn list_themes(default_light: Option<&str>, default_dark: Option<&str>) -> String {
+    let is = |default: Option<&str>, name: &str| {
+        default.is_some_and(|default| default.eq_ignore_ascii_case(name))
+    };
 
-    jp_md::theme::all_theme_names()
-        .iter()
-        .map(|t| {
-            let name = t.as_name();
-            if name == default_name {
-                format!("{name} (default)")
-            } else {
-                name.to_string()
-            }
-        })
+    let themes = all_theme_names().iter().map(|theme| {
+        let name = theme.as_name();
+        if is(default_light, name) {
+            format!("{name} (default on a light terminal)")
+        } else if is(default_dark, name) {
+            format!("{name} (default on a dark terminal)")
+        } else {
+            name.to_owned()
+        }
+    });
+
+    iter::once("auto (default)".to_owned())
+        .chain(themes)
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+#[cfg(test)]
+#[path = "show_tests.rs"]
+mod tests;

@@ -218,7 +218,7 @@ on-disk integer:
     {
       "id": "jp-c17864439611",
       "activated_at": "2026-11-05T09:12:00Z",
-      "root": "/Users/jean/Projects/jp.git/ticket-0yh5hqj"
+      "root": "/Users/bartsimpson/Projects/jp.git/ticket-0yh5hqj"
     }
   ]
 }

@@ -6,9 +6,13 @@
 //! It then updates the settings snapshot and checks the site for version skew
 //! ([`problems`]):
 //!
-//! - For each enabled workflow, `jp ticket`, `jp rfd`, and `jp wiki` report the
-//!   site revision embedded in this binary, so the site loaders match the
-//!   formats those plugins write.
+//! - For each enabled workflow whose plugin is installed, `jp ticket`, `jp
+//!   rfd`, and `jp wiki` must report the site revision embedded in this binary,
+//!   so the site loaders match the formats those plugins write.
+//!   Workflows without an installed plugin skip the check and are rendered
+//!   read-only ([`unchecked_workflows`]): the site works with any subset of
+//!   installed plugins, and only allows edits when the corresponding plugin
+//!   passed the revision check.
 //! - Every `jp-vite`-owned file other than the settings snapshot matches the
 //!   embedded copy, so no loader is left over from another release.
 //!
@@ -16,8 +20,9 @@
 //! The error is passed via `JP_VITE_PROBLEM`: the RFD, ticket, and wiki pages
 //! display it in place of their content, and the dev server refuses write
 //! requests.
-//! Writes are accepted only under `JP_VITE_SERVE`, which names the workspace
-//! root the middleware runs `jp` in.
+//! Writes are accepted only when `JP_VITE_SERVE` is set (naming the workspace
+//! root where the middleware runs `jp`), and are rejected for any workflow
+//! listed in `JP_VITE_UNCHECKED`.
 //!
 //! While the site runs, `serve` polls the host for configuration changes every
 //! [`POLL`] and rewrites the snapshot when the relevant settings change, so a
@@ -26,6 +31,8 @@
 //! dirty-file checks `sync` performs before overwriting a file.
 
 use std::{
+    env::{self, consts::EXE_SUFFIX},
+    ffi::OsStr,
     fmt, fs,
     io::{self, BufRead, BufReader, Read, Write},
     process::{Child, Command, ExitStatus, Stdio},
@@ -34,7 +41,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use camino::Utf8Path;
+use camino::{Utf8Path, Utf8PathBuf};
 use jp_plugin::{
     message::{HostToPlugin, PluginToHost, ReadConfigRequest},
     stdio::{self, print_to, send},
@@ -59,6 +66,10 @@ const TICK: Duration = Duration::from_millis(200);
 /// Where `cargo install` finds the plugins.
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
+/// Relative path under JP's user data directory where command plugins are
+/// installed.
+const PLUGIN_DIR: &str = "plugins/command";
+
 /// CLI flags for `jp vite serve`.
 pub(crate) struct Flags {
     /// Install the site's dependencies without network access.
@@ -71,6 +82,8 @@ pub(crate) struct Flags {
 /// Run the dev server for the project at `root` until the host sends a shutdown
 /// message or the server exits.
 ///
+/// `plugin_dirs` lists the directories searched for plugin binaries (see
+/// [`plugin_dirs`]).
 /// Spawns a background reader on `stdin` so host messages are received while
 /// dependencies install and the server runs.
 /// All messages to the host are written to `stdout` on the current thread.
@@ -80,6 +93,7 @@ pub(crate) fn serve<R, W>(
     root: &Utf8Path,
     options: &Options,
     config: &Value,
+    plugin_dirs: &[Utf8PathBuf],
     flags: &Flags,
 ) -> Result<(), String>
 where
@@ -100,15 +114,9 @@ where
     }
 
     let remote = git::remote(root);
-    let (mut settings, problem) = prepare(stdout, root, options, config, &remote)?;
+    let (mut settings, checks) = prepare(stdout, root, options, config, &remote, plugin_dirs)?;
 
-    let mut child = start(
-        root,
-        &site_dir,
-        &flags.vitepress,
-        problem.as_deref(),
-        &events,
-    )?;
+    let mut child = start(root, &site_dir, &flags.vitepress, &checks, &events)?;
 
     let mut last_read = Instant::now();
     let mut reading = false;
@@ -176,31 +184,23 @@ where
     }
 }
 
-/// Bring the snapshot up to date and check the site, telling the user what was
-/// found.
-///
-/// Returns the settings, and the problem the site has to show, if any.
+/// Update the settings snapshot, run preflight checks, and report any findings
+/// to the user.
 fn prepare(
     stdout: &mut impl Write,
     root: &Utf8Path,
     options: &Options,
     config: &Value,
     remote: &git::Remote,
-) -> Result<(Settings, Option<String>), String> {
+    plugin_dirs: &[Utf8PathBuf],
+) -> Result<(Settings, Checks), String> {
     let settings = snapshot(root, options, config, remote)?;
     if let Some(note) = write_snapshot(root, &settings, None)? {
         print_to(stdout, &note, "chrome")?;
     }
 
     let changes = sync::plan(root, site::owned(&settings), &site::owned_dir(&settings))?;
-    let revisions = Revisions {
-        rfd: settings.rfd.as_ref().map(|_| ask_revision(root, "rfd")),
-        ticket: settings
-            .ticket
-            .as_ref()
-            .map(|_| ask_revision(root, "ticket")),
-        wiki: settings.wiki.as_ref().map(|_| ask_revision(root, "wiki")),
-    };
+    let revisions = query_revisions(&settings, plugin_dirs, |plugin| ask_revision(root, plugin));
 
     let problem = problems(&changes, &site::settings_path(&settings), &revisions);
     if let Some(problem) = &problem {
@@ -214,7 +214,21 @@ fn prepare(
         )?;
     }
 
-    Ok((settings, problem))
+    let unchecked = unchecked_workflows(&settings, &revisions);
+    if let Some(note) = unchecked_note(&unchecked) {
+        print_to(stdout, &note, "chrome")?;
+    }
+
+    Ok((settings, Checks { problem, unchecked }))
+}
+
+/// Results of the preflight checks run before starting the dev server.
+struct Checks {
+    /// Blocking version-skew or stale-file error message, if any.
+    problem: Option<String>,
+
+    /// Enabled workflows whose plugins are not installed, rendered read-only.
+    unchecked: Vec<&'static str>,
 }
 
 /// Write the settings a reloaded configuration gives, when they changed,
@@ -315,7 +329,7 @@ fn start(
     root: &Utf8Path,
     site_dir: &Utf8Path,
     vitepress: &[String],
-    problem: Option<&str>,
+    checks: &Checks,
     events: &Sender<Event>,
 ) -> Result<Child, String> {
     let runner = runner(site_dir);
@@ -327,11 +341,15 @@ fn start(
         .current_dir(site_dir)
         .env("JP_VITE_SERVE", root.as_str())
         .env_remove("JP_VITE_PROBLEM")
+        .env_remove("JP_VITE_UNCHECKED")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(problem) = problem {
+    if let Some(problem) = &checks.problem {
         command.env("JP_VITE_PROBLEM", problem);
+    }
+    if !checks.unchecked.is_empty() {
+        command.env("JP_VITE_UNCHECKED", checks.unchecked.join(","));
     }
 
     let mut child = command
@@ -786,13 +804,168 @@ pub(crate) struct Revisions {
     pub wiki: Option<Result<String, String>>,
 }
 
-/// Ask `jp <plugin> --version` what it prints.
+/// Query the site revision of each enabled workflow's plugin via `ask`,
+/// skipping plugins that have no executable in `plugin_dirs`.
 ///
-/// Run where the host runs, with no terminal, so a plugin that needs approval
-/// is refused rather than asked about.
+/// Missing plugins are skipped rather than invoked so `jp` does not fail or
+/// trigger a download; those workflows are rendered read-only
+/// ([`unchecked_workflows`]).
+fn query_revisions(
+    settings: &Settings,
+    plugin_dirs: &[Utf8PathBuf],
+    ask: impl Fn(&str) -> Result<String, String>,
+) -> Revisions {
+    let revision = |has_workflow: bool, plugin: &str| {
+        (has_workflow && is_plugin_installed(plugin, plugin_dirs)).then(|| ask(plugin))
+    };
+
+    Revisions {
+        rfd: revision(settings.rfd.is_some(), "rfd"),
+        ticket: revision(settings.ticket.is_some(), "ticket"),
+        wiki: revision(settings.wiki.is_some(), "wiki"),
+    }
+}
+
+/// Return enabled workflows whose plugin was not checked because it is not
+/// installed.
+///
+/// The site renders these workflows read-only because no verified plugin is
+/// available to write edits.
+pub(crate) fn unchecked_workflows(settings: &Settings, revisions: &Revisions) -> Vec<&'static str> {
+    [
+        ("rfd", settings.rfd.is_some(), &revisions.rfd),
+        ("ticket", settings.ticket.is_some(), &revisions.ticket),
+        ("wiki", settings.wiki.is_some(), &revisions.wiki),
+    ]
+    .into_iter()
+    .filter(|(_, has_workflow, reported)| *has_workflow && reported.is_none())
+    .map(|(plugin, ..)| plugin)
+    .collect()
+}
+
+/// Format the startup notice listing read-only workflows whose plugins are
+/// missing.
+pub(crate) fn unchecked_note(unchecked: &[&str]) -> Option<String> {
+    if unchecked.is_empty() {
+        return None;
+    }
+
+    let commands: Vec<String> = unchecked
+        .iter()
+        .map(|plugin| format!("`jp {plugin}`"))
+        .collect();
+    let kinds: Vec<String> = unchecked
+        .iter()
+        .map(|plugin| document_label(plugin).to_owned())
+        .collect();
+    let verb = if unchecked.len() == 1 {
+        "is not"
+    } else {
+        "are not"
+    };
+
+    Some(format!(
+        "{} {verb} installed, so {} are read-only. To enable editing, install the plugins from \
+         the same JP revision and restart `jp vite serve`:\n  {}\n",
+        format_list(&commands),
+        format_list(&kinds),
+        install_command()
+    ))
+}
+
+/// Return the plural display name for the documents managed by `plugin`.
+fn document_label(plugin: &str) -> &'static str {
+    match plugin {
+        "rfd" => "RFDs",
+        "ticket" => "tickets",
+        _ => "wiki pages",
+    }
+}
+
+/// Join `items` as an English list: `a`, `a and b`, or `a, b, and c`.
+fn format_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
+/// Return the directories `jp` searches for plugin binaries: the plugin install
+/// directory under `user_data`, followed by each non-empty entry in `path`
+/// (`PATH`).
+///
+/// Relative `PATH` entries are resolved against `root` (the working directory
+/// used when spawning `jp` subprocesses).
+/// Empty entries are skipped.
+pub(crate) fn plugin_dirs(
+    user_data: Option<&Utf8Path>,
+    path: &OsStr,
+    root: &Utf8Path,
+) -> Vec<Utf8PathBuf> {
+    let on_path = env::split_paths(path)
+        .filter_map(|dir| Utf8PathBuf::from_path_buf(dir).ok())
+        .filter(|dir| !dir.as_str().is_empty())
+        .map(|dir| {
+            if dir.is_absolute() {
+                dir
+            } else {
+                root.join(dir)
+            }
+        });
+
+    user_data
+        .map(|dir| dir.join(PLUGIN_DIR))
+        .into_iter()
+        .chain(on_path)
+        .collect()
+}
+
+/// Return `true` if any directory in `dirs` contains an executable
+/// `jp-<plugin>` binary.
+pub(crate) fn is_plugin_installed(plugin: &str, dirs: &[Utf8PathBuf]) -> bool {
+    let binary = format!("jp-{plugin}{EXE_SUFFIX}");
+
+    dirs.iter().any(|dir| is_executable(&dir.join(&binary)))
+}
+
+/// Return `true` if `path` is a regular file with execute permissions.
+///
+/// `jp` skips non-executable files when resolving plugins, so they do not count
+/// as installed.
+fn is_executable(path: &Utf8Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+
+    if !meta.is_file() {
+        return false;
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        // Owner, group, and other execute permission bits.
+        const EXECUTE: u32 = 0o111;
+
+        meta.permissions().mode() & EXECUTE != 0
+    }
+
+    #[cfg(not(unix))]
+    true
+}
+
+/// Run `jp <plugin> --version` in `root` and return its stdout.
+///
+/// Runs non-interactively with `JP_NO_PLUGIN_DOWNLOAD=1` so unapproved plugins
+/// fail instead of prompting and missing plugins fail instead of triggering a
+/// download.
 fn ask_revision(root: &Utf8Path, plugin: &str) -> Result<String, String> {
     let output = Command::new("jp")
         .args(["--no-interactive", plugin, "--version"])
+        .env("JP_NO_PLUGIN_DOWNLOAD", "1")
         .current_dir(root)
         .stdin(Stdio::null())
         .output()
@@ -864,10 +1037,15 @@ pub(crate) fn problems(
     (!problems.is_empty()).then(|| problems.join("\n\n"))
 }
 
+/// Return the `cargo install` command to install all site plugins from a single
+/// JP revision.
+fn install_command() -> String {
+    format!("cargo install --git {REPOSITORY} --rev <rev> jp-ticket jp-rfd jp-wiki jp-vite")
+}
+
 /// Why the site may misread what `jp <plugin>` writes, given what it reported.
 fn revision_problem(plugin: &str, kind: &str, reported: &Result<String, String>) -> Option<String> {
-    let install =
-        format!("cargo install --git {REPOSITORY} --rev <rev> jp-ticket jp-rfd jp-wiki jp-vite");
+    let install = install_command();
 
     let output = match reported {
         Ok(output) => output,

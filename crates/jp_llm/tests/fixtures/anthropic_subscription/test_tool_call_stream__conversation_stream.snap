@@ -93,6 +93,9 @@ expression: v
         "strategy": "replace",
         "discard_when_merged": false
       },
+      "inquiry": {
+        "on_error": "assistant"
+      },
       "start_local": false
     },
     "style": {
@@ -107,7 +110,9 @@ expression: v
         "wrap_width": 80,
         "table_max_column_width": 40,
         "table_continuation_edge": true,
-        "theme": "gruvbox-dark",
+        "theme": "auto",
+        "theme_light": "gruvbox-light",
+        "theme_dark": "gruvbox-dark",
         "hr_style": "line",
         "display": "source"
       },
@@ -186,7 +191,6 @@ expression: v
           "auth": [
             "api_key"
           ],
-          "subscription_flow": "acp",
           "acp_config_dirs": {},
           "api_key_env": "ANTHROPIC_API_KEY",
           "base_url": "https://api.anthropic.com",
@@ -264,54 +268,33 @@ expression: v
       "content": "Please run the tool, providing whatever arguments you want."
     },
     {
-      "type": "config_delta",
       "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "claude-haiku-4-5"
-            }
-          }
-        }
+      "type": "chat_response",
+      "reasoning": "",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU2pnWUtFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NEUDNMVlJMdDB3WEUxYTRZcWhvTUp0UXcvSXBST1dGaFUrYXJJakI3R0F1cVVnMVlsQ0JjL3JxaGIyREJTV2VmTFlUOXEwNEZoTVZjNk1SOGUyRGp0czZ1YXV2QVowd2RNKytKRXVBcXF3WE9zK3ErWDdvOVZtWVdMVnp4QUJIdzJ5SUV0em1ZM0JDclFodXVsbWVPVkdENmNyN3BvdUJSbXByU3pIdjgySnFpV0VCOTBxbUZwRHllcElvRm84RUlvSjBiTTIySGcvZk80aWNjbG1wOStMUC91QW1PNCttdldFc1FSUTcyaWxoNlNEZnVlbUp4Q1BUSWpONzBhTTkvYlRONE4xTzlVKzBoVmExdXhEVWR3bUw3OGNoUFdCZ2hSTFM4YWVTemdDQ0Y2T0trbi9UWGJmM3ljelZva01MRWUySEpjdExCWkdha0w5cS85MVlOQkt6Sk9CV1dEUEhBcW13cG9BU1h2Wm1zQVlvcHlrd096b1VyODBQUkNzS0FCOVBxN0RTK2tJRm1ZOVgrZzhsblpiWktBVDR2N1NuTCtUR2xRU1V5YkZySTViNXdZajE0WjZ6dmtQRlpRV3dEWW1ibFJPMlp0bHR3VVJzOTRIbXhPMXFKbG1xbVV5L2xtZGxHd1VRbGxESEdYVWFhS3ZxaDJOM0kzY2xOYXpVcjNsWWVTRHRUOHd6dllpK0JGamZsODU4dFYwNFBGL21rbG5NTGtHY0k0Qy84TXpXS3ZrUGIxVlpOSGd0Z1hvR2RYOVlSRXEyUDlJaFk5dUtQSFVHdW1lREQzU05KbWVsU1dqcldzeVhGV1VraVlieStFUXAyQTFDbGFoWThnMEtqdDlldmplS1NsNElPaU9mdVVldm0rN1NsTGhiQ2t0WWZwbFJVSHVWY0t2N29PZURSbEg4QnIyMS9kb0p6OGFENTI1b1VJa0NkYVhLa1I5dXBJeklqRElpYmIxMy9yaStUeHV4eVA2NFhheWFMS3lIS0pMTVBQcWlrMG1idDQ5ZWc4NGNQK3NWMU43MXBzUkUrb3pwY29QWkVRM3VCRkVMVVQzOGpBR2IxTU84US9sVnM1VUpValdseUlYK3hvdHpwNXJhcS92djZaclAvUGNRVlFrUWc5MldnL1VnMG1KSU9GaHpkQWFFN1JCT1k4QjcvaVhsckQrckJmWDg0cmZxa0dYcDdjU1RrQUh3MTlpYUhBNXpKdDZCbElZRHNZNDh3WEt3Z1lvZlFFUG16bHMyV00yVUNwVGRRU29aMUNmWTFvSU5WeUNVbkUycDd1c2VhdkZYYUx1dW1peWE4TVNRZUxUYzhFNUhQbW1ucXd6aU9jTnEzTFlqeHl4Z0I="
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_011rfvRMuKqw6jhp34Xt1MbK",
+      "id": "toolu_019g7PgbxG9uTm2GCwuhT4K9",
       "name": "run_me",
       "arguments": {
-        "bar": "Zm9v",
-        "foo": "Zm9v"
-      }
-    },
-    {
-      "type": "config_delta",
-      "timestamp": "2020-01-01 00:00:00.0",
-      "delta": {
-        "assistant": {
-          "model": {
-            "id": {
-              "provider": "anthropic",
-              "name": "test"
-            }
-          }
-        }
+        "bar": "Zm9v"
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_011rfvRMuKqw6jhp34Xt1MbK",
+      "id": "toolu_019g7PgbxG9uTm2GCwuhT4K9",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Great! The tool ran successfully with the arguments `bar: \"foo\"` and `foo: \"foo\"`, and it returned `\"working!\"`."
+      "message": "I ran the tool with `bar=\"foo\"`, and it returned \"working!\""
     }
   ]
 }

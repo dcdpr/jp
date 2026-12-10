@@ -4,224 +4,166 @@ expression: v
 ---
 [
     [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         Part {
             index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {
+                "anthropic_thinking_signature": String("CAQSlQYKEAgUGAI4AUIIdGhpbmtpbmcSDAlS+B4RG1W1JnizxhoM5cSWsKfBbH4uaWPKIjDevGGe3IFThBmbUmAa9wHFFKdlCO0DSXoDoA+H9Rf1zcnh0rg6+G81h2zOdhcP6rwqsgXz62580JZnsN8HBeQxCrhdahYRBNL9N5v5k15lBGuEdfvm1k/RdfCJOC5QROxshCTGLwzJwVBcClDA9hMSEOvHEBWeCZ4yfcYX+kf65kYuXnJvqgc9FSbu82E+rlqpH3isR61GkyQdcp2CftcKfFv0BtpBhBJwQ8uHIsGZudj9wv22p62U9xVWqfr4VjsCIrPicpF3F/9ewykHN7oFmVvky2DQP1BYOkyzofyiSKTiZ+vZd+vqy6dW+k9LzBYjUiOkM7LlXWkGkmvjJPuxwx7DFlsWQFIyhMP1yYIzXldKyMvWRMCzf/WTUWUWaCPIT0MNDeype5bZcp4KqwfEOE59NjQ6GTKhJby6/BTWc1MGYeF4pj1C+9/zJCnvuKX404AB2/uVzlw/KShgLdkRr0HgsAep7DlPXH2JmH1oapCFhoywqdEVqyFsCQQg1lfIkugZ4sGzC6Z2lfxu/cA3JfDGOS/yvSD5TnN+WisSC6O76ugU87lKgL5oeRhc/CDNDjoF2XOP+pSIOVxDxmZPIB3ehiZiGl0j5JWWZUPilYr6slHPU15AdIeFM1YXsqO4s/vyqdi2AdLmriqzyFdhASHmvQuKdX4dmEUWvLWQ58fB/mW2LdjHhUMgMVWBTlwAS719m48PP0++6JLwp8tTdrCSHoTIr8orSFc/WjTRM/5ns93oiNSf60ebkf/SEbucFQWaguXw5V2IFqqFjfE802mNudxZmLs8zFXLXWGFO+rMh9zsixcBFZn6LaV9duZmh3i3cqEIqyBCdcQkdVt6EwZk1F9MUzNv72OUeU8LRT8vdLIAgBmhlmAfidkZ7xK7lisbMeDDWv+q7vNwXgSFEbzNvoMZnXLODxQ++sC+f2S640Mf4BGdKBItn+bH0MW1gWH2573evHzAltNfHHbY6hsgbL0YAQ=="),
+            },
+        },
+        KeepAlive,
+        Flush {
+            index: 0,
+            metadata: {},
+        },
+        ToolCallPending {
+            id: "toolu_017sLiLUy91vHgPJSbQqmavj",
+            name: "run_me",
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01Tzv38DTh5ZUc7fU1R3cKxQ",
+                    id: "toolu_017sLiLUy91vHgPJSbQqmavj",
                     name: "run_me",
                     decoding: None,
                 },
             ),
             metadata: {},
         },
-        KeepAlive,
         Part {
-            index: 0,
+            index: 2,
             part: ToolCall(
                 ArgumentChunk(
-                    "",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: ToolCall(
-                ArgumentChunk(
-                    "{\"bar\":",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: ToolCall(
-                ArgumentChunk(
-                    " \"foo\"",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: ToolCall(
-                ArgumentChunk(
-                    ", \"foo\"",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: ToolCall(
-                ArgumentChunk(
-                    ": \"foo\"}",
+                    "{\"bar\":\"foo\"}",
                 ),
             ),
             metadata: {},
         },
         Flush {
-            index: 0,
+            index: 2,
             metadata: {},
         },
         Finished(
             Completed,
         ),
-    ],
-    [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                "Great",
+                "I ran the t",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                "! The tool ran",
+                "ool with `bar: \"fo",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                " successfully. I",
+                "o\"`, le",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                " called",
+                "aving `foo` at its",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                " the `",
+                " default. It returned \"working!",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 3,
             part: Message(
-                "run_me`",
+                "\".",
             ),
             metadata: {},
         },
-        Part {
-            index: 0,
-            part: Message(
-                " function with two",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " parameters",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                ":\n-",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " `bar`: \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "foo\"\n-",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " `foo`: \"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "foo\"\n\nAnd",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " it returned the result",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                ":",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " \"working!\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "\n\nIs",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " there anything specific you",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "'d like me to",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " do with this tool",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "?",
-            ),
-            metadata: {},
-        },
+        KeepAlive,
+        KeepAlive,
         Flush {
-            index: 0,
+            index: 3,
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         Finished(
             Completed,
         ),

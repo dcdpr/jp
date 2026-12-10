@@ -23,7 +23,9 @@ use jp_config::{
     AppConfig, Config as _, PartialAppConfig,
     assistant::{
         PartialAssistantConfig,
+        instructions::InstructionsConfig,
         request::{CachePolicy, MaxResponseBytes, PartialRequestConfig},
+        sections::SectionConfig,
     },
     conversation::tool::{
         CommandConfigOrString, PartialToolConfig, QuestionConfig, QuestionTarget, RunMode,
@@ -1260,6 +1262,79 @@ async fn a_client_stop_taken_between_phases_ends_the_turn_as_stopped() {
         1,
         "the request was appended before the stop was taken"
     );
+}
+
+/// A turn with tools enabled sends only the configured sections to the
+/// provider, so enabling or disabling tools does not change the request's
+/// system content.
+#[tokio::test]
+async fn a_turn_that_offers_a_tool_sends_only_the_configured_sections() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+
+    let mut config = AppConfig::new_test();
+    config.assistant.system_prompt_sections = vec![];
+    config.assistant.instructions = vec![
+        InstructionsConfig::default()
+            .with_title("Configured")
+            .with_item("item"),
+    ];
+    let mut workspace = Workspace::in_memory(root);
+    let lock = workspace
+        .create_and_lock_conversation(Conversation::default(), config.clone().into(), None)
+        .unwrap();
+
+    let (provider, requests) = MockProvider::with_message("ok").capturing_requests();
+    let provider: Arc<dyn DynProvider> = Arc::new(provider);
+    let model = provider
+        .model_details(&"test-model".parse().unwrap())
+        .await
+        .unwrap();
+    let tools = vec![ToolDefinition {
+        name: "describe_tools".into(),
+        docs: ToolDocs::default(),
+        parameters: json!({ "type": "object", "properties": {} }),
+    }];
+
+    let router = detached_router();
+    let (_client, interrupts) = TurnInterrupts::channel();
+
+    run_turn_loop(
+        Arc::clone(&provider),
+        &model,
+        &config,
+        &router,
+        Utf8Path::new("/tmp"),
+        InvocationContext::default(),
+        false, // interactive
+        &[],
+        &lock,
+        ToolChoice::Auto,
+        &tools,
+        Arc::new(Printer::sink()),
+        Arc::new(MockPromptBackend::new()),
+        ToolCoordinator::new(config.conversation.tools.clone(), empty_executor_source()),
+        ChatRequest::from("Hello"),
+        PendingStreamTrim::default(),
+        router.turn_interrupt(),
+        interrupts,
+    )
+    .await
+    .unwrap();
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    let tool_names: Vec<_> = requests[0].tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(tool_names, ["describe_tools"]);
+    let sections: Vec<_> = requests[0]
+        .thread
+        .sections
+        .iter()
+        .map(SectionConfig::render)
+        .collect();
+    assert_eq!(sections, [
+        "<instruction title=\"Configured\">\n- item\n</instruction>"
+    ]);
 }
 
 #[tokio::test]
@@ -8140,7 +8215,6 @@ async fn inquiry_ceiling_honors_the_global_inquiry_override() {
         vec![],
         NoticeSink::new(|_| {}),
     )
-    .await
     .expect("the inquiry backend builds");
 
     assert_eq!(
@@ -8180,7 +8254,6 @@ async fn inquiry_ceiling_survives_a_sibling_only_request_override() {
         vec![],
         NoticeSink::new(|_| {}),
     )
-    .await
     .expect("the inquiry backend builds");
 
     assert_eq!(
@@ -8218,7 +8291,6 @@ async fn inquiry_ceiling_can_be_disabled_independently() {
         vec![],
         NoticeSink::new(|_| {}),
     )
-    .await
     .expect("the inquiry backend builds");
 
     assert_eq!(
@@ -8268,7 +8340,6 @@ async fn inquiry_ceiling_honors_the_per_question_override() {
         vec![],
         NoticeSink::new(|_| {}),
     )
-    .await
     .expect("the inquiry backend builds");
 
     assert_eq!(
@@ -8288,6 +8359,107 @@ async fn inquiry_ceiling_honors_the_per_question_override() {
         Some(4096),
         "an unset per-question ceiling falls back to the global inquiry value"
     );
+}
+
+/// A provider that counts its model lookups and answers every request with
+/// `{"answer": true}`.
+#[derive(Debug, Default)]
+struct LookupCountingProvider {
+    lookups: AtomicUsize,
+}
+
+impl jp_llm::Provider for LookupCountingProvider {
+    async fn model_details(&self, name: &id::Name) -> Result<ModelDetails, LlmError> {
+        self.lookups.fetch_add(1, Ordering::SeqCst);
+        Ok(ModelDetails::empty(id::ModelIdConfig {
+            provider: ProviderId::Test,
+            name: name.clone(),
+        }))
+    }
+
+    async fn models(&self) -> Result<Vec<ModelDetails>, LlmError> {
+        Ok(vec![])
+    }
+
+    async fn chat_completion_stream(
+        &self,
+        _model: &ModelDetails,
+        _query: ChatQuery,
+    ) -> Result<EventStream, LlmError> {
+        let events = vec![
+            Event::structured(0, r#"{"answer":true}"#),
+            Event::flush(0),
+            Event::Finished(FinishReason::Completed),
+        ];
+        Ok(Box::pin(stream::iter(events.into_iter().map(Ok))))
+    }
+}
+
+/// Inquiry models are resolved lazily on first use and cached per turn, while
+/// questions targeting the main model reuse the turn's existing details.
+#[tokio::test]
+async fn inquiry_models_are_looked_up_on_first_use() {
+    let mut config = AppConfig::new_test();
+    // A question that missed the main model's details would otherwise reach
+    // them anyway, through the fallback.
+    config.conversation.inquiry.on_error = InquiryOnError::Fail;
+    // The main model and the questions' model share the test provider, which
+    // counts lookups. `AppConfig::new_test()` is already resolved, so both the
+    // primary and inquiry IDs are set.
+    let main = id::ModelIdOrAliasConfig::Id(inquiry_mock_model().id);
+    config.assistant.model.id = main.clone().into();
+    config.conversation.inquiry.assistant.model.id = main.into();
+    let main_model = config.assistant.model.id.resolved().unwrap().to_string();
+    let mut tool = inquiry_tool_config(&[]);
+    for (question, model) in [
+        ("confirm", "test/question-model"),
+        ("other", "test/question-model"),
+        ("main", main_model.as_str()),
+    ] {
+        let mut per_question = PartialAssistantConfig::default();
+        per_question.model.id = model.into();
+        tool.questions.insert(question.to_string(), QuestionConfig {
+            target: QuestionTarget::Assistant(Box::new(per_question)),
+            answer: None,
+        });
+    }
+    config
+        .conversation
+        .tools
+        .insert("inquiry_tool".to_string(), tool);
+
+    let provider = Arc::new(LookupCountingProvider::default());
+    let backend = build_inquiry_backend(
+        &config,
+        vec![],
+        inquiry_mock_model(),
+        provider.clone(),
+        vec![],
+        NoticeSink::new(|_| {}),
+    )
+    .expect("the inquiry backend builds");
+
+    assert_eq!(
+        provider.lookups.load(Ordering::SeqCst),
+        0,
+        "building the backend looked up a model"
+    );
+
+    for question in ["confirm", "confirm", "other", "main"] {
+        let answer = backend
+            .inquire(
+                jp_conversation::ConversationStream::new_test().with_turn("Modify file X"),
+                &format!("call.{question}.1"),
+                "inquiry_tool",
+                &Question::boolean(question, "Continue?").unwrap(),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(answer, json!(true));
+    }
+
+    assert_eq!(provider.lookups.load(Ordering::SeqCst), 1);
 }
 
 /// Tool has one boolean question with `QuestionTarget::Assistant`.
@@ -9865,100 +10037,6 @@ async fn test_inquiry_failure_marks_tool_as_error() {
     .await;
 
     assert!(test_result.is_ok(), "Test timed out");
-}
-
-/// A misconfigured inquiry model override must be attributed to the override:
-/// the underlying cause (e.g. a missing API key environment variable) is
-/// otherwise indistinguishable from a main-model failure and points the user at
-/// the wrong config.
-#[test]
-fn inquiry_model_override_error_names_the_override() {
-    let error = Error::InquiryModelOverride {
-        model: "openrouter/foo/bar".to_owned(),
-        source: Box::new(LlmError::MissingEnv("OPENROUTER_API_KEY".to_owned())),
-    };
-
-    // The variant names the override and keeps the cause chain intact.
-    assert_eq!(
-        error.to_string(),
-        "Inquiry model override 'openrouter/foo/bar' is unusable"
-    );
-    assert_eq!(
-        std::error::Error::source(&error)
-            .expect("source")
-            .to_string(),
-        "Missing environment variable: OPENROUTER_API_KEY"
-    );
-
-    // The user-facing rendering carries the override's model id, the
-    // underlying cause, and an actionable suggestion.
-    let rendered = cmd::Error::from(error).to_string();
-    assert!(
-        rendered.contains("Inquiry model override is unusable"),
-        "missing attribution: {rendered}"
-    );
-    assert!(
-        rendered.contains("openrouter/foo/bar"),
-        "missing model id: {rendered}"
-    );
-    assert!(
-        rendered.contains("OPENROUTER_API_KEY"),
-        "missing cause: {rendered}"
-    );
-    assert!(
-        rendered.contains("conversation.inquiry.assistant.model"),
-        "missing suggestion: {rendered}"
-    );
-}
-
-/// A misconfigured per-question inquiry model override must be attributed to
-/// the specific tool question: like the global override, the underlying cause
-/// (e.g. a missing API key environment variable) is otherwise indistinguishable
-/// from a main-model failure and points the user at the wrong config.
-#[test]
-fn inquiry_question_model_override_error_names_the_override() {
-    let error = Error::InquiryQuestionModelOverride {
-        tool: "my_tool".to_owned(),
-        question: "q1".to_owned(),
-        model: "openrouter/foo/bar".to_owned(),
-        source: Box::new(LlmError::MissingEnv("OPENROUTER_API_KEY".to_owned())),
-    };
-
-    // The variant names the tool and question, and keeps the cause chain
-    // intact.
-    assert_eq!(
-        error.to_string(),
-        "Inquiry model override for question 'q1' of tool 'my_tool' is unusable"
-    );
-    assert_eq!(
-        std::error::Error::source(&error)
-            .expect("source")
-            .to_string(),
-        "Missing environment variable: OPENROUTER_API_KEY"
-    );
-
-    // The user-facing rendering carries the tool, question, model id, the
-    // underlying cause, and an actionable suggestion naming the per-question
-    // config path.
-    let rendered = cmd::Error::from(error).to_string();
-    assert!(
-        rendered.contains("Inquiry model override for a tool question is unusable"),
-        "missing attribution: {rendered}"
-    );
-    assert!(rendered.contains("my_tool"), "missing tool: {rendered}");
-    assert!(rendered.contains("q1"), "missing question: {rendered}");
-    assert!(
-        rendered.contains("openrouter/foo/bar"),
-        "missing model id: {rendered}"
-    );
-    assert!(
-        rendered.contains("OPENROUTER_API_KEY"),
-        "missing cause: {rendered}"
-    );
-    assert!(
-        rendered.contains("conversation.tools.my_tool.questions.q1"),
-        "missing suggestion: {rendered}"
-    );
 }
 
 /// Regression for live/replay parity on the role-header model id.
