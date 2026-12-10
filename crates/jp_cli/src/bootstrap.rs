@@ -67,22 +67,22 @@ pub(crate) enum WorkspaceRequirement {
     /// index.
     Load,
 
-    /// [`Self::Load`] when a workspace is targeted, contains the launch cwd, or
-    /// is the session's active one; otherwise run without a workspace.
+    /// Load a workspace if one is targeted, contains the launch cwd, or is
+    /// active in the session; otherwise run without a workspace.
     ///
-    /// Never opens the workspace picker: standing outside every workspace is a
-    /// valid place to run from, not a question to ask.
+    /// Never opens the workspace picker, since running outside a workspace is
+    /// valid for commands with this requirement.
     Optional,
 }
 
-/// What root selection does when no workspace is targeted, found from the
-/// launch cwd, or active in the session.
+/// How root selection handles the case where no workspace is targeted, found
+/// from the launch cwd, or active in the session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Absent {
-    /// Offer the picker when interactive, or fail with guidance.
+enum MissingRoot {
+    /// Open the workspace picker when interactive, or fail with guidance.
     Ask,
 
-    /// Select no root.
+    /// Return `Ok(None)` without opening the picker.
     Skip,
 }
 
@@ -228,12 +228,12 @@ pub(crate) fn resolve(
     resolve_from(&env, target)
 }
 
-/// [`resolve`] for a command declaring `requirement`.
+/// Resolve the execution context for a command's [`WorkspaceRequirement`].
 ///
-/// For [`WorkspaceRequirement::Optional`], returns `None` where [`resolve`]
-/// would open the picker or report that no workspace was found; an explicit
-/// `--workspace` target that does not resolve is still an error.
-/// Every other requirement resolves as [`resolve`] does.
+/// For [`WorkspaceRequirement::Optional`], returns `Ok(None)` when no workspace
+/// is found instead of opening the picker or failing; an explicit `--workspace`
+/// target that does not resolve still returns an error.
+/// Every other requirement resolves identically to [`resolve`].
 pub(crate) fn resolve_for(
     requirement: WorkspaceRequirement,
     target: Option<&WorkspaceTarget>,
@@ -254,9 +254,9 @@ pub(crate) fn resolve_for(
 /// [`resolve`], with the environment passed explicitly.
 fn resolve_from(env: &TargetEnv<'_>, target: Option<&WorkspaceTarget>) -> Result<ExecutionContext> {
     let (root, source) =
-        select_root(env, target, Absent::Ask)?.ok_or_else(|| no_workspace_error(env))?;
+        select_root(env, target, MissingRoot::Ask)?.ok_or_else(|| no_workspace_error(env))?;
 
-    Ok(context(env, root, source))
+    Ok(build_context(env, root, source))
 }
 
 /// [`resolve_for`] with [`WorkspaceRequirement::Optional`], with the
@@ -265,16 +265,18 @@ fn resolve_optional_from(
     env: &TargetEnv<'_>,
     target: Option<&WorkspaceTarget>,
 ) -> Result<Option<ExecutionContext>> {
-    Ok(select_root(env, target, Absent::Skip)?.map(|(root, source)| context(env, root, source)))
+    Ok(select_root(env, target, MissingRoot::Skip)?
+        .map(|(root, source)| build_context(env, root, source)))
 }
 
-/// Select the checkout root to run in, and how it was selected.
+/// Select the checkout root and its [`RootSource`].
 ///
-/// `None` only with [`Absent::Skip`], when nothing selects a root.
+/// Returns `Ok(None)` only with [`MissingRoot::Skip`] when no workspace is
+/// found.
 fn select_root(
     env: &TargetEnv<'_>,
     target: Option<&WorkspaceTarget>,
-    absent: Absent,
+    absent: MissingRoot,
 ) -> Result<Option<(Utf8PathBuf, RootSource)>> {
     Ok(Some(match target {
         // An explicit target wins.
@@ -297,8 +299,8 @@ fn select_root(
             (_, interactive) => {
                 match Workspace::find_root(env.launch_cwd.clone(), DEFAULT_STORAGE_DIR) {
                     Some(cwd) => (cwd, RootSource::Cwd),
-                    None if interactive => return absent_root(env, absent),
-                    None if absent == Absent::Skip => return Ok(None),
+                    None if interactive => return resolve_missing_root(env, absent),
+                    None if absent == MissingRoot::Skip => return Ok(None),
                     None => return Err(no_workspace_error(env)),
                 }
             }
@@ -307,7 +309,7 @@ fn select_root(
 }
 
 /// The execution context for `root`, selected by `source`.
-fn context(env: &TargetEnv<'_>, root: Utf8PathBuf, source: RootSource) -> ExecutionContext {
+fn build_context(env: &TargetEnv<'_>, root: Utf8PathBuf, source: RootSource) -> ExecutionContext {
     // A cwd-derived root is the launch cwd's workspace by construction; every
     // other source has to look it up to know whether the two agree.
     let cwd_root = if matches!(source, RootSource::Cwd) {
@@ -334,12 +336,15 @@ fn context(env: &TargetEnv<'_>, root: Utf8PathBuf, source: RootSource) -> Execut
     }
 }
 
-/// The root to use when nothing else selects one: the picker's choice for
-/// [`Absent::Ask`], none for [`Absent::Skip`].
-fn absent_root(env: &TargetEnv<'_>, absent: Absent) -> Result<Option<(Utf8PathBuf, RootSource)>> {
+/// Handle the case where no workspace root was found: open the picker for
+/// [`MissingRoot::Ask`], or return `Ok(None)` for [`MissingRoot::Skip`].
+fn resolve_missing_root(
+    env: &TargetEnv<'_>,
+    absent: MissingRoot,
+) -> Result<Option<(Utf8PathBuf, RootSource)>> {
     match absent {
-        Absent::Ask => picker(env).map(Some),
-        Absent::Skip => Ok(None),
+        MissingRoot::Ask => picker(env).map(Some),
+        MissingRoot::Skip => Ok(None),
     }
 }
 
@@ -373,7 +378,7 @@ fn cwd_root(env: &TargetEnv<'_>) -> Result<Utf8PathBuf> {
 fn ladder(
     env: &TargetEnv<'_>,
     session: &Session,
-    absent: Absent,
+    absent: MissingRoot,
 ) -> Result<Option<(Utf8PathBuf, RootSource)>> {
     let cwd = Workspace::find_root(env.launch_cwd.clone(), DEFAULT_STORAGE_DIR);
 
@@ -404,8 +409,8 @@ fn ladder(
             active_root(env, session, active).map(|root| (root, RootSource::SessionActive))
         }
 
-        // Step 6: the picker, which may select nothing.
-        (None, None) => return absent_root(env, absent),
+        // Step 6: no workspace found; open the picker or skip.
+        (None, None) => return resolve_missing_root(env, absent),
     };
 
     selected.map(Some)

@@ -630,10 +630,10 @@ fn apply_cfg_args(
     Ok(partial)
 }
 
-/// Build the [`PartialAppConfig`] `args` describe on their own, using the same
+/// Build a standalone [`PartialAppConfig`] from `args`, using the same
 /// search-path resolution as the config pipeline.
 ///
-/// A path in `args` is searched for in the `config_load_paths` of `base`.
+/// File paths in `args` are resolved against `base.config_load_paths`.
 /// Used by `config set` to persist its values to a file or conversation.
 pub(crate) fn build_partial_from_cfg_args(
     args: &[KeyValueOrPath],

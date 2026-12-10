@@ -30,7 +30,7 @@ written, but the keys it adds don't look like what a person would type:
   ]
   ```
 
-Reproduce with `jp config set --user-global --cfg
+Reproduce with `jp config set --user-global
 providers.llm.anthropic.auth=sub:default,api_key` against a file that already
 has another table.
 The tests `write_user_global_merges_into_the_existing_file` and

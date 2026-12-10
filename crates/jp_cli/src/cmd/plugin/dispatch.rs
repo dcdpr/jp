@@ -422,7 +422,7 @@ fn resolve_request_config(
     })
 }
 
-/// Parse the `--cfg` arguments a plugin's request names.
+/// Parse `--cfg` arguments supplied by a plugin request.
 fn parse_cfg(cfg: &[String]) -> Result<Vec<KeyValueOrPath>, String> {
     cfg.iter()
         .map(|arg| arg.parse::<KeyValueOrPath>())
@@ -1387,10 +1387,9 @@ fn completed(
     }
 }
 
-/// The configuration an existing conversation's next turn runs under.
-///
-/// The conversation's own configuration over the files layer read fresh, with
-/// any named `cfg` on top: what `jp query` resolves for the same conversation.
+/// Resolve the configuration for an existing conversation's next turn by
+/// layering the conversation's config over freshly read config files and
+/// applying `cfg` on top, matching `jp query`.
 fn conversation_config(
     ctx: &Ctx,
     lock: &ConversationLock,

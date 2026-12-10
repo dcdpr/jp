@@ -28,8 +28,8 @@ use crate::{
 
 /// `jp config set`.
 ///
-/// Writes `values` to the conversations `--id` names, or else to one
-/// configuration file: the workspace's, when no target flag is given.
+/// Writes `values` to the conversations specified by `--id`, or to a single
+/// configuration file (defaulting to the workspace config file).
 #[derive(Debug)]
 pub(crate) struct Set {
     file_target: Target,
@@ -53,17 +53,18 @@ impl CommandArgs for Set {
             Some("id"),
         );
 
-        // Not `required`: a word clap gives `--id` may turn out to be the first
-        // value, which only `from_spelled_matches` can tell.
+        // Not marked `required` in clap: a token consumed by `--id` may turn
+        // out to be the first value, which is only resolved in
+        // `from_spelled_matches`.
         FlagIds::<false, true>::augment(cmd).arg(
             Arg::new(VALUES)
                 .value_name("VALUE")
                 .num_args(1..)
-                .help("The configuration values to write")
+                .help("Configuration values to write")
                 .long_help(
-                    "The configuration values to write.\n\nEach takes what `--cfg` takes: a \
-                     `KEY=VALUE` assignment, a JSON object, or the path to a config file. Values \
-                     apply left to right.",
+                    "Configuration values to write.\n\nAccepts the same formats as `--cfg`: a \
+                     `KEY=VALUE` assignment, a JSON object, or a path to a config file. Values \
+                     are applied left to right.",
                 ),
         )
     }
@@ -88,13 +89,13 @@ impl CommandArgs for Set {
     }
 }
 
-/// Parse the words given as values to write.
+/// Parse positional value arguments into configuration assignments or paths.
 ///
 /// # Errors
 ///
-/// Returns an error when there are none, or a word is not a value: a reset
-/// keyword names a point in a conversation's history, which no file or delta
-/// can hold.
+/// Returns an error if `words` is empty, if any word fails to parse, or if a
+/// word is a reset keyword (`NONE` or `WORKSPACE`), which cannot be persisted
+/// to a file or config delta.
 fn parse_values(words: &[String]) -> Result<Vec<KeyValueOrPath>, clap::Error> {
     if words.is_empty() {
         return Err(clap::Error::raw(
@@ -107,8 +108,8 @@ fn parse_values(words: &[String]) -> Result<Vec<KeyValueOrPath>, clap::Error> {
         .iter()
         .map(|word| match word.parse::<KeyValueOrPath>() {
             Ok(KeyValueOrPath::Keyword(_)) => Err(format!(
-                "`{word}` is a reset keyword, which sets no value; pass it to `--cfg` on a query \
-                 instead"
+                "`{word}` is a reset keyword and cannot be saved as a value; pass it to `--cfg` \
+                 on a query instead"
             )),
             Ok(value) => Ok(value),
             Err(error) => Err(error.to_string()),
@@ -194,11 +195,11 @@ impl Set {
         self.file_target.user_global
     }
 
-    /// Write the values to the user-global configuration file, from outside
-    /// every workspace.
+    /// Write `self.values` to the user-global configuration file without a
+    /// workspace.
     ///
-    /// `config` is the run's configuration, whose `config_load_paths` a value
-    /// naming a config file is searched for in.
+    /// File paths in `self.values` are resolved against
+    /// `config.config_load_paths`.
     pub(crate) fn run_user_global(&self, printer: &Printer, config: &AppConfig) -> Output {
         debug_assert!(self.targets_user_global());
 
@@ -219,7 +220,7 @@ impl Set {
     }
 }
 
-/// The directory holding the user-global configuration file.
+/// Return the directory containing the user-global configuration file.
 fn user_global_directory() -> Result<Utf8PathBuf, Error> {
     let home = env::home_dir().and_then(|home| Utf8PathBuf::from_path_buf(home).ok());
 
@@ -245,7 +246,7 @@ fn write_user_global(directory: &Utf8Path, delta: &PartialAppConfig) -> Result<U
     write_delta(config, delta)
 }
 
-/// An empty `config.toml` in `directory`, not yet written to disk.
+/// Create an in-memory empty `config.toml` under `directory`.
 fn new_toml_file(directory: &Utf8Path) -> ConfigFile {
     ConfigFile {
         path: directory.join("config.toml"),

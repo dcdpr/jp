@@ -9,9 +9,9 @@ Requests billed to an API key don't need it.
 
 ## Install
 
-JP supports one release of the adapter, which bundles its matching Claude Code
-release, so Claude Code needs no separate install.
-It needs Node.js 22 or later.
+JP requires a specific release of the adapter, which bundles its matching Claude
+Code release, so you do not need to install Claude Code separately.
+Node.js 22 or later is required.
 
 ```sh
 npm install --global @agentclientprotocol/claude-agent-acp@0.102.0
@@ -28,8 +28,8 @@ claude-agent-acp --cli --version  # 2.1.321 (Claude Code)
 
 ### Not on PATH
 
-When npm's global prefix needs root, or isn't on your `PATH`, install under your
-home directory instead:
+If npm's global prefix requires root or is not on your `PATH`, install under
+your home directory instead:
 
 ```sh
 npm install --global --prefix "$HOME/.local" @agentclientprotocol/claude-agent-acp@0.102.0
@@ -38,14 +38,14 @@ export PATH="$HOME/.local/bin:$PATH"
 
 In fish, use `fish_add_path "$HOME/.local/bin"` instead of the `export` line.
 
-On Windows, npm installs `claude-agent-acp.cmd`, and its directory has to be on
+On Windows, npm installs `claude-agent-acp.cmd`; make sure its directory is on
 `PATH`.
 
 ### Unsupported version
 
-JP checks both versions before it uses the adapter, and refuses any other
-release.
-Run the install command above to replace it.
+JP verifies both the adapter and bundled Claude Code versions before using the
+adapter, and rejects any other release.
+Run the install command above to replace an unsupported version.
 
 ## Next
 

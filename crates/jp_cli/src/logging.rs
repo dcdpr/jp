@@ -129,8 +129,8 @@ const REASONABLE_MORE: &[&str] = &[
 /// [`REASONABLE_MORE`].
 fn file_log_filter() -> String {
     let mut directives = vec![REASONABLE_MORE.join(",")];
-    for krate in JP_CRATES {
-        directives.push(format!("jp_{krate}=trace"));
+    for crate_ in JP_CRATES {
+        directives.push(format!("jp_{crate_}=trace"));
     }
     // Plugin stderr and protocol log messages.
     directives.push("plugin=trace".to_owned());
@@ -195,8 +195,8 @@ pub(crate) fn configure_logging(
             1 => vec![REASONABLE_MORE.join(",")],
             _ => vec!["trace".to_owned()],
         };
-        for krate in JP_CRATES {
-            term_filter.push(format!("jp_{krate}={level}"));
+        for crate_ in JP_CRATES {
+            term_filter.push(format!("jp_{crate_}={level}"));
         }
         // Plugin stderr and protocol log messages.
         term_filter.push(format!("plugin={level}"));

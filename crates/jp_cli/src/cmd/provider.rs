@@ -6,9 +6,9 @@
 //!
 //! The credential store is user-global, so these commands run from any
 //! directory.
-//! The `auth` chain and the API keys `api_key_env` names are configuration like
-//! any other: inside a workspace, `list` reports the keys that workspace's
-//! configuration names.
+//! The `auth` chain and `api_key_env` entries come from normal layered
+//! configuration, so inside a workspace `list` includes keys configured by that
+//! workspace.
 //! `list` and `logout` require no TTY; `login` reads its setup token from
 //! stdin, never from process arguments.
 
@@ -1085,17 +1085,18 @@ fn configured_api_keys(llm: &LlmProviderConfig) -> Vec<(String, String, String)>
         .collect()
 }
 
-/// Where selecting a credential through the `auth` chain is described.
-const AUTH_GUIDE: &str = "https://jp.computer/help/auth";
+/// Documentation URL for configuring the `auth` credential chain.
+const AUTH_GUIDE_URL: &str = "https://jp.computer/help/auth";
 
-/// How to route requests through the subscription a login registered as `name`.
+/// Format post-login instructions for selecting the subscription registered as
+/// `name`.
 ///
-/// The `auth` chain a request uses depends on the workspace and the
-/// conversation it runs in, so a login cannot tell whether any chain already
-/// names the subscription, and always says how.
+/// Because the active `auth` chain depends on the workspace and conversation,
+/// login cannot determine whether the subscription is already configured and
+/// always prints these instructions.
 fn selection_hint(target: AuthTarget, name: &str) -> String {
     format!(
-        "\nTo configure:\n1. see {AUTH_GUIDE}\n2. this conversation: `--auth=sub:{name}`\n3. \
+        "\nTo configure:\n1. see {AUTH_GUIDE_URL}\n2. this conversation: `--auth=sub:{name}`\n3. \
          config:\n\n```toml\n[providers.llm.{target}]\nauth = [\"sub:{name}\"]\n```"
     )
 }

@@ -24,13 +24,13 @@ use crate::{
 pub struct ModelConfig {
     /// The model ID.
     ///
-    /// This identifies the LLM model to use.
-    /// It can be a full ID (e.g. `anthropic/claude-3-opus-20240229`) or an
-    /// alias.
+    /// The LLM model to use, as a full ID (e.g.
+    /// `anthropic/claude-3-opus-20240229`) or an alias.
     ///
-    /// For `assistant.model`, unset until a configuration file names a model:
-    /// commands that send a query to a model then fail and say so.
-    /// Wherever else a model block is written, it must name its model.
+    /// Defaults to unset on `assistant.model`; commands that query a model fail
+    /// until `assistant.model.id` is set.
+    /// Any other model block (such as `conversation.title.generate.model`) must
+    /// specify `id` when present.
     #[setting(nested)]
     pub id: OptionalModelIdConfig,
 

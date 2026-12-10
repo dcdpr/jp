@@ -79,7 +79,8 @@ impl PartialConfigDelta for PartialModelIdOrAliasConfig {
     }
 
     fn delta_with_unsets(&self, next: Self, prefix: &str, unsets: &mut Vec<String>) -> Self {
-        // A cleared id is an empty one, which merging reads as "no change".
+        // Record an explicit unset when a model ID is cleared, since an empty
+        // partial otherwise merges as no change.
         if !self.is_empty() && next.is_empty() {
             unsets.push(prefix.to_owned());
             return Self::empty();
@@ -214,18 +215,17 @@ impl ModelIdOrAliasConfig {
     }
 }
 
-/// A model ID or alias that the configuration may leave unset.
+/// A model ID or alias that may be left unset in configuration.
 ///
-/// Configured the same way as a [`ModelIdOrAliasConfig`]: its partial form is a
-/// [`PartialModelIdOrAliasConfig`], and a partial that names nothing finalizes
-/// to an unset model rather than failing.
-/// Code that needs the model asks for it with [`Self::resolved`], which reports
-/// a missing one as [`MissingModelError`].
+/// Uses [`PartialModelIdOrAliasConfig`] as its partial form, finalizing an
+/// empty partial to `None` instead of failing validation.
+/// Callers that require a model call [`Self::resolved`], which returns
+/// [`MissingModelError`] when unset.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct OptionalModelIdConfig(Option<ModelIdOrAliasConfig>);
 
-/// The partial form of [`OptionalModelIdConfig`], under the name the `Config`
-/// derive of a struct holding one refers to it by.
+/// Partial form of [`OptionalModelIdConfig`], aliased under the name expected
+/// by `#[derive(Config)]` on parent structs.
 pub type PartialOptionalModelIdConfig = PartialModelIdOrAliasConfig;
 
 impl OptionalModelIdConfig {
@@ -318,7 +318,7 @@ impl ToPartial for OptionalModelIdConfig {
     }
 }
 
-/// No configuration layer names a model.
+/// Error returned when no configuration layer sets `assistant.model.id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("no model is configured: set `assistant.model.id`")]
 pub struct MissingModelError;

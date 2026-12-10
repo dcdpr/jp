@@ -554,10 +554,10 @@ fn values_are_the_positional_arguments() {
     assert_eq!(partial.conversation.start_local, Some(true));
 }
 
-/// A value written after a bare `--id` is a value to write, and `--id` opens
-/// the picker; it is not read as a picker filter.
+/// A value written after a bare `--id` is parsed as a value to write, and
+/// `--id` opens the picker rather than treating the value as a filter.
 #[test]
-fn a_value_after_a_bare_id_is_a_value() {
+fn positional_value_after_bare_id_is_parsed_as_value() {
     let set = parse_args::<Set>(&[
         "--id",
         "conversation.start_local=true",
@@ -570,16 +570,14 @@ fn a_value_after_a_bare_id_is_a_value() {
 }
 
 #[test]
-fn a_value_is_required() {
+fn missing_value_argument_fails() {
     let error = parse_args::<Set>(&["--user-global"]).unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
 }
 
-/// A reset keyword names a point in a conversation's history, not a value a
-/// file or delta can hold.
 #[test]
-fn a_reset_keyword_is_not_a_value() {
+fn reset_keyword_is_rejected_as_value() {
     let error = parse_args::<Set>(&["NONE"]).unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::ValueValidation);

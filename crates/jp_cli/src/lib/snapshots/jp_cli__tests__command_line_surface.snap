@@ -580,8 +580,8 @@ default_values: []
 help_heading: None
 conflicts: []
 set: []
-help: Some("The configuration values to write")
-long_help: Some("The configuration values to write.\n\nEach takes what `--cfg` takes: a `KEY=VALUE` assignment, a JSON object, or the path to a config file. Values apply left to right.")
+help: Some("Configuration values to write")
+long_help: Some("Configuration values to write.\n\nAccepts the same formats as `--cfg`: a `KEY=VALUE` assignment, a JSON object, or a path to a config file. Values are applied left to right.")
 
 ### help
 short: Some('h')

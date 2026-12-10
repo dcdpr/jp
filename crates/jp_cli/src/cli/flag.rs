@@ -184,11 +184,11 @@ impl FreeText for NoText {
     fn into_words(self) {}
 }
 
-/// A command's positional arguments as raw command-line words, which an
-/// optional-value flag can give a word back to.
+/// Positional arguments stored as raw command-line words with their clap token
+/// indices.
 ///
-/// Each word keeps its clap index, so a word given back lands where it was
-/// written.
+/// Optional-value flags can return unconsumed words here; each word retains its
+/// original index so returned words are restored in command-line order.
 #[derive(Debug, Default)]
 pub(crate) struct PositionalWords {
     words: Vec<(usize, String)>,

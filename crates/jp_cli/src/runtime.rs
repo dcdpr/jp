@@ -1,4 +1,4 @@
-//! The async runtime a run executes on, and its worker thread count.
+//! Async runtime construction and worker thread configuration.
 
 use std::{
     num::NonZeroUsize,

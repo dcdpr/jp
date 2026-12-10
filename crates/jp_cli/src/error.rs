@@ -198,8 +198,8 @@ pub(crate) enum Error {
     #[error("Model ID error")]
     ModelId(#[from] jp_config::model::id::ModelIdConfigError),
 
-    /// The command sends a request to a model, and no configuration layer names
-    /// one.
+    /// A command requires a model, but no configuration layer sets
+    /// `assistant.model.id`.
     #[error("No model configured")]
     MissingModel(#[from] jp_config::model::id::MissingModelError),
 

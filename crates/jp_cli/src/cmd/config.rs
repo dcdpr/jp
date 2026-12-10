@@ -76,8 +76,10 @@ impl Config {
         }
     }
 
-    /// Writing the user-global file works with or without a workspace;
-    /// everything else reads or writes one.
+    /// Return the workspace requirement for this subcommand.
+    ///
+    /// `jp config set --user-global` can run without a workspace; all other
+    /// `config` subcommands require one.
     pub(crate) fn workspace_requirement(&self) -> WorkspaceRequirement {
         match &self.command {
             Commands::Set(args) if args.targets_user_global() => WorkspaceRequirement::Optional,
@@ -85,8 +87,8 @@ impl Config {
         }
     }
 
-    /// Run a command that declared [`WorkspaceRequirement::Optional`], when no
-    /// workspace was found.
+    /// Run a subcommand with [`WorkspaceRequirement::Optional`] when no
+    /// workspace is available.
     pub(crate) fn run_without_workspace(&self, printer: &Printer, config: &AppConfig) -> Output {
         match &self.command {
             Commands::Set(args) => args.run_user_global(printer, config),

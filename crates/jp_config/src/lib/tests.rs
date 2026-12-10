@@ -1602,10 +1602,9 @@ fn build_resolves_aliases() {
     assert_eq!(resolved.name.to_string(), "claude-haiku-4-5");
 }
 
-/// A model block other than the assistant's exists to name a model, so one that
-/// names none is rejected rather than left for a query to trip over.
+/// Auxiliary model blocks must specify a model ID when configured.
 #[test]
-fn a_title_model_without_an_id_is_rejected() {
+fn title_model_without_id_is_rejected() {
     let mut partial = PartialAppConfig::new_test();
     partial
         .assign(
@@ -1621,8 +1620,8 @@ fn a_title_model_without_an_id_is_rejected() {
 
     assert_eq!(
         error,
-        "conversation.title.generate.model names no model: set \
-         conversation.title.generate.model.id"
+        "conversation.title.generate.model has no model configured: set \
+         `conversation.title.generate.model.id`"
     );
 }
 

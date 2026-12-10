@@ -1,10 +1,11 @@
-//! Opening the workspace a run selected, and the side effects that go with it.
+//! Workspace opening, store preparation, and checkout registration.
 //!
-//! [`load_workspace`] builds the [`Workspace`] at a bootstrap-selected root;
-//! [`LoadIntent`] decides whether that may write user-local storage and the
-//! roots registry.
-//! [`prepare_conversation_store`] runs the startup scan, and
-//! [`cleanup_workspace_session_records`] the end-of-run session store pass.
+//! [`load_workspace`] opens the [`Workspace`] at a bootstrap-selected root,
+//! with [`LoadIntent`] controlling whether user-local storage and the roots
+//! registry may be written.
+//! [`prepare_conversation_store`] restores legacy trash entries and scans for
+//! load failures, and [`cleanup_workspace_session_records`] prunes stale
+//! session-to-workspace mappings at the end of a run.
 
 use std::sync::Arc;
 
@@ -100,7 +101,7 @@ pub(crate) fn prepare_conversation_store(
 ///
 /// Root selection lives in [`bootstrap::resolve`]; this only builds the storage
 /// backend and [`Workspace`] on top of it.
-/// `intent` decides what the load may write — see [`LoadIntent`].
+/// `intent` controls what the load may write; see [`LoadIntent`].
 ///
 /// When `persist` is `false` (`--no-persist`), the workspace is opened [without
 /// persistence]: ephemeral queries never write to disk and never block on lock

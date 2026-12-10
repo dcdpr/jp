@@ -387,9 +387,9 @@ pub(super) async fn login(directory: &Utf8Path) -> Result<AccountIdentity, Error
     let status = command
         .status()
         .await
-        .map_err(|source| io_error(Check::Login, source))?;
+        .map_err(|source| classify_io_error(Check::Login, source))?;
     if !status.success() {
-        return Err(command_failed(Check::Login, status));
+        return Err(classify_command_failure(Check::Login, status));
     }
     let output = run(Check::Authentication, Some(directory)).await?;
     validate_auth(&output, Login::Named(directory.to_owned()))
@@ -416,18 +416,18 @@ pub(super) const ADAPTER_VERSION: &str = "0.102.0";
 /// The Claude Code release bundled with [`ADAPTER_VERSION`].
 pub(super) const CLAUDE_VERSION: &str = "2.1.321";
 
-/// Where installing the ACP runtime is described.
-const SETUP_GUIDE: &str = "https://jp.computer/help/claude-agent-acp";
+/// Documentation URL for installing the ACP adapter.
+const SETUP_GUIDE_URL: &str = "https://jp.computer/help/claude-agent-acp";
 
-/// Displays [`SETUP_GUIDE`] and the command that installs [`ADAPTER_VERSION`],
-/// each on an indented line of its own.
+/// Formats [`SETUP_GUIDE_URL`] and the install command for [`ADAPTER_VERSION`]
+/// on two indented lines.
 struct InstallHint;
 
 impl fmt::Display for InstallHint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "  % {SETUP_GUIDE}\n  $ npm install --global \
+            "  % {SETUP_GUIDE_URL}\n  $ npm install --global \
              @agentclientprotocol/claude-agent-acp@{ADAPTER_VERSION}"
         )
     }
@@ -436,21 +436,21 @@ impl fmt::Display for InstallHint {
 /// Classify a failure to start or read from the adapter.
 ///
 /// `NotFound` from spawning means the executable is missing from `PATH`.
-fn io_error(check: Check, source: io::Error) -> Error {
+fn classify_io_error(check: Check, source: io::Error) -> Error {
     if source.kind() == io::ErrorKind::NotFound {
         return Error::NotInstalled;
     }
     Error::Io { check, source }
 }
 
-/// The exit status `cmd.exe` reports for a command it cannot find.
+/// Exit code `cmd.exe` returns when a command is not found.
 const CMD_NOT_FOUND: i32 = 9009;
 
-/// Classify an adapter that ran and exited unsuccessfully.
+/// Classify a non-zero exit status from the adapter process.
 ///
 /// On Windows the adapter's `.cmd` shim runs through `cmd.exe`, which starts
 /// even when the shim is missing and reports that with [`CMD_NOT_FOUND`].
-fn command_failed(check: Check, status: ExitStatus) -> Error {
+fn classify_command_failure(check: Check, status: ExitStatus) -> Error {
     if cfg!(windows) && status.code() == Some(CMD_NOT_FOUND) {
         return Error::NotInstalled;
     }
@@ -772,7 +772,7 @@ async fn read_output(mut command: Command, check: Check) -> Result<Vec<u8>, Erro
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let mut child = process::spawn(command).map_err(|source| io_error(check, source))?;
+    let mut child = process::spawn(command).map_err(|source| classify_io_error(check, source))?;
     let result = timeout(Duration::from_secs(15), async {
         let mut bytes = Vec::new();
         child
@@ -795,7 +795,7 @@ async fn read_output(mut command: Command, check: Check) -> Result<Vec<u8>, Erro
             && status.code() == Some(1)
             && from_slice::<AuthStatus>(&bytes).is_ok_and(|status| !status.logged_in);
         if !(status.success() || signed_out) {
-            return Err(command_failed(check, status));
+            return Err(classify_command_failure(check, status));
         }
         Ok(bytes)
     })

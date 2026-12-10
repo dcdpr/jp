@@ -530,8 +530,8 @@ jp config set --id <conversation id> <VALUE>...
 ```
 
 Writes the values to a configuration file.
-Each value takes what `--cfg` takes: a `KEY=VALUE` assignment, a JSON object, or
-the path to a config file.
+Each value accepts the same formats as `--cfg`: a `KEY=VALUE` assignment, a JSON
+object, or a path to a config file.
 Only the keys you set are touched; comments, whitespace, and key order are
 preserved.
 The workspace configuration file is the default target:
@@ -542,8 +542,8 @@ Set configuration in /home/you/project/.jp/config.toml
 ```
 
 Pick a different file with `--user-global`, `--user-workspace`, or `--cwd`.
-`--user-global` also works outside every workspace, and creates the file when
-there is none.
+`--user-global` also works outside a workspace, and creates the file if it does
+not exist.
 
 Otherwise the target file must already exist, and every target must be TOML.
 Writing to a JSON or YAML configuration file fails with `format-preserving merge

@@ -689,11 +689,11 @@ impl Validator for AppConfig {
     }
 }
 
-/// Reject a model block, other than the assistant's, that names no model.
+/// Reject any non-assistant model block that does not specify a model ID.
 ///
-/// The assistant's model may stay unset until a query needs it, but a block
-/// such as `conversation.title.generate.model` exists only to name a model, and
-/// one that names none is a mistake in the file that wrote it.
+/// `assistant.model.id` may remain unset until a query needs it, but auxiliary
+/// model blocks (such as `conversation.title.generate.model`) must specify an
+/// `id` whenever they are configured.
 fn reject_model_blocks_without_id(config: &AppConfig) -> Result<(), ConfigError> {
     let compaction = config
         .conversation
@@ -725,7 +725,7 @@ fn reject_model_blocks_without_id(config: &AppConfig) -> Result<(), ConfigError>
         .find(|(_, model)| model.id.get().is_none())
     {
         Some((key, _)) => {
-            Err(HandlerError::new(format!("{key} names no model: set {key}.id")).into())
+            Err(HandlerError::new(format!("{key} has no model configured: set `{key}.id`")).into())
         }
         None => Ok(()),
     }

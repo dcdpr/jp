@@ -408,8 +408,8 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     let requirement = cli.command.workspace_requirement();
     let (session, exec) = match requirement {
         // Nothing to resolve: `jp init` creates the workspace another command
-        // would need selected, so the consumers that assume a root — config
-        // loading, MCP and plugin child cwd, path parsing — do not run.
+        // would need selected, so consumers that assume a root (config loading,
+        // MCP and plugin child cwd, path parsing) do not run.
         WorkspaceRequirement::None => {
             let Commands::Init(args) = cli.command else {
                 unreachable!("`None` is declared by `jp init` alone");
@@ -480,8 +480,8 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
         }
 
         // The pre-workspace bootstrap (RFD 087): session identity and the
-        // execution context — launch cwd, selected checkout root, child cwd —
-        // are resolved once, before any `Workspace` is constructed, and passed
+        // execution context (launch cwd, selected checkout root, child cwd) are
+        // resolved once, before any `Workspace` is constructed, and passed
         // explicitly to their consumers below.
         //
         // An `Optional` command that finds no workspace runs without one.
@@ -648,11 +648,11 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     output.map_err(Into::into)
 }
 
-/// Run a command that declared [`WorkspaceRequirement::Optional`] from outside
-/// every workspace.
+/// Run a [`WorkspaceRequirement::Optional`] command when no workspace is
+/// available.
 ///
-/// Its configuration goes through [`resolve_config`] as any run's does, with
-/// the layers that need a workspace absent.
+/// Resolves configuration through [`resolve_config`] with workspace and
+/// conversation layers omitted.
 fn run_without_workspace(cli: Cli, printer: &Printer, session: Option<&Session>) -> Result<()> {
     let cwd = absolute_utf8(".")?;
     let pipeline = ConfigPipeline::new(&cli.globals.config, None, None, || {
@@ -854,7 +854,7 @@ pub(crate) fn resolve_config(
         start_new,
         mut partial,
     } = match workspace.as_deref_mut() {
-        Some(workspace) => conversation_layer(
+        Some(workspace) => resolve_conversation_layer(
             &command,
             pipeline,
             config_reset.is_some(),
@@ -933,12 +933,11 @@ struct ConversationLayer {
     partial: PartialAppConfig,
 }
 
-/// Resolve the conversations `command` asks for, and layer the configuration of
-/// the one it reads config from (steps 2 to 4 of [`resolve_config`]).
+/// Resolve the conversations requested by `command` and apply the configuration
+/// layer of the target conversation (steps 1 to 3 of [`resolve_config`]).
 ///
-/// `reset` is whether this invocation carries a reset point, which discards the
-/// conversation's layer.
-fn conversation_layer(
+/// When `reset` is `true`, the conversation's configuration layer is skipped.
+fn resolve_conversation_layer(
     command: &Commands<Parsed>,
     pipeline: &ConfigPipeline,
     reset: bool,
@@ -954,7 +953,7 @@ fn conversation_layer(
     // there. Set before anything reads a conversation.
     workspace.set_fallback_config(Arc::new(pipeline.base().clone()));
 
-    // Extract default_id — a loading-time concern consumed here, not
+    // Extract `default_id`, a loading-time concern consumed here and not
     // propagated to the runtime config.
     let default_id = pipeline
         .partial_without_conversation()?
@@ -976,14 +975,14 @@ fn conversation_layer(
     // Phase 2: per-conversation layer.
     //
     // Skipped when this invocation contains a reset point: the reset discards
-    // everything accumulated before it — including this layer — and resolving
+    // everything accumulated before it (including this layer), and resolving
     // the stream's current config can itself fail, which must not block the
     // reset (recovering from broken conversation config is a reset use case,
     // [RFD 038]).
     let config_handle = request.config_conversation.and_then(|idx| handles.get(idx));
     let partial = match config_handle {
         Some(handle) if !reset => {
-            let (config, unsets) = stored_layer(command, workspace, handle)?;
+            let (config, unsets) = load_conversation_layer(command, workspace, handle)?;
             pipeline.partial_with_conversation(config, &unsets)?
         }
         _ => pipeline.partial_without_conversation()?,
@@ -996,9 +995,9 @@ fn conversation_layer(
     })
 }
 
-/// The configuration layer of the conversation `handle` names, as `command`
-/// reads it, and the paths it explicitly clears.
-fn stored_layer(
+/// Load the configuration layer and explicitly cleared paths for the
+/// conversation referenced by `handle`.
+fn load_conversation_layer(
     command: &Commands<Parsed>,
     workspace: &mut Workspace,
     handle: &ConversationHandle,
