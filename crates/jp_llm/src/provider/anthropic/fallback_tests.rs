@@ -248,7 +248,6 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
     // The rebuilt request resolves afresh and carries no switch notice, so
     // this is the only place the user learns where the request went.
     assert_eq!(notices(&events), vec![
-        "skipping subscription:sub: already tried for this request",
         "subscription (sub) limit reached, continuing with subscription (sub2)",
     ]);
     let error = events.last().unwrap().as_ref().unwrap_err();
@@ -268,6 +267,15 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
         Some(&AuthEntry::Subscription(Some("sub2".into())))
     );
     assert!(matches!(next.route, Route::Acp(Some(_))));
+    // What a new invocation shows: the rejection reported no reset, so the
+    // default 30-minute cooldown applies.
+    assert_eq!(
+        next.notices
+            .iter()
+            .map(|notice| notice.text.as_str())
+            .collect::<Vec<_>>(),
+        vec![r#"subscription "sub" exhausted, resetting in 30 minutes. Using "sub2" instead."#]
+    );
     let snapshot = store.load().unwrap();
     let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
     assert_eq!(
@@ -280,14 +288,15 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
     );
     assert_eq!(profiles["sub2"].cooldowns, BTreeMap::new());
 
+    // The rebuilt request skips `sub` for its cooldown, which the switch
+    // notice already reported, so only the second switch is shown.
     let events = provider
         .with_acp_fallback(&model, next, exhausted())
         .collect::<Vec<_>>()
         .await;
-    assert_eq!(
-        notices(&events).last(),
-        Some(&"subscription (sub2) limit reached, continuing with api key")
-    );
+    assert_eq!(notices(&events), vec![
+        "subscription (sub2) limit reached, continuing with api key"
+    ]);
     assert_eq!(
         events.last().unwrap().as_ref().unwrap_err().kind,
         StreamErrorKind::CredentialChanged

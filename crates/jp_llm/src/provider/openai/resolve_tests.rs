@@ -187,7 +187,7 @@ async fn test_resolves_a_stored_token_profile() {
     );
     assert!(attempt.is_subscription());
     assert_eq!(attempt.attribution.account_id.as_deref(), Some("acct-1"));
-    assert_eq!(attempt.notices, [] as [String; 0]);
+    assert_eq!(attempt.notices, Vec::<SkipNotice>::new());
 }
 
 #[tokio::test]
@@ -231,11 +231,12 @@ async fn test_skips_a_profile_needing_relogin_and_reports_why() {
         attempt.credential,
         Credential::Bearer("bearer-2".to_owned())
     );
-    assert_eq!(attempt.notices, vec![
-        "skipping subscription:spent needs re-login; run `jp provider llm auth login openai \
-         --name spent`"
-            .to_owned()
-    ]);
+    assert_eq!(attempt.notices, vec![SkipNotice {
+        entry: AuthEntry::Subscription(Some("spent".to_owned())),
+        text: "skipping subscription:spent needs re-login; run `jp provider llm auth login openai \
+               --name spent`"
+            .to_owned(),
+    }]);
 }
 
 #[tokio::test]
@@ -264,8 +265,11 @@ async fn test_skips_a_cooling_down_profile() {
         attempt.credential,
         Credential::Bearer("bearer-2".to_owned())
     );
-    assert_eq!(attempt.notices.len(), 1);
-    assert!(attempt.notices[0].contains("cooling down"));
+    assert_eq!(attempt.notices, vec![SkipNotice {
+        entry: AuthEntry::Subscription(Some("cooling".to_owned())),
+        text: r#"subscription "cooling" exhausted, resetting in 7 days. Using "fresh" instead."#
+            .to_owned(),
+    }]);
 }
 
 #[tokio::test]
@@ -436,9 +440,11 @@ async fn test_a_missing_api_key_is_skipped_in_a_multi_entry_chain() {
         attempt.credential,
         Credential::Bearer("bearer-1".to_owned())
     );
-    assert_eq!(attempt.notices, vec![
-        "skipping api_key: environment variable JP_TEST_OPENAI_KEY_UNSET is not set".to_owned()
-    ]);
+    assert_eq!(attempt.notices, vec![SkipNotice {
+        entry: AuthEntry::ApiKey(None),
+        text: "skipping api_key: environment variable JP_TEST_OPENAI_KEY_UNSET is not set"
+            .to_owned(),
+    }]);
 }
 
 #[tokio::test]
@@ -999,10 +1005,13 @@ async fn test_an_api_only_model_skips_the_subscription() {
         .unwrap();
 
     assert_eq!(attempt.selected, Some(AuthEntry::ApiKey(None)));
-    assert_eq!(attempt.notices, vec![
-        "skipping subscription:personal does not serve gpt-4.1; only an `api_key` entry reaches it"
-            .to_owned()
-    ]);
+    // The bare entry is reported as the profile it resolved to.
+    assert_eq!(attempt.notices, vec![SkipNotice {
+        entry: AuthEntry::Subscription(Some("personal".to_owned())),
+        text: "skipping subscription:personal does not serve gpt-4.1; only an `api_key` entry \
+               reaches it"
+            .to_owned(),
+    }]);
 
     // A model the plan does serve still lands on the subscription.
     let attempt = resolve(&chain, Some(&store), "gpt-5.6-luna", now())

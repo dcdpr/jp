@@ -85,7 +85,7 @@ fn acp_subscription_does_not_require_stored_tokens() {
         entry: AuthEntry::Subscription(None),
         generation: None,
     });
-    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(notices, Vec::<Skip>::new());
 }
 
 /// A spent ACP subscription falls through to the entry behind it.
@@ -140,7 +140,7 @@ fn named_acp_subscription_resolves_without_stored_tokens() {
         entry: profile("sub2"),
         generation: None,
     });
-    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(notices, Vec::<Skip>::new());
 }
 
 #[test(tokio::test)]
@@ -306,7 +306,7 @@ fn test_named_profile_resolves_to_bearer() {
         ready(landing),
         Credential::Bearer("sk-ant-token".to_owned())
     );
-    assert_eq!(notices, [] as [String; 0]);
+    assert_eq!(notices, Vec::<Skip>::new());
 }
 
 #[test]
@@ -402,7 +402,7 @@ fn test_needs_relogin_profile_falls_through_with_notice() {
 
     assert_matches!(ready(landing), Credential::ApiKey(_));
     assert_eq!(notices.len(), 1);
-    assert!(notices[0].contains("needs re-login"), "{notices:?}");
+    assert!(notices[0].reason.contains("needs re-login"), "{notices:?}");
 }
 
 #[test]
@@ -418,7 +418,11 @@ fn test_cooldown_scoped_to_model_family() {
     let (landing, _selected, notices) =
         walk_chain(&config, Some(&store), MODEL, NOW(), &HashSet::new()).unwrap();
     assert_matches!(ready(landing), Credential::ApiKey(_));
-    assert!(notices[0].contains("cooling down"), "{notices:?}");
+    assert_eq!(
+        notices[0].cooldown_until,
+        Some(datetime!(2026-07-03 13:00:00 Z)),
+        "{notices:?}"
+    );
 
     // A Haiku request on the same account resolves the profile.
     let (landing, _selected, notices) = walk_chain(
@@ -430,7 +434,7 @@ fn test_cooldown_scoped_to_model_family() {
     )
     .unwrap();
     assert_eq!(ready(landing), Credential::Bearer("sk-a".to_owned()));
-    assert_eq!(notices, [] as [String; 0]);
+    assert_eq!(notices, Vec::<Skip>::new());
 }
 
 /// An expired access token is not a dead credential: resolution refreshes it in
@@ -1023,7 +1027,10 @@ async fn test_advance_past_the_last_entry_is_terminal_but_still_records() {
 fn test_skip_notices_are_reported_once_and_switches_always() {
     let seen = SeenNotices::default();
     let attempt = || Attempt {
-        notices: vec!["skipping api_key: environment variable X is not set".to_owned()],
+        notices: vec![SkipNotice {
+            entry: AuthEntry::ApiKey(None),
+            text: "skipping api_key: environment variable X is not set".to_owned(),
+        }],
         switch: Some("credential rejected (work) \u{2014} continuing with personal".to_owned()),
         ..attempt_on(selected_profile("personal"))
     };

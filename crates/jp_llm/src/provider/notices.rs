@@ -15,6 +15,113 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+use chrono::{DateTime, Utc};
+use jp_config::providers::llm::AuthEntry;
+
+/// A credential chain entry resolution skipped, before it knows where it lands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Skip {
+    /// The skipped entry, naming the profile a bare `subscription` resolved to.
+    pub entry: AuthEntry,
+
+    /// Why the entry was skipped, as reported when the whole chain is out.
+    pub reason: String,
+
+    /// When the entry's spent allowance resets, if that is why it was skipped.
+    pub cooldown_until: Option<DateTime<Utc>>,
+}
+
+impl Skip {
+    /// A skip for any reason other than a cooldown.
+    pub(crate) fn new(entry: &AuthEntry, reason: String) -> Self {
+        Self {
+            entry: entry.clone(),
+            reason,
+            cooldown_until: None,
+        }
+    }
+
+    /// The notice for this skip, once resolution has landed on `landed`.
+    ///
+    /// A cooldown names when the allowance resets and which credential serves
+    /// the request instead; any other skip states its reason.
+    pub(crate) fn notice(self, landed: &AuthEntry, now: DateTime<Utc>) -> SkipNotice {
+        let text = match self.cooldown_until {
+            Some(until) => format!(
+                "{} exhausted, resetting in {}. Using {} instead.",
+                label(&self.entry),
+                reset_text(until, now),
+                destination(&self.entry, landed),
+            ),
+            None => format!("skipping {}", self.reason),
+        };
+
+        SkipNotice {
+            entry: self.entry,
+            text,
+        }
+    }
+}
+
+/// A notice that resolution skipped a credential chain entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SkipNotice {
+    pub entry: AuthEntry,
+    pub text: String,
+}
+
+/// An entry's kind in words, with the name it was given in quotes.
+fn label(entry: &AuthEntry) -> String {
+    let kind = match entry {
+        AuthEntry::ApiKey(_) => "api key",
+        AuthEntry::Subscription(_) => "subscription",
+        AuthEntry::Named(_) => "credential",
+    };
+
+    match entry.name() {
+        Some(name) => format!("{kind} \"{name}\""),
+        None => kind.to_owned(),
+    }
+}
+
+/// The credential used in place of `skipped`, named by its name alone when it
+/// is the same kind.
+fn destination(skipped: &AuthEntry, landed: &AuthEntry) -> String {
+    match landed.name() {
+        Some(name) if skipped.kind() == landed.kind() => format!("\"{name}\""),
+        _ => label(landed),
+    }
+}
+
+/// The time until `until`, rounded to its largest whole unit.
+///
+/// Minutes round up, so the shortest reading is one minute; hours and days
+/// round to the nearest.
+fn reset_text(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    const MINUTE: i64 = 60;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+
+    let seconds = (until - now).num_seconds().max(0);
+    let minutes = ((seconds + MINUTE - 1) / MINUTE).max(1);
+    let hours = (seconds + HOUR / 2) / HOUR;
+    let days = (seconds + DAY / 2) / DAY;
+
+    let (count, unit) = if minutes < HOUR / MINUTE {
+        (minutes, "minute")
+    } else if hours < DAY / HOUR {
+        (hours, "hour")
+    } else {
+        (days, "day")
+    };
+
+    if count == 1 {
+        format!("1 {unit}")
+    } else {
+        format!("{count} {unit}s")
+    }
+}
+
 /// Standing-condition keys for which a provider has already emitted a notice.
 ///
 /// Clones share the underlying set across every stream opened by the provider.
@@ -32,6 +139,38 @@ impl SeenNotices {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(key.to_owned())
+    }
+
+    /// Record that `entry` was reported unusable, and return `true` the first
+    /// time.
+    ///
+    /// Keyed by the entry rather than the reason, so an entry is reported once
+    /// per provider even when the reason it is skipped for changes, such as a
+    /// switch notice followed by a cooldown skip.
+    pub(crate) fn first_skip(&self, entry: &AuthEntry) -> bool {
+        self.first(&format!("skip:{entry}"))
+    }
+
+    /// Record `skips` as reported and return the text of those reported for the
+    /// first time.
+    ///
+    /// Every entry in `switched_from` counts as reported beforehand: the switch
+    /// notice names the entry it left, so a skip of that entry, such as for the
+    /// cooldown the switch recorded, would restate it.
+    pub(crate) fn unreported_skips(
+        &self,
+        skips: Vec<SkipNotice>,
+        switched_from: &HashSet<AuthEntry>,
+    ) -> Vec<String> {
+        for entry in switched_from {
+            self.first_skip(entry);
+        }
+
+        skips
+            .into_iter()
+            .filter(|skip| self.first_skip(&skip.entry))
+            .map(|skip| skip.text)
+            .collect()
     }
 }
 
