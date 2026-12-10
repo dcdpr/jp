@@ -236,7 +236,7 @@ only "Test message", `claude-haiku-5-5` answered "I'm running as Claude Haiku
 So the environment block also overrides JP's assistant identity and gets the
 working directory into the answer, and from there into the conversation.
 The recorded suite now runs from an empty directory (`agent_root` in
-`lib/test_support.rs`) so fixtures can't leak it, but production queries still carry the
-block.
+`lib/test_support.rs`) so fixtures can't leak it, but production queries still
+carry the block.
 
 [environment variable reference]: https://code.claude.com/docs/en/env-vars
