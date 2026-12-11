@@ -12,6 +12,13 @@ run = "allow"
 # knows the file they want. Disclosure blocks like `.git/` belong on every tool
 # that returns contents; flood blocks belong only where flooding is possible.
 options.suppress = [".git/"]
+
+# `allow_revision`: whether the tool accepts the `revision` argument to read a
+# file at a git revision instead of from the working tree. Defaults to `false`,
+# rejecting `revision` requests with an error. Access rules and `suppress` apply
+# to the path at any revision.
+options.allow_revision = true
+
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"
 
@@ -45,7 +52,8 @@ Read a specific line range:
 
 Read multiple line ranges from one file:
 ```json
-{"path": "crates/jp_tool/src/definition.rs", "ranges": [{"start_line": 1, "end_line": 40}, {"start_line": 100, "end_line": 150}]}
+{"path": "crates/jp_tool/src/definition.rs", "ranges": [{"start_line": 1, "end_line": 40}, \
+{"start_line": 100, "end_line": 150}]}
 ```
 """
 
@@ -75,3 +83,12 @@ summary = "One or more line ranges to read from the file, instead of `start_line
 type = "object"
 properties.start_line = { type = "integer", description = "The line number to start reading from. Defaults to the first line.", required = false }
 properties.end_line = { type = "integer", description = "The line number to stop reading at. Defaults to the last line.", required = false }
+
+[conversation.tools.fs_read_file.parameters.revision]
+type = "string"
+summary = "Read the file at this git revision (hash, branch, tag, or `HEAD~2`)."
+description = """
+Omit to read the working tree. Pass a commit revision, not a `<rev>:<path>` \
+spec (put the file path in `path`). Returns an error if revision reading is \
+disabled for this tool.
+"""
