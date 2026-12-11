@@ -1,11 +1,10 @@
-use camino::Utf8Path;
 use ignore::gitignore::Gitignore;
-use jp_tool::{AccessPolicy, Capability, Context};
+use jp_tool::{AccessPolicy, Capability};
 use serde::Deserialize;
 
 use super::{
-    revision::{Revision, git_path},
-    utils::{authorize, authorize_entry, is_suppressed, resolve_workspace_path, suppressed_note},
+    source::{Kind, Source},
+    utils::{authorize_entry, is_suppressed, suppressed_note},
 };
 use crate::util::{ToolResult, error};
 
@@ -20,47 +19,12 @@ pub(crate) struct LineRange {
     end_line: Option<usize>,
 }
 
-pub(crate) async fn fs_read_file(
-    ctx: &Context,
-    suppress: &Gitignore,
-    path: String,
-    start_line: Option<usize>,
-    end_line: Option<usize>,
-    ranges: Option<Vec<LineRange>>,
-) -> ToolResult {
-    let resolved = match resolve_workspace_path(&ctx.root, &path, ctx.access.as_ref()) {
-        Ok(r) => r,
-        Err(msg) => return error(msg),
-    };
-    if let Err(msg) = authorize(ctx.access.as_ref(), Capability::Read, &resolved) {
-        return error(msg);
-    }
-    // Matched on both forms: the canonical one so a symlink cannot dodge a
-    // pattern naming its target, and the caller's own spelling so a pattern
-    // naming the link closes that route too.
-    if is_suppressed(suppress, &[&resolved.relative, &resolved.lexical]) {
-        return error(suppressed_note(resolved.relative.as_str()));
-    }
-    let absolute_path = resolved.absolute;
-    if !absolute_path.exists() {
-        return error("File not found.");
-    } else if !absolute_path.is_file() {
-        return error("Path is not a file.");
-    }
-
-    let ext = absolute_path.extension().unwrap_or_default();
-    let contents = std::fs::read_to_string(&absolute_path)?;
-
-    render(ext, &contents, start_line, end_line, ranges)
-}
-
-/// Read `path` at `revision`.
+/// Read the file `path` names in `source`, if the tool may return it.
 ///
-/// `access` and `suppress` are checked against the normalized workspace path.
-/// Symlinks are not followed at a revision, so only the lexical path is
-/// checked.
-pub(crate) fn fs_read_file_at(
-    revision: &Revision<'_>,
+/// The access policy and the `suppress` list are checked before anything is
+/// read.
+pub(crate) fn fs_read_file(
+    source: &dyn Source,
     access: Option<&AccessPolicy>,
     suppress: &Gitignore,
     path: &str,
@@ -68,36 +32,35 @@ pub(crate) fn fs_read_file_at(
     end_line: Option<usize>,
     ranges: Option<Vec<LineRange>>,
 ) -> ToolResult {
-    let path = match git_path(path) {
-        Ok(path) => path,
+    let file = match source.locate(path) {
+        Ok(file) => file,
         Err(message) => return error(message),
     };
-    let relative = Utf8Path::new(&path);
 
-    // Not a directory: a directory has no contents of its own to read.
-    if let Err(message) = authorize_entry(access, Capability::Read, relative, false) {
+    // `file.path` comes from the source's resolver, which is the form access
+    // rules match on.
+    let is_dir = file.kind == Kind::Directory;
+    if let Err(message) = authorize_entry(access, Capability::Read, &file.path, is_dir) {
         return error(message);
     }
-    if is_suppressed(suppress, &[relative]) {
-        return error(suppressed_note(&path));
+    // Matched on both forms: the resolved one so a symlink cannot dodge a
+    // pattern naming its target, and the caller's own spelling so a pattern
+    // naming the link closes that route too.
+    if is_suppressed(suppress, &file.forms()) {
+        return error(suppressed_note(file.path.as_str()));
     }
 
-    let tracked = revision.tracked_files()?;
-    let Some(file) = tracked.iter().find(|file| file.path == path) else {
-        let directory = format!("{path}/");
-        let reason = if tracked.iter().any(|file| file.path.starts_with(&directory)) {
-            "is not a file"
-        } else {
-            "does not exist"
-        };
-        return error(format!(
-            "`{path}` {reason} at revision `{}`.",
-            revision.name()
-        ));
-    };
+    let origin = source
+        .origin()
+        .map_or_default(|origin| format!(" at {origin}"));
+    match file.kind {
+        Kind::File => {}
+        Kind::Missing => return error(format!("File not found{origin}.")),
+        Kind::Directory | Kind::Other => return error(format!("Path is not a file{origin}.")),
+    }
 
-    let contents = revision.read_blobs(&[&file.oid])?.concat();
-    let ext = relative.extension().unwrap_or_default();
+    let contents = source.read(&file)?;
+    let ext = file.path.extension().unwrap_or_default();
 
     render(ext, &contents, start_line, end_line, ranges)
 }

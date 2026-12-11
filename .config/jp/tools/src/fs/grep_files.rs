@@ -1,57 +1,32 @@
-use std::{collections::HashMap, mem};
+use std::mem;
 
-use camino::{Utf8Path, Utf8PathBuf};
 use grep_printer::StandardBuilder;
 use grep_searcher::{BinaryDetection, SearcherBuilder};
 use ignore::gitignore::Gitignore;
 use jp_tool::AccessPolicy;
 use matcher::FancyMatcher;
 
-use super::{fs_list_files, list_files::list_tracked, revision::Revision};
+use super::{
+    fs_list_files,
+    source::{Contents, Haystack, Source},
+};
 use crate::{Error, util::OneOrMany};
 
 mod matcher;
 
-pub(crate) async fn fs_grep_files(
-    root: &Utf8Path,
-    access: Option<&AccessPolicy>,
-    pattern: String,
-    context: Option<usize>,
-    paths: Option<OneOrMany<String>>,
-    extensions: Option<OneOrMany<String>>,
-    suppress: &Gitignore,
-) -> std::result::Result<String, Error> {
-    // Resolve the file set via `fs_list_files`, which always walks from the
-    // workspace root. Anchoring the walk there is what makes the root
-    // `.ignore` whitelist apply consistently: its anchored patterns (e.g.
-    // `docs/.vitepress/dist/`) don't prune reliably when the walk is rooted
-    // below the `.ignore` file, so scoping by re-rooting would leak ignored
-    // build output into the results.
-    //
-    // `paths` carries the same scoping semantics as `fs_list_files`'s
-    // prefixes: `None` searches the whole workspace, `Some([])` searches
-    // nothing, and `""`/`.` mean the workspace root. Escape attempts surface
-    // as a hard error from the shared path validation. The access policy is
-    // threaded through so an approved external mount can be searched.
-    let listing = fs_list_files(root, access, paths, extensions, suppress).await?;
-
-    let notes = listing.notes();
-    let haystacks: Vec<Haystack> = listing
-        .into_files()
-        .into_iter()
-        .map(|file| Haystack {
-            source: Source::Path(root.join(&file)),
-            display: file,
-        })
-        .collect();
-
-    search(pattern, context, &haystacks, &notes)
-}
-
-/// Search files tracked at `revision` for `pattern`, applying path, extension,
-/// access, suppress, and `.ignore` filters.
-pub(crate) fn fs_grep_files_at(
-    revision: &Revision<'_>,
+/// Search the files of `source` that `paths` select for `pattern`.
+///
+/// The files searched are the ones [`fs_list_files`] returns for the same
+/// arguments, so `paths` scopes a search as prefixes scope a listing: `None`
+/// searches the whole workspace, `Some([])` searches nothing, and `""` and `.`
+/// mean the workspace root.
+///
+/// # Errors
+///
+/// Returns an error for a path that is absolute or outside the workspace, for a
+/// pattern that does not compile, and when a file cannot be read.
+pub(crate) fn fs_grep_files(
+    source: &dyn Source,
     access: Option<&AccessPolicy>,
     pattern: String,
     context: Option<usize>,
@@ -59,53 +34,11 @@ pub(crate) fn fs_grep_files_at(
     extensions: Option<&OneOrMany<String>>,
     suppress: &Gitignore,
 ) -> std::result::Result<String, Error> {
-    let tracked = revision.tracked_files()?;
-    let listing = list_tracked(
-        revision.root(),
-        &tracked,
-        paths,
-        extensions,
-        access,
-        suppress,
-    )?;
+    let listing = fs_list_files(source, access, paths, extensions, suppress)?;
     let notes = listing.notes();
-    let files = listing.into_files();
-
-    let oids: HashMap<&str, &str> = tracked
-        .iter()
-        .map(|file| (file.path.as_str(), file.oid.as_str()))
-        .collect();
-    let selected = files
-        .iter()
-        .map(|file| {
-            oids.get(file.as_str())
-                .copied()
-                .ok_or_else(|| format!("no blob listed for `{file}`"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let contents = revision.read_blobs(&selected)?;
-
-    let haystacks: Vec<Haystack> = files
-        .into_iter()
-        .zip(contents)
-        .map(|(display, contents)| Haystack {
-            display,
-            source: Source::Contents(contents),
-        })
-        .collect();
+    let haystacks = source.haystacks(listing.into_files())?;
 
     search(pattern, context, &haystacks, &notes)
-}
-
-/// A file to search and the relative path displayed in match headers.
-struct Haystack {
-    display: String,
-    source: Source,
-}
-
-enum Source {
-    Path(Utf8PathBuf),
-    Contents(String),
 }
 
 fn search(
@@ -149,13 +82,13 @@ fn search(
         .build();
 
     let mut matches = String::new();
-    for Haystack { display, source } in haystacks {
+    for Haystack { display, contents } in haystacks {
         let count = {
             let mut sink = printer.sink(&matcher);
-            match source {
-                Source::Path(path) => searcher.search_path(&matcher, path, &mut sink)?,
-                Source::Contents(contents) => {
-                    searcher.search_slice(&matcher, contents.as_bytes(), &mut sink)?;
+            match contents {
+                Contents::File(path) => searcher.search_path(&matcher, path, &mut sink)?,
+                Contents::Text(text) => {
+                    searcher.search_slice(&matcher, text.as_bytes(), &mut sink)?;
                 }
             }
             sink.match_count()

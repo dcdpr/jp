@@ -2082,7 +2082,7 @@ async fn read_file_at_a_revision_reports_a_missing_file() {
     let Outcome::Error { message, .. } = outcome else {
         panic!("expected an error, got {outcome:?}");
     };
-    assert_eq!(message, "`new.rs` does not exist at revision `HEAD~1`.");
+    assert_eq!(message, "File not found at revision `HEAD~1`.");
 }
 
 #[tokio::test]
@@ -2326,4 +2326,517 @@ async fn grep_files_at_a_revision_searches_the_committed_contents() {
         "lib.rs (2 matches)\n1:fn first() {}\n2:fn shared() {}\nold.rs (1 matches)\n1:fn old() \
          {}\n"
     );
+}
+
+/// A committed workspace whose working tree matches `HEAD`.
+///
+/// Its `.ignore` excludes `build/` and `*.log`, and a file matching each is
+/// committed.
+fn parity_repo() -> (Utf8TempDir, Utf8PathBuf) {
+    let (dir, root) = init_repo();
+
+    for (path, contents) in [
+        (".ignore", "build/\n*.log\n"),
+        ("build/out.txt", "needle\n"),
+        ("debug.log", "needle\n"),
+        ("docs-old/other.md", "needle\n"),
+        ("docs/guide.md", "needle\n"),
+        ("docs/theme.css", "needle\n"),
+        ("notes", "needle\n"),
+        ("secret/key.txt", "needle\n"),
+        ("src/lib.rs", "one\nneedle\nthree\n"),
+        ("src/lib.rs.orig", "needle\n"),
+    ] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+    // Forced, so a contributor's own git excludes file cannot leave one out.
+    git(&root, &["add", "--force", "."]);
+    git(&root, &["commit", "-m", "fixture"]);
+
+    (dir, root)
+}
+
+/// An access policy that grants reading everything but `secret`.
+fn without_secret() -> AccessPolicy {
+    AccessPolicy {
+        fs: vec![
+            FsRule::new("").with_read(true),
+            FsRule::new("secret").with_read(false),
+        ],
+        ..AccessPolicy::default()
+    }
+}
+
+/// What a tool run printed: its content, its error message, or its failure.
+fn printed<E: std::fmt::Display>(result: Result<Outcome, E>) -> String {
+    match result {
+        Ok(Outcome::Success { content }) => content,
+        Ok(Outcome::Error { message, .. }) => message,
+        Ok(other) => panic!("unexpected outcome: {other:?}"),
+        Err(error) => error.to_string(),
+    }
+}
+
+/// Run a read tool against the working tree and against `HEAD`, returning what
+/// each printed.
+///
+/// `.git/` is suppressed on top of `suppress`, as the tools' configuration
+/// does: the working tree holds it and a commit does not.
+///
+/// The working tree prints native path separators, so its output is normalized
+/// to `/`.
+/// No fixture file contains a backslash.
+async fn in_both(
+    root: &Utf8Path,
+    access: Option<&AccessPolicy>,
+    suppress: &[&str],
+    name: &str,
+    arguments: &Value,
+) -> (String, String) {
+    let mut suppress = suppress.to_vec();
+    suppress.push(".git/");
+
+    let mut worktree = fs_tool(name, arguments);
+    worktree
+        .options
+        .insert("suppress".to_owned(), json!(suppress));
+
+    let mut at_head = fs_tool(name, arguments);
+    at_head
+        .arguments
+        .insert("revision".to_owned(), json!("HEAD"));
+    at_head
+        .options
+        .insert("suppress".to_owned(), json!(suppress));
+
+    let context = || {
+        let mut ctx = ctx(root);
+        ctx.access = access.cloned();
+        ctx
+    };
+
+    (
+        printed(tools::run(context(), worktree).await).replace('\\', "/"),
+        printed(tools::run(context(), at_head).await),
+    )
+}
+
+#[tokio::test]
+async fn a_revision_lists_what_a_clean_working_tree_lists() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(&root, None, &[], "fs_list_files", &json!({})).await;
+
+    // `build/out.txt` and `debug.log` are committed, and `.ignore` excludes
+    // them from an unscoped listing.
+    assert_eq!(
+        worktree,
+        "<results>\n- .gitkeep\n- .ignore\n- docs-old/other.md\n- docs/guide.md\n- \
+         docs/theme.css\n- notes\n- secret/key.txt\n- src/lib.rs\n- src/lib.rs.orig\n</results>"
+    );
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_scopes_a_prefix_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    // A directory selects what is under it, not a sibling sharing its name.
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_list_files",
+        &json!({"prefixes": ["docs"]}),
+    )
+    .await;
+    assert_eq!(
+        worktree,
+        "<results>\n- docs/guide.md\n- docs/theme.css\n</results>"
+    );
+    assert_eq!(at_head, worktree);
+
+    // A file selects itself, not a sibling sharing its name.
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_list_files",
+        &json!({"prefixes": ["src/lib.rs"]}),
+    )
+    .await;
+    assert_eq!(worktree, "<results>\n- src/lib.rs\n</results>");
+    assert_eq!(at_head, worktree);
+
+    // A path naming neither selects every path starting with it.
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_list_files",
+        &json!({"prefixes": ["src/li"]}),
+    )
+    .await;
+    assert_eq!(
+        worktree,
+        "<results>\n- src/lib.rs\n- src/lib.rs.orig\n</results>"
+    );
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_filters_by_extension_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_list_files",
+        &json!({"extensions": ["md"]}),
+    )
+    .await;
+
+    // A file without an extension passes an extension filter.
+    assert_eq!(
+        worktree,
+        "<results>\n- .gitkeep\n- .ignore\n- docs-old/other.md\n- docs/guide.md\n- \
+         notes\n</results>"
+    );
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_lists_a_named_ignored_path_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_list_files",
+        &json!({"prefixes": ["build"]}),
+    )
+    .await;
+    assert_eq!(worktree, "<results>\n- build/out.txt\n</results>");
+    assert_eq!(at_head, worktree);
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_list_files",
+        &json!({"prefixes": ["debug.log"]}),
+    )
+    .await;
+    assert_eq!(worktree, "<results>\n- debug.log\n</results>");
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_suppresses_paths_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(&root, None, &["secret/"], "fs_list_files", &json!({})).await;
+    assert_eq!(
+        worktree,
+        "<results>\n- .gitkeep\n- .ignore\n- docs-old/other.md\n- docs/guide.md\n- \
+         docs/theme.css\n- notes\n- src/lib.rs\n- src/lib.rs.orig\n</results>"
+    );
+    assert_eq!(at_head, worktree);
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &["secret/"],
+        "fs_list_files",
+        &json!({"prefixes": ["secret", "src"]}),
+    )
+    .await;
+    assert_eq!(
+        worktree,
+        "<results>\n- src/lib.rs\n- src/lib.rs.orig\n</results>\n\nNote: 'secret' is suppressed \
+         from this tool's results. If you need it, ask the user to provide it."
+    );
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_withholds_denied_paths_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+    let policy = without_secret();
+
+    let (worktree, at_head) = in_both(&root, Some(&policy), &[], "fs_list_files", &json!({})).await;
+    assert_eq!(
+        worktree,
+        "<results>\n- .gitkeep\n- .ignore\n- docs-old/other.md\n- docs/guide.md\n- \
+         docs/theme.css\n- notes\n- src/lib.rs\n- src/lib.rs.orig\n</results>"
+    );
+    assert_eq!(at_head, worktree);
+
+    let (worktree, at_head) = in_both(
+        &root,
+        Some(&policy),
+        &[],
+        "fs_list_files",
+        &json!({"prefixes": ["secret"]}),
+    )
+    .await;
+    assert_eq!(
+        worktree,
+        "No files found.\n\nNote: 'secret' is not readable by this tool and was skipped. If you \
+         need it, ask the user to provide it."
+    );
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_refuses_a_path_outside_the_workspace_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_list_files",
+        &json!({"prefixes": ["../outside"]}),
+    )
+    .await;
+    assert_eq!(worktree, "Path must not escape the workspace root.");
+    assert_eq!(at_head, worktree);
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_list_files",
+        &json!({"prefixes": ["/etc"]}),
+    )
+    .await;
+    assert_eq!(worktree, "Path must be relative.");
+    assert_eq!(at_head, worktree);
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_read_file",
+        &json!({"path": "../outside"}),
+    )
+    .await;
+    assert_eq!(worktree, "Path must not escape the workspace root.");
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_reads_a_file_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_read_file",
+        &json!({"path": "src/lib.rs", "start_line": 2, "end_line": 2}),
+    )
+    .await;
+
+    assert_eq!(
+        worktree,
+        "```rs\n2: needle\n... (truncated after line #2) ...\n```\n"
+    );
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_names_itself_when_a_path_is_not_a_file() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_read_file",
+        &json!({"path": "src/missing.rs"}),
+    )
+    .await;
+    assert_eq!(worktree, "File not found.");
+    assert_eq!(at_head, "File not found at revision `HEAD`.");
+
+    let (worktree, at_head) =
+        in_both(&root, None, &[], "fs_read_file", &json!({"path": "src"})).await;
+    assert_eq!(worktree, "Path is not a file.");
+    assert_eq!(at_head, "Path is not a file at revision `HEAD`.");
+}
+
+#[tokio::test]
+async fn a_revision_refuses_a_suppressed_file_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &["secret/"],
+        "fs_read_file",
+        &json!({"path": "secret/key.txt"}),
+    )
+    .await;
+
+    assert_eq!(
+        worktree,
+        "'secret/key.txt' is suppressed from this tool's results. If you need it, ask the user to \
+         provide it."
+    );
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_refuses_a_denied_file_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+    let policy = without_secret();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        Some(&policy),
+        &[],
+        "fs_read_file",
+        &json!({"path": "secret/key.txt"}),
+    )
+    .await;
+
+    assert_eq!(
+        worktree,
+        "Access denied: cannot read 'secret/key.txt'. Paths granting read: [.]. If required, ask \
+         the user for explicit access."
+    );
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_search_matches_what_a_clean_working_tree_search_matches() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_grep_files",
+        &json!({"pattern": "needle"}),
+    )
+    .await;
+    assert_eq!(
+        worktree,
+        "docs-old/other.md (1 matches)\n1:needle\ndocs/guide.md (1 \
+         matches)\n1:needle\ndocs/theme.css (1 matches)\n1:needle\nnotes (1 \
+         matches)\n1:needle\nsecret/key.txt (1 matches)\n1:needle\nsrc/lib.rs (1 \
+         matches)\n2:needle\nsrc/lib.rs.orig (1 matches)\n1:needle\n"
+    );
+    assert_eq!(at_head, worktree);
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_grep_files",
+        &json!({"pattern": "needle", "context": 1, "paths": ["src/lib.rs"]}),
+    )
+    .await;
+    assert_eq!(
+        worktree,
+        "src/lib.rs (1 matches)\n1-one\n2:needle\n3-three\n"
+    );
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_search_reaches_a_named_ignored_directory_as_the_working_tree_does() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_grep_files",
+        &json!({"pattern": "needle", "paths": ["build"]}),
+    )
+    .await;
+
+    assert_eq!(worktree, "build/out.txt (1 matches)\n1:needle\n");
+    assert_eq!(at_head, worktree);
+}
+
+#[tokio::test]
+async fn a_revision_documentation_search_matches_the_working_tree_one() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = parity_repo();
+
+    let (worktree, at_head) = in_both(
+        &root,
+        None,
+        &[],
+        "fs_grep_user_docs",
+        &json!({"pattern": "needle"}),
+    )
+    .await;
+
+    // Markdown under `docs/` only: not `docs/theme.css`, not `docs-old/`.
+    assert_eq!(worktree, "docs/guide.md (1 matches)\n1:needle\n");
+    assert_eq!(at_head, worktree);
 }

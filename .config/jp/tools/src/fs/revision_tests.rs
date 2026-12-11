@@ -101,7 +101,15 @@ fn git_path_normalizes_to_forward_slashes() {
 fn git_path_refuses_an_escape() {
     assert_eq!(
         git_path("../outside.rs").unwrap_err(),
-        "Path must be relative and must not escape the workspace root."
+        "Path must not escape the workspace root."
+    );
+}
+
+#[test]
+fn git_path_refuses_an_absolute_path() {
+    assert_eq!(
+        git_path("/etc/hosts").unwrap_err(),
+        "Path must be relative."
     );
 }
 
@@ -155,11 +163,70 @@ fn resolve_peels_the_resolved_id_not_the_name() {
             "--end-of-options",
             &peel,
         ])
-        .returns_success(format!("{OID_B}\n"));
+        .returns_success(format!("{OID_B}\n"))
+        // The tree listed is the peeled commit's.
+        .expect("git")
+        .args(&["ls-tree", "-r", "-z", OID_B])
+        .returns_success(format!("100644 blob {OID_A}\tlib.rs\0"));
 
     let revision = Revision::resolve(dir.path(), ":/Fix checkout", &runner, &[])
         .unwrap()
         .unwrap();
 
-    assert_eq!(revision.commit, OID_B);
+    assert_eq!(revision.tracked, vec![TrackedFile {
+        path: "lib.rs".to_owned(),
+        oid: OID_A.to_owned(),
+    }]);
+}
+
+#[test]
+fn locate_reports_what_a_path_names_in_the_commit() {
+    let dir = tempdir().unwrap();
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .returns_success(format!("{OID_A}\n"))
+        .expect("git")
+        .returns_success(format!("{OID_A}\n"))
+        .expect("git")
+        .returns_success(format!(
+            "100644 blob {OID_A}\tsrc/lib.rs\0120000 blob {OID_B}\tlink\0"
+        ));
+    let revision = Revision::resolve(dir.path(), "HEAD", &runner, &[])
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(revision.locate("./src/lib.rs").unwrap().kind, Kind::File);
+    assert_eq!(revision.locate("src").unwrap().kind, Kind::Directory);
+    assert_eq!(revision.locate("sr").unwrap().kind, Kind::Missing);
+    // A symlink is not a file the commit tracks.
+    assert_eq!(revision.locate("link").unwrap().kind, Kind::Missing);
+}
+
+#[test]
+fn read_asks_for_the_blob_of_the_located_file() {
+    let dir = tempdir().unwrap();
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .returns_success(format!("{OID_A}\n"))
+        .expect("git")
+        .returns_success(format!("{OID_A}\n"))
+        .expect("git")
+        .returns_success(format!(
+            "100644 blob {OID_A}\ta.rs\0100644 blob {OID_B}\tb.rs\0"
+        ))
+        .expect("git")
+        .args(&["cat-file", "--batch"])
+        .returns_success(format!("{OID_B} blob 6\nfn b()\n"));
+    let revision = Revision::resolve(dir.path(), "HEAD", &runner, &[])
+        .unwrap()
+        .unwrap();
+
+    let file = revision.locate("b.rs").unwrap();
+    let contents = revision.read(&file).unwrap();
+
+    assert_eq!(contents, "fn b()");
+    assert_eq!(
+        runner.calls()[3].stdin.as_deref(),
+        Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n")
+    );
 }

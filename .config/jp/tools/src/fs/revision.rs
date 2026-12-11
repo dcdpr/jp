@@ -1,22 +1,30 @@
-//! Reading workspace files tracked at a git revision.
+//! The workspace's files as a git revision tracks them.
 //!
 //! Backs the `revision` argument of the read-only `fs_*` tools.
-//! [`Revision::resolve`] resolves a revision string to a commit,
-//! [`Revision::tracked_files`] lists the regular files tracked at that commit,
-//! and [`Revision::read_blobs`] reads blob contents from the git object
-//! database.
+//! [`Revision::resolve`] resolves a revision string to a commit and lists the
+//! regular files that commit tracks; file contents are read from the git object
+//! database on demand.
 //!
 //! Paths are workspace-relative and `/`-separated: git runs from the workspace
 //! root, and `git ls-tree` prints paths relative to the workspace root.
 
-use camino::Utf8Path;
+use std::collections::HashMap;
+
+use camino::{Utf8Component, Utf8Path};
+use ignore::gitignore::Gitignore;
 use jp_process::ProcessRunner;
 use jp_tool::lexical_workspace_relative;
 
-use super::utils::check_input_limits;
+use super::{
+    source::{Contents, Haystack, IgnoreRules, Kind, Located, Source},
+    utils::check_input_limits,
+};
 use crate::Error;
 
-/// A commit resolved from a tool's `revision` argument.
+/// The files tracked by the commit a tool's `revision` argument names.
+///
+/// Symlinks and submodules are not among them: a path through one names
+/// nothing, where the working tree would follow a symlink.
 pub(crate) struct Revision<'a> {
     root: &'a Utf8Path,
     runner: &'a dyn ProcessRunner,
@@ -25,22 +33,23 @@ pub(crate) struct Revision<'a> {
     /// Original revision string passed by the caller, used in error messages.
     name: String,
 
-    /// Full commit OID resolved from `name`.
-    commit: String,
+    /// Regular files the commit tracks under the workspace root.
+    tracked: Vec<TrackedFile>,
 }
 
 /// A file tracked at a revision.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TrackedFile {
+struct TrackedFile {
     /// Workspace-relative path using `/` separators.
-    pub(crate) path: String,
+    path: String,
 
     /// Git blob OID for the file's contents.
-    pub(crate) oid: String,
+    oid: String,
 }
 
 impl<'a> Revision<'a> {
-    /// Resolve `name` to a commit, peeling annotated tags.
+    /// Resolve `name` to a commit, peeling annotated tags, and list the files
+    /// it tracks.
     ///
     /// Returns `Err` when invoking git fails, and `Ok(Err(message))` when
     /// `name` does not resolve to a commit.
@@ -66,50 +75,43 @@ impl<'a> Revision<'a> {
             return not_a_commit();
         };
 
+        let output = runner.run_with_env("git", &["ls-tree", "-r", "-z", &commit], root, env)?;
+        if !output.success() {
+            return Err(format!("git ls-tree failed: {}", output.stderr.trim()).into());
+        }
+
         Ok(Ok(Self {
             root,
             runner,
             env,
             name: name.to_owned(),
-            commit,
+            tracked: parse_ls_tree(&output.stdout),
         }))
     }
 
-    /// Workspace root passed to git; all listed paths are relative to this
-    /// root.
-    pub(crate) fn root(&self) -> &Utf8Path {
-        self.root
-    }
+    /// The blob OID of each of `paths`, in order.
+    fn oids<'p>(&self, paths: impl IntoIterator<Item = &'p str>) -> Result<Vec<&str>, Error> {
+        let oids: HashMap<&str, &str> = self
+            .tracked
+            .iter()
+            .map(|file| (file.path.as_str(), file.oid.as_str()))
+            .collect();
 
-    /// Original revision string passed by the caller.
-    pub(crate) fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// List all regular files tracked by this commit under the workspace root.
-    ///
-    /// Symlinks and submodules are omitted, matching the working-tree listing,
-    /// which does not follow links.
-    pub(crate) fn tracked_files(&self) -> Result<Vec<TrackedFile>, Error> {
-        let output = self.runner.run_with_env(
-            "git",
-            &["ls-tree", "-r", "-z", &self.commit],
-            self.root,
-            self.env,
-        )?;
-
-        if !output.success() {
-            return Err(format!("git ls-tree failed: {}", output.stderr.trim()).into());
-        }
-
-        Ok(parse_ls_tree(&output.stdout))
+        paths
+            .into_iter()
+            .map(|path| {
+                oids.get(path).copied().ok_or_else(|| {
+                    format!("`{path}` is not a file at revision `{}`", self.name).into()
+                })
+            })
+            .collect()
     }
 
     /// Read the contents of each blob in `oids`, preserving order.
     ///
     /// Non-UTF-8 bytes are replaced with U+FFFD because process stdout is
     /// decoded lossily.
-    pub(crate) fn read_blobs(&self, oids: &[&str]) -> Result<Vec<String>, Error> {
+    fn read_blobs(&self, oids: &[&str]) -> Result<Vec<String>, Error> {
         if oids.is_empty() {
             return Ok(vec![]);
         }
@@ -130,6 +132,94 @@ impl<'a> Revision<'a> {
         }
 
         parse_batch(&output.stdout, oids)
+    }
+}
+
+impl Source for Revision<'_> {
+    fn root(&self) -> &Utf8Path {
+        self.root
+    }
+
+    fn origin(&self) -> Option<String> {
+        Some(format!("revision `{}`", self.name))
+    }
+
+    /// A commit has no symlinks to follow, so [`Located::path`] is the path as
+    /// written, normalized.
+    fn locate(&self, path: &str) -> Result<Located, String> {
+        let path = git_path(path)?;
+        let directory = format!("{path}/");
+
+        let kind = if self.tracked.iter().any(|file| file.path == path) {
+            Kind::File
+        } else if self
+            .tracked
+            .iter()
+            .any(|file| file.path.starts_with(&directory))
+        {
+            Kind::Directory
+        } else {
+            Kind::Missing
+        };
+
+        Ok(Located {
+            lexical: path.clone().into(),
+            path: path.into(),
+            kind,
+        })
+    }
+
+    /// The `.ignore` rules applied are the working tree's, not the commit's.
+    fn files(
+        &self,
+        named: Option<&Located>,
+        mut ignore: Option<&mut IgnoreRules>,
+        _suppress: &Gitignore,
+    ) -> Vec<String> {
+        let directory = named.map(|named| format!("{}/", named.path));
+
+        self.tracked
+            .iter()
+            .map(|file| file.path.as_str())
+            .filter(|path| match named {
+                None => true,
+                Some(named) => match named.kind {
+                    Kind::File => *path == named.path.as_str(),
+                    Kind::Directory => directory
+                        .as_deref()
+                        .is_some_and(|directory| path.starts_with(directory)),
+                    Kind::Other | Kind::Missing => path.starts_with(named.path.as_str()),
+                },
+            })
+            .filter(|path| {
+                ignore
+                    .as_deref_mut()
+                    .is_none_or(|rules| !rules.prunes(Utf8Path::new(path), false))
+            })
+            .map(ToOwned::to_owned)
+            .collect()
+    }
+
+    /// Bytes that are not valid UTF-8 are replaced with U+FFFD.
+    fn read(&self, file: &Located) -> Result<String, Error> {
+        let oids = self.oids([file.path.as_str()])?;
+
+        Ok(self.read_blobs(&oids)?.concat())
+    }
+
+    /// Reads every file in one `git cat-file --batch` call.
+    fn haystacks(&self, files: Vec<String>) -> Result<Vec<Haystack>, Error> {
+        let oids = self.oids(files.iter().map(String::as_str))?;
+        let contents = self.read_blobs(&oids)?;
+
+        Ok(files
+            .into_iter()
+            .zip(contents)
+            .map(|(display, contents)| Haystack {
+                display,
+                contents: Contents::Text(contents),
+            })
+            .collect())
     }
 }
 
@@ -158,11 +248,22 @@ fn rev_parse(
 ///
 /// Returns an error message if `path` is empty, absolute, escapes the workspace
 /// root, or exceeds input limits.
-pub(crate) fn git_path(path: &str) -> Result<String, String> {
+fn git_path(path: &str) -> Result<String, String> {
     check_input_limits(path)?;
 
-    let cleaned = lexical_workspace_relative(Utf8Path::new(path))
-        .ok_or("Path must be relative and must not escape the workspace root.")?;
+    // `has_root` and the prefix check catch the shapes `is_absolute` misses on
+    // Windows: `\foo` is rooted without a drive, and `C:foo` has a drive
+    // without a root.
+    let input = Utf8Path::new(path);
+    let prefixed = input
+        .components()
+        .any(|component| matches!(component, Utf8Component::Prefix(_)));
+    if input.is_absolute() || input.has_root() || prefixed {
+        return Err("Path must be relative.".to_owned());
+    }
+
+    let cleaned =
+        lexical_workspace_relative(input).ok_or("Path must not escape the workspace root.")?;
 
     Ok(cleaned
         .components()

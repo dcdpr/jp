@@ -1,17 +1,38 @@
 use std::collections::HashMap;
 
 use camino_tempfile::tempdir;
+use jp_process::MockProcessRunner;
 use jp_tool::{AccessPolicy, FsRule};
 
-use super::{super::utils::suppress_matcher, *};
+use super::{
+    super::{revision::Revision, utils::suppress_matcher, worktree::Worktree},
+    *,
+};
 
 /// No suppression, for the tests that are not about it.
 fn unsuppressed() -> Gitignore {
     Gitignore::empty()
 }
 
-#[tokio::test]
-async fn restricted_policy_filters_listing_to_readable() {
+/// List the working tree under `root`.
+fn list_worktree(
+    root: &Utf8Path,
+    access: Option<&AccessPolicy>,
+    prefixes: Option<OneOrMany<String>>,
+    extensions: Option<&OneOrMany<String>>,
+    suppress: &Gitignore,
+) -> std::result::Result<Files, Error> {
+    fs_list_files(
+        &Worktree::new(root, access),
+        access,
+        prefixes,
+        extensions,
+        suppress,
+    )
+}
+
+#[test]
+fn restricted_policy_filters_listing_to_readable() {
     let ws = tempdir().unwrap();
     std::fs::create_dir(ws.path().join("src")).unwrap();
     std::fs::write(ws.path().join("src/lib.rs"), "").unwrap();
@@ -22,8 +43,7 @@ async fn restricted_policy_filters_listing_to_readable() {
         fs: vec![FsRule::new("src").with_read(true)],
         ..AccessPolicy::default()
     };
-    let files: Vec<String> = fs_list_files(ws.path(), Some(&policy), None, None, &unsuppressed())
-        .await
+    let files: Vec<String> = list_worktree(ws.path(), Some(&policy), None, None, &unsuppressed())
         .unwrap()
         .into_files()
         .into_iter()
@@ -38,8 +58,8 @@ async fn restricted_policy_filters_listing_to_readable() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn lists_files_under_approved_external_mount() {
+#[test]
+fn lists_files_under_approved_external_mount() {
     use std::os::unix::fs::symlink;
 
     use jp_tool::{AccessPolicy, FsRule};
@@ -61,14 +81,13 @@ async fn lists_files_under_approved_external_mount() {
         ],
         ..AccessPolicy::default()
     };
-    let files = fs_list_files(
+    let files = list_worktree(
         ws.path(),
         Some(&policy),
         Some(vec!["fork".to_owned()].into()),
         None,
         &unsuppressed(),
     )
-    .await
     .unwrap()
     .into_files();
 
@@ -77,8 +96,8 @@ async fn lists_files_under_approved_external_mount() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn listing_external_mount_without_grant_is_rejected() {
+#[test]
+fn listing_external_mount_without_grant_is_rejected() {
     use std::os::unix::fs::symlink;
 
     use jp_tool::{AccessPolicy, FsRule};
@@ -94,21 +113,19 @@ async fn listing_external_mount_without_grant_is_rejected() {
         fs: vec![FsRule::new("").with_read(true)],
         ..AccessPolicy::default()
     };
-    let result = fs_list_files(
+    let result = list_worktree(
         ws.path(),
         Some(&policy),
         Some(vec!["fork".to_owned()].into()),
         None,
         &unsuppressed(),
-    )
-    .await;
+    );
 
     assert!(result.is_err(), "expected escape rejection");
 }
 
-#[tokio::test]
 #[test_log::test]
-async fn test_list_files() {
+fn test_list_files() {
     struct TestCase {
         prefixes: Vec<&'static str>,
         extensions: Vec<&'static str>,
@@ -197,12 +214,11 @@ async fn test_list_files() {
         let prefixes =
             (!prefixes.is_empty()).then_some(prefixes.into_iter().map(str::to_owned).collect());
 
-        let extensions =
+        let extensions: Option<OneOrMany<String>> =
             (!extensions.is_empty()).then_some(extensions.into_iter().map(str::to_owned).collect());
 
-        let files = fs_list_files(root, None, prefixes, extensions, &unsuppressed())
-            .await
-            .unwrap();
+        let files =
+            list_worktree(root, None, prefixes, extensions.as_ref(), &unsuppressed()).unwrap();
 
         assert_eq!(
             files
@@ -216,8 +232,8 @@ async fn test_list_files() {
     }
 }
 
-#[tokio::test]
-async fn dot_prefix_lists_workspace_root() {
+#[test]
+fn dot_prefix_lists_workspace_root() {
     // Regression: pre-PR, `prefixes: ["."]` walked the workspace via
     // `root.join(".")`. The new validator rejects bare `.`, so the
     // workspace-root sentinel needs to be honored alongside `""`.
@@ -226,14 +242,13 @@ async fn dot_prefix_lists_workspace_root() {
     std::fs::write(root.join("a.txt"), "").unwrap();
     std::fs::write(root.join("b.txt"), "").unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec![".".to_owned()].into()),
         None,
         &unsuppressed(),
     )
-    .await
     .unwrap();
 
     let mut listed = files.into_files();
@@ -241,8 +256,8 @@ async fn dot_prefix_lists_workspace_root() {
     assert_eq!(listed, vec!["a.txt".to_owned(), "b.txt".to_owned()]);
 }
 
-#[tokio::test]
-async fn subdir_scope_respects_root_ignore() {
+#[test]
+fn subdir_scope_respects_root_ignore() {
     // A workspace `.ignore` excludes a build-output dir nested two levels
     // below the scoped directory (mirroring `docs/.vitepress/dist/`). Scoping
     // the listing to the parent dir must still honor the exclusion: the walk
@@ -259,14 +274,13 @@ async fn subdir_scope_respects_root_ignore() {
         std::fs::write(path, "").unwrap();
     }
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec!["docs".to_owned()].into()),
         None,
         &unsuppressed(),
     )
-    .await
     .unwrap()
     .into_files()
     .into_iter()
@@ -303,8 +317,8 @@ fn listed(files: Files) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test]
-async fn explicitly_named_ignored_file_is_listed() {
+#[test]
+fn explicitly_named_ignored_file_is_listed() {
     // Ignore rules govern what traversal surfaces, not what a caller may name. A
     // path the caller already knows about is one it can already read, so
     // withholding it here would protect nothing.
@@ -312,14 +326,13 @@ async fn explicitly_named_ignored_file_is_listed() {
     let root = tmp.path();
     fixtures_workspace(root);
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec!["crates/tests/fixtures/a.snap".to_owned()].into()),
         None,
         &unsuppressed(),
     )
-    .await
     .unwrap();
 
     assert!(files.notes().is_empty(), "got: {:?}", files.notes());
@@ -328,20 +341,19 @@ async fn explicitly_named_ignored_file_is_listed() {
     ]);
 }
 
-#[tokio::test]
-async fn ignored_directory_is_walked_when_named() {
+#[test]
+fn ignored_directory_is_walked_when_named() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     fixtures_workspace(root);
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec!["crates/tests/fixtures".to_owned()].into()),
         None,
         &unsuppressed(),
     )
-    .await
     .unwrap();
 
     assert!(files.notes().is_empty(), "got: {:?}", files.notes());
@@ -350,8 +362,8 @@ async fn ignored_directory_is_walked_when_named() {
     ]);
 }
 
-#[tokio::test]
-async fn nested_ignore_file_decides_how_a_named_directory_is_reached() {
+#[test]
+fn nested_ignore_file_decides_how_a_named_directory_is_reached() {
     // A directory the rules exclude can only be reached by walking it as its own
     // root, and the rule here lives in `docs/.ignore` rather than at the
     // workspace root. Classifying from the root file alone would call this path
@@ -363,30 +375,27 @@ async fn nested_ignore_file_decides_how_a_named_directory_is_reached() {
     std::fs::write(root.join("docs/.ignore"), "dist/\n").unwrap();
     std::fs::write(root.join("docs/dist/index.html"), "").unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec!["docs/dist".to_owned()].into()),
         None,
         &unsuppressed(),
     )
-    .await
     .unwrap();
 
     assert_eq!(listed(files), vec!["docs/dist/index.html".to_owned()]);
 }
 
-#[tokio::test]
-async fn ignored_tree_stays_out_of_an_unscoped_listing() {
+#[test]
+fn ignored_tree_stays_out_of_an_unscoped_listing() {
     // Naming a tree reaches it; not naming one leaves it pruned. This is the
     // anti-bloat property the ignore rules exist for.
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     fixtures_workspace(root);
 
-    let files = fs_list_files(root, None, None, None, &unsuppressed())
-        .await
-        .unwrap();
+    let files = list_worktree(root, None, None, None, &unsuppressed()).unwrap();
 
     assert_eq!(listed(files), vec![
         ".ignore".to_owned(),
@@ -394,8 +403,8 @@ async fn ignored_tree_stays_out_of_an_unscoped_listing() {
     ]);
 }
 
-#[tokio::test]
-async fn path_outside_the_whitelist_is_walked_when_named() {
+#[test]
+fn path_outside_the_whitelist_is_walked_when_named() {
     // The real `.ignore` is a whitelist: `*` then un-ignores. A tree nobody has
     // gotten around to un-ignoring is invisible to an unscoped listing but still
     // reachable on request, so adding a directory does not make it unreadable
@@ -406,34 +415,32 @@ async fn path_outside_the_whitelist_is_walked_when_named() {
     std::fs::create_dir_all(root.join("vendor")).unwrap();
     std::fs::write(root.join("vendor/dep.rs"), "").unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec!["vendor".to_owned()].into()),
         None,
         &unsuppressed(),
     )
-    .await
     .unwrap();
 
     assert_eq!(listed(files), vec!["vendor/dep.rs".to_owned()]);
 }
 
-#[tokio::test]
-async fn suppressed_path_is_skipped_with_a_note() {
+#[test]
+fn suppressed_path_is_skipped_with_a_note() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join(".git/HEAD"), "").unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec![".git".to_owned()].into()),
         None,
         &suppress_matcher(root, &[".git/".to_owned()]).unwrap(),
     )
-    .await
     .unwrap();
 
     assert_eq!(notes(&files), vec![
@@ -444,8 +451,8 @@ async fn suppressed_path_is_skipped_with_a_note() {
     assert_eq!(listed(files), [] as [String; 0]);
 }
 
-#[tokio::test]
-async fn suppress_pattern_covers_files_inside_the_named_directory() {
+#[test]
+fn suppress_pattern_covers_files_inside_the_named_directory() {
     // A pattern naming a directory covers the files under it, or suppression is
     // one path component away from being bypassed.
     let tmp = tempdir().unwrap();
@@ -453,14 +460,13 @@ async fn suppress_pattern_covers_files_inside_the_named_directory() {
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec![".git/HEAD".to_owned()].into()),
         None,
         &suppress_matcher(root, &[".git/".to_owned()]).unwrap(),
     )
-    .await
     .unwrap();
 
     assert_eq!(notes(&files), vec![
@@ -471,8 +477,8 @@ async fn suppress_pattern_covers_files_inside_the_named_directory() {
     assert_eq!(listed(files), [] as [String; 0]);
 }
 
-#[tokio::test]
-async fn suppress_patterns_match_at_any_depth() {
+#[test]
+fn suppress_patterns_match_at_any_depth() {
     // `.ignore` glob syntax, so one pattern covers a name wherever it appears —
     // including inside a nested tree that an anchored prefix would miss.
     let tmp = tempdir().unwrap();
@@ -480,14 +486,13 @@ async fn suppress_patterns_match_at_any_depth() {
     std::fs::create_dir_all(root.join("crates/inner/target/debug")).unwrap();
     std::fs::write(root.join("crates/inner/target/debug/bin"), "").unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec!["crates/inner/target".to_owned()].into()),
         None,
         &suppress_matcher(root, &["**/target/".to_owned()]).unwrap(),
     )
-    .await
     .unwrap();
 
     assert_eq!(notes(&files), vec![
@@ -499,8 +504,8 @@ async fn suppress_patterns_match_at_any_depth() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn an_in_workspace_symlink_cannot_dodge_suppression() {
+#[test]
+fn an_in_workspace_symlink_cannot_dodge_suppression() {
     // Matching happens on the canonical form, so naming the link resolves to the
     // suppressed target instead of sliding past a pattern keyed on its name.
     use std::os::unix::fs::symlink;
@@ -511,14 +516,13 @@ async fn an_in_workspace_symlink_cannot_dodge_suppression() {
     std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
     symlink(".git", root.join("gitlink")).unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec!["gitlink/HEAD".to_owned()].into()),
         None,
         &suppress_matcher(root, &[".git/".to_owned()]).unwrap(),
     )
-    .await
     .unwrap();
 
     assert_eq!(notes(&files), vec![
@@ -529,8 +533,8 @@ async fn an_in_workspace_symlink_cannot_dodge_suppression() {
     assert_eq!(listed(files), [] as [String; 0]);
 }
 
-#[tokio::test]
-async fn suppressed_tree_is_pruned_from_traversal_without_an_ignore_entry() {
+#[test]
+fn suppressed_tree_is_pruned_from_traversal_without_an_ignore_entry() {
     // One `suppress` entry is enough on its own: there is no matching `.ignore`
     // entry to keep in sync.
     let tmp = tempdir().unwrap();
@@ -539,14 +543,13 @@ async fn suppressed_tree_is_pruned_from_traversal_without_an_ignore_entry() {
     std::fs::write(root.join("secrets/key.pem"), "").unwrap();
     std::fs::write(root.join("main.rs"), "").unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         None,
         None,
         &suppress_matcher(root, &["secrets/".to_owned()]).unwrap(),
     )
-    .await
     .unwrap();
 
     assert!(files.notes().is_empty(), "got: {:?}", files.notes());
@@ -554,8 +557,8 @@ async fn suppressed_tree_is_pruned_from_traversal_without_an_ignore_entry() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn suppression_reaches_inside_an_approved_external_mount() {
+#[test]
+fn suppression_reaches_inside_an_approved_external_mount() {
     // The mount's contents live outside the workspace on disk, so pruning matches
     // the path as the caller sees it rather than its real location. An anchored
     // access rule could not express this at all.
@@ -578,21 +581,20 @@ async fn suppression_reaches_inside_an_approved_external_mount() {
         ],
         ..AccessPolicy::default()
     };
-    let files = fs_list_files(
+    let files = list_worktree(
         ws.path(),
         Some(&policy),
         Some(vec!["fork".to_owned()].into()),
         None,
         &suppress_matcher(ws.path(), &["**/.git/".to_owned()]).unwrap(),
     )
-    .await
     .unwrap();
 
     assert_eq!(listed(files), vec!["fork/a.rs".to_owned()]);
 }
 
-#[tokio::test]
-async fn suppressed_path_does_not_suppress_the_other_requested_paths() {
+#[test]
+fn suppressed_path_does_not_suppress_the_other_requested_paths() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -600,14 +602,13 @@ async fn suppressed_path_does_not_suppress_the_other_requested_paths() {
     std::fs::write(root.join(".git/HEAD"), "").unwrap();
     std::fs::write(root.join("src/lib.rs"), "").unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec![".git".to_owned(), "src".to_owned()].into()),
         None,
         &suppress_matcher(root, &[".git/".to_owned()]).unwrap(),
     )
-    .await
     .unwrap();
 
     assert_eq!(notes(&files), vec![
@@ -618,11 +619,10 @@ async fn suppressed_path_does_not_suppress_the_other_requested_paths() {
     assert_eq!(listed(files), vec!["src/lib.rs".to_owned()]);
 }
 
-#[tokio::test]
-async fn explicitly_named_file_respects_read_policy() {
-    // Naming a file outright skips the walk, so the walk's per-entry read check
-    // never sees it. The grant is settled before the file is read, and an
-    // ungranted one is reported rather than dropped.
+#[test]
+fn explicitly_named_file_respects_read_policy() {
+    // A file named outright is checked against the policy before it is listed,
+    // and an ungranted one is reported rather than dropped.
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     std::fs::create_dir(root.join("src")).unwrap();
@@ -633,14 +633,13 @@ async fn explicitly_named_file_respects_read_policy() {
         fs: vec![FsRule::new("src").with_read(true)],
         ..AccessPolicy::default()
     };
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         Some(&policy),
         Some(vec!["secret.txt".to_owned()].into()),
         None,
         &unsuppressed(),
     )
-    .await
     .unwrap();
 
     assert_eq!(notes(&files), vec![
@@ -651,8 +650,8 @@ async fn explicitly_named_file_respects_read_policy() {
     assert!(listed(files).is_empty(), "ungranted file leaked");
 }
 
-#[tokio::test]
-async fn explicitly_named_file_respects_extension_filter() {
+#[test]
+fn explicitly_named_file_respects_extension_filter() {
     // `grep_user_docs` relies on the extension filter to keep non-prose out of
     // documentation searches; an explicit target must not escape it.
     let tmp = tempdir().unwrap();
@@ -660,32 +659,29 @@ async fn explicitly_named_file_respects_extension_filter() {
     std::fs::create_dir(root.join("docs")).unwrap();
     std::fs::write(root.join("docs/config.mts"), "").unwrap();
 
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec!["docs/config.mts".to_owned()].into()),
-        Some(vec!["md".to_owned()].into()),
+        Some(&vec!["md".to_owned()].into()),
         &unsuppressed(),
     )
-    .await
     .unwrap();
 
     assert_eq!(listed(files), [] as [String; 0]);
 }
 
-#[tokio::test]
 #[test_log::test]
-async fn test_empty_list() {
+fn test_empty_list() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
-    let files = fs_list_files(
+    let files = list_worktree(
         root,
         None,
         Some(vec!["foo".to_owned()].into()),
         None,
         &unsuppressed(),
     )
-    .await
     .unwrap();
 
     // A prefix that names nothing is a filter that matches nothing. There is no
@@ -737,14 +733,22 @@ fn renders_skip_notes_below_the_block() {
         Note: 'vendor' is suppressed from this tool's results. If you need it, ask the user to provide it."});
 }
 
-fn tracked(paths: &[&str]) -> Vec<TrackedFile> {
-    paths
-        .iter()
-        .map(|path| TrackedFile {
-            path: (*path).to_owned(),
-            oid: "0".repeat(40),
-        })
-        .collect()
+/// A runner answering [`Revision::resolve`] for a commit that tracks `paths`:
+/// two `git rev-parse` calls, then `git ls-tree`.
+fn commit_tracking(paths: &[&str]) -> MockProcessRunner {
+    let oid = "0".repeat(40);
+    let mut tree = String::new();
+    for path in paths {
+        tree.push_str(&format!("100644 blob {oid}\t{path}\0"));
+    }
+
+    MockProcessRunner::builder()
+        .expect("git")
+        .returns_success(format!("{oid}\n"))
+        .expect("git")
+        .returns_success(format!("{oid}\n"))
+        .expect("git")
+        .returns_success(tree)
 }
 
 fn tracked_listing(
@@ -753,7 +757,7 @@ fn tracked_listing(
     access: Option<&AccessPolicy>,
     suppress: &Gitignore,
 ) -> Files {
-    let files = tracked(&[
+    let runner = commit_tracking(&[
         "docs/a.md",
         "docs/b.rs",
         "docs2/c.md",
@@ -773,13 +777,15 @@ fn tracked_listing(
     };
     // No `.ignore` file, so nothing is pruned.
     let root = tempdir().unwrap();
+    let revision = Revision::resolve(root.path(), "HEAD", &runner, &[])
+        .unwrap()
+        .unwrap();
 
-    list_tracked(
-        root.path(),
-        &files,
+    fs_list_files(
+        &revision,
+        access,
         prefixes.map(to_owned),
         extensions.map(to_owned).as_ref(),
-        access,
         suppress,
     )
     .unwrap()
@@ -876,13 +882,15 @@ fn tracked_listing_applies_the_workspace_ignore_rules() {
         "*\n!/*\n!src/\n!src/**\n!logs/\n!logs/**\nlogs/\n",
     )
     .unwrap();
-    let files = tracked(&["logs/a.log", "logs/nested/b.log", "src/lib.rs"]);
+    let runner = commit_tracking(&["logs/a.log", "logs/nested/b.log", "src/lib.rs"]);
+    let revision = Revision::resolve(root.path(), "HEAD", &runner, &[])
+        .unwrap()
+        .unwrap();
     let list = |prefixes: Option<Vec<String>>| {
-        list_tracked(
-            root.path(),
-            &files,
-            prefixes.map(Into::into),
+        fs_list_files(
+            &revision,
             None,
+            prefixes.map(Into::into),
             None,
             &unsuppressed(),
         )
@@ -908,11 +916,15 @@ fn tracked_listing_applies_the_workspace_ignore_rules() {
 #[test]
 fn tracked_listing_refuses_a_prefix_escaping_the_workspace() {
     let root = tempdir().unwrap();
-    let error = list_tracked(
-        root.path(),
-        &tracked(&["a.txt"]),
-        Some(vec!["../a.txt".to_owned()].into()),
+    let runner = commit_tracking(&["a.txt"]);
+    let revision = Revision::resolve(root.path(), "HEAD", &runner, &[])
+        .unwrap()
+        .unwrap();
+
+    let error = fs_list_files(
+        &revision,
         None,
+        Some(vec!["../a.txt".to_owned()].into()),
         None,
         &unsuppressed(),
     )
@@ -920,6 +932,6 @@ fn tracked_listing_refuses_a_prefix_escaping_the_workspace() {
 
     assert_eq!(
         error.to_string(),
-        "Path must be relative and must not escape the workspace root."
+        "Path must not escape the workspace root."
     );
 }

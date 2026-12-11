@@ -1,7 +1,9 @@
 use ignore::gitignore::Gitignore;
 use jp_process::SystemProcessRunner;
 use revision::Revision;
+use source::Source;
 use utils::suppress_matcher;
+use worktree::Worktree;
 
 use crate::{
     Context, Tool,
@@ -17,16 +19,18 @@ mod modify_file;
 mod move_file;
 mod read_file;
 mod revision;
+mod source;
 pub(crate) mod utils;
+mod worktree;
 
 use create_file::fs_create_file;
 use delete_file::fs_delete_file;
-use grep_files::{fs_grep_files, fs_grep_files_at};
-use list_files::{fs_list_files, fs_list_files_at};
+use grep_files::fs_grep_files;
+use list_files::fs_list_files;
 use modify_file::fs_modify_file;
 pub(crate) use modify_file::{Change, write_changes};
 use move_file::fs_move_file;
-use read_file::{fs_read_file, fs_read_file_at};
+use read_file::fs_read_file;
 
 /// Error message returned when `revision` is passed while
 /// `options.allow_revision` is disabled.
@@ -53,82 +57,10 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     };
     let suppress = suppress_matcher(&ctx.root, &patterns)?;
 
-    let name = t.name.trim_start_matches("fs_");
-    // Treat an empty or whitespace-only `revision` as omitted, reading the
-    // working tree instead. Models occasionally pass `""` for unused optional
-    // parameters.
-    if matches!(
-        name,
-        "list_files" | "read_file" | "grep_files" | "grep_user_docs"
-    ) && let Some(revision) = t
-        .opt::<String>("revision")?
-        .filter(|revision| !revision.trim().is_empty())
-    {
-        if !t.option_or("allow_revision", false) {
-            return error(REVISION_DISABLED);
+    match t.name.trim_start_matches("fs_") {
+        "list_files" | "read_file" | "grep_files" | "grep_user_docs" => {
+            run_read(&ctx, &t, &suppress)
         }
-
-        let env = env_from_options(&t.options);
-        let revision = match Revision::resolve(&ctx.root, &revision, &SystemProcessRunner, &env)? {
-            Ok(revision) => revision,
-            Err(message) => return error(message),
-        };
-
-        return run_at(&ctx, &t, &suppress, &revision);
-    }
-
-    match name {
-        "list_files" => fs_list_files(
-            &ctx.root,
-            ctx.access.as_ref(),
-            t.opt("prefixes")?,
-            t.opt("extensions")?,
-            &suppress,
-        )
-        .await
-        .map(|files| files.render())
-        .map(Into::into),
-
-        "read_file" => {
-            fs_read_file(
-                &ctx,
-                &suppress,
-                t.req("path")?,
-                t.opt("start_line")?,
-                t.opt("end_line")?,
-                t.opt("ranges")?,
-            )
-            .await
-        }
-
-        "grep_files" => fs_grep_files(
-            &ctx.root,
-            ctx.access.as_ref(),
-            t.req("pattern")?,
-            t.opt("context")?,
-            t.opt("paths")?,
-            None,
-            &suppress,
-        )
-        .await
-        .map(Into::into),
-
-        // Scope to the docs tree and restrict to markdown sources. The
-        // `.ignore` whitelist already prunes the rendered `.vitepress/dist`
-        // and `cache` output; the extension filter additionally drops the
-        // vitepress build config and theme (`.mts`, `.vue`, `.css`, ...),
-        // leaving only the documentation prose.
-        "grep_user_docs" => fs_grep_files(
-            &ctx.root,
-            ctx.access.as_ref(),
-            t.req("pattern")?,
-            t.opt("context")?,
-            Some(vec!["docs".to_owned()].into()),
-            Some(vec!["md".to_owned()].into()),
-            &suppress,
-        )
-        .await
-        .map(Into::into),
 
         "create_file" => fs_create_file(ctx, &t.answers, t.req("path")?, t.opt("content")?).await,
 
@@ -165,14 +97,36 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     }
 }
 
-/// Run a read tool against the files tracked at `revision` instead of the
-/// working tree.
-fn run_at(ctx: &Context, t: &Tool, suppress: &Gitignore, revision: &Revision<'_>) -> ToolResult {
+/// Run a read tool against the working tree, or against the commit its
+/// `revision` argument names.
+fn run_read(ctx: &Context, t: &Tool, suppress: &Gitignore) -> ToolResult {
     let access = ctx.access.as_ref();
+    let env = env_from_options(&t.options);
+
+    // Treat an empty or whitespace-only `revision` as omitted, reading the
+    // working tree instead. Models occasionally pass `""` for unused optional
+    // parameters.
+    let revision = t
+        .opt::<String>("revision")?
+        .filter(|revision| !revision.trim().is_empty());
+    let revision = match revision {
+        None => None,
+        Some(_) if !t.option_or("allow_revision", false) => return error(REVISION_DISABLED),
+        Some(name) => match Revision::resolve(&ctx.root, &name, &SystemProcessRunner, &env)? {
+            Ok(revision) => Some(revision),
+            Err(message) => return error(message),
+        },
+    };
+
+    let worktree = Worktree::new(&ctx.root, access);
+    let source: &dyn Source = match &revision {
+        Some(revision) => revision,
+        None => &worktree,
+    };
 
     match t.name.trim_start_matches("fs_") {
-        "list_files" => fs_list_files_at(
-            revision,
+        "list_files" => fs_list_files(
+            source,
             access,
             t.opt("prefixes")?,
             t.opt::<OneOrMany<String>>("extensions")?.as_ref(),
@@ -180,8 +134,8 @@ fn run_at(ctx: &Context, t: &Tool, suppress: &Gitignore, revision: &Revision<'_>
         )
         .map(|files| files.render().into()),
 
-        "read_file" => fs_read_file_at(
-            revision,
+        "read_file" => fs_read_file(
+            source,
             access,
             suppress,
             &t.req::<String>("path")?,
@@ -190,8 +144,8 @@ fn run_at(ctx: &Context, t: &Tool, suppress: &Gitignore, revision: &Revision<'_>
             t.opt("ranges")?,
         ),
 
-        "grep_files" => fs_grep_files_at(
-            revision,
+        "grep_files" => fs_grep_files(
+            source,
             access,
             t.req("pattern")?,
             t.opt("context")?,
@@ -201,9 +155,13 @@ fn run_at(ctx: &Context, t: &Tool, suppress: &Gitignore, revision: &Revision<'_>
         )
         .map(Into::into),
 
-        // Same scope as the working-tree `grep_user_docs` in `run`.
-        "grep_user_docs" => fs_grep_files_at(
-            revision,
+        // Scope to the docs tree and restrict to markdown sources. The
+        // `.ignore` whitelist already prunes the rendered `.vitepress/dist`
+        // and `cache` output; the extension filter additionally drops the
+        // vitepress build config and theme (`.mts`, `.vue`, `.css`, ...),
+        // leaving only the documentation prose.
+        "grep_user_docs" => fs_grep_files(
+            source,
             access,
             t.req("pattern")?,
             t.opt("context")?,
@@ -213,7 +171,7 @@ fn run_at(ctx: &Context, t: &Tool, suppress: &Gitignore, revision: &Revision<'_>
         )
         .map(Into::into),
 
-        _ => Err(format!("Tool '{}' cannot read at a revision", t.name).into()),
+        _ => Err(format!("Unknown tool '{}'", t.name).into()),
     }
 }
 
