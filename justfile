@@ -3082,10 +3082,19 @@ _install-comfort *args:
     fi
     cargo install {{quiet_flag}} --locked --path crates/contrib/comfort {{args}}
 
+[unix]
 @_install-binstall:
     command -v cargo-binstall >/dev/null 2>&1 || { \
         curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | BINSTALL_VERSION={{binstall_version}} sh; \
     }
+
+# Windows runs cargo-binstall's PowerShell installer. Its shell installer
+# unpacks the release archive with `unzip`, which Git for Windows 2.56.1(2) and
+# later do not ship, so Git Bash has no `unzip` to run.
+[windows]
+@_install-binstall:
+    command -v cargo-binstall >/dev/null 2>&1 || \
+        BINSTALL_VERSION={{binstall_version}} powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "iex (iwr -UseBasicParsing 'https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.ps1').Content"
 
 [working-directory: 'docs']
 @_docs-install:
