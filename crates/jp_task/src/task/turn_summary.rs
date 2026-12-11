@@ -55,7 +55,8 @@ impl TurnSummaryTask {
         }
 
         let model = turn_summary::resolve_model(config);
-        let provider = provider::get_provider(model.id.resolved().provider, &config.providers.llm)?;
+        let provider =
+            provider::get_provider(model.id.resolved()?.provider, &config.providers.llm)?;
 
         Ok(Some(Self {
             conversation_id,
@@ -85,7 +86,7 @@ impl TurnSummaryTask {
 
         let details = self
             .provider
-            .model_details(&request.model.id.resolved().name)
+            .model_details(&request.model.id.resolved()?.name)
             .await?;
 
         self.summaries = turn_summary::generate(self.provider.as_ref(), &details, request).await?;

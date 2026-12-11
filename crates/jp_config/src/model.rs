@@ -10,7 +10,7 @@ use crate::{
     delta::{PartialConfigDelta, path},
     fill::FillDefaults,
     model::{
-        id::{ModelIdOrAliasConfig, PartialModelIdOrAliasConfig},
+        id::{OptionalModelIdConfig, PartialOptionalModelIdConfig},
         parameters::{
             ParametersConfig, PartialParametersConfig, deserialize_hoisting_legacy_other,
         },
@@ -24,11 +24,15 @@ use crate::{
 pub struct ModelConfig {
     /// The model ID.
     ///
-    /// This identifies the LLM model to use.
-    /// It can be a full ID (e.g. `anthropic/claude-3-opus-20240229`) or an
-    /// alias.
+    /// The LLM model to use, as a full ID (e.g.
+    /// `anthropic/claude-3-opus-20240229`) or an alias.
+    ///
+    /// Defaults to unset on `assistant.model`; commands that query a model fail
+    /// until `assistant.model.id` is set.
+    /// Any other model block (such as `conversation.title.generate.model`) must
+    /// specify `id` when present.
     #[setting(nested)]
-    pub id: ModelIdOrAliasConfig,
+    pub id: OptionalModelIdConfig,
 
     /// The model parameters.
     ///
@@ -62,7 +66,9 @@ impl PartialConfigDelta for PartialModelConfig {
 
     fn delta_with_unsets(&self, next: Self, prefix: &str, unsets: &mut Vec<String>) -> Self {
         Self {
-            id: self.id.delta(next.id),
+            id: self
+                .id
+                .delta_with_unsets(next.id, &path(prefix, "id"), unsets),
             parameters: self.parameters.delta_with_unsets(
                 next.parameters,
                 &path(prefix, "parameters"),

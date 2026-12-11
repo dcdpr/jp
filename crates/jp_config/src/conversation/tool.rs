@@ -375,13 +375,15 @@ pub struct ToolsDefaultsConfig {
 
     /// How to run the tool.
     ///
+    /// Defaults to `ask`.
+    ///
     /// - `ask`: Ask for confirmation before running the tool.
     /// - `allow`: Run the tool without asking for confirmation.
     /// - `edit`: Open an editor to edit the tool call before running it.
     /// - `skip`: Skip running the tool.
     ///
     /// `unattended` is accepted as a deprecated spelling of `allow`.
-    #[setting(required)]
+    #[setting(default)]
     pub run: RunMode,
 
     /// When to run a tool's argument formatter relative to the approval prompt.

@@ -10,7 +10,7 @@ use jp_config::{
     AppConfig, PartialAppConfig,
     assistant::tool_choice::ToolChoice,
     conversation::tool::{AllowToggle, Enable, PartialEnableConfig, PartialToolConfig},
-    model::id::{PartialModelIdConfig, ProviderId},
+    model::id::{OptionalModelIdConfig, PartialModelIdConfig, ProviderId},
     types::command::CommandConfigOrString,
     util::build,
 };
@@ -41,6 +41,7 @@ use crate::{
         compact_flag::CompactSpec,
         target::{ConversationTarget, PickerFilter},
     },
+    config_pipeline::ConfigPipeline,
     ctx::IntoPartialAppConfig,
     editor, resolve_config,
     tests::test_support::make_id,
@@ -728,6 +729,28 @@ fn run_failing_before_the_turn_stores_no_conversation() {
         panic!("a query whose editor cannot be spawned must fail");
     };
     assert_eq!(error.message.as_deref(), Some("Editor error"));
+
+    assert_eq!(stored_conversation_ids(tmp.path()), []);
+    assert_store_holds_only_conversations(tmp.path());
+}
+
+// A configuration may leave the model unset; the query is what needs one, and
+// it fails before the turn starts with nothing written.
+#[test]
+fn run_without_a_model_fails_before_the_turn_and_stores_no_conversation() {
+    let session = Session {
+        id: SessionId::new("jp-cli-no-model-test").unwrap(),
+        source: SessionSource::env("JP_SESSION"),
+    };
+    let (mut ctx, _out, _err, tmp) = editor_ctx(&session, "jp-no-such-editor-binary");
+    let mut config = (*ctx.config()).clone();
+    config.assistant.model.id = OptionalModelIdConfig::default();
+    ctx.swap_config(Arc::new(config));
+
+    let Err(error) = run_query(&mut ctx, &["--new", "hello"]) else {
+        panic!("a query without a model must fail");
+    };
+    assert_eq!(error.message.as_deref(), Some("No model configured"));
 
     assert_eq!(stored_conversation_ids(tmp.path()), []);
     assert_store_holds_only_conversations(tmp.path());
@@ -1427,10 +1450,11 @@ fn resolve_config_refuses_an_unknown_tool_word_without_a_user() {
 
     let error = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
-        &cli.globals.config,
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+            Ok(base.to_partial())
+        })
+        .unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )
@@ -1461,10 +1485,11 @@ fn resolve_config_reads_an_unknown_no_tool_word_as_query_text() {
 
     let resolved = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
-        &cli.globals.config,
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+            Ok(base.to_partial())
+        })
+        .unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )

@@ -3,7 +3,8 @@ use jp_config::{
     PartialAppConfig, PartialConfigDelta as _,
     conversation::tool::{PartialToolConfig, RunMode, ToolSource, access::FsRuleConfig},
     model::id::{
-        ModelIdConfig, Name, PartialModelIdConfig, PartialModelIdOrAliasConfig, ProviderId,
+        MissingModelError, ModelIdConfig, Name, PartialModelIdConfig, PartialModelIdOrAliasConfig,
+        ProviderId,
     },
     plugins::command::{CommandPluginConfig, PartialCommandPluginConfig, RunPolicy},
     types::map::MergeableMap,
@@ -861,10 +862,10 @@ fn a_delta_may_introduce_a_model_alias_the_base_config_never_had() {
 
     assert_eq!(
         stream.config().unwrap().assistant.model.id.resolved(),
-        &ModelIdConfig {
+        Ok(&ModelIdConfig {
             provider: ProviderId::Anthropic,
             name: "claude-haiku-4-5".parse().unwrap(),
-        }
+        })
     );
 }
 
@@ -1978,7 +1979,10 @@ fn test_config_fold_reset_discards_accumulated_state() {
     // The base config's contribution is discarded too.
     assert!(config.conversation.title.generate.auto);
     // fresh applies on top of program defaults.
-    assert_eq!(config.assistant.model.id.resolved().name.0, "fresh");
+    assert_eq!(
+        config.assistant.model.id.resolved().unwrap().name.0,
+        "fresh"
+    );
 }
 
 #[test]
@@ -2280,9 +2284,9 @@ fn test_from_parts_survives_a_field_a_newer_jp_added_under_a_tool() {
         .unwrap();
 
     assert_eq!(
-        config.assistant.model.id.resolved().to_string(),
+        config.assistant.model.id.resolved().unwrap().to_string(),
         "anthropic/test",
-        "the model id has no default, so losing the stored config loses the conversation"
+        "the model id comes from the stored config, not a default"
     );
 
     let tool = config.conversation.tools.get("bash").unwrap();
@@ -2304,12 +2308,11 @@ fn test_from_parts_survives_a_field_a_newer_jp_added_under_a_tool() {
 }
 
 #[test]
-fn test_from_parts_repairs_only_what_recovery_had_to_drop() {
+fn test_from_parts_defaults_a_dropped_field_when_the_rest_finalizes() {
     // A tool block this binary cannot read costs the whole `conversation.tools`
     // subtree, because `serde`'s `flatten` hides the offending field's path,
-    // and the required `conversation.tools.'*'.run` goes with it. The
-    // conversation still has to load: on the workspace's value for the field
-    // it lost, and on its own for everything it kept.
+    // and `conversation.tools.'*'.run` goes with it. That field has a default,
+    // so the config finalizes without it and the workspace is not consulted.
     let stream = ConversationStream::new_test();
     let (mut base_config, events) = stream.to_parts().unwrap();
     base_config["conversation"]["tools"]["bash"] = serde_json::json!({
@@ -2319,20 +2322,40 @@ fn test_from_parts_repairs_only_what_recovery_had_to_drop() {
       }
     });
 
-    assert!(
-        ConversationStream::from_parts(
-            base_config.clone(),
-            events.clone(),
-            &PartialAppConfig::empty()
-        )
-        .is_err(),
-        "with nothing to repair from, the hole is fatal"
-    );
-
     let mut fallback = PartialAppConfig::empty();
     fallback.conversation.tools.defaults.run = Some(RunMode::Allow);
+
+    let config = ConversationStream::from_parts(base_config, events, &fallback)
+        .unwrap()
+        .config()
+        .unwrap();
+
+    assert!(
+        config.conversation.tools.get("bash").is_none(),
+        "recovery drops the unreadable tools subtree"
+    );
+    assert_eq!(
+        config.conversation.tools.defaults.run,
+        RunMode::Ask,
+        "the dropped field takes its default, not the workspace value"
+    );
+}
+
+#[test]
+fn test_from_parts_drops_an_unreadable_model_id() {
+    // A model name this binary rejects costs the stored config its model id.
+    // The model is optional, so the conversation loads without one, with
+    // everything else it kept, and the workspace is not consulted.
+    let stream = ConversationStream::new_test();
+    let (mut base_config, events) = stream.to_parts().unwrap();
+    base_config["assistant"]["model"]["id"] = serde_json::json!({
+        "provider": "anthropic",
+        "name": "a name with spaces"
+    });
+
+    let mut fallback = PartialAppConfig::empty();
     fallback.assistant.model.id = PartialModelIdConfig {
-        provider: Some(ProviderId::Anthropic),
+        provider: Some(ProviderId::Openai),
         name: Some(Name("from-the-workspace".to_owned())),
     }
     .into();
@@ -2342,15 +2365,10 @@ fn test_from_parts_repairs_only_what_recovery_had_to_drop() {
         .config()
         .unwrap();
 
-    assert_eq!(
-        config.conversation.tools.defaults.run,
-        RunMode::Allow,
-        "the field recovery removed takes the workspace value"
-    );
-    assert_eq!(
-        config.assistant.model.id.resolved().to_string(),
-        "anthropic/test",
-        "a field the stored config still holds outranks the workspace"
+    assert_eq!(config.assistant.model.id.resolved(), Err(MissingModelError));
+    assert!(
+        !config.conversation.title.generate.auto,
+        "the fields the stored config kept are its own"
     );
 }
 
@@ -2411,7 +2429,10 @@ fn test_from_legacy_events_reads_base_config_nested_under_delta() {
         .expect("first event is a config delta");
 
     let config = stream.config().expect("config resolves");
-    assert_eq!(config.assistant.model.id.to_string(), "anthropic/nested");
+    assert_eq!(
+        config.assistant.model.id.resolved().unwrap().to_string(),
+        "anthropic/nested"
+    );
     assert!(!config.style.code.color);
 }
 
@@ -2437,7 +2458,10 @@ fn test_from_legacy_events_reads_base_config_inline_alongside_type() {
         .expect("first event is a config delta");
 
     let config = stream.config().expect("config resolves");
-    assert_eq!(config.assistant.model.id.to_string(), "anthropic/inline");
+    assert_eq!(
+        config.assistant.model.id.resolved().unwrap().to_string(),
+        "anthropic/inline"
+    );
     assert!(!config.style.code.color);
 }
 
@@ -2466,7 +2490,7 @@ fn test_from_legacy_events_reads_base_config_inline_without_timestamp() {
 
     let config = stream.config().expect("config resolves");
     assert_eq!(
-        config.assistant.model.id.to_string(),
+        config.assistant.model.id.resolved().unwrap().to_string(),
         "anthropic/no-timestamp"
     );
     assert!(!config.style.code.color);

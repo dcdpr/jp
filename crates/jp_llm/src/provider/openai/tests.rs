@@ -1850,7 +1850,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: model.parse().unwrap(),
-        });
+        })
+        .into();
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(created_at);
         stream.extend([
@@ -1902,7 +1903,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: model.parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.request.cache = cache;
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(created_at);
@@ -2019,7 +2021,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-6-astra".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
         config.assistant.model.parameters.temperature = Some(0.7);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2080,7 +2083,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-6-sol".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
         config.assistant.model.parameters.temperature = Some(0.5);
         config.assistant.model.parameters.top_p = Some(0.25);
@@ -2137,7 +2141,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: model.parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning =
             Some(ReasoningConfig::Custom(CustomReasoningConfig {
                 effort,
@@ -2218,7 +2223,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: model.parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
         config.assistant.model.parameters.temperature = Some(0.7);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2313,7 +2319,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(ts);
         stream.extend([
@@ -2365,7 +2372,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(ts);
         stream.extend([
@@ -2413,7 +2421,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Auto);
         config.assistant.model.parameters.temperature = Some(0.7);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2462,7 +2471,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(ts);
@@ -2505,7 +2515,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = None;
         config.assistant.model.parameters.temperature = Some(0.7);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2548,7 +2559,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: name.parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = None;
         config.assistant.model.parameters.temperature = Some(0.2);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2592,7 +2604,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = None;
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(ts);

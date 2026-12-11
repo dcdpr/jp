@@ -1,4 +1,3 @@
-// qual:allow(srp, file_length=1010) reason: "run entry point, config loading, workspace loading, logging, and runtime setup in one file; split in T-1rp06gh"
 mod access;
 mod bootstrap;
 mod cli;
@@ -10,9 +9,11 @@ mod editor;
 mod error;
 mod format;
 mod load_failure;
+mod logging;
 mod output;
 mod parser;
 mod render;
+mod runtime;
 mod schema;
 mod session;
 mod shared;
@@ -20,25 +21,20 @@ mod shutdown;
 mod signals;
 mod terminal_colors;
 mod trash_restore;
+mod workspace_load;
 
 use std::{
-    env, fmt, fs,
-    io::{self, IsTerminal as _, stderr, stdout},
-    num::{self, NonZeroUsize},
+    env, fmt,
+    io::{self, IsTerminal as _, stdout},
     process::ExitCode,
     str::FromStr,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
-    thread,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
-use camino::{Utf8Path, Utf8PathBuf};
-use camino_tempfile::NamedUtf8TempFile;
+use camino::{Utf8Path, Utf8PathBuf, absolute_utf8};
 use cmd::Commands;
-use crossterm::{style::Stylize as _, terminal};
+use crossterm::terminal;
 use ctx::{Ctx, IntoPartialAppConfig, recovery_backend};
 use error::{Error, Result};
 use jp_clock::SystemClock;
@@ -53,27 +49,28 @@ use jp_config::{
 };
 use jp_inquire::prompt::TerminalPromptBackend;
 use jp_printer::{Chrome, OutputFormat, OutputWidth, Printer, RegionStyle};
-use jp_storage::backend::{FsStorageBackend, RecoveryBackend};
+use jp_storage::backend::FsStorageBackend;
 use jp_term::table::{DetailRow, Details, details, details_markdown};
-use jp_workspace::{
-    DEFAULT_STORAGE_DIR, Workspace, roots, session_store::WorkspaceSessionStore, user_data_dir,
-};
+use jp_workspace::{ConversationHandle, DEFAULT_STORAGE_DIR, Workspace, session::Session};
 use relative_path::RelativePath;
 use serde_json::Value;
-use tokio::runtime::{self, Runtime};
-use tracing::{debug, info, trace, warn};
+use tracing::trace;
 
 pub(crate) use crate::cli::{Cli, Globals, Spelling};
+pub use crate::runtime::{num_threads, worker_threads};
 use crate::{
     bootstrap::WorkspaceRequirement,
     cli::flag::{ArgPrompts, Parsed},
     cmd::{plugin::help::print_root_section, target::resolve_request},
-    config_pipeline::{ConfigPipeline, ConfigReset, ConfigResetEvents, build_partial_over},
+    config_pipeline::{ConfigPipeline, ConfigReset, ConfigResetEvents},
+    logging::{TracingGuard, configure_logging, logs_to_stderr},
+    runtime::build_runtime,
     shutdown::{on_shutdown, until_shutdown},
     terminal_colors::Probe,
+    workspace_load::{
+        LoadIntent, cleanup_workspace_session_records, load_workspace, prepare_conversation_store,
+    },
 };
-
-static WORKER_THREADS: AtomicUsize = AtomicUsize::new(0);
 
 /// The per-user data subdirectory holding one directory per known workspace
 /// (`<slug>-<id>`), each with its roots registry (RFD 087).
@@ -84,20 +81,6 @@ const DEFAULT_VARIABLE_PREFIX: &str = "JP_";
 
 /// The prefix used to parse a CLI argument as a path instead of a string.
 const PATH_STRING_PREFIX: char = '@';
-
-/// The format used for log output on stderr.
-#[derive(Debug, Default, Clone, Copy, clap::ValueEnum)]
-pub(crate) enum LogFormat {
-    /// Automatically detect: use "text" for terminals, "json" otherwise.
-    #[default]
-    Auto,
-
-    /// Human-readable compact text format with ANSI colors.
-    Text,
-
-    /// Machine-readable JSON format, one object per line.
-    Json,
-}
 
 /// A reserved UPPERCASE `--cfg` keyword naming a config reset point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -431,35 +414,26 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     // Only workspace loading takes long enough to overlap with the terminal
     // color query. Other paths can prompt immediately, so wait for the query
     // before dispatching.
-    if requirement != WorkspaceRequirement::Load {
+    let loads_workspace = matches!(
+        requirement,
+        WorkspaceRequirement::Load | WorkspaceRequirement::Optional
+    );
+    if !loads_workspace {
         Probe::start(format).finish(&printer);
     }
 
-    match requirement {
+    let (session, exec) = match requirement {
         // Nothing to resolve: `jp init` creates the workspace another command
-        // would need selected, and `jp provider` and `jp plugin` work on
-        // user-global credentials and plugins, so the consumers that assume a
-        // root — config loading, MCP and plugin child cwd, path parsing — do
-        // not run.
+        // would need selected, so consumers that assume a root (config loading,
+        // MCP and plugin child cwd, path parsing) do not run.
         WorkspaceRequirement::None => {
-            let no_interactive = cli.globals.no_interactive;
-            let output = match cli.command {
-                Commands::Init(args) => args.run(&printer, no_interactive),
-                Commands::Provider(args) => args.run(&printer, no_interactive),
-                Commands::Plugin(args) => {
-                    let cfg = effective_cfg_overrides(&cli.globals);
-                    build_runtime(cli.root.threads, "jp-worker")?.block_on(args.run(
-                        &printer,
-                        stdin_interactive(no_interactive),
-                        &cfg,
-                    ))
-                }
-                _ => unreachable!(
-                    "`None` is declared by `jp init`, `jp provider`, and `jp plugin` alone"
-                ),
+            let Commands::Init(args) = cli.command else {
+                unreachable!("`None` is declared by `jp init` alone");
             };
 
-            return output.map_err(Into::into);
+            return args
+                .run(&printer, cli.globals.no_interactive)
+                .map_err(Into::into);
         }
 
         // `jp w` takes a workspace as its subject: it resolves its own target
@@ -521,23 +495,30 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
                 .map_err(Into::into);
         }
 
-        // Resolves a root below, then constructs the workspace and loads the
-        // conversation index.
-        WorkspaceRequirement::Load => {}
-    }
+        // The pre-workspace bootstrap (RFD 087): session identity and the
+        // execution context (launch cwd, selected checkout root, child cwd) are
+        // resolved once, before any `Workspace` is constructed, and passed
+        // explicitly to their consumers below.
+        //
+        // An `Optional` command that finds no workspace runs without one.
+        WorkspaceRequirement::Load | WorkspaceRequirement::Optional => {
+            trace!("Resolving session identity.");
+            let session = session::resolve();
+            let exec = bootstrap::resolve_for(
+                requirement,
+                cli.globals.workspace.as_ref(),
+                session.as_ref(),
+                cli.globals.no_interactive,
+            )?;
+            let Some(exec) = exec else {
+                Probe::start(format).finish(&printer);
+                return run_without_workspace(cli, &printer, session.as_ref());
+            };
 
-    // The pre-workspace bootstrap (RFD 087): session identity and the
-    // execution context — launch cwd, selected checkout root, child cwd —
-    // are resolved once, before any `Workspace` is constructed, and passed
-    // explicitly to their consumers below.
-    trace!("Resolving session identity.");
-    let session = session::resolve();
+            (session, exec)
+        }
+    };
 
-    let exec = bootstrap::resolve(
-        cli.globals.workspace.as_ref(),
-        session.as_ref(),
-        cli.globals.no_interactive,
-    )?;
     // A run that went somewhere other than the directory the user is standing
     // in says so, rather than leaving a days-old `jp w use` to redirect the
     // command silently.
@@ -560,27 +541,25 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     let (mut workspace, fs_backend) =
         load_workspace(&exec.root, cli.globals.persist, LoadIntent::Run)?;
 
+    let pipeline = ConfigPipeline::new(
+        &cli.globals.config,
+        Some(&workspace),
+        fs_backend.as_deref(),
+        || load_base_partial(fs_backend.as_deref(), exec.config_cwd()),
+    )?;
+
     // Held until the run ends, whichever way it ends, so the reports follow the
     // command's own output.
     let _store_reports = prepare_conversation_store(
         fs_backend.as_deref().filter(|_| workspace.persists()),
         recovery_backend(fs_backend.as_ref(), workspace.persists()),
-        exec.config_cwd(),
+        pipeline.base(),
         &printer,
     )?;
 
     // Populate the conversation index. This does NOT load the contents of
     // individual conversations, this is done lazily as needed.
     workspace.load_conversation_index();
-
-    // `--no-cfg` is shorthand for a leading `--cfg=NONE`, applied to config
-    // resolution only. `Globals.config` stays as the user typed it: commands
-    // re-consume the raw `--cfg` args (e.g. `config set` persists them), and
-    // must not see a synthetic reset keyword they'd have to reject
-    // ([RFD 038]).
-    //
-    // [RFD 038]: https://jp.computer/rfd/038
-    let cfg_overrides = effective_cfg_overrides(&cli.globals);
 
     terminal_colors.finish(&printer);
 
@@ -592,11 +571,9 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
         config_reset,
     } = resolve_config(
         cli.command,
-        || load_base_partial(fs_backend.as_deref(), exec.config_cwd().to_owned()),
-        &cfg_overrides,
-        &mut workspace,
+        &pipeline,
+        Some(&mut workspace),
         session.as_ref(),
-        fs_backend.as_deref(),
         stdin_interactive(cli.globals.no_interactive),
     )?;
     let config = Arc::new(config);
@@ -695,28 +672,29 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     output.map_err(Into::into)
 }
 
-/// Source-split cleanup of the user-global session → active-workspace store.
+/// Run a [`WorkspaceRequirement::Optional`] command when no workspace is
+/// available.
 ///
-/// A selection stays live while its own recorded checkout still holds the
-/// workspace, or while any registered checkout of that workspace ID does;
-/// expanding an ID also prunes its dead registry entries opportunistically (RFD
-/// 087).
-///
-/// Checking the recorded checkout directly is what keeps a selection of a
-/// checkout the roots registry has not seen yet from being pruned in the same
-/// invocation that wrote it.
-fn cleanup_workspace_session_records() {
-    let Ok(data_dir) = user_data_dir() else {
-        return;
-    };
+/// Resolves configuration through [`resolve_config`] with workspace and
+/// conversation layers omitted.
+fn run_without_workspace(cli: Cli, printer: &Printer, session: Option<&Session>) -> Result<()> {
+    let cwd = absolute_utf8(".")?;
+    let pipeline = ConfigPipeline::new(&cli.globals.config, None, None, || {
+        load_base_partial(None, &cwd)
+    })?;
+    let Resolved {
+        command, config, ..
+    } = resolve_config(
+        cli.command,
+        &pipeline,
+        None,
+        session,
+        stdin_interactive(cli.globals.no_interactive),
+    )?;
 
-    let workspaces_dir = data_dir.join(USER_WORKSPACES_DIR);
-    WorkspaceSessionStore::at_user_data_dir(&data_dir).cleanup(&|entry| {
-        entry.id().is_some_and(|id| {
-            roots::is_live(&entry.root, &id, DEFAULT_STORAGE_DIR)
-                || !roots::resolve_live_roots(&workspaces_dir, &id, DEFAULT_STORAGE_DIR).is_empty()
-        })
-    });
+    build_runtime(cli.root.threads, "jp-worker")?
+        .block_on(command.run_without_workspace(printer, &config, &cli.globals))
+        .map_err(Into::into)
 }
 
 /// Drain background tasks at end of run, with interrupt-aware cancellation.
@@ -863,98 +841,56 @@ fn cli_config_error(error: Box<dyn std::error::Error + Send + Sync>) -> Error {
 
 /// Resolve the final [`AppConfig`] and conversation handles.
 ///
-/// Takes a loader for the base partial (the `files + env` layer) and runs the
-/// full config pipeline:
+/// Takes the run's [`ConfigPipeline`], which holds the files + env layer and
+/// the `--cfg` arguments, and finishes it:
 ///
-/// 1. Build the [`ConfigPipeline`], which invokes `load_base` unless a
-///    `--cfg=NONE` keyword skips implicit loading ([RFD 038]).
-/// 2. Extract `default_id` for conversation resolution (loading-time only).
-/// 3. Resolve conversation handles from the command's load request.
-/// 4. Merge per-conversation config layer.
-/// 5. Settle the command's arguments whose meaning depends on the
+/// 1. Extract `default_id` for conversation resolution (loading-time only).
+/// 2. Resolve conversation handles from the command's load request.
+/// 3. Merge per-conversation config layer.
+/// 4. Settle the command's arguments whose meaning depends on the
 ///    configuration, then apply its CLI flag overrides via
 ///    [`IntoPartialAppConfig`].
-/// 6. Consume `default_id` so it doesn't leak into the runtime config.
-/// 7. Build the final [`AppConfig`].
+/// 5. Consume `default_id` so it doesn't leak into the runtime config.
+/// 6. Build the final [`AppConfig`].
 ///
-/// Step 3 can open the conversation picker, which happens here rather than in
+/// Without a `workspace`, steps 1 to 3 are skipped: there is no conversation to
+/// resolve or take a layer from.
+///
+/// Step 2 can open the conversation picker, which happens here rather than in
 /// the command because the conversation it selects supplies a config layer.
-/// Step 5 can ask the user to confirm what an argument means, since that too
+/// Step 4 can ask the user to confirm what an argument means, since that too
 /// depends on the configuration.
 /// `interactive` decides whether either prompt is available; without it, a
 /// target that resolves to nothing fails with keyword help, and an argument
 /// that needs confirming is refused.
-///
-/// [RFD 038]: https://jp.computer/rfd/038
 pub(crate) fn resolve_config(
     command: Commands<Parsed>,
-    load_base: impl FnOnce() -> Result<PartialAppConfig>,
-    cfg_overrides: &[KeyValueOrPath],
-    workspace: &mut Workspace,
-    session: Option<&jp_workspace::session::Session>,
-    fs: Option<&FsStorageBackend>,
+    pipeline: &ConfigPipeline,
+    mut workspace: Option<&mut Workspace>,
+    session: Option<&Session>,
     interactive: bool,
 ) -> Result<Resolved> {
-    let pipeline = ConfigPipeline::new(cfg_overrides, Some(workspace), fs, load_base)?;
-
-    // Repair values for a stored conversation config that lost a required
-    // field to schema drift. The files + env layer rather than
-    // `partial_without_conversation`, so the repair does not depend on which
-    // `--cfg` flags this invocation happened to carry: a transient override
-    // would be written back into the conversation on its next save and stay
-    // there. Set before anything reads a conversation.
-    workspace.set_fallback_config(Arc::new(pipeline.base().clone()));
-
     // The effective reset point of this invocation, if any ([RFD 038]).
     let config_reset = pipeline.config_reset();
 
-    // Extract default_id — a loading-time concern consumed here, not
-    // propagated to the runtime config.
-    let default_id = pipeline
-        .partial_without_conversation()?
-        .conversation
-        .default_id
-        .unwrap_or_default();
-
-    let request = command.conversation_load_request();
-    let outcome = resolve_request(
-        &request,
-        workspace,
-        session,
-        default_id,
-        command.allows_new_from_picker(),
-        interactive,
-    )?;
-    let handles = outcome.handles;
-
-    // Phase 2: per-conversation layer.
-    //
-    // Skipped when this invocation contains a reset point: the reset discards
-    // everything accumulated before it — including this layer — and resolving
-    // the stream's current config can itself fail, which must not block the
-    // reset (recovering from broken conversation config is a reset use case,
-    // [RFD 038]).
-    let config_handle = request.config_conversation.and_then(|idx| handles.get(idx));
-    let conversation_partial = match config_handle {
-        Some(handle) if config_reset.is_none() => {
-            if let Err(error) = workspace.eager_load_conversation(handle) {
-                tracing::warn!(error = ?error, "Failed to eager-load conversation.");
-            }
-
-            Some(
-                command
-                    .apply_conversation_config(workspace, PartialAppConfig::default(), handle)
-                    .map_err(|error| Error::CliConfig(error.to_string()))?,
-            )
-        }
-        _ => None,
-    };
-
-    let mut partial = match conversation_partial {
-        Some((conversation_config, unsets)) => {
-            pipeline.partial_with_conversation(conversation_config, &unsets)?
-        }
-        None => pipeline.partial_without_conversation()?,
+    let ConversationLayer {
+        handles,
+        start_new,
+        mut partial,
+    } = match workspace.as_deref_mut() {
+        Some(workspace) => resolve_conversation_layer(
+            &command,
+            pipeline,
+            config_reset.is_some(),
+            workspace,
+            session,
+            interactive,
+        )?,
+        None => ConversationLayer {
+            handles: vec![],
+            start_new: false,
+            partial: pipeline.partial_without_conversation()?,
+        },
     };
 
     // Phase 3: CLI flag overrides.
@@ -967,7 +903,7 @@ pub(crate) fn resolve_config(
         .settle(&partial, &prompts)
         .map_err(cli_config_error)?;
     partial = command
-        .apply_cli_config(Some(workspace), partial, None)
+        .apply_cli_config(workspace.as_deref(), partial, None)
         .map_err(cli_config_error)?;
 
     // Consume default_id so it doesn't appear in the runtime config.
@@ -1008,9 +944,95 @@ pub(crate) fn resolve_config(
         command,
         config,
         handles,
-        start_new: outcome.start_new,
+        start_new,
         config_reset,
     })
+}
+
+/// The conversations a command asked for, and the configuration with the
+/// conversation's own layer applied.
+struct ConversationLayer {
+    handles: Vec<ConversationHandle>,
+    start_new: bool,
+    partial: PartialAppConfig,
+}
+
+/// Resolve the conversations requested by `command` and apply the configuration
+/// layer of the target conversation (steps 1 to 3 of [`resolve_config`]).
+///
+/// When `reset` is `true`, the conversation's configuration layer is skipped.
+fn resolve_conversation_layer(
+    command: &Commands<Parsed>,
+    pipeline: &ConfigPipeline,
+    reset: bool,
+    workspace: &mut Workspace,
+    session: Option<&Session>,
+    interactive: bool,
+) -> Result<ConversationLayer> {
+    // Repair values for a stored conversation config that lost a required
+    // field to schema drift. The files + env layer rather than
+    // `partial_without_conversation`, so the repair does not depend on which
+    // `--cfg` flags this invocation happened to carry: a transient override
+    // would be written back into the conversation on its next save and stay
+    // there. Set before anything reads a conversation.
+    workspace.set_fallback_config(Arc::new(pipeline.base().clone()));
+
+    // Extract `default_id`, a loading-time concern consumed here and not
+    // propagated to the runtime config.
+    let default_id = pipeline
+        .partial_without_conversation()?
+        .conversation
+        .default_id
+        .unwrap_or_default();
+
+    let request = command.conversation_load_request();
+    let outcome = resolve_request(
+        &request,
+        workspace,
+        session,
+        default_id,
+        command.allows_new_from_picker(),
+        interactive,
+    )?;
+    let handles = outcome.handles;
+
+    // Phase 2: per-conversation layer.
+    //
+    // Skipped when this invocation contains a reset point: the reset discards
+    // everything accumulated before it (including this layer), and resolving
+    // the stream's current config can itself fail, which must not block the
+    // reset (recovering from broken conversation config is a reset use case,
+    // [RFD 038]).
+    let config_handle = request.config_conversation.and_then(|idx| handles.get(idx));
+    let partial = match config_handle {
+        Some(handle) if !reset => {
+            let (config, unsets) = load_conversation_layer(command, workspace, handle)?;
+            pipeline.partial_with_conversation(config, &unsets)?
+        }
+        _ => pipeline.partial_without_conversation()?,
+    };
+
+    Ok(ConversationLayer {
+        handles,
+        start_new: outcome.start_new,
+        partial,
+    })
+}
+
+/// Load the configuration layer and explicitly cleared paths for the
+/// conversation referenced by `handle`.
+fn load_conversation_layer(
+    command: &Commands<Parsed>,
+    workspace: &mut Workspace,
+    handle: &ConversationHandle,
+) -> Result<(PartialAppConfig, Vec<String>)> {
+    if let Err(error) = workspace.eager_load_conversation(handle) {
+        tracing::warn!(error = ?error, "Failed to eager-load conversation.");
+    }
+
+    command
+        .apply_conversation_config(workspace, PartialAppConfig::default(), handle)
+        .map_err(|error| Error::CliConfig(error.to_string()))
 }
 
 /// A command settled against its configuration, and what it runs with.
@@ -1023,29 +1045,13 @@ pub(crate) struct Resolved {
     pub(crate) config: AppConfig,
 
     /// The conversations the command asked for.
-    pub(crate) handles: Vec<jp_workspace::ConversationHandle>,
+    pub(crate) handles: Vec<ConversationHandle>,
 
     /// Whether the user chose to start a new conversation from the picker.
     pub(crate) start_new: bool,
 
     /// The reset point this invocation records, if any.
     pub(crate) config_reset: Option<ConfigResetEvents>,
-}
-
-/// The `--cfg` directive list used for config resolution.
-///
-/// Prepends the `NONE` keyword when `--no-cfg` is set, without mutating
-/// [`Globals::config`]: the raw `--cfg` args are re-consumed by commands (e.g.
-/// `config set` persisting them), which reject reset keywords ([RFD 038]).
-///
-/// [RFD 038]: https://jp.computer/rfd/038
-pub(crate) fn effective_cfg_overrides(globals: &Globals) -> Vec<KeyValueOrPath> {
-    let mut overrides = Vec::with_capacity(globals.config.len() + 1);
-    if globals.no_config {
-        overrides.push(KeyValueOrPath::Keyword(CfgKeyword::None));
-    }
-    overrides.extend(globals.config.iter().cloned());
-    overrides
 }
 
 /// Load the base partial config from files and environment variables.
@@ -1062,28 +1068,17 @@ pub(crate) fn effective_cfg_overrides(globals: &Globals) -> Vec<KeyValueOrPath> 
 /// See: <https://jp.computer/configuration>
 pub(crate) fn load_base_partial(
     fs: Option<&FsStorageBackend>,
-    cwd: Utf8PathBuf,
+    cwd: &Utf8Path,
 ) -> Result<PartialAppConfig> {
-    let partials = load_partial_configs_from_files(fs, Some(cwd))?;
+    let partials = load_partial_configs_from_files(fs, cwd)?;
     let partial = load_partials_with_inheritance(partials)?;
 
     load_envs(partial).map_err(|error| Error::CliConfig(error.to_string()))
 }
 
-/// Load the configuration that holds outside any workspace: the user-global
-/// config file, `JP_CFG_*` environment variables, and the `--cfg` arguments
-/// `cfg` carries.
-pub(crate) fn load_user_global_partial(cfg: &[KeyValueOrPath]) -> Result<PartialAppConfig> {
-    let partials = load_partial_configs_from_files(None, None)?;
-    let partial = load_partials_with_inheritance(partials)?;
-    let partial = load_envs(partial).map_err(|error| Error::CliConfig(error.to_string()))?;
-
-    build_partial_over(partial, cfg, None, None)
-}
-
 fn load_partial_configs_from_files(
     fs: Option<&FsStorageBackend>,
-    cwd: Option<Utf8PathBuf>,
+    cwd: &Utf8Path,
 ) -> Result<Vec<PartialAppConfig>> {
     let config_path = RelativePath::new("config.toml");
     let mut partials = vec![];
@@ -1108,15 +1103,9 @@ fn load_partial_configs_from_files(
 
     // Load `$CWD/.jp.{toml,json,yaml}`, recursing up the directory tree until
     // either the root of the workspace, or filesystem is reached.
-    if let Some(cwd_config) = cwd
-        .and_then(|cwd| {
-            load_partial_at_path_recursive(
-                cwd.join(".jp.toml"),
-                Workspace::find_root(cwd, DEFAULT_STORAGE_DIR).as_deref(),
-            )
-            .transpose()
-        })
-        .transpose()?
+    let stop_at = Workspace::find_root(cwd.to_owned(), DEFAULT_STORAGE_DIR);
+    if let Some(cwd_config) =
+        load_partial_at_path_recursive(cwd.join(".jp.toml"), stop_at.as_deref())?
     {
         partials.push(cwd_config);
     }
@@ -1131,418 +1120,6 @@ fn load_partial_configs_from_files(
     }
 
     Ok(partials)
-}
-
-/// What a workspace load is allowed to change about the workspace it opens.
-///
-/// Opening a workspace is not free of side effects: user-local storage is
-/// materialized on first setup, and the checkout announces itself to the roots
-/// registry.
-/// Both are correct for the workspace a command *runs against*, and wrong for
-/// one it merely *reports on*.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LoadIntent {
-    /// The workspace the command runs against.
-    ///
-    /// Materializes user-local storage (creating the user-workspace directory,
-    /// merging legacy siblings, importing conversations on first setup),
-    /// records the checkout in the roots registry, and repairs the stored
-    /// workspace ID.
-    Run,
-
-    /// A workspace the command only reads.
-    ///
-    /// Reuses an existing user-workspace directory read-only and writes
-    /// nothing: no directory creation, no migration, no import, no registry
-    /// entry, no ID write.
-    /// Inspecting a workspace therefore cannot change which checkout `recent`
-    /// resolves to, nor mint user-local state for a workspace the user never
-    /// ran a command in.
-    Inspect,
-}
-
-/// End-of-run stderr report guards for the conversation store, dropped in field
-/// order after command output.
-struct StoreReports {
-    _trash: Option<deferred_report::DeferredReport>,
-    _load_failures: load_failure::LoadFailureNotice,
-}
-
-/// Restore any legacy `.trash/` entries (when `fs` is `Some`), scan for
-/// conversations that fail validation, and return the deferred stderr report
-/// guards.
-fn prepare_conversation_store(
-    fs: Option<&FsStorageBackend>,
-    recovery: Arc<dyn RecoveryBackend>,
-    config_cwd: &Utf8Path,
-    printer: &Printer,
-) -> Result<StoreReports> {
-    // Before the scan, so a restored conversation that still fails to load is
-    // reported below.
-    let trash = fs.map(|fs| {
-        let leftovers = trash_restore::restore_trash(fs, || {
-            load_base_partial(Some(fs), config_cwd.to_owned())
-                .and_then(|partial| Ok(build(partial)?))
-                .map(Arc::new)
-                .inspect_err(|error| warn!(%error, "Not restoring drafts from the trash."))
-                .ok()
-        });
-        trash_restore::notice(printer.clone(), &leftovers)
-    });
-
-    trace!("Scanning for conversations that do not load.");
-    let invalid = recovery.scan().map_err(cmd::Error::from)?;
-    let failures: Vec<_> = invalid
-        .iter()
-        .map(load_failure::LoadFailure::from)
-        .collect();
-
-    Ok(StoreReports {
-        _trash: trash,
-        _load_failures: load_failure::notice(printer.clone(), recovery, &failures),
-    })
-}
-
-/// Construct the workspace at the given, bootstrap-selected checkout root.
-///
-/// Root selection lives in [`bootstrap::resolve`]; this only builds the storage
-/// backend and [`Workspace`] on top of it.
-/// `intent` decides what the load may write — see [`LoadIntent`].
-///
-/// When `persist` is `false` (`--no-persist`), the workspace is opened [without
-/// persistence]: ephemeral queries never write to disk and never block on lock
-/// contention, and the run still reads which conversation the session is on
-/// without recording one it never persisted.
-///
-/// [without persistence]: Workspace::without_persistence
-fn load_workspace(
-    root: &Utf8Path,
-    persist: bool,
-    intent: LoadIntent,
-) -> Result<(Workspace, Option<Arc<FsStorageBackend>>)> {
-    trace!(root = %root, ?intent, "Opening workspace.");
-
-    // The intent picks the access mode: a command that merely reports on a
-    // workspace must not create its user-local storage or repair its stored ID.
-    let mut workspace = match intent {
-        LoadIntent::Run => Workspace::open(root),
-        LoadIntent::Inspect => Workspace::open_read_only(root),
-    }
-    .map_err(|error| match error {
-        jp_workspace::Error::WorkspaceNotFound(_) => Error::Command(cmd::Error::from(format!(
-            "Could not locate workspace. Use `{}` to create a new workspace.",
-            "jp init".bold().yellow()
-        ))),
-        error => Error::Workspace(error),
-    })?;
-
-    let fs = workspace.fs_storage().cloned();
-
-    if intent == LoadIntent::Run
-        && let Some(dir) = fs.as_ref().and_then(|fs| fs.user_storage_path())
-    {
-        register_checkout(dir, root, workspace.id());
-    }
-
-    if !persist {
-        workspace = workspace.without_persistence();
-    }
-    info!(workspace = %workspace.root(), "Using existing workspace.");
-
-    Ok((workspace, fs))
-}
-
-/// Announce a checkout in the workspace's roots registry.
-///
-/// Folds in any pre-registry `storage` symlink and records the checkout so `-w
-/// <id>` and `jp w ls` can reach it from anywhere (RFD 087).
-/// `user_dir` is the workspace's user-workspace directory, which the caller has
-/// already materialized.
-fn register_checkout(user_dir: &Utf8Path, root: &Utf8Path, id: &jp_workspace::Id) {
-    roots::migrate_legacy_symlink(user_dir, id, DEFAULT_STORAGE_DIR);
-    if let Err(error) = roots::upsert_root(user_dir, root) {
-        warn!(%error, "Failed to record the checkout in the workspace roots registry.");
-    }
-}
-
-/// Register a checkout without constructing a [`Workspace`].
-///
-/// `jp w use` records a selection that later runs resolve by ID from anywhere,
-/// which only works once the checkout is in the registry.
-/// Selecting a checkout no workspace-loading command has run inside yet is
-/// exactly the case that needs it.
-pub(crate) fn register_workspace_checkout(
-    workspaces_dir: &Utf8Path,
-    root: &Utf8Path,
-    id: &jp_workspace::Id,
-) -> Result<()> {
-    let storage = root.join(DEFAULT_STORAGE_DIR);
-    let fs = FsStorageBackend::new(&storage)
-        .map_err(jp_workspace::Error::from)?
-        .with_user_storage(workspaces_dir, root.file_name(), id.to_string())
-        .map_err(jp_workspace::Error::from)?;
-
-    if let Some(dir) = fs.user_storage_path() {
-        register_checkout(dir, root, id);
-    }
-    Ok(())
-}
-
-const JP_CRATES: &[&str] = &[
-    "attachment",
-    "attachment_bear_note",
-    "attachment_cmd_output",
-    "attachment_file_content",
-    "attachment_http_content",
-    "attachment_internal",
-    "attachment_mcp_resources",
-    "cli",
-    "config",
-    "conversation",
-    "format",
-    "id",
-    "inquire",
-    "llm",
-    "macro",
-    "mcp",
-    "md",
-    "openrouter",
-    "printer",
-    "serde",
-    "storage",
-    "task",
-    "term",
-    "test",
-    "tombmap",
-    "tool",
-    "workspace",
-];
-
-pub struct TracingGuard {
-    sink: Option<TraceSink>,
-}
-
-/// Where the full trace log is written.
-enum TraceSink {
-    /// A delete-on-drop temp file, kept only when [`TracingGuard::persist`] is
-    /// called for a failed run or under `JP_DEBUG=1`.
-    Temp(NamedUtf8TempFile),
-    /// A caller-chosen path (`--log-file <path>`).
-    /// The file always persists.
-    Path(Utf8PathBuf),
-}
-
-impl TracingGuard {
-    fn path(&self) -> Option<&Utf8Path> {
-        match self.sink.as_ref()? {
-            TraceSink::Temp(file) => Some(file.path()),
-            TraceSink::Path(path) => Some(path),
-        }
-    }
-
-    fn persist(mut self) -> Option<Utf8PathBuf> {
-        match self.sink.take()? {
-            TraceSink::Temp(file) => file.keep().ok().map(|(_file, path)| path),
-            TraceSink::Path(path) => Some(path),
-        }
-    }
-}
-
-/// Whether a tracing layer writes to stderr for this invocation.
-///
-/// `-v` implies stderr output (the user wants to see logs), `--log-file=-` and
-/// `--log` are explicit opt-ins (otherwise `--log` would silently do nothing
-/// without also passing `-v`), and `--quiet` suppresses it regardless.
-///
-/// By default tracing goes only to the log file: stderr is reserved for chrome
-/// (progress indicators, tool headers), which keeps `2> chrome.log` clean of
-/// tracing noise and leaves the printer free to own ephemeral rows there.
-fn logs_to_stderr(
-    verbose: u8,
-    quiet: bool,
-    log_file: Option<&str>,
-    log_filter: Option<&str>,
-) -> bool {
-    !quiet && (verbose > 0 || log_filter.is_some() || log_file.is_some_and(|f| f == "-"))
-}
-
-/// Default tracing directives for third-party crates and noisy JP modules.
-const REASONABLE_MORE: &[&str] = &[
-    "trace",
-    "h2=off",
-    "hyper_util=off",
-    "ignore=off",
-    "mio=off",
-    "reqwest=off",
-    "rustls=off",
-    "tokio=off",
-    "process_wrap=off",
-    "rmcp=off",
-    "schematic=off",
-    // Keep debug events from the ACP protocol module while suppressing its
-    // full SDK message trace dump.
-    "jp_llm::provider::anthropic::acp::protocol=debug",
-];
-
-/// Build the trace log file filter: JP crates and plugins at `trace`, plus
-/// [`REASONABLE_MORE`].
-fn file_log_filter() -> String {
-    let mut directives = vec![REASONABLE_MORE.join(",")];
-    for krate in JP_CRATES {
-        directives.push(format!("jp_{krate}=trace"));
-    }
-    // Plugin stderr and protocol log messages.
-    directives.push("plugin=trace".to_owned());
-    directives.join(",")
-}
-
-fn configure_logging(
-    verbose: u8,
-    quiet: bool,
-    log_format: LogFormat,
-    output_format: OutputFormat,
-    log_file: Option<&str>,
-    log_filter: Option<&str>,
-) -> Option<TracingGuard> {
-    use tracing::level_filters::LevelFilter;
-    use tracing_subscriber::{fmt, prelude::*};
-
-    let (mut level, more) = match verbose {
-        0 => (LevelFilter::ERROR, 0),
-        1 => (LevelFilter::WARN, 0),
-        2 => (LevelFilter::INFO, 0),
-        3 => (LevelFilter::DEBUG, 0),
-        4 => (LevelFilter::TRACE, 0),
-        5 => (LevelFilter::TRACE, 1),
-        _ => (LevelFilter::TRACE, 2),
-    };
-
-    if quiet {
-        level = LevelFilter::OFF;
-    }
-
-    // File layer: always captures full trace for post-mortem debugging.
-    let file_env_filter = tracing_subscriber::EnvFilter::new(file_log_filter());
-
-    // An explicit `--log-file <path>` pins the trace log to that path;
-    // otherwise it goes to a delete-on-drop temp file that is only kept when the
-    // run fails or `JP_DEBUG=1` is set. (`-` selects the stderr layer below, not
-    // a file path.)
-    let (file_writer, sink) = match log_file {
-        Some(path) if path != "-" => {
-            let file = fs::File::create(path).ok()?;
-            (file, TraceSink::Path(Utf8PathBuf::from(path)))
-        }
-        _ => {
-            let file = NamedUtf8TempFile::new().ok()?;
-            let writer = file.as_file().try_clone().ok()?;
-            (writer, TraceSink::Temp(file))
-        }
-    };
-
-    let file_layer = fmt::layer()
-        .json()
-        .with_ansi(false)
-        .with_writer(Mutex::new(file_writer))
-        .with_filter(file_env_filter);
-
-    let registry = tracing_subscriber::registry().with(file_layer);
-
-    // Stderr layer: only enabled when the user asks for it.
-    let log_to_stderr = logs_to_stderr(verbose, quiet, log_file, log_filter);
-
-    if log_to_stderr {
-        let mut term_filter: Vec<_> = match more {
-            0 => vec!["off".to_owned()],
-            1 => vec![REASONABLE_MORE.join(",")],
-            _ => vec!["trace".to_owned()],
-        };
-        for krate in JP_CRATES {
-            term_filter.push(format!("jp_{krate}={level}"));
-        }
-        // Plugin stderr and protocol log messages.
-        term_filter.push(format!("plugin={level}"));
-        // User-supplied directives come last so they override the baseline
-        // for any targets they mention.
-        if let Some(directive) = log_filter {
-            term_filter.push(directive.to_owned());
-        }
-        let term_env_filter = tracing_subscriber::EnvFilter::new(term_filter.join(","));
-
-        let use_json = match log_format {
-            LogFormat::Json => true,
-            LogFormat::Text => false,
-            // When stdout is JSON, force stderr logging to JSON too so
-            // consumers can parse both streams reliably.
-            LogFormat::Auto => output_format.is_json() || !stderr().is_terminal(),
-        };
-
-        if use_json {
-            let layer = fmt::layer().json().with_ansi(false).with_writer(io::stderr);
-            let layer = if level < LevelFilter::DEBUG {
-                layer.without_time().boxed()
-            } else {
-                layer.boxed()
-            };
-            registry.with(layer.with_filter(term_env_filter)).init();
-        } else {
-            let format = fmt::format().with_target(more > 0).compact();
-            let layer = fmt::layer()
-                .event_format(format)
-                .with_ansi(true)
-                .with_writer(io::stderr);
-
-            if level < LevelFilter::DEBUG {
-                registry
-                    .with(layer.without_time().with_filter(term_env_filter))
-                    .init();
-            } else {
-                registry.with(layer.with_filter(term_env_filter)).init();
-            }
-        }
-    } else {
-        // No stderr layer. Logs go only to the file.
-        registry.init();
-    }
-
-    Some(TracingGuard { sink: Some(sink) })
-}
-
-/// Get the number of worker threads to use.
-pub fn worker_threads() -> Option<NonZeroUsize> {
-    NonZeroUsize::new(WORKER_THREADS.load(Ordering::Relaxed))
-}
-
-/// Build an async runtime.
-///
-/// # Panics
-///
-/// Panics if called twice.
-pub(crate) fn build_runtime(threads: Option<NonZeroUsize>, thread_name: &str) -> Result<Runtime> {
-    let mut rt_builder = runtime::Builder::new_multi_thread();
-    rt_builder.max_blocking_threads(1024);
-    rt_builder.enable_all().thread_name(thread_name);
-
-    let worker_threads = threads.unwrap_or_else(num_threads).get();
-    WORKER_THREADS
-        .compare_exchange(0, worker_threads, Ordering::Acquire, Ordering::Relaxed)
-        .expect("double thread initialization");
-    rt_builder.worker_threads(worker_threads);
-
-    debug!(worker_threads, "Building runtime.");
-    rt_builder.build().map_err(Into::into)
-}
-
-/// Returns an estimate of the number of recommended threads that JP should
-/// spawn.
-pub fn num_threads() -> NonZeroUsize {
-    match thread::available_parallelism() {
-        Ok(count) => count,
-        Err(error) => {
-            warn!(%error, "Failed to determine available parallelism for thread count, defaulting to 1.");
-            num::NonZeroUsize::MIN
-        }
-    }
 }
 
 #[cfg(feature = "dhat")]

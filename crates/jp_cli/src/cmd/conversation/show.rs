@@ -65,7 +65,15 @@ impl Show {
                 .with_event_count(events.len())
                 .with_turn_count(events.turn_count())
                 .with_title(conversation.title.as_ref())
-                .with_model(config.assistant.model.id.resolved().to_string())
+                .with_model(
+                    config
+                        .assistant
+                        .model
+                        .id
+                        .resolved()
+                        .ok()
+                        .map(ToString::to_string),
+                )
                 .with_last_activated_at(Some(conversation.last_activated_at))
                 .with_pinned_flag(conversation.is_pinned())
                 .with_local_flag(local)
