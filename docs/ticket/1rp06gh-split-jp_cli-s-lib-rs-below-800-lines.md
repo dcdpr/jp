@@ -1,6 +1,6 @@
 # Split jp_cli's lib.rs below 800 lines
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-11-25
 - **Label**: client=cli
@@ -34,3 +34,29 @@ Split by responsibility into child modules:
 Remove the `file_length` pin once the file is under 800 production lines.
 Move each function whole: `qual diff` keeps a moved item's findings at their
 baseline only when the old file no longer defines it.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T19:58:29Z
+
+`lib.rs` is below 800 production lines and the `file_length` pin is gone.
+Three of the five groups moved, each whole:
+
+- logging (`LogFormat`, `TracingGuard`, `TraceSink`, `configure_logging`,
+  `logs_to_stderr`, `file_log_filter`, `JP_CRATES`, `REASONABLE_MORE`) to
+  `logging.rs`, with its tests in `logging_tests.rs`;
+- runtime and threads (`build_runtime`, `worker_threads`, `num_threads`) to
+  `runtime.rs`, with the two public functions re-exported from the crate root as
+  before;
+- workspace loading and checkout registration (`load_workspace`, `LoadIntent`,
+  `prepare_conversation_store`, `register_checkout`,
+  `register_workspace_checkout`, `cleanup_workspace_session_records`) to
+  `workspace_load.rs`.
+
+The run entry point stays in `lib.rs`, where it belongs.
+Config resolution and loading (`resolve_config`, `load_base_partial`,
+`KeyValueOrPath`, ...) also stays for now; it is the next candidate if the file
+grows again.

@@ -310,7 +310,7 @@ impl TurnInputs {
         let cfg = &self.config;
         let mut interrupts = self.interrupts;
 
-        let model_id = cfg.assistant.model.id.resolved();
+        let model_id = cfg.assistant.model.id.resolved()?;
         let provider = self
             .providers
             .provider(model_id.provider, &cfg.providers.llm)?;

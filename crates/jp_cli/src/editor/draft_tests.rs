@@ -137,6 +137,7 @@ fn an_untouched_draft_block_follows_the_current_config() {
             .model
             .id
             .resolved()
+            .unwrap()
             .to_string(),
         "anthropic/claude-opus-5-5"
     );
@@ -187,6 +188,7 @@ fn a_draft_without_a_seed_takes_the_current_config() {
             .model
             .id
             .resolved()
+            .unwrap()
             .to_string(),
         "anthropic/claude-opus-5-5"
     );
@@ -221,6 +223,7 @@ fn an_edited_draft_field_survives_a_config_change() {
             .model
             .id
             .resolved()
+            .unwrap()
             .to_string(),
         "anthropic/claude-haiku-4-5"
     );
@@ -254,6 +257,7 @@ fn editing_one_draft_field_leaves_the_others_following_the_config() {
             .model
             .id
             .resolved()
+            .unwrap()
             .to_string(),
         "anthropic/claude-opus-5-5"
     );
@@ -305,7 +309,7 @@ fn a_repaired_draft_block_follows_the_current_config() {
 
     let applied = applied(&current, output);
     assert_eq!(
-        applied.assistant.model.id.resolved().to_string(),
+        applied.assistant.model.id.resolved().unwrap().to_string(),
         "anthropic/claude-opus-5-5"
     );
     assert_eq!(

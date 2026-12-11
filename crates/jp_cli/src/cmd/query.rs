@@ -319,7 +319,7 @@ impl Query {
         // seconds at teardown — when the request can never be sent.
         // `Query::run_turn` repeats this check implicitly when it constructs
         // the live provider.
-        let model_id = cfg.assistant.model.id.resolved();
+        let model_id = cfg.assistant.model.id.resolved()?;
         provider::preflight(model_id.provider, &cfg.providers.llm)?;
 
         // Compact the conversation before querying, if requested. Staged on
@@ -486,7 +486,7 @@ impl Query {
                 ctx.printer.clone(),
                 cfg.style.clone(),
                 cfg.assistant.name.clone(),
-                Some(cfg.assistant.model.id.resolved().to_string()),
+                Some(cfg.assistant.model.id.resolved()?.to_string()),
                 RenderFlow::Live,
             );
             echo.render_user_request(&chat_request);
