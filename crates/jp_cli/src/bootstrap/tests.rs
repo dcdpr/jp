@@ -541,6 +541,80 @@ fn interactive_run_without_session_identity_falls_through_the_empty_picker() {
 }
 
 #[test]
+fn optional_resolution_opens_the_cwd_workspace() {
+    let tmp = tempdir().unwrap();
+    let root = make_workspace(tmp.path(), "ws");
+
+    let env = env_at(root.clone(), tmp.path(), None, false);
+    let exec = resolve_optional_from(&env, None).unwrap().unwrap();
+
+    assert_eq!(exec.root, root);
+    assert_eq!(exec.source, RootSource::Cwd);
+}
+
+#[test]
+fn optional_resolution_opens_the_session_active_workspace() {
+    let tmp = tempdir().unwrap();
+    let root = make_workspace_with_id(tmp.path(), "ws", "ws123");
+    let scratch = tmp.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+
+    let session = env_session();
+    let env = env_at(scratch, tmp.path(), Some(&session), true);
+    env.store
+        .record_selection(&session, &Id::from_str("ws123").unwrap(), &root, Utc::now())
+        .unwrap();
+
+    let exec = resolve_optional_from(&env, None).unwrap().unwrap();
+
+    assert_eq!(exec.root, root);
+    assert_eq!(exec.source, RootSource::SessionActive);
+}
+
+/// Where [`resolve_from`] reports that no workspace was found (see
+/// `cwd_outside_any_workspace_errors` and
+/// `interactive_run_without_session_identity_falls_through_the_empty_picker`),
+/// optional resolution selects none.
+#[test]
+fn optional_resolution_outside_every_workspace_selects_none() {
+    let tmp = tempdir().unwrap();
+    let scratch = tmp.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let session = env_session();
+
+    for (session, interactive) in [
+        (None, false),
+        (None, true),
+        (Some(&session), false),
+        (Some(&session), true),
+    ] {
+        let env = env_at(scratch.clone(), tmp.path(), session, interactive);
+
+        assert!(
+            resolve_optional_from(&env, None).unwrap().is_none(),
+            "session: {}, interactive: {interactive}",
+            session.is_some()
+        );
+    }
+}
+
+#[test]
+fn optional_resolution_still_rejects_an_explicit_target_that_does_not_resolve() {
+    let tmp = tempdir().unwrap();
+    let scratch = tmp.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+
+    let target = WorkspaceTarget::Path(tmp.path().join("missing"));
+    let env = env_at(scratch, tmp.path(), None, false);
+    let error = error_message(&resolve_optional_from(&env, Some(&target)).unwrap_err());
+
+    assert!(
+        error.contains("No workspace found"),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
 fn same_dir_tolerates_symlinked_spellings() {
     let tmp = tempdir().unwrap();
     let root = make_workspace(tmp.path(), "ws");

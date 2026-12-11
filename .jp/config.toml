@@ -194,7 +194,7 @@ haiku = "anthropic/claude-haiku-5-5"
 anthropic = "sonnet"
 claude = "sonnet"
 # OpenAI aliases
-astra = "openai/gpt-6.2-astra"
+astra = "openai/gpt-6.3-astra"
 sol = "openai/gpt-6.2-sol"
 terra = "openai/gpt-6.1-terra"
 luna = "openai/gpt-6-luna"

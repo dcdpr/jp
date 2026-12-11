@@ -193,6 +193,71 @@ async fn a_signed_out_login_falls_back_to_the_next_subscription() {
     );
 }
 
+fn sub_and_sub2_signed_out(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+    Box::pin(async move {
+        match directory {
+            Some(directory)
+                if directory.as_str().ends_with("/sub")
+                    || directory.as_str().ends_with("/sub2") =>
+            {
+                Err(acp::Error::LoginRejected {
+                    login: acp::Login::Named(directory),
+                    reason: acp::Rejection::SignedOut,
+                })
+            }
+            _ => Ok(()),
+        }
+    })
+}
+
+// Every signed-out login encountered before the request is sent produces a
+// switch notice, and a subsequent request still reports the re-login command
+// for each one.
+#[tokio::test]
+async fn every_signed_out_login_is_reported() {
+    let (mut provider, model, store) = provider(&["sub:sub", "sub:sub2", "sub:sub3"]);
+    store
+        .mutate(|document| {
+            document.insert_profile(
+                CATEGORY_LLM,
+                PROVIDER_ANTHROPIC,
+                "sub3",
+                registered(if cfg!(windows) {
+                    "C:/accounts/sub3"
+                } else {
+                    "/accounts/sub3"
+                }),
+            );
+            Ok(())
+        })
+        .unwrap();
+    provider.check_login = sub_and_sub2_signed_out;
+
+    let attempt = provider.resolve_usable(model.name()).await.unwrap();
+    let events = provider
+        .with_acp_fallback(&model, attempt, Box::pin(stream::empty()))
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(notices(&events), vec![
+        "subscription (sub) rejected, continuing with subscription (sub2)",
+        "subscription (sub2) rejected, continuing with subscription (sub3)",
+    ]);
+
+    let attempt = provider.resolve_usable(model.name()).await.unwrap();
+    let events = provider
+        .with_acp_fallback(&model, attempt, Box::pin(stream::empty()))
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(notices(&events), vec![
+        "skipping subscription:sub needs re-login; run `jp provider llm auth login anthropic \
+         --name sub`",
+        "skipping subscription:sub2 needs re-login; run `jp provider llm auth login anthropic \
+         --name sub2`",
+    ]);
+}
+
 // The next credential can be an API key, which the query reaches over HTTP.
 #[tokio::test]
 async fn a_query_on_a_signed_out_login_continues_with_the_api_key() {
@@ -248,7 +313,6 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
     // The rebuilt request resolves afresh and carries no switch notice, so
     // this is the only place the user learns where the request went.
     assert_eq!(notices(&events), vec![
-        "skipping subscription:sub: already tried for this request",
         "subscription (sub) limit reached, continuing with subscription (sub2)",
     ]);
     let error = events.last().unwrap().as_ref().unwrap_err();
@@ -280,14 +344,15 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
     );
     assert_eq!(profiles["sub2"].cooldowns, BTreeMap::new());
 
+    // The rebuilt request skips `sub` for its cooldown, which the switch
+    // notice already reported, so only the second switch is shown.
     let events = provider
         .with_acp_fallback(&model, next, exhausted())
         .collect::<Vec<_>>()
         .await;
-    assert_eq!(
-        notices(&events).last(),
-        Some(&"subscription (sub2) limit reached, continuing with api key")
-    );
+    assert_eq!(notices(&events), vec![
+        "subscription (sub2) limit reached, continuing with api key"
+    ]);
     assert_eq!(
         events.last().unwrap().as_ref().unwrap_err().kind,
         StreamErrorKind::CredentialChanged

@@ -305,7 +305,10 @@ fn a_named_summary_model_keeps_the_conversations_model_settings() {
 
     let summary = rule.summary.unwrap();
     let model = summary.model.unwrap();
-    assert_eq!(model.id.to_string(), "anthropic/claude-haiku-5-5");
+    assert_eq!(
+        model.id.resolved().unwrap().to_string(),
+        "anthropic/claude-haiku-5-5"
+    );
     assert_eq!(model.parameters, config.assistant.model.parameters);
     assert_eq!(summary.context.as_deref(), Some("the decisions"));
     assert_eq!(summary.text, None);

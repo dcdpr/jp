@@ -26,14 +26,14 @@ const GLOBAL_CONFIG_ENV_VAR: &str = "JP_GLOBAL_CONFIG_DIR";
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigLoaderError {
     /// Provided path is not a directory.
-    #[error("provided path is not a directory")]
+    #[error("{got} is not a directory")]
     PathIsNotADirectory {
         /// The path which is not a directory.
         got: Utf8PathBuf,
     },
 
     /// Configuration file not found.
-    #[error("config file not found")]
+    #[error("no {stem}.{{{}}} file in {path}", extensions.join(","))]
     NotFound {
         /// The path to the configuration file.
         path: Utf8PathBuf,

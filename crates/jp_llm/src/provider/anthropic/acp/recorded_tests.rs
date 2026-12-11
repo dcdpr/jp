@@ -25,7 +25,11 @@ use std::time::Duration;
 use camino::{Utf8Path, Utf8PathBuf};
 use datetime_literal::datetime;
 use jp_attachment::Attachment;
-use jp_config::{AppConfig, assistant::request::CachePolicy, model::parameters::ReasoningConfig};
+use jp_config::{
+    AppConfig,
+    assistant::request::CachePolicy,
+    model::{id::ModelIdOrAliasConfig, parameters::ReasoningConfig},
+};
 use jp_conversation::{
     ConversationStream,
     event::{ChatRequest, ChatResponse, ConversationEvent},
@@ -58,7 +62,10 @@ use crate::{
 
 fn query(policy: CachePolicy, tag: &str) -> ChatQuery {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = "anthropic/claude-opus-5".parse().unwrap();
+    config.assistant.model.id = "anthropic/claude-opus-5"
+        .parse::<ModelIdOrAliasConfig>()
+        .unwrap()
+        .into();
     config.assistant.model.parameters.max_tokens = Some(128);
     config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
     config.assistant.request.cache = policy;
@@ -360,7 +367,10 @@ const ASK_AGAIN: &str = "Repeat the ID.";
 /// `answers`.
 fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = "anthropic/claude-sonnet-5-5".parse().unwrap();
+    config.assistant.model.id = "anthropic/claude-sonnet-5-5"
+        .parse::<ModelIdOrAliasConfig>()
+        .unwrap()
+        .into();
     config.assistant.model.parameters.max_tokens = Some(64);
     config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
     config.assistant.request.cache = CachePolicy::Short;
@@ -499,7 +509,10 @@ async fn listed_models() {
 
 fn short_query(model: &str) -> ChatQuery {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = format!("anthropic/{model}").parse().unwrap();
+    config.assistant.model.id = format!("anthropic/{model}")
+        .parse::<ModelIdOrAliasConfig>()
+        .unwrap()
+        .into();
     config.assistant.model.parameters.max_tokens = Some(16);
     config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
     config.assistant.request.cache = CachePolicy::Off;

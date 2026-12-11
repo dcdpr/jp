@@ -10,7 +10,7 @@ use jp_config::{
         attachment::PartialAttachmentConfig,
         tool::{AllowToggle, PartialCommandConfigOrString, ResultMode, RunMode, ToolSource},
     },
-    model::id::{ModelIdConfig, PartialModelIdConfig},
+    model::id::{MissingModelError, ModelIdConfig, PartialModelIdConfig},
     plugins::command::RunPolicy,
     types::vec::MergeableVec,
     util::build,
@@ -147,7 +147,7 @@ async fn run_mock_turn(
 ) {
     let provider: Arc<dyn DynProvider> = Arc::new(MockProvider::with_message(response));
     let model = provider
-        .model_details(&cfg.assistant.model.id.resolved().name)
+        .model_details(&cfg.assistant.model.id.resolved().unwrap().name)
         .await
         .unwrap();
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
@@ -1124,10 +1124,11 @@ fn resolve_config_keeps_a_cleared_conversation_field_across_invocations() {
         ..
     } = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
-        &cli.globals.config,
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+            Ok(base.to_partial())
+        })
+        .unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )
@@ -1149,10 +1150,11 @@ fn resolve_config_keeps_a_cleared_conversation_field_across_invocations() {
         ..
     } = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
-        &cli.globals.config,
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+            Ok(base.to_partial())
+        })
+        .unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )
@@ -1198,10 +1200,11 @@ fn second_plain_query_delta(base: &PartialAppConfig) -> Option<ApplyDelta> {
             ..
         } = resolve_config(
             cli.command,
-            || Ok(base.clone()),
-            &cli.globals.config,
-            &mut workspace,
-            None,
+            &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+                Ok(base.clone())
+            })
+            .unwrap(),
+            Some(&mut workspace),
             None,
             false,
         )
@@ -1322,7 +1325,7 @@ fn query_model_override_is_persisted_as_config_delta() {
 
     let events = lock.events().clone();
     let merged = events.config().unwrap();
-    let model_id = merged.assistant.model.id.resolved();
+    let model_id = merged.assistant.model.id.resolved().unwrap();
 
     assert_eq!(model_id.provider, ProviderId::Openai);
     assert_eq!(model_id.name.as_ref(), "gpt-4o");
@@ -1555,7 +1558,7 @@ fn cfg_reset_none_appends_reset_then_post_apply() {
 
     // The stream resolves to the post-reset state, not the pre-reset base.
     let merged = events.config().unwrap();
-    let model_id = merged.assistant.model.id.resolved();
+    let model_id = merged.assistant.model.id.resolved().unwrap();
     assert_eq!(model_id.provider, ProviderId::Openai);
     assert_eq!(model_id.name.as_ref(), "fresh-model");
 
@@ -1599,7 +1602,7 @@ fn cfg_reset_workspace_appends_reset_then_workspace_apply() {
     let events = lock.events().clone();
 
     let merged = events.config().unwrap();
-    let model_id = merged.assistant.model.id.resolved();
+    let model_id = merged.assistant.model.id.resolved().unwrap();
     assert_eq!(model_id.provider, ProviderId::Openai);
     assert_eq!(model_id.name.as_ref(), "ws-model");
 
@@ -1614,11 +1617,11 @@ fn cfg_reset_workspace_appends_reset_then_workspace_apply() {
 }
 
 #[test]
-fn cfg_reset_none_without_post_leaves_unresolvable_config() {
+fn cfg_reset_none_without_post_leaves_no_model() {
     // A bare `jp q --cfg=NONE` on a continuing conversation records only the
-    // `Reset`. Program defaults lack required fields (`assistant.model.id`),
-    // so resolving the stream's config fails until a later `Apply` restores
-    // them — the intended escape-hatch semantics from [RFD 038].
+    // `Reset`, so the stream resolves to program defaults, which name no model.
+    // The next query fails on the missing model until a later `Apply` names one
+    // ([RFD 038]).
     let base_config = Arc::new(config_with_model(ProviderId::Anthropic, "base-model"));
     let conversation_id = make_id(3002);
 
@@ -1645,9 +1648,9 @@ fn cfg_reset_none_without_post_leaves_unresolvable_config() {
     assert_eq!(deltas.len(), 1, "expected only the Reset: {deltas:?}");
     assert_eq!(deltas[0].get("op").and_then(Value::as_str), Some("reset"));
 
-    assert!(
-        events.config().is_err(),
-        "program defaults alone must fail validation"
+    assert_eq!(
+        events.config().unwrap().assistant.model.id.resolved(),
+        Err(MissingModelError)
     );
 }
 
@@ -1714,7 +1717,7 @@ async fn query_sequence_new_cfg_profile_then_model_override_persists_for_plain_q
         &query1,
         None,
     );
-    let model1 = cfg1.assistant.model.id.resolved();
+    let model1 = cfg1.assistant.model.id.resolved().unwrap();
     assert_eq!(model1.provider, ProviderId::Anthropic);
     assert_eq!(model1.name.as_ref(), "dev-model");
 
@@ -1748,7 +1751,7 @@ async fn query_sequence_new_cfg_profile_then_model_override_persists_for_plain_q
         ..Default::default()
     };
     let cfg3 = build_query_config(&workspace, base, &[], &query3, Some(&handle3));
-    let model3 = cfg3.assistant.model.id.resolved();
+    let model3 = cfg3.assistant.model.id.resolved().unwrap();
     assert_eq!(model3.provider, ProviderId::Openai);
     assert_eq!(model3.name.as_ref(), "gpt-model");
 
