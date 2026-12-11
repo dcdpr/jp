@@ -15,6 +15,12 @@ run = "allow"
 # log stays retrievable (issue #626).
 options.suppress = [".git/", "**/target/"]
 
+# `allow_revision`: whether the tool accepts the `revision` argument to search
+# files tracked at a git revision instead of the working tree. Defaults to
+# `false`, rejecting `revision` requests with an error. Access rules, `suppress`,
+# and the working tree's `.ignore` files apply at any revision.
+options.allow_revision = true
+
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"
 
@@ -87,4 +93,12 @@ items.type = "string"
 summary = "Optional list of files or directories to search."
 description = """
 If unspecified, all files in the project are searched.
+"""
+
+[conversation.tools.fs_grep_files.parameters.revision]
+type = "string"
+summary = "Search files tracked at this git revision (hash, branch, tag, or `HEAD~2`)."
+description = """
+Omit to search the working tree. Returns an error if revision reading is \
+disabled for this tool.
 """
