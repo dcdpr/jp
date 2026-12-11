@@ -12,9 +12,9 @@
 
 GPT-6.3 Astra understands video through a `video_read` tool: the model asks for
 segments of a video (time range, frame rate, crop and size, with or without
-audio) and reads the frames and audio it gets back.
-It is the only model that supports it.
-JP skips `video/*` attachments with a warning today.
+audio) and reads the returned frames and audio.
+No other OpenAI model supports `video_read`.
+JP skips `video/*` attachments with a warning.
 
 Source:
 <https://developers.openai.com/api/docs/guides/tools-video-understanding>.
@@ -25,10 +25,10 @@ The API offers two execution modes, and they need different things from JP:
   `file_id` in an `input_video_reference`.
   OpenAI runs the reads and returns `video_read_call` items with their results
   in the same response.
-  JP has no Files API upload, and nothing that deletes an uploaded file
+  JP does not upload files to the Files API or clean up uploaded files
   afterwards.
 - **Client.** The tool and the reference carry `execution: "client"` and a
-  `video_id` JP chooses.
+  JP-chosen `video_id`.
   The model emits `video_metadata` and `video_read_call` items, and JP returns
   metadata and the requested frames (JPEG or PNG) and audio (WAV or M4A).
   JP has no video decoder, so this means a new dependency or an external tool
@@ -40,17 +40,16 @@ The API offers two execution modes, and they need different things from JP:
   Server mode uploads the user's video to OpenAI; client mode keeps it local but
   adds a decoder.
 - How the reads are recorded.
-  Server reads are provider-executed activity, which is what RFD 118 and RFD 119
-  cover.
-  Client reads are tool calls whose schema the provider owns and JP executes,
-  the category RFD 119 leaves open.
+  Server reads are provider-executed activity, which RFD 118 and RFD 119 cover.
+  Client reads are provider-defined tool calls executed by JP, the category RFD
+  119 leaves open.
 - How a client read result is replayed.
-  Results must be resent with the `compression` value the call returned.
+  Results must be resent with the `compression` value returned by the call.
   Every inline image and audio data URL in a request shares one 512 MiB budget,
   counting attachments, replayed frames, and soundtrack clips, including their
   `data:` prefixes.
   Soundtrack clips, including those in earlier read results, also count toward
-  the 64 MiB limit on decoded audio per request that audio attachments share
-  (T-219w3jk), and a request over it fails with `audio_too_large`.
+  the 64 MiB limit on decoded audio per request shared with audio attachments
+  (T-219w3jk), and a request exceeding this limit fails with `audio_too_large`.
 - How a video reaches the conversation, since attachments are capped at 10 MiB
-  and inlined whole, where a video is referenced and read in pieces.
+  and inlined whole, whereas a video is referenced and read in segments.

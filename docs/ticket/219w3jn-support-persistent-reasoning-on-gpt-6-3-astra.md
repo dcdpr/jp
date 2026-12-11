@@ -23,8 +23,8 @@ A request enables it with `reasoning.experimental.persistent.deadline = "24h"`
 The response carries timing items: `reasoning_deadline` (with a `reason` of
 `activated`, `turn_start`, or `updated`), `current_time_reminder`, and
 `clock_call` / `clock_call_output` pairs that JP does not answer.
-A stateless caller, as JP is (`store: false`), must replay all of them in order
-with the rest of the output, and must repeat the `reasoning` settings and
+Because JP is stateless (`store: false`), it must replay all of these items in
+order with the rest of the output, and repeat the `reasoning` settings and
 `clock` tool on every continuation.
 
 Two request fields need care on this path:
@@ -36,8 +36,8 @@ Two request fields need care on this path:
   request, so JP has the encrypted reasoning to replay with a tool result.
   `create_request` sends it only when `custom_reasoning_config` resolves a
   reasoning config from `reasoning`.
-  Persistent reasoning leaves `effort` unset, so whatever selects it has to
-  resolve as enabled reasoning, or `include` is dropped.
+  Persistent reasoning leaves `effort` unset, so the configuration option that
+  enables it must resolve as enabled reasoning, or `include` is omitted.
 
 ## To settle
 
@@ -51,10 +51,11 @@ Two request fields need care on this path:
   interrupts, and whether it needs background mode (`background: true` with
   polling) instead of one open stream.
 - How an expired deadline is reported.
-  The response ends `incomplete` with `reasoning_deadline_exceeded`, and a tool
-  result returned after the deadline is rejected with HTTP 400 unless it is
-  followed by a `configuration_update` item that renews the deadline.
-  JP decides whether to renew, and who is asked.
+  The response ends with status `incomplete` and reason
+  `reasoning_deadline_exceeded`, and a tool result returned after the deadline
+  is rejected with HTTP 400 unless it is followed by a `configuration_update`
+  item that renews the deadline.
+  We need to decide whether JP renews automatically or prompts the user.
 - Whether mid-turn steering, which needs the WebSocket transport, is in scope.
 
 The pinned `openai-responses-rs` fork has no `experimental` field on

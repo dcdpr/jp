@@ -51,13 +51,13 @@ OpenAI's migration guide tells callers to change `service_tier` from
 
 This answers two of the open questions:
 
-- **Feature flag:** support is not monotonic across releases, so "newer models
-  accept it" cannot be assumed.
-  Support needs a per-model catalog flag, and models missing from the catalog
-  should be treated as not supporting it.
+- **Feature flag:** Support is not monotonic across releases, so JP cannot
+  assume newer models accept it.
+  It needs a per-model catalog flag, with uncataloged models treated as
+  unsupported.
   The docs do not say what the API does with `ultrafast` on a model that lacks
   it.
-- **Fork variant:** at the pinned revision (`6ae8025`), `types::ServiceTier` in
+- **Fork variant:** At the pinned revision (`6ae8025`), `types::ServiceTier` in
   `openai-responses-rs` has `Auto`, `Flex`, `Priority`, `Fast`, and `Default`.
   There is no `Ultrafast`, so the fork needs the variant.
 
