@@ -34,7 +34,10 @@ use super::acp::Error as AcpError;
 use crate::{
     credential::Credential,
     error::StreamError,
-    provider::{api_key_chain, notices::SeenNotices},
+    provider::{
+        api_key_chain,
+        notices::{Condition, SeenNotices, Skip, SkipNotice, Switch},
+    },
 };
 
 /// Errors from walking the credential chain.
@@ -126,13 +129,16 @@ pub(super) struct Attempt {
     pub selected: Option<Selected>,
 
     /// User-facing notices for skipped entries, surfaced as chrome.
-    pub notices: Vec<String>,
+    pub notices: Vec<SkipNotice>,
 
-    /// The notice announcing that a failed request moved onto this credential.
+    /// Notices announcing that failed requests moved onto this credential,
+    /// oldest first.
     ///
-    /// Kept apart from `notices` because a switch is a new event each time it
-    /// happens, while a skip restates the same standing condition.
-    pub switch: Option<String>,
+    /// Stored separately from `notices` because each switch is a distinct
+    /// event, whereas a skip restates a standing condition.
+    /// Advancing preserves any unconsumed switches, so a request that fails
+    /// over multiple credentials before sending reports every switch.
+    pub switches: Vec<Switch>,
 
     /// Chain entries this request has already tried and had fail.
     ///
@@ -154,23 +160,16 @@ impl Attempt {
             route: Route::Http(credential),
             selected: None,
             notices: vec![],
-            switch: None,
+            switches: vec![],
             tried: HashSet::new(),
         }
     }
 
     /// Drain and return the notices to surface for this attempt.
     ///
-    /// Skip notices already present in `seen` are filtered out; the switch
-    /// notice is always retained.
+    /// See [`SeenNotices::report`] for which skips are shown.
     pub(super) fn take_notices(&mut self, seen: &SeenNotices) -> Vec<String> {
-        let mut notices: Vec<String> = mem::take(&mut self.notices)
-            .into_iter()
-            .filter(|notice| seen.first(notice))
-            .collect();
-
-        notices.extend(self.switch.take());
-        notices
+        seen.report(mem::take(&mut self.notices), mem::take(&mut self.switches))
     }
 
     /// Log and drain this attempt's notices as warnings without marking them as
@@ -180,8 +179,13 @@ impl Attempt {
     /// subsequent stream request on the same provider still emits any skip
     /// notices to the user.
     pub(super) fn log_notices(&mut self) {
-        let skips = mem::take(&mut self.notices);
-        for notice in skips.into_iter().chain(self.switch.take()) {
+        let skips = mem::take(&mut self.notices)
+            .into_iter()
+            .map(|skip| skip.text);
+        let switches = mem::take(&mut self.switches)
+            .into_iter()
+            .map(|switch| switch.text);
+        for notice in skips.chain(switches) {
             warn!("{notice}");
         }
     }
@@ -245,7 +249,11 @@ fn resolve_skipping(
     tried: HashSet<AuthEntry>,
 ) -> Result<Attempt, ResolveError> {
     let snapshot = store.map(CredentialStore::load).transpose()?;
-    let (route, selected, notices) = walk_chain(config, snapshot.as_ref(), model, now, &tried)?;
+    let (route, selected, skips) = walk_chain(config, snapshot.as_ref(), model, now, &tried)?;
+    let notices: Vec<SkipNotice> = skips
+        .into_iter()
+        .map(|skip| skip.into_notice(&selected.entry, now))
+        .collect();
 
     debug!(
         entry = %selected.entry,
@@ -259,7 +267,7 @@ fn resolve_skipping(
         route,
         selected: Some(selected),
         notices,
-        switch: None,
+        switches: vec![],
         tried,
     })
 }
@@ -314,11 +322,15 @@ pub(super) fn advance(
         }
     };
 
-    attempt.switch = Some(switch_notice(
+    let text = switch_notice(
         error,
         &selected.entry,
         attempt.selected.as_ref().map(|next| &next.entry),
-    ));
+    );
+    attempt.switches = spent.switches.clone();
+    attempt
+        .switches
+        .push(Switch::new(text, &selected.entry, error));
 
     Some(attempt)
 }
@@ -462,15 +474,15 @@ fn label(entry: &AuthEntry) -> String {
 }
 
 /// Walk the chain and return the first usable route, the entry that produced
-/// it, and the notices for entries skipped along the way.
+/// it, and the entries skipped along the way.
 fn walk_chain(
     config: &AnthropicConfig,
     store: Option<&StoreDocument>,
     model: &str,
     now: DateTime<Utc>,
     tried: &HashSet<AuthEntry>,
-) -> Result<(Route, Selected, Vec<String>), ResolveError> {
-    let mut notices = vec![];
+) -> Result<(Route, Selected, Vec<Skip>), ResolveError> {
+    let mut skips = vec![];
     let mut reasons = vec![];
 
     for entry in &config.auth {
@@ -487,11 +499,7 @@ fn walk_chain(
         match entry {
             AuthEntry::ApiKey(name) => {
                 if tried.contains(entry) {
-                    skip(
-                        &mut notices,
-                        &mut reasons,
-                        format!("{entry}: already tried for this request"),
-                    );
+                    skip_tried(&mut reasons, entry);
                     continue;
                 }
 
@@ -510,7 +518,7 @@ fn walk_chain(
                             entry: entry.clone(),
                             generation: None,
                         },
-                        notices,
+                        skips,
                     ));
                 }
 
@@ -522,9 +530,13 @@ fn walk_chain(
                 }
 
                 skip(
-                    &mut notices,
+                    &mut skips,
                     &mut reasons,
-                    format!("{entry}: environment variable {variable} is not set"),
+                    Skip::new(
+                        entry,
+                        Condition::KeyUnset,
+                        format!("{entry}: environment variable {variable} is not set"),
+                    ),
                 );
             }
 
@@ -536,11 +548,7 @@ fn walk_chain(
                 let directory = acp_directory(config, store, name.as_deref())?;
 
                 if tried.contains(entry) {
-                    skip(
-                        &mut notices,
-                        &mut reasons,
-                        format!("{entry}: already tried for this request"),
-                    );
+                    skip_tried(&mut reasons, entry);
                     continue;
                 }
 
@@ -556,9 +564,10 @@ fn walk_chain(
                     });
 
                 if let Some((profile, stored)) = registered
-                    && let Some(reason) = unavailable_reason(profile, stored, model, now)
+                    && let Some(unavailable) =
+                        skip_if_unavailable(entry, profile, stored, model, now)
                 {
-                    skip(&mut notices, &mut reasons, reason);
+                    skip(&mut skips, &mut reasons, unavailable);
                     continue;
                 }
 
@@ -568,7 +577,7 @@ fn walk_chain(
                         entry: entry.clone(),
                         generation: registered.map(|(_, stored)| stored.generation),
                     },
-                    notices,
+                    skips,
                 ));
             }
 
@@ -579,21 +588,31 @@ fn walk_chain(
     Err(ResolveError::ChainExhausted { reasons })
 }
 
-/// Why a stored profile cannot serve a request right now, if it cannot.
-fn unavailable_reason(
+/// Return a [`Skip`] if `stored` cannot currently serve `model`, or `None` if
+/// it is usable.
+fn skip_if_unavailable(
+    entry: &AuthEntry,
     profile: &str,
     stored: &StoredCredential,
     model: &str,
     now: DateTime<Utc>,
-) -> Option<String> {
+) -> Option<Skip> {
     if stored.needs_relogin {
-        return Some(format!(
-            "subscription:{profile} needs re-login; run `jp provider llm auth login anthropic \
-             --name {profile}`"
+        return Some(Skip::new(
+            entry,
+            Condition::Relogin,
+            format!(
+                "subscription:{profile} needs re-login; run `jp provider llm auth login anthropic \
+                 --name {profile}`"
+            ),
         ));
     }
     stored.active_cooldown(model, now).map(|(scope, until)| {
-        format!("subscription:{profile} cooling down until {until} ({scope})")
+        Skip::cooldown(
+            entry,
+            until,
+            format!("subscription:{profile} cooling down until {until} ({scope})"),
+        )
     })
 }
 
@@ -684,10 +703,22 @@ fn classify(
     }
 }
 
-/// Record a skipped entry as both a chrome notice and an exhaustion reason.
-fn skip(notices: &mut Vec<String>, reasons: &mut Vec<String>, reason: String) {
+/// Record a skipped entry as both a chrome notice and a chain-exhaustion
+/// reason.
+fn skip(skips: &mut Vec<Skip>, reasons: &mut Vec<String>, skip: Skip) {
+    debug!("Skipping credential chain entry: {}", skip.reason);
+    reasons.push(skip.reason.clone());
+    skips.push(skip);
+}
+
+/// Record an entry already tried by this request as a chain-exhaustion reason
+/// only.
+///
+/// No chrome notice is emitted because the switch notice already informed the
+/// user.
+fn skip_tried(reasons: &mut Vec<String>, entry: &AuthEntry) {
+    let reason = format!("{entry}: already tried for this request");
     debug!("Skipping credential chain entry: {reason}");
-    notices.push(format!("skipping {reason}"));
     reasons.push(reason);
 }
 

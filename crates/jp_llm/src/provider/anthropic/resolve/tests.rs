@@ -32,9 +32,17 @@ fn attempt_on(selected: Selected) -> Attempt {
         route: Route::Acp(None),
         selected: Some(selected),
         notices: vec![],
-        switch: None,
+        switches: vec![],
         tried: HashSet::new(),
     }
+}
+
+fn switch_texts(attempt: &Attempt) -> Vec<&str> {
+    attempt
+        .switches
+        .iter()
+        .map(|switch| switch.text.as_str())
+        .collect()
 }
 
 /// A registered login as a resolution reports it, at the generation the store
@@ -56,7 +64,7 @@ fn acp_subscription_does_not_require_stored_tokens() {
         entry: AuthEntry::Subscription(None),
         generation: None,
     });
-    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(notices, Vec::<Skip>::new());
 }
 
 /// Only a named entry can select a registered login, so only a named entry
@@ -119,7 +127,7 @@ fn named_acp_subscription_resolves_without_stored_tokens() {
         entry: profile("sub2"),
         generation: None,
     });
-    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(notices, Vec::<Skip>::new());
 }
 
 /// A manual mapping wins over a stored token of the same name: only a Claude
@@ -245,11 +253,13 @@ fn test_needs_relogin_profile_falls_through_with_notice() {
         walk_chain(&config, Some(&store), MODEL, NOW(), &HashSet::new()).unwrap();
 
     assert_matches!(route, Route::Http(Credential::ApiKey(_)));
-    assert_eq!(notices, vec![
-        "skipping subscription:personal needs re-login; run `jp provider llm auth login anthropic \
-         --name personal`"
-            .to_owned()
-    ]);
+    assert_eq!(notices, vec![Skip::new(
+        &AuthEntry::Subscription(Some("personal".to_owned())),
+        Condition::Relogin,
+        "subscription:personal needs re-login; run `jp provider llm auth login anthropic --name \
+         personal`"
+            .to_owned(),
+    )]);
 }
 
 #[test]
@@ -265,7 +275,11 @@ fn test_cooldown_scoped_to_model_family() {
     let (route, _selected, notices) =
         walk_chain(&config, Some(&store), MODEL, NOW(), &HashSet::new()).unwrap();
     assert_matches!(route, Route::Http(Credential::ApiKey(_)));
-    assert!(notices[0].contains("cooling down"), "{notices:?}");
+    assert_eq!(
+        notices[0].cooldown_until,
+        Some(datetime!(2026-07-03 13:00:00 Z)),
+        "{notices:?}"
+    );
 
     // A Haiku request on the same account resolves the profile.
     let (route, _selected, notices) = walk_chain(
@@ -277,7 +291,7 @@ fn test_cooldown_scoped_to_model_family() {
     )
     .unwrap();
     assert_matches!(route, Route::Acp(Some(directory)) if directory == ACP_SUB_DIR);
-    assert_eq!(notices, [] as [String; 0]);
+    assert_eq!(notices, Vec::<Skip>::new());
 }
 
 #[test]
@@ -378,11 +392,10 @@ fn test_a_refused_api_key_falls_through_to_a_profile() {
     .expect("the login behind the key can serve the request");
 
     assert_eq!(entry_of(&next), Some(profile("personal")));
-    assert_matches!(next.route, Route::Acp(Some(directory)) if directory == ACP_SUB_DIR);
-    assert_eq!(
-        next.switch.as_deref().unwrap(),
+    assert_matches!(&next.route, Route::Acp(Some(directory)) if directory == ACP_SUB_DIR);
+    assert_eq!(switch_texts(&next), vec![
         "api key rejected, continuing with subscription (personal)"
-    );
+    ]);
 }
 
 /// An entry already tried is not offered again, even when the store write that
@@ -436,14 +449,24 @@ fn acp_advance_shares_scoped_cooldowns_and_explicit_api_fallback() {
     let next = advance(&config, Some(&store), &spent, &error, MODEL, NOW()).unwrap();
     assert_eq!(next.selected, Some(registered(&store, "sub2")));
     assert_matches!(&next.route, Route::Acp(Some(directory)) if directory == ACP_SUB2_DIR);
-    assert_eq!(
-        next.switch.as_deref().unwrap(),
+    assert_eq!(switch_texts(&next), vec![
         "subscription (sub) limit reached, continuing with subscription (sub2)"
-    );
+    ]);
     assert_eq!(
         stored(&store, "sub").cooldowns,
         BTreeMap::from([("seven_day_opus".into(), reset)])
     );
+
+    // A new invocation skips the spent login on its own, and says when it
+    // resets and which login serves the request meanwhile.
+    let after = resolve(&config, Some(&store), MODEL, NOW()).unwrap();
+    assert_eq!(after.selected, Some(registered(&store, "sub2")));
+    assert_eq!(after.notices, vec![SkipNotice {
+        entry: profile("sub"),
+        condition: Condition::Cooldown,
+        text: r#"subscription "sub" exhausted, resetting in 4 hours. Using "sub2" instead."#
+            .to_owned(),
+    }]);
 
     // The cooldown is scoped to the Opus family, so a Haiku request on the
     // same account still resolves the login that was spent for Opus.
@@ -649,10 +672,9 @@ fn test_advance_marks_refused_credential_for_relogin() {
     .expect("the chain has a second login to fall to");
 
     assert_eq!(entry_of(&next), Some(profile("work")));
-    assert_eq!(
-        next.switch.as_deref().unwrap(),
+    assert_eq!(switch_texts(&next), vec![
         "subscription (personal) rejected, continuing with subscription (work)"
-    );
+    ]);
 
     let spent = stored(&store, "personal");
     assert!(spent.needs_relogin);
@@ -665,8 +687,15 @@ fn test_advance_marks_refused_credential_for_relogin() {
 fn test_skip_notices_are_reported_once_and_switches_always() {
     let seen = SeenNotices::default();
     let attempt = || Attempt {
-        notices: vec!["skipping api_key: environment variable X is not set".to_owned()],
-        switch: Some("credential rejected (work) \u{2014} continuing with personal".to_owned()),
+        notices: vec![SkipNotice {
+            entry: AuthEntry::ApiKey(None),
+            condition: Condition::KeyUnset,
+            text: "skipping api_key: environment variable X is not set".to_owned(),
+        }],
+        switches: vec![Switch {
+            text: "credential rejected (work) \u{2014} continuing with personal".to_owned(),
+            exhausted: None,
+        }],
         ..attempt_on(selected_profile("personal"))
     };
 

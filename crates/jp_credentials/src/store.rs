@@ -645,7 +645,8 @@ pub struct StoredCredential {
 }
 
 impl StoredCredential {
-    /// A cooldown scope covering `model` that has not yet expired.
+    /// The unexpired cooldown covering `model` that expires last, which is when
+    /// the credential can serve `model` again.
     #[must_use]
     pub fn active_cooldown(
         &self,
@@ -654,8 +655,8 @@ impl StoredCredential {
     ) -> Option<(&str, DateTime<Utc>)> {
         self.cooldowns
             .iter()
-            .filter(|(_, expires)| **expires > now)
-            .find(|(scope, _)| scope_covers(scope, model))
+            .filter(|(scope, expires)| **expires > now && scope_covers(scope, model))
+            .max_by_key(|(_, expires)| **expires)
             .map(|(scope, expires)| (scope.as_str(), *expires))
     }
 }
