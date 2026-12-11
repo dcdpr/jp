@@ -298,7 +298,7 @@ async fn drive_turn(
         cfg.style.clone(),
         cfg.user.name.clone(),
         cfg.assistant.name.clone(),
-        Some(cfg.assistant.model.id.resolved().to_string()),
+        Some(cfg.assistant.model.id.resolved()?.to_string()),
     );
     let query_invocation = invocation;
     let mut tool_renderer = ToolRenderer::new(
@@ -1271,13 +1271,14 @@ fn build_inquiry_backend(
 
     // Pre-populate the main model so inquiries targeting it skip
     // `model_details` and are recognized as the main model by fallback checks.
-    let mut models = InquiryModels::new(cfg.assistant.model.id.resolved().clone(), provider, model);
+    let main_model_id = cfg.assistant.model.id.resolved()?;
+    let mut models = InquiryModels::new(main_model_id.clone(), provider, model);
 
     // Models are matched on their configured IDs rather than on the passed-in
     // details, so a CLI model override on the main request is not mistaken for
     // an inquiry override.
-    let inquiry_model_id = inquiry_cfg.model.id.resolved();
-    if inquiry_model_id != cfg.assistant.model.id.resolved() {
+    let inquiry_model_id = inquiry_cfg.model.id.resolved()?;
+    if inquiry_model_id != main_model_id {
         info!(model = %inquiry_model_id, "Using dedicated model for inquiries.");
     }
     let default_config = InquiryConfig {

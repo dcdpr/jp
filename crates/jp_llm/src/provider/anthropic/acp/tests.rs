@@ -48,6 +48,18 @@ fn qualified_runtime_pair() {
 }
 
 #[test]
+fn unsupported_adapter_names_the_install_command() {
+    let error = qualify_versions(b"0.110.0\n", b"2.1.400 (Claude Code)\n").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "unsupported Claude ACP adapter-version check: \"0.110.0\"; expected 0.102.0\n\
+         \n  \
+         % https://jp.computer/help/claude-agent-acp\n  \
+         $ npm install --global @agentclientprotocol/claude-agent-acp@0.102.0"
+    );
+}
+
+#[test]
 fn subscription_status_is_fail_closed() {
     let login = || Login::Named("/accounts/personal".into());
     validate_auth(br#"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max","email":"ignored"}"#, login()).unwrap();
@@ -467,12 +479,33 @@ async fn missing_runtime_has_setup_guidance() {
     let error = read_output(command, Check::AdapterVersion)
         .await
         .unwrap_err();
-    assert_matches!(&error, Error::Io { source, .. } if source.kind() == io::ErrorKind::NotFound);
+    assert_matches!(error, Error::NotInstalled);
     assert_eq!(
         error.to_string(),
-        "Claude ACP adapter-version check failed; install \
-         @agentclientprotocol/claude-agent-acp@0.102.0 with Node.js 22+ and optional dependencies \
-         enabled"
+        "required binary `claude-agent-acp` not found on PATH\n\
+         \n  \
+         % https://jp.computer/help/claude-agent-acp\n  \
+         $ npm install --global @agentclientprotocol/claude-agent-acp@0.102.0"
+    );
+}
+
+/// A runtime that exists but cannot be started is not reported as missing.
+#[cfg(unix)]
+#[test(tokio::test)]
+async fn unstartable_runtime_reports_its_cause() {
+    let directory = camino_tempfile::tempdir().unwrap();
+    let path = directory.path().join("claude-agent-acp");
+    fs::write(&path, "#!/bin/sh\n").unwrap();
+
+    // Written without the executable bit, so spawning fails with
+    // `PermissionDenied` rather than `NotFound`.
+    let error = read_output(Command::new(&path), Check::AdapterVersion)
+        .await
+        .unwrap_err();
+    assert_matches!(&error, Error::Io { source, .. } if source.kind() == io::ErrorKind::PermissionDenied);
+    assert_eq!(
+        error.to_string(),
+        "Claude ACP adapter-version check failed: Permission denied (os error 13)"
     );
 }
 

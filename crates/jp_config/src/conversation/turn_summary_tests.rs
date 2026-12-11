@@ -56,6 +56,7 @@ fn a_config_file_sets_every_key() {
             "ollama/llama3.2:3b"
                 .parse::<ModelIdOrAliasConfig>()
                 .unwrap()
+                .into()
         )
     );
 }
@@ -202,6 +203,7 @@ fn a_model_alias_resolves_when_the_config_is_built() {
             "ollama/llama3.2:3b"
                 .parse::<ModelIdOrAliasConfig>()
                 .unwrap()
+                .into()
         )
     );
 }

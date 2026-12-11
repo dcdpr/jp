@@ -6,7 +6,7 @@ use test_log::test;
 use super::*;
 use crate::{
     model::{
-        id::{PartialModelIdConfig, ProviderId},
+        id::{PartialModelIdConfig, PartialModelIdOrAliasConfig, ProviderId},
         parameters::{PartialCustomReasoningConfig, PartialReasoningConfig, ReasoningEffort},
     },
     types::json_value::JsonValue,

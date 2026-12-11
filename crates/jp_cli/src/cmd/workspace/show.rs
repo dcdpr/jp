@@ -19,6 +19,7 @@ use crate::{
     },
     format::workspace::{DetailsFmt, checkout_detail_item},
     output::{print_details, print_json},
+    workspace_load::{LoadIntent, load_workspace},
 };
 
 /// Show a workspace: identity, checkouts, and how it resolves.
@@ -397,8 +398,6 @@ struct ConversationStats {
 ///
 /// Roots that fail to load are skipped with a warning; `None` when no root
 /// produced an index.
-///
-/// [`LoadIntent::Inspect`]: crate::LoadIntent::Inspect
 fn conversation_stats(
     env: &TargetEnv<'_>,
     roots: &[Checkout],
@@ -414,14 +413,13 @@ fn conversation_stats(
     let mut loaded_any = false;
     for entry in remaining.by_ref() {
         let root = &entry.path;
-        let (mut workspace, _backend) =
-            match crate::load_workspace(root, persist, crate::LoadIntent::Inspect) {
-                Ok(loaded) => loaded,
-                Err(error) => {
-                    warn!(%error, %root, "Skipping unloadable checkout in the conversation count.");
-                    continue;
-                }
-            };
+        let (mut workspace, _backend) = match load_workspace(root, persist, LoadIntent::Inspect) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                warn!(%error, %root, "Skipping unloadable checkout in the conversation count.");
+                continue;
+            }
+        };
 
         workspace.load_conversation_index();
         ids.extend(workspace.conversations().map(|(id, _)| *id));

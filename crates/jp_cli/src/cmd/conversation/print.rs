@@ -212,7 +212,13 @@ impl Print {
         let user_only = matches!(print_style, Some(PrintStyle::User));
 
         let assistant_name = cfg.assistant.name.clone();
-        let model_id = Some(cfg.assistant.model.id.resolved().to_string());
+        let model_id = cfg
+            .assistant
+            .model
+            .id
+            .resolved()
+            .ok()
+            .map(ToString::to_string);
 
         let mut renderer = TurnRenderer::new(
             ctx.printer.clone(),

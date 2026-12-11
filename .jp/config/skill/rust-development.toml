@@ -54,6 +54,15 @@ items = [
     """,
     "Run `cargo_format` and `cargo_check` to format code and doc comments and verify lints.",
     """\
+    Satisfy a lint by doing the work it asks for, never by making the code worse. When a change \
+    trips a limit (a file's production line count, a function's length or argument count, a \
+    complexity threshold), do not squeeze the change under it: no folding parameters into an \
+    unrelated struct, merging distinct cases into one branch, inlining what deserves a name, or \
+    deleting comments. Do the restructuring the lint points at instead, such as splitting the file \
+    by responsibility or extracting the type the arguments describe, so the result passes and is \
+    the version of the code you would write with no lint in place.\
+    """,
+    """\
     CI runs every test on Windows, where `Path` and `Utf8Path` separate components with `\\` \
     (so `join`, `strip_prefix`, and `Display` all emit backslashes). Any relative path serialized \
     as text (such as an attachment source, a URL path, a config value, or test output) must use \

@@ -232,7 +232,14 @@ fn model_alias_reaches_a_configured_summary_model_through_the_pipeline() {
     let summary = rules[0].summary.as_ref().expect("configured summary rule");
 
     assert_eq!(
-        summary.model.as_ref().unwrap().id.resolved().to_string(),
+        summary
+            .model
+            .as_ref()
+            .unwrap()
+            .id
+            .resolved()
+            .unwrap()
+            .to_string(),
         "openai/gpt-5"
     );
 }
@@ -297,6 +304,8 @@ fn without_the_model_flag_a_configured_summary_model_is_kept() {
             .as_ref()
             .unwrap()
             .id
+            .resolved()
+            .unwrap()
             .to_string(),
         "anthropic/claude-configured"
     );
