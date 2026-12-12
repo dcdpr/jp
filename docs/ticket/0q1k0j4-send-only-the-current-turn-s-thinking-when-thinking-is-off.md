@@ -1,6 +1,6 @@
 # Send only the current turn's thinking when thinking is off
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-09-22
 - **Label**: domain=llm
@@ -39,11 +39,13 @@ omitted.
 
 ## Work
 
-- [ ] Omit earlier turns' thinking from `BetweenTools` and `Disabled` requests,
+- [x] Omit earlier turns' thinking from `BetweenTools` and `Disabled` requests,
       and log the count at `debug`
-- [ ] Record on Sonnet 5.5: a conversation with thinking, a changed `system`,
+- [x] Record on Sonnet 5.5: a conversation with thinking, a changed `system`,
       then `reasoning = off`, answered without a rejected request
-- [ ] Record the request after that with reasoning on again
+- [x] Record the request after that with reasoning on again
+- [x] Record on Sonnet 5.5: a turn whose reasoning is turned off after its first
+      tool call, sent with that turn's thinking and without the earlier turns'
 
 The repair in `anthropic/thinking_repair.rs` stays for a rejected request.
 
@@ -184,3 +186,68 @@ Two decisions made that unnecessary for requests with thinking on:
 What is left is the request with thinking off, which cannot carry that setting.
 The description now holds the rule for it.
 The comments above keep the findings from the API.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-11T22:06:37Z
+
+The omission is in `anthropic/thinking_off.rs` (`omit_earlier_thinking`), called
+in `chat_completion_stream` beside `set_prefix_mismatch_behavior`.
+
+Two scope decisions the description does not state:
+
+- **Only models flagged `preserved-thinking`** (Fable 5.2, Fable 5.1, Opus 5.5,
+  Sonnet 5.5, Haiku 5.5).
+  Models without the flag ignore earlier turns' thinking anyway.
+  Applying the omission to them would also break `test_redacted_thinking` and
+  `test_multi_turn_conversation`, whose Haiku 4.5 cassettes record thinking-off
+  requests that carry earlier thinking.
+- **API route only.** The subscription route builds Claude Code's transcript
+  from `create_request`, so the omission is not in `create_request`.
+  That route is T-1va4c21.
+
+The turn in progress starts at the last user message that is not purely tool
+results, the grouping `thinking_repair` already uses.
+An assistant message left empty is removed and the user messages on either side
+are joined, so message positions still match the ones the API reports.
+
+Not covered: `force_tool_retry` sets `thinking: disabled` on a request already
+built and sent through `call`, so it still replays earlier thinking.
+T-1zha805 reworks that path.
+
+The two recording items are still open.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-12T06:48:05Z
+
+Recorded against `claude-sonnet-5-5` on 2026-12-12:
+
+- `test_thinking_off_after_a_system_prompt_change`: after a changed `system`,
+  the request with `reasoning = off` (`between_tools`) is answered without its
+  earlier turns' thinking.
+  With reasoning on again, the request sends that thinking, and the API reports
+  both blocks as `thinking_dropped` / `prefix_binding_mismatch`.
+- `test_thinking_off_keeps_the_thinking_of_the_turn_in_progress`: a turn that
+  thinks and calls a tool with reasoning on, then returns the tool result with
+  reasoning off.
+  That request carries the turn's thinking and omits the earlier turns'
+  thinking, which was in front of it when it was produced, and the API answers.
+  The request carries `thinking-binding-controls-2026-08-01` without a
+  `block_binding`, and its response reports an empty `input_transformations`
+  list, so no block in it failed the prefix check.
+  So the API accepts a thinking block whose earlier blocks are omitted.
+
+Two findings:
+
+- **`between_tools` did not think.** Three `between_tools` responses in a
+  two-tool-call turn reported `thinking_tokens: 0`.
+  A turn started with reasoning off rarely has thinking of its own to keep.
+  The recorded case is a reasoning change in the middle of a turn.
+- **The omission costs one cache miss.** The tool-result request with reasoning
+  off read nothing from the prompt cache (`cache_read_input_tokens: 0`,
+  `cache_creation_input_tokens: 1911`), because leaving out the earlier thinking
+  changes its prefix.
+  A switch back to reasoning on changes it again.

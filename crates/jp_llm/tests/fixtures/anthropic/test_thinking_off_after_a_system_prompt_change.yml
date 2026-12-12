@@ -1,0 +1,1306 @@
+when:
+  path: /v1/messages
+  method: POST
+  header:
+    - name: anthropic-beta
+      value: thinking-binding-controls-2026-08-01
+  json_body_str: >-
+    {
+      "model": "claude-sonnet-5-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "A clock loses 7 minutes every 3 hours. It is set correctly at 08:00 on Monday. What time does it show at 17:30 on Wednesday? Please think hard before responding."
+            }
+          ]
+        }
+      ],
+      "max_tokens": 128000,
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are a careful assistant. Show your working.",
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "5m"
+          }
+        }
+      ],
+      "output_config": {
+        "effort": "xhigh"
+      },
+      "cache_control": {
+        "type": "ephemeral",
+        "ttl": "5m"
+      }
+    }
+then:
+  status: 200
+  header:
+    - name: content-type
+      value: text/event-stream; charset=utf-8
+  body: |+
+    event: message_start
+    data: {"type":"message_start","message":{"model":"claude-sonnet-5-5","id":"msg_011ChwRoyFTEePWd1ikHMp1S","type":"message","role":"assistant","content":[],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":85,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":7,"service_tier":"standard","inference_geo":"global","speed":"standard"},"input_transformations":[],"diagnostics":null}              }
+    
+    event: content_block_start
+    data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}       }
+    
+    event: ping
+    data: {"type": "ping"}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"I'm working out the real"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" elapsed time from"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" Monday 08:00 "}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"to Wednesday 17"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":":30, which com"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"es to 57.5 h"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ours. The clock lo"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ses 7 minutes every"}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" 3 real"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" hours, so over that span"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" it"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" dr"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ifts about 2"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" h"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ours "}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"14 minutes, which pu"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ts the displ"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ayed time at"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" 17:30."}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"\n\n"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"I'm checking the answ"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"er against a"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" second method"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":": the clock's rate g"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ives 55"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"h"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"15"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"m50s of displ"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ayed time, which also"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" lands on"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" Wednesday at"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" 15:15:50,"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" so the two"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" appro"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"aches agree."}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" I'll"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" also note that coun"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ting only"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" whole three-hour bloc"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ks would give"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" about"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" 15:17, but the contin"}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"uous result is the one"}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" I'"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ll report"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":","}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" roughly 15:16."}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"\n\n"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"CAQS8QsKEAgUGAI4AUIIdGhpbmtpbmcSDAdpCIdAoZxJKaGwrBoMsZnh6BMVwPm8vX8QIjCNkI+hMUNLWtjZg4YRcKD0PBP/Ce6lRIaZeBB6jrDUWWarq909IdtcNnMI1Dc94t4qjgu7nq3SLDl+zOHYKba5DOEkQlDTAbIg64oR5OQ8K6+WsB+XEIVwi0OuG6rksCY8oW1tunEWvmtKeWyfYnlSJw0c0DZU6CQvghZsnzJfmVSDHeBZVuoF4lIlVBjUx0wBYHrrHyW/VSJ3ZpS/t8x0aNopTBk2Fu+qYjOoGNqA/MlujI1SduSXo2CS2CELNCkzy5jYwi68lxVRVO8+58fDgsoj2ff0EAxXcnjAeifb9XIcKjniXgtCqKSVlA9jo33sPaLY0+1ETRUNm40kP3OZGSwy635zEEsTUQRAu8NRt2fLxF0VOqyT5AjA/DAaw6s0eZwcOIQZa7z6WyTGsCjwC/Y1nODzPJQlrrYM2YY6Jr0g1RVSUeKk+AFec1jNmp/7DJxuRmcQi4wN+VmzlU+laXCcR1GCFccnwYMNtXgbk+w91Po8voOkNFwEdhfykVbZlQJMC7sagdEMomi7Pd4rvqtbtz7XsKGM5B9Y0y5kyeTtFSAKnpMOgnV5wL2F4vkzq6WiyXs2w5dkS/MQXDpIvVPRPKkoXyMFFKEDtpCpOoy8llrR8LbyMaa26wVvzgZm80Ahq/ZYHuQBtXnINcAosb4V8Zl5VbUBKPpRW1wl4f6Ib8+V8zZ5v4Bw7D/3pu1KAQLun2qBh2ZYxawQWhUT8Q4C7P7Hw2j6AxZxJeBhuTXn1bPnfWMxdqsTSl3VqWhwkptK2JMDeeVZE+G9ZZVCwXrSyhmY9IvfSnxfBqKXF72RVyEvhi9cM/CWQjBSREmOimfPakWCBBrBhNnGt2IzkuI5Y4KkLlkX9gnQcbBaxWVVU0+FNPgKhydV9TQl/HQjAnEaG9BsNmbR8xWl8+YksZvMrCCq28E92tFgnTp03lhqe9FFuvQsbTa7LEi7aOyP2L6rPBhStgTHgr+fUyPYPFD8/+0Zf6iXVsmWaJQDFnWBKZeISQIs3vadB1eEQ6efezA0nVYpTa3m//G9cwqR0NUhlPFY7f74vFP/Qq/DgU1y1XLLW93qp6L9knZR0jm+OS8sDPB3nPbToTVGfFyEbd6CGGgqQksBCL3ih+tC3ezQ8/fecSu7hSFD6NhaGRm/7HnNfdq5waHa4H1GRGgyj3fKWkfIjr5iaYNPJvtd/6hniBqEliIzmH2embZbuEkPVVZITmJu4Y3TfEyjiPPGYOr8PR3On5FbQAA/7FcliXfLcHnkV5WfsM99vDGKF7iPntJn204uOU9mexs8Uibz5qkWp9EsJ/2HC/mcpRyMVo3ddi62LOObHFUte+SyWczzqE55xTbhelY5dlmGfLKVrGaKF3c0hnG28JnYhgfxNJ6Egq1jIR+BpDFdAPlZtfFBBt+OntJMZ/T33+nXrDWOJwbDrF7tjNJx1Ns8B82BMVh81UhdWF0B0O2aLpZhWWWayaVf42qJ5HV6JsMMgDVsWic4UDAkaU8sql3ILxMoDud9ASYkt89OA5YD2iohBiNS8hO9P8TTg/rTEWdINCvG6MIqgPjSSD0OVT9MHQZRG9TRO374ga5qVjKVY1HMA+d+M5QlMy0NMha9H7B6MiviPFh2qDlrGxm7z1++fxHV/YD3a4e5z9NZfs4A3cxZne2grSPikxuh+k3EtK+g8Dem8ZX1VEysPgM+ng+weu5qjBOzghcuhIfJrk954Ke+JFaZwpIq97Z2NcAaDQWufQN+YsjrPMi00NLxPNtj13vB+SF+R4/YnZRhAcM/2Mmr0sdD7vJUbwoFHj/aBjXr7ADPAXcmkXr1szGzXnm2km+2vy2zHtbp4lQ2vM9gHqJRiNmTm6M40lwLL4BhUZr1DvCMxzJ30eGp0+gIMaiOfG1U7tWWa7nbF1JJWxBcR6EoMVt3g0H1zGGeg7rRsn3UUq/UJj8KEvI541UFK41K+xg7dlYYAQ=="}               }
+    
+    event: content_block_stop
+    data: {"type":"content_block_stop","index":0             }
+    
+    event: content_block_start
+    data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"**Step"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 1: Real"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" time"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" elapsed**"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\nMonday 08:00"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" →"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" Wednesday 08:"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"00 ="}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 48 hours\nW"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ednesday 08:00 "}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"→ 17:30 = "}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"9.5 hours"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\nTotal = 57.5 h"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ours\n\n**Step 2:"}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" Total time"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" lost**\nThe clock lo"}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ses 7 minutes per"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 3 hours, which"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" is 7/3 min"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"utes per hour."}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\n\nLoss = 57.5 "}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"× "} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"7/3 = 402."}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"5/3 "}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"≈ 134.17 "}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"minutes ="}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 2 h"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 14 min 10 s"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\n\n**Step 3:"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" Time"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" sh"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"own**\n17"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":30:"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"00 − 2:"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"14:10 = **"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"15:15:50**"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" on Wednesday\n\n**"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Check using"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the cl"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ock's rate:**"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" in 3 real hours the"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" clock adv"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ances 2 h 53 "}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"min ="}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 173 min, out"}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" of 180 min.\n57"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".5 h"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" × ("}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"173/180) "} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"≈ 55.264"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" h = 55 h "}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"15 min 50 s."}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\nAd"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ding this"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" to 08:00 Mon"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"day gives 48 h →"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" "}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"08:00 Wednes"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"day, plus 7 h"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 15 min 50 s"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" → 15:15:50."}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" ✓\n\n**Answer"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the clock shows about 15"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":16"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" (3"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":15:50 "} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"pm) on Wednes"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"day.**\n\n("}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"If the loss were"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" counted only in"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" whole 3-hour bl"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ocks, 19 bloc"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ks in"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 57 hours would give "}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"133 min lost, so"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" "}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"15:17. But tre"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ating the loss as continuous"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" gives 15:15:50"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".)"}               }
+    
+    event: content_block_stop
+    data: {"type":"content_block_stop","index":1    }
+    
+    event: message_delta
+    data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":85,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":955,"output_tokens_details":{"thinking_tokens":498}}             }
+    
+    event: message_stop
+    data: {"type":"message_stop"    }
+    
+---
+when:
+  path: /v1/messages
+  method: POST
+  header:
+    - name: anthropic-beta
+      value: thinking-binding-controls-2026-08-01
+  json_body_str: >-
+    {
+      "model": "claude-sonnet-5-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "A clock loses 7 minutes every 3 hours. It is set correctly at 08:00 on Monday. What time does it show at 17:30 on Wednesday? Please think hard before responding."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "I'm working out the real elapsed time from Monday 08:00 to Wednesday 17:30, which comes to 57.5 hours. The clock loses 7 minutes every 3 real hours, so over that span it drifts about 2 hours 14 minutes, which puts the displayed time at 17:30.\n\nI'm checking the answer against a second method: the clock's rate gives 55h15m50s of displayed time, which also lands on Wednesday at 15:15:50, so the two approaches agree. I'll also note that counting only whole three-hour blocks would give about 15:17, but the continuous result is the one I'll report, roughly 15:16.\n\n",
+              "signature": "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"
+            },
+            {
+              "type": "text",
+              "text": "**Step 1: Real time elapsed**\nMonday 08:00 → Wednesday 08:00 = 48 hours\nWednesday 08:00 → 17:30 = 9.5 hours\nTotal = 57.5 hours\n\n**Step 2: Total time lost**\nThe clock loses 7 minutes per 3 hours, which is 7/3 minutes per hour.\n\nLoss = 57.5 × 7/3 = 402.5/3 ≈ 134.17 minutes = 2 h 14 min 10 s\n\n**Step 3: Time shown**\n17:30:00 − 2:14:10 = **15:15:50** on Wednesday\n\n**Check using the clock's rate:** in 3 real hours the clock advances 2 h 53 min = 173 min, out of 180 min.\n57.5 h × (173/180) ≈ 55.264 h = 55 h 15 min 50 s.\nAdding this to 08:00 Monday gives 48 h → 08:00 Wednesday, plus 7 h 15 min 50 s → 15:15:50. ✓\n\n**Answer: the clock shows about 15:16 (3:15:50 pm) on Wednesday.**\n\n(If the loss were counted only in whole 3-hour blocks, 19 blocks in 57 hours would give 133 min lost, so 15:17. But treating the loss as continuous gives 15:15:50.)"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "A second clock gains 4 minutes every 5 hours and is set correctly at the same moment. How many minutes apart do the two clocks read at 17:30 on Wednesday? Please think hard before responding."
+            }
+          ]
+        }
+      ],
+      "max_tokens": 128000,
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are a careful assistant. Show your working.",
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "5m"
+          }
+        }
+      ],
+      "output_config": {
+        "effort": "xhigh"
+      },
+      "cache_control": {
+        "type": "ephemeral",
+        "ttl": "5m"
+      }
+    }
+then:
+  status: 200
+  header:
+    - name: content-type
+      value: text/event-stream; charset=utf-8
+  body: |+
+    event: message_start
+    data: {"type":"message_start","message":{"model":"claude-sonnet-5-5","id":"msg_011ChwRpWzuxQ1KqqeDkYJM1","type":"message","role":"assistant","content":[],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":4,"cache_creation_input_tokens":1106,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":1106,"ephemeral_1h_input_tokens":0},"output_tokens":8,"service_tier":"standard","inference_geo":"global","speed":"standard"},"input_transformations":[],"diagnostics":null}          }
+    
+    event: content_block_start
+    data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}               }
+    
+    event: ping
+    data: {"type": "ping"}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"The second clock gains 4"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"/5 of a"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" minute per hour, which"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" over"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" 57.5 hours is"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" 46 minutes, so"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" it reads 18:16 "}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"on Wednesday."}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" Against the first clock at"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" 15:15:50, that"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"'s a"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" gap of about 180 min"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"utes and 10 secon"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ds, which checks out."}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"\n\n"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"I'm chec"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"king the arithmetic with"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" f"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ractions: 541/3 "}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"is about 180.1"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"667, and that"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" matches "}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"134.1667 plus "}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"46, so"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" the"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" g"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ap holds."}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"\n\n"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"CAQS5wcKEAgUGAI4AUIIdGhpbmtpbmcSDAzQF8iWiTQIEhm1SBoMl7gZPRz+yW7NlcrKIjApj+ebsMaxSmxwfE9nfcKS8fBo18WSi+njcf/TooVWhlhUd35Dah5qEiP7KgDVyagqhAeWpiecWpqTMM1XFIjyvy0jeLGynzq6nMHtNgYiNNxDApW0X3vFX09DnI0oIh2NylKLbez+SxikfJuIou+p+i4lrCxnk51sWILUpVpnpBYVHZnjNYNQBoQc3H6A6GxBGT5JKBW9uerPrt0qSBWYc3Fx26BC/dmWRRtE1lBdHVOpqWXhuN8etlfM17J54iHfbSDEDGh7Vr8fVfZtxK2a45TgUIFWqE0yZouEJsHqDwt+SBM1bOned2wjsBmMoISVtUMHxKSmLIork5DLpv1jh6Q1x8oNhBEvarjnYqtWkhaViqkvHq6+qoluW9U4G6R64fCCfSzfk9fe5Tujppg9oxNM/D/1ixAD3fKTgH8608/1f3pikvoSzavmqFyvq1V3QhWhNsumxAYX1+qOUe9JsUbqYf9HoPx+27MUvD0FwGPp3cgYOFMxD1v7+vAFw7dCkyHrgba6Z+RILiehL1FBBmhdPAniltqP6Lh6yzBy1fvU7zRuKC+TTo5zFqD2WDSX1qcw4YxRinmAFm4aUcJOPGS8Gpp91byLQh/sf2M+9FgknP9WZ10wZ3LtfTwI0TnHf750ETAty68Qh7V0PJFyxK1CMfwAUWBgekuCmgQEeffrlIBPebhN9/ygZq+iROqvS7YdzisBYZzVFbCVavXbowunza9hZYBI4wBlJYO+ya5OdKoGglfcy7o2DD1EjVWT3v8ORwogsyFPQbVOulVGEGcsDSOdpd5kqc5yF4JaFxBJP11yy1EwDuXhj5+TMocEzl1jNZJQ+q32XvqKjtEmXU2RpFP5gg2YYt0fgH2lnIZSrEff6E4dEAK3xoNBU/KHwDAVzDxG7aZQt5sBsVDxS5JAm7f8v7dp32/POQHOJt2AK4ua9d3sicxUdxgUZHXZxhF02f3RrdHlxNg+a0SuqL5xDX6n1gJltTTlCTN2SnoWEq9kREqOzj8Sm+gSUH93v3or6QFysok+b4V04lYKw9ZAUKG4yq25xIF9QQkPJakXfC6XPSdnGz2xlyVeR4K3lyxh6aLjLXKE5ljfexl/JhidKbu+jeqeUIU0qUvIN9ehqSY1D9TuGtdOEK9uqi8wLLZVWFhhduAUudPXBqUz5W2PQyC60ecieCkPOjv++pm1T4zpxVXt0t9P812UasixhuKtgkny1eXwDTw1rsDd6Vw38sTAj/Z0DeK/tsJGWwrBZm+z5ngYAQ=="}       }
+    
+    event: content_block_stop
+    data: {"type":"content_block_stop","index":0     }
+    
+    event: content_block_start
+    data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"**Step"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 1: Real"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" time elapsed** ("}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"same as before)"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\nMonday 08:00"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" → Wednesday "}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"17:30 = 57."}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"5 hours"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\n\n**Step 2: Second"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" clock's gain**\nIt"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" gains 4 minutes"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" per 5 hours, which"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" is 4/5 ="}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 0.8 min"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"utes per hour."}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\n\nGain = 57.5 "}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"× 0.8 = "}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"46 minutes\n\nSo"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the second clock re"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ads 17:30 + "}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"0:46 = **18:"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"16:"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"00**"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".\n\n**Step 3:"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" First clock's reading**"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" (from before)"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\nLo"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ss = 134 min 10"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" s, so it reads **"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"15:15:50**."}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\n\n**Step 4: Dif"}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ference**\n18:16:00"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" − 15:15:50"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" = 3 h 0"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" min 10 s ="}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 180 min 10 s"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\n\n**Check by"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" adding the err"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ors:** the cl"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ocks dr"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ift ap"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"art by"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 134.1667 +"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" 46 = 180.1"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"667 minutes."}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" ✓\n\n**Answer"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":": the clocks differ"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" by about 180 minut"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es (ex"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"actly 180 min 10"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" s, i"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".e. 3 h"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ours and 10 seconds"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":").**"}           }
+    
+    event: content_block_stop
+    data: {"type":"content_block_stop","index":1 }
+    
+    event: message_delta
+    data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":4,"cache_creation_input_tokens":1106,"cache_read_input_tokens":0,"output_tokens":540,"output_tokens_details":{"thinking_tokens":200}}       }
+    
+    event: message_stop
+    data: {"type":"message_stop"            }
+    
+---
+when:
+  path: /v1/messages
+  method: POST
+  header:
+    - name: anthropic-beta
+      value: thinking-binding-controls-2026-08-01
+  json_body_str: >-
+    {
+      "model": "claude-sonnet-5-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "A clock loses 7 minutes every 3 hours. It is set correctly at 08:00 on Monday. What time does it show at 17:30 on Wednesday? Please think hard before responding."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "**Step 1: Real time elapsed**\nMonday 08:00 → Wednesday 08:00 = 48 hours\nWednesday 08:00 → 17:30 = 9.5 hours\nTotal = 57.5 hours\n\n**Step 2: Total time lost**\nThe clock loses 7 minutes per 3 hours, which is 7/3 minutes per hour.\n\nLoss = 57.5 × 7/3 = 402.5/3 ≈ 134.17 minutes = 2 h 14 min 10 s\n\n**Step 3: Time shown**\n17:30:00 − 2:14:10 = **15:15:50** on Wednesday\n\n**Check using the clock's rate:** in 3 real hours the clock advances 2 h 53 min = 173 min, out of 180 min.\n57.5 h × (173/180) ≈ 55.264 h = 55 h 15 min 50 s.\nAdding this to 08:00 Monday gives 48 h → 08:00 Wednesday, plus 7 h 15 min 50 s → 15:15:50. ✓\n\n**Answer: the clock shows about 15:16 (3:15:50 pm) on Wednesday.**\n\n(If the loss were counted only in whole 3-hour blocks, 19 blocks in 57 hours would give 133 min lost, so 15:17. But treating the loss as continuous gives 15:15:50.)"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "A second clock gains 4 minutes every 5 hours and is set correctly at the same moment. How many minutes apart do the two clocks read at 17:30 on Wednesday? Please think hard before responding."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "**Step 1: Real time elapsed** (same as before)\nMonday 08:00 → Wednesday 17:30 = 57.5 hours\n\n**Step 2: Second clock's gain**\nIt gains 4 minutes per 5 hours, which is 4/5 = 0.8 minutes per hour.\n\nGain = 57.5 × 0.8 = 46 minutes\n\nSo the second clock reads 17:30 + 0:46 = **18:16:00**.\n\n**Step 3: First clock's reading** (from before)\nLoss = 134 min 10 s, so it reads **15:15:50**.\n\n**Step 4: Difference**\n18:16:00 − 15:15:50 = 3 h 0 min 10 s = 180 min 10 s\n\n**Check by adding the errors:** the clocks drift apart by 134.1667 + 46 = 180.1667 minutes. ✓\n\n**Answer: the clocks differ by about 180 minutes (exactly 180 min 10 s, i.e. 3 hours and 10 seconds).**"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Which of the two clocks is closer to the real time at that moment?"
+            }
+          ]
+        }
+      ],
+      "max_tokens": 128000,
+      "thinking": {
+        "type": "between_tools"
+      },
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are a careful assistant. Show your working, and keep your answers short.",
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "5m"
+          }
+        }
+      ],
+      "cache_control": {
+        "type": "ephemeral",
+        "ttl": "5m"
+      }
+    }
+then:
+  status: 200
+  header:
+    - name: content-type
+      value: text/event-stream; charset=utf-8
+  body: |+
+    event: message_start
+    data: {"type":"message_start","message":{"model":"claude-sonnet-5-5","id":"msg_011ChwRponDS9MGvEHqdG27w","type":"message","role":"assistant","content":[],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":4,"cache_creation_input_tokens":979,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":979,"ephemeral_1h_input_tokens":0},"output_tokens":1,"service_tier":"standard","inference_geo":"global","speed":"standard"},"input_transformations":[],"diagnostics":null}              }
+    
+    event: content_block_start
+    data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}              }
+    
+    event: ping
+    data: {"type": "ping"}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"**"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Error"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" of"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" each clock at"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" 17:30 ("}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"real time):"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"**\n- First"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" clock (15"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":":15:50): off"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" by 134 min 10 "}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"s,"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" which is about"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" 134"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":".17 min sl"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ow.\n- Second clock"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" (18:16:00): off"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" by 46 min, which is"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" 46 min fast."}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n\n**Com"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"parison:** 46 min"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" < 134."}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"17 min"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n\n**Answer: the second cl"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ock ("}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"the one that gains time"}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":") is closer to the real time"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"**"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":", being "}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"46 minutes f"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ast,"}       }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" versus the first clock being"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" about 2"}  }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" h"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" 14 min slow."}    }
+    
+    event: content_block_stop
+    data: {"type":"content_block_stop","index":0   }
+    
+    event: message_delta
+    data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":4,"cache_creation_input_tokens":979,"cache_read_input_tokens":0,"output_tokens":159,"output_tokens_details":{"thinking_tokens":0}}        }
+    
+    event: message_stop
+    data: {"type":"message_stop"           }
+    
+---
+when:
+  path: /v1/messages
+  method: POST
+  header:
+    - name: anthropic-beta
+      value: thinking-binding-controls-2026-08-01
+  json_body_str: >-
+    {
+      "model": "claude-sonnet-5-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "A clock loses 7 minutes every 3 hours. It is set correctly at 08:00 on Monday. What time does it show at 17:30 on Wednesday? Please think hard before responding."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "I'm working out the real elapsed time from Monday 08:00 to Wednesday 17:30, which comes to 57.5 hours. The clock loses 7 minutes every 3 real hours, so over that span it drifts about 2 hours 14 minutes, which puts the displayed time at 17:30.\n\nI'm checking the answer against a second method: the clock's rate gives 55h15m50s of displayed time, which also lands on Wednesday at 15:15:50, so the two approaches agree. I'll also note that counting only whole three-hour blocks would give about 15:17, but the continuous result is the one I'll report, roughly 15:16.\n\n",
+              "signature": "CAQS8QsKEAgUGAI4AUIIdGhpbmtpbmcSDAdpCIdAoZxJKaGwrBoMsZnh6BMVwPm8vX8QIjCNkI+hMUNLWtjZg4YRcKD0PBP/Ce6lRIaZeBB6jrDUWWarq909IdtcNnMI1Dc94t4qjgu7nq3SLDl+zOHYKba5DOEkQlDTAbIg64oR5OQ8K6+WsB+XEIVwi0OuG6rksCY8oW1tunEWvmtKeWyfYnlSJw0c0DZU6CQvghZsnzJfmVSDHeBZVuoF4lIlVBjUx0wBYHrrHyW/VSJ3ZpS/t8x0aNopTBk2Fu+qYjOoGNqA/MlujI1SduSXo2CS2CELNCkzy5jYwi68lxVRVO8+58fDgsoj2ff0EAxXcnjAeifb9XIcKjniXgtCqKSVlA9jo33sPaLY0+1ETRUNm40kP3OZGSwy635zEEsTUQRAu8NRt2fLxF0VOqyT5AjA/DAaw6s0eZwcOIQZa7z6WyTGsCjwC/Y1nODzPJQlrrYM2YY6Jr0g1RVSUeKk+AFec1jNmp/7DJxuRmcQi4wN+VmzlU+laXCcR1GCFccnwYMNtXgbk+w91Po8voOkNFwEdhfykVbZlQJMC7sagdEMomi7Pd4rvqtbtz7XsKGM5B9Y0y5kyeTtFSAKnpMOgnV5wL2F4vkzq6WiyXs2w5dkS/MQXDpIvVPRPKkoXyMFFKEDtpCpOoy8llrR8LbyMaa26wVvzgZm80Ahq/ZYHuQBtXnINcAosb4V8Zl5VbUBKPpRW1wl4f6Ib8+V8zZ5v4Bw7D/3pu1KAQLun2qBh2ZYxawQWhUT8Q4C7P7Hw2j6AxZxJeBhuTXn1bPnfWMxdqsTSl3VqWhwkptK2JMDeeVZE+G9ZZVCwXrSyhmY9IvfSnxfBqKXF72RVyEvhi9cM/CWQjBSREmOimfPakWCBBrBhNnGt2IzkuI5Y4KkLlkX9gnQcbBaxWVVU0+FNPgKhydV9TQl/HQjAnEaG9BsNmbR8xWl8+YksZvMrCCq28E92tFgnTp03lhqe9FFuvQsbTa7LEi7aOyP2L6rPBhStgTHgr+fUyPYPFD8/+0Zf6iXVsmWaJQDFnWBKZeISQIs3vadB1eEQ6efezA0nVYpTa3m//G9cwqR0NUhlPFY7f74vFP/Qq/DgU1y1XLLW93qp6L9knZR0jm+OS8sDPB3nPbToTVGfFyEbd6CGGgqQksBCL3ih+tC3ezQ8/fecSu7hSFD6NhaGRm/7HnNfdq5waHa4H1GRGgyj3fKWkfIjr5iaYNPJvtd/6hniBqEliIzmH2embZbuEkPVVZITmJu4Y3TfEyjiPPGYOr8PR3On5FbQAA/7FcliXfLcHnkV5WfsM99vDGKF7iPntJn204uOU9mexs8Uibz5qkWp9EsJ/2HC/mcpRyMVo3ddi62LOObHFUte+SyWczzqE55xTbhelY5dlmGfLKVrGaKF3c0hnG28JnYhgfxNJ6Egq1jIR+BpDFdAPlZtfFBBt+OntJMZ/T33+nXrDWOJwbDrF7tjNJx1Ns8B82BMVh81UhdWF0B0O2aLpZhWWWayaVf42qJ5HV6JsMMgDVsWic4UDAkaU8sql3ILxMoDud9ASYkt89OA5YD2iohBiNS8hO9P8TTg/rTEWdINCvG6MIqgPjSSD0OVT9MHQZRG9TRO374ga5qVjKVY1HMA+d+M5QlMy0NMha9H7B6MiviPFh2qDlrGxm7z1++fxHV/YD3a4e5z9NZfs4A3cxZne2grSPikxuh+k3EtK+g8Dem8ZX1VEysPgM+ng+weu5qjBOzghcuhIfJrk954Ke+JFaZwpIq97Z2NcAaDQWufQN+YsjrPMi00NLxPNtj13vB+SF+R4/YnZRhAcM/2Mmr0sdD7vJUbwoFHj/aBjXr7ADPAXcmkXr1szGzXnm2km+2vy2zHtbp4lQ2vM9gHqJRiNmTm6M40lwLL4BhUZr1DvCMxzJ30eGp0+gIMaiOfG1U7tWWa7nbF1JJWxBcR6EoMVt3g0H1zGGeg7rRsn3UUq/UJj8KEvI541UFK41K+xg7dlYYAQ=="
+            },
+            {
+              "type": "text",
+              "text": "**Step 1: Real time elapsed**\nMonday 08:00 → Wednesday 08:00 = 48 hours\nWednesday 08:00 → 17:30 = 9.5 hours\nTotal = 57.5 hours\n\n**Step 2: Total time lost**\nThe clock loses 7 minutes per 3 hours, which is 7/3 minutes per hour.\n\nLoss = 57.5 × 7/3 = 402.5/3 ≈ 134.17 minutes = 2 h 14 min 10 s\n\n**Step 3: Time shown**\n17:30:00 − 2:14:10 = **15:15:50** on Wednesday\n\n**Check using the clock's rate:** in 3 real hours the clock advances 2 h 53 min = 173 min, out of 180 min.\n57.5 h × (173/180) ≈ 55.264 h = 55 h 15 min 50 s.\nAdding this to 08:00 Monday gives 48 h → 08:00 Wednesday, plus 7 h 15 min 50 s → 15:15:50. ✓\n\n**Answer: the clock shows about 15:16 (3:15:50 pm) on Wednesday.**\n\n(If the loss were counted only in whole 3-hour blocks, 19 blocks in 57 hours would give 133 min lost, so 15:17. But treating the loss as continuous gives 15:15:50.)"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "A second clock gains 4 minutes every 5 hours and is set correctly at the same moment. How many minutes apart do the two clocks read at 17:30 on Wednesday? Please think hard before responding."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "The second clock gains 4/5 of a minute per hour, which over 57.5 hours is 46 minutes, so it reads 18:16 on Wednesday. Against the first clock at 15:15:50, that's a gap of about 180 minutes and 10 seconds, which checks out.\n\nI'm checking the arithmetic with fractions: 541/3 is about 180.1667, and that matches 134.1667 plus 46, so the gap holds.\n\n",
+              "signature": "CAQS5wcKEAgUGAI4AUIIdGhpbmtpbmcSDAzQF8iWiTQIEhm1SBoMl7gZPRz+yW7NlcrKIjApj+ebsMaxSmxwfE9nfcKS8fBo18WSi+njcf/TooVWhlhUd35Dah5qEiP7KgDVyagqhAeWpiecWpqTMM1XFIjyvy0jeLGynzq6nMHtNgYiNNxDApW0X3vFX09DnI0oIh2NylKLbez+SxikfJuIou+p+i4lrCxnk51sWILUpVpnpBYVHZnjNYNQBoQc3H6A6GxBGT5JKBW9uerPrt0qSBWYc3Fx26BC/dmWRRtE1lBdHVOpqWXhuN8etlfM17J54iHfbSDEDGh7Vr8fVfZtxK2a45TgUIFWqE0yZouEJsHqDwt+SBM1bOned2wjsBmMoISVtUMHxKSmLIork5DLpv1jh6Q1x8oNhBEvarjnYqtWkhaViqkvHq6+qoluW9U4G6R64fCCfSzfk9fe5Tujppg9oxNM/D/1ixAD3fKTgH8608/1f3pikvoSzavmqFyvq1V3QhWhNsumxAYX1+qOUe9JsUbqYf9HoPx+27MUvD0FwGPp3cgYOFMxD1v7+vAFw7dCkyHrgba6Z+RILiehL1FBBmhdPAniltqP6Lh6yzBy1fvU7zRuKC+TTo5zFqD2WDSX1qcw4YxRinmAFm4aUcJOPGS8Gpp91byLQh/sf2M+9FgknP9WZ10wZ3LtfTwI0TnHf750ETAty68Qh7V0PJFyxK1CMfwAUWBgekuCmgQEeffrlIBPebhN9/ygZq+iROqvS7YdzisBYZzVFbCVavXbowunza9hZYBI4wBlJYO+ya5OdKoGglfcy7o2DD1EjVWT3v8ORwogsyFPQbVOulVGEGcsDSOdpd5kqc5yF4JaFxBJP11yy1EwDuXhj5+TMocEzl1jNZJQ+q32XvqKjtEmXU2RpFP5gg2YYt0fgH2lnIZSrEff6E4dEAK3xoNBU/KHwDAVzDxG7aZQt5sBsVDxS5JAm7f8v7dp32/POQHOJt2AK4ua9d3sicxUdxgUZHXZxhF02f3RrdHlxNg+a0SuqL5xDX6n1gJltTTlCTN2SnoWEq9kREqOzj8Sm+gSUH93v3or6QFysok+b4V04lYKw9ZAUKG4yq25xIF9QQkPJakXfC6XPSdnGz2xlyVeR4K3lyxh6aLjLXKE5ljfexl/JhidKbu+jeqeUIU0qUvIN9ehqSY1D9TuGtdOEK9uqi8wLLZVWFhhduAUudPXBqUz5W2PQyC60ecieCkPOjv++pm1T4zpxVXt0t9P812UasixhuKtgkny1eXwDTw1rsDd6Vw38sTAj/Z0DeK/tsJGWwrBZm+z5ngYAQ=="
+            },
+            {
+              "type": "text",
+              "text": "**Step 1: Real time elapsed** (same as before)\nMonday 08:00 → Wednesday 17:30 = 57.5 hours\n\n**Step 2: Second clock's gain**\nIt gains 4 minutes per 5 hours, which is 4/5 = 0.8 minutes per hour.\n\nGain = 57.5 × 0.8 = 46 minutes\n\nSo the second clock reads 17:30 + 0:46 = **18:16:00**.\n\n**Step 3: First clock's reading** (from before)\nLoss = 134 min 10 s, so it reads **15:15:50**.\n\n**Step 4: Difference**\n18:16:00 − 15:15:50 = 3 h 0 min 10 s = 180 min 10 s\n\n**Check by adding the errors:** the clocks drift apart by 134.1667 + 46 = 180.1667 minutes. ✓\n\n**Answer: the clocks differ by about 180 minutes (exactly 180 min 10 s, i.e. 3 hours and 10 seconds).**"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Which of the two clocks is closer to the real time at that moment?"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "**Error of each clock at 17:30 (real time):**\n- First clock (15:15:50): off by 134 min 10 s, which is about 134.17 min slow.\n- Second clock (18:16:00): off by 46 min, which is 46 min fast.\n\n**Comparison:** 46 min < 134.17 min\n\n**Answer: the second clock (the one that gains time) is closer to the real time**, being 46 minutes fast, versus the first clock being about 2 h 14 min slow."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "By how many minutes is the other clock off from the real time?"
+            }
+          ]
+        }
+      ],
+      "max_tokens": 128000,
+      "thinking": {
+        "type": "adaptive",
+        "display": "summarized",
+        "block_binding": {
+          "prefix_mismatch_behavior": "drop_block"
+        }
+      },
+      "stream": true,
+      "system": [
+        {
+          "type": "text",
+          "text": "You are a careful assistant. Show your working, and keep your answers short.",
+          "cache_control": {
+            "type": "ephemeral",
+            "ttl": "5m"
+          }
+        }
+      ],
+      "output_config": {
+        "effort": "xhigh"
+      },
+      "cache_control": {
+        "type": "ephemeral",
+        "ttl": "5m"
+      }
+    }
+then:
+  status: 200
+  header:
+    - name: content-type
+      value: text/event-stream; charset=utf-8
+  body: |+
+    event: message_start
+    data: {"type":"message_start","message":{"model":"claude-sonnet-5-5","id":"msg_011ChwRpvn9KL4i7jEhMQJPq","type":"message","role":"assistant","content":[],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":4,"cache_creation_input_tokens":1154,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":1154,"ephemeral_1h_input_tokens":0},"output_tokens":8,"service_tier":"standard","inference_geo":"global","speed":"standard"},"input_transformations":[{"type":"thinking_dropped","path":"messages.1.content.0","reason":"prefix_binding_mismatch"},{"type":"thinking_dropped","path":"messages.3.content.0","reason":"prefix_binding_mismatch"}],"diagnostics":null}     }
+    
+    event: content_block_start
+    data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}            }
+    
+    event: ping
+    data: {"type": "ping"}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"I"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"'ve"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" worked out that the other clock"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" is the"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" first one"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":", running"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" 134 min 10 s"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" ("}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"about 134.17 minut"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"es) slow. I'm"}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" checking that by multiplying"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" 57.5 by 7"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"/3, which gives 134"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":".17"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" minutes, so"}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" the fig"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ure holds."}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" The"}               }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" earlier answer's"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" note about whole blocks still"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" stands, so I'll ke"} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ep my"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" re"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"ply concise."}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"\n\n"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"CAQS5AYKEAgUGAI4AUIIdGhpbmtpbmcSDI+FZOBmZdU5jBrv3xoMaEf61kAtdvVJYRlYIjBq3NWpENQcCuPPFAN5OfQY3S2nHxBYoClhvjtBaptVHQ0G98DmDxsjDo1OAjUXClwqgQacRHjSpt5l2HOlyM39hPkTXhAo9X99QHbc+0aqnyK4LJmYWmRtgrJh5pfX80j9wPoNV1YIY34SMgtvIbRArRCkkOXjyXAou6rCamz6w5bVe0/IrGEYBDdcHR3e2PiczYiT/iSBSvWkIUacEJiS5ywKilcItj6H9FFcc0LcVApTG9gwEI1GMXTRpK97tnHnhyzIXFsKY/a2ulu4897115cE8YBDLBoiNgTxLa/WZnXayDFWTTvbVC6YlemHSt5Pl655Qln7uHHVmaRruYYTImXTQxlb9e74qGI+BgqcONzuJXvg94U+QvRKi2nIb0DmKQIHBkBWsRt3XeUeBSVfXRuNHfNCY345PNv5gFUPc29h/OGb5+t0Id2Jmvaolupf33iaHCVUucflfzg4dmurrS6hPCQ2jUJTnRSU5pAbdIjNbEgsSCIiFuoH23tk9IzRGs978R2oRo4cHkP1lougCV0c1OlPRj+58ECiczLfX+yD6OfzR+qmrdaKWimc+qg/ymhvlHiOZ7tpfEHhPz6G8hlqSGQKKIyUGEBjN0N44esZ3SqgVNWxNJ12gATNpwAzNxqf0H9fT4Uqnk1uHzoSQfwNa3KLdHkKt7h7W76cG/BNqjmON28fkURtrCRyCPswDZk38fRfQtzxFUIZk2ag3+xTbloLL1F07QDnYVR9nK4Vxl9Rt3ZlCg8eWJl8o4Nq1r04zZdZWbbDUjBGfroCxnceZHnOA4aFZavub5UDj0Em0fJkFAVKwutWsdg4M+QIiobR3n0QedNIUhBA5WdJSRWcJm3yUKkiYVK9Tywtp5XS2P1RF80UHW2r4QcXsRBGc8Za9jDiuj0KVBNeT4wDke/UMjKw9QSYVdduXL27fs42/6AzgdjRVTlGFt4XMHj/OR9iKebHlpVykOUWmjoVI7g+a/xV0ZMWhiEwNL5H45X7OczcUEMrttjUhD4076vlRhEv9bqRIl/Ahe4+bEhf0GYoWQsIVdLM5LbRDiMCUQX/bsdV6VWGXwr5N5N5y/BaUmpWGAE="}   }
+    
+    event: content_block_stop
+    data: {"type":"content_block_stop","index":0 }
+    
+    event: content_block_start
+    data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"The other clock is"}     }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the first one, which lo"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ses time."}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\n\nLoss = 57.5 "}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"h × "} }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"7/3 min per"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" hour = 402.5/"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"3 ≈ 134"}              }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".17 min"}   }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"utes\n\n**Answer:"}    }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the first clock is about 134"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" minutes sl"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ow (ex"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"actly 134 min 10"}        }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" s,"}            }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" or 2 h 14 "}      }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"min 10 s).** It"}           }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" sh"}}
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ows 15:15:50 "}          }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"when"}             }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the real time is 17:30"}         }
+    
+    event: content_block_delta
+    data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"."}         }
+    
+    event: content_block_stop
+    data: {"type":"content_block_stop","index":1              }
+    
+    event: message_delta
+    data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":4,"cache_creation_input_tokens":1154,"cache_read_input_tokens":0,"output_tokens":244,"output_tokens_details":{"thinking_tokens":119}} }
+    
+    event: message_stop
+    data: {"type":"message_stop"            }
+    
