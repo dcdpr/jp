@@ -34,7 +34,10 @@ use chrono::{DateTime, Utc};
 pub use jp_review_api::Outcome;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Refusal, Review, Role, Why};
+use crate::{
+    delegation::Proposed,
+    model::{Refusal, Reply, Review, Role, Why},
+};
 
 /// A review's passes, and the conversation they run in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -306,8 +309,8 @@ impl Passes {
 }
 
 impl Ended {
-    /// Whether the pass's turn ran, so the assistant read its message.
-    fn ran(&self) -> bool {
+    /// Whether the turn ran, so the model read its message.
+    pub(crate) fn ran(&self) -> bool {
         matches!(self.outcome, Outcome::Completed | Outcome::Stopped)
     }
 }
@@ -349,12 +352,17 @@ impl Review {
     ///
     /// Each comment the pass sends stops being a draft, and its draft reply
     /// joins its replies.
-    /// A pass needs a comment to send or a message, and runs only once the
-    /// review's earlier passes have ended.
+    /// A proposed reply it sends moves into its thread ([`Review::send_into`]),
+    /// and the pass sends that thread in its place.
+    /// A pass needs a comment to send or a message, runs only while no other
+    /// pass or delegated review runs, and is refused while proposals wait: it
+    /// would send them under the reviewer's name unread.
     pub fn submit(&mut self, new: NewPass) -> Result<u32, Refusal> {
         self.writable()?;
-        if let Some(running) = self.passes.running() {
-            return Err(Refusal::PassRunning(running.number));
+        self.idle()?;
+        let waiting = self.proposals().len();
+        if waiting > 0 {
+            return Err(Refusal::Proposals(waiting));
         }
         let conversation = self.passes.conversation_for(new.conversation)?;
         let comments = self.pending(&new.only)?;
@@ -368,11 +376,25 @@ impl Review {
             if comment.role == Role::Reviewer {
                 comment.pass.get_or_insert(number);
             }
+            // The note the reviewer answered a proposal with is sent with it.
+            for note in comment
+                .replies
+                .iter_mut()
+                .filter(|reply| reply.role == Role::Reviewer && reply.pass.is_none())
+            {
+                note.pass = Some(number);
+            }
             if let Some(mut reply) = comment.draft_reply.take() {
                 reply.pass = Some(number);
                 comment.replies.push(reply);
             }
         }
+        let mut comments: Vec<u32> = comments
+            .into_iter()
+            .map(|sent| self.send_into(sent, number))
+            .collect();
+        comments.sort_unstable();
+        comments.dedup();
         self.passes.list.push(Pass {
             number,
             author: new.author,
@@ -385,6 +407,52 @@ impl Review {
         });
 
         Ok(number)
+    }
+}
+
+impl Review {
+    /// Move comment `sent`, sent with pass `number`, into the thread it replies
+    /// in when it is a proposed reply, returning that thread's number; `sent`
+    /// otherwise.
+    ///
+    /// It becomes a reply by the delegate, keeping the record of the proposal
+    /// it was, followed by the reviewer's notes on it, and its number is
+    /// retired.
+    /// A resolved thread is opened again, as a reply waits in it.
+    fn send_into(&mut self, sent: u32, number: u32) -> u32 {
+        let Some(index) = self.comments.iter().position(|comment| {
+            comment.number == sent && comment.reply_to.is_some() && comment.proposal.is_some()
+        }) else {
+            return sent;
+        };
+        let Some(thread) = self.comments[index].reply_to else {
+            return sent;
+        };
+        if self.comment(thread).is_err() {
+            return sent;
+        }
+
+        let proposal = self.comments.remove(index);
+        let reply = Reply {
+            role: Role::Reviewer,
+            author: proposal.author,
+            created_at: proposal.created_at,
+            body: proposal.content.body,
+            verdict: None,
+            pass: Some(number),
+            change: None,
+            proposed: proposal.proposal.map(|found| Proposed {
+                number: sent,
+                proposal: found,
+            }),
+        };
+        if let Ok(target) = self.comment_mut(thread) {
+            target.replies.push(reply);
+            target.replies.extend(proposal.replies);
+            target.resolved_at = None;
+        }
+
+        thread
     }
 }
 

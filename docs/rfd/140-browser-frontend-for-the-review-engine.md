@@ -6,6 +6,7 @@
 - **Date**: 2026-11-18
 - **Requires**: [RFD 139]
 - **Extends**: [RFD 136]
+- **Extended by**: [RFD 143]
 - **Summary**: Serves a mobile-first browser UI from `jp review serve` for
   commenting on rendered files and seeing what each pass changed.
 
@@ -589,3 +590,4 @@ Depends on Phase 2.
 [RFD 124]: 124-source-mapped-markdown-rendering.md
 [RFD 136]: 136-review-engine-for-workspace-files.md
 [RFD 139]: 139-browser-uis-in-rust-with-leptos.md
+[RFD 143]: 143-delegated-review.md

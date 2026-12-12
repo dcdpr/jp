@@ -67,14 +67,15 @@
   --jp-added: #18794e;
   --jp-removed: #b8272c;
 
+  --jp-mark-proposed: rgba(255, 196, 0, 0.16);
   --jp-mark-draft: rgba(255, 196, 0, 0.35);
   --jp-mark-open: rgba(100, 108, 255, 0.18);
   --jp-mark-resolved: rgba(110, 110, 115, 0.18);
   --jp-mark-approved: rgba(24, 121, 78, 0.16);
   --jp-mark-replaced: rgba(234, 140, 8, 0.2);
   --jp-mark-changed: rgba(48, 170, 80, 0.28);
-  --jp-mark-pending: rgba(175, 82, 222, 0.28);
-  --jp-mark-focus: rgba(100, 108, 255, 0.42);
+  --jp-mark-pending: rgba(175, 82, 222, 0.16);
+  --jp-mark-focus: rgba(100, 108, 255, 0.22);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -94,6 +95,7 @@
     --jp-added: #3dd68c;
     --jp-removed: #f66f81;
 
+    --jp-mark-proposed: rgba(255, 196, 0, 0.14);
     --jp-mark-draft: rgba(255, 196, 0, 0.3);
     --jp-mark-open: rgba(100, 108, 255, 0.3);
     --jp-mark-resolved: rgba(161, 161, 166, 0.2);
@@ -139,9 +141,9 @@
    * What a file's text and a comment's share. What sits in a file's text
    * without being part of it, as a comment under its passage does
    * (`.jp-plain`), is styled by its own classes, and nothing in it is matched
-   * here.
+   * as the file's text; a comment's body inside it is still a comment's.
    */
-  :is(.jp-text, .jp-body) :not(:where(.jp-plain *)) {
+  :is(.jp-text :not(:where(.jp-plain *)), .jp-body *) {
     &:where(h1, h2, h3, h4, h5, h6) {
       font-weight: 600;
     }
@@ -309,18 +311,22 @@
   }
 
   /* A comment, which is set smaller and closer. */
-  .jp-body :not(:where(.jp-plain *)) {
+  .jp-body * {
     &:where(h1, h2, h3, h4, h5, h6) {
       margin: 12px 0 4px;
       font-size: 1.05em;
     }
 
+    /* About a line of space between paragraphs, as a blank line reads. */
     &:where(p, ul, ol, blockquote, pre, table, hr, .markdown-alert) {
-      margin: 8px 0;
+      margin: 14px 0;
     }
 
+    /* Wrapped rather than scrolled: a comment's column is narrow, and under
+       its passage a long line would widen the page. */
     &:where(pre) {
       padding: 10px 12px;
+      white-space: pre-wrap;
     }
 
     &:where(li + li) {
@@ -329,22 +335,25 @@
   }
 
   /* These name an element outright, to win over the rules above. */
-  :is(.jp-text, .jp-body) li > :where(ul, ol):not(:where(.jp-plain *)) {
+  :is(.jp-text li > :where(ul, ol):not(:where(.jp-plain *)), .jp-body li > :where(ul, ol)) {
     margin: 8px 0 0;
   }
 
-  :is(.jp-text, .jp-body) blockquote > :where(p):not(:where(.jp-plain *)) {
+  :is(.jp-text blockquote > :where(p):not(:where(.jp-plain *)), .jp-body blockquote > :where(p)) {
     margin: 0;
   }
 
-  :is(.jp-text, .jp-body) pre :where(code):not(:where(.jp-plain *)) {
+  :is(.jp-text pre :where(code):not(:where(.jp-plain *)), .jp-body pre :where(code)) {
     padding: 0;
     color: inherit;
     background: none;
     font-size: 1em;
   }
 
-  :is(.jp-text, .jp-body) :is(h1, h2, h3, h4) > :where(code):not(:where(.jp-plain *)) {
+  :is(
+      .jp-text :is(h1, h2, h3, h4) > :where(code):not(:where(.jp-plain *)),
+      .jp-body :is(h1, h2, h3, h4) > :where(code)
+    ) {
     font-size: 0.9em;
   }
 
@@ -386,6 +395,13 @@
 }
 
 /* Highlights, drawn without changing the file's DOM. */
+
+/* A proposal is the reviewer's to keep: a fainter draft tint, underlined as
+   unread where the browser draws decorations in highlights. */
+::highlight(jp-proposed) {
+  background-color: var(--jp-mark-proposed);
+  text-decoration: underline dashed var(--jp-draft);
+}
 
 ::highlight(jp-draft) {
   background-color: var(--jp-mark-draft);

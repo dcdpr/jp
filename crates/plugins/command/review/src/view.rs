@@ -17,6 +17,7 @@ use serde::Serialize;
 
 use crate::{
     anchor::{Anchor, Target},
+    delegation::{Delegation, Proposal},
     id::{CommentRef, ReviewId},
     model::{Comment, Reply, Review, Role, Status, Version},
     pass::{Ended, Pass},
@@ -45,9 +46,11 @@ pub(crate) fn summary(id: ReviewId, review: &Review) -> wire::Summary {
     let mut comments = wire::Counts::default();
     for comment in &review.comments {
         match comment.status() {
+            Status::Proposed => comments.proposed += 1,
             Status::Draft => comments.draft += 1,
             Status::Open => comments.open += 1,
             Status::Resolved => comments.resolved += 1,
+            Status::Dismissed => comments.dismissed += 1,
         }
     }
 
@@ -71,6 +74,9 @@ pub(crate) fn detail(id: ReviewId, review: &Review, shown: u32, texts: &Texts) -
         versions: review.versions.iter().map(version).collect(),
         conversation: review.passes.conversation.clone(),
         passes: review.passes.list.iter().map(pass).collect(),
+        delegations: review.delegations.list.iter().map(delegation).collect(),
+        // The configured profiles are the server's to add.
+        profiles: vec![],
         comments: review
             .comments
             .iter()
@@ -110,6 +116,19 @@ pub(crate) fn pass(pass: &Pass) -> wire::Pass {
         message: pass.message.clone(),
         conversation: pass.conversation.clone(),
         ended: pass.ended.as_ref().map(ended),
+    }
+}
+
+pub(crate) fn delegation(delegation: &Delegation) -> wire::Delegation {
+    wire::Delegation {
+        number: delegation.number,
+        profile: delegation.profile.clone(),
+        author: delegation.author.clone(),
+        created_at: delegation.created_at,
+        version: delegation.version,
+        message: delegation.message.clone(),
+        conversation: delegation.conversation.clone(),
+        ended: delegation.ended.as_ref().map(ended),
     }
 }
 
@@ -160,6 +179,22 @@ pub(crate) fn comment(
             .as_ref()
             .map(|draft| reply(review, draft, shown, texts)),
         resolved_at: found.resolved_at,
+        proposal: found
+            .proposal
+            .as_ref()
+            .map(|proposal| proposal_view(review, proposal)),
+        reply_to: found.reply_to,
+    }
+}
+
+/// Where a proposal came from, as the API names its profile.
+fn proposal_view(review: &Review, proposal: &Proposal) -> wire::Proposal {
+    wire::Proposal {
+        delegation: proposal.delegation,
+        profile: review.proposed_by(proposal).unwrap_or_default().to_owned(),
+        endorsed_at: proposal.endorsed_at,
+        dismissed_at: proposal.dismissed_at,
+        shared: proposal.shared,
     }
 }
 
@@ -336,6 +371,10 @@ fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Rep
             anchor: anchor_view(review, change, shown, texts),
             excerpt: excerpt(review, change, texts).map(ToOwned::to_owned),
         }),
+        proposal: found
+            .proposed
+            .as_ref()
+            .map(|proposed| proposal_view(review, &proposed.proposal)),
     }
 }
 

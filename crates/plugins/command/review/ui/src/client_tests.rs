@@ -1,4 +1,4 @@
-use jp_review_api::Running;
+use jp_review_api::{RunKind, Running};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -123,6 +123,7 @@ fn an_answer_carries_its_value_or_the_reason_it_was_refused() {
     assert_eq!(
         read::<Running>(200, r#"{"number":2,"stoppable":true}"#),
         Ok(Running {
+            kind: RunKind::Pass,
             number: 2,
             conversation: None,
             stoppable: true,

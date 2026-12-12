@@ -1,0 +1,40 @@
+# Disabled by default; enabled by `review.toml` and `delegate.toml`.
+[conversation.tools.review_show]
+source = "plugin.command.review.show"
+enable = false
+summary = "Read a review: its comments and threads, passes, and versions."
+description = """
+Read a review as `jp review show` prints it: its versions, its passes and
+delegated reviews with their closing messages, and every comment with its
+thread, placed in the latest version. Pass `comment` to read one thread alone.
+
+Accepted from the conversation the review's passes run in, and from those its
+delegated reviews run in.
+"""
+
+examples = """
+The whole review:
+```json
+{"review": "R-1h4k2m9"}
+```
+
+One thread:
+```json
+{"review": "R-1h4k2m9", "comment": "R-1h4k2m9#4"}
+```
+"""
+
+[conversation.tools.review_show.style]
+parameters = "function_call"
+inline_results = "off"
+results_file_link = "off"
+
+[conversation.tools.review_show.parameters.review]
+type = "string"
+required = true
+summary = "Review ID (e.g. `R-1h4k2m9`)."
+
+[conversation.tools.review_show.parameters.comment]
+type = "string"
+required = false
+summary = "One comment to read with its thread (e.g. `R-1h4k2m9#4`)."

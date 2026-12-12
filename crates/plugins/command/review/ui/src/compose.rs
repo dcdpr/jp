@@ -22,14 +22,16 @@
 
 use std::time::Duration;
 
-use leptos_dom::helpers::{event_target_value, request_animation_frame};
+use leptos_dom::helpers::{event_target_checked, event_target_value, request_animation_frame};
 use reactive_graph::{
     computed::Memo, effect::Effect, owner::StoredValue, prelude::*, signal::RwSignal, spawn_local,
 };
 use serde_json::Value;
 use tachys::{
     html::{
-        element::{Div, Section, button, div, h2, header, label, p, pre, section, span, textarea},
+        element::{
+            Div, Section, button, div, h2, header, input, label, p, pre, section, span, textarea,
+        },
         event as ev,
     },
     prelude::*,
@@ -303,7 +305,13 @@ fn marked(draft: RwSignal<Option<Draft>>) -> Option<Marked> {
                     ..
                 },
         } => Some((path.clone(), *version, *bytes)),
-        Kind::Comment { .. } | Kind::Edit { .. } | Kind::Reply { .. } | Kind::Pass => None,
+        Kind::Comment { .. }
+        | Kind::Edit { .. }
+        | Kind::Reply { .. }
+        | Kind::Answer { .. }
+        | Kind::Settle { .. }
+        | Kind::Pass
+        | Kind::Delegate { .. } => None,
     })
 }
 
@@ -544,6 +552,11 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
             head,
             suggest,
             body(compose, kind),
+            matches!(
+                kind,
+                Kind::Answer { endorse: false, .. } | Kind::Settle { endorse: false, .. }
+            )
+            .then(|| share(compose)),
             move || {
                 compose
                     .problem
@@ -576,14 +589,28 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
     let hint = match kind {
         Kind::Comment { .. } | Kind::Edit { .. } => "Comment, in Markdown",
         Kind::Reply { .. } => "Reply, in Markdown",
+        Kind::Answer { endorse: true, .. } => {
+            "A note of your own, which the assistant reads under it (optional)"
+        }
+        Kind::Answer { endorse: false, .. } => "Why, which the delegate reads (optional)",
+        Kind::Settle { endorse: true, .. } => {
+            "A note of your own, which the assistant reads under each (optional)"
+        }
+        Kind::Settle { endorse: false, .. } => "Why, which the delegate reads on each (optional)",
         Kind::Pass => "A message to the assistant beside the comments (optional)",
+        Kind::Delegate { .. } => "What to look for, such as a section or a concern (optional)",
+    };
+    // A note on a proposal is a line or two; a comment can run long.
+    let rows = match kind {
+        Kind::Answer { .. } | Kind::Settle { .. } | Kind::Delegate { .. } => "4",
+        Kind::Comment { .. } | Kind::Edit { .. } | Kind::Reply { .. } | Kind::Pass => "10",
     };
 
     label().class(widget::FIELD).child((
         span().child(hint),
         textarea()
-            .class(widget::INPUT)
-            .attr("rows", "4")
+            .class(format!("{} resize-y", widget::INPUT))
+            .attr("rows", rows)
             .prop("value", move || {
                 compose
                     .draft
@@ -602,6 +629,30 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
                     }
                 });
             }),
+    ))
+}
+
+/// Whether a dismissal is shown to the assistant all the same: the next pass
+/// then sends the proposal and the note, for the assistant's view.
+fn share(compose: Compose) -> impl RenderHtml {
+    label().class("flex items-center gap-2 text-sm").child((
+        input()
+            .attr("type", "checkbox")
+            .prop("checked", move || {
+                compose
+                    .draft
+                    .with(|draft| draft.as_ref().is_some_and(|draft| draft.share))
+            })
+            .prop("disabled", move || compose.saving.get())
+            .on(ev::change, move |event| {
+                let checked = event_target_checked(&event);
+                compose.draft.update(|draft| {
+                    if let Some(draft) = draft {
+                        draft.share = checked;
+                    }
+                });
+            }),
+        span().child("Show the assistant, for its view on the dismissal"),
     ))
 }
 

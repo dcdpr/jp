@@ -1,0 +1,87 @@
+# Disabled outside a delegated review; enabled by `delegate.toml`.
+[conversation.tools.review_propose]
+source = "plugin.command.review.propose"
+enable = false
+summary = "Propose a review comment, which the reviewer endorses or dismisses."
+description = """
+Propose one comment for the reviewer: on the review as a whole, on a file, or
+on a line range in a file. The comment is yours, and the reviewer answers it:
+endorsed, it goes to the assistant that wrote the files with the reviewer's
+note; dismissed, it stays in the review with the reviewer's reason. Nothing you
+propose reaches that assistant until the reviewer answers it.
+
+Pass the review ID as the message names it (`R-1h4k2m9`) and the file path
+relative to the workspace root. Line numbers in `lines` are those of the
+numbered files in the delegated review's message; pass `quote` to anchor the
+proposal to an exact substring within those lines. Pass `suggestion` to propose
+replacement text for the anchored range, which needs `lines`.
+
+Pass `comment` instead of a place to reply in that comment's thread, such as to
+answer the assistant's reply to a finding of yours. A reply is answered as any
+proposal is, and once sent it stands in the thread; it takes no `path`,
+`lines`, `quote`, or `suggestion`, and the comment has to be open.
+
+A proposal is stored as soon as the call returns, so the reviewer reads it while
+you work through the rest.
+"""
+
+examples = """
+A finding on a phrase in one line:
+```json
+{"review": "R-1h4k2m9", "path": "docs/a.md", "lines": "12", "quote": "every interface", "body": "This contradicts the Security section, which binds to loopback."}
+```
+
+Replacement text for two lines:
+```json
+{"review": "R-1h4k2m9", "path": "docs/a.md", "lines": "40-41", "suggestion": "A review is one file.", "body": "Shorter, and says the same."}
+```
+
+A reply in a thread:
+```json
+{"review": "R-1h4k2m9", "comment": "R-1h4k2m9#4", "body": "The Security section still says every interface; the decline misses that."}
+```
+"""
+
+# Proposals made in one call are stored one at a time, in the order written, so
+# they are numbered in that order.
+fan_out = { concurrency = 1 }
+
+[conversation.tools.review_propose.style]
+parameters = "function_call"
+inline_results = "full"
+results_file_link = "off"
+
+[conversation.tools.review_propose.parameters.review]
+type = "string"
+required = true
+summary = "Review ID (e.g. `R-1h4k2m9`)."
+
+[conversation.tools.review_propose.parameters.path]
+type = "string"
+required = false
+summary = "Target file path; omit to propose a comment on the review as a whole."
+
+[conversation.tools.review_propose.parameters.lines]
+type = "string"
+required = false
+summary = "Line (`42`) or line range (`42-45`) as numbered in the message."
+
+[conversation.tools.review_propose.parameters.quote]
+type = "string"
+required = false
+summary = "Exact substring occurring once in `lines` to narrow the anchor to columns."
+
+[conversation.tools.review_propose.parameters.body]
+type = "string"
+required = false
+summary = "Markdown body: the finding and why; may be left out of a suggestion."
+
+[conversation.tools.review_propose.parameters.suggestion]
+type = "string"
+required = false
+summary = "Replacement text for the anchored range; empty to propose deleting it."
+
+[conversation.tools.review_propose.parameters.comment]
+type = "string"
+required = false
+summary = "Comment ID (`R-1h4k2m9#4`) whose thread to reply in, in place of a place."

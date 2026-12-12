@@ -1,0 +1,533 @@
+# RFD 143: Delegated Review
+
+- **Status**: Discussion
+- **Category**: Design
+- **Authors**: jp
+- **Date**: 2026-12-08
+- **Extends**: [RFD 136], [RFD 140]
+- **Summary**: Lets a model propose anchored review comments that the reviewer
+  endorses or dismisses, with notes of their own, before sending a pass.
+
+## Summary
+
+A reviewer can hand a review to a model before writing comments of their own.
+The model reads the files, earlier passes, and existing comments, and
+**proposes** comments; the reviewer answers each, endorsing it or dismissing
+it, with a note of their own when they have one, and only then sends a pass to
+the assistant.
+The assistant reads an endorsed comment as the delegate's, endorsed by the
+reviewer, and a dismissed one only when the reviewer asks for its view.
+
+## Terminology
+
+- **Delegated review**: a turn in which a model reviews a review's files on the
+  reviewer's behalf and proposes comments.
+  It submits nothing to the assistant and records no verdicts.
+- **Delegate**: the model running a delegated review, in a conversation of its
+  own.
+- **Proposal**: a comment a delegated review wrote, which the reviewer endorses
+  or dismisses.
+  It stays the delegate's comment whatever the answer.
+- **Endorse**: the reviewer's answer that the next pass sends a proposal to the
+  assistant, with the reviewer's note under it.
+- **Dismiss**: the reviewer's answer that a proposal stays out of the passes,
+  unless the reviewer shares it for the assistant's view.
+- **Profile**: a named configuration a delegated review runs under, such as
+  `rfd` or `security`.
+
+The other terms (review, pass, comment, draft, suggestion, verdict) are those of
+[RFD 136].
+
+## Motivation
+
+[RFD 136] lets a reviewer send comments to the assistant that wrote the files,
+and [RFD 140] lets them write those comments in a browser.
+Every comment still starts with the reviewer.
+
+The project already reviews with models outside the engine: `just rfd-review`
+runs one `jp query` under `personas/rfd-reviewer` and returns a long answer
+sorted into buckets, and `just pr-review` queues comments on a GitHub review.
+The RFD reviewer names the sections it means in prose, so the reviewer reads its
+answer beside the file to decide which findings to keep.
+The PR reviewer anchors its comments to lines of the pull request's diff, but
+they live on GitHub, apart from the snapshots and threads of a workspace review.
+The engine holds both: comments anchored to exact ranges, and the threads and
+versions they sit in.
+
+A delegated review puts the model's findings where the reviewer works: on the
+passages they concern, as comments the reviewer answers the way the assistant
+answers the reviewer's own.
+Nothing a delegate writes reaches a pass until the reviewer has answered it,
+and what reaches the assistant says who wrote it and who stood behind it.
+
+## Design
+
+### What the reviewer sees
+
+In the browser, the header gains **Review with…** beside **Send**: a button
+naming the profile when one is configured (`Review with RFD review`), and a
+picker of profiles when several are.
+It opens a composer for an optional message to the delegate, such as "Focus on
+the Security section".
+
+While the delegated review runs, the header shows `Delegated review 1 running`,
+and **Stop** takes the place of both **Send** and **Review with…**, as it takes
+the place of **Send** while a pass runs.
+Proposals appear as the delegate writes them, through the polling the page
+already does.
+
+Each proposal is highlighted on its passage in a style of its own.
+Its card names the profile's label as its author (`RFD review`), says `From
+delegated review 1, waiting for your answer`, and offers two actions, each
+opening the composer for an optional note:
+
+- **Endorse**: the next pass sends the proposal, with the note under it.
+- **Dismiss**: the proposal stays in the review, closed, with the note as the
+  reason the delegate's next run reads.
+  A **Show the assistant** checkbox sends it with the next pass all the same,
+  for the assistant's view on the dismissal.
+
+The delegate's text is never edited: a reviewer who would put the point
+differently says so in the note, or writes a comment of their own.
+A dismissed proposal is hidden with the resolved comments, and **Reopen**
+proposes it again.
+
+While proposals wait, a row under the comments panel's heading offers **Endorse
+all** and **Dismiss all**, each opening the same composer for a note on every
+proposal, and the checkbox for a dismissal.
+Each acts on the proposals the panel lists for the file shown, which the browser
+names in its request: a proposal the delegate wrote after the page last polled
+is left for the reviewer to see first.
+The panel shows how the latest delegated review ended, opening to its closing
+message, with earlier ones folded under it.
+While one waits, **Send** is disabled and says why (`3 proposals to endorse or
+dismiss`).
+
+From the terminal:
+
+```sh
+$ jp review delegate R-1h4k2m9 --profile rfd -m "Focus on the Security section."
+Delegated review 1 on a new conversation, jp-c17650000000.
+#4  proposed  docs/rfd/143-delegated-review.md:42:5-42:31: This contradicts the Store section.
+#5  proposed  docs/rfd/143-delegated-review.md:88-90, suggestion: Shorter.
+Delegated review 1 completed: 2 proposals.
+Endorse or dismiss them before the next pass: `jp review endorse --all R-1h4k2m9`, or `jp review dismiss`.
+
+$ jp review endorse R-1h4k2m9#4 -m "And name the section."
+Endorsed R-1h4k2m9#4.
+$ jp review dismiss R-1h4k2m9#5 --share -m "I think the length is right."
+Dismissed, and shared with the assistant, R-1h4k2m9#5.
+$ jp review submit R-1h4k2m9
+```
+
+`--all R-1h4k2m9` answers every proposal waiting, and `jp review show` marks
+each proposal, the run that proposed it, and the reviewer's answer.
+`jp review profiles` lists the configured profiles, their labels, and the
+default, as the browser's picker offers them.
+
+### Delegated reviews are not passes
+
+A pass submits drafts, binds the review to a conversation, and is answered with
+verdicts; the next pass diffs against it.
+A delegated review does none of this, so it is its own record in `review.json`
+rather than a pass with a field saying which side it runs for:
+
+```json
+"delegations": [
+  {
+    "number": 1,
+    "profile": "rfd",
+    "author": "Jane Doe <jane@example.com>",
+    "created_at": "2026-12-08T10:00:00Z",
+    "version": 3,
+    "message": "Focus on the Security section.",
+    "conversation": "jp-c17650000000",
+    "ended": {
+      "outcome": "completed",
+      "at": "2026-12-08T10:03:00Z",
+      "version": 3,
+      "answer": "Two findings, both in the Store section."
+    }
+  }
+],
+"delegates": { "rfd": "jp-c17650000000" }
+```
+
+`ended` reuses the pass's `Ended` record and outcomes.
+A delegated review takes the review's `.pass` lock for its whole run, exactly as
+a pass does, so the two never overlap: a delegate reading the files while the
+assistant edits them would anchor proposals to text that is already gone.
+A delegated review left without an outcome is recorded `interrupted` the same
+way a pass is.
+
+Starting one records a new version when the working tree changed, as `submit`
+does.
+
+### Proposals
+
+A proposal is a comment on the reviewer's side of the review, authored by the
+delegate under its profile's label, with a record of the delegated review that
+wrote it and the reviewer's answer:
+
+```json
+{
+  "number": 4,
+  "role": "reviewer",
+  "author": "RFD review",
+  "proposal": { "delegation": 1, "endorsed_at": "2026-12-08T10:05:00Z" },
+  "anchor": { "version": 3, "path": "docs/rfd/143-delegated-review.md", "range": "42:5-42:31" },
+  "body": "This contradicts the Store section.",
+  "replies": [{ "role": "reviewer", "author": "Jane Doe <jane@example.com>", "body": "And name the section." }]
+}
+```
+
+Its status follows the answer:
+
+| Answer                 | Status      | The next pass                                  |
+| ---------------------- | ----------- | ---------------------------------------------- |
+| none yet               | `proposed`  | is refused                                     |
+| endorsed               | `draft`     | sends it, with the note                        |
+| dismissed, shared      | `draft`     | sends it, with the note, asking for a view     |
+| dismissed              | `dismissed` | leaves it out                                  |
+
+`proposed` and `dismissed` are two statuses beside `draft`, `open`, and
+`resolved`.
+Answering records `endorsed_at` or `dismissed_at` (and `shared`), and adds the
+note, when there is one, as the reviewer's reply; a pass sends the note with the
+proposal.
+Nothing is removed: a dismissed proposal stays in the review, and reopening it
+proposes it again.
+The delegate's text can't be edited or withdrawn before a pass sends it, and a
+proposal takes no other reply and can't be resolved while it waits.
+
+A proposal can reply in an open thread instead of opening one: the delegate
+answers the assistant's reply to an earlier finding where the assistant gave
+it.
+It carries `reply_to`, the thread's comment, sits on that comment's anchor, and
+is answered as any proposal is.
+The pass that sends it moves it into that thread as a reply by the delegate,
+keeping its `proposal` record and the number it had, followed by the reviewer's
+note, and sends the thread in its place; a resolved thread opens again.
+The proposal's number is retired, and naming it says the thread it went to.
+In the pass's message the reply reads `#### Reply by rfd's delegated review,
+endorsed by the reviewer`, and the note under it `#### The reviewer's note`.
+
+`Review::submit` refuses a pass while any proposal waits, `--only` included,
+naming how many.
+A delegated review may start while proposals from another one wait: running
+`rfd` and then `security`, and triaging both, is the expected use.
+
+Proposals are anchored to the version the delegated review started with, not to
+the working tree when the tool is called, so the line numbers the delegate read
+in its prompt stay valid even if the reviewer saves the file during the run.
+
+### The delegate's conversation
+
+A delegated review never runs in the conversation the review's passes run in:
+reviewer instructions would enter the author's context, and the author would
+read the delegate's reasoning.
+Each profile gets one conversation per review, created on its first run (`query`
+with `new = true`, titled `Review R-1h4k2m9: <title> (rfd)`) and reused on later
+runs, so the delegate knows what it proposed before.
+A run's turn writes no files, so ending one records no new version.
+`delegates` maps each profile to its conversation.
+
+Every run sends the profile's `cfg`, after the plugin options a pass already
+forwards (`assistant`, `max_chars`, `dir`).
+On an existing conversation the host records only the difference as a config
+delta, so an unchanged profile records nothing, and a setting a profile adds or
+changes reaches the conversation on its next run.
+A setting a profile removes stays in its conversation until negative config
+deltas ([RFD 070]) can record the removal.
+
+### The run's message
+
+The first run in a delegate's conversation carries each file whole, with line
+numbers, and every comment and thread the review holds, drafts and proposals
+from other runs included, so the delegate doesn't repeat what is there:
+
+````markdown
+# Review R-1h4k2m9, delegated review 1 (rfd)
+
+Focus on the Security section.
+
+## docs/rfd/143-delegated-review.md (version 3)
+
+```
+ 1 | # RFD 143: Delegated Review
+[...]
+```
+
+## Comments
+
+### R-1h4k2m9#2 at 143-delegated-review.md:12-14, draft
+
+> - **Status**: Draft
+
+The date is wrong.
+````
+
+A later run in the same conversation carries the diff since that conversation's
+last run, then how the reviewer answered its proposals (waiting, endorsed,
+dismissed, shared, sent).
+Every run carries every comment and its whole thread as it reads now, the
+delegate's own proposals included with the reviewer's notes and the assistant's
+replies: a thread changes in place, which a list of what is new since the last
+run would miss.
+That is how the delegate learns which of its findings the reviewer dismissed and
+why, and what the reviewer and the assistant made of the rest.
+
+A comment a delegated review proposed says so in its heading, in a pass's
+message as in a delegated review's, with the reviewer's answer: `R-1h4k2m9#4 at
+docs/a.md:42:5-42:31, by rfd's delegated review, endorsed by the reviewer`, or
+`dismissed by the reviewer, who asks for your view on the dismissal`.
+In a pass's message the reviewer's note follows under `The reviewer's note`, so
+the assistant reads who wrote the point and who stood behind it, as a commit's
+author and committer read apart.
+`review.toml` tells the assistant that the reviewer stands behind the problem an
+endorsed comment names, not necessarily the fix it proposes, which the assistant
+weighs as one option among its own; and that a shared dismissal asks only for
+its view, `decline` when it agrees and `ask` when it thinks the delegate had a
+point, with no change to the files.
+
+The instructions live in configuration, as a pass's do.
+`jp review init DIR` writes `delegate.toml` beside `review.toml`: a system
+prompt section saying the delegate reviews on the reviewer's behalf, proposes
+with `review_propose`, edits no files, and ends with a short summary, and the
+tool settings that enable the three tools below.
+The section also tells the delegate that a persona's layout for a written review
+(headings, numbered sections) gives way to one proposal per finding, while its
+judgement of what to look for stands; when the persona sorts findings into
+kinds, the kind opens the proposal's body.
+A profile names it in its `cfg` beside a persona.
+
+### Tools
+
+**`review_propose`** writes a proposal:
+
+| Parameter    | Type             | Meaning                                                                |
+| ------------ | ---------------- | ---------------------------------------------------------------------- |
+| `review`     | string           | The review, `R-1h4k2m9`.                                               |
+| `path`       | string, optional | Tracked file; the review as a whole when left out.                     |
+| `lines`      | string, optional | Line or lines, `42` or `42-45`, in the version the run started with.   |
+| `quote`      | string, optional | Text occurring once in `lines`, to narrow the proposal to it.          |
+| `body`       | string           | Markdown.                                                              |
+| `suggestion` | string, optional | Replacement text for the range, which makes the proposal a suggestion. |
+| `comment`    | string, optional | A comment, `R-1h4k2m9#4`, to reply in; then no place or suggestion.    |
+
+It is accepted only from the conversation of the delegated review running on the
+review, and holds bodies to `delegate.max_chars` (2000 by default), since a
+finding with its reasoning runs longer than a reply.
+
+**`review_show`** returns the review's comments and threads, its passes and
+delegated reviews with their outcomes and closing messages, and its versions;
+given `comment`, one thread in full.
+Called from the conversation the passes run in, it returns only what passes
+sent: no proposals waiting or dismissed, no unsent drafts or draft replies, and
+no delegated reviews.
+The author reads a delegate's comment when a pass sends it, and never one the
+reviewer dismissed without sharing it.
+The delegate's conversation, the CLI, and the browser read the review whole.
+
+**`review_diff`** returns the unified diff between two versions, or across a
+pass, for the review's files or one of them, as `jp review diff` prints it.
+
+The two read tools are accepted from the review's conversation and from its
+delegates' conversations, so the author's passes can use them too: `review.toml`
+enables them beside the pass tools.
+They are thin wrappers over `view` and `cmd::diff`.
+The profile's persona adds whatever else the delegate reads with, such as the
+file and git reading tools `personas/rfd-reviewer` enables.
+
+`jp review tools init DIR` writes the three new definitions with the existing
+three, each off unless a configuration turns it on.
+`review_comment` is unchanged: it opens the assistant's comment, which a
+proposal is not, and keeping the two apart lets configuration give each side
+only its own tool.
+
+### Configuration
+
+```toml
+[plugins.command.review.options.delegate]
+# The profile `jp review delegate` and the browser pick when none is named.
+default = "rfd"
+
+# Maximum characters in a proposal's body. 2000 by default.
+max_chars = 2000
+
+[plugins.command.review.options.delegate.profiles.rfd]
+label = "RFD review"
+cfg = ["personas/rfd-reviewer", "review/delegate"]
+
+[plugins.command.review.options.delegate.profiles.security]
+label = "Security"
+cfg = ["personas/security-reviewer", "review/delegate"]
+```
+
+A profile's `cfg` sets the model as any configuration does.
+`default` names a configured profile, and an unnamed delegated review runs under
+it, or under the only profile when there is one.
+The browser and the CLI name a profile, never configurations: a request to the
+server choosing what a turn runs under would run whatever any caller reaching
+the port asked for, the rule `api::pass_request` applies to passes.
+With no profile configured, **Review with…** is not shown and `jp review
+delegate` says how to add one.
+
+### HTTP API
+
+| Endpoint                                                | Description                                                                         |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `POST /api/reviews/{id}/delegations`                    | Start a delegated review: `{ "profile": "rfd", "message": "…" }`, both optional.    |
+| `POST /api/reviews/{id}/stop`                           | Gains `delegation`, beside `pass`, naming what to stop; answers with its `kind`.    |
+| `POST /api/reviews/{id}/comments/{n}/endorse`           | Endorse a proposal: `{ "note": "…" }`, optional.                                    |
+| `POST /api/reviews/{id}/comments/{n}/dismiss`           | Dismiss a proposal: `{ "note": "…", "share": true }`, both optional.                |
+| `POST /api/reviews/{id}/proposals/endorse`, `/dismiss`  | Endorse, or dismiss without sharing, the proposals the body lists, or every one.    |
+
+`GET /api/reviews/{id}` reports a running delegated review the way it reports a
+running pass (`running` gains `kind`), lists delegated reviews beside passes,
+gives each proposal its `proposal` record, and lists the configured profiles by
+name and label.
+`POST /api/reviews/{id}/comments/{n}/reopen` proposes a dismissed proposal
+again.
+The bulk endpoints take the same `note` and `share` as the single ones.
+
+### Surfaces
+
+Each operation is offered wherever its side of the review works: the reviewer's
+in the CLI and the browser, the assistant's and the delegate's in their tools.
+A cell left empty says why.
+
+| Operation                                 | CLI                                | Browser                          | Tools                                   |
+| ----------------------------------------- | ---------------------------------- | -------------------------------- | --------------------------------------- |
+| List profiles                             | `profiles`                         | the picker                       | none: only the reviewer starts a run    |
+| Start a delegated review                  | `delegate`                         | **Review with…**                 | none: a tool call can't start a turn    |
+| Stop one                                  | Ctrl-C where it runs               | **Stop**, where the server ran   | none: as passes                         |
+| Propose, or reply in a thread             | none: the delegate's               | none: the delegate's             | `review_propose`                        |
+| Endorse or dismiss, with a note, sharing  | `endorse`, `dismiss -m`, `--share` | card, composer                   | none: the reviewer's answer             |
+| The same in bulk                          | `--all`                            | **Endorse all**, **Dismiss all** | none: the reviewer's answer             |
+| Reopen a dismissal                        | `reopen`                           | **Reopen**                       | none: the reviewer's answer             |
+| Read delegated reviews and their messages | `show`                             | the panel                        | `review_show`, from the delegate's side |
+
+The reasons fall in two kinds.
+A tool call is a process of its own that the host closes after `init` ([RFD
+136]), so no tool starts or stops a turn.
+And the reviewer is the gate between a delegate's findings and the assistant
+that acts on them, so no tool answers a proposal: an assistant endorsing what
+its reviewer found would answer its own review.
+
+## Drawbacks
+
+- **Proposals block passes.** A reviewer who wants to send their own comments
+  first has to answer every proposal.
+  This is deliberate: a pass must not send text the reviewer hasn't read.
+- **The delegate's wording stands.** A reviewer who would phrase a finding
+  differently can't fix it in place; they add a note or write their own
+  comment, and the assistant reads both.
+- **The delegate's own reading tools see the working tree.** Its prompt and
+  `review_propose` use the run's starting version, but a file tool reading a
+  file the reviewer saved during the run sees the newer text.
+- **`review.json` grows** by a record per run and the history of every kept
+  proposal.
+
+## Alternatives
+
+- **A pass with a side.** [T-1r5ydxf] proposed recording on each pass which side
+  its turn writes for.
+  Every consumer of passes would branch on it: which pass carries files or a
+  diff, what a pass sends, which conversation binds the review, which pass
+  recorded a version.
+- **Plain drafts.** Writing findings straight as the reviewer's drafts is
+  simpler, but an unread finding and a checked one would look the same, and the
+  next pass would send both under the reviewer's name.
+- **Keep and discard.** Proposals kept as the reviewer's own drafts, editable,
+  or discarded and removed, came first.
+  A kept proposal read as the reviewer's own to the assistant, which weighed a
+  model's proposed fix as if the reviewer had chosen it; a discarded one left no
+  record the assistant or the delegate could argue with; and an edit hid what
+  the delegate had said.
+  Endorsing and dismissing keeps each voice apart and on the record.
+- **The delegate in the review's conversation.** Cheaper on tokens, since that
+  conversation holds the files, but it mixes the two sides' instructions and
+  lets the author read the reviewer's reasoning.
+- **One delegate conversation for all profiles.** Profiles differ in persona and
+  model, and a conversation pins its configuration, so each profile gets its
+  own.
+- **A role parameter on `review_comment`.** One tool for both sides cannot be
+  given to one side alone, and a proposal takes a suggestion where the
+  assistant's comment does not.
+- **Configurations named in the request.** Rejected for the reason passes reject
+  them; profiles give the same choice through configuration.
+
+## Non-Goals
+
+- **Delegates editing files.** A delegate proposes; the assistant edits during a
+  pass.
+- **Endorsing proposals automatically**, or sending a pass straight from a
+  delegated review.
+- **Running a pass and a delegated review at once.**
+- **Migrating `just rfd-review` and `just pr-review`.** Moving the recipes onto
+  delegated reviews is [T-1r5ydxf]'s work once this lands.
+
+## Risks and Open Questions
+
+- **Duplicate findings.** The delegate is told about every existing comment and
+  its own dismissed proposals, but nothing stops it proposing the same point
+  twice.
+  If this is common, a later change can reject a proposal on a range a waiting
+  proposal already covers.
+- **Prompt size.** Every run carries every thread, and the first run the files
+  too.
+  Reviews with long histories may need threads summarized, with `review_show`
+  for the detail.
+- **Persona fit.** `personas/rfd-reviewer` asks for an answer under numbered
+  headings.
+  `delegate.toml` tells the delegate to keep a persona's judgement and drop its
+  layout, which spares a variant of each persona; whether models follow that
+  over the persona's own instructions is found out in the first live runs, and a
+  persona variant is the fallback.
+
+## Implementation Plan
+
+### Phase 1: Engine and CLI
+
+Add delegated reviews and proposals to the model and store, the `proposed` and
+`dismissed` statuses, and the pass refusal; `jp review delegate`, `endorse`,
+and `dismiss`;
+`review_propose`, `review_show`, and `review_diff`; and `delegate.toml` in `jp
+review init`.
+After this phase the whole loop works from the terminal.
+Mergeable on its own.
+
+### Phase 2: Server
+
+The endpoints above, `kind` on `running`, profiles in the review detail, and
+stopping and shutting down delegated reviews the way passes are.
+Depends on Phase 1.
+
+### Phase 3: Browser UI
+
+**Review with…** and its composer, the running state and the disabled buttons,
+proposal highlights and cards with Endorse and Dismiss and their note, the bulk
+actions, and the reason **Send** is disabled.
+Depends on Phase 2.
+
+### Phase 4: Profiles for this workspace
+
+An `rfd` profile with a reviewer persona that files findings as proposals, in
+`.jp/config.toml`.
+Then [T-1r5ydxf] rewrites `just rfd-review` on it.
+Depends on Phase 1.
+
+## References
+
+- [RFD 070: Negative Config Deltas][RFD 070]
+- [RFD 136: Review Engine for Workspace Files][RFD 136]
+- [RFD 140: Browser Frontend for the Review Engine][RFD 140]
+- [RFD 141: Conversations Resolve from Their Stored Config][RFD 141]
+- [T-1r5ydxf: Run `just rfd-review` through the review engine][T-1r5ydxf]
+
+[RFD 136]: 136-review-engine-for-workspace-files.md
+[RFD 140]: 140-browser-frontend-for-the-review-engine.md
+[RFD 070]: 070-negative-config-deltas.md
+[RFD 141]: 141-conversations-resolve-from-their-stored-config.md
+[T-1r5ydxf]: ../ticket/1r5ydxf-run-just-rfd-review-through-the-review-engine.md

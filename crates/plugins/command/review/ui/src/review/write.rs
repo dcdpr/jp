@@ -2,9 +2,12 @@
 //! reader's hand in the file: the selection a comment is offered for, the
 //! passage or the link a click falls on, and the card a click picks.
 
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::Cell, iter, rc::Rc, time::Duration};
 
-use jp_review_api::{AnchorRequest, Comment, Draft as Drafted, Recorded, State, StopRequest};
+use jp_review_api::{
+    AnchorRequest, Comment, Draft as Drafted, Profile, Recorded, RunKind, Running, State,
+    StopRequest,
+};
 use leptos_dom::helpers::{TimeoutHandle, set_timeout, window_event_listener_untyped};
 use reactive_graph::{
     computed::Memo, effect::Effect, owner::on_cleanup, prelude::*, signal::RwSignal, spawn_local,
@@ -110,7 +113,28 @@ fn act(page: Page, action: Action, comment: &Comment) {
             page,
             Call::post_empty(client::reopen_comment_url(&id, number)),
         ),
+        // Opened rather than sent, for the note the reviewer may add.
+        Action::Endorse | Action::Dismiss => {
+            if let Some(draft) = Draft::answer(comment, action == Action::Endorse) {
+                page.picked.set(Some(number));
+                page.compose().open(draft);
+            }
+        }
     }
+}
+
+/// Open the composer that endorses the proposals `numbers`, the ones the page
+/// lists, or dismisses them when `endorse` is `false`, for the note the
+/// reviewer may add to each.
+///
+/// Named rather than left to mean every one waiting, so a proposal the delegate
+/// wrote after the page last polled is left for the reader to see first.
+pub(super) fn settle(page: Page, endorse: bool, numbers: Vec<u32>) {
+    if numbers.is_empty() {
+        return;
+    }
+
+    page.compose().open(Draft::settle(numbers, endorse));
 }
 
 /// Make `call`, polling at once when the server took it, and saying why when it
@@ -205,8 +229,11 @@ pub(super) fn forget_read(page: Page) {
     write(page, Call::delete(client::unread_url(&id, &path)));
 }
 
-/// The top bar's control: sending the comments that wait to the assistant, or
-/// stopping the pass this server runs; and opening a closed review again.
+/// The top bar's controls: starting a delegated review and sending the comments
+/// that wait to the assistant, or stopping the pass or delegated review this
+/// server runs; and opening a closed review again.
+///
+/// While either runs, neither is started: the two hold the same lock.
 pub(super) fn controls(page: Page) -> impl RenderHtml {
     move || {
         if !writable(page) {
@@ -221,26 +248,11 @@ pub(super) fn controls(page: Page) -> impl RenderHtml {
         let running = page
             .status
             .with(|status| status.as_ref().and_then(|status| status.running.clone()));
-        let pending = page.review.with(|review| {
-            review
-                .as_ref()
-                .map_or(0, |review| actions::pending(&review.comments))
-        });
 
         Some(match running {
-            None => {
-                let (wide, narrow) = text::send(pending);
-                widget::action(
-                    Tone::Primary,
-                    widget::wide_or_narrow(wide, narrow),
-                    move || {
-                        page.compose().open(Draft::pass());
-                    },
-                )
-                .into_any()
-            }
+            None => (delegate(page), send(page)).into_any(),
             Some(running) if running.stoppable => widget::action(Tone::Plain, "Stop", move || {
-                stop(page, running.number);
+                stop(page, &running);
             })
             .into_any(),
             Some(_) => ().into_any(),
@@ -248,13 +260,116 @@ pub(super) fn controls(page: Page) -> impl RenderHtml {
     }
 }
 
-/// Stop pass `number`; the server stops nothing when another pass runs.
-fn stop(page: Page, number: u32) {
+/// The button that opens the composer of a pass message; disabled, saying why,
+/// while proposals wait to be kept or discarded.
+fn send(page: Page) -> AnyView {
+    let (pending, proposals) = page.review.with(|review| {
+        review.as_ref().map_or((0, 0), |review| {
+            (
+                actions::pending(&review.comments),
+                actions::proposals(&review.comments),
+            )
+        })
+    });
+    if proposals > 0 {
+        let (wide, narrow) = text::proposals_waiting(proposals);
+        return button()
+            .attr("type", "button")
+            .class(widget::button_class(Tone::Primary))
+            .attr("disabled", true)
+            .attr(
+                "title",
+                "Keep or discard the proposals before sending a pass.",
+            )
+            .child(widget::wide_or_narrow(wide, narrow))
+            .into_any();
+    }
+
+    let (wide, narrow) = text::send(pending);
+    widget::action(
+        Tone::Primary,
+        widget::wide_or_narrow(wide, narrow),
+        move || {
+            page.compose().open(Draft::pass());
+        },
+    )
+    .into_any()
+}
+
+/// What starts a delegated review: a button for the one profile configured, or
+/// a picker of several; nothing when none is.
+fn delegate(page: Page) -> Option<AnyView> {
+    let profiles: Vec<Profile> = page
+        .review
+        .with(|review| review.as_ref().map(|review| review.profiles.clone()))?;
+    let open = move |profile: &Profile| {
+        page.compose()
+            .open(Draft::delegate(profile.name.clone(), profile.label.clone()));
+    };
+
+    match profiles.as_slice() {
+        [] => None,
+        [only] => {
+            let only = only.clone();
+            let label = format!("Review with {}", only.label);
+            Some(
+                widget::action(
+                    Tone::Plain,
+                    widget::wide_or_narrow(label, "Review".to_owned()),
+                    move || open(&only),
+                )
+                .into_any(),
+            )
+        }
+        several => {
+            // The first choice names nothing, so picking any profile is a
+            // change the picker reports.
+            let choices = iter::once(widget::Choice {
+                value: String::new(),
+                label: "Review with…".to_owned(),
+                group: "",
+            })
+            .chain(several.iter().map(|profile| widget::Choice {
+                value: profile.name.clone(),
+                label: profile.label.clone(),
+                group: "Profiles",
+            }))
+            .collect();
+            let several = several.to_vec();
+            Some(
+                widget::picker(
+                    "Review with a profile",
+                    widget::Fit::Rigid,
+                    widget::wide_or_narrow("Review with…".to_owned(), "Review".to_owned()),
+                    String::new(),
+                    choices,
+                    move |name| {
+                        if let Some(profile) = several.iter().find(|found| found.name == name) {
+                            open(profile);
+                        }
+                    },
+                )
+                .into_any(),
+            )
+        }
+    }
+}
+
+/// Stop `running`; the server stops nothing when something else runs by then.
+fn stop(page: Page, running: &Running) {
     let id = page.compose().id.get_value();
-    write(
-        page,
-        Call::post(client::stop_url(&id), &StopRequest { pass: Some(number) }),
-    );
+    let request = match running.kind {
+        RunKind::Pass => StopRequest {
+            pass: Some(running.number),
+            delegation: None,
+        },
+        RunKind::Delegation => StopRequest {
+            pass: None,
+            delegation: Some(running.number),
+        },
+    };
+
+    write(page, Call::post(client::stop_url(&id), &request));
 }
 
 /// The button that starts a comment on no passage of the file, in a review that

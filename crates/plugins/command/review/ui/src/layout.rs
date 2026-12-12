@@ -37,6 +37,9 @@ use crate::{
     composer::{Kind, Target},
 };
 
+/// The highlight drawn over the text of proposals waiting to be kept.
+pub const PROPOSED: &str = "jp-proposed";
+
 /// The highlight drawn over the text of draft comments.
 pub const DRAFT: &str = "jp-draft";
 
@@ -65,8 +68,8 @@ pub const FOCUS: &str = "jp-focus";
 
 /// Every highlight the UI draws, a later one over an earlier one where two
 /// cover the same text.
-pub const HIGHLIGHTS: [&str; 8] = [
-    RESOLVED, APPROVED, REPLACED, OPEN, DRAFT, CHANGED, PENDING, FOCUS,
+pub const HIGHLIGHTS: [&str; 9] = [
+    RESOLVED, APPROVED, REPLACED, OPEN, PROPOSED, DRAFT, CHANGED, PENDING, FOCUS,
 ];
 
 /// Whether `comment` shows on the page of `file`: it is on the review as a
@@ -143,14 +146,19 @@ pub fn changed_elsewhere<'a>(comment: &Comment, change: &'a ChangeSite) -> Optio
     (comment.anchor.path.as_deref() != Some(path)).then_some(path)
 }
 
+/// Whether a comment at `status` is closed: resolved, or a proposal the
+/// reviewer dismissed, which the page shows only when asked to.
+fn closed(status: Status) -> bool {
+    matches!(status, Status::Resolved | Status::Dismissed)
+}
+
 /// The comments the panel lists on the page of `file`, by their index in
-/// `comments`, in the order it lists them; those resolved only when `resolved`
+/// `comments`, in the order it lists them; those closed only when `resolved`
 /// says so.
 #[must_use]
 pub fn order(comments: &[Comment], file: &str, resolved: bool) -> Vec<usize> {
-    let listed = |comment: &Comment| {
-        on_page(comment, file) && (resolved || comment.status != Status::Resolved)
-    };
+    let listed =
+        |comment: &Comment| on_page(comment, file) && (resolved || !closed(comment.status));
     let mut general = vec![];
     let mut ranged = vec![];
     for (index, comment) in comments.iter().enumerate().filter(|(_, c)| listed(c)) {
@@ -167,22 +175,23 @@ pub fn order(comments: &[Comment], file: &str, resolved: bool) -> Vec<usize> {
         .collect()
 }
 
-/// How many resolved comments the page of `file` lists when asked to.
+/// How many closed comments, resolved or dismissed, the page of `file` lists
+/// when asked to.
 #[must_use]
 pub fn resolved(comments: &[Comment], file: &str) -> usize {
     comments
         .iter()
-        .filter(|comment| on_page(comment, file) && comment.status == Status::Resolved)
+        .filter(|comment| on_page(comment, file) && closed(comment.status))
         .count()
 }
 
 /// The passage of each comment highlighted in `file`, with the comment's
-/// number; those resolved only when `resolved` says so.
+/// number; those closed only when `resolved` says so.
 #[must_use]
 pub fn passages(comments: &[Comment], file: &str, resolved: bool) -> Vec<(u32, [usize; 2])> {
     comments
         .iter()
-        .filter(|comment| resolved || comment.status != Status::Resolved)
+        .filter(|comment| resolved || !closed(comment.status))
         .filter_map(|comment| Some((actions::number(comment)?, passage(comment, file)?)))
         .collect()
 }
@@ -335,8 +344,9 @@ pub fn inline(
                 },
         }) => (path == file && *version == shown).then_some(Inline::Composer(*bytes)),
         Some(Kind::Edit { number, .. }) => passage_of(*number).map(Inline::Composer),
-        Some(Kind::Reply { number }) => thread(*number, true),
-        Some(Kind::Comment { .. } | Kind::Pass) | None => thread(picked?, false),
+        Some(Kind::Reply { number } | Kind::Answer { number, .. }) => thread(*number, true),
+        Some(Kind::Comment { .. } | Kind::Settle { .. } | Kind::Pass | Kind::Delegate { .. })
+        | None => thread(picked?, false),
     }
 }
 
@@ -368,8 +378,12 @@ pub fn site(kind: &Kind, in_file: bool, wide: bool) -> Site {
     match kind {
         _ if in_file => Site::File,
         _ if !wide => Site::Sheet,
-        Kind::Pass => Site::Send,
-        Kind::Comment { .. } | Kind::Edit { .. } | Kind::Reply { .. } => Site::Comments,
+        Kind::Pass | Kind::Delegate { .. } => Site::Send,
+        Kind::Comment { .. }
+        | Kind::Edit { .. }
+        | Kind::Reply { .. }
+        | Kind::Answer { .. }
+        | Kind::Settle { .. } => Site::Comments,
     }
 }
 
@@ -438,24 +452,38 @@ pub fn highlights(
         .filter_map(|comment| {
             let bytes = passage(comment, file)?;
             let name = match comment.status {
-                Status::Resolved if !resolved => return None,
+                status if closed(status) && !resolved => return None,
                 _ if replacement(comment, file).is_some() => REPLACED,
+                Status::Proposed => PROPOSED,
                 Status::Draft => DRAFT,
                 Status::Open => OPEN,
-                Status::Resolved => RESOLVED,
+                Status::Resolved | Status::Dismissed => RESOLVED,
             };
             Some((name, bytes))
         })
         .collect()
 }
 
-/// How many comments on `file` are not resolved, for where the file is picked.
+/// The proposals listed on the page of `file`, by number, in the order the
+/// comments are listed: what endorsing or dismissing them all acts on, so a
+/// proposal the reader hasn't been shown is left as it is.
+#[must_use]
+pub fn proposals(comments: &[Comment], file: &str) -> Vec<u32> {
+    order(comments, file, false)
+        .into_iter()
+        .map(|index| &comments[index])
+        .filter(|comment| comment.status == Status::Proposed)
+        .filter_map(actions::number)
+        .collect()
+}
+
+/// How many comments on `file` are not closed, for where the file is picked.
 #[must_use]
 pub fn unresolved(comments: &[Comment], file: &str) -> usize {
     comments
         .iter()
         .filter(|comment| comment.anchor.path.as_deref() == Some(file))
-        .filter(|comment| comment.status != Status::Resolved)
+        .filter(|comment| !closed(comment.status))
         .count()
 }
 

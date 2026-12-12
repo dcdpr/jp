@@ -26,6 +26,13 @@ pub enum Action {
 
     /// Open a resolved comment again.
     Reopen,
+
+    /// Endorse a delegated review's proposal, with an optional note, for the
+    /// next pass to send.
+    Endorse,
+
+    /// Dismiss a delegated review's proposal, with an optional note.
+    Dismiss,
 }
 
 impl Action {
@@ -40,20 +47,28 @@ impl Action {
             Self::WithdrawReply => "Withdraw reply",
             Self::Resolve => "Resolve",
             Self::Reopen => "Reopen",
+            Self::Endorse => "Endorse",
+            Self::Dismiss => "Dismiss",
         }
     }
 }
 
-/// What a card offers to do with `comment`: edit or withdraw a draft; reply, or
-/// edit or withdraw the draft reply, on a sent one, and resolve it; and open a
-/// resolved one again.
+/// What a card offers to do with `comment`: endorse or dismiss a proposal; edit
+/// or withdraw a draft of the reviewer's own; reply, or edit or withdraw the
+/// draft reply, on a sent one, and resolve it; and open a resolved or dismissed
+/// one again.
+///
+/// A delegated review's comment the reviewer answered waits for the next pass
+/// as written: its text isn't the reviewer's to change.
 #[must_use]
 pub fn actions(comment: &Comment) -> Vec<Action> {
     match (comment.status, comment.draft_reply.is_some()) {
+        (Status::Proposed, _) => vec![Action::Endorse, Action::Dismiss],
+        (Status::Draft, _) if comment.proposal.is_some() => vec![],
         (Status::Draft, _) => vec![Action::Edit, Action::Withdraw],
         (Status::Open, false) => vec![Action::Reply, Action::Resolve],
         (Status::Open, true) => vec![Action::EditReply, Action::WithdrawReply, Action::Resolve],
-        (Status::Resolved, _) => vec![Action::Reopen],
+        (Status::Resolved | Status::Dismissed, _) => vec![Action::Reopen],
     }
 }
 
@@ -73,7 +88,7 @@ pub fn awaits_assistant(comment: &Comment) -> bool {
         .map_or(comment.role, |reply| reply.role);
 
     match comment.status {
-        Status::Resolved => false,
+        Status::Resolved | Status::Proposed | Status::Dismissed => false,
         Status::Draft => true,
         Status::Open => comment.draft_reply.is_some() || last == Role::Reviewer,
     }
@@ -85,6 +100,16 @@ pub fn pending(comments: &[Comment]) -> usize {
     comments
         .iter()
         .filter(|comment| awaits_assistant(comment))
+        .count()
+}
+
+/// How many of `comments` are proposals waiting to be endorsed or dismissed,
+/// which hold the next pass back.
+#[must_use]
+pub fn proposals(comments: &[Comment]) -> usize {
+    comments
+        .iter()
+        .filter(|comment| comment.status == Status::Proposed)
         .count()
 }
 
