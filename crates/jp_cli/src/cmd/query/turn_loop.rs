@@ -47,6 +47,7 @@ use tracing::{debug, info, warn};
 
 use super::{
     PendingStreamTrim,
+    draft::ReplyDraft,
     interrupt::{
         InterruptAction, LoopAction, StreamingInterruptResult, TurnInterrupts,
         apply_streaming_interrupt, handle_llm_event, handle_streaming_interrupt, reply_edit_mode,
@@ -195,6 +196,8 @@ fn event_keeps_waiting_indicator(event: &StreamingLoopEvent) -> bool {
 ///
 /// Returns how the turn ended ([`TurnEnding`]).
 ///
+/// A reply the user backs out of with `Esc` is saved to `reply_draft`.
+///
 /// # Errors
 ///
 /// Returns an error if:
@@ -222,6 +225,7 @@ pub(super) async fn run_turn_loop(
     pending_trim: PendingStreamTrim,
     turn_interrupt: TurnInterrupt,
     interrupts: TurnInterrupts,
+    reply_draft: ReplyDraft,
 ) -> Result<TurnEnding, Error> {
     let result = drive_turn(
         provider,
@@ -242,6 +246,7 @@ pub(super) async fn run_turn_loop(
         pending_trim,
         turn_interrupt,
         interrupts,
+        reply_draft,
     )
     .await;
 
@@ -274,6 +279,7 @@ async fn drive_turn(
     pending_trim: PendingStreamTrim,
     mut turn_interrupt: TurnInterrupt,
     mut interrupts: TurnInterrupts,
+    reply_draft: ReplyDraft,
 ) -> Result<TurnEnding, Error> {
     // The turn-level interrupt handler (RFD 045) is the outermost handler scope
     // within the turn: it owns the gaps between phases (persistence, thread
@@ -591,6 +597,7 @@ async fn drive_turn(
                                     prompt_backend.as_ref(),
                                     build_editor_backend(&cfg.editor, &printer),
                                     reply_edit_mode(cfg.editor.inline.edit_mode),
+                                    reply_draft.clone(),
                                     &cfg.interrupt.streaming,
                                     !llm_alive,
                                 )
@@ -760,6 +767,7 @@ async fn drive_turn(
                                                     prompt_backend.as_ref(),
                                                     build_editor_backend(&cfg.editor, &printer),
                                                     reply_edit_mode(cfg.editor.inline.edit_mode),
+                                                    reply_draft.clone(),
                                                     &cfg.interrupt.streaming,
                                                     true,
                                                 )
@@ -1111,6 +1119,7 @@ async fn drive_turn(
                     backend: prompt_backend.as_ref(),
                     editor: build_editor_backend(&cfg.editor, &printer),
                     edit_mode: reply_edit_mode(cfg.editor.inline.edit_mode),
+                    reply_draft: reply_draft.clone(),
                 };
                 let execution_result = tool_coordinator
                     .finish(&mut host, signals, &mut interrupt_ui, &mut interrupts)

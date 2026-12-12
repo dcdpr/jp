@@ -5,7 +5,7 @@
 
 use std::{
     collections::VecDeque,
-    fmt,
+    fmt, fs,
     io::Write,
     sync::{
         Arc, Mutex,
@@ -76,6 +76,7 @@ use crate::{
     access::approvals::ApprovalStore,
     cmd::query::{
         stream::retry::MAX_CONSECUTIVE_REBUILDS,
+        tests::test_support::InterruptedPrompts,
         tool::{
             ToolCoordinator,
             executor::{
@@ -403,6 +404,7 @@ async fn run_rejected_turn(
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         ),
     ))
     .await
@@ -791,6 +793,7 @@ async fn a_client_reply_continues_the_running_turn() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             interrupts,
+            ReplyDraft::none(),
         )
         .await;
 
@@ -909,6 +912,7 @@ async fn a_client_stop_ends_the_turn_mid_stream() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             interrupts,
+            ReplyDraft::none(),
         )
         .await;
 
@@ -998,6 +1002,7 @@ async fn a_client_abort_ends_the_turn_mid_stream() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             interrupts,
+            ReplyDraft::none(),
         )
         .await;
 
@@ -1109,6 +1114,7 @@ async fn a_client_abort_during_retry_backoff_ends_the_turn_as_aborted() {
             PendingStreamTrim::default(),
             turn_interrupt,
             interrupts,
+            ReplyDraft::none(),
         )
         .await;
 
@@ -1191,6 +1197,7 @@ async fn an_interrupt_abort_during_streaming_ends_the_turn_as_aborted() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -1247,6 +1254,7 @@ async fn a_client_stop_taken_between_phases_ends_the_turn_as_stopped() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         interrupts,
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -1318,6 +1326,7 @@ async fn a_turn_that_offers_a_tool_sends_only_the_configured_sections() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         interrupts,
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -1378,6 +1387,7 @@ async fn a_client_abort_taken_between_phases_ends_the_turn_as_aborted() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         interrupts,
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -1546,6 +1556,7 @@ async fn two_client_replies_during_a_tool_both_reach_the_conversation() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             interrupts,
+            ReplyDraft::none(),
         )
         .await;
 
@@ -1661,6 +1672,7 @@ async fn test_interrupt_stop_during_streaming_persists_content() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -1682,6 +1694,105 @@ async fn test_interrupt_stop_during_streaming_persists_content() {
             content.contains("The answer is 4."),
             "Persisted events should contain the interrupted partial content.\nFile \
              contents:\n{content}"
+        );
+    }))
+    .await;
+
+    assert!(test_result.is_ok(), "Test timed out after 10 seconds");
+}
+
+/// A reply the user backs out of with `Esc` during a turn is saved as the
+/// conversation's query draft.
+#[tokio::test]
+async fn a_reply_backed_out_of_while_streaming_is_saved_as_the_query_draft() {
+    let test_result = Box::pin(timeout(Duration::from_secs(10), async {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+
+        let config = AppConfig::new_test();
+        // The query draft is kept in user-local storage only.
+        let store = Arc::new(
+            FsStorageBackend::new(&root.join(".jp"))
+                .unwrap()
+                .with_user_storage(&root.join("user"), None, "abc")
+                .unwrap(),
+        );
+        let mut workspace = Workspace::in_memory(root).with_backend(store.clone());
+
+        let lock = workspace
+            .create_and_lock_conversation(Conversation::default(), config.clone().into(), None)
+            .unwrap();
+        let conv_id = lock.id();
+
+        // The stream commits partial content, then stalls until interrupted.
+        let stalled = Arc::new(Notify::new());
+        let provider: Arc<dyn DynProvider> = Arc::new(
+            StallingMockProvider::with_message("The answer is 4.").notify_when_stalled(&stalled),
+        );
+        let model = provider
+            .model_details(&"test-model".parse().unwrap())
+            .await
+            .unwrap();
+
+        let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
+        let printer = Arc::new(printer);
+        let (router, signals) = test_router();
+        let router = Arc::new(router);
+
+        // `r` opens the reply, Esc backs out of it with text typed, and `s` on
+        // the menu that comes back ends the turn.
+        let backend = MockPromptBackend::new()
+            .with_inline_responses(['r', 's'])
+            .with_reply_outcomes([ReplyOutcome::Back {
+                current_text: "actually, show the working".into(),
+            }]);
+
+        // Press Ctrl-C once the stream has stalled, when the streaming loop's
+        // interrupt handler is registered.
+        let signal_handle = tokio::spawn({
+            let stalled = Arc::clone(&stalled);
+            async move {
+                stalled.notified().await;
+                signals.interrupt().await;
+            }
+        });
+
+        let result = run_turn_loop(
+            Arc::clone(&provider),
+            &model,
+            &config,
+            &router,
+            Utf8Path::new("/tmp"),
+            InvocationContext::default(),
+            false, // interactive
+            &[],   // attachments
+            &lock,
+            ToolChoice::Auto,
+            &[], // tools
+            printer.clone(),
+            Arc::new(backend),
+            ToolCoordinator::new(config.conversation.tools.clone(), empty_executor_source()),
+            ChatRequest::from("What is 2+2?"),
+            PendingStreamTrim::default(),
+            router.turn_interrupt(),
+            TurnInterrupts::none(),
+            // No draft existed when the request was sent.
+            ReplyDraft::new(Some(store.clone()), conv_id, None),
+        )
+        .await;
+
+        signal_handle.await.unwrap();
+
+        let ending = result.expect("Turn loop should complete");
+        assert_eq!(ending, TurnEnding::Stopped);
+
+        let draft = store
+            .find_user_local_conversation_dir(&conv_id)
+            .expect("the conversation has a user-local directory")
+            .join("QUERY_MESSAGE.md");
+        assert_eq!(
+            fs::read_to_string(draft).unwrap(),
+            "actually, show the working"
         );
     }))
     .await;
@@ -1761,6 +1872,7 @@ async fn a_completed_block_is_persisted_before_the_turn_ends() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -1844,6 +1956,7 @@ async fn a_refusal_takes_back_content_it_had_persisted() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -1855,7 +1968,7 @@ async fn a_refusal_takes_back_content_it_had_persisted() {
     );
 }
 
-/// Cancelling the streaming interrupt menu (a second Ctrl-C) escalates: the
+/// Cancelling the streaming interrupt menu with a second Ctrl-C escalates: the
 /// partial content is committed, a graceful shutdown begins, and the turn ends
 /// with the interrupt error.
 #[tokio::test(flavor = "multi_thread")]
@@ -1893,9 +2006,8 @@ async fn test_streaming_interrupt_menu_cancel_escalates() {
         let (router, signals) = test_router();
         let router = Arc::new(router);
 
-        // No pre-loaded prompt responses: opening the interrupt menu and
-        // cancelling it (as a second Ctrl-C would) escalates.
-        let backend = MockPromptBackend::new();
+        // The interrupt menu opens and is cancelled with a second Ctrl-C.
+        let backend = InterruptedPrompts;
 
         // Press Ctrl-C once the stream has stalled: the notification fires on
         // the first poll of the stream's pending tail, from inside the
@@ -1930,6 +2042,7 @@ async fn test_streaming_interrupt_menu_cancel_escalates() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -2013,6 +2126,7 @@ async fn test_normal_completion_persists_content() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -2105,6 +2219,7 @@ async fn an_interrupt_before_the_first_phase_appends_nothing() {
         PendingStreamTrim::default(),
         turn_interrupt,
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -2174,6 +2289,7 @@ async fn premature_stream_end_without_finished_returns_error() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         ),
     )
     .await
@@ -2237,6 +2353,7 @@ async fn premature_stream_end_exhausts_retry_budget() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         ),
     )
     .await
@@ -2316,6 +2433,7 @@ async fn output_ceiling_ends_turn_without_re_requesting() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         ),
     )
     .await
@@ -2420,6 +2538,7 @@ async fn orphan_tool_call_is_sanitized_before_provider_request() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -2504,6 +2623,7 @@ async fn test_tool_call_cycle_completes_with_followup() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await;
 
@@ -2745,9 +2865,8 @@ async fn test_tool_interrupt_menu_cancel_escalates() {
         let (router, signals) = test_router();
         let router = Arc::new(router);
 
-        // No pre-loaded prompt responses: opening the interrupt menu and
-        // cancelling it (as a second Ctrl-C would) escalates.
-        let backend = MockPromptBackend::new();
+        // The interrupt menu opens and is cancelled with a second Ctrl-C.
+        let backend = InterruptedPrompts;
 
         // The tool runs until the escalation cancels it, and signals
         // `tool_started` once it is executing.
@@ -2789,6 +2908,7 @@ async fn test_tool_interrupt_menu_cancel_escalates() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -2940,6 +3060,7 @@ async fn test_tool_stop_on_interrupt_commits_responses_without_follow_up() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -3048,6 +3169,7 @@ async fn a_lost_connection_ends_the_turn_with_an_error() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         ),
     )
     .await
@@ -3191,6 +3313,7 @@ async fn test_interrupt_during_tool_prompt_completes_turn_early() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -3302,6 +3425,7 @@ async fn test_multiple_tool_calls_in_sequence() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await;
 
@@ -3392,6 +3516,7 @@ async fn test_empty_tool_response_continues_cycle() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await;
 
@@ -3539,6 +3664,7 @@ async fn test_tool_restart_on_interrupt() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -3663,6 +3789,7 @@ async fn test_merged_stream_exits_after_tool_response() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -3794,6 +3921,7 @@ async fn test_tool_call_with_run_mode_ask_approves() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -3999,6 +4127,7 @@ async fn run_turn_with_tool_output(
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await;
     assert!(result.is_ok(), "Turn loop should complete: {result:?}");
@@ -4211,6 +4340,7 @@ async fn test_tool_call_with_run_mode_ask_skips() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -4368,6 +4498,7 @@ async fn test_permission_prompt_follows_interactive_not_is_tty() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -4494,6 +4625,7 @@ async fn test_tool_call_with_run_mode_allow() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -4645,6 +4777,7 @@ async fn test_tool_call_with_run_mode_skip() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -4853,6 +4986,7 @@ async fn test_multiple_tools_with_different_run_modes() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -5004,6 +5138,7 @@ async fn test_tool_call_returns_error() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -5246,6 +5381,7 @@ async fn test_waiting_indicator_shows_during_delay() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -5346,6 +5482,7 @@ async fn test_waiting_indicator_survives_keep_alive_and_shows_status() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -5460,6 +5597,7 @@ async fn test_waiting_indicator_cleared_before_retry_notice() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -5547,6 +5685,7 @@ async fn test_waiting_indicator_not_shown_when_disabled() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -5626,6 +5765,7 @@ async fn test_waiting_indicator_not_shown_for_non_tty() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -5706,6 +5846,7 @@ async fn test_waiting_indicator_follows_stderr_not_stdout() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -5890,6 +6031,7 @@ async fn test_multi_part_tool_call_shows_preparing_spinner() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -5977,6 +6119,7 @@ async fn test_turn_start_event_is_emitted() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -6036,6 +6179,7 @@ async fn test_turn_start_index_increments_across_turns() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -6072,6 +6216,7 @@ async fn test_turn_start_index_increments_across_turns() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -6164,6 +6309,7 @@ async fn test_markdown_flushed_before_tool_header() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -6354,6 +6500,7 @@ async fn test_parallel_tool_calls_rendered_atomically() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -6515,6 +6662,7 @@ async fn test_single_tool_call_rendered_with_args() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -6675,6 +6823,7 @@ async fn fan_out_turn(tool: Value, arguments: &Value) -> FanOutTurn {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -7036,6 +7185,7 @@ async fn a_running_tools_stderr_reaches_the_progress_window() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -7133,6 +7283,7 @@ async fn parallel_tools_label_their_window_rows() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -7258,6 +7409,7 @@ async fn a_tool_result_survives_a_live_window() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -7373,6 +7525,7 @@ async fn a_sink_survives_the_re_spawn_an_answer_triggers() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -7509,6 +7662,7 @@ async fn a_tool_can_opt_out_of_the_progress_window() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -7723,6 +7877,7 @@ async fn a_tool_prompt_hides_the_window_and_restores_it() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -7840,6 +7995,7 @@ impl PromptBackend for DiskObservingPromptBackend {
 /// prompt blocks, and its `InquiryResponse` is flushed before the tool finishes
 /// executing.
 #[tokio::test(flavor = "multi_thread")]
+#[expect(clippy::too_many_lines)]
 async fn a_question_for_the_user_is_on_disk_before_its_prompt_opens() {
     let test_result = Box::pin(timeout(Duration::from_secs(5), async {
         let tmp = tempdir().unwrap();
@@ -7930,6 +8086,7 @@ async fn a_question_for_the_user_is_on_disk_before_its_prompt_opens() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -8539,6 +8696,7 @@ async fn test_tool_with_single_inquiry() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -8667,6 +8825,7 @@ async fn test_secret_question_without_tty_fails_tool() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -8776,6 +8935,7 @@ async fn test_secret_question_with_assistant_target_fails_tool() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -8878,6 +9038,7 @@ async fn test_secret_prompter_answer_is_redacted() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -8984,6 +9145,7 @@ async fn test_secret_static_answer_is_redacted() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -9091,6 +9253,7 @@ async fn test_static_answer_records_answered_inquiry() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -9206,6 +9369,7 @@ async fn test_remembered_answer_cache_hit_records_new_inquiry_pair() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -9328,6 +9492,7 @@ async fn test_tool_with_multiple_inquiries() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -9482,6 +9647,7 @@ async fn test_parallel_tools_one_with_inquiry() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -9620,6 +9786,7 @@ async fn test_parallel_tools_both_with_inquiries() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -9769,6 +9936,7 @@ async fn test_retry_counter_resets_on_successful_event() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -9900,6 +10068,7 @@ async fn test_unavailable_tool_before_approved_does_not_panic() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -10010,6 +10179,7 @@ async fn test_inquiry_failure_marks_tool_as_error() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -10110,6 +10280,7 @@ async fn test_live_header_uses_configured_model_id_not_provider_returned() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -10227,6 +10398,7 @@ async fn reasoning_before_a_tool_call_shades_the_tool_chrome() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -10353,6 +10525,7 @@ async fn a_tool_that_does_not_join_reasoning_renders_unshaded_live() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();
@@ -10484,6 +10657,7 @@ async fn test_rebuild_cap_stops_a_provider_that_keeps_requesting_rebuilds() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await;
 
@@ -10576,6 +10750,7 @@ async fn test_refused_rebuild_clears_the_retry_line() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 
@@ -10660,6 +10835,7 @@ async fn test_refused_rebuild_persists_streamed_content() {
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await;
 
@@ -10764,6 +10940,7 @@ async fn http_tool_cycle_persists_inquiry_and_response_before_followup() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -10887,6 +11064,7 @@ async fn a_formatters_question_is_answered_before_the_call_runs() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();
@@ -11022,6 +11200,7 @@ async fn an_approval_prompt_shows_the_call_its_formatter_describes_with_the_answ
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await
         .unwrap();

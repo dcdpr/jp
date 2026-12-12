@@ -16,7 +16,7 @@
 use std::{fs, time::Duration};
 
 use camino_tempfile::tempdir;
-use jp_pty::{CommandBuilder, Size, Terminal};
+use jp_pty::{Child, CommandBuilder, Screen, Size, Terminal};
 
 /// The probe binary, built by cargo alongside this test.
 const PROBE: &str = env!("CARGO_BIN_EXE_inline_reply_probe");
@@ -128,5 +128,157 @@ fn a_closed_reply_returns_without_being_submitted() {
         probe.wait_within(TIMEOUT).expect("the exit check"),
         Some(true),
         "the probe exits once its reply has returned"
+    );
+}
+
+/// Open the probe's `prompt` reply in a terminal `columns` wide.
+fn open_reply(prompt: &str, columns: u16) -> (Terminal, Child) {
+    let terminal = Terminal::pty(Size::new(10, columns))
+        .expect("a pty")
+        .with_timeout(TIMEOUT);
+    let mut command = CommandBuilder::new(CLOSING_PROBE);
+    command.arg(prompt);
+    let probe = terminal.spawn(command).expect("the probe to start");
+
+    terminal
+        .wait_for("the probe's row", |screen| screen.row(0) == "above")
+        .expect("the probe to print its row");
+
+    // The probe printed one row, so the cursor is at the start of the second.
+    terminal.send("\x1b[2;1R").expect("the answer to be typed");
+    terminal
+        .wait_for("the prompt", |screen| screen.contains("Reply:"))
+        .expect("the prompt to be drawn");
+
+    (terminal, probe)
+}
+
+/// Open the probe's `prompt` reply and type `half a` into it.
+fn half_typed_reply(prompt: &str) -> (Terminal, Child) {
+    let (terminal, probe) = open_reply(prompt, 80);
+
+    terminal.send("half a").expect("the reply to be typed");
+    terminal
+        .wait_for("the typed reply", |screen| screen.cursor() == (1, 13))
+        .expect("the reply to be drawn");
+
+    (terminal, probe)
+}
+
+/// The screen once the probe has printed the reply's outcome and exited.
+fn outcome(terminal: &Terminal, mut probe: Child) -> Screen {
+    let screen = terminal
+        .wait_for("the outcome", |screen| screen.contains("outcome:"))
+        .expect("the reply to return");
+
+    assert_eq!(
+        probe.wait_within(TIMEOUT).expect("the exit check"),
+        Some(true),
+        "the probe exits once its reply has returned"
+    );
+
+    screen
+}
+
+#[test]
+fn a_wide_terminal_shows_every_key_on_the_hint_line() {
+    let (terminal, probe) = open_reply("reply-hints", 120);
+
+    let screen = terminal
+        .wait_for("the hint line", |screen| screen.contains("Enter to send"))
+        .expect("the hint line to be drawn");
+    assert_eq!(
+        screen.used(),
+        [
+            "above",
+            "Reply:             Enter to send · Alt+Enter for newline · Ctrl+X to edit in $EDITOR \
+             · Esc to go back · Ctrl+C to cancel"
+        ],
+        "{screen}"
+    );
+
+    terminal.send("\x03").expect("Ctrl-C to be typed");
+    outcome(&terminal, probe);
+}
+
+#[test]
+fn a_narrow_terminal_shows_the_keys_that_fit_on_the_hint_line() {
+    // Reedline draws the hint line only when all of it fits beside the input.
+    // All five hints take 101 columns, so in 80 the trailing ones are dropped
+    // rather than the whole line.
+    let (terminal, probe) = open_reply("reply-hints", 80);
+
+    let screen = terminal
+        .wait_for("the hint line", |screen| screen.contains("Enter to send"))
+        .expect("the hint line to be drawn");
+    assert_eq!(
+        screen.used(),
+        [
+            "above",
+            "Reply:         Enter to send · Alt+Enter for newline · Ctrl+X to edit in $EDITOR"
+        ],
+        "{screen}"
+    );
+
+    terminal.send("\x03").expect("Ctrl-C to be typed");
+    outcome(&terminal, probe);
+}
+
+#[test]
+fn escape_backs_out_of_the_reply_with_its_text() {
+    let (terminal, probe) = half_typed_reply("reply");
+
+    terminal.send("\x1b").expect("Esc to be typed");
+    let screen = outcome(&terminal, probe);
+
+    assert_eq!(
+        screen.used(),
+        [
+            "above",
+            "Reply: half a",
+            r#"outcome: Ok(Back { current_text: "half a" })"#
+        ],
+        "{screen}"
+    );
+}
+
+#[test]
+fn ctrl_c_cancels_the_reply_without_its_text() {
+    let (terminal, probe) = half_typed_reply("reply");
+
+    terminal.send("\x03").expect("Ctrl-C to be typed");
+    let screen = outcome(&terminal, probe);
+
+    assert_eq!(
+        screen.used(),
+        ["above", "Reply: half a", "outcome: Ok(Cancelled)"],
+        "{screen}"
+    );
+}
+
+#[test]
+fn escape_in_vi_mode_backs_out_from_normal_mode() {
+    let (terminal, probe) = half_typed_reply("reply-vi");
+
+    // The first `Esc` leaves insert mode. Normal mode rests the cursor on the
+    // last character rather than after it, which is the one thing the screen
+    // shows of the switch.
+    terminal.send("\x1b").expect("Esc to be typed");
+    let screen = terminal
+        .wait_for("normal mode", |screen| screen.cursor() == (1, 12))
+        .expect("the first Esc to switch to normal mode");
+    assert_eq!(screen.used(), ["above", "Reply: half a"], "{screen}");
+
+    terminal.send("\x1b").expect("Esc to be typed");
+    let screen = outcome(&terminal, probe);
+
+    assert_eq!(
+        screen.used(),
+        [
+            "above",
+            "Reply: half a",
+            r#"outcome: Ok(Back { current_text: "half a" })"#
+        ],
+        "{screen}"
     );
 }

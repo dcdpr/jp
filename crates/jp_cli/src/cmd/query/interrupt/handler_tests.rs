@@ -1,14 +1,22 @@
-use std::sync::Arc;
+use std::{fs, sync::Arc};
 
+use camino::Utf8PathBuf;
+use camino_tempfile::Utf8TempDir;
 use inquire::InquireError;
 use jp_editor::MockEditorBackend;
 use jp_inquire::{
-    InlineOption, ReplyEditMode, ReplyOutcome,
+    InlineOption, PromptCloser, ReplyEditMode, ReplyOutcome, closing_on,
     prompt::{MockPromptBackend, PromptBackend},
 };
 use jp_printer::{OutputFormat, Printer};
+use jp_storage::backend::FsStorageBackend;
 
 use super::*;
+use crate::{
+    cmd::query::tests::test_support::{ClosedDuringReply, InterruptedPrompts},
+    editor::draft_revision,
+    tests::test_support::make_id,
+};
 
 fn make_printer() -> Printer {
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
@@ -48,7 +56,7 @@ fn handler_with_editor(
 /// terminal to read from.
 ///
 /// Distinct from an empty [`MockPromptBackend`], which reports
-/// `OperationCanceled` — the user pressing `Ctrl+C` on the prompt.
+/// `OperationCanceled` — the user pressing `Esc` on the prompt.
 struct UnavailableBackend;
 
 impl PromptBackend for UnavailableBackend {
@@ -96,15 +104,39 @@ impl PromptBackend for UnavailableBackend {
 /// A menu the user cancels with `Ctrl+C` is a request to get past it, so it
 /// escalates.
 #[test]
-fn streaming_menu_cancelled_by_user_escalates() {
-    // An empty mock queue reports `OperationCanceled`.
-    let handler = handler(MockPromptBackend::new());
+fn streaming_menu_cancelled_with_ctrl_c_escalates() {
+    let handler = InterruptHandler::with_backend(InterruptedPrompts, None, ReplyEditMode::Emacs);
     let action = handler.handle_streaming_interrupt(
         &streaming(StreamingInterruptAction::Prompt),
         &make_printer(),
         true,
     );
     assert_eq!(action, InterruptAction::Escalate);
+}
+
+/// `Esc` on the menu closes it and nothing more: the stream keeps going, as it
+/// does for `c`.
+#[test]
+fn streaming_menu_closed_with_esc_resumes_a_live_stream() {
+    // An empty mock queue reports `OperationCanceled`, which is `Esc`.
+    let handler = handler(MockPromptBackend::new());
+    let action = handler.handle_streaming_interrupt(
+        &streaming(StreamingInterruptAction::Prompt),
+        &make_printer(),
+        true,
+    );
+    assert_eq!(action, InterruptAction::Resume);
+}
+
+#[test]
+fn streaming_menu_closed_with_esc_continues_from_a_dead_stream() {
+    let handler = handler(MockPromptBackend::new());
+    let action = handler.handle_streaming_interrupt(
+        &streaming(StreamingInterruptAction::Prompt),
+        &make_printer(),
+        false,
+    );
+    assert_eq!(action, InterruptAction::Continue);
 }
 
 /// A menu that cannot run answered nothing, so it must not escalate: doing so
@@ -173,6 +205,22 @@ fn streaming_interrupt_reply_cancel_returns_to_menu() {
     let backend = MockPromptBackend::new()
         .with_inline_responses(['r', 's'])
         .with_reply_outcomes([ReplyOutcome::Cancelled]);
+    let action = handler(backend).handle_streaming_interrupt(
+        &streaming(StreamingInterruptAction::Prompt),
+        &make_printer(),
+        true,
+    );
+    assert_eq!(action, InterruptAction::Stop);
+}
+
+#[test]
+fn streaming_interrupt_reply_esc_returns_to_menu() {
+    // `r` → `Esc` in the reply → back to the menu → `s` → Stop.
+    let backend = MockPromptBackend::new()
+        .with_inline_responses(['r', 's'])
+        .with_reply_outcomes([ReplyOutcome::Back {
+            current_text: "half a reply".into(),
+        }]);
     let action = handler(backend).handle_streaming_interrupt(
         &streaming(StreamingInterruptAction::Prompt),
         &make_printer(),
@@ -270,18 +318,6 @@ fn streaming_interrupt_continue_stream_dead() {
 }
 
 #[test]
-fn streaming_interrupt_menu_cancel_escalates() {
-    // No pre-loaded responses: the menu select is cancelled, as a Ctrl-C
-    // press while the menu is showing would be.
-    let action = handler(MockPromptBackend::new()).handle_streaming_interrupt(
-        &streaming(StreamingInterruptAction::Prompt),
-        &make_printer(),
-        true,
-    );
-    assert_eq!(action, InterruptAction::Escalate);
-}
-
-#[test]
 fn tool_interrupt_stop_with_custom_response() {
     let backend = MockPromptBackend::new()
         .with_inline_responses(['r'])
@@ -319,6 +355,20 @@ fn tool_interrupt_reply_cancel_returns_to_menu() {
     let action =
         handler(backend).handle_tool_interrupt(&tool(ToolInterruptAction::Prompt), &make_printer());
     assert_eq!(action, InterruptAction::Resume);
+}
+
+#[test]
+fn tool_interrupt_reply_esc_returns_to_menu() {
+    // `Esc` in the reply prompt backs out to the tool menu, where `t` then
+    // restarts. Without the menu coming back the `t` would go unread.
+    let backend = MockPromptBackend::new()
+        .with_inline_responses(['r', 't'])
+        .with_reply_outcomes([ReplyOutcome::Back {
+            current_text: "half a reply".into(),
+        }]);
+    let action =
+        handler(backend).handle_tool_interrupt(&tool(ToolInterruptAction::Prompt), &make_printer());
+    assert_eq!(action, InterruptAction::RestartTool);
 }
 
 #[test]
@@ -431,6 +481,19 @@ fn configured_streaming_reply_cancel_resumes() {
 }
 
 #[test]
+fn configured_streaming_reply_esc_resumes() {
+    let backend = MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Back {
+        current_text: "half a reply".into(),
+    }]);
+    let action = handler(backend).handle_streaming_interrupt(
+        &streaming(StreamingInterruptAction::Reply),
+        &make_printer(),
+        true,
+    );
+    assert_eq!(action, InterruptAction::Resume);
+}
+
+#[test]
 fn configured_streaming_reply_cancel_continues_when_stream_dead() {
     // A menu-less `reply` that backs out has no menu to return to. With the
     // stream already finished it must continue from the partial response rather
@@ -474,12 +537,20 @@ fn configured_tool_respond_uses_inline_prompt() {
 }
 
 #[test]
-fn tool_interrupt_menu_cancel_escalates() {
-    // No pre-loaded responses: the menu select is cancelled, as a Ctrl-C
-    // press while the menu is showing would be.
+fn tool_menu_cancelled_with_ctrl_c_escalates() {
+    let handler = InterruptHandler::with_backend(InterruptedPrompts, None, ReplyEditMode::Emacs);
+    let action = handler.handle_tool_interrupt(&tool(ToolInterruptAction::Prompt), &make_printer());
+    assert_eq!(action, InterruptAction::Escalate);
+}
+
+/// `Esc` on the menu closes it and nothing more: the tools keep running, as
+/// they do for `c`.
+#[test]
+fn tool_menu_closed_with_esc_keeps_the_tools_running() {
+    // An empty mock queue reports `OperationCanceled`, which is `Esc`.
     let action = handler(MockPromptBackend::new())
         .handle_tool_interrupt(&tool(ToolInterruptAction::Prompt), &make_printer());
-    assert_eq!(action, InterruptAction::Escalate);
+    assert_eq!(action, InterruptAction::Resume);
 }
 
 #[test]
@@ -493,6 +564,209 @@ fn configured_tool_respond_cancel_sends_no_custom_message() {
         response: None,
         exit: false
     });
+}
+
+#[test]
+fn configured_tool_respond_esc_keeps_the_tools_running() {
+    // A menu-less `respond` has no menu to return to. `Esc` never ends work,
+    // so the tools are left running rather than cancelled.
+    let backend = MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Back {
+        current_text: "half a reply".into(),
+    }]);
+    let action = handler(backend)
+        .handle_tool_interrupt(&tool(ToolInterruptAction::Respond), &make_printer());
+    assert_eq!(action, InterruptAction::Resume);
+}
+
+/// A graceful shutdown closes the reply while it is open, and the reply reports
+/// a cancel.
+/// The menu the handler goes back to is not shown again, so the handler
+/// escalates: `s`, which the menu would have read, stays unread.
+#[test]
+fn a_streaming_reply_closed_by_a_shutdown_escalates() {
+    let closer = PromptCloser::new();
+    let backend = ClosedDuringReply::after(['r', 's'], &closer);
+    let handler = InterruptHandler::with_backend(backend, None, ReplyEditMode::Emacs);
+
+    let action = closing_on(&closer, || {
+        handler.handle_streaming_interrupt(
+            &streaming(StreamingInterruptAction::Prompt),
+            &make_printer(),
+            true,
+        )
+    });
+
+    assert_eq!(action, InterruptAction::Escalate);
+}
+
+#[test]
+fn a_tool_reply_closed_by_a_shutdown_escalates() {
+    // `c` is what the menu would have read: the tools would keep running.
+    let closer = PromptCloser::new();
+    let backend = ClosedDuringReply::after(['r', 'c'], &closer);
+    let handler = InterruptHandler::with_backend(backend, None, ReplyEditMode::Emacs);
+
+    let action = closing_on(&closer, || {
+        handler.handle_tool_interrupt(&tool(ToolInterruptAction::Prompt), &make_printer())
+    });
+
+    assert_eq!(action, InterruptAction::Escalate);
+}
+
+/// A conversation in user-local storage whose query draft holds `earlier
+/// draft`, with the draft's path.
+fn stored_draft() -> (ReplyDraft, Utf8PathBuf, Utf8TempDir) {
+    let tmp = camino_tempfile::tempdir().unwrap();
+    let store = FsStorageBackend::new(&tmp.path().join(".jp"))
+        .unwrap()
+        .with_user_storage(&tmp.path().join("user"), None, "abc")
+        .unwrap();
+
+    let id = make_id(1_700_000_000);
+    let dir = store.build_conversation_dir(&id, None, true);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("QUERY_MESSAGE.md");
+    fs::write(&path, "earlier draft").unwrap();
+
+    let at_send = Some(draft_revision("earlier draft"));
+    (
+        ReplyDraft::new(Some(Arc::new(store)), id, at_send),
+        path,
+        tmp,
+    )
+}
+
+#[test]
+fn esc_saves_the_unsent_reply_as_the_query_draft() {
+    let (draft, path, _tmp) = stored_draft();
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let backend = MockPromptBackend::new()
+        .with_inline_responses(['r', 's'])
+        .with_reply_outcomes([ReplyOutcome::Back {
+            current_text: "half a reply\nover two lines".into(),
+        }]);
+
+    let action = handler(backend)
+        .with_reply_draft(draft)
+        .handle_streaming_interrupt(&streaming(StreamingInterruptAction::Prompt), &printer, true);
+    printer.flush();
+
+    assert_eq!(action, InterruptAction::Stop);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "half a reply\nover two lines"
+    );
+    assert_eq!(*err.lock(), "Unsent reply saved to QUERY_MESSAGE.md.\n");
+}
+
+#[test]
+fn esc_saves_the_unsent_tool_response_as_the_query_draft() {
+    let (draft, path, _tmp) = stored_draft();
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let backend = MockPromptBackend::new()
+        .with_inline_responses(['r', 'c'])
+        .with_reply_outcomes([ReplyOutcome::Back {
+            current_text: "use ripgrep instead".into(),
+        }]);
+
+    let action = handler(backend)
+        .with_reply_draft(draft)
+        .handle_tool_interrupt(&tool(ToolInterruptAction::Prompt), &printer);
+    printer.flush();
+
+    assert_eq!(action, InterruptAction::Resume);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "use ripgrep instead");
+    assert_eq!(*err.lock(), "Unsent reply saved to QUERY_MESSAGE.md.\n");
+}
+
+#[test]
+fn esc_keeps_a_query_draft_changed_during_the_turn() {
+    // Another client replaced the draft while the turn ran.
+    let (draft, path, _tmp) = stored_draft();
+    fs::write(&path, "drafted in another client").unwrap();
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let backend = MockPromptBackend::new()
+        .with_inline_responses(['r', 's'])
+        .with_reply_outcomes([ReplyOutcome::Back {
+            current_text: "half a reply".into(),
+        }]);
+
+    let action = handler(backend)
+        .with_reply_draft(draft)
+        .handle_streaming_interrupt(&streaming(StreamingInterruptAction::Prompt), &printer, true);
+    printer.flush();
+
+    assert_eq!(action, InterruptAction::Stop);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "drafted in another client"
+    );
+    assert_eq!(
+        *err.lock(),
+        "⚠ QUERY_MESSAGE.md was changed elsewhere during this turn, so the unsent reply was not \
+         saved.\n"
+    );
+}
+
+#[test]
+fn ctrl_c_leaves_the_query_draft_as_it_was() {
+    // `Ctrl+C` in the reply discards what was typed. The widget hands back no
+    // text for it, so there is nothing to save.
+    let (draft, path, _tmp) = stored_draft();
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let backend = MockPromptBackend::new()
+        .with_inline_responses(['r', 's'])
+        .with_reply_outcomes([ReplyOutcome::Cancelled]);
+
+    let action = handler(backend)
+        .with_reply_draft(draft)
+        .handle_streaming_interrupt(&streaming(StreamingInterruptAction::Prompt), &printer, true);
+    printer.flush();
+
+    assert_eq!(action, InterruptAction::Stop);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "earlier draft");
+    assert_eq!(*err.lock(), "");
+}
+
+#[test]
+fn esc_on_a_blank_reply_leaves_the_query_draft_as_it_was() {
+    let (draft, path, _tmp) = stored_draft();
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let backend = MockPromptBackend::new()
+        .with_inline_responses(['r', 's'])
+        .with_reply_outcomes([ReplyOutcome::Back {
+            current_text: " \n\t".into(),
+        }]);
+
+    let action = handler(backend)
+        .with_reply_draft(draft)
+        .handle_streaming_interrupt(&streaming(StreamingInterruptAction::Prompt), &printer, true);
+    printer.flush();
+
+    assert_eq!(action, InterruptAction::Stop);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "earlier draft");
+    assert_eq!(*err.lock(), "");
+}
+
+#[test]
+fn esc_with_no_draft_to_write_to_reports_nothing_saved() {
+    // The default handler keeps no draft, as under `--no-persist`.
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let backend = MockPromptBackend::new()
+        .with_inline_responses(['r', 's'])
+        .with_reply_outcomes([ReplyOutcome::Back {
+            current_text: "half a reply".into(),
+        }]);
+
+    let action = handler(backend).handle_streaming_interrupt(
+        &streaming(StreamingInterruptAction::Prompt),
+        &printer,
+        true,
+    );
+    printer.flush();
+
+    assert_eq!(action, InterruptAction::Stop);
+    assert_eq!(*err.lock(), "");
 }
 
 #[test]

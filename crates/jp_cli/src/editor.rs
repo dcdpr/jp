@@ -3,11 +3,12 @@ mod parser;
 use std::{
     fmt::Write as _,
     fs::{self, OpenOptions},
-    io::{Read as _, Write as _},
+    io::{self, Read as _, Write as _},
     sync::Arc,
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
+use camino_tempfile::NamedUtf8TempFile;
 use chrono::{FixedOffset, Local};
 use jp_config::{
     AppConfig, PartialAppConfig, ToPartial as _, editor::EditorConfig,
@@ -128,6 +129,27 @@ pub(crate) fn draft_revision(content: &str) -> String {
         let _ = write!(acc, "{byte:02x}");
         acc
     })
+}
+
+/// Replace the query draft at `path` with `content`, leaving the old draft in
+/// place if the write fails.
+///
+/// The content goes to a temporary file beside `path` and is renamed over it,
+/// so a write that runs out of disk partway cannot leave a truncated draft: the
+/// draft is either replaced or untouched.
+///
+/// # Errors
+///
+/// Returns an error if the temporary file cannot be created, written, or
+/// renamed over `path`.
+pub(crate) fn write_draft_file(path: &Utf8Path, content: &str) -> io::Result<()> {
+    let dir = path.parent().unwrap_or_else(|| Utf8Path::new("."));
+
+    let mut tmp = NamedUtf8TempFile::new_in(dir)?;
+    tmp.write_all(content.as_bytes())?;
+    tmp.persist(path)?;
+
+    Ok(())
 }
 
 /// Options for opening an editor.

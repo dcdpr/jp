@@ -19,7 +19,6 @@ use std::{
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
-use camino_tempfile::NamedUtf8TempFile;
 use chrono::{DateTime, TimeDelta, Utc};
 use jp_config::{
     AppConfig, PartialAppConfig,
@@ -82,7 +81,7 @@ use crate::{
     },
     config_pipeline::{ConfigPipeline, config_search_roots},
     ctx::McpServerScope,
-    editor::{draft_query_text, draft_revision, report_editor_failure},
+    editor::{draft_query_text, draft_revision, report_editor_failure, write_draft_file},
     output::background_notice_sink,
 };
 
@@ -150,6 +149,10 @@ impl Composer {
 
         let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
         let mut writer = self.printer.prompt_writer();
+        #[expect(
+            clippy::disallowed_types,
+            reason = "T-21aem2e: not yet opened through jp_inquire"
+        )]
         let mut prompt = inquire::MultiSelect::new(&request.message, labels);
         if let Some(help) = &request.help {
             prompt = prompt.with_help_message(help);
@@ -169,6 +172,10 @@ impl Composer {
         match &request.mode {
             ComposeMode::Line { default } => {
                 let mut writer = self.printer.prompt_writer();
+                #[expect(
+                    clippy::disallowed_types,
+                    reason = "T-21aem2e: not yet opened through jp_inquire"
+                )]
                 let mut prompt = inquire::Text::new(&request.message);
                 if let Some(default) = default {
                     prompt = prompt.with_initial_value(default);
@@ -196,6 +203,10 @@ impl Composer {
                     .unwrap_or(0);
 
                 let mut writer = self.printer.prompt_writer();
+                #[expect(
+                    clippy::disallowed_types,
+                    reason = "T-21aem2e: not yet opened through jp_inquire"
+                )]
                 let mut prompt =
                     inquire::Select::new(&request.message, labels).with_starting_cursor(start);
                 if let Some(help) = &request.help {
@@ -264,7 +275,7 @@ impl Composer {
 
             match outcome {
                 Ok(ReplyOutcome::Submit(text)) => return Some(text),
-                Ok(ReplyOutcome::Cancelled) => return None,
+                Ok(ReplyOutcome::Cancelled | ReplyOutcome::Back { .. }) => return None,
                 Ok(ReplyOutcome::OpenEditor { current_text }) => {
                     // Whatever was typed before `Ctrl+X` seeds the editor, and
                     // whatever comes back seeds the widget again.
@@ -2367,26 +2378,6 @@ fn read_draft_file(path: &Utf8Path) -> Result<Option<String>, String> {
     }
 }
 
-/// Replace the stored draft, leaving the old text in place if the write fails.
-///
-/// The content goes to a temporary file beside the target and is renamed over
-/// it, so a write that runs out of disk partway cannot leave a truncated draft:
-/// the text is either replaced or untouched.
-fn write_draft_file(path: &Utf8Path, content: &str) -> Result<(), String> {
-    let dir = path.parent().unwrap_or_else(|| Utf8Path::new("."));
-
-    let mut tmp = NamedUtf8TempFile::new_in(dir)
-        .map_err(|error| format!("failed to open a temporary draft file: {error}"))?;
-
-    tmp.write_all(content.as_bytes())
-        .map_err(|error| format!("failed to write the draft: {error}"))?;
-
-    tmp.persist(path)
-        .map_err(|error| format!("failed to replace the draft: {error}"))?;
-
-    Ok(())
-}
-
 /// Read a conversation's query draft.
 ///
 /// An absent draft is not an error: most conversations do not have one, and the
@@ -2519,8 +2510,8 @@ fn handle_write_draft(
         return failed(format!("failed to create the draft directory: {error}"));
     }
 
-    if let Err(message) = write_draft_file(&path, &req.content) {
-        return failed(message);
+    if let Err(error) = write_draft_file(&path, &req.content) {
+        return failed(format!("failed to write the draft: {error}"));
     }
 
     HostToPlugin::Draft(DraftResponse {

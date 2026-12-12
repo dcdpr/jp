@@ -89,6 +89,8 @@ async fn an_interrupt_during_mcp_startup_stops_the_turn_before_it_runs() {
         // The model lookup runs alongside the startup, so it must not finish
         // either.
         providers: unanswered_lookup(),
+        draft_store: None,
+        draft_at_send: None,
     };
 
     // Registered where the lock is taken, so the press reaches it even though
@@ -177,6 +179,8 @@ async fn a_client_stop_during_mcp_startup_stops_the_turn_before_it_runs() {
         mcp_servers,
         interrupts,
         providers: unanswered_lookup(),
+        draft_store: None,
+        draft_at_send: None,
     };
 
     let mut reply = client
@@ -567,5 +571,7 @@ fn turn_inputs(
         mcp_servers,
         interrupts,
         providers,
+        draft_store: None,
+        draft_at_send: None,
     }
 }

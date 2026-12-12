@@ -1,9 +1,14 @@
 use std::{collections::VecDeque, io::Write};
 
+use crossterm::terminal;
 use inquire::InquireError;
+use jp_term::width::display_width;
 use parking_lot::Mutex;
 
-use crate::{InlineOption, InlineReply, ReplyEditMode, ReplyOutcome, inline_select::InlineSelect};
+use crate::{
+    InlineOption, InlineReply, ReplyEditMode, ReplyOutcome, close::ensure_open,
+    inline_select::InlineSelect,
+};
 
 /// Backend trait for interactive prompts.
 ///
@@ -106,9 +111,12 @@ impl<P: PromptBackend + ?Sized> PromptBackend for &P {
 
 /// Terminal prompt backend using `jp_inquire` and `inquire`.
 ///
-/// [`InlineReply`] prompts can be closed via [`close_all`] or [`PromptCloser`].
-/// [`InlineSelect`], `select`, and `password` are rendered by `inquire` and
-/// block until the user presses a key.
+/// Every prompt can be closed via [`close_all`] or a [`PromptCloser`].
+/// A closed [`InlineReply`] returns [`ReplyOutcome::Cancelled`].
+/// [`InlineSelect`], `select`, and `password` are rendered by `inquire`: closed
+/// while open they erase themselves, opened after a close request they draw
+/// nothing, and in both cases they return
+/// [`InquireError::OperationInterrupted`].
 ///
 /// [`PromptCloser`]: crate::PromptCloser
 /// [`close_all`]: crate::close_all
@@ -139,20 +147,14 @@ impl PromptBackend for TerminalPromptBackend {
         help: Option<&str>,
         output: Box<dyn Write + Send>,
     ) -> Result<ReplyOutcome, InquireError> {
-        let keys = if editor_escape {
-            "Enter to send · Alt+Enter for newline · Ctrl+X to edit in $EDITOR"
-        } else {
-            "Enter to send · Alt+Enter for newline"
-        };
-
         // The caller's guidance first, since it says what to write; the keys
         // after, since they say how. Appended rather than substituted: a caller
         // with something to add must not silently cost the reader the only
         // description of the keys the widget responds to.
-        let help = match help {
-            Some(extra) => format!("{extra} · {keys}"),
-            None => keys.to_owned(),
-        };
+        let mut hints: Vec<&str> = help.into_iter().collect();
+        hints.extend(key_hints(edit_mode, editor_escape));
+
+        let help = fit_hints(&hints, hint_columns(message, initial_text));
 
         InlineReply::new(message)
             .with_initial_text(initial_text)
@@ -169,6 +171,8 @@ impl PromptBackend for TerminalPromptBackend {
         default: Option<usize>,
         writer: &mut dyn Write,
     ) -> Result<usize, InquireError> {
+        ensure_open()?;
+
         let mut prompt = inquire::Select::new(message, options);
         if let Some(idx) = default {
             prompt = prompt.with_starting_cursor(idx);
@@ -179,16 +183,78 @@ impl PromptBackend for TerminalPromptBackend {
     }
 
     fn password(&self, message: &str, writer: &mut dyn Write) -> Result<String, InquireError> {
+        ensure_open()?;
+
         inquire::Password::new(message)
             .without_confirmation()
             .prompt_with_writer(writer)
     }
 }
 
+/// The keys the reply widget responds to, as hints for its hint line.
+///
+/// In priority order: when the terminal is too narrow for all of them, the last
+/// ones are dropped first.
+fn key_hints(edit_mode: ReplyEditMode, editor_escape: bool) -> Vec<&'static str> {
+    let mut hints = vec!["Enter to send", "Alt+Enter for newline"];
+    if editor_escape {
+        hints.push("Ctrl+X to edit in $EDITOR");
+    }
+    hints.push(match edit_mode {
+        ReplyEditMode::Emacs => "Esc to go back",
+        // In insert mode `Esc` switches to normal mode.
+        ReplyEditMode::Vi => "Esc in normal mode to go back",
+    });
+    hints.push("Ctrl+C to cancel");
+    hints
+}
+
+/// Join the leading `hints` that fit in `columns`, separated by a middle dot.
+///
+/// Reedline draws the hint line only when all of it fits beside the input, so a
+/// line that is too wide shows nothing.
+/// Hints are dropped from the end until the rest fits.
+fn fit_hints(hints: &[&str], columns: usize) -> String {
+    let mut line = String::new();
+    let mut width = 0;
+
+    for hint in hints {
+        let separator = if line.is_empty() { "" } else { " · " };
+        width += display_width(separator) + display_width(hint);
+        if width > columns {
+            break;
+        }
+
+        line.push_str(separator);
+        line.push_str(hint);
+    }
+
+    line
+}
+
+/// Columns free for the hint line on the terminal row it shares with `message`
+/// and the first line of `initial_text`.
+///
+/// Unlimited when the terminal's width is unknown.
+fn hint_columns(message: &str, initial_text: &str) -> usize {
+    let columns = match terminal::size() {
+        Ok((columns, _rows)) if columns > 0 => usize::from(columns),
+        _ => return usize::MAX,
+    };
+
+    let first_line_width = |text: &str| text.lines().next().map_or(0, display_width);
+
+    // The prompt indicator takes a column.
+    let taken = first_line_width(message) + first_line_width(initial_text) + 1;
+    columns.saturating_sub(taken)
+}
+
 /// Mock prompt backend for testing.
 ///
 /// Pre-load the responses returned by the prompt methods (`inline_select`,
 /// `inline_reply`, `select`, `password`).
+/// A prompt with no response left is answered as `Esc` answers it, with
+/// [`InquireError::OperationCanceled`].
 ///
 /// Uses `Mutex` instead of `RefCell` to satisfy `Send + Sync` bounds.
 #[derive(Debug, Default)]
@@ -303,3 +369,7 @@ impl PromptBackend for MockPromptBackend {
             .ok_or(InquireError::OperationCanceled)
     }
 }
+
+#[cfg(test)]
+#[path = "prompt_tests.rs"]
+mod tests;
