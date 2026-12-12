@@ -682,6 +682,7 @@ async fn a_rejected_thinking_block_is_repaired_at_admission() {
 
 mod prefix_mismatch {
     use jp_config::providers::llm::LlmProviderConfig;
+    use jp_conversation::event::ToolCallResponse;
     use jp_test::mock::Vcr;
     use jp_tool::ToolDocs;
     use test_log::test;
@@ -718,6 +719,7 @@ mod prefix_mismatch {
 
     const FABLE_5_2: &str = "claude-fable-5-2";
     const OPUS_5_5: &str = "claude-opus-5-5";
+    const SONNET_5_5: &str = "claude-sonnet-5-5";
 
     const DROP_BLOCK: Option<types::PrefixMismatchBehavior> =
         Some(types::PrefixMismatchBehavior::DropBlock);
@@ -1226,6 +1228,217 @@ mod prefix_mismatch {
             vec![],
             vec![dropped("messages.3.content.0", "prefix_binding_mismatch")],
         ]);
+
+        Ok(())
+    }
+
+    /// A config delta that sets `reasoning`.
+    fn reasoning(reasoning: PartialReasoningConfig) -> jp_config::PartialAppConfig {
+        let mut delta = jp_config::PartialAppConfig::empty();
+        delta.assistant.model.parameters.reasoning = Some(reasoning);
+        delta
+    }
+
+    /// Records what Claude Sonnet 5.5 does when the system prompt changes and
+    /// reasoning is then turned off, and then on again.
+    ///
+    /// With reasoning off the request sends `thinking: between_tools`, which
+    /// cannot carry `block_binding`.
+    /// The earlier answers' thinking follows the old system prompt, so that
+    /// request must omit it to be answered without a rejection and repair.
+    ///
+    /// With reasoning on again the request sends that thinking, and
+    /// `drop_block` must make the API drop it and answer.
+    #[test(tokio::test)]
+    async fn test_thinking_off_after_a_system_prompt_change() -> Result {
+        let name = function_name!();
+        let (both_answers, off, on, stored) =
+            recorded(name, SONNET_5_5, DROP_BLOCK, |provider, model| async move {
+                let provider = provider.as_ref();
+                let mut prefix = Prefix {
+                    system_prompt: Some("You are a careful assistant. Show your working."),
+                    tools: vec![],
+                };
+                let mut stream = thinking_stream(&model);
+
+                let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+                let second_answer =
+                    ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+
+                prefix.system_prompt = Some(
+                    "You are a careful assistant. Show your working, and keep your answers short.",
+                );
+                stream.add_config_delta(reasoning(PartialReasoningConfig::Off));
+                stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+                let off = send(provider, &model, &prefix, &mut stream).await;
+
+                stream.add_config_delta(reasoning(PartialReasoningConfig::Custom(
+                    PartialCustomReasoningConfig {
+                        effort: Some(ReasoningEffort::XHigh),
+                        exclude: Some(false),
+                    },
+                )));
+                stream.extend([ConversationEvent::from(ChatRequest::from(
+                    "By how many minutes is the other clock off from the real time?",
+                ))]);
+                let on = send(provider, &model, &prefix, &mut stream).await;
+
+                (
+                    [first_answer, second_answer].concat(),
+                    off,
+                    on,
+                    thinking_signatures(&stream),
+                )
+            })
+            .await?;
+
+        for (request, events) in [("reasoning off", &off), ("reasoning on", &on)] {
+            assert_eq!(
+                events.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the request with {request} must be answered, got: {events:?}"
+            );
+            assert!(
+                events
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "the request with {request} must not be repaired, got: {events:?}"
+            );
+        }
+
+        // The conversation keeps the earlier thinking, which the request with
+        // reasoning on sends again.
+        assert_eq!(stored[..both_answers.len()], both_answers);
+
+        // Each answer is one thinking block followed by text. The answer with
+        // reasoning off is text only, so the request with reasoning on drops
+        // exactly the two earlier blocks, which follow the old system prompt.
+        assert_eq!(recorded_input_transformations(name), vec![
+            vec![],
+            vec![],
+            vec![],
+            vec![
+                dropped("messages.1.content.0", "prefix_binding_mismatch"),
+                dropped("messages.3.content.0", "prefix_binding_mismatch"),
+            ],
+        ]);
+
+        Ok(())
+    }
+
+    /// Answer every tool call in `stream` that has no response yet.
+    ///
+    /// Paris is raining; every other city is sunny.
+    /// Returns the number of calls answered.
+    fn answer_tool_calls(stream: &mut ConversationStream) -> usize {
+        let answered: Vec<String> = stream
+            .iter()
+            .filter_map(|event| event.as_tool_call_response())
+            .map(|response| response.id.clone())
+            .collect();
+
+        let responses: Vec<ConversationEvent> = stream
+            .iter()
+            .filter_map(|event| event.as_tool_call_request())
+            .filter(|request| !answered.contains(&request.id))
+            .map(|request| {
+                let raining = request.arguments.get("city") == Some(&json!("Paris"));
+                let weather = if raining {
+                    "Raining, 12 degrees."
+                } else {
+                    "Sunny, 20 degrees."
+                };
+
+                ConversationEvent::now(ToolCallResponse {
+                    id: request.id.clone(),
+                    result: Ok(weather.to_owned()),
+                })
+            })
+            .collect();
+
+        let count = responses.len();
+        stream.extend(responses);
+        count
+    }
+
+    /// Records what Claude Sonnet 5.5 does when reasoning is turned off in the
+    /// middle of a turn.
+    ///
+    /// The turn starts with reasoning on, so the model thinks with the earlier
+    /// turns' thinking in front of it, then calls a tool.
+    /// The request that returns the tool result has reasoning off: it keeps the
+    /// turn's thinking and omits the earlier turns' thinking, which this
+    /// thinking was produced after.
+    /// That request must be answered without a rejection or repair, which shows
+    /// that the API accepts a thinking block whose earlier blocks are omitted.
+    ///
+    /// The prefix is unchanged throughout, so every earlier block is still
+    /// valid, and only the omission could draw a rejection.
+    #[test(tokio::test)]
+    async fn test_thinking_off_keeps_the_thinking_of_the_turn_in_progress() -> Result {
+        let (replayed, requests) = recorded(
+            function_name!(),
+            SONNET_5_5,
+            DROP_BLOCK,
+            |provider, model| async move {
+                let provider = provider.as_ref();
+                let prefix = Prefix {
+                    system_prompt: Some("You are a careful assistant. Show your working."),
+                    tools: vec![city_tool(
+                        "get_weather",
+                        "Get the current weather in a city.",
+                    )],
+                };
+                let mut stream = thinking_stream(&model);
+
+                ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+                ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+                let before_turn = thinking_signatures(&stream).len();
+
+                // The city to check depends on a calculation, so the model
+                // thinks before it calls the tool. A request that only asks
+                // for a tool call is answered without thinking.
+                stream.extend([ConversationEvent::from(ChatRequest::from(
+                    "A third clock loses 11 minutes every 4 hours and is set correctly at 06:00 \
+                     on Monday. If it shows a time before 17:00 at 17:30 on Wednesday, I will be \
+                     in Paris then; otherwise I will be in Lyon. Use get_weather to check the \
+                     weather where I will be, then tell me whether to pack an umbrella. Please \
+                     think hard before responding.",
+                ))]);
+                let mut requests = vec![send(provider, &model, &prefix, &mut stream).await];
+                stream.add_config_delta(reasoning(PartialReasoningConfig::Off));
+
+                // The number of signed blocks of this turn that the last
+                // request with reasoning off sent again.
+                let mut replayed = 0;
+                while requests.len() < 4 && answer_tool_calls(&mut stream) > 0 {
+                    replayed = thinking_signatures(&stream).len() - before_turn;
+                    requests.push(send(provider, &model, &prefix, &mut stream).await);
+                }
+
+                (replayed, requests)
+            },
+        )
+        .await?;
+
+        assert!(
+            requests.len() > 1 && replayed > 0,
+            "the recording must think, call a tool, and send that thinking again with reasoning \
+             off; re-record with a prompt that does, got: {requests:?}"
+        );
+        for events in &requests {
+            assert_eq!(
+                events.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "every request of the turn must be answered, got: {events:?}"
+            );
+            assert!(
+                events
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "no request of the turn may be repaired, got: {events:?}"
+            );
+        }
 
         Ok(())
     }
