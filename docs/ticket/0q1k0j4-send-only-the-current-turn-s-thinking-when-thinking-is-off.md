@@ -235,6 +235,9 @@ Recorded against `claude-sonnet-5-5` on 2026-12-12:
   reasoning off.
   That request carries the turn's thinking and omits the earlier turns'
   thinking, which was in front of it when it was produced, and the API answers.
+  The request carries `thinking-binding-controls-2026-08-01` without a
+  `block_binding`, and its response reports an empty `input_transformations`
+  list, so no block in it failed the prefix check.
   So the API accepts a thinking block whose earlier blocks are omitted.
 
 Two findings:

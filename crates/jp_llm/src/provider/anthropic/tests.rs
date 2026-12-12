@@ -827,6 +827,21 @@ mod prefix_mismatch {
     /// responses are the only place a test can read what the API reported.
     /// A response that carries no list is an empty entry.
     fn recorded_input_transformations(name: &str) -> Vec<Vec<types::InputTransformation>> {
+        reported_input_transformations(name)
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect()
+    }
+
+    /// Return the `input_transformations` list from each streamed response in
+    /// cassette `name`, in request order, or `None` for a response that carries
+    /// no list.
+    ///
+    /// The API only reports the list on a request with the
+    /// `thinking-binding-controls-2026-08-01` beta header, so an empty list
+    /// means the API checked every replayed block and none failed, where a
+    /// missing list means it reported nothing.
+    fn reported_input_transformations(name: &str) -> Vec<Option<Vec<types::InputTransformation>>> {
         let path = jp_test::fixtures_dir()
             .join(fixture_dir(PROVIDER, ProviderTestMode::Api))
             .join(format!("{name}.yml"));
@@ -848,7 +863,6 @@ mod prefix_mismatch {
                         block_binding::input_transformations(&event).map(<[_]>::to_vec)
                     })
                     .next_back()
-                    .unwrap_or_default()
             })
             .collect()
     }
@@ -1310,6 +1324,11 @@ mod prefix_mismatch {
         // reasoning on sends again.
         assert_eq!(stored[..both_answers.len()], both_answers);
 
+        // The request with reasoning off carries the beta header without a
+        // `block_binding`, so its response reports the list, and the list is
+        // empty: no block in that request failed the prefix check.
+        assert_eq!(reported_input_transformations(name)[2], Some(vec![]));
+
         // Each answer is one thinking block followed by text. The answer with
         // reasoning off is text only, so the request with reasoning on drops
         // exactly the two earlier blocks, which follow the old system prompt.
@@ -1369,18 +1388,23 @@ mod prefix_mismatch {
     /// The request that returns the tool result has reasoning off: it keeps the
     /// turn's thinking and omits the earlier turns' thinking, which this
     /// thinking was produced after.
-    /// That request must be answered without a rejection or repair, which shows
-    /// that the API accepts a thinking block whose earlier blocks are omitted.
+    /// That request must be answered without a rejection or repair, and its
+    /// response must report an empty `input_transformations` list, which shows
+    /// that the kept block passes the prefix check with its earlier blocks
+    /// omitted.
+    /// A 200 alone does not show that: Sonnet 5.5 can answer a request whose
+    /// block fails the check.
     ///
     /// The prefix is unchanged throughout, so every earlier block is still
-    /// valid, and only the omission could draw a rejection.
+    /// valid, and only the omission could make the kept block fail.
+    ///
+    /// A reasoning change between a tool call and its result does not happen in
+    /// JP today; the test makes it to check the API's rule for omitted blocks.
     #[test(tokio::test)]
     async fn test_thinking_off_keeps_the_thinking_of_the_turn_in_progress() -> Result {
-        let (replayed, requests) = recorded(
-            function_name!(),
-            SONNET_5_5,
-            DROP_BLOCK,
-            |provider, model| async move {
+        let name = function_name!();
+        let (replayed, requests) =
+            recorded(name, SONNET_5_5, DROP_BLOCK, |provider, model| async move {
                 let provider = provider.as_ref();
                 let prefix = Prefix {
                     system_prompt: Some("You are a careful assistant. Show your working."),
@@ -1417,9 +1441,8 @@ mod prefix_mismatch {
                 }
 
                 (replayed, requests)
-            },
-        )
-        .await?;
+            })
+            .await?;
 
         assert!(
             requests.len() > 1 && replayed > 0,
@@ -1439,6 +1462,12 @@ mod prefix_mismatch {
                 "no request of the turn may be repaired, got: {events:?}"
             );
         }
+
+        assert_eq!(
+            reported_input_transformations(name).last(),
+            Some(&Some(vec![])),
+            "the request with reasoning off must report that no block failed the prefix check"
+        );
 
         Ok(())
     }

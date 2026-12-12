@@ -203,6 +203,42 @@ fn an_emptied_assistant_message_is_removed_and_its_neighbours_joined() {
     );
 }
 
+/// The beta headers of the request built for the override table's `model`,
+/// after earlier thinking is omitted.
+fn betas(model: &str, events: ConversationStream, delta: PartialAppConfig) -> Vec<String> {
+    let model = table_details(&model.parse().unwrap()).unwrap();
+    let mut request = create_request(&model, query(events, delta), true, &BetaFeatures::default())
+        .unwrap()
+        .0;
+
+    omit_earlier_thinking(&mut request, &model);
+
+    request.betas
+}
+
+/// The header asks the API to report a block that fails the prefix check, so it
+/// is sent even when no earlier thinking was there to omit.
+#[test]
+fn thinking_off_asks_for_input_transformations_without_a_block_binding() {
+    let events = ConversationStream::new_test().with_turn("What is 2 + 2?");
+
+    assert_eq!(betas("claude-sonnet-5-5", events, reasoning_off()), [
+        THINKING_BINDING_BETA
+    ]);
+}
+
+#[test]
+fn a_model_without_preserved_thinking_gets_no_beta_header() {
+    assert_eq!(
+        betas(
+            "claude-haiku-4-5",
+            tool_call_in_second_turn(),
+            reasoning_off()
+        ),
+        Vec::<String>::new()
+    );
+}
+
 fn completed_sse_body() -> String {
     [
         r"event: message_start",
@@ -228,8 +264,8 @@ fn completed_sse_body() -> String {
     .join("\n")
 }
 
-/// The production provider omits the earlier turn's thinking and sends the
-/// thinking behind the pending tool call.
+/// The production provider omits the earlier turn's thinking, sends the
+/// thinking behind the pending tool call, and asks for `input_transformations`.
 #[test(tokio::test)]
 async fn the_provider_sends_only_the_current_turns_thinking_with_thinking_off() {
     let server = MockServer::start_async().await;
@@ -237,6 +273,7 @@ async fn the_provider_sends_only_the_current_turns_thinking_with_thinking_off() 
         .mock_async(|when, then| {
             when.method(POST)
                 .path("/v1/messages")
+                .header("anthropic-beta", THINKING_BINDING_BETA)
                 .body_includes(r#""thinking":{"type":"disabled"}"#)
                 .body_includes(r#""signature":"sig_2""#)
                 .body_excludes("sig_1");
