@@ -401,9 +401,11 @@ it, execution resumes as if nothing happened.
 
 To fix this, **cancelling an interrupt menu with Ctrl-C is treated as an
 escalation rather than "Continue"**.
-When `inline_select` returns `OperationCanceled`, the handler returns
+When `inline_select` returns `OperationInterrupted`, the handler returns
 `InterruptOutcome::Escalated`, and the event loop cancels `shutdown_token`,
 matching the router's 2nd-Ctrl-C path.
+ESC is not a Ctrl-C: it closes the menu and continues the interrupted work, the
+same as choosing `c`.
 
 A prompt that fails to run (because of an I/O error or a missing terminal) must
 not escalate, because doing so would abort the run silently without user input.
@@ -444,7 +446,7 @@ arrives as SIGINT and triggers immediate process exit:
    → handler shows interactive menu (terminal enters raw mode)
 
 2. Ctrl-C (raw mode, menu is showing)
-   → byte 0x03 → prompt library → OperationCanceled
+   → byte 0x03 → prompt library → OperationInterrupted
    → handler returns Escalated
    → event loop cancels shutdown_token (graceful shutdown begins)
    → terminal returns to normal mode
@@ -456,7 +458,10 @@ arrives as SIGINT and triggers immediate process exit:
 With the `crossterm` backend, `inquire` distinguishes ESC
 (`InquireError::OperationCanceled`) from Ctrl-C
 (`InquireError::OperationInterrupted`).
-Cancelling an interrupt menu with either key escalates.
+Only Ctrl-C on an interrupt menu escalates.
+ESC closes the menu and resolves to the menu's `c` (continue) choice, so the
+event loop treats the press as answered and clears the escalation ladder, as it
+does for any other menu choice.
 Every other `InquireError` (`NotTTY`, an I/O error, or a custom error) means the
 prompt never ran and maps to `PromptFailed` rather than `Escalated`.
 
@@ -601,9 +606,10 @@ immediately.
 
 ### Phase 0: Fix prompt cancellation behavior
 
-Update `handle_streaming_interrupt` and `handle_tool_interrupt` to treat
-`OperationCanceled` from `inline_select` as an escalation instead of falling
-back to "Continue" via `inline_select(...).unwrap_or('c')`.
+Update `handle_streaming_interrupt` and `handle_tool_interrupt` to treat a
+Ctrl-C on the menu (`OperationInterrupted` from `inline_select`) as an
+escalation instead of falling back to "Continue" via
+`inline_select(...).unwrap_or('c')`.
 Return `InterruptAction::Stop` during streaming or trigger graceful shutdown
 during tool execution.
 This fixes the double-Ctrl-C bug in the current architecture without waiting for

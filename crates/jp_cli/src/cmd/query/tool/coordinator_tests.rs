@@ -34,6 +34,8 @@ use super::*;
 use crate::{
     access::approvals::ApprovalStore,
     cmd::query::{
+        draft::ReplyDraft,
+        tests::test_support::ClosedDuringReply,
         tool::{
             executor::{
                 Executor,
@@ -492,6 +494,7 @@ async fn drive(
         backend: prompts.as_ref(),
         editor: None,
         edit_mode: ReplyEditMode::default(),
+        reply_draft: ReplyDraft::none(),
     };
     coordinator
         .finish(
@@ -1030,8 +1033,9 @@ async fn a_lost_connection_closes_an_open_prompt() {
     assert_eq!(prompts.shown.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
-/// Unclosable prompts must return before `finish` completes so the prompt does
-/// not remain on screen after the batch ends, and any late approval is ignored.
+/// A prompt that does not act on the close, as an external editor opened from
+/// one does not, must return before `finish` completes so the prompt does not
+/// remain on screen after the batch ends, and any late approval is ignored.
 #[tokio::test]
 async fn a_lost_connection_waits_for_an_open_prompt_that_cannot_be_closed() {
     let (answer, answers) = std::sync::mpsc::channel();
@@ -2061,6 +2065,7 @@ async fn a_remembered_no_while_a_later_call_asks(
         backend: prompts.as_ref(),
         editor: None,
         edit_mode: ReplyEditMode::default(),
+        reply_draft: ReplyDraft::none(),
     };
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(5),
@@ -2335,7 +2340,8 @@ fn offered() -> ToolCallResponse {
 #[test]
 fn submitting_the_offered_result_unchanged_is_not_an_edit() {
     let review =
-        ToolCoordinator::handle_edit_result(&prompter_submitting("alpha\n\nresource"), offered());
+        ToolCoordinator::handle_edit_result(&prompter_submitting("alpha\n\nresource"), &offered())
+            .expect("a submitted edit to give a review");
 
     assert!(!review.edited);
     assert_eq!(review.response, offered());
@@ -2343,11 +2349,82 @@ fn submitting_the_offered_result_unchanged_is_not_an_edit() {
 
 #[test]
 fn submitting_changed_text_replaces_the_result() {
-    let review = ToolCoordinator::handle_edit_result(&prompter_submitting("alpha only"), offered());
+    let review =
+        ToolCoordinator::handle_edit_result(&prompter_submitting("alpha only"), &offered())
+            .expect("a submitted edit to give a review");
 
     assert!(review.edited);
     assert_eq!(review.response, ToolCallResponse {
         id: "call-1".into(),
         result: Ok("alpha only".into()),
     });
+}
+
+/// A prompter answering the result menu with `keys`, whose inline editor
+/// returns `replies` in order.
+fn prompter_answering(
+    keys: impl IntoIterator<Item = char>,
+    replies: impl IntoIterator<Item = ReplyOutcome>,
+) -> ToolPrompter {
+    ToolPrompter::with_prompt_backend(
+        Arc::new(Printer::sink()),
+        None,
+        Arc::new(
+            MockPromptBackend::new()
+                .with_inline_responses(keys)
+                .with_reply_outcomes(replies),
+        ),
+        ReplyEditMode::default(),
+    )
+}
+
+#[test]
+fn cancelling_a_result_edit_returns_to_the_delivery_menu() {
+    // 'e' -> Esc -> back to the menu -> 'n'. Without the menu coming back, the
+    // cancelled edit would deliver the result and the 'n' would go unread.
+    let prompter = prompter_answering(['e', 'n'], [ReplyOutcome::Cancelled]);
+
+    let review = ToolCoordinator::confirm_result(&prompter, "test_tool", offered());
+
+    assert!(review.edited);
+    assert_eq!(review.response, ToolCallResponse {
+        id: "call-1".into(),
+        result: Ok("Result delivery skipped by user.".into()),
+    });
+}
+
+#[test]
+fn a_result_edit_closed_while_open_skips_the_delivery() {
+    // A closed reply reports a cancel, the same as Esc, so the delivery
+    // question is asked again. It is not shown again: `y`, which would deliver
+    // the result, is never read.
+    let closer = PromptCloser::new();
+    let prompter = ToolPrompter::with_prompt_backend(
+        Arc::new(Printer::sink()),
+        None,
+        Arc::new(ClosedDuringReply::after(['e', 'y'], &closer)),
+        ReplyEditMode::default(),
+    );
+
+    let review = closing_on(&closer, || {
+        ToolCoordinator::confirm_result(&prompter, "test_tool", offered())
+    });
+
+    assert!(review.edited);
+    assert_eq!(review.response, ToolCallResponse {
+        id: "call-1".into(),
+        result: Ok("Result delivery skipped by user.".into()),
+    });
+}
+
+#[test]
+fn a_cancelled_result_edit_gives_no_review() {
+    let prompter = prompter_answering([], [ReplyOutcome::Cancelled]);
+
+    let review = ToolCoordinator::handle_edit_result(&prompter, &offered());
+
+    assert!(
+        review.is_none(),
+        "a cancelled edit gives no review: {review:?}"
+    );
 }

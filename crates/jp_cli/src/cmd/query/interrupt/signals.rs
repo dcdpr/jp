@@ -21,6 +21,7 @@ use tracing::{debug, info, trace};
 
 use super::handler::{InterruptAction, InterruptHandler};
 use crate::cmd::query::{
+    draft::ReplyDraft,
     stream::{RebuildRefusal, StreamRetryState},
     turn::{Action, CommittedEvent, TurnCoordinator, TurnPhase},
 };
@@ -79,6 +80,7 @@ pub fn handle_streaming_interrupt(
     backend: &dyn PromptBackend,
     editor: Option<Arc<dyn EditorBackend>>,
     edit_mode: ReplyEditMode,
+    reply_draft: ReplyDraft,
     config: &StreamingInterruptConfig,
     llm_stream_finished: bool,
 ) -> StreamingInterruptResult {
@@ -88,6 +90,7 @@ pub fn handle_streaming_interrupt(
         backend,
         editor,
         edit_mode,
+        reply_draft,
         config,
         llm_stream_finished,
     );
@@ -104,12 +107,14 @@ pub fn handle_streaming_interrupt(
 ///
 /// `llm_stream_finished` narrows the menu to what a dead stream can still
 /// offer.
+/// A reply the user backs out of with `Esc` is saved to `reply_draft`.
 pub fn decide_streaming_interrupt(
     turn_coordinator: &mut TurnCoordinator,
     printer: &Printer,
     backend: &dyn PromptBackend,
     editor: Option<Arc<dyn EditorBackend>>,
     edit_mode: ReplyEditMode,
+    reply_draft: ReplyDraft,
     config: &StreamingInterruptConfig,
     llm_stream_finished: bool,
 ) -> InterruptAction {
@@ -122,6 +127,7 @@ pub fn decide_streaming_interrupt(
     printer.flush_instant();
 
     let action = InterruptHandler::with_backend(backend, editor, edit_mode)
+        .with_reply_draft(reply_draft)
         .handle_streaming_interrupt(config, printer, !llm_stream_finished);
 
     debug!(
@@ -308,6 +314,9 @@ pub struct InterruptUi<'a> {
 
     /// Which editing style that reply uses.
     pub edit_mode: ReplyEditMode,
+
+    /// Where that reply is kept when the user backs out of it with `Esc`.
+    pub reply_draft: ReplyDraft,
 }
 
 /// Handle a Ctrl-C interrupt notification received during tool execution.
@@ -332,6 +341,7 @@ pub fn handle_tool_interrupt(
     }
 
     let action = InterruptHandler::with_backend(ui.backend, ui.editor.clone(), ui.edit_mode)
+        .with_reply_draft(ui.reply_draft.clone())
         .handle_tool_interrupt(config, ui.printer);
     debug!(?action, "Tool interrupt resolved.");
 

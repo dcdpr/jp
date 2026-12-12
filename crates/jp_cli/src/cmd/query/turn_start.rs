@@ -32,6 +32,7 @@ use jp_mcp::{
 };
 use jp_printer::{Printer, RegionStyle, StatusRegion};
 use jp_process::SystemProcessRunner;
+use jp_storage::backend::FsStorageBackend;
 use jp_tool::{InvocationContext, ToolDefinition, ToolDocs};
 use jp_workspace::{ConversationLock, Id as WorkspaceId};
 use tracing::{debug, info, warn};
@@ -39,6 +40,7 @@ use url::Url;
 
 use super::{
     PendingStreamTrim, Query,
+    draft::{ReplyDraft, shared_draft_store},
     interrupt::{InterruptAction, TurnInterrupts},
     mcp_startup::{self, McpWait},
     mounts::load_approval_store,
@@ -94,6 +96,7 @@ impl Query {
         pending_trim: PendingStreamTrim,
         turn_interrupt: TurnInterrupt,
         interrupts: TurnInterrupts,
+        reply_draft: ReplyDraft,
     ) -> Result<TurnEnding> {
         // Build docs map from the resolved definitions for describe_tools.
         let docs_map: IndexMap<String, ToolDocs> = tools
@@ -142,6 +145,7 @@ impl Query {
             pending_trim,
             turn_interrupt,
             interrupts,
+            reply_draft,
         ))
         .await;
         if let Err(error) = execution_owner.shutdown().await {
@@ -216,6 +220,12 @@ pub(crate) struct TurnInputs {
 
     /// Builds the provider for the turn's model.
     providers: Arc<dyn ProviderFactory>,
+
+    /// The storage that holds saved query drafts, where a reply the user backs
+    /// out of with `Esc` is kept.
+    ///
+    /// `None` under `--no-persist`, and without filesystem storage.
+    draft_store: Option<Arc<FsStorageBackend>>,
 }
 
 impl TurnInputs {
@@ -293,6 +303,7 @@ impl TurnInputs {
             config,
             interrupts,
             providers: ctx.providers.clone(),
+            draft_store: shared_draft_store(ctx),
         })
     }
 
@@ -399,6 +410,7 @@ impl TurnInputs {
             self.pending_trim,
             turn_interrupt,
             interrupts,
+            ReplyDraft::new(self.draft_store, lock.id()),
         )
         .await
     }

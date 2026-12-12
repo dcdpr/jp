@@ -150,6 +150,10 @@ impl Composer {
 
         let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
         let mut writer = self.printer.prompt_writer();
+        #[expect(
+            clippy::disallowed_types,
+            reason = "T-21aem2e: not yet opened through jp_inquire"
+        )]
         let mut prompt = inquire::MultiSelect::new(&request.message, labels);
         if let Some(help) = &request.help {
             prompt = prompt.with_help_message(help);
@@ -169,6 +173,10 @@ impl Composer {
         match &request.mode {
             ComposeMode::Line { default } => {
                 let mut writer = self.printer.prompt_writer();
+                #[expect(
+                    clippy::disallowed_types,
+                    reason = "T-21aem2e: not yet opened through jp_inquire"
+                )]
                 let mut prompt = inquire::Text::new(&request.message);
                 if let Some(default) = default {
                     prompt = prompt.with_initial_value(default);
@@ -196,6 +204,10 @@ impl Composer {
                     .unwrap_or(0);
 
                 let mut writer = self.printer.prompt_writer();
+                #[expect(
+                    clippy::disallowed_types,
+                    reason = "T-21aem2e: not yet opened through jp_inquire"
+                )]
                 let mut prompt =
                     inquire::Select::new(&request.message, labels).with_starting_cursor(start);
                 if let Some(help) = &request.help {
@@ -264,7 +276,7 @@ impl Composer {
 
             match outcome {
                 Ok(ReplyOutcome::Submit(text)) => return Some(text),
-                Ok(ReplyOutcome::Cancelled) => return None,
+                Ok(ReplyOutcome::Cancelled | ReplyOutcome::Back { .. }) => return None,
                 Ok(ReplyOutcome::OpenEditor { current_text }) => {
                     // Whatever was typed before `Ctrl+X` seeds the editor, and
                     // whatever comes back seeds the widget again.

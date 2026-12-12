@@ -81,7 +81,14 @@ When the user presses `Ctrl+C` during streaming and chooses `r`:
    The help line advertises the fallback.
 5. **Ctrl+X** opens the configured editor seeded with the current buffer
    contents.
-6. **Ctrl+C** returns to the interrupt menu without sending anything.
+6. **Esc** returns to the interrupt menu without sending anything.
+   Text left in the buffer is saved as the conversation's query draft (see
+   [Unsent replies](#unsent-replies)).
+   In vi mode, **Esc** in insert mode switches to normal mode, and **Esc** in
+   normal mode returns to the menu.
+   A second **Esc** at the menu continues the response.
+7. **Ctrl+C** returns to the interrupt menu without sending anything, and
+   discards the buffer.
    A second **Ctrl+C** at the menu escalates to graceful shutdown (see [RFD
    045]).
 
@@ -91,15 +98,15 @@ inline reply prompt rather than submitting directly:
 - A non-empty result replaces the buffer contents, and the user presses Enter to
   send.
 - An empty result or aborted editor leaves the buffer empty.
-  The user can type again, submit an empty buffer, or press `Ctrl+C` to return
-  to the menu.
+  The user can type again, submit an empty buffer, or press `Esc` or `Ctrl+C` to
+  return to the menu.
 
 **Opt-in: straight to the editor.** Setting
 `interrupt.streaming.compose_in_editor = true` skips the inline widget for `r`
 and opens the configured editor immediately with an empty buffer.
 A non-empty saved result is sent directly.
 An empty or cancelled result falls back to the inline prompt, where the user can
-type, submit an empty buffer, or press `Ctrl+C` to return to the menu.
+type, submit an empty buffer, or press `Esc` or `Ctrl+C` to return to the menu.
 
 #### `r` (Stop & respond) in the tool-interrupt menu
 
@@ -107,12 +114,33 @@ This uses the same flow as streaming `r`, except at the inline prompt: pressing
 Enter on an empty buffer stops the tool with the canned
 `DEFAULT_TOOL_CANCELLED_RESPONSE` message, preserving the shortcut to interrupt
 a tool without explanation.
-`Ctrl+C` still returns to the menu (where a second `Ctrl+C` escalates), and
-`Ctrl+X` still returns to the inline prompt after the editor closes.
+`Esc` and `Ctrl+C` still return to the menu (where a second `Esc` keeps the
+tools running and a second `Ctrl+C` escalates), and `Ctrl+X` still returns to
+the inline prompt after the editor closes.
 
 Setting `interrupt.tool_call.compose_in_editor = true` opens the editor
 immediately; an empty or cancelled result falls back to the inline prompt, where
 an empty submit sends the canned message.
+
+#### Unsent replies
+
+A reply the user backs out of with `Esc` is saved as the conversation's query
+draft (`QUERY_MESSAGE.md` in the conversation's user-local directory), replacing
+the draft, and a notice on the chrome channel says so.
+The next `jp query` editor session opens with the draft.
+This applies to the reply in both interrupt menus, and to a configured `reply`
+or `respond` action that skips the menu.
+
+Nothing is saved when the buffer is blank, under `--no-persist`, or when the
+workspace has no user-local storage.
+`Ctrl+C` never saves: it discards the buffer.
+
+The turn's own request was written to the same file before the turn started, as
+a recovery copy.
+By the time an interrupt menu can open, that request is in the conversation, so
+replacing the copy loses nothing.
+The turn removes the draft when it ends only if the draft still holds the
+request, so a saved reply stays.
 
 #### `jp query` (initial prompt)
 
@@ -155,6 +183,14 @@ validates through the same loop.
 Submitting an empty buffer abandons the edit and returns to the Ask prompt with
 the original arguments unchanged, rather than submitting empty JSON or running
 the tool with cleared arguments.
+
+`Esc` or `Ctrl+C` in any of the three backs out to the prompt the edit was
+opened from: the Ask prompt for a skip reason or an argument edit, and the
+result-delivery prompt for a result edit.
+The typed text is not kept; it is not saved as the query draft.
+When the edit opened without such a prompt, there is nothing to return to: a
+cancelled argument edit under `run = "edit"` skips the tool, and a cancelled
+result edit under `result = "edit"` delivers the tool's own result.
 
 ### Architecture
 
@@ -328,6 +364,9 @@ pub enum ReplyOutcome {
     /// The caller decides what this means — return to a menu, use a fallback,
     /// or escalate.
     Cancelled,
+    /// User backed out of the prompt with `Esc`.
+    /// Carries the buffer so the caller can keep what was typed.
+    Back { current_text: String },
     /// User pressed Ctrl+X.
     /// Caller opens the editor seeded with `current_text`.
     OpenEditor { current_text: String },
@@ -338,7 +377,7 @@ Reedline provides emacs and vi keybindings, multi-line input, cursor navigation,
 a kill ring, undo, word movement, Unicode width calculation, line wrapping,
 bracketed paste, and terminal resize handling.
 JP keeps reedline's default bindings, including Meta/Alt bindings (`Meta+B`,
-`Meta+F`, `Meta+D`, `Meta+Backspace`), and layers five bindings on top:
+`Meta+F`, `Meta+D`, `Meta+Backspace`), and layers six bindings on top:
 
 | Key         | Action           | Mechanism                                                    |
 | ----------- | ---------------- | ------------------------------------------------------------ |
@@ -347,18 +386,55 @@ JP keeps reedline's default bindings, including Meta/Alt bindings (`Meta+B`,
 | Alt+Enter   | newline          | same edit command (portable fallback)                        |
 | Ctrl+X      | open editor      | custom `ReedlineEvent` that returns `OpenEditor`             |
 | Ctrl+C      | cancel           | reedline `Signal::CtrlC`, surfaced as `Cancelled`            |
+| Esc         | back out         | host command that returns `Back` with the buffer             |
 
 `Ctrl+C` is the mode-independent cancel key: in raw mode it arrives as `0x03`,
 reedline returns `Signal::CtrlC`, and the widget maps it to `Cancelled`.
-`InlineReply` does not bind `Esc` (which serves as the Meta prefix in emacs mode
-and the normal-mode switch in vi mode) or `Ctrl+Q` (which some terminal
-emulators intercept).
+Reedline clears the buffer on `Ctrl+C`, so `Cancelled` carries no text.
+
+`Esc` backs out of the reply and returns `Back` with the buffer.
+In emacs mode it does so on the first press.
+Reedline's emacs mode keeps no Meta-prefix state, so `Esc` followed by a key was
+never a Meta chord there; the `Meta` bindings are reached through `Alt`.
+In vi mode `Esc` keeps its meaning as the switch from insert or visual mode to
+normal mode, and drops a half-typed normal-mode command such as the `d` of `dw`.
+It backs out from normal mode with no command pending, so leaving the reply
+takes one more press than in emacs mode.
+Reedline's vi mode handles `Esc` before it reads either keymap, so the widget
+wraps the mode (`ViReply`) instead of binding the key, and infers a pending
+command from the events the mode returns.
+
+A terminal sends `Alt+<key>` and the arrow keys as an `Esc` byte followed by
+more bytes.
+When those bytes arrive in separate reads, crossterm reports the first as a lone
+`Esc`, which backs out of the reply.
+`Back` carries the buffer for that reason: the text is handed to the caller
+rather than lost.
+The kitty keyboard protocol reports `Esc` unambiguously, and the widget enables
+it where the terminal supports it (below).
+
+`InlineReply` does not bind `Ctrl+Q` (which some terminal emulators intercept).
 
 During the prompt, the widget enables
 `KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES` so `Shift+Enter` works on
 terminals supporting the kitty keyboard protocol (kitty, Ghostty, WezTerm,
 foot).
 `Alt+Enter` provides a portable fallback and is shown in the help line.
+
+The help line is drawn at the right edge of the prompt's first row and lists the
+keys in priority order:
+
+```text
+Enter to send · Alt+Enter for newline · Ctrl+X to edit in $EDITOR · Esc to go back · Ctrl+C to cancel
+```
+
+In vi mode the `Esc` hint reads `Esc in normal mode to go back`, and the
+`Ctrl+X` hint is left out when the editor escape is disabled.
+Reedline draws the line only when all of it fits beside the input, and the full
+line takes 101 columns, so hints are dropped from the end until the rest fits
+the terminal.
+Beside `Reply:`, the first three hints show from 72 columns, `Esc` from 89, and
+`Ctrl+C` from 108.
 
 **Configurable edit mode.** Reedline provides `Emacs` (default) and `Vi` edit
 modes, configured via `editor.inline.edit_mode` (see [Configuration
@@ -456,12 +532,14 @@ pub fn handle_streaming_interrupt(
     writer: &mut dyn Write,
 ) -> InterruptAction {
     loop {
-        // A cancelled menu (Ctrl+C) escalates to graceful shutdown. Escalation
-        // is RFD 045's `InterruptOutcome::Escalated` — a handler outcome, not a
-        // new `InterruptAction` variant — so the real handler returns through
+        // A menu closed with Esc continues, the same as `c`. A menu cancelled
+        // with Ctrl+C escalates to graceful shutdown. Escalation is RFD 045's
+        // `InterruptOutcome::Escalated` — a handler outcome, not a new
+        // `InterruptAction` variant — so the real handler returns through
         // 045's outcome type; this sketch elides that as `escalate()`.
         let choice = match self.backend.inline_select(...) {
             Ok(c)  => c,
+            Err(InquireError::OperationCanceled) => 'c',
             Err(_) => return escalate(),
         };
         match choice {
@@ -471,8 +549,8 @@ pub fn handle_streaming_interrupt(
             'a'                   => return InterruptAction::Abort,
             'r' => match self.collect_reply("Reply:", self.compose_in_editor, writer) {
                 ReplyResult::Reply(text) => return InterruptAction::Reply(text),
-                // Empty submit or Ctrl+C: re-show the menu.
-                ReplyResult::Empty | ReplyResult::Cancelled => continue,
+                // Empty submit, Esc, or Ctrl+C: re-show the menu.
+                ReplyResult::Empty | ReplyResult::Cancelled | ReplyResult::Back => continue,
             },
             _ => unreachable!(),
         }
@@ -532,15 +610,20 @@ fn collect_reply_inline(
             }
             Ok(ReplyOutcome::Submit(_))          => return ReplyResult::Empty,     // send nothing
             Ok(ReplyOutcome::Cancelled) | Err(_) => return ReplyResult::Cancelled, // back a level
+            Ok(ReplyOutcome::Back { current_text }) => {
+                // Back a level, keeping the text as the query draft.
+                self.save_draft(&current_text);
+                return ReplyResult::Back;
+            }
         }
     }
 }
 ```
 
-`collect_reply` returns `ReplyResult { Reply(String), Empty, Cancelled }` rather
-than `Option<String>`, ensuring prompt errors and `Ctrl+C` are handled
-explicitly rather than swallowed by `.ok()?` (avoiding the regression noted in
-[RFD 045]).
+`collect_reply` returns `ReplyResult { Reply(String), Empty, Cancelled, Back }`
+rather than `Option<String>`, ensuring prompt errors, `Esc`, and `Ctrl+C` are
+handled explicitly rather than swallowed by `.ok()?` (avoiding the regression
+noted in [RFD 045]).
 The `/dev/tty` `writer` is passed from the menu loop through `collect_reply` to
 `inline_reply`, matching the other `PromptBackend` methods.
 The tool-interrupt `r` flow calls the same helper and maps an empty or cancelled
@@ -631,12 +714,12 @@ edit_mode = "emacs" # "emacs" | "vi"
 **Cancel and empty-submit behavior.** The table below defines the behavior
 across all interrupt contexts, including configured actions that skip the menu:
 
-| Context                  | Menu? | Empty Enter         | Ctrl+C                        |
-| ------------------------ | ----- | ------------------- | ----------------------------- |
-| streaming `r`            | yes   | back to menu        | back to menu (2nd → escalate) |
-| streaming `action=reply` | no    | resume the response | resume the response           |
-| tool `r`                 | yes   | canned message      | back to menu (2nd → escalate) |
-| tool `action=respond`    | no    | canned message      | canned message                |
+| Context                  | Menu? | Empty Enter         | Ctrl+C                        | Esc                           |
+| ------------------------ | ----- | ------------------- | ----------------------------- | ----------------------------- |
+| streaming `r`            | yes   | back to menu        | back to menu (2nd → escalate) | back to menu (2nd → continue) |
+| streaming `action=reply` | no    | resume the response | resume the response           | resume the response           |
+| tool `r`                 | yes   | canned message      | back to menu (2nd → escalate) | back to menu (2nd → continue) |
+| tool `action=respond`    | no    | canned message      | canned message                | keep the tools running        |
 
 "Escalate" triggers graceful shutdown as defined in [RFD 045].
 When a configured `action` skips the menu, cancelling has no menu to return to
@@ -646,6 +729,14 @@ the canned tool cancellation message).
 Pressing `Ctrl+C` inside `InlineReply` cancels the reply and returns to the
 interrupt menu; only pressing `Ctrl+C` at the interrupt menu escalates to
 graceful shutdown.
+
+`Esc` backs out one level and never ends work.
+Inside `InlineReply` it returns to the interrupt menu, and at the menu it
+continues, the same as `c`.
+With no menu to return to it goes back to the interrupted work, which for a
+configured `respond` means the tools keep running rather than being cancelled.
+In every row, `Esc` saves a non-blank buffer as the query draft (see [Unsent
+replies](#unsent-replies)) and `Ctrl+C` discards it.
 
 ### Ubiquitous-language additions
 

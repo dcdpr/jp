@@ -16,6 +16,15 @@
 //! Setting `interrupt.{streaming,tool_call}.compose_in_editor` skips the inline
 //! step and opens the editor directly.
 //!
+//! ## Backing out
+//!
+//! `Esc` backs out one level and never ends work: on a menu it continues, and
+//! in the reply widget it returns to the menu (or to the interrupted work when
+//! no menu was shown), keeping the typed text as the conversation's query
+//! draft.
+//! `Ctrl+C` escalates on a menu, and in the reply widget returns to the menu
+//! without keeping the text.
+//!
 //! ## Testing
 //!
 //! The handler uses dependency injection via [`PromptBackend`] to enable
@@ -44,7 +53,10 @@ use jp_inquire::{
 use jp_printer::Printer;
 use tracing::{debug, warn};
 
-use crate::editor::report_editor_failure;
+use crate::{
+    cmd::query::draft::ReplyDraft,
+    editor::{QUERY_FILENAME, report_editor_failure},
+};
 
 /// Map the configured inline edit mode onto the reply widget's edit mode.
 pub(crate) fn reply_edit_mode(mode: InlineEditMode) -> ReplyEditMode {
@@ -56,8 +68,11 @@ pub(crate) fn reply_edit_mode(mode: InlineEditMode) -> ReplyEditMode {
 
 /// Why an interrupt prompt returned without a selection.
 enum PromptExit {
+    /// The user pressed `Esc` on the prompt, closing it.
+    Dismissed,
+
     /// The user pressed `Ctrl+C` on the prompt, asking to get past it.
-    Cancelled,
+    Interrupted,
 
     /// The prompt could not be rendered or read at all.
     Unavailable,
@@ -66,16 +81,21 @@ enum PromptExit {
 /// Classify and record a prompt that returned without a selection.
 ///
 /// The distinction decides whether the press escalates.
-/// A cancelled prompt is the user asking out, so it does.
+/// `Esc` closes the prompt and nothing more, so it does not.
+/// `Ctrl+C` is the user asking out, so it does.
 /// A prompt that could not run answered nothing, so escalating on it would end
 /// the run on a decision the user never made; the press stays on the router's
 /// escalation ladder instead, and a second one gets them out through the ladder
 /// rather than through this prompt.
 fn classify_prompt_exit(prompt: &str, error: &InquireError) -> PromptExit {
     match error {
-        InquireError::OperationCanceled | InquireError::OperationInterrupted => {
-            debug!(prompt, %error, "Interrupt prompt cancelled.");
-            PromptExit::Cancelled
+        InquireError::OperationCanceled => {
+            debug!(prompt, %error, "Interrupt prompt dismissed.");
+            PromptExit::Dismissed
+        }
+        InquireError::OperationInterrupted => {
+            debug!(prompt, %error, "Interrupt prompt interrupted.");
+            PromptExit::Interrupted
         }
         _ => {
             warn!(prompt, %error, "Interrupt prompt unavailable.");
@@ -141,6 +161,7 @@ pub enum InterruptAction {
     ///
     /// Produced when an interrupt menu itself is cancelled with Ctrl-C:
     /// pressing Ctrl-C on the menu escalates past it.
+    /// `Esc` on the menu continues instead.
     /// The streaming path commits partial content before completing; the tool
     /// path cancels the running tools.
     Escalate,
@@ -170,7 +191,17 @@ enum ReplyResult {
     /// The user pressed `Ctrl+C` (or the prompt errored): "back up a level".
     /// The call site returns to the interrupt menu where one exists, and
     /// otherwise falls back like `Empty`.
+    ///
+    /// A reply closed by a graceful shutdown reports this too.
+    /// The menu the call site returns to then fails without opening, as it does
+    /// for `Ctrl+C` on the menu, which escalates.
     Cancelled,
+
+    /// The user pressed `Esc`: "back up a level", with the typed text kept as
+    /// the query draft.
+    /// The call site returns to the interrupt menu where one exists, and
+    /// otherwise to the interrupted work.
+    Back,
 }
 
 /// Handles user interrupts (Ctrl+C) during query execution.
@@ -192,6 +223,9 @@ pub struct InterruptHandler<P: PromptBackend = TerminalPromptBackend> {
 
     /// The inline reply buffer's editing style.
     edit_mode: ReplyEditMode,
+
+    /// Where a reply the user backs out of with `Esc` is kept.
+    draft: ReplyDraft,
 }
 
 impl Default for InterruptHandler<TerminalPromptBackend> {
@@ -212,7 +246,15 @@ impl<P: PromptBackend> InterruptHandler<P> {
             backend,
             editor,
             edit_mode,
+            draft: ReplyDraft::none(),
         }
+    }
+
+    /// Keep a reply the user backs out of with `Esc` in `draft`.
+    #[must_use]
+    pub fn with_reply_draft(mut self, draft: ReplyDraft) -> Self {
+        self.draft = draft;
+        self
     }
 
     /// Handle an interrupt during LLM streaming.
@@ -221,8 +263,9 @@ impl<P: PromptBackend> InterruptHandler<P> {
     /// the configured action runs directly without a menu.
     /// Choosing `reply` collects a reply; backing out of a menu-driven reply
     /// returns to the menu, while a configured (menu-less) `reply` resumes.
-    /// Cancelling the menu itself with `Ctrl+C` escalates: the caller should
-    /// commit partial content and begin a graceful shutdown.
+    /// Closing the menu itself with `Esc` continues, the same as `c`.
+    /// Cancelling it with `Ctrl+C` escalates: the caller should commit partial
+    /// content and begin a graceful shutdown.
     /// A menu that cannot be shown at all yields
     /// [`InterruptAction::PromptFailed`] rather than an escalation, leaving the
     /// press on the router's escalation ladder.
@@ -250,23 +293,9 @@ impl<P: PromptBackend> InterruptHandler<P> {
                         InlineOption::new('a', "Abort (discard & exit)"),
                     ];
 
-                    let selected = self.backend.inline_select(
-                        "Interrupted",
-                        options,
-                        None,
-                        &mut printer.prompt_writer(),
-                    );
-
-                    // A Ctrl-C that cancels the interrupt menu is an
-                    // escalation, not a "continue".
-                    match selected {
+                    match self.menu_choice("streaming_menu", options, printer) {
                         Ok(choice) => choice,
-                        Err(error) => {
-                            return match classify_prompt_exit("streaming_menu", &error) {
-                                PromptExit::Cancelled => InterruptAction::Escalate,
-                                PromptExit::Unavailable => InterruptAction::PromptFailed,
-                            };
-                        }
+                        Err(action) => return action,
                     }
                 }
                 StreamingInterruptAction::Continue => 'c',
@@ -290,16 +319,18 @@ impl<P: PromptBackend> InterruptHandler<P> {
                             echo: from_editor,
                         };
                     }
-                    // Empty submit or `Ctrl+C` in a menu-driven reply re-shows
-                    // the menu (the loop iterates).
-                    ReplyResult::Empty | ReplyResult::Cancelled if menu => {}
+                    // Empty submit, `Ctrl+C`, or `Esc` in a menu-driven reply
+                    // re-shows the menu (the loop iterates).
+                    ReplyResult::Empty | ReplyResult::Cancelled | ReplyResult::Back if menu => {}
                     // A configured (menu-less) reply has no menu to return to,
                     // so it mirrors the `'c'` branch: keep polling a live
                     // stream, otherwise continue from the partial response.
-                    ReplyResult::Empty | ReplyResult::Cancelled if stream_alive => {
+                    ReplyResult::Empty | ReplyResult::Cancelled | ReplyResult::Back
+                        if stream_alive =>
+                    {
                         return InterruptAction::Resume;
                     }
-                    ReplyResult::Empty | ReplyResult::Cancelled => {
+                    ReplyResult::Empty | ReplyResult::Cancelled | ReplyResult::Back => {
                         return InterruptAction::Continue;
                     }
                 },
@@ -314,11 +345,12 @@ impl<P: PromptBackend> InterruptHandler<P> {
     /// or continue waiting.
     /// Choosing "Stop & respond" collects a response: a typed message stops the
     /// tool and sends it, an empty submission stops with each tool's configured
-    /// cancellation response, and `Ctrl+C` backs out to the menu.
+    /// cancellation response, and `Esc` or `Ctrl+C` backs out to the menu.
     /// Choosing "Stop (cancel & exit)" cancels the tools, records their
     /// configured cancellation responses, and ends the turn.
-    /// Cancelling the menu itself with `Ctrl+C` escalates: the caller should
-    /// cancel the tools and begin a graceful shutdown.
+    /// Closing the menu itself with `Esc` continues, the same as `c`.
+    /// Cancelling it with `Ctrl+C` escalates: the caller should cancel the
+    /// tools and begin a graceful shutdown.
     ///
     /// When `config.action` is `prompt` the interrupt menu is shown; otherwise
     /// the configured action runs directly without a menu.
@@ -340,23 +372,9 @@ impl<P: PromptBackend> InterruptHandler<P> {
                         InlineOption::new('t', "Restart"),
                     ];
 
-                    let selected = self.backend.inline_select(
-                        "Interrupted",
-                        options,
-                        None,
-                        &mut printer.prompt_writer(),
-                    );
-
-                    // A Ctrl-C that cancels the interrupt menu is an
-                    // escalation, not a "continue".
-                    match selected {
+                    match self.menu_choice("tool_menu", options, printer) {
                         Ok(choice) => choice,
-                        Err(error) => {
-                            return match classify_prompt_exit("tool_menu", &error) {
-                                PromptExit::Cancelled => InterruptAction::Escalate,
-                                PromptExit::Unavailable => InterruptAction::PromptFailed,
-                            };
-                        }
+                        Err(action) => return action,
                     }
                 }
                 ToolInterruptAction::Continue => 'c',
@@ -381,10 +399,12 @@ impl<P: PromptBackend> InterruptHandler<P> {
                             exit: false,
                         };
                     }
-                    // `Ctrl+C` backs up to the menu (the loop iterates). A
-                    // menu-less configured `respond` has no menu, so it falls
-                    // through to the no-message cancellation below.
-                    ReplyResult::Cancelled if menu => {}
+                    // `Esc` and `Ctrl+C` back up to the menu (the loop
+                    // iterates).
+                    ReplyResult::Cancelled | ReplyResult::Back if menu => {}
+                    // A menu-less configured `respond` has no menu to back up
+                    // to. `Esc` never ends work, so the tools keep running.
+                    ReplyResult::Back => return InterruptAction::Resume,
                     // An empty submission stops the tool without a custom
                     // message — each tool answers with its configured
                     // cancellation response; so does a menu-less `Ctrl+C`.
@@ -397,6 +417,34 @@ impl<P: PromptBackend> InterruptHandler<P> {
                 },
                 _ => unreachable!("unexpected interrupt choice"),
             }
+        }
+    }
+
+    /// Show an interrupt menu offering `options`, and return the chosen key.
+    ///
+    /// `Esc` closes the menu and chooses `c`, which continues in both menus.
+    /// `Ctrl+C` on the menu, and a menu that cannot run, choose nothing: the
+    /// error is the action the handler returns for them.
+    /// `menu` names the menu in the logs.
+    fn menu_choice(
+        &self,
+        menu: &str,
+        options: Vec<InlineOption>,
+        printer: &Printer,
+    ) -> Result<char, InterruptAction> {
+        let selected =
+            self.backend
+                .inline_select("Interrupted", options, None, &mut printer.prompt_writer());
+
+        match selected {
+            Ok(choice) => Ok(choice),
+            Err(error) => match classify_prompt_exit(menu, &error) {
+                PromptExit::Dismissed => Ok('c'),
+                // A Ctrl-C that cancels the interrupt menu is an escalation,
+                // not a "continue".
+                PromptExit::Interrupted => Err(InterruptAction::Escalate),
+                PromptExit::Unavailable => Err(InterruptAction::PromptFailed),
+            },
         }
     }
 
@@ -473,8 +521,9 @@ impl<P: PromptBackend> InterruptHandler<P> {
     ///
     /// The `Ctrl+X` editor escape always returns to the inline prompt — it is
     /// never a terminal action.
-    /// The only exits are a submission (empty or not) and `Ctrl+C` (or a prompt
-    /// error), handled explicitly, never swallowed.
+    /// The only exits are a submission (empty or not), `Esc`, and `Ctrl+C` (or
+    /// a prompt error), handled explicitly, never swallowed.
+    /// Text left in the widget on `Esc` is saved as the query draft.
     fn collect_reply_inline(
         &self,
         message: &str,
@@ -525,12 +574,40 @@ impl<P: PromptBackend> InterruptHandler<P> {
                 // rejection rather than sending a blank-looking reply.
                 Ok(ReplyOutcome::Submit(_)) => return ReplyResult::Empty,
                 Ok(ReplyOutcome::Cancelled) => return ReplyResult::Cancelled,
+                Ok(ReplyOutcome::Back { current_text }) => {
+                    self.save_draft(&current_text, printer);
+                    return ReplyResult::Back;
+                }
                 Err(error) => {
-                    // Both classifications back out to the caller's menu; only
+                    // Every classification backs out to the caller's menu; only
                     // the log line differs.
                     let _unused = classify_prompt_exit("inline_reply", &error);
                     return ReplyResult::Cancelled;
                 }
+            }
+        }
+    }
+
+    /// Save a reply the user backed out of as the conversation's query draft,
+    /// replacing the draft, and say so.
+    ///
+    /// A blank reply is not saved: there is nothing to keep, and writing it
+    /// would replace a draft that holds text.
+    fn save_draft(&self, text: &str, printer: &Printer) {
+        if text.trim().is_empty() {
+            return;
+        }
+
+        match self.draft.save(text) {
+            Ok(true) => {
+                printer.prompt_eprintln(format!("Unsent reply saved to {QUERY_FILENAME}."));
+            }
+            // No query draft to write to (`--no-persist`, or no user-local
+            // storage), so the text is dropped, as it is on `Ctrl+C`.
+            Ok(false) => {}
+            Err(error) => {
+                warn!(%error, "Failed to save the unsent reply as the query draft.");
+                printer.prompt_eprintln(format!("⚠ Couldn't save the unsent reply: {error}."));
             }
         }
     }

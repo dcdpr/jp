@@ -1,4 +1,27 @@
+use crossterm::event::KeyEvent;
+
 use super::*;
+
+/// A key press as reedline hands it to an edit mode.
+fn key(modifiers: KeyModifiers, code: KeyCode) -> ReedlineRawEvent {
+    ReedlineRawEvent::try_from(Event::Key(KeyEvent::new(code, modifiers))).unwrap()
+}
+
+fn esc() -> ReedlineRawEvent {
+    key(KeyModifiers::NONE, KeyCode::Esc)
+}
+
+fn typed(c: char) -> ReedlineRawEvent {
+    key(KeyModifiers::NONE, KeyCode::Char(c))
+}
+
+/// The reply's vi mode, which starts in insert mode.
+fn vi_reply() -> ViReply {
+    ViReply::new(Vi::new(
+        default_vi_insert_keybindings(),
+        default_vi_normal_keybindings(),
+    ))
+}
 
 #[test]
 fn emacs_keymap_binds_editor_escape() {
@@ -27,6 +50,87 @@ fn emacs_keymap_binds_newline_keys() {
         keybindings.find_binding(KeyModifiers::ALT, KeyCode::Enter),
         newline
     );
+}
+
+#[test]
+fn emacs_keymap_binds_esc_to_back() {
+    let mut keybindings = default_emacs_keybindings();
+    add_back_binding(&mut keybindings);
+
+    assert_eq!(
+        keybindings.find_binding(KeyModifiers::NONE, KeyCode::Esc),
+        Some(ReedlineEvent::ExecuteHostCommand(BACK_SENTINEL.to_owned()))
+    );
+}
+
+#[test]
+fn vi_esc_in_insert_mode_switches_to_normal_mode() {
+    let mut vi = vi_reply();
+
+    let parsed = vi.parse_event(esc());
+
+    assert_ne!(parsed, back_event());
+    assert_eq!(vi.edit_mode(), PromptEditMode::Vi(PromptViMode::Normal));
+}
+
+#[test]
+fn vi_esc_in_normal_mode_backs_out() {
+    let mut vi = vi_reply();
+    vi.parse_event(esc());
+
+    assert_eq!(vi.parse_event(esc()), back_event());
+}
+
+#[test]
+fn vi_esc_drops_a_half_typed_command_before_it_backs_out() {
+    let mut vi = vi_reply();
+    vi.parse_event(esc());
+
+    // `d` waits for a motion, so the first `Esc` belongs to it.
+    assert_eq!(vi.parse_event(typed('d')), ReedlineEvent::None);
+    assert_ne!(vi.parse_event(esc()), back_event());
+    assert_eq!(vi.edit_mode(), PromptEditMode::Vi(PromptViMode::Normal));
+
+    assert_eq!(vi.parse_event(esc()), back_event());
+}
+
+#[test]
+fn vi_esc_backs_out_after_a_completed_command() {
+    let mut vi = vi_reply();
+    vi.parse_event(esc());
+
+    // `dw` is a whole command, so nothing is left for `Esc` to drop.
+    vi.parse_event(typed('d'));
+    assert_ne!(vi.parse_event(typed('w')), ReedlineEvent::None);
+
+    assert_eq!(vi.parse_event(esc()), back_event());
+}
+
+#[test]
+fn vi_esc_in_visual_mode_returns_to_normal_mode() {
+    let mut vi = vi_reply();
+    vi.parse_event(esc());
+    vi.parse_event(typed('v'));
+    assert_eq!(vi.edit_mode(), PromptEditMode::Vi(PromptViMode::Visual));
+
+    assert_ne!(vi.parse_event(esc()), back_event());
+    assert_eq!(vi.edit_mode(), PromptEditMode::Vi(PromptViMode::Normal));
+
+    assert_eq!(vi.parse_event(esc()), back_event());
+}
+
+#[test]
+fn vi_esc_backs_out_after_returning_from_insert_mode() {
+    let mut vi = vi_reply();
+    vi.parse_event(esc());
+
+    // `i` re-enters insert mode, where typed characters are text and leave
+    // nothing pending.
+    vi.parse_event(typed('i'));
+    vi.parse_event(typed('d'));
+    assert_ne!(vi.parse_event(esc()), back_event());
+
+    assert_eq!(vi.parse_event(esc()), back_event());
 }
 
 #[test]
@@ -107,6 +211,30 @@ fn a_break_maps_to_cancelled() {
         outcome_from_signal(Signal::ExternalBreak("draft".into()), "draft"),
         ReplyOutcome::Cancelled
     );
+}
+
+#[test]
+fn back_sentinel_maps_to_back_with_buffer() {
+    let outcome = outcome_from_signal(Signal::HostCommand(BACK_SENTINEL.to_owned()), "half a");
+
+    assert_eq!(outcome, ReplyOutcome::Back {
+        current_text: "half a".into(),
+    });
+}
+
+#[test]
+fn only_a_back_or_a_break_leaves_the_cursor_in_the_buffer() {
+    assert!(leaves_cursor_in_buffer(&Signal::HostCommand(
+        BACK_SENTINEL.to_owned()
+    )));
+    assert!(leaves_cursor_in_buffer(&Signal::ExternalBreak(
+        String::new()
+    )));
+    assert!(!leaves_cursor_in_buffer(&Signal::HostCommand(
+        OPEN_EDITOR_SENTINEL.to_owned()
+    )));
+    assert!(!leaves_cursor_in_buffer(&Signal::CtrlC));
+    assert!(!leaves_cursor_in_buffer(&Signal::Success(String::new())));
 }
 
 #[test]

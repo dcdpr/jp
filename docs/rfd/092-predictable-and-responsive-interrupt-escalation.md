@@ -135,8 +135,8 @@ closes the menu and resumes the interrupted work, matching `[c]`.
 Ctrl-C is the only key that climbs the ladder.
 Continuing via ESC or `[c]` also resets the escalation counter, so a later
 Ctrl-C acts as a fresh first press rather than escalating to rung 2.
-This supersedes [RFD 045]'s rule that cancelling an interrupt menu by any means
-escalates; only Ctrl-C on a menu escalates.
+The streaming and tool menus already follow this contract ([RFD 045]); the menus
+this RFD adds follow it too.
 
 **Exit convention.** On Unix, interrupt-initiated exits terminate by re-raising
 SIGINT with the default disposition (after cleanup at rung 2, or immediately at
@@ -190,15 +190,20 @@ deadline, keeping the router free of terminal UI per [RFD 045].
 `InlineReply` prompt closes and returns `Cancelled`, unblocking its caller so
 the command can be dropped.
 Prompts rendered by the `inquire` crate (`InlineSelect`, `Select`,
-`MultiSelect`, `Confirm`, `Text`, and `Password`) block in a synchronous key
-read and cannot be closed programmatically until the `inquire` fork is inlined
-(see [Non-Goals](#non-goals)).
+`MultiSelect`, `Confirm`, `Text`, and `Password`) close too.
+The fork's key reader polls for input every 50 ms and consults a check between
+polls, which `jp_inquire` installs; an open prompt returns
+`OperationInterrupted` and erases the rows it drew.
+One that `jp_inquire` opens after the token is cancelled (`InlineSelect`, and
+`PromptBackend`'s `select` and `password`) returns `OperationInterrupted`
+without rendering.
+An interrupt menu closed either way escalates, including the menu that a closed
+reply returns to.
 Tool prompts and plugin `compose` prompts run on dedicated OS threads rather
 than the Tokio blocking pool, so runtime shutdown does not wait for them;
 teardown restores the terminal (disabling raw mode, resetting terminal modes and
-SGR attributes, showing the cursor, and moving to the line below the prompt).
-An `inquire` prompt running on the main command thread blocks graceful shutdown
-until answered or until the watchdog deadline expires.
+SGR attributes, showing the cursor, and moving to the line below the prompt)
+when one has not returned by then.
 Both the watchdog hard exit and the third-press immediate exit restore the
 terminal before exiting.
 
@@ -360,7 +365,8 @@ Signal forwarding is Unix-only; Windows keeps the current behavior (see
 
 `inquire` distinguishes the two keys on its crossterm backend: ESC yields
 `OperationCanceled`, and Ctrl-C yields `OperationInterrupted`.
-JP's call sites currently treat both the same.
+The interrupt menus and the reply opened from them tell the two apart ([RFD
+045], [RFD 088]); JP's other call sites currently treat both the same.
 Under this RFD, the effect of Ctrl-C depends on what is on screen:
 
 | Context                                 | Ctrl-C                            |
@@ -373,6 +379,8 @@ Under this RFD, the effect of Ctrl-C depends on what is on screen:
 
 - **ESC** cancels any standalone prompt as before, and means "continue" inside
   an interrupt menu (see the menu cancel contract).
+  In a reply opened from an interrupt menu it returns to that menu and keeps the
+  typed text as the query draft ([RFD 088]).
 - **Ctrl-C** in a standalone prompt swaps to the current scope's interrupt menu
   with a `[b] back to prompt` entry appended; choosing `back` re-displays the
   prompt from the queue, and pressing Ctrl-C again escalates to rung 2.
@@ -403,10 +411,12 @@ The streaming path preserves its ordering constraint by awaiting resolution
 before processing further LLM events; the queue entry exists so `[b] back` can
 re-display the prompt.
 
-**Widget outcomes.** The reedline-based `InlineReply` separates `Signal::CtrlC`
-from its other cancel paths: `ReplyOutcome::Interrupted` (Ctrl-C) is distinct
-from `ReplyOutcome::Cancelled` (ESC and other local cancels), and the caller
-decides how to handle each outcome.
+**Widget outcomes.** The reedline-based `InlineReply` reports ESC as
+`ReplyOutcome::Back`, which carries the buffer ([RFD 088]).
+This RFD separates `Signal::CtrlC` from the remaining cancel paths:
+`ReplyOutcome::Interrupted` (Ctrl-C) is distinct from `ReplyOutcome::Cancelled`
+(a closed prompt and other local cancels), and the caller decides how to handle
+each outcome.
 Queued presses are handled at both boundaries: the coordinator drains any
 pending interrupt notification before displaying a prompt, and the in-tree
 widgets poll a cancellation source between terminal events so an active prompt
@@ -416,10 +426,11 @@ reacts immediately when a signal arrives.
 boundary: Ctrl-C returns an `Interrupted` outcome rather than propagating as
 `InquireError::OperationInterrupted`, preventing generic error-handling arms
 from swallowing the interrupt.
-Three call sites currently fold `OperationInterrupted` into a cancellation
-(`classify_prompt_exit` in the interrupt handler, `prompt_cancellation_reason`
-in the tool coordinator, and `declined_or_failed` in `cmd/target.rs`); Phase 5
-updates each call site to handle `Interrupted` explicitly.
+Two call sites currently fold `OperationInterrupted` into a cancellation
+(`prompt_cancellation_reason` in the tool coordinator and `declined_or_failed`
+in `cmd/target.rs`); Phase 5 updates each call site to handle `Interrupted`
+explicitly.
+`classify_prompt_exit` in the interrupt handler already tells the two apart.
 
 **Relationship to [RFD 088].** [RFD 088] states that Ctrl-C inside `InlineReply`
 is always a local reply cancellation rather than [RFD 045] escalation.
@@ -479,9 +490,8 @@ Exits follow the exit convention above: death by re-raised SIGINT on Unix
 ## Non-Goals
 
 - Interrupt semantics for `inquire`-crate prompts beyond what its error variants
-  already expose; deeper integration (such as widget-level cancellation polling
-  inside `inquire` prompts) waits until the fork is inlined into
-  `crates/contrib`.
+  already expose and the close check its key reader consults; deeper integration
+  waits until the fork is inlined into `crates/contrib`.
 - Signal handling on Windows beyond the existing Ctrl-C/Ctrl-Break mapping.
 - Cross-process interrupt routing ([RFD 027]).
 
@@ -517,9 +527,11 @@ as a single future under the top-level `select`.
 Introduce the Interactive predicate (controlling-terminal availability, exposed
 via `Ctx`) to gate all interrupt menus added in later phases.
 Add the `[interrupt.shutdown]` config, the `gracefully shutting down…` and
-`terminating program…` messages, the exit convention, the watchdog task in
+`terminating program…` messages, the exit convention, and the watchdog task in
 `run_inner` (replacing the drain's countdown and honoring a command's shutdown
-budget), and the ESC-continue / counter-reset menu cancel contract.
+budget).
+The ESC-continue / counter-reset menu cancel contract is already in place for
+the streaming and tool menus.
 Route all shutdown output through the `Printer`, including NDJSON wrapping for
 stderr chrome.
 This phase is independent of the others.
@@ -553,8 +565,8 @@ Independent of Phases 1 through 3; prerequisite for Phase 5.
 
 ### Phase 5: Ctrl-C inside prompts
 
-Separate ESC from Ctrl-C at all prompt call sites (`OperationCanceled` vs.
-`OperationInterrupted`), add `ReplyOutcome::Interrupted` to `InlineReply`,
+Separate ESC from Ctrl-C at the remaining prompt call sites (`OperationCanceled`
+vs. `OperationInterrupted`), add `ReplyOutcome::Interrupted` to `InlineReply`,
 implement the prompt-to-interrupt-menu swap with `back`, drain pending interrupt
 notifications before displaying prompts, and poll a cancellation source inside
 the in-tree widgets.

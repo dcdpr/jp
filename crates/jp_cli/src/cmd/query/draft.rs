@@ -4,7 +4,7 @@
 //! directory until the turn starts, so an interrupted run can seed the next `jp
 //! query --edit` buffer from the saved draft.
 
-use std::{fs, io};
+use std::{fs, io, sync::Arc};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::Utf8TempDir;
@@ -24,6 +24,14 @@ pub(super) fn draft_store(ctx: &Ctx) -> Option<&FsStorageBackend> {
     ctx.fs_backend
         .as_deref()
         .filter(|_| ctx.workspace.persists())
+}
+
+/// Return a shared handle to the storage backend that holds saved query drafts,
+/// or `None` under `--no-persist`.
+///
+/// For a turn, which runs without a borrow of `ctx`.
+pub(super) fn shared_draft_store(ctx: &Ctx) -> Option<Arc<FsStorageBackend>> {
+    ctx.fs_backend.clone().filter(|_| ctx.workspace.persists())
 }
 
 /// Resolve the directory where the query draft for conversation `id` should be
@@ -82,6 +90,53 @@ pub(super) fn preserve_query_message_file(conversation_dir: &Utf8Path, content: 
         fs::create_dir_all(conversation_dir).and_then(|()| fs::write(&path, content))
     {
         warn!(path = %path, %error, "Failed to preserve query message file.");
+    }
+}
+
+/// The query draft of the conversation a turn runs in, as the place to keep a
+/// reply the user typed but backed out of sending.
+///
+/// The next `jp query` editor session opens with the draft, so the text is
+/// offered again there.
+#[derive(Clone)]
+pub(crate) struct ReplyDraft(Option<(Arc<FsStorageBackend>, ConversationId)>);
+
+impl ReplyDraft {
+    /// A draft that keeps nothing.
+    pub(crate) fn none() -> Self {
+        Self(None)
+    }
+
+    /// The query draft of conversation `id` in `store`, or a draft that keeps
+    /// nothing when there is no `store`.
+    pub(crate) fn new(store: Option<Arc<FsStorageBackend>>, id: ConversationId) -> Self {
+        Self(store.map(|store| (store, id)))
+    }
+
+    /// Replace the query draft with `text`.
+    ///
+    /// Returns `false`, having written nothing, when there is no draft to
+    /// write: for [`ReplyDraft::none`], and when the conversation has no
+    /// directory in user-local storage.
+    /// The draft never goes to the workspace's own storage, where it could be
+    /// committed.
+    ///
+    /// The directory is looked up on every save, because a title set during the
+    /// turn renames it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the file cannot be written.
+    pub(crate) fn save(&self, text: &str) -> io::Result<bool> {
+        let Some((store, id)) = &self.0 else {
+            return Ok(false);
+        };
+        let Some(dir) = store.find_user_local_conversation_dir(id) else {
+            return Ok(false);
+        };
+
+        fs::write(dir.join(editor::QUERY_FILENAME), text)?;
+        Ok(true)
     }
 }
 

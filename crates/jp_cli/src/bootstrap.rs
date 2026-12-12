@@ -15,6 +15,10 @@ use std::io;
 use camino::{Utf8Path, Utf8PathBuf};
 use chrono::Utc;
 use crossterm::style::Stylize as _;
+#[expect(
+    clippy::disallowed_types,
+    reason = "T-21aem2e: not yet opened through jp_inquire"
+)]
 use inquire::Select;
 use jp_workspace::{
     Id, Workspace,
@@ -483,6 +487,10 @@ fn conflict_choice(active: &ActiveWorkspace, cwd: &Utf8Path) -> Result<ConflictC
 
     let labels: Vec<&str> = CONFLICT_ROWS.iter().map(|(label, _)| *label).collect();
     let mut writer = io::stderr();
+    #[expect(
+        clippy::disallowed_types,
+        reason = "T-21aem2e: not yet opened through jp_inquire"
+    )]
     let selected = Select::new(&message, labels).prompt_with_writer(&mut writer)?;
 
     Ok(CONFLICT_ROWS

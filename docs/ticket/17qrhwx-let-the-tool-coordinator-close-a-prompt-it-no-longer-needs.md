@@ -88,3 +88,32 @@ being sent.
 every `inquire` prompt is in today.
 `crates/jp_inquire/tests/inline_reply_pty.rs` closes a reply in a real pty and
 asserts on the screen it leaves.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-12T06:31:39Z
+
+The prompts `inquire` draws close too now, which the comment above listed as not
+covered.
+
+The fork's key reader polls and consults a check that `jp_inquire` installs
+(`close_requested`).
+`inquire` calls the check on the prompt's thread, so it reads the `PromptCloser`
+the coordinator opened the prompt under (`spawn_prompt` runs the prompt inside
+`closing_on`).
+A closed prompt returns `OperationInterrupted` and erases the rows it drew.
+`crates/jp_inquire/tests/closed_prompt_pty.rs` closes a real select through its
+`PromptCloser` from another thread, and closes a list select and a password
+prompt with `close_all`.
+
+Still open: the `$EDITOR` path.
+An editor opened from a prompt with Ctrl-X runs until the user exits it, and
+`finish` waits for it; the text it returns is discarded.
+`a_lost_connection_waits_for_an_open_prompt_that_cannot_be_closed` now stands
+for that case.
+
+Not covered by a test: the coordinator closing a real `inquire` prompt end to
+end.
+`a_lost_connection_closes_an_open_prompt` drives it with a backend double that
+acts on the close.

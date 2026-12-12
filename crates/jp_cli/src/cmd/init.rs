@@ -192,6 +192,10 @@ impl Init {
     fn ask_user_name(
         writer: &mut dyn io::Write,
     ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        #[expect(
+            clippy::disallowed_types,
+            reason = "T-21aem2e: not yet opened through jp_inquire"
+        )]
         let prompt = Text::new("Your name for conversations:").with_help_message(
             "Stamped onto each message you send. Press Enter to accept the pre-filled value, or \
              clear the field for the generic 'user' label.",
@@ -220,6 +224,10 @@ impl Init {
             options.push("Help…".to_owned());
         }
 
+        #[expect(
+            clippy::disallowed_types,
+            reason = "T-21aem2e: not yet opened through jp_inquire"
+        )]
         let answer = Select::new("Confirm before running tools?", options)
             .with_help_message(
                 "You can always configure individual tools you deem safe to run without \
@@ -305,6 +313,10 @@ impl Init {
         let mut options: Vec<String> = models.iter().map(ToString::to_string).collect();
         options.push("Other (enter manually)".to_string());
 
+        #[expect(
+            clippy::disallowed_types,
+            reason = "T-21aem2e: not yet opened through jp_inquire"
+        )]
         let ans = Select::new("Select an AI model to use:", options.clone())
             .with_help_message("We detected these models based on your environment.")
             .prompt_with_writer(writer)?;
@@ -313,12 +325,20 @@ impl Init {
             let providers = ProviderId::variants();
             let provider_strs: Vec<String> = providers.iter().map(ToString::to_string).collect();
 
+            #[expect(
+                clippy::disallowed_types,
+                reason = "T-21aem2e: not yet opened through jp_inquire"
+            )]
             let provider_str =
                 Select::new("Select a provider:", provider_strs).prompt_with_writer(writer)?;
 
             let provider =
                 ProviderId::from_str(&provider_str).map_err(|e| io::Error::other(e.to_string()))?;
 
+            #[expect(
+                clippy::disallowed_types,
+                reason = "T-21aem2e: not yet opened through jp_inquire"
+            )]
             let name = Text::new("Enter the model name:")
                 .with_placeholder("e.g. gpt-4o")
                 .prompt_with_writer(writer)?;

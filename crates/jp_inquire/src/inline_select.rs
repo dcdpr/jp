@@ -7,6 +7,8 @@ use std::{
 
 use inquire::{CustomType, InquireError, ui::RenderConfig};
 
+use crate::close::ensure_open;
+
 /// Represents a single option in an inline select prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InlineOption {
@@ -105,7 +107,20 @@ impl InlineSelect {
     ///
     /// Returns the selected option, or an error if the prompt was cancelled or
     /// another error occurred.
+    ///
+    /// Closed with [`close_all`] or a [`PromptCloser`] while it is open, the
+    /// prompt erases its question and returns
+    /// [`InquireError::OperationInterrupted`].
+    /// Opened after a close request, it writes nothing and returns the same
+    /// error.
+    ///
+    /// [`PromptCloser`]: crate::PromptCloser
+    /// [`close_all`]: crate::close_all
     pub fn prompt(&self, writer: &mut dyn io::Write) -> Result<char, InquireError> {
+        // Checked before the preamble below is written, as well as each time
+        // the question is asked.
+        ensure_open()?;
+
         let mut option_keys: Vec<char> = self.options.iter().map(|o| o.key).collect();
         option_keys.push('?');
 
@@ -137,33 +152,52 @@ impl InlineSelect {
         );
 
         loop {
-            let handler = CustomType::<char> {
-                message: &message,
-                starting_input: None,
-                default: self.default,
-                placeholder: None,
-                help_message: self.help_message.as_deref(),
-                formatter: &|c| c.to_string(),
-                default_value_formatter: &|c| c.to_string(),
-                parser: &|input: &str| {
-                    let first_char = input.trim().chars().next().ok_or(())?;
-                    if option_keys.contains(&first_char) {
-                        return Ok(first_char);
-                    }
-
-                    Err(())
-                },
-                validators: vec![],
-                error_message: format!("Invalid option:\n{help_text}"),
-                render_config: RenderConfig::default(),
-                submit_on_valid_parse: true,
-            };
-
-            let _unused = match handler.prompt_with_writer(writer)? {
+            let _unused = match self.ask(&message, &option_keys, &help_text, writer)? {
                 '?' => writeln!(writer, "{help_text}"),
                 c => return Ok(c),
             };
         }
+    }
+
+    /// Ask the question once, and return the key pressed, which may be '?'.
+    ///
+    /// `message` is the single line `inquire` draws, and `option_keys` are the
+    /// keys it accepts.
+    /// Asking again after '?' opens a new prompt, so each call returns
+    /// [`InquireError::OperationInterrupted`] without drawing when a close has
+    /// been requested.
+    fn ask(
+        &self,
+        message: &str,
+        option_keys: &[char],
+        help_text: &str,
+        writer: &mut dyn io::Write,
+    ) -> Result<char, InquireError> {
+        ensure_open()?;
+
+        let handler = CustomType::<char> {
+            message,
+            starting_input: None,
+            default: self.default,
+            placeholder: None,
+            help_message: self.help_message.as_deref(),
+            formatter: &|c| c.to_string(),
+            default_value_formatter: &|c| c.to_string(),
+            parser: &|input: &str| {
+                let first_char = input.trim().chars().next().ok_or(())?;
+                if option_keys.contains(&first_char) {
+                    return Ok(first_char);
+                }
+
+                Err(())
+            },
+            validators: vec![],
+            error_message: format!("Invalid option:\n{help_text}"),
+            render_config: RenderConfig::default(),
+            submit_on_valid_parse: true,
+        };
+
+        handler.prompt_with_writer(writer)
     }
 
     /// Builds the help text from the options list.
