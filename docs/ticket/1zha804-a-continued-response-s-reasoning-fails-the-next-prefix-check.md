@@ -1,6 +1,6 @@
-# A continued response's reasoning is rejected next turn
+# A continued response's reasoning fails the next prefix check
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-08
 - **Label**: domain=llm
@@ -16,7 +16,16 @@ Needs nothing else.
 **Not at the same time as** other work in `anthropic.rs`.
 
 On a Claude model with preserved thinking, the request after a continued
-response is rejected, and the repair removes reasoning from the conversation.
+response replays the continuation's thinking after content it was not produced
+after, so the thinking fails Anthropic's prefix check.
+
+- On the five models the override table flags (Fable 5.2, Fable 5.1, Opus 5.5,
+  Sonnet 5.5, and Haiku 5.5), JP sends `drop_block` (#1444), so the API should
+  drop that thinking from every later request and answer.
+  This is not recorded.
+- Recorded tests send `error`, and Mythos 5.2 and 5.1 get no `block_binding`.
+  There the request is rejected, and the repair removes reasoning from the
+  conversation.
 
 A response is continued when a stream fails or is interrupted after partial
 output, and JP sends a new request to finish it.
@@ -54,8 +63,8 @@ its signature.
 
 RFD D71 describes the rule under "Text JP adds for one request".
 
-- [ ] Add a test: after a continued response, the next request holds the
+- [x] Add a test: after a continued response, the next request holds the
       interrupted response's thinking and not the continuation's
-- [ ] Record the continuation's reasoning without its signature
-- [ ] Record on Fable 5.2: a continued response, then two more turns, with no
-      rejected request
+- [x] Record the continuation's reasoning without its signature
+- [x] Record on Fable 5.2: a continued response, then two more turns, with no
+      rejected request and no dropped block

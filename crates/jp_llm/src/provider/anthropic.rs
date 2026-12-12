@@ -2,6 +2,7 @@
 pub mod acp;
 pub mod auth;
 mod block_binding;
+mod continuation;
 mod http;
 mod quota;
 pub mod resolve;
@@ -296,6 +297,65 @@ impl Anthropic {
             model,
             Utc::now(),
         )?)
+    }
+
+    /// Build the request for `query` and send it with `client`.
+    ///
+    /// `max_tokens` is the configured output limit; when set, a response that
+    /// reaches it is not continued with another request.
+    /// The reasoning of a response to a request that ends with
+    /// [`CONTINUE_MESSAGE`] is returned without its signature, since the
+    /// continue message is not stored and that reasoning would fail the prefix
+    /// check of every later request.
+    fn send(
+        &self,
+        client: Client,
+        model: &ModelDetails,
+        query: ChatQuery,
+        max_tokens: Option<u32>,
+        attempt: &resolve::Attempt,
+    ) -> std::result::Result<EventStream, StreamError> {
+        let (mut request, is_structured, forced_tool) =
+            create_request(model, query, true, &self.beta)
+                .map_err(|e| StreamError::other(e.to_string()))?;
+        block_binding::set_prefix_mismatch_behavior(&mut request, self.prefix_mismatch);
+        let continued = continuation::is_continuation(&request);
+
+        // Chaining is disabled for structured output — the provider
+        // guarantees schema compliance so the response won't hit
+        // max_tokens for a well-constrained schema.
+        //
+        // It is also disabled when the user has explicitly configured
+        // a max tokens value, or when chaining is disabled in the
+        // provider config.
+        let chains_remaining = if !is_structured && max_tokens.is_none() && self.chain_on_max_tokens
+        {
+            MAX_CHAIN_DEPTH
+        } else {
+            0
+        };
+
+        debug!(stream = true, "Anthropic chat completion stream request.");
+        trace!(
+            request = %trace_to_tmpfile("jp-anthropic-request", &request),
+            "Request payload."
+        );
+
+        let events = call(
+            client,
+            request,
+            chains_remaining,
+            is_structured,
+            forced_tool,
+            quota::QuotaWatch::new(self.store.as_ref(), attempt.selected.as_ref())
+                .with_seen(self.seen_notices.clone()),
+        );
+
+        if !continued {
+            return Ok(events);
+        }
+
+        Ok(Box::pin(events.map_ok(continuation::unsign)))
     }
 
     /// Record why the attempt's credential is out and move to the next one.
@@ -613,40 +673,8 @@ impl Provider for Anthropic {
                 let client = this
                     .client_for(&attempt.route)
                     .map_err(|e| StreamError::other(e.to_string()))?;
-                let (mut request, is_structured, forced_tool) =
-                    create_request(&model, query.clone(), true, &this.beta)
-                        .map_err(|e| StreamError::other(e.to_string()))?;
-                block_binding::set_prefix_mismatch_behavior(&mut request, this.prefix_mismatch);
-
-                // Chaining is disabled for structured output — the provider
-                // guarantees schema compliance so the response won't hit
-                // max_tokens for a well-constrained schema.
-                //
-                // It is also disabled when the user has explicitly configured
-                // a max tokens value, or when chaining is disabled in the
-                // provider config.
-                let chains_remaining =
-                    if !is_structured && max_tokens_config.is_none() && this.chain_on_max_tokens {
-                        MAX_CHAIN_DEPTH
-                    } else {
-                        0
-                    };
-
-                debug!(stream = true, "Anthropic chat completion stream request.");
-                trace!(
-                    request = %trace_to_tmpfile("jp-anthropic-request", &request),
-                    "Request payload."
-                );
-
-                let inner = call(
-                    client,
-                    request,
-                    chains_remaining,
-                    is_structured,
-                    forced_tool,
-                    quota::QuotaWatch::new(this.store.as_ref(), attempt.selected.as_ref())
-                        .with_seen(this.seen_notices.clone()),
-                );
+                let inner =
+                    this.send(client, &model, query.clone(), max_tokens_config, &attempt)?;
                 pin_mut!(inner);
 
                 // Whether the request produced content: a switch is only
@@ -2933,7 +2961,8 @@ fn convert_event(
                 match response {
                     // Omit reasoning that cannot be sent as a native block:
                     // reasoning from other providers, partial reasoning from
-                    // an interrupted stream, and thinking whose signature was
+                    // an interrupted stream, the reasoning of a response to
+                    // the continue message, and thinking whose signature was
                     // stripped by a repair patch. Anthropic refuses requests
                     // that carry reasoning in message text
                     // (`reasoning_extraction`).

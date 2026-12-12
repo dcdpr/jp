@@ -1337,6 +1337,97 @@ mod prefix_mismatch {
         )
         .await
     }
+
+    /// Truncate the text of the last answer in `stream` to half its characters.
+    ///
+    /// This stands in for a stream that failed after the answer's thinking
+    /// completed, which leaves signed thinking and partial text.
+    fn interrupt_last_answer(stream: &mut ConversationStream) {
+        let message = stream
+            .iter_mut()
+            .filter_map(ConversationEvent::as_chat_response_mut)
+            .filter_map(|response| match response {
+                ChatResponse::Message { message } => Some(message),
+                _ => None,
+            })
+            .next_back()
+            .expect("the answer's text");
+
+        let count = message.chars().count();
+        *message = message.chars().take(count / 2).collect();
+    }
+
+    fn reasoning_count(stream: &ConversationStream) -> usize {
+        stream
+            .iter()
+            .filter(|event| {
+                event
+                    .as_chat_response()
+                    .is_some_and(ChatResponse::is_reasoning)
+            })
+            .count()
+    }
+
+    /// Records a continued response on Claude Fable 5.2 with `error`, and the
+    /// two turns after it.
+    ///
+    /// The interrupted answer's thinking keeps its signature, and is replayed
+    /// after the prompt it followed.
+    /// The continuation's thinking followed the continue message, which is not
+    /// stored, so it is stored without a signature and never replayed.
+    /// Every request must be answered without a repair, and the API must report
+    /// no dropped block.
+    #[test(tokio::test)]
+    async fn test_continued_response_keeps_later_requests_valid() -> Result {
+        let name = function_name!();
+        recorded(name, FABLE_5_2, ERROR, |provider, model| async move {
+            let provider = provider.as_ref();
+            let prefix = Prefix::default();
+            let mut stream = thinking_stream(&model);
+
+            let first_answer = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            interrupt_last_answer(&mut stream);
+            let reasoning_before = reasoning_count(&stream);
+
+            let continued = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                continued.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the continuation must complete, got: {continued:?}"
+            );
+            // Without thinking in the continuation, the recording would not
+            // cover the reasoning this test is about.
+            assert!(
+                reasoning_count(&stream) > reasoning_before,
+                "the continuation must think, got: {continued:?}"
+            );
+            assert_eq!(thinking_signatures(&stream), first_answer);
+
+            ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let third = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                third.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the third turn must be answered, got: {third:?}"
+            );
+            assert!(
+                [continued, third]
+                    .iter()
+                    .flatten()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "no request may be repaired"
+            );
+        })
+        .await?;
+
+        // The first turn, the continuation, the second turn, and the third
+        // turn.
+        assert_eq!(recorded_input_transformations(name), vec![vec![]; 4]);
+
+        Ok(())
+    }
 }
 
 #[test]
