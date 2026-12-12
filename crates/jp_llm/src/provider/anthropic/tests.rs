@@ -1340,8 +1340,8 @@ mod prefix_mismatch {
 
     /// Truncate the text of the last answer in `stream` to half its characters.
     ///
-    /// This stands in for a stream that failed after the answer's thinking
-    /// completed, which leaves signed thinking and partial text.
+    /// Simulates a stream that failed after thinking completed, leaving signed
+    /// thinking and partial text.
     fn interrupt_last_answer(stream: &mut ConversationStream) {
         let message = stream
             .iter_mut()
@@ -1368,15 +1368,15 @@ mod prefix_mismatch {
             .count()
     }
 
-    /// Records a continued response on Claude Fable 5.2 with `error`, and the
-    /// two turns after it.
+    /// Records a continued response on Claude Fable 5.2 with
+    /// `prefix_mismatch_behavior = "error"`, followed by two more turns.
     ///
-    /// The interrupted answer's thinking keeps its signature, and is replayed
-    /// after the prompt it followed.
-    /// The continuation's thinking followed the continue message, which is not
-    /// stored, so it is stored without a signature and never replayed.
-    /// Every request must be answered without a repair, and the API must report
-    /// no dropped block.
+    /// The interrupted response's thinking keeps its signature and is replayed
+    /// after its original prompt.
+    /// The continuation's thinking followed the unpersisted continue message,
+    /// so it is stored without a signature and omitted from later requests.
+    /// Every request must succeed without repair, and the API must report no
+    /// dropped blocks.
     #[test(tokio::test)]
     async fn test_continued_response_keeps_later_requests_valid() -> Result {
         let name = function_name!();
@@ -1395,8 +1395,8 @@ mod prefix_mismatch {
                 Some(&Event::Finished(FinishReason::Completed)),
                 "the continuation must complete, got: {continued:?}"
             );
-            // Without thinking in the continuation, the recording would not
-            // cover the reasoning this test is about.
+            // Verify the continuation produced reasoning; otherwise the
+            // recording would not exercise signature stripping.
             assert!(
                 reasoning_count(&stream) > reasoning_before,
                 "the continuation must think, got: {continued:?}"

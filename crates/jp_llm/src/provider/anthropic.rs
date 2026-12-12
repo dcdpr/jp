@@ -302,11 +302,12 @@ impl Anthropic {
     /// Build the request for `query` and send it with `client`.
     ///
     /// `max_tokens` is the configured output limit; when set, a response that
-    /// reaches it is not continued with another request.
-    /// The reasoning of a response to a request that ends with
-    /// [`CONTINUE_MESSAGE`] is returned without its signature, since the
-    /// continue message is not stored and that reasoning would fail the prefix
-    /// check of every later request.
+    /// reaches it is not chained with another request.
+    /// When the request ends with [`CONTINUE_MESSAGE`], reasoning events in the
+    /// response are stripped of their thinking signatures and redacted-thinking
+    /// payloads.
+    /// Because the continue message is not persisted, replaying that reasoning
+    /// would fail Anthropic's prefix check on later requests.
     fn send(
         &self,
         client: Client,
@@ -319,9 +320,9 @@ impl Anthropic {
             create_request(model, query, true, &self.beta)
                 .map_err(|e| StreamError::other(e.to_string()))?;
         block_binding::set_prefix_mismatch_behavior(&mut request, self.prefix_mismatch);
-        let continued = continuation::is_continuation(&request);
+        let is_continuation = continuation::is_continuation(&request);
 
-        // Chaining is disabled for structured output — the provider
+        // Chaining is disabled for structured output: the provider
         // guarantees schema compliance so the response won't hit
         // max_tokens for a well-constrained schema.
         //
@@ -351,7 +352,7 @@ impl Anthropic {
                 .with_seen(self.seen_notices.clone()),
         );
 
-        if !continued {
+        if !is_continuation {
             return Ok(events);
         }
 
@@ -2961,11 +2962,10 @@ fn convert_event(
                 match response {
                     // Omit reasoning that cannot be sent as a native block:
                     // reasoning from other providers, partial reasoning from
-                    // an interrupted stream, the reasoning of a response to
-                    // the continue message, and thinking whose signature was
-                    // stripped by a repair patch. Anthropic refuses requests
-                    // that carry reasoning in message text
-                    // (`reasoning_extraction`).
+                    // an interrupted stream, reasoning from a continuation
+                    // response, and thinking whose signature was stripped by a
+                    // repair patch. Anthropic refuses requests that carry
+                    // reasoning in message text (`reasoning_extraction`).
                     ChatResponse::Reasoning { .. } => return None,
                     ChatResponse::Message { message } => {
                         types::MessageContent::Text(message.into())
