@@ -71,7 +71,7 @@ use jp_conversation::{
         InquiryResponse, InquirySource, SelectOption, ToolCallRequest, ToolCallResponse,
     },
 };
-use jp_inquire::{PromptCloser, closing_on};
+use jp_inquire::{PromptCloser, close_requested, closing_on};
 use jp_llm::{
     event_builder::{InvalidArguments, InvalidToolCall},
     query::ToolExecution,
@@ -93,7 +93,7 @@ use super::{
         PermissionInfo, Review,
     },
     inquiry::{self, DynInquiryBackend, InquiryError},
-    prompter::{PermissionResult, ResultEdit, ToolPrompter},
+    prompter::{PermissionResult, ResultChoice, ResultEdit, ToolPrompter},
     truncation,
 };
 use crate::{
@@ -2819,35 +2819,44 @@ impl ToolCoordinator {
 
     /// Ask whether to deliver `response`, offering to edit it first.
     ///
-    /// Cancelling the edit asks again.
-    /// When the edit was closed by its [`PromptCloser`] or by a shutdown, the
-    /// question returns an error without opening, and the delivery is skipped.
+    /// Cancelling the edit asks again, and Enter then picks nothing until the
+    /// user chooses.
+    /// `Esc` or `Ctrl+C` on the question skips the delivery.
+    /// A question that was closed, by its [`PromptCloser`] or by a shutdown, or
+    /// that could not be shown cancels it.
     fn confirm_result(
         prompter: &ToolPrompter,
         tool_name: &str,
         response: ToolCallResponse,
     ) -> Review {
+        let mut default = Some(ResultChoice::Deliver);
+
         loop {
-            match prompter.prompt_result_confirmation(tool_name) {
-                Ok(true) => return Review::unchanged(response),
-                Ok(false) => {
-                    return Review::replaced(ToolCallResponse {
-                        id: response.id,
-                        result: Ok("Result delivery skipped by user.".to_owned()),
-                    });
-                }
-                Err(error) if error.to_string().contains("edit_requested") => {
+            let note = match prompter.prompt_result_confirmation(tool_name, default) {
+                Ok(ResultChoice::Deliver) => return Review::unchanged(response),
+                Ok(ResultChoice::Edit) => {
                     if let Some(review) = Self::handle_edit_result(prompter, &response) {
                         return review;
                     }
+
+                    // A terminal that splits `Alt+Enter` into a lone `Esc` and
+                    // an `Enter` backs out of the edit on the first, and the
+                    // second would pick the default on the question asked
+                    // again, delivering the result the user was editing.
+                    default = None;
+                    continue;
                 }
-                Err(_) => {
-                    return Review::replaced(ToolCallResponse {
-                        id: response.id,
-                        result: Ok("Result delivery cancelled.".to_owned()),
-                    });
-                }
-            }
+                Ok(ResultChoice::Skip) => "Result delivery skipped by user.",
+                Err(Error::Inquire(
+                    InquireError::OperationCanceled | InquireError::OperationInterrupted,
+                )) if !close_requested() => "Result delivery skipped by user.",
+                Err(_) => "Result delivery cancelled.",
+            };
+
+            return Review::replaced(ToolCallResponse {
+                id: response.id,
+                result: Ok(note.to_owned()),
+            });
         }
     }
 

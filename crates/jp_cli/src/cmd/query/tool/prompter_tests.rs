@@ -584,41 +584,42 @@ fn ask_skip_with_empty_reasoning() {
 // --- Result delivery confirmation (`prompt_result_confirmation`) ----------
 
 #[test]
-fn result_confirmation_approves() {
+fn result_confirmation_delivers() {
     let prompt = MockPromptBackend::new().with_inline_responses(['y']);
-    assert!(
-        prompter(prompt)
-            .prompt_result_confirmation("test_tool")
-            .unwrap()
-    );
+    let choice = prompter(prompt)
+        .prompt_result_confirmation("test_tool", Some(ResultChoice::Deliver))
+        .unwrap();
+    assert_eq!(choice, ResultChoice::Deliver);
 }
 
 #[test]
 fn result_confirmation_skips() {
     let prompt = MockPromptBackend::new().with_inline_responses(['n']);
-    assert!(
-        !prompter(prompt)
-            .prompt_result_confirmation("test_tool")
-            .unwrap()
-    );
+    let choice = prompter(prompt)
+        .prompt_result_confirmation("test_tool", Some(ResultChoice::Deliver))
+        .unwrap();
+    assert_eq!(choice, ResultChoice::Skip);
 }
 
 #[test]
-fn result_confirmation_edit_requested() {
-    // 'e' is always offered now (un-gated); it signals edit via an error.
+fn result_confirmation_asks_for_an_edit() {
     let prompt = MockPromptBackend::new().with_inline_responses(['e']);
-    let result = prompter(prompt).prompt_result_confirmation("test_tool");
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("edit_requested"));
+    let choice = prompter(prompt)
+        .prompt_result_confirmation("test_tool", Some(ResultChoice::Deliver))
+        .unwrap();
+    assert_eq!(choice, ResultChoice::Edit);
 }
 
 #[test]
-fn result_confirmation_cancelled_returns_false() {
+fn result_confirmation_unanswered_returns_the_prompt_error() {
+    // An empty mock queue reports `OperationCanceled`, which is `Esc`.
     let prompt = MockPromptBackend::new();
+    let error = prompter(prompt)
+        .prompt_result_confirmation("test_tool", Some(ResultChoice::Deliver))
+        .unwrap_err();
     assert!(
-        !prompter(prompt)
-            .prompt_result_confirmation("test_tool")
-            .unwrap()
+        matches!(error, Error::Inquire(InquireError::OperationCanceled)),
+        "{error:?}"
     );
 }
 

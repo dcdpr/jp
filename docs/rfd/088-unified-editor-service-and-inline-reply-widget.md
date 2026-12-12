@@ -127,6 +127,8 @@ an empty submit sends the canned message.
 A reply the user backs out of with `Esc` is saved as the conversation's query
 draft (`QUERY_MESSAGE.md` in the conversation's user-local directory), replacing
 the draft, and a notice on the chrome channel says so.
+The draft is replaced through a temporary file renamed over it, so a failed
+write leaves the old draft whole.
 The next `jp query` editor session opens with the draft.
 This applies to the reply in both interrupt menus, and to a configured `reply`
 or `respond` action that skips the menu.
@@ -134,6 +136,12 @@ or `respond` action that skips the menu.
 Nothing is saved when the buffer is blank, under `--no-persist`, or when the
 workspace has no user-local storage.
 `Ctrl+C` never saves: it discards the buffer.
+
+A reply replaces only a draft this turn knows: the one the request was sent
+from, or a reply it saved since.
+A draft written elsewhere during the turn, such as by a plugin's `write_draft`,
+is kept, and the notice says the reply was not saved; the reply stays on screen
+in the rows the widget drew.
 
 The turn's own request was written to the same file before the turn started, as
 a recovery copy.
@@ -188,6 +196,10 @@ the tool with cleared arguments.
 opened from: the Ask prompt for a skip reason or an argument edit, and the
 result-delivery prompt for a result edit.
 The typed text is not kept; it is not saved as the query draft.
+The result-delivery prompt delivers on Enter the first time it is asked, and not
+once a result edit has backed out to it: a terminal can split `Alt+Enter` into a
+lone `Esc` and an `Enter`, and the `Enter` would otherwise deliver the result the
+user was editing.
 When the edit opened without such a prompt, there is nothing to return to: a
 cancelled argument edit under `run = "edit"` skips the tool, and a cancelled
 result edit under `result = "edit"` delivers the tool's own result.

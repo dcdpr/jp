@@ -51,10 +51,10 @@ use jp_inquire::{
     prompt::{PromptBackend, TerminalPromptBackend},
 };
 use jp_printer::Printer;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use crate::{
-    cmd::query::draft::ReplyDraft,
+    cmd::query::draft::{DraftSave, ReplyDraft},
     editor::{QUERY_FILENAME, report_editor_failure},
 };
 
@@ -593,18 +593,28 @@ impl<P: PromptBackend> InterruptHandler<P> {
     ///
     /// A blank reply is not saved: there is nothing to keep, and writing it
     /// would replace a draft that holds text.
+    /// A draft written elsewhere during the turn is kept, and the reply is not
+    /// saved.
     fn save_draft(&self, text: &str, printer: &Printer) {
         if text.trim().is_empty() {
             return;
         }
 
         match self.draft.save(text) {
-            Ok(true) => {
+            Ok(DraftSave::Saved) => {
                 printer.prompt_eprintln(format!("Unsent reply saved to {QUERY_FILENAME}."));
             }
             // No query draft to write to (`--no-persist`, or no user-local
             // storage), so the text is dropped, as it is on `Ctrl+C`.
-            Ok(false) => {}
+            Ok(DraftSave::Unavailable) => {}
+            // The reply stays on screen, in the rows the widget drew.
+            Ok(DraftSave::Changed) => {
+                info!("Query draft changed during the turn; the unsent reply was not saved.");
+                printer.prompt_eprintln(format!(
+                    "⚠ {QUERY_FILENAME} was changed elsewhere during this turn, so the unsent \
+                     reply was not saved."
+                ));
+            }
             Err(error) => {
                 warn!(%error, "Failed to save the unsent reply as the query draft.");
                 printer.prompt_eprintln(format!("⚠ Couldn't save the unsent reply: {error}."));

@@ -2393,11 +2393,127 @@ fn cancelling_a_result_edit_returns_to_the_delivery_menu() {
     });
 }
 
+/// A prompt backend that answers single-key menus as `inquire` does, from a
+/// queue in which `None` is Enter: Enter picks the menu's default, and is
+/// ignored by a menu without one.
+/// Its inline replies are cancelled.
+struct KeysWithEnter(std::sync::Mutex<std::collections::VecDeque<Option<char>>>);
+
+impl KeysWithEnter {
+    fn new(keys: impl IntoIterator<Item = Option<char>>) -> Self {
+        Self(std::sync::Mutex::new(keys.into_iter().collect()))
+    }
+}
+
+impl PromptBackend for KeysWithEnter {
+    fn inline_select(
+        &self,
+        _message: &str,
+        _options: Vec<jp_inquire::InlineOption>,
+        default: Option<char>,
+        _writer: &mut dyn std::io::Write,
+    ) -> Result<char, InquireError> {
+        let mut keys = self.0.lock().unwrap();
+        loop {
+            match keys.pop_front() {
+                Some(Some(key)) => return Ok(key),
+                Some(None) => {
+                    if let Some(default) = default {
+                        return Ok(default);
+                    }
+                }
+                None => return Err(InquireError::OperationCanceled),
+            }
+        }
+    }
+
+    fn inline_reply(
+        &self,
+        _message: &str,
+        _initial_text: &str,
+        _edit_mode: ReplyEditMode,
+        _editor_escape: bool,
+        _help: Option<&str>,
+        _output: Box<dyn std::io::Write + Send>,
+    ) -> Result<ReplyOutcome, InquireError> {
+        Ok(ReplyOutcome::Cancelled)
+    }
+
+    fn select(
+        &self,
+        _message: &str,
+        _options: Vec<String>,
+        _default: Option<usize>,
+        _writer: &mut dyn std::io::Write,
+    ) -> Result<usize, InquireError> {
+        Err(InquireError::OperationCanceled)
+    }
+
+    fn password(
+        &self,
+        _message: &str,
+        _writer: &mut dyn std::io::Write,
+    ) -> Result<String, InquireError> {
+        Err(InquireError::OperationCanceled)
+    }
+}
+
 #[test]
-fn a_result_edit_closed_while_open_skips_the_delivery() {
+fn enter_after_a_cancelled_result_edit_does_not_deliver() {
+    // A terminal can split `Alt+Enter` into a lone `Esc`, which backs out of
+    // the edit, and an `Enter`, which reaches the question asked again. Enter
+    // must not pick for the user there: the `n` after it is the answer.
+    let prompter = ToolPrompter::with_prompt_backend(
+        Arc::new(Printer::sink()),
+        None,
+        Arc::new(KeysWithEnter::new([Some('e'), None, Some('n')])),
+        ReplyEditMode::default(),
+    );
+
+    let review = ToolCoordinator::confirm_result(&prompter, "test_tool", offered());
+
+    assert!(review.edited);
+    assert_eq!(review.response, ToolCallResponse {
+        id: "call-1".into(),
+        result: Ok("Result delivery skipped by user.".into()),
+    });
+}
+
+#[test]
+fn enter_on_the_first_delivery_question_delivers() {
+    let prompter = ToolPrompter::with_prompt_backend(
+        Arc::new(Printer::sink()),
+        None,
+        Arc::new(KeysWithEnter::new([None])),
+        ReplyEditMode::default(),
+    );
+
+    let review = ToolCoordinator::confirm_result(&prompter, "test_tool", offered());
+
+    assert!(!review.edited);
+    assert_eq!(review.response, offered());
+}
+
+#[test]
+fn esc_on_the_delivery_question_skips_the_delivery() {
+    // An empty mock queue reports `OperationCanceled`, which is `Esc`.
+    let prompter = prompter_answering([], []);
+
+    let review = ToolCoordinator::confirm_result(&prompter, "test_tool", offered());
+
+    assert!(review.edited);
+    assert_eq!(review.response, ToolCallResponse {
+        id: "call-1".into(),
+        result: Ok("Result delivery skipped by user.".into()),
+    });
+}
+
+#[test]
+fn a_result_edit_closed_while_open_cancels_the_delivery() {
     // A closed reply reports a cancel, the same as Esc, so the delivery
     // question is asked again. It is not shown again: `y`, which would deliver
-    // the result, is never read.
+    // the result, is never read. Nobody declined the delivery, so the result
+    // is reported as cancelled rather than skipped.
     let closer = PromptCloser::new();
     let prompter = ToolPrompter::with_prompt_backend(
         Arc::new(Printer::sink()),
@@ -2413,7 +2529,7 @@ fn a_result_edit_closed_while_open_skips_the_delivery() {
     assert!(review.edited);
     assert_eq!(review.response, ToolCallResponse {
         id: "call-1".into(),
-        result: Ok("Result delivery skipped by user.".into()),
+        result: Ok("Result delivery cancelled.".into()),
     });
 }
 

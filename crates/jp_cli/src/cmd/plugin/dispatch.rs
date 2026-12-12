@@ -19,7 +19,6 @@ use std::{
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
-use camino_tempfile::NamedUtf8TempFile;
 use chrono::{DateTime, TimeDelta, Utc};
 use jp_config::{
     AppConfig,
@@ -82,7 +81,7 @@ use crate::{
     },
     config_pipeline::{ConfigPipeline, build_partial_over, config_search_roots},
     ctx::McpServerScope,
-    editor::{draft_query_text, draft_revision, report_editor_failure},
+    editor::{draft_query_text, draft_revision, report_editor_failure, write_draft_file},
     output::background_notice_sink,
 };
 
@@ -2379,26 +2378,6 @@ fn read_draft_file(path: &Utf8Path) -> Result<Option<String>, String> {
     }
 }
 
-/// Replace the stored draft, leaving the old text in place if the write fails.
-///
-/// The content goes to a temporary file beside the target and is renamed over
-/// it, so a write that runs out of disk partway cannot leave a truncated draft:
-/// the text is either replaced or untouched.
-fn write_draft_file(path: &Utf8Path, content: &str) -> Result<(), String> {
-    let dir = path.parent().unwrap_or_else(|| Utf8Path::new("."));
-
-    let mut tmp = NamedUtf8TempFile::new_in(dir)
-        .map_err(|error| format!("failed to open a temporary draft file: {error}"))?;
-
-    tmp.write_all(content.as_bytes())
-        .map_err(|error| format!("failed to write the draft: {error}"))?;
-
-    tmp.persist(path)
-        .map_err(|error| format!("failed to replace the draft: {error}"))?;
-
-    Ok(())
-}
-
 /// Read a conversation's query draft.
 ///
 /// An absent draft is not an error: most conversations do not have one, and the
@@ -2531,8 +2510,8 @@ fn handle_write_draft(
         return failed(format!("failed to create the draft directory: {error}"));
     }
 
-    if let Err(message) = write_draft_file(&path, &req.content) {
-        return failed(message);
+    if let Err(error) = write_draft_file(&path, &req.content) {
+        return failed(format!("failed to write the draft: {error}"));
     }
 
     HostToPlugin::Draft(DraftResponse {

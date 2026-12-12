@@ -72,6 +72,30 @@ pub enum ResultEdit {
     Cancelled,
 }
 
+/// What the user chose when asked whether to deliver a tool result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultChoice {
+    /// Deliver the tool's result.
+    Deliver,
+
+    /// Do not deliver the result.
+    Skip,
+
+    /// Edit the result before delivering it.
+    Edit,
+}
+
+impl ResultChoice {
+    /// The key that picks this choice in the delivery question.
+    const fn key(self) -> char {
+        match self {
+            Self::Deliver => 'y',
+            Self::Skip => 'n',
+            Self::Edit => 'e',
+        }
+    }
+}
+
 /// Outcome of an inline edit (the reply widget plus the `Ctrl+X` editor
 /// escape).
 enum InlineEditResult {
@@ -387,13 +411,21 @@ impl ToolPrompter {
         }
     }
 
-    /// Prompts the user for confirmation before delivering tool result to LLM.
+    /// Ask whether to deliver `tool_name`'s result to the assistant.
     ///
-    /// # Returns
+    /// `default` is what Enter picks on an empty answer; with `None`, Enter
+    /// picks nothing and the question stays open.
     ///
-    /// - `Ok(true)` if user confirms delivery
-    /// - `Ok(false)` if user skips delivery
-    pub fn prompt_result_confirmation(&self, tool_name: &str) -> Result<bool, Error> {
+    /// # Errors
+    ///
+    /// Returns [`Error::Inquire`] when the question is not answered: the user
+    /// pressed `Esc` or `Ctrl+C`, the question was closed, or it could not be
+    /// shown.
+    pub fn prompt_result_confirmation(
+        &self,
+        tool_name: &str,
+        default: Option<ResultChoice>,
+    ) -> Result<ResultChoice, Error> {
         let mut writer = self.printer.prompt_writer();
 
         let question = format!("Deliver {} result to assistant?", tool_name.yellow().bold());
@@ -401,23 +433,28 @@ impl ToolPrompter {
         // "Edit result first" uses the inline widget (any tty); it no longer
         // requires a configured editor.
         let options = vec![
-            InlineOption::new('y', "Deliver result"),
-            InlineOption::new('n', "Skip delivery"),
-            InlineOption::new('e', "Edit result first"),
+            InlineOption::new(ResultChoice::Deliver.key(), "Deliver result"),
+            InlineOption::new(ResultChoice::Skip.key(), "Skip delivery"),
+            InlineOption::new(ResultChoice::Edit.key(), "Edit result first"),
         ];
 
-        match self
-            .prompt_backend
-            .inline_select(&question, options, Some('y'), &mut writer)
-        {
-            Ok('y') => Ok(true),
-            Ok('e') => {
-                // Signal that user wants to edit - caller should handle
-                Err(Error::Editor("edit_requested".to_string()))
-            }
-            Ok(_) | Err(_) => {
+        let selected = self.prompt_backend.inline_select(
+            &question,
+            options,
+            default.map(ResultChoice::key),
+            &mut writer,
+        );
+
+        match selected {
+            Ok('y') => Ok(ResultChoice::Deliver),
+            Ok('e') => Ok(ResultChoice::Edit),
+            Ok(_) => {
                 drop(write!(writer, "\r\x1b[K"));
-                Ok(false)
+                Ok(ResultChoice::Skip)
+            }
+            Err(error) => {
+                drop(write!(writer, "\r\x1b[K"));
+                Err(Error::Inquire(error))
             }
         }
     }

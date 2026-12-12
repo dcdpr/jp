@@ -14,6 +14,7 @@ use jp_storage::backend::FsStorageBackend;
 use super::*;
 use crate::{
     cmd::query::tests::test_support::{ClosedDuringReply, InterruptedPrompts},
+    editor::draft_revision,
     tests::test_support::make_id,
 };
 
@@ -627,7 +628,12 @@ fn stored_draft() -> (ReplyDraft, Utf8PathBuf, Utf8TempDir) {
     let path = dir.join("QUERY_MESSAGE.md");
     fs::write(&path, "earlier draft").unwrap();
 
-    (ReplyDraft::new(Some(Arc::new(store)), id), path, tmp)
+    let at_send = Some(draft_revision("earlier draft"));
+    (
+        ReplyDraft::new(Some(Arc::new(store)), id, at_send),
+        path,
+        tmp,
+    )
 }
 
 #[test]
@@ -671,6 +677,35 @@ fn esc_saves_the_unsent_tool_response_as_the_query_draft() {
     assert_eq!(action, InterruptAction::Resume);
     assert_eq!(fs::read_to_string(&path).unwrap(), "use ripgrep instead");
     assert_eq!(*err.lock(), "Unsent reply saved to QUERY_MESSAGE.md.\n");
+}
+
+#[test]
+fn esc_keeps_a_query_draft_changed_during_the_turn() {
+    // Another client replaced the draft while the turn ran.
+    let (draft, path, _tmp) = stored_draft();
+    fs::write(&path, "drafted in another client").unwrap();
+    let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
+    let backend = MockPromptBackend::new()
+        .with_inline_responses(['r', 's'])
+        .with_reply_outcomes([ReplyOutcome::Back {
+            current_text: "half a reply".into(),
+        }]);
+
+    let action = handler(backend)
+        .with_reply_draft(draft)
+        .handle_streaming_interrupt(&streaming(StreamingInterruptAction::Prompt), &printer, true);
+    printer.flush();
+
+    assert_eq!(action, InterruptAction::Stop);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "drafted in another client"
+    );
+    assert_eq!(
+        *err.lock(),
+        "⚠ QUERY_MESSAGE.md was changed elsewhere during this turn, so the unsent reply was not \
+         saved.\n"
+    );
 }
 
 #[test]

@@ -226,6 +226,10 @@ pub(crate) struct TurnInputs {
     ///
     /// `None` under `--no-persist`, and without filesystem storage.
     draft_store: Option<Arc<FsStorageBackend>>,
+
+    /// The query draft's revision when the request was sent, which a saved
+    /// reply may replace; `None` for no draft.
+    draft_at_send: Option<String>,
 }
 
 impl TurnInputs {
@@ -304,7 +308,20 @@ impl TurnInputs {
             interrupts,
             providers: ctx.providers.clone(),
             draft_store: shared_draft_store(ctx),
+            draft_at_send: None,
         })
+    }
+
+    /// Record the query draft's revision when the request was sent, as
+    /// `draft_fingerprint` reports it.
+    ///
+    /// A reply the user backs out of replaces the draft only while it is still
+    /// that one, so a draft written elsewhere during the turn is kept.
+    /// Without this, a reply is saved only when there is no draft.
+    #[must_use]
+    pub(crate) fn with_draft_at_send(mut self, revision: Option<String>) -> Self {
+        self.draft_at_send = revision;
+        self
     }
 
     /// Finish preparing, then run the turn.
@@ -410,7 +427,7 @@ impl TurnInputs {
             self.pending_trim,
             turn_interrupt,
             interrupts,
-            ReplyDraft::new(self.draft_store, lock.id()),
+            ReplyDraft::new(self.draft_store, lock.id(), self.draft_at_send),
         )
         .await
     }

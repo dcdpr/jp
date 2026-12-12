@@ -1775,7 +1775,8 @@ async fn a_reply_backed_out_of_while_streaming_is_saved_as_the_query_draft() {
             PendingStreamTrim::default(),
             router.turn_interrupt(),
             TurnInterrupts::none(),
-            ReplyDraft::new(Some(store.clone()), conv_id),
+            // No draft existed when the request was sent.
+            ReplyDraft::new(Some(store.clone()), conv_id, None),
         )
         .await;
 
