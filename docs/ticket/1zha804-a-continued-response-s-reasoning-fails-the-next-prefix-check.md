@@ -16,16 +16,18 @@ Needs nothing else.
 **Not at the same time as** other work in `anthropic.rs`.
 
 On a Claude model with preserved thinking, the request after a continued
-response replays the continuation's thinking after content it was not produced
-after, so the thinking fails Anthropic's prefix check.
+response replays the continuation's thinking after a different message prefix
+than the one it was generated from, so the thinking fails Anthropic's prefix
+check.
 
-- On the five models the override table flags (Fable 5.2, Fable 5.1, Opus 5.5,
-  Sonnet 5.5, and Haiku 5.5), JP sends `drop_block` (#1444), so the API should
-  drop that thinking from every later request and answer.
-  This is not recorded.
-- Recorded tests send `error`, and Mythos 5.2 and 5.1 get no `block_binding`.
-  There the request is rejected, and the repair removes reasoning from the
-  conversation.
+- On the five models flagged in the override table (Fable 5.2, Fable 5.1, Opus
+  5.5, Sonnet 5.5, and Haiku 5.5), JP sends `drop_block` (#1444), so the API
+  drops that thinking block from every later request and still answers (not
+  covered by a recording).
+- Recorded tests send `error`, and Mythos 5.2 and 5.1 do not receive
+  `block_binding`.
+  In both cases, Anthropic rejects the request and JP's repair strips reasoning
+  from the conversation.
 
 A response is continued when a stream fails or is interrupted after partial
 output, and JP sends a new request to finish it.

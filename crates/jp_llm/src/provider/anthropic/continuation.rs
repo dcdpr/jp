@@ -2,14 +2,15 @@
 //!
 //! When a conversation ends with an assistant message, `create_request` omits
 //! that message's thinking and appends [`CONTINUE_MESSAGE`] as a user message.
-//! Neither change is stored, so a later request places the continuation's
-//! thinking after content other than what it was produced after, and a model
-//! with preserved thinking rejects or drops it.
+//! Neither change is persisted.
+//! On later requests, the continuation's thinking would appear after a
+//! different message prefix than the one it was generated from, causing models
+//! with preserved thinking to reject or drop the block.
 //!
 //! [`is_continuation`] detects such a request, and [`unsign`] removes the
-//! thinking signature and redacted-thinking payload from an event of its
-//! response.
-//! Unsigned reasoning is stored and shown, but never sent back to Anthropic.
+//! thinking signature and redacted-thinking payload from response events.
+//! Unsigned reasoning is persisted and displayed, but omitted from future
+//! requests to Anthropic.
 
 use async_anthropic::types::{CreateMessagesRequest, MessageContent, MessageRole};
 
@@ -29,8 +30,7 @@ pub(super) fn is_continuation(request: &CreateMessagesRequest) -> bool {
 
 /// Remove the thinking signature and redacted-thinking payload from `event`.
 ///
-/// Other metadata, and events other than `Part` and `Flush`, are left
-/// unchanged.
+/// Leaves all other metadata and event variants unchanged.
 pub(super) fn unsign(mut event: Event) -> Event {
     if let Event::Part { metadata, .. } | Event::Flush { metadata, .. } = &mut event {
         metadata.remove(THINKING_SIGNATURE_KEY);

@@ -86,8 +86,8 @@ fn unsign_keeps_metadata_other_than_the_signature_and_redacted_payload() {
     });
 }
 
-/// The response to the continue request: thinking with a signature, a
-/// `redacted_thinking` block, and the rest of the answer.
+/// SSE response body containing signed thinking, a `redacted_thinking` block,
+/// and text.
 fn continuation_sse_body() -> String {
     [
         r"event: message_start",
@@ -145,8 +145,8 @@ fn query(events: &ConversationStream) -> ChatQuery {
     }
 }
 
-/// Send `events` to Claude Fable 5.2 at `server`, and return the conversation
-/// events the response stores.
+/// Send `events` to Claude Fable 5.2 at `server` and collect the resulting
+/// conversation events.
 async fn respond(server: &MockServer, events: &ConversationStream) -> Vec<ConversationEvent> {
     let mut config = LlmProviderConfig::default().anthropic;
     config.base_url = server.base_url();
@@ -161,7 +161,7 @@ async fn respond(server: &MockServer, events: &ConversationStream) -> Vec<Conver
     let mut builder = EventBuilder::new();
     let mut stored = vec![];
     while let Some(event) = stream.next().await {
-        match event.expect("the mock server answers the request it expects") {
+        match event.expect("mock server should return a valid SSE stream") {
             Event::Part {
                 index,
                 part,
@@ -177,10 +177,11 @@ async fn respond(server: &MockServer, events: &ConversationStream) -> Vec<Conver
     stored
 }
 
-/// The thinking the interrupted response completed keeps its signature, so the
-/// next request replays it after the content it was produced after.
-/// The continuation's thinking was produced after the continue message, which
-/// is not stored, so it is stored without a signature and left out.
+/// The completed thinking from the interrupted response keeps its signature and
+/// is replayed on the next request.
+/// The continuation's thinking was generated after the unpersisted continue
+/// message, so it is stored without a signature and omitted from later
+/// requests.
 #[test(tokio::test)]
 async fn the_next_request_replays_the_interrupted_thinking_but_not_the_continuation() {
     let server = MockServer::start_async().await;

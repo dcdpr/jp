@@ -15,16 +15,16 @@ Needs nothing else.
 
 `convert_events` in `anthropic.rs` prefixes a user message with
 `INTERRUPTED_REASONING_NOTE` ("Your previous turn was interrupted while you were
-still reasoning, before you replied.") when reasoning omitted from the request
-precedes it.
+still reasoning, before you replied.") when omitted reasoning precedes the user
+message.
 Only assistant content *after* the omitted reasoning clears the flag, so the
 note is also added when the assistant already replied earlier in the same turn.
 The request then carries the partial reply and, right after it, a note saying
 there was no reply.
-The note is derived on every request, so every later request in the conversation
-carries it.
+Because the note is derived on every request, it persists in every subsequent
+request in the conversation.
 
-Two ways to get there:
+Two ways this happens:
 
 - Interrupt an answer, let JP continue it, interrupt the continuation while it
   is still thinking, and reply.
@@ -37,13 +37,12 @@ Two ways to get there:
 
 ## Fix
 
-Track whether the assistant produced content since the last user-role block, and
-add the note only when it did not:
+Track whether the assistant has replied since the last user-role block, and add
+the note only when it has not:
 
-- user-role content resets it;
-- assistant content sets it and clears the pending note;
-- omitted reasoning sets the pending note only when the assistant has not
-  replied.
+- user-role content resets the flag to `false`;
+- assistant content sets the flag to `true` and clears any pending note;
+- omitted reasoning sets the pending note only when the flag is `false`.
 
 A tool result is user-role content, so reasoning interrupted after a tool result
 still gets the note.
