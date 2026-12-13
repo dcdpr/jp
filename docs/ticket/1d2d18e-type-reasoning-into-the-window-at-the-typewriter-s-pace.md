@@ -1,6 +1,6 @@
 # Type reasoning into the window at the typewriter's pace
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-11-03
 - **Label**: client=cli
@@ -87,5 +87,41 @@ It composes with the proposal, which would reveal the open row as it grows.
 - Ghostty on synchronized output:
   <https://ghostty.org/docs/help/synchronized-output>
 - The open report: <https://github.com/ghostty-org/ghostty/discussions/12062>
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-13T09:04:43Z
+
+`style.typewriter.max_latency` now defaults to `200ms` and means something
+narrower than this ticket's open question assumes: it bounds how long a line or
+block waits behind earlier output before it starts typing, not the total lag.
+A new `style.typewriter.max_block_duration` (default `1s`) bounds how long one
+line or block takes to type out.
+Both are paced in `jp_printer::pacing`, which a window reveal could reuse.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-13T09:40:57Z
+
+Implemented.
+Resolving the open questions:
+
+- **How far the reveal may fall behind:** at most as many rows as the window
+  shows wait their turn; older ones are shown whole and the oldest remaining row
+  restarts its reveal.
+  `max_latency` does not apply to the window.
+- **Repaint cost:** every frame repaints the whole region, about every 16ms
+  while a row is being revealed.
+  Repainting only the row being revealed, and synchronized output, are left for
+  when the full repaint shows up as flicker.
+
+The reveal clock is `jp_printer::reveal::Reveal`; RFD 120 point 7 is updated.
+
+The earlier comment's `style.typewriter.max_block_duration` no longer exists:
+the per-block bound is five times `max_latency`.
 
 [RFD 120]: ../rfd/120-ephemeral-reasoning-window.md

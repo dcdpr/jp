@@ -13,7 +13,7 @@ impl RegionStack {
     /// then assert on exactly one frame.
     fn push(&self, id: RegionId, label: Arc<str>, line: &str) {
         if let Some(entry) = self.entries.iter().find(|entry| entry.id == id) {
-            entry.buffer.lock().push(label, line);
+            entry.buffer.lock().push(label, line, Duration::ZERO);
         }
     }
 
@@ -394,6 +394,47 @@ fn a_window_only_region_draws_its_window_rows_alone() {
         String::from_utf8(out).unwrap(),
         "\n\x1b[1A\r\x1b[Kone\n\r\x1b[Ktwo"
     );
+}
+
+#[test]
+fn a_typed_row_is_drawn_as_far_as_it_is_revealed_and_hides_the_rows_after_it() {
+    let (mut stack, _id, mut out) = window_only_stack();
+    let label = Arc::<str>::from("reasoning");
+
+    // A minute per column: the row just pushed has revealed nothing yet, so it
+    // is drawn empty, and the row queued behind it is not drawn at all.
+    stack.entries[0]
+        .buffer
+        .lock()
+        .push(Arc::clone(&label), "one", Duration::ZERO);
+    stack.entries[0]
+        .buffer
+        .lock()
+        .push(Arc::clone(&label), "two", Duration::from_mins(1));
+    stack.entries[0]
+        .buffer
+        .lock()
+        .push(label, "three", Duration::from_mins(1));
+    stack.redraw(&mut out);
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\n\x1b[1A\r\x1b[Kone\n\r\x1b[K"
+    );
+    assert_eq!(stack.tick_after(), Some(REVEAL_INTERVAL));
+}
+
+#[test]
+fn a_typed_line_reveals_one_column_per_delay() {
+    let line = WindowLine {
+        label: Arc::from("reasoning"),
+        text: "\x1b[1mhello\x1b[0m".to_owned(),
+        delay: Duration::from_millis(10),
+    };
+
+    // Escape sequences take no time: five columns, five delays.
+    assert_eq!(line.duration(), Duration::from_millis(50));
+    assert_eq!(line.columns_after(Duration::from_millis(25)), 2);
 }
 
 #[test]

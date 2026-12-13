@@ -37,7 +37,10 @@ use jp_term::{
 };
 use parking_lot::Mutex;
 
-use crate::printer::{Command, OutputFormat};
+use crate::{
+    printer::{Command, OutputFormat},
+    reveal::Reveal,
+};
 
 /// Identifies one claimed region.
 pub type RegionId = u64;
@@ -49,6 +52,10 @@ static NEXT_REGION_ID: AtomicU64 = AtomicU64::new(0);
 ///
 /// Anything shorter spins the worker without the terminal showing more.
 const MIN_INTERVAL: Duration = Duration::from_millis(10);
+
+/// Redraw interval while a window row is being typed out: about one frame of a
+/// 60Hz display.
+const REVEAL_INTERVAL: Duration = Duration::from_millis(16);
 
 /// CSI erase-in-line: clear from the cursor to the end of the row.
 const ERASE_LINE: &str = "\x1b[K";
@@ -552,19 +559,56 @@ impl RowBackground {
 pub struct WindowBuffer {
     /// The most recent lines, oldest first.
     lines: VecDeque<WindowLine>,
+
+    /// How far typing out the newest lines has got.
+    reveal: Reveal,
 }
 
 impl WindowBuffer {
-    /// Add a line, evicting the oldest once the buffer is full.
-    fn push(&mut self, label: Arc<str>, line: &str) {
-        self.lines.push_back(WindowLine {
+    /// Add a line typed out `delay` per column, evicting the oldest once the
+    /// buffer is full.
+    fn push(&mut self, label: Arc<str>, line: &str, delay: Duration) {
+        let line = WindowLine {
             label,
             text: filter_line(line),
-        });
+            delay,
+        };
+        self.reveal.push(Instant::now(), line.duration());
+        self.lines.push_back(line);
 
         while self.lines.len() > WINDOW_CAPACITY {
             self.lines.pop_front();
         }
+        self.reveal.clamp(self.lines.len());
+    }
+
+    /// Whether a line is still being typed out.
+    const fn is_revealing(&self) -> bool {
+        self.reveal.pending() > 0
+    }
+
+    /// Move the reveal on to `now`, with at most `backlog` lines waiting.
+    ///
+    /// Returns how many lines, from the oldest, are drawn: every revealed line
+    /// and the one being revealed.
+    /// When a line is being revealed, also returns how many of its columns are
+    /// shown.
+    fn shown(&mut self, now: Instant, backlog: usize) -> (usize, Option<usize>) {
+        let count = self.lines.len();
+        let lines = &self.lines;
+        let elapsed = self
+            .reveal
+            .advance(now, backlog, |back| lines[count - back].duration());
+
+        let Some(elapsed) = elapsed else {
+            return (count, None);
+        };
+
+        let current = count - self.reveal.pending();
+        (
+            current + 1,
+            Some(self.lines[current].columns_after(elapsed)),
+        )
     }
 }
 
@@ -600,11 +644,24 @@ impl LineSink {
     /// thousand lines cost one command rather than a thousand sitting in front
     /// of the next persistent write.
     pub fn push(&self, line: impl Into<String>) {
+        self.push_typed(line, Duration::ZERO);
+    }
+
+    /// Add a line to the region's window, typed out `delay` per column after
+    /// the lines pushed before it.
+    ///
+    /// The window shows the lines up to the one being typed out.
+    /// At most as many lines as the window has rows wait their turn: older ones
+    /// are shown whole.
+    /// A zero `delay` shows the line whole, as [`Self::push`] does.
+    pub fn push_typed(&self, line: impl Into<String>, delay: Duration) {
         let (Some(buffer), Some(region)) = (&self.buffer, &self.region) else {
             return;
         };
 
-        buffer.lock().push(Arc::clone(&self.label), &line.into());
+        buffer
+            .lock()
+            .push(Arc::clone(&self.label), &line.into(), delay);
 
         if !self.refresh.swap(true, Ordering::Release) {
             region.send(RegionCommand::Refresh { id: region.id });
@@ -730,6 +787,26 @@ struct WindowLine {
 
     /// The line, already filtered down to styling.
     text: String,
+
+    /// How long each column takes to reveal; zero shows the line whole.
+    delay: Duration,
+}
+
+impl WindowLine {
+    /// How long the whole line takes to reveal.
+    fn duration(&self) -> Duration {
+        let columns = u32::try_from(display_width(&self.text)).unwrap_or(u32::MAX);
+        self.delay.saturating_mul(columns)
+    }
+
+    /// Columns revealed `elapsed` into the line's reveal.
+    fn columns_after(&self, elapsed: Duration) -> usize {
+        if self.delay.is_zero() {
+            return display_width(&self.text);
+        }
+
+        usize::try_from(elapsed.as_nanos() / self.delay.as_nanos()).unwrap_or(usize::MAX)
+    }
 }
 
 /// One claimed region as the worker sees it.
@@ -784,9 +861,11 @@ impl RegionEntry {
         // its tail. Labelling and alignment key on that tail, not the buffer:
         // a source whose lines have all scrolled out is not in the window and
         // must not widen the labels of the ones that are.
-        let buffer = self.buffer.lock();
-        let window = self.style.output.rows(height).min(buffer.lines.len());
-        let visible = || buffer.lines.iter().skip(buffer.lines.len() - window);
+        let mut buffer = self.buffer.lock();
+        let window_rows = self.style.output.rows(height);
+        let (shown, partial) = buffer.shown(Instant::now(), window_rows);
+        let window = window_rows.min(shown);
+        let visible = || buffer.lines.iter().take(shown).skip(shown - window);
 
         let labelled = visible()
             .map(|line| line.label.as_ref())
@@ -799,15 +878,21 @@ impl RegionEntry {
             .unwrap_or(0);
 
         let mut rows: Vec<String> = visible()
-            .map(|line| {
+            .enumerate()
+            .map(|(index, line)| {
+                let text = match partial {
+                    Some(columns) if index + 1 == window => truncate_row(&line.text, columns),
+                    _ => line.text.clone(),
+                };
+
                 if labelled {
                     let colour = label_colour(&line.label);
                     format!(
-                        "\x1b[{colour}m[{:<pad$}]{FOREGROUND_END} {}",
-                        line.label, line.text
+                        "\x1b[{colour}m[{:<pad$}]{FOREGROUND_END} {text}",
+                        line.label
                     )
                 } else {
-                    line.text.clone()
+                    text
                 }
             })
             .collect();
@@ -894,12 +979,15 @@ impl RegionStack {
 
         let entry = self.entries.last()?;
         let remaining = entry.style.delay.saturating_sub(entry.claimed_at.elapsed());
+        if !remaining.is_zero() {
+            return Some(remaining);
+        }
 
-        Some(if remaining.is_zero() {
-            entry.style.interval
-        } else {
-            remaining
-        })
+        if entry.buffer.lock().is_revealing() {
+            return Some(entry.style.interval.min(REVEAL_INTERVAL));
+        }
+
+        Some(entry.style.interval)
     }
 
     /// Apply one region command, repainting the terminal as needed.
