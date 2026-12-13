@@ -921,6 +921,10 @@ async fn drive_turn(
                             }
 
                             let is_finished = matches!(event, Event::Finished(_));
+                            let is_text = matches!(event, Event::Part {
+                                part: EventPart::Message(_) | EventPart::Reasoning(_),
+                                ..
+                            });
 
                             // A refusal revokes assistant content the flush below
                             // already wrote: the turn coordinator pops the trailing
@@ -979,6 +983,19 @@ async fn drive_turn(
                                 && let Err(error) = conv.flush()
                             {
                                 warn!(%error, "Failed to persist mid-turn; will retry.");
+                            }
+
+                            // Each text chunk released the waiting indicator on
+                            // its way in; claiming it again shows a provider that
+                            // goes quiet mid-response. The reasoning timer or
+                            // window, and the formatting row, already show that
+                            // the response is still coming, and take precedence.
+                            if is_text
+                                && matches!(action, LoopAction::Continue)
+                                && !turn_coordinator.renderer_shows_status()
+                            {
+                                waiting = claim_waiting_region(&printer, &cfg.style.streaming);
+                                waiting.set_detail("waiting for more tokens");
                             }
 
                             match action {

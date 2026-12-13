@@ -1863,6 +1863,10 @@ style: StyleConfig
       timer?: bool
   sanitize?: bool | "strip" (aka true) | "visualize" | "off" (aka false)
   streaming: StreamingConfig
+    formatting: ProgressConfig
+      delay_secs?: string | int
+      interval_ms?: string | int
+      show?: bool
     progress: ProgressConfig
       delay_secs?: string | int
       interval_ms?: string | int

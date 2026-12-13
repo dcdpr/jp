@@ -396,14 +396,6 @@ impl TurnCoordinator {
                 } else {
                     self.view.finish_response();
                 }
-                // The provider has stopped emitting. Switch the printer's
-                // bounded-latency controller into drain mode so its
-                // per-character delay holds the current pace instead of
-                // slowing back up as the queue empties. The next streaming
-                // cycle's first chunk resets the controller back to live
-                // mode.
-                self.view.signal_typewriter_drain();
-
                 // Surface a chrome line for a non-standard finish (truncation,
                 // refusal, unknown stop reason), or for a clean completion
                 // that answered nothing. Otherwise a model that stops after
@@ -603,6 +595,12 @@ impl TurnCoordinator {
     /// printer and becomes visible before the interrupt menu appears.
     pub fn flush_renderer(&mut self) {
         self.view.flush();
+    }
+
+    /// Whether the renderer has a status row claimed: the reasoning timer or
+    /// window, or the formatting indicator.
+    pub fn renderer_shows_status(&self) -> bool {
+        self.view.shows_status()
     }
 
     /// Flush the renderer at a streaming-cycle boundary the same response

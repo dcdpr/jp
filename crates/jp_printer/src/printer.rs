@@ -8,7 +8,7 @@ use std::{
     io::{self, IsTerminal as _},
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::AtomicBool,
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread::{self, JoinHandle},
@@ -27,6 +27,7 @@ use tracing::{debug, error};
 
 use crate::{
     ansi::AnsiStripper,
+    pacing::{BurstId, Pacing, PacingLimits, scaled},
     region::{
         OutputLines, RegionCommand, RegionStack, RegionStyle, StatusRegion, SuspendGuard,
         TerminalCapability, WindowBuffer, next_region_id,
@@ -190,13 +191,7 @@ impl Printer {
     {
         let has_tty = tty.is_some();
         let (tx, rx) = mpsc::channel();
-        let delay_control = Arc::new(DelayControl {
-            skip: Mutex::new(false),
-            wake: Condvar::new(),
-            pending_chars: AtomicUsize::new(0),
-            max_latency_nanos: AtomicU64::new(0),
-            drain_snapshot: AtomicUsize::new(0),
-        });
+        let delay_control = Arc::new(DelayControl::default());
 
         let handle = {
             let delay_control = delay_control.clone();
@@ -624,10 +619,7 @@ impl Printer {
         task.content.push('\n');
         task.target = PrintTarget::Err;
 
-        self.track_pending(&task);
-        if let Err(command) = self.tx.send(Command::Print(task)) {
-            error!(?command, "Failed to send command");
-        }
+        self.send_print(task);
     }
 
     /// Wrap a print task's content in an NDJSON envelope.
@@ -800,19 +792,15 @@ impl Printer {
         })
     }
 
-    /// Configure the bounded-latency controller's budget.
+    /// Bound how far typewriter output may fall behind.
     ///
-    /// When `max_latency` is non-zero, the worker shrinks the per-character
-    /// typewriter delay below the cap supplied by each `Print` task as the
-    /// queue of pending characters grows, keeping printed output within
-    /// `max_latency` of what the source has already emitted.
-    /// Passing `Duration::ZERO` (the default) disables the controller and
-    /// restores the static per-character delay behavior.
-    pub fn set_max_latency(&self, max_latency: Duration) {
-        let nanos = u64::try_from(max_latency.as_nanos()).unwrap_or(u64::MAX);
-        self.delay_control
-            .max_latency_nanos
-            .store(nanos, Ordering::Relaxed);
+    /// The worker types faster than a task's per-character delay only as much
+    /// as `limits` requires, so output that keeps up types at the delay it was
+    /// printed with.
+    /// Applies to tasks already queued.
+    /// Defaults to [`PacingLimits::default`], which sets no bounds.
+    pub fn set_pacing(&self, limits: PacingLimits) {
+        self.delay_control.pacing.lock().set_limits(limits);
     }
 
     /// Filter text bound for a terminal under `mode` from now on.
@@ -824,51 +812,6 @@ impl Printer {
     /// Defaults to [`SanitizeMode::Strip`].
     pub fn set_sanitize_mode(&self, mode: SanitizeMode) {
         self.send(Command::Sanitize(mode));
-    }
-
-    /// Signal that the current typewriter producer is done emitting.
-    ///
-    /// Captures the current pending-character count as a floor on the
-    /// controller's denominator so the per-character delay never grows back up
-    /// as the queue drains.
-    /// Any subsequent typewriter `Print` task clears the snapshot, returning
-    /// the controller to live mode.
-    ///
-    /// No-op when no typewriter content is pending or when the controller is
-    /// disabled.
-    pub fn mark_typewriter_drained(&self) {
-        let pending = self.delay_control.pending_chars.load(Ordering::Relaxed);
-        if pending > 0 {
-            self.delay_control
-                .drain_snapshot
-                .store(pending, Ordering::Relaxed);
-        }
-    }
-
-    /// Track typewriter-visible characters before enqueueing a task.
-    ///
-    /// Increments the pending counter by the visible-character count of the
-    /// task's content, and clears any drain snapshot so the bounded-latency
-    /// controller treats the producer as active again.
-    /// No-op for non-typewriter tasks.
-    fn track_pending(&self, task: &PrintTask) {
-        if !matches!(task.mode, PrintMode::Typewriter(_)) {
-            return;
-        }
-
-        let count = VisibleCharsIterator::new(&task.content)
-            .filter(|&(_, visible)| visible)
-            .count();
-        if count == 0 {
-            return;
-        }
-
-        self.delay_control
-            .pending_chars
-            .fetch_add(count, Ordering::Relaxed);
-        self.delay_control
-            .drain_snapshot
-            .store(0, Ordering::Relaxed);
     }
 
     /// Block until all currently queued print tasks are finished.
@@ -911,18 +854,26 @@ impl Printer {
 
     /// Send a command to the background thread, printing an error if it fails.
     ///
-    /// `Print` commands carrying typewriter mode also update the pending-
-    /// character counter so the bounded-latency controller has the queue depth
-    /// it needs.
+    /// A `Print` task bound for a stream the chrome policy silences is dropped.
     fn send(&self, command: Command) {
-        if let Command::Print(task) = &command {
-            if !self.accepts(task.target) {
-                return;
-            }
-
-            self.track_pending(task);
+        match command {
+            Command::Print(task) if !self.accepts(task.target) => {}
+            Command::Print(task) => self.send_print(task),
+            command => self.dispatch(command),
         }
+    }
 
+    /// Send a print task, recording a typewriter task in the pacing queue.
+    fn send_print(&self, mut task: PrintTask) {
+        // Recorded and sent under one lock, so the pacing queue lists
+        // typewriter tasks in the order the worker receives them.
+        let mut pacing = self.delay_control.pacing.lock();
+        task.burst = enqueue_burst(&mut pacing, &task);
+        self.dispatch(Command::Print(task));
+    }
+
+    /// Hand a command to the background thread, logging an error if it is gone.
+    fn dispatch(&self, command: Command) {
         if let Err(command) = self.tx.send(command) {
             error!(?command, "Failed to send command");
         }
@@ -1011,6 +962,7 @@ impl fmt::Write for PrinterWriter<'_> {
             mode: PrintMode::Instant,
             target: self.target,
             origin: self.origin,
+            burst: None,
         };
 
         self.printer
@@ -1203,6 +1155,7 @@ impl fmt::Write for OwnedPrinterWriter {
             mode: PrintMode::Instant,
             target: self.target,
             origin: PrintOrigin::Widget,
+            burst: None,
         };
         self.tx.send(Command::Print(task)).map_err(|_| fmt::Error)
     }
@@ -1468,28 +1421,22 @@ impl<O: io::Write, E: io::Write> Worker<O, E> {
         }
     }
 
-    /// Release the pending-counter share of the visible characters filtering
-    /// took out of a typewriter task.
-    ///
-    /// The counter was raised by what the task carried when it was queued, and
-    /// writing it releases only what is written.
-    fn release_filtered(&self, task: &PrintTask, content: &str) {
-        if !matches!(task.mode, PrintMode::Typewriter(_)) {
-            return;
+    /// Take a typewriter task out of the pacing queue: the worker has reached
+    /// it, so it no longer waits behind anything.
+    fn dequeue(&self, task: &PrintTask) {
+        if let Some(id) = task.burst {
+            self.delay_control.pacing.lock().dequeue(id);
         }
-
-        let removed = visible_char_count(&task.content).saturating_sub(visible_char_count(content));
-        release_pending(&self.delay_control, removed);
     }
 
     /// Process a print task instantly, ignoring typewriter delays.
     fn process_task_instant(&mut self, task: &PrintTask) {
+        self.dequeue(task);
         if task.content.is_empty() {
             return;
         }
 
         let content = self.shown(task);
-        self.release_filtered(task, &content);
         if content.is_empty() {
             return;
         }
@@ -1518,15 +1465,6 @@ impl<O: io::Write, E: io::Write> Worker<O, E> {
         let _err = writer.write_all(content.as_bytes());
         let _err = writer.flush();
 
-        // A typewriter task drained instantly still contributed to the
-        // pending counter at enqueue time; release its share now so the
-        // bounded-latency controller doesn't stay biased toward an empty
-        // queue.
-        if matches!(task.mode, PrintMode::Typewriter(_)) {
-            let count = visible_char_count(content);
-            release_pending(&self.delay_control, count);
-        }
-
         true
     }
 
@@ -1539,12 +1477,12 @@ impl<O: io::Write, E: io::Write> Worker<O, E> {
     /// Content that stops part-way along a row holds the redraw off until a
     /// later task finishes the line: a region painted there would erase it.
     fn process_task(&mut self, task: &PrintTask) {
+        self.dequeue(task);
         if task.content.is_empty() {
             return;
         }
 
         let content = self.shown(task);
-        self.release_filtered(task, &content);
         if content.is_empty() {
             return;
         }
@@ -1582,46 +1520,10 @@ impl<O: io::Write, E: io::Write> Worker<O, E> {
                 if delay.is_zero() || *self.delay_control.skip.lock() {
                     let _err = write!(writer, "{content}");
                     let _err = writer.flush();
-                    // The whole content was emitted in one shot; release
-                    // its visible-char share from the pending counter.
-                    let count = visible_char_count(content);
-                    release_pending(&self.delay_control, count);
                     return true;
                 }
 
-                // Accumulate per-character delays into batches before
-                // blocking. The bounded-latency controller can request
-                // delays well below the OS scheduler's tick (notably
-                // ~15.6ms on Windows), and a sub-tick sleep still costs
-                // a full tick of wall clock. Without batching, a burst
-                // of 200 chars at 1ms each takes ~3.1s on Windows
-                // instead of the 200ms the controller asked for,
-                // silently violating the configured `max_latency`.
-                let mut credit = Duration::ZERO;
-                for (c, visible) in VisibleCharsIterator::new(content) {
-                    let _err = write!(writer, "{c}");
-                    let _err = writer.flush();
-
-                    if !visible {
-                        continue;
-                    }
-
-                    let effective = self.delay_control.effective_delay(*delay);
-                    credit = credit.saturating_add(effective);
-
-                    if credit >= SLEEP_GRANULARITY {
-                        let mut skip = self.delay_control.skip.lock();
-                        if !*skip {
-                            // Interruptible sleep: returns early if
-                            // flush_instant() notifies the condvar.
-                            self.delay_control.wake.wait_for(&mut skip, credit);
-                        }
-                        drop(skip);
-                        credit = Duration::ZERO;
-                    }
-
-                    release_pending(&self.delay_control, 1);
-                }
+                type_out(writer, content, *delay, &self.delay_control);
             }
         }
 
@@ -1842,6 +1744,10 @@ pub struct PrintTask {
     /// Who the task belongs to, which decides whether it may land while a
     /// widget owns the terminal, and whether its content is filtered.
     pub origin: PrintOrigin,
+
+    /// The task's place in the pacing queue, set when a typewriter task is
+    /// sent.
+    burst: Option<BurstId>,
 }
 
 impl Default for PrintTask {
@@ -1851,6 +1757,7 @@ impl Default for PrintTask {
             mode: PrintMode::Instant,
             target: PrintTarget::Out,
             origin: PrintOrigin::Content,
+            burst: None,
         }
     }
 }
@@ -1958,138 +1865,126 @@ pub(crate) enum Command {
     Shutdown,
 }
 
-/// Shared state for interruptible typewriter delays and bounded-latency pacing.
-///
-/// Bundles three concerns shared between [`Printer`] and the background worker:
-///
-/// 1. [`Printer::flush_instant`] interruption: `skip` + `wake` allow a sleeping
-///    per-character delay to be cancelled immediately.
-/// 2. Bounded-latency pacing: `pending_chars` (typewriter-visible characters
-///    still queued or being emitted) plus `max_latency_nanos` (the configured
-///    budget) let the worker adapt its per-character delay to queue depth.
-/// 3. Drain mode: when the producer signals via
-///    [`Printer::mark_typewriter_drained`], `drain_snapshot` captures the
-///    pending count at that moment so the controller never slows back up as the
-///    queue empties.
-///    Any subsequent typewriter enqueue resets the snapshot to `0` (i.e. live
-///    mode resumes).
-#[derive(Debug)]
+/// Typewriter state shared between [`Printer`] and the background worker.
+#[derive(Debug, Default)]
 struct DelayControl {
     /// When `true`, the worker skips all typewriter delays.
+    ///
+    /// Set by [`Printer::flush_instant`], cleared by the worker once the queue
+    /// is drained.
     skip: Mutex<bool>,
 
-    /// Notified when `skip` transitions to `true`.
+    /// Notified when `skip` transitions to `true`, cutting a sleeping delay
+    /// short.
     wake: Condvar,
 
-    /// Count of typewriter-visible characters queued but not yet emitted.
-    ///
-    /// Incremented by the printer at enqueue time, decremented by the worker
-    /// after each visible character is written.
-    pending_chars: AtomicUsize,
-
-    /// Bounded-latency budget in nanoseconds.
-    /// `0` disables the controller.
-    max_latency_nanos: AtomicU64,
-
-    /// Captured `pending_chars` at the moment
-    /// [`Printer::mark_typewriter_drained`] was called.
-    /// `0` means "not in drain mode".
-    /// When non-zero, the worker uses `max(drain_snapshot, pending_chars)` as
-    /// the divisor so the per-char delay never grows as the queue shrinks.
-    drain_snapshot: AtomicUsize,
+    /// The typewriter tasks queued and not yet started, and the limits the
+    /// worker paces them against.
+    pacing: Mutex<Pacing>,
 }
 
-impl DelayControl {
-    /// Compute the effective per-character delay for the typewriter loop.
-    ///
-    /// Returns `cap` directly when the controller is disabled or the queue is
-    /// empty.
-    /// Otherwise returns `min(cap, max_latency / denom)`, where `denom =
-    /// max(drain_snapshot, pending_chars)` so that drain mode prevents the
-    /// delay from growing as the queue empties.
-    fn effective_delay(&self, cap: Duration) -> Duration {
-        let max_latency_nanos = self.max_latency_nanos.load(Ordering::Relaxed);
-        if max_latency_nanos == 0 {
-            return cap;
-        }
-
-        let pending = self.pending_chars.load(Ordering::Relaxed);
-        let drain = self.drain_snapshot.load(Ordering::Relaxed);
-        let denom = drain.max(pending);
-        if denom == 0 {
-            return cap;
-        }
-
-        let computed_nanos = max_latency_nanos / denom as u64;
-        cap.min(Duration::from_nanos(computed_nanos))
-    }
-}
-
-/// Minimum batch size for typewriter per-character delays.
+/// The least time ahead of the pacing deadline worth sleeping for.
 ///
-/// `Condvar::wait_for` is bounded below by the OS scheduler's timer resolution.
-/// On Linux/macOS that's well under 1ms, so per-character sleeps are honored as
-/// requested and the typewriter looks smooth.
-/// On Windows the default tick is ~15.6ms, so any sub-tick request still parks
-/// the worker for a full tick. Without batching, a 200-character burst at 1ms
-/// each takes ~3.1s instead of the 200ms the bounded-latency controller asked
-/// for, silently violating the configured `max_latency`.
-///
-/// The worker accumulates effective per-character delays and only parks once
-/// the accumulated credit reaches this threshold.
-/// Setting it just below the Windows tick lets a single batched sleep cover the
-/// same tick the OS was already going to schedule us on.
-/// On non-Windows platforms the threshold is small enough that any practical
-/// per-character delay hits it on the first character, so the loop behaves
-/// identically to the original per-character sleep.
-///
-/// A better-but-more-complex fix exists for Windows specifically:
-/// `std::thread::sleep` has used `CreateWaitableTimerExW` with
-/// `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` since Rust 1.75 (Win 10 1803+), so
-/// true sub-millisecond per-character pacing is possible.
-/// Reaching it from here means dropping the `Condvar`-based wake and polling
-/// the `skip` flag between short `thread::sleep` calls, trading immediate
-/// `flush_instant` wake-up for up-to-poll-interval wake-up latency, plus extra
-/// syscall overhead from re-creating the waitable timer on every sleep.
-/// We've taken the simpler batching fix here on the assumption that ~10ms
-/// bursts on Windows are acceptable for a typewriter effect.
-/// Revisit if real-world output on Windows looks visibly chunkier than the
-/// Linux/macOS baseline.
+/// Characters due sooner than this go out with the next batch.
+/// A sleep is bounded below by the OS timer resolution, which on Windows is
+/// about 15.6ms, so any shorter sleep costs a full tick there; elsewhere it is
+/// well under a millisecond.
+/// Pacing against a deadline keeps oversleeps from accumulating: the characters
+/// an oversleep delays are written together once it ends.
 #[cfg(windows)]
 const SLEEP_GRANULARITY: Duration = Duration::from_millis(10);
 
-/// See the `cfg(windows)` variant for the rationale.
-/// On non-Windows platforms the scheduler's timer resolution is already sub-ms,
-/// so the threshold is effectively just "any non-zero delay".
+/// See the `cfg(windows)` variant.
+/// One millisecond is below what a terminal draws as separate frames, so
+/// batching at it looks the same as typing a character at a time.
 #[cfg(not(windows))]
-const SLEEP_GRANULARITY: Duration = Duration::from_nanos(1);
+const SLEEP_GRANULARITY: Duration = Duration::from_millis(1);
 
-/// Count the visible (non-control, non-ANSI-escape) characters in a string.
+/// Write `content` a character at a time, `delay` apart at the nominal pace,
+/// and faster when the pacing limits require it.
 ///
-/// Mirrors what the typewriter loop actually delays on, so the bounded- latency
-/// controller's pending counter tracks the same units the worker emits.
+/// Each character's delay is added to a running deadline rather than slept on
+/// its own, so the time spent writing and any oversleep come out of the next
+/// delay instead of adding to it.
+/// Characters falling due within [`SLEEP_GRANULARITY`] of each other are
+/// written together.
+/// Once [`Printer::flush_instant`] sets `skip`, the rest is written at once.
+fn type_out(writer: &mut dyn io::Write, content: &str, delay: Duration, control: &DelayControl) {
+    let start = Instant::now();
+    let mut head = control
+        .pacing
+        .lock()
+        .head(start, nominal_work(content, delay));
+    let mut due = start;
+    let mut batch = String::new();
+    let mut skipped = false;
+
+    for (c, visible) in VisibleCharsIterator::new(content) {
+        batch.push(c);
+        if !visible || skipped {
+            continue;
+        }
+
+        let now = Instant::now();
+        let speed = control.pacing.lock().speed(now, &head);
+        head.advance(delay);
+        due += scaled(delay, speed);
+
+        if due.saturating_duration_since(now) < SLEEP_GRANULARITY {
+            continue;
+        }
+
+        write_batch(writer, &mut batch);
+        let mut skip = control.skip.lock();
+        if !*skip {
+            control.wake.wait_until(&mut skip, due);
+        }
+        skipped = *skip;
+    }
+
+    write_batch(writer, &mut batch);
+}
+
+/// Write and flush what `batch` holds, leaving it empty.
+fn write_batch(writer: &mut dyn io::Write, batch: &mut String) {
+    if batch.is_empty() {
+        return;
+    }
+
+    let _err = writer.write_all(batch.as_bytes());
+    let _err = writer.flush();
+    batch.clear();
+}
+
+/// Record a typewriter task in the pacing queue.
+///
+/// Returns `None` for a task with nothing to pace: an instant task, a zero
+/// delay, or no visible characters.
+fn enqueue_burst(pacing: &mut Pacing, task: &PrintTask) -> Option<BurstId> {
+    let PrintMode::Typewriter(delay) = task.mode else {
+        return None;
+    };
+
+    let work = nominal_work(&task.content, delay);
+    if work.is_zero() {
+        return None;
+    }
+
+    Some(pacing.enqueue(Instant::now(), work))
+}
+
+/// How long `content` takes to type at `delay` per visible character.
+fn nominal_work(content: &str, delay: Duration) -> Duration {
+    let count = u32::try_from(visible_char_count(content)).unwrap_or(u32::MAX);
+    delay.saturating_mul(count)
+}
+
+/// Count the visible (non-control, non-ANSI-escape) characters in a string, the
+/// ones the typewriter delays on.
 fn visible_char_count(s: &str) -> usize {
     VisibleCharsIterator::new(s)
         .filter(|&(_, visible)| visible)
         .count()
-}
-
-/// Release `count` characters' worth of pending budget on the controller.
-///
-/// Saturating subtract so a torn read or an off-by-one between `track_pending`
-/// and the worker can never wrap the counter around to `usize::MAX`.
-/// Once the queue actually drains, the next typewriter enqueue resets the
-/// counter via `track_pending` anyway.
-fn release_pending(delay_control: &DelayControl, count: usize) {
-    if count == 0 {
-        return;
-    }
-    let _ =
-        delay_control
-            .pending_chars
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-                Some(current.saturating_sub(count))
-            });
 }
 
 /// Opens the controlling terminal for writing.

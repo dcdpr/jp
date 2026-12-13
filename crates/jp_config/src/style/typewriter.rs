@@ -37,23 +37,57 @@ pub struct TypewriterConfig {
     #[setting(default = "500us")]
     pub code_delay: DelayDuration,
 
-    /// Maximum latency the typewriter is allowed to fall behind the source.
+    /// Longest output waits behind earlier output before it starts typing.
     ///
-    /// When set to a non-zero value, the typewriter acts as a bounded- latency
-    /// controller: the effective per-character delay shrinks below
-    /// `text_delay`/`code_delay` as the queue of pending characters grows,
-    /// keeping printed output within `max_latency` of what the source has
-    /// already emitted.
-    /// With a fast provider (e.g. Cerebras) this prevents the typewriter from
-    /// falling many seconds behind.
-    /// When the source stops emitting, the controller switches to drain mode
-    /// and stops slowing back down as the queue empties.
+    /// Defaults to `200ms`.
+    /// Set to `0s` to type everything at `text_delay` and `code_delay`, however
+    /// far behind that leaves it.
+    ///
+    /// When a model streams faster than `text_delay` and `code_delay` can type
+    /// it out, the typewriter speeds up just enough that each line or block
+    /// starts typing within `max_latency` of being ready.
+    /// While output keeps up, it types at `text_delay` and `code_delay`.
+    ///
+    /// Paragraphs reach the typewriter a line at a time, and lists, tables, and
+    /// code blocks a whole block at a time.
+    /// A single line or block also takes at most five times `max_latency` to
+    /// type out, `1s` at the default; a longer one is typed faster to finish in
+    /// time.
+    /// That bound is never shorter than a 200-column line takes at
+    /// `text_delay`, so lines of prose keep their pace however small
+    /// `max_latency` is.
     ///
     /// Accepts the same formats as `text_delay`.
-    /// The default is `0s`, which disables the controller and keeps the static
-    /// `text_delay`/ `code_delay` behavior.
-    #[setting(default = "0s")]
+    #[setting(default = "200ms")]
     pub max_latency: DelayDuration,
+}
+
+impl TypewriterConfig {
+    /// How many times `max_latency` a single line or block may take to type.
+    const BLOCK_DURATION_FACTOR: u32 = 5;
+
+    /// Columns of prose a single line or block may always take its full
+    /// `text_delay` over.
+    const BLOCK_DURATION_FLOOR_COLUMNS: u32 = 200;
+
+    /// Longest a single line or block takes to type out.
+    ///
+    /// Five times `max_latency`, and at least the time a 200-column line takes
+    /// at `text_delay`.
+    /// Zero when `max_latency` is zero, which sets no bound.
+    #[must_use]
+    pub fn max_block_duration(&self) -> Duration {
+        let max_latency = Duration::from(self.max_latency);
+        if max_latency.is_zero() {
+            return Duration::ZERO;
+        }
+
+        let floor =
+            Duration::from(self.text_delay).saturating_mul(Self::BLOCK_DURATION_FLOOR_COLUMNS);
+        max_latency
+            .saturating_mul(Self::BLOCK_DURATION_FACTOR)
+            .max(floor)
+    }
 }
 
 impl AssignKeyValue for PartialTypewriterConfig {

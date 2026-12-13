@@ -672,6 +672,17 @@ Ok(
                             100,
                         ),
                     },
+                    formatting: PartialProgressConfig {
+                        show: Some(
+                            true,
+                        ),
+                        delay_secs: Some(
+                            3,
+                        ),
+                        interval_ms: Some(
+                            100,
+                        ),
+                    },
                 },
                 lock_wait: PartialLockWaitConfig {
                     show: Some(
@@ -730,7 +741,7 @@ Ok(
                     ),
                     max_latency: Some(
                         DelayDuration(
-                            0ns,
+                            200ms,
                         ),
                     ),
                 },

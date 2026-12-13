@@ -306,6 +306,12 @@ impl TurnView {
         self.structured.flush();
     }
 
+    /// Whether the chat renderer has a status row claimed, which already tells
+    /// the user the response is still coming.
+    pub fn shows_status(&self) -> bool {
+        self.chat.shows_status()
+    }
+
     /// Flush pending output at a streaming-cycle boundary the same response
     /// continues across.
     ///
@@ -315,16 +321,6 @@ impl TurnView {
     pub fn flush_for_continuation(&mut self) {
         self.chat.flush_for_continuation();
         self.structured.flush();
-    }
-
-    /// Signal to the printer that the current streaming cycle has ended.
-    ///
-    /// Forwards to the chat renderer, which switches the printer's
-    /// bounded-latency controller into drain mode so its per-character delay
-    /// holds its current pace as the queue empties (instead of slowing back
-    /// toward the configured cap).
-    pub fn signal_typewriter_drain(&self) {
-        self.chat.signal_typewriter_drain();
     }
 
     /// Reset internal renderer state, discarding partial buffers.

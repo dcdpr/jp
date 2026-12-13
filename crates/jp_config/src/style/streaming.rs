@@ -21,6 +21,18 @@ pub struct StreamingConfig {
     /// metadata lookup still running when the query is ready to send.
     #[setting(nested)]
     pub progress: ProgressConfig,
+
+    /// Formatting indicator configuration.
+    ///
+    /// Shows how long a block of the response has been held back for formatting
+    /// while it streams in, such as a table, which is printed only once its
+    /// last row has arrived because a later row can change the width of every
+    /// column.
+    /// The row reads `⏱ Formatting… 4.2s (table, 14 rows)`.
+    /// Paragraphs and fenced code blocks print as they arrive and never show
+    /// it.
+    #[setting(nested)]
+    pub formatting: ProgressConfig,
 }
 
 /// Progress indicator configuration for a wait with nothing to show but time.
@@ -112,6 +124,7 @@ impl AssignKeyValue for PartialStreamingConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self)?,
             _ if kv.p("progress") => self.progress.assign(kv)?,
+            _ if kv.p("formatting") => self.formatting.assign(kv)?,
             _ => return missing_key(&kv),
         }
 
@@ -123,6 +136,7 @@ impl PartialConfigDelta for PartialStreamingConfig {
     fn delta(&self, next: Self) -> Self {
         Self {
             progress: self.progress.delta(next.progress),
+            formatting: self.formatting.delta(next.formatting),
         }
     }
 }
@@ -131,6 +145,7 @@ impl FillDefaults for PartialStreamingConfig {
     fn fill_from(self, defaults: Self) -> Self {
         Self {
             progress: self.progress.fill_from(defaults.progress),
+            formatting: self.formatting.fill_from(defaults.formatting),
         }
     }
 }
@@ -139,6 +154,7 @@ impl ToPartial for StreamingConfig {
     fn to_partial(&self) -> Self::Partial {
         Self::Partial {
             progress: self.progress.to_partial(),
+            formatting: self.formatting.to_partial(),
         }
     }
 }

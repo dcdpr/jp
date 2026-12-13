@@ -10,8 +10,8 @@
 //!
 //! [`Printer::status_region`] claims one and hands back a [`StatusRegion`] that
 //! releases the claim on drop.
-//! Claims form a stack: the most recent one is rendered, and releasing it
-//! re-exposes the one below.
+//! Claims form a stack: the most recent one past its delay is rendered, and
+//! releasing it re-exposes the one below.
 //!
 //! Regions render only on an interactive terminal that the printer has to
 //! itself — see [`TerminalCapability`].
@@ -757,7 +757,8 @@ impl RegionEntry {
 
 /// The worker's stack of claimed regions and what it last painted.
 ///
-/// Only the top entry renders.
+/// Only one entry renders: the most recent claim whose delay has passed.
+/// A claim still waiting out its delay leaves the one below it on screen.
 /// Every method that changes what belongs on screen takes the chrome writer, so
 /// the terminal and this state can never disagree about how many rows are
 /// drawn.
@@ -829,17 +830,26 @@ impl RegionStack {
             return None;
         }
 
-        let entry = self.entries.last()?;
-        let remaining = entry.style.delay.saturating_sub(entry.claimed_at.elapsed());
-        if !remaining.is_zero() {
-            return Some(remaining);
+        // The shown claim ticks at its interval, and every claim above it wakes
+        // the worker when its delay ends and it takes over the screen.
+        let mut next: Option<Duration> = None;
+        for entry in self.entries.iter().rev() {
+            let remaining = entry.style.delay.saturating_sub(entry.claimed_at.elapsed());
+            let wake = if !remaining.is_zero() {
+                remaining
+            } else if entry.buffer.lock().is_revealing() {
+                entry.style.interval.min(REVEAL_INTERVAL)
+            } else {
+                entry.style.interval
+            };
+
+            next = Some(next.map_or(wake, |next| next.min(wake)));
+            if remaining.is_zero() {
+                break;
+            }
         }
 
-        if entry.buffer.lock().is_revealing() {
-            return Some(entry.style.interval.min(REVEAL_INTERVAL));
-        }
-
-        Some(entry.style.interval)
+        next
     }
 
     /// Apply one region command, repainting the terminal as needed.
@@ -878,7 +888,7 @@ impl RegionStack {
         refresh: Arc<AtomicBool>,
         writer: &mut dyn io::Write,
     ) {
-        self.erase(writer);
+        let shown = self.shown_id();
         self.entries.push(RegionEntry {
             id,
             claimed_at: Instant::now(),
@@ -889,7 +899,12 @@ impl RegionStack {
             buffer,
             refresh,
         });
-        self.redraw(writer);
+
+        // A claim still waiting out its delay leaves the screen as it is.
+        if self.shown_id() != shown {
+            self.erase(writer);
+            self.redraw(writer);
+        }
     }
 
     /// Repaint a claim whose sources have pushed since the last draw.
@@ -903,7 +918,7 @@ impl RegionStack {
         };
 
         entry.refresh.store(false, Ordering::Release);
-        self.redraw_if_top(id, writer);
+        self.redraw_if_shown(id, writer);
     }
 
     /// Drop a claim, re-exposing the one below it.
@@ -914,14 +929,14 @@ impl RegionStack {
 
         // Erasing before the entry leaves the stack keeps the erase under the
         // background that entry was drawn against.
-        let was_top = index + 1 == self.entries.len();
-        if was_top {
+        let was_shown = self.shown_id() == Some(id);
+        if was_shown {
             self.erase(writer);
         }
 
         self.entries.remove(index);
 
-        if was_top {
+        if was_shown {
             self.redraw(writer);
         }
     }
@@ -933,7 +948,7 @@ impl RegionStack {
         };
 
         entry.detail = Some(detail);
-        self.redraw_if_top(id, writer);
+        self.redraw_if_shown(id, writer);
     }
 
     /// Replace a claim's row background.
@@ -948,7 +963,7 @@ impl RegionStack {
         };
 
         entry.background = background;
-        self.redraw_if_top(id, writer);
+        self.redraw_if_shown(id, writer);
     }
 
     /// Erase the rows and block redraws until the matching [`Self::resume`].
@@ -1023,22 +1038,27 @@ impl RegionStack {
         self.last_frame = None;
     }
 
-    /// Paint the top claim, or erase when nothing belongs on screen.
+    /// The most recent claim whose delay has passed: the one on screen.
+    fn shown(&self) -> Option<&RegionEntry> {
+        self.entries.iter().rev().find(|entry| entry.is_visible())
+    }
+
+    /// The identifier of [`Self::shown`].
+    fn shown_id(&self) -> Option<RegionId> {
+        self.shown().map(|entry| entry.id)
+    }
+
+    /// Paint the claim on screen, or erase when nothing belongs there.
     pub fn redraw(&mut self, writer: &mut dyn io::Write) {
         if self.suspensions > 0 || self.content_open {
             self.erase(writer);
             return;
         }
 
-        let Some(entry) = self.entries.last() else {
+        let Some(entry) = self.shown() else {
             self.erase(writer);
             return;
         };
-
-        if !entry.is_visible() {
-            self.erase(writer);
-            return;
-        }
 
         // Measure once for row truncation, footprint calculation, and the
         // saved frame so all three use the same terminal size.
@@ -1143,8 +1163,8 @@ impl RegionStack {
     }
 
     /// Repaint only when `id` is the claim currently on screen.
-    fn redraw_if_top(&mut self, id: RegionId, writer: &mut dyn io::Write) {
-        if self.entries.last().is_some_and(|entry| entry.id == id) {
+    fn redraw_if_shown(&mut self, id: RegionId, writer: &mut dyn io::Write) {
+        if self.shown_id() == Some(id) {
             self.redraw(writer);
         }
     }
