@@ -191,10 +191,10 @@ deadline, keeping the router free of terminal UI per [RFD 045].
 the command can be dropped.
 Prompts rendered by the `inquire` crate (`InlineSelect`, `Select`,
 `MultiSelect`, `Confirm`, `Text`, and `Password`) close too.
-The fork's key reader polls for input every 50 ms and consults a check between
-polls, which `jp_inquire` installs; an open prompt returns
-`OperationInterrupted` and erases the rows it drew.
-One that `jp_inquire` opens after the token is cancelled (`InlineSelect`, and
+The fork's key reader polls for input every 50 ms and invokes an interrupt check
+installed by `jp_inquire` between polls; an open prompt returns
+`OperationInterrupted` and erases its rows.
+Any prompt opened through `jp_inquire` after cancellation (`InlineSelect`, and
 `PromptBackend`'s `select` and `password`) returns `OperationInterrupted`
 without rendering.
 An interrupt menu closed either way escalates, including the menu that a closed
@@ -365,7 +365,7 @@ Signal forwarding is Unix-only; Windows keeps the current behavior (see
 
 `inquire` distinguishes the two keys on its crossterm backend: ESC yields
 `OperationCanceled`, and Ctrl-C yields `OperationInterrupted`.
-The interrupt menus and the reply opened from them tell the two apart ([RFD
+The interrupt menus and the reply opened from them distinguish the two ([RFD
 045], [RFD 088]); JP's other call sites currently treat both the same.
 Under this RFD, the effect of Ctrl-C depends on what is on screen:
 
@@ -430,7 +430,7 @@ Two call sites currently fold `OperationInterrupted` into a cancellation
 (`prompt_cancellation_reason` in the tool coordinator and `declined_or_failed`
 in `cmd/target.rs`); Phase 5 updates each call site to handle `Interrupted`
 explicitly.
-`classify_prompt_exit` in the interrupt handler already tells the two apart.
+`classify_prompt_exit` in the interrupt handler already distinguishes the two.
 
 **Relationship to [RFD 088].** [RFD 088] states that Ctrl-C inside `InlineReply`
 is always a local reply cancellation rather than [RFD 045] escalation.

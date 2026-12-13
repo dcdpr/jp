@@ -4,10 +4,11 @@
 //! It accepts a typed reply inline, supports multi-line input (`Shift+Enter` /
 //! `Alt+Enter`), and offers a `Ctrl+X` escape hatch that asks the caller to
 //! open the configured external editor.
-//! `Esc` backs out of the reply and hands the caller what was typed
-//! ([`ReplyOutcome::Back`]); in vi mode it does so from normal mode, and
-//! switches from insert mode to normal mode first.
-//! `Ctrl+C` cancels the reply and discards what was typed.
+//! `Esc` backs out of the reply and returns the current buffer
+//! ([`ReplyOutcome::Back`]).
+//! In vi mode, `Esc` switches from insert mode to normal mode first, and backs
+//! out from normal mode.
+//! `Ctrl+C` cancels the reply and discards the buffer.
 //! Bracketed paste is enabled for the duration of the prompt, so pasted text
 //! (including newlines) is inserted into the buffer literally instead of being
 //! replayed as keystrokes, where the first newline would submit the reply.
@@ -74,8 +75,8 @@ const OPEN_EDITOR_SENTINEL: &str = "\u{0}jp:open-editor";
 
 /// Host-command sentinel for backing out of the reply with `Esc`.
 ///
-/// A host command rather than reedline's `CtrlC` event, which clears the buffer
-/// before it returns.
+/// Uses a host command rather than reedline's `CtrlC` event because `CtrlC`
+/// clears the buffer before returning.
 const BACK_SENTINEL: &str = "\u{0}jp:back";
 
 /// Editing style for the inline reply buffer.
@@ -107,8 +108,8 @@ pub enum ReplyOutcome {
 
     /// The user backed out of the reply with `Esc`.
     ///
-    /// Carries the buffer, which may be empty, so the caller can keep what was
-    /// typed.
+    /// Carries the current buffer (which may be empty) so the caller can
+    /// preserve the unsent text.
     Back {
         /// The buffer contents at the time the user backed out.
         current_text: String,
@@ -186,8 +187,9 @@ impl InlineReply {
     /// The caller drains any buffered terminal output before calling and
     /// restores it afterwards.
     ///
-    /// When closed programmatically or backed out of, leaves the rendered
-    /// prompt rows intact and moves the cursor to the start of the line below.
+    /// When closed programmatically or dismissed with `Esc`, this leaves the
+    /// rendered prompt rows intact and moves the cursor to the start of the
+    /// line below.
     pub fn prompt(&self, output: Box<dyn Write + Send>) -> Result<ReplyOutcome, InquireError> {
         let watch = CloseWatch::current();
         if watch.requested() {
@@ -268,17 +270,19 @@ impl InlineReply {
     }
 }
 
-/// The event that backs out of the reply, keeping its buffer.
+/// Build the reedline event that backs out of the reply while preserving the
+/// buffer.
 fn back_event() -> ReedlineEvent {
     ReedlineEvent::ExecuteHostCommand(BACK_SENTINEL.to_owned())
 }
 
-/// Whether `signal` ends the reply with the cursor still inside the buffer.
+/// Return `true` if `signal` exits reedline with the cursor still inside the
+/// input buffer.
 ///
 /// Reedline moves the cursor below the buffer for a submission and for
 /// `Ctrl+C`, but not for an external break or a host command, which it expects
 /// to resume from.
-/// The editor escape is excluded: the caller opens the widget again.
+/// Excludes the editor escape because the caller re-opens the widget afterward.
 fn leaves_cursor_in_buffer(signal: &Signal) -> bool {
     match signal {
         Signal::ExternalBreak(_) => true,
@@ -289,21 +293,22 @@ fn leaves_cursor_in_buffer(signal: &Signal) -> bool {
 
 /// Reedline's vi mode, with `Esc` in normal mode backing out of the reply.
 ///
-/// A wrapper rather than a keymap entry: [`Vi`] handles `Esc` as the switch to
-/// normal mode before it reads either keymap.
+/// Wraps [`Vi`] instead of registering a keymap entry because [`Vi`] intercepts
+/// `Esc` to switch to normal mode before consulting either keymap.
 ///
-/// `handle_mode_specific_event` keeps its default.
-/// It serves `ReedlineEvent::ViChangeMode`, which no binding of the reply
-/// emits, and its return type is private to reedline.
+/// Leaves `handle_mode_specific_event` at its default because no reply binding
+/// emits `ReedlineEvent::ViChangeMode`, and its return type is private to
+/// reedline.
 struct ViReply {
     vi: Vi,
 
-    /// Whether a normal-mode command may be half typed, such as the `d` of
-    /// `dw`.
+    /// Whether a multi-key normal-mode command (such as the `d` in `dw`) may be
+    /// in progress.
     ///
-    /// `Esc` then drops the half-typed command and stays in the reply.
+    /// When `true`, `Esc` cancels the pending command instead of backing out of
+    /// the reply.
     /// [`Vi`] keeps its pending keys private, so this is inferred: a character
-    /// key outside insert mode that produced no event either started a command
+    /// key outside insert mode that produces no event either started a command
     /// or was rejected, and both count as pending.
     pending: bool,
 }
@@ -335,7 +340,7 @@ impl EditMode for ViReply {
         let parsed = self.vi.parse_event(event);
 
         if esc {
-            // `Esc` drops whatever command was half typed.
+            // `Esc` cancels any pending multi-key command.
             self.pending = false;
         } else if mode != PromptEditMode::Vi(PromptViMode::Insert)
             && matches!(key, Some((_, KeyCode::Char(_))))
@@ -379,7 +384,7 @@ fn add_custom_bindings(keybindings: &mut Keybindings, editor_escape: bool) {
 
 /// Bind `Esc` to back out of the reply.
 ///
-/// For the emacs keymap only: in vi mode [`ViReply`] decides what `Esc` does.
+/// Applies to the emacs keymap only; in vi mode, [`ViReply`] handles `Esc`.
 fn add_back_binding(keybindings: &mut Keybindings) {
     // Overrides reedline's default `Esc`, which closes a completion menu,
     // clears a text selection, and leaves a history search. `Esc` backs out of

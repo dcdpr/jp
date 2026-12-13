@@ -113,10 +113,10 @@ impl<P: PromptBackend + ?Sized> PromptBackend for &P {
 ///
 /// Every prompt can be closed via [`close_all`] or a [`PromptCloser`].
 /// A closed [`InlineReply`] returns [`ReplyOutcome::Cancelled`].
-/// [`InlineSelect`], `select`, and `password` are rendered by `inquire`: closed
-/// while open they erase themselves, opened after a close request they draw
-/// nothing, and in both cases they return
-/// [`InquireError::OperationInterrupted`].
+/// [`InlineSelect`], `select`, and `password` are rendered by `inquire`.
+/// When closed while open, they erase their rows; when opened after a close
+/// request, they write nothing.
+/// In both cases they return [`InquireError::OperationInterrupted`].
 ///
 /// [`PromptCloser`]: crate::PromptCloser
 /// [`close_all`]: crate::close_all
@@ -191,10 +191,10 @@ impl PromptBackend for TerminalPromptBackend {
     }
 }
 
-/// The keys the reply widget responds to, as hints for its hint line.
+/// Return the key hints for the inline reply widget in priority order.
 ///
-/// In priority order: when the terminal is too narrow for all of them, the last
-/// ones are dropped first.
+/// Trailing hints are dropped first when the terminal is too narrow to show all
+/// of them.
 fn key_hints(edit_mode: ReplyEditMode, editor_escape: bool) -> Vec<&'static str> {
     let mut hints = vec!["Enter to send", "Alt+Enter for newline"];
     if editor_escape {
@@ -232,10 +232,10 @@ fn fit_hints(hints: &[&str], columns: usize) -> String {
     line
 }
 
-/// Columns free for the hint line on the terminal row it shares with `message`
-/// and the first line of `initial_text`.
+/// Return the number of terminal columns available for the hint line alongside
+/// `message` and the first line of `initial_text`.
 ///
-/// Unlimited when the terminal's width is unknown.
+/// Returns `usize::MAX` when the terminal width cannot be determined.
 fn hint_columns(message: &str, initial_text: &str) -> usize {
     let columns = match terminal::size() {
         Ok((columns, _rows)) if columns > 0 => usize::from(columns),
@@ -253,8 +253,8 @@ fn hint_columns(message: &str, initial_text: &str) -> usize {
 ///
 /// Pre-load the responses returned by the prompt methods (`inline_select`,
 /// `inline_reply`, `select`, `password`).
-/// A prompt with no response left is answered as `Esc` answers it, with
-/// [`InquireError::OperationCanceled`].
+/// When the response queue is empty, prompts return
+/// [`InquireError::OperationCanceled`] (matching `Esc`).
 ///
 /// Uses `Mutex` instead of `RefCell` to satisfy `Send + Sync` bounds.
 #[derive(Debug, Default)]

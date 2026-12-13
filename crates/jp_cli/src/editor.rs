@@ -134,9 +134,9 @@ pub(crate) fn draft_revision(content: &str) -> String {
 /// Replace the query draft at `path` with `content`, leaving the old draft in
 /// place if the write fails.
 ///
-/// The content goes to a temporary file beside `path` and is renamed over it,
-/// so a write that runs out of disk partway cannot leave a truncated draft: the
-/// draft is either replaced or untouched.
+/// Writes `content` to a temporary file in the same directory as `path` and
+/// atomically renames it into place, so a partial write cannot truncate the
+/// existing draft.
 ///
 /// # Errors
 ///

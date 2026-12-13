@@ -124,11 +124,11 @@ an empty submit sends the canned message.
 
 #### Unsent replies
 
-A reply the user backs out of with `Esc` is saved as the conversation's query
-draft (`QUERY_MESSAGE.md` in the conversation's user-local directory), replacing
-the draft, and a notice on the chrome channel says so.
-The draft is replaced through a temporary file renamed over it, so a failed
-write leaves the old draft whole.
+When the user backs out of a reply with `Esc`, JP saves the buffer as the
+conversation's query draft (`QUERY_MESSAGE.md` in the conversation's user-local
+directory) and prints a notice on the chrome channel.
+The file is written to a temporary file in the same directory and renamed into
+place so a failed write leaves the previous draft intact.
 The next `jp query` editor session opens with the draft.
 This applies to the reply in both interrupt menus, and to a configured `reply`
 or `respond` action that skips the menu.
@@ -137,11 +137,11 @@ Nothing is saved when the buffer is blank, under `--no-persist`, or when the
 workspace has no user-local storage.
 `Ctrl+C` never saves: it discards the buffer.
 
-A reply replaces only a draft this turn knows: the one the request was sent
-from, or a reply it saved since.
-A draft written elsewhere during the turn, such as by a plugin's `write_draft`,
-is kept, and the notice says the reply was not saved; the reply stays on screen
-in the rows the widget drew.
+An unsent reply replaces the draft only if its on-disk revision still matches
+the revision at turn send (or a reply saved earlier in the same turn).
+If another writer (such as a plugin's `write_draft`) modified the draft during
+the turn, JP preserves the existing draft and prints a warning; the unsent reply
+remains visible in the terminal rows drawn by the widget.
 
 The turn's own request was written to the same file before the turn started, as
 a recovery copy.
@@ -192,17 +192,17 @@ Submitting an empty buffer abandons the edit and returns to the Ask prompt with
 the original arguments unchanged, rather than submitting empty JSON or running
 the tool with cleared arguments.
 
-`Esc` or `Ctrl+C` in any of the three backs out to the prompt the edit was
-opened from: the Ask prompt for a skip reason or an argument edit, and the
+Pressing `Esc` or `Ctrl+C` in any of these three prompts returns to the parent
+prompt: the Ask prompt for a skip reason or argument edit, and the
 result-delivery prompt for a result edit.
-The typed text is not kept; it is not saved as the query draft.
-The result-delivery prompt delivers on Enter the first time it is asked, and not
-once a result edit has backed out to it: a terminal can split `Alt+Enter` into a
-lone `Esc` and an `Enter`, and the `Enter` would otherwise deliver the result the
-user was editing.
-When the edit opened without such a prompt, there is nothing to return to: a
-cancelled argument edit under `run = "edit"` skips the tool, and a cancelled
-result edit under `result = "edit"` delivers the tool's own result.
+The typed text is discarded and is not saved as the query draft.
+On its first appearance, the result-delivery prompt defaults to delivering on
+`Enter`; after returning from a cancelled result edit, it clears the default so
+a terminal that splits `Alt+Enter` into `Esc` followed by `Enter` does not
+accidentally deliver the unedited result.
+When the edit opened without a parent prompt, cancelling an argument edit under
+`run = "edit"` skips the tool, and cancelling a result edit under `result =
+"edit"` delivers the tool's original result.
 
 ### Architecture
 
@@ -409,7 +409,8 @@ In emacs mode it does so on the first press.
 Reedline's emacs mode keeps no Meta-prefix state, so `Esc` followed by a key was
 never a Meta chord there; the `Meta` bindings are reached through `Alt`.
 In vi mode `Esc` keeps its meaning as the switch from insert or visual mode to
-normal mode, and drops a half-typed normal-mode command such as the `d` of `dw`.
+normal mode, and cancels a pending multi-key normal-mode command (such as the
+`d` in `dw`).
 It backs out from normal mode with no command pending, so leaving the reply
 takes one more press than in emacs mode.
 Reedline's vi mode handles `Esc` before it reads either keymap, so the widget
@@ -441,10 +442,10 @@ Enter to send · Alt+Enter for newline · Ctrl+X to edit in $EDITOR · Esc to go
 ```
 
 In vi mode the `Esc` hint reads `Esc in normal mode to go back`, and the
-`Ctrl+X` hint is left out when the editor escape is disabled.
-Reedline draws the line only when all of it fits beside the input, and the full
-line takes 101 columns, so hints are dropped from the end until the rest fits
-the terminal.
+`Ctrl+X` hint is omitted when the editor escape is disabled.
+Reedline renders the hint line only when the entire line fits beside the input.
+Because the full line is 101 columns wide, trailing hints are dropped until the
+remaining text fits the terminal width.
 Beside `Reply:`, the first three hints show from 72 columns, `Esc` from 89, and
 `Ctrl+C` from 108.
 

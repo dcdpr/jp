@@ -227,8 +227,7 @@ pub(crate) struct TurnInputs {
     /// `None` under `--no-persist`, and without filesystem storage.
     draft_store: Option<Arc<FsStorageBackend>>,
 
-    /// The query draft's revision when the request was sent, which a saved
-    /// reply may replace; `None` for no draft.
+    /// Draft revision when the request was sent, or `None` if no draft existed.
     draft_at_send: Option<String>,
 }
 
@@ -312,12 +311,11 @@ impl TurnInputs {
         })
     }
 
-    /// Record the query draft's revision when the request was sent, as
-    /// `draft_fingerprint` reports it.
+    /// Record the draft revision at request send (from `draft_fingerprint`).
     ///
-    /// A reply the user backs out of replaces the draft only while it is still
-    /// that one, so a draft written elsewhere during the turn is kept.
-    /// Without this, a reply is saved only when there is no draft.
+    /// An unsent reply saved on `Esc` replaces the draft only if its on-disk
+    /// revision still matches, preserving edits made elsewhere during the turn.
+    /// When unset, a reply is saved only if no draft file exists.
     #[must_use]
     pub(crate) fn with_draft_at_send(mut self, revision: Option<String>) -> Self {
         self.draft_at_send = revision;

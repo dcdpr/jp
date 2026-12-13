@@ -131,7 +131,8 @@ fn a_closed_reply_returns_without_being_submitted() {
     );
 }
 
-/// Open the probe's `prompt` reply in a terminal `columns` wide.
+/// Spawn the probe for `prompt` in a PTY of width `columns` and wait for it to
+/// render.
 fn open_reply(prompt: &str, columns: u16) -> (Terminal, Child) {
     let terminal = Terminal::pty(Size::new(10, columns))
         .expect("a pty")
@@ -165,7 +166,8 @@ fn half_typed_reply(prompt: &str) -> (Terminal, Child) {
     (terminal, probe)
 }
 
-/// The screen once the probe has printed the reply's outcome and exited.
+/// Wait for the probe to print the reply outcome and exit, returning the final
+/// screen.
 fn outcome(terminal: &Terminal, mut probe: Child) -> Screen {
     let screen = terminal
         .wait_for("the outcome", |screen| screen.contains("outcome:"))
@@ -260,9 +262,9 @@ fn ctrl_c_cancels_the_reply_without_its_text() {
 fn escape_in_vi_mode_backs_out_from_normal_mode() {
     let (terminal, probe) = half_typed_reply("reply-vi");
 
-    // The first `Esc` leaves insert mode. Normal mode rests the cursor on the
-    // last character rather than after it, which is the one thing the screen
-    // shows of the switch.
+    // The first `Esc` leaves insert mode. Normal mode places the cursor on the
+    // last character rather than after it, which is the visible sign of the
+    // mode switch.
     terminal.send("\x1b").expect("Esc to be typed");
     let screen = terminal
         .wait_for("normal mode", |screen| screen.cursor() == (1, 12))

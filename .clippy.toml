@@ -1,11 +1,10 @@
 disallowed-macros = []
 disallowed-methods = []
 disallowed-types = [
-    # A prompt is opened through `jp_inquire`, which is where a close request
-    # (a graceful shutdown, or a tool call settled while its prompt is up) is
-    # honored. `inquire::InquireError` stays allowed: it is the error type of
-    # `jp_inquire`'s own API. The uses in `jp_cli` that predate this list each
-    # carry an `#[expect]` naming T-21aem2e, which moves them over.
+    # Open interactive prompts through `jp_inquire` so close requests (graceful
+    # shutdown or a settled tool call) are honored. `inquire::InquireError`
+    # remains allowed because `jp_inquire` exposes it in its public API.
+    # Existing direct uses in `jp_cli` carry `#[expect]` referencing T-21aem2e.
     { path = "inquire::Confirm", reason = "open prompts through `jp_inquire`, which honors a close request" },
     { path = "inquire::CustomType", reason = "open prompts through `jp_inquire`, which honors a close request" },
     { path = "inquire::MultiSelect", reason = "open prompts through `jp_inquire`, which honors a close request" },

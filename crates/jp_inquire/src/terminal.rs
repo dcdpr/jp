@@ -2,9 +2,9 @@
 //!
 //! Interactive widgets enable raw mode while waiting for input and restore it
 //! when they return.
-//! A prompt restores the terminal from its own thread, when it returns, so a
-//! process exiting while a prompt is open on a background thread must restore
-//! the terminal itself via [`release_terminal`].
+//! Each prompt restores the terminal on its own thread when it returns, so a
+//! process exiting while a prompt is still open on a background thread must
+//! restore the terminal via [`release_terminal`].
 
 use std::io::{self, Write};
 

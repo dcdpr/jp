@@ -1,8 +1,8 @@
 //! PTY integration tests for prompts that are asked to close.
 //!
-//! A prompt opened after the request returns without drawing itself.
-//! A prompt `inquire` draws that is open when the request arrives returns
-//! without a key being pressed, and erases the rows it drew.
+//! A prompt opened after the close request returns without rendering.
+//! An open `inquire`-backed prompt returns without a key press and erases its
+//! rows when a close is requested.
 #![cfg(unix)]
 #![expect(
     clippy::tests_outside_test_module,
@@ -17,8 +17,8 @@ use jp_pty::{CommandBuilder, Screen, Size, Terminal};
 const PROBE: &str = env!("CARGO_BIN_EXE_prompt_probe");
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The screen once the probe has opened `prompt` after a close request, and
-/// exited.
+/// Run the probe with a close request already active before opening `prompt`,
+/// and return the final screen.
 fn opened_after_a_close_request(prompt: &str) -> Screen {
     let tmp = tempdir().expect("a temporary directory");
     let close = tmp.path().join("close");
@@ -51,11 +51,9 @@ fn opened_after_a_close_request(prompt: &str) -> Screen {
     screen
 }
 
-/// The screen once the probe's `prompt` has been closed while it was open, and
-/// the probe has exited.
+/// Open `prompt` in the probe, request a close once `drawn` appears on screen,
+/// and return the final screen.
 ///
-/// `drawn` is text on the last row the prompt draws: the close is requested
-/// once it is on screen.
 /// `scoped` closes the `PromptCloser` the prompt was opened under instead of
 /// every prompt in the process.
 fn closed_while_open(prompt: &str, drawn: &str, scoped: bool) -> Screen {

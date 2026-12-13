@@ -1060,13 +1060,12 @@ A prompt rendered by the `inquire` crate (`InlineSelect`, `Select`,
 `MultiSelect`, `Confirm`, `Text`, and `Password`) returns `OperationInterrupted`
 and erases its rows: its key reader polls for input, and consults
 `jp_inquire::close_requested` between polls.
-One that `jp_inquire` opens after the request (an `InlineSelect`, or the prompt
-backend's list select or password prompt) returns `OperationInterrupted` without
-being shown.
-An interrupt menu closed either way escalates, as it does for Ctrl+C on the
-menu.
-That includes the menu a closed reply returns to: the handler goes back to it,
-and it does not open.
+Any prompt opened through `jp_inquire` after the close request (`InlineSelect`,
+or `PromptBackend`'s `select` and `password`) returns `OperationInterrupted`
+without rendering.
+An interrupt menu closed either way escalates, matching Ctrl+C on the menu.
+This includes the menu returned to after a closed reply: the handler loops back
+to the menu, which fails without opening and escalates.
 Tool prompts and plugin `compose` prompts run on dedicated OS threads; if a run
 exits before one has returned, the thread is left behind and teardown restores
 the terminal.
@@ -1075,8 +1074,8 @@ The tool coordinator also closes a tool call's prompt when the call settles
 while the prompt is open (for example, when the connection to the JP MCP Server
 is lost), and waits for the prompt to release the terminal before finishing the
 batch.
-An external editor opened from the prompt with `Ctrl+X` cannot be closed, and is
-waited for.
+An external editor opened from the prompt with `Ctrl+X` cannot be closed
+programmatically, so the coordinator waits for it to exit.
 Immediate exits (`SIGQUIT` or a third Ctrl-C) restore the terminal before
 terminating the process.
 

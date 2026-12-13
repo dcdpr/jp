@@ -315,7 +315,8 @@ pub struct InterruptUi<'a> {
     /// Which editing style that reply uses.
     pub edit_mode: ReplyEditMode,
 
-    /// Where that reply is kept when the user backs out of it with `Esc`.
+    /// Query draft for saving an unsent reply when the user backs out with
+    /// `Esc`.
     pub reply_draft: ReplyDraft,
 }
 

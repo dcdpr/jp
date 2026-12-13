@@ -18,12 +18,12 @@
 //!
 //! ## Backing out
 //!
-//! `Esc` backs out one level and never ends work: on a menu it continues, and
-//! in the reply widget it returns to the menu (or to the interrupted work when
-//! no menu was shown), keeping the typed text as the conversation's query
-//! draft.
+//! `Esc` backs out one level without terminating work: on a menu it continues,
+//! and in the reply widget it returns to the menu (or resumes the interrupted
+//! work when no menu was shown) while saving the typed text as the
+//! conversation's query draft.
 //! `Ctrl+C` escalates on a menu, and in the reply widget returns to the menu
-//! without keeping the text.
+//! without saving the text.
 //!
 //! ## Testing
 //!
@@ -71,7 +71,7 @@ enum PromptExit {
     /// The user pressed `Esc` on the prompt, closing it.
     Dismissed,
 
-    /// The user pressed `Ctrl+C` on the prompt, asking to get past it.
+    /// The user pressed `Ctrl+C` to interrupt the prompt.
     Interrupted,
 
     /// The prompt could not be rendered or read at all.
@@ -81,8 +81,7 @@ enum PromptExit {
 /// Classify and record a prompt that returned without a selection.
 ///
 /// The distinction decides whether the press escalates.
-/// `Esc` closes the prompt and nothing more, so it does not.
-/// `Ctrl+C` is the user asking out, so it does.
+/// `Esc` dismisses the prompt without escalating; `Ctrl+C` escalates.
 /// A prompt that could not run answered nothing, so escalating on it would end
 /// the run on a decision the user never made; the press stays on the router's
 /// escalation ladder instead, and a second one gets them out through the ladder
@@ -192,15 +191,15 @@ enum ReplyResult {
     /// The call site returns to the interrupt menu where one exists, and
     /// otherwise falls back like `Empty`.
     ///
-    /// A reply closed by a graceful shutdown reports this too.
-    /// The menu the call site returns to then fails without opening, as it does
-    /// for `Ctrl+C` on the menu, which escalates.
+    /// A reply closed by graceful shutdown also returns this variant.
+    /// When the caller loops back to the interrupt menu, the menu returns
+    /// `OperationInterrupted` without rendering and escalates.
     Cancelled,
 
-    /// The user pressed `Esc`: "back up a level", with the typed text kept as
+    /// The user pressed `Esc` to go back one level after saving the buffer as
     /// the query draft.
     /// The call site returns to the interrupt menu where one exists, and
-    /// otherwise to the interrupted work.
+    /// otherwise resumes the interrupted work.
     Back,
 }
 
@@ -224,7 +223,7 @@ pub struct InterruptHandler<P: PromptBackend = TerminalPromptBackend> {
     /// The inline reply buffer's editing style.
     edit_mode: ReplyEditMode,
 
-    /// Where a reply the user backs out of with `Esc` is kept.
+    /// Target query draft for saving unsent replies on `Esc`.
     draft: ReplyDraft,
 }
 
@@ -250,7 +249,8 @@ impl<P: PromptBackend> InterruptHandler<P> {
         }
     }
 
-    /// Keep a reply the user backs out of with `Esc` in `draft`.
+    /// Set the query draft used to save unsent replies when the user backs out
+    /// with `Esc`.
     #[must_use]
     pub fn with_reply_draft(mut self, draft: ReplyDraft) -> Self {
         self.draft = draft;
@@ -420,12 +420,12 @@ impl<P: PromptBackend> InterruptHandler<P> {
         }
     }
 
-    /// Show an interrupt menu offering `options`, and return the chosen key.
+    /// Display an interrupt menu with `options` and return the selected key.
     ///
-    /// `Esc` closes the menu and chooses `c`, which continues in both menus.
-    /// `Ctrl+C` on the menu, and a menu that cannot run, choose nothing: the
-    /// error is the action the handler returns for them.
-    /// `menu` names the menu in the logs.
+    /// `Esc` dismisses the menu and resolves to `'c'` (continue).
+    /// `Ctrl+C` or a prompt failure returns the corresponding
+    /// [`InterruptAction`] as `Err`.
+    /// `menu` identifies the menu in debug logs.
     fn menu_choice(
         &self,
         menu: &str,
@@ -588,13 +588,12 @@ impl<P: PromptBackend> InterruptHandler<P> {
         }
     }
 
-    /// Save a reply the user backed out of as the conversation's query draft,
-    /// replacing the draft, and say so.
+    /// Save an unsent reply as the conversation's query draft and print a
+    /// notice.
     ///
-    /// A blank reply is not saved: there is nothing to keep, and writing it
-    /// would replace a draft that holds text.
-    /// A draft written elsewhere during the turn is kept, and the reply is not
-    /// saved.
+    /// Blank replies are ignored so they do not overwrite an existing draft.
+    /// If the draft was modified externally during the turn, it is preserved
+    /// and a warning is printed.
     fn save_draft(&self, text: &str, printer: &Printer) {
         if text.trim().is_empty() {
             return;

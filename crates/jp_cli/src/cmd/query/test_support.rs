@@ -15,7 +15,8 @@ use crate::{
     cmd::{Commands, query::Query},
 };
 
-/// A prompt backend whose every prompt the user ends with Ctrl-C.
+/// Prompt backend that returns [`InquireError::OperationInterrupted`]
+/// (`Ctrl+C`) for every prompt.
 pub(crate) struct InterruptedPrompts;
 
 impl PromptBackend for InterruptedPrompts {
@@ -60,19 +61,18 @@ impl PromptBackend for InterruptedPrompts {
     }
 }
 
-/// A prompt backend whose reply is closed while it is open, as a graceful
-/// shutdown closes it, or a tool call that is settled while its prompt is up.
+/// Prompt backend that simulates closing an open inline reply (as during
+/// graceful shutdown or when a tool call settles).
 ///
-/// Menus opened before the reply are answered with the keys given to
+/// Menus opened before the reply consume keys from
 /// [`ClosedDuringReply::after`].
-/// The reply requests the close and returns [`ReplyOutcome::Cancelled`], which
-/// is what the widget returns when it is closed.
-/// A menu opened after that is refused the way `jp_inquire`'s terminal backend
-/// refuses it, with [`InquireError::OperationInterrupted`], and the remaining
-/// keys stay unread.
+/// Opening the inline reply triggers `closer.close()` and returns
+/// [`ReplyOutcome::Cancelled`].
+/// Any subsequent prompt returns [`InquireError::OperationInterrupted`],
+/// leaving remaining keys unread.
 ///
-/// The code under test has to run inside [`jp_inquire::closing_on`], under the
-/// closer given to [`ClosedDuringReply::after`].
+/// The code under test must run inside [`jp_inquire::closing_on`] with the same
+/// closer passed to [`ClosedDuringReply::after`].
 pub(crate) struct ClosedDuringReply {
     menus: MockPromptBackend,
     closer: PromptCloser,
@@ -88,8 +88,8 @@ impl ClosedDuringReply {
     }
 }
 
-/// What `jp_inquire`'s terminal backend answers a prompt opened after a close
-/// request with.
+/// Return [`InquireError::OperationInterrupted`] if a close has been requested
+/// on the current thread.
 fn refuse_once_closed() -> Result<(), InquireError> {
     if close_requested() {
         return Err(InquireError::OperationInterrupted);

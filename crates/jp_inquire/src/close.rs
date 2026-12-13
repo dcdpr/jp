@@ -9,17 +9,17 @@
 //!
 //! Both are sticky: a prompt opened after a close request returns immediately
 //! without rendering.
-//! [`InlineReply`] returns [`ReplyOutcome::Cancelled`], and the prompts
-//! `inquire` draws ([`InlineSelect`], [`PromptBackend::select`], and
+//! [`InlineReply`] returns [`ReplyOutcome::Cancelled`], and prompts rendered by
+//! `inquire` ([`InlineSelect`], [`PromptBackend::select`], and
 //! [`PromptBackend::password`]) return [`InquireError::OperationInterrupted`].
 //!
 //! A prompt that is open when the request arrives returns the same value.
 //! [`InlineReply`] keeps the rows it drew and moves the cursor below them.
-//! A prompt `inquire` draws erases its rows; its key reader consults
-//! [`close_requested`] between polls, so it returns within `inquire`'s poll
+//! An `inquire`-backed prompt erases its rows; its key reader polls
+//! [`close_requested`] between key reads, so it returns within `inquire`'s poll
 //! interval.
-//! `inquire` holds that check for the whole process, so it also reaches a
-//! prompt constructed outside this crate.
+//! `inquire` registers that check process-wide, so it also applies to prompts
+//! constructed outside this crate.
 //!
 //! [`InlineReply`]: crate::InlineReply
 //! [`InlineSelect`]: crate::InlineSelect
@@ -90,13 +90,11 @@ pub fn close_all() {
     watch_open_prompts();
 }
 
-/// Have every prompt `inquire` draws consult [`close_requested`] while it waits
-/// for a key.
+/// Register [`close_requested`] as `inquire`'s process-wide interrupt check.
 ///
-/// `inquire` holds one check for the whole process and calls it on the thread
-/// of the waiting prompt, so [`close_requested`] reads that thread's
-/// [`PromptCloser`].
-/// The first call installs the check; later calls change nothing.
+/// `inquire` invokes the check on the prompt's own thread while polling for
+/// keys, so [`close_requested`] reads that thread's [`PromptCloser`].
+/// Subsequent calls are no-ops.
 fn watch_open_prompts() {
     inquire::set_interrupt_check(close_requested);
 }
@@ -117,8 +115,8 @@ pub fn close_requested() -> bool {
 /// Fail with [`InquireError::OperationInterrupted`] if a close has been
 /// requested for prompts on the current thread.
 ///
-/// A prompt `inquire` draws calls this before it writes anything, so that one
-/// opened after a close request leaves nothing on screen.
+/// Call before rendering an `inquire`-backed prompt so a prompt opened after a
+/// close request writes nothing to the terminal.
 pub(crate) fn ensure_open() -> Result<(), InquireError> {
     if close_requested() {
         return Err(InquireError::OperationInterrupted);

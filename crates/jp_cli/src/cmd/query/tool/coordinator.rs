@@ -1298,8 +1298,8 @@ impl ToolCoordinator {
     ///
     /// If a prompt is still open when its call settles, it is closed and
     /// awaited until it releases the terminal.
-    /// An external editor opened from the prompt cannot be closed: it is waited
-    /// for, and the text it returns is discarded.
+    /// An external editor opened from the prompt cannot be closed
+    /// programmatically; `finish` waits for it to exit and discards its output.
     ///
     /// [`submit`]: Self::submit
     pub(crate) async fn finish(
@@ -2819,11 +2819,12 @@ impl ToolCoordinator {
 
     /// Ask whether to deliver `response`, offering to edit it first.
     ///
-    /// Cancelling the edit asks again, and Enter then picks nothing until the
-    /// user chooses.
-    /// `Esc` or `Ctrl+C` on the question skips the delivery.
-    /// A question that was closed, by its [`PromptCloser`] or by a shutdown, or
-    /// that could not be shown cancels it.
+    /// If the user cancels an edit, the confirmation prompt is shown again with
+    /// no default selection so a bare `Enter` does not accidentally deliver the
+    /// result.
+    /// Pressing `Esc` or `Ctrl+C` skips delivery.
+    /// Closing the prompt via [`PromptCloser`] or shutdown, or failing to
+    /// render it, cancels delivery.
     fn confirm_result(
         prompter: &ToolPrompter,
         tool_name: &str,
@@ -2839,10 +2840,10 @@ impl ToolCoordinator {
                         return review;
                     }
 
-                    // A terminal that splits `Alt+Enter` into a lone `Esc` and
-                    // an `Enter` backs out of the edit on the first, and the
-                    // second would pick the default on the question asked
-                    // again, delivering the result the user was editing.
+                    // Clear the default after backing out of an edit: if the
+                    // terminal splits `Alt+Enter` into `Esc` followed by
+                    // `Enter`, the trailing `Enter` would otherwise accept the
+                    // default and deliver the unedited result.
                     default = None;
                     continue;
                 }
@@ -2876,7 +2877,7 @@ impl ToolCoordinator {
                 id: response.id.clone(),
                 result: Ok(edited),
             }),
-            // An emptied buffer leaves the tool's own result standing.
+            // An empty buffer keeps the tool's original result.
             Ok(ResultEdit::Emptied) => Review::unchanged(response.clone()),
             Ok(ResultEdit::Cancelled) => return None,
             Err(_) => Review::replaced(ToolCallResponse {
@@ -2897,8 +2898,8 @@ impl Drop for ToolCoordinator {
 
 /// Run `prompt` on a dedicated OS thread under [`closing_on`].
 ///
-/// A prompt can outlive the turn that opened it: an external editor opened from
-/// it runs until the user exits it.
+/// A prompt can outlive the turn that opened it (for example, an external
+/// editor runs until the user exits it).
 /// Spawning a plain OS thread rather than `tokio::task::spawn_blocking`
 /// prevents Tokio runtime shutdown from hanging on such a prompt.
 fn spawn_prompt(closer: PromptCloser, prompt: impl FnOnce() + Send + 'static) {

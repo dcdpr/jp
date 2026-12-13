@@ -108,10 +108,9 @@ impl InlineSelect {
     /// Returns the selected option, or an error if the prompt was cancelled or
     /// another error occurred.
     ///
-    /// Closed with [`close_all`] or a [`PromptCloser`] while it is open, the
-    /// prompt erases its question and returns
-    /// [`InquireError::OperationInterrupted`].
-    /// Opened after a close request, it writes nothing and returns the same
+    /// If closed via [`close_all`] or a [`PromptCloser`] while open, the prompt
+    /// erases its rows and returns [`InquireError::OperationInterrupted`].
+    /// If opened after a close request, it writes nothing and returns the same
     /// error.
     ///
     /// [`PromptCloser`]: crate::PromptCloser
@@ -159,13 +158,12 @@ impl InlineSelect {
         }
     }
 
-    /// Ask the question once, and return the key pressed, which may be '?'.
+    /// Render one prompt iteration with `message` and accept any key in
+    /// `option_keys` (including `'?'`).
     ///
-    /// `message` is the single line `inquire` draws, and `option_keys` are the
-    /// keys it accepts.
-    /// Asking again after '?' opens a new prompt, so each call returns
-    /// [`InquireError::OperationInterrupted`] without drawing when a close has
-    /// been requested.
+    /// Asking again after `'?'` opens a new prompt, so each call checks
+    /// [`ensure_open`] and returns [`InquireError::OperationInterrupted`]
+    /// without rendering when a close has been requested.
     fn ask(
         &self,
         message: &str,

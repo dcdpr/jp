@@ -6,19 +6,19 @@
 //! - `select-default`: [`InlineSelect`] with a default option and help message.
 //! - `reply`: [`InlineReply`].
 //! - `reply-vi`: [`InlineReply`] with vi editing.
-//! - `reply-hints`: the reply as [`TerminalPromptBackend`] opens it, with its
-//!   hint line.
-//! - `list`: the list select [`TerminalPromptBackend`] opens.
-//! - `secret`: the password prompt [`TerminalPromptBackend`] opens.
+//! - `reply-hints`: [`InlineReply`] via [`TerminalPromptBackend`], including
+//!   its hint line.
+//! - `list`: list select via [`TerminalPromptBackend`].
+//! - `secret`: password prompt via [`TerminalPromptBackend`].
 //!
 //! A second argument names a file.
 //! When the file exists as the probe starts, the probe requests a close before
-//! it opens the prompt.
-//! Otherwise a background thread polls for the file to appear and requests the
-//! close then, while the prompt is open.
+//! opening the prompt.
+//! Otherwise, a background thread polls for the file to appear and requests the
+//! close while the prompt is open.
 //!
-//! The close is requested with [`close_all`], or, when a third argument reads
-//! `scoped`, by closing the [`PromptCloser`] the prompt is opened under.
+//! Closes via [`close_all`], or via the prompt's [`PromptCloser`] when the
+//! third argument is `scoped`.
 
 use std::{
     env,
@@ -86,7 +86,7 @@ fn request_close_once_present(close: PathBuf, closer: Option<PromptCloser>) {
     });
 }
 
-/// Open the reply `prompt` names, in raw mode, and return its outcome as text.
+/// Open the named reply prompt in raw mode and format its outcome.
 fn reply(prompt: &str, stdout: &mut io::Stdout) -> io::Result<String> {
     terminal::enable_raw_mode()?;
     write!(stdout, "above\r\n")?;
@@ -112,8 +112,7 @@ fn reply(prompt: &str, stdout: &mut io::Stdout) -> io::Result<String> {
     Ok(format!("{outcome:?}"))
 }
 
-/// Open the prompt `prompt` names, one `inquire` draws, and return its outcome
-/// as text.
+/// Open the named `inquire`-backed prompt and format its outcome.
 fn inquire_prompt(prompt: &str, stdout: &mut io::Stdout) -> String {
     match prompt {
         "list" => {

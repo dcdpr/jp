@@ -72,7 +72,7 @@ pub enum ResultEdit {
     Cancelled,
 }
 
-/// What the user chose when asked whether to deliver a tool result.
+/// User selection from the tool result delivery prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResultChoice {
     /// Deliver the tool's result.
@@ -86,7 +86,7 @@ pub enum ResultChoice {
 }
 
 impl ResultChoice {
-    /// The key that picks this choice in the delivery question.
+    /// Key binding for this choice in the delivery prompt.
     const fn key(self) -> char {
         match self {
             Self::Deliver => 'y',
@@ -106,7 +106,7 @@ enum InlineEditResult {
     Cancelled,
 }
 
-/// The text the skip-reason prompt is seeded with.
+/// Placeholder text pre-filled in the skip-reason prompt.
 const SKIP_REASON_PLACEHOLDER: &str = "_Provide reasoning for skipping tool execution_";
 
 /// Handles interactive prompts for tool execution.
@@ -256,10 +256,10 @@ impl ToolPrompter {
                                 persist: false,
                             });
                         }
-                        // Cancelling the reason returns to this menu. A reason
-                        // closed by its `PromptCloser` or by a shutdown lands
-                        // here too: the menu then returns an error without
-                        // opening, which skips the tool.
+                        // Cancelling the skip-reason prompt returns to this
+                        // menu. If closed by `PromptCloser` or shutdown, the
+                        // next menu iteration fails without rendering and skips
+                        // the tool.
                         InlineEditResult::Cancelled => {}
                     }
                 }
@@ -413,14 +413,15 @@ impl ToolPrompter {
 
     /// Ask whether to deliver `tool_name`'s result to the assistant.
     ///
-    /// `default` is what Enter picks on an empty answer; with `None`, Enter
-    /// picks nothing and the question stays open.
+    /// When `default` is `Some`, pressing `Enter` on an empty input selects
+    /// that choice; when `None`, `Enter` is ignored until the user picks an
+    /// option.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Inquire`] when the question is not answered: the user
-    /// pressed `Esc` or `Ctrl+C`, the question was closed, or it could not be
-    /// shown.
+    /// Returns [`Error::Inquire`] if the prompt is dismissed with `Esc`,
+    /// interrupted with `Ctrl+C`, closed programmatically, or cannot be
+    /// rendered.
     pub fn prompt_result_confirmation(
         &self,
         tool_name: &str,
@@ -663,9 +664,8 @@ fn select_options_to_inline(options: &[SelectOption]) -> Vec<InlineOption> {
         .collect()
 }
 
-/// The reason a submitted skip-reason buffer gives, if any.
-///
-/// An empty buffer, or one submitted with `placeholder` unchanged, gives none.
+/// Extract the skip reason from a submitted buffer, returning `None` if the
+/// buffer is empty or still equals `placeholder`.
 fn skip_reason(content: String, placeholder: &str) -> Option<String> {
     let trimmed = content.trim();
     if trimmed.is_empty() || trimmed == placeholder {

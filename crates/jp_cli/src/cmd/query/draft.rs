@@ -31,8 +31,6 @@ pub(super) fn draft_store(ctx: &Ctx) -> Option<&FsStorageBackend> {
 
 /// Return a shared handle to the storage backend that holds saved query drafts,
 /// or `None` under `--no-persist`.
-///
-/// For a turn, which runs without a borrow of `ctx`.
 pub(super) fn shared_draft_store(ctx: &Ctx) -> Option<Arc<FsStorageBackend>> {
     ctx.fs_backend.clone().filter(|_| ctx.workspace.persists())
 }
@@ -96,28 +94,27 @@ pub(super) fn preserve_query_message_file(conversation_dir: &Utf8Path, content: 
     }
 }
 
-/// The query draft of the conversation a turn runs in, as the place to keep a
-/// reply the user typed but backed out of sending.
+/// Handle to a conversation's query draft for saving an unsent reply when the
+/// user backs out with `Esc`.
 ///
-/// The next `jp query` editor session opens with the draft, so the text is
-/// offered again there.
+/// The next `jp query` editor session pre-populates with this draft.
 ///
-/// Clones share the revision the draft is expected to have, so a reply saved
-/// through one clone does not read as a change made elsewhere to another.
+/// Clones share the expected draft revision, so a reply saved through one clone
+/// updates the expected revision for all clones.
 #[derive(Clone)]
 pub(crate) struct ReplyDraft(Option<Arc<DraftTarget>>);
 
-/// The conversation a [`ReplyDraft`] writes the query draft of.
+/// Target conversation and expected revision for a [`ReplyDraft`].
 struct DraftTarget {
     store: Arc<FsStorageBackend>,
     id: ConversationId,
 
-    /// The revision the draft had when the turn sent its request, then that of
-    /// each reply saved since; `None` for no draft.
+    /// Expected draft revision: initialized from the draft at turn send (or
+    /// `None` if absent) and updated after each save.
     expected: Mutex<Option<String>>,
 }
 
-/// What [`ReplyDraft::save`] did with a reply.
+/// Outcome of attempting to save a reply to the query draft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DraftSave {
     /// The reply replaced the query draft.
@@ -126,22 +123,22 @@ pub(crate) enum DraftSave {
     /// There is no query draft to write to.
     Unavailable,
 
-    /// The query draft changed since the turn last saw it, so it was left as it
-    /// is.
+    /// The query draft was modified externally during the turn, so it was left
+    /// unchanged.
     Changed,
 }
 
 impl ReplyDraft {
-    /// A draft that keeps nothing.
+    /// Create a no-op draft handle that discards saves.
     pub(crate) fn none() -> Self {
         Self(None)
     }
 
-    /// The query draft of conversation `id` in `store`, or a draft that keeps
-    /// nothing when there is no `store`.
+    /// Create a draft handle for conversation `id` in `store`, or a no-op
+    /// handle when `store` is `None`.
     ///
-    /// `at_send` is the draft's revision when the turn sent its request, as
-    /// [`draft_fingerprint`] reports it: `None` when there was no draft.
+    /// `at_send` is the draft revision recorded when the turn sent its request
+    /// (from [`draft_fingerprint`]), or `None` if no draft existed.
     pub(crate) fn new(
         store: Option<Arc<FsStorageBackend>>,
         id: ConversationId,
@@ -158,23 +155,23 @@ impl ReplyDraft {
 
     /// Replace the query draft with `text`.
     ///
-    /// Writes nothing and returns [`DraftSave::Unavailable`] when there is no
-    /// draft to write: for [`ReplyDraft::none`], and when the conversation has
-    /// no directory in user-local storage.
-    /// The draft never goes to the workspace's own storage, where it could be
+    /// Returns [`DraftSave::Unavailable`] without writing when created with
+    /// [`ReplyDraft::none`] or when the conversation has no directory in
+    /// user-local storage.
+    /// Drafts are never written to workspace storage, where they could be
     /// committed.
     ///
-    /// Writes nothing and returns [`DraftSave::Changed`] when the draft is not
-    /// the one this turn last saw: something else, such as a plugin's
-    /// `write_draft`, replaced it during the turn.
+    /// Returns [`DraftSave::Changed`] without writing when the on-disk draft
+    /// revision no longer matches the expected revision (for example, after a
+    /// plugin's `write_draft` modified it during the turn).
     ///
-    /// The directory is looked up on every save, because a title set during the
+    /// The directory is looked up on every save because a title set during the
     /// turn renames it.
     ///
     /// # Errors
     ///
     /// Returns an error if the draft cannot be read or written.
-    /// A failed write leaves the draft as it was.
+    /// A failed write leaves the existing draft intact.
     pub(crate) fn save(&self, text: &str) -> io::Result<DraftSave> {
         let Some(target) = &self.0 else {
             return Ok(DraftSave::Unavailable);
