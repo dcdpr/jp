@@ -1,6 +1,6 @@
 # A printer pacing test asserts on wall-clock time
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-10-27
 - **Label**: package=jp_printer
@@ -33,3 +33,17 @@ Test what the controller decides rather than how long the waits take.
 queue depth, budget, and drain state can be asserted exactly.
 Keep at most one end-to-end check, with a limit far enough from the expected
 time that it only catches a controller that stopped shrinking the delay.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-13T09:40:57Z
+
+The test is gone with the per-character controller it tested.
+Pacing decisions are now pure and asserted exactly in
+`crates/jp_printer/src/pacing_tests.rs`; the end-to-end checks left in
+`printer_tests.rs` keep their limits several times away from the expected time
+(`a_task_waiting_behind_another_speeds_it_up`: about 100ms expected, 1s limit,
+2s if pacing never sped up).

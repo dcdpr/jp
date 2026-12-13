@@ -220,6 +220,31 @@ impl fmt::Display for Event {
     }
 }
 
+/// A block the buffer is holding back whole rather than emitting as it arrives.
+///
+/// Returned by [`Buffer::held`].
+/// A streaming paragraph or a fenced code block holds back at most its line in
+/// progress, and is never reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HeldBlock {
+    /// A GFM table, kept whole because a later row can re-pad earlier ones.
+    Table {
+        /// Complete body rows received so far, not counting the header and its
+        /// separator.
+        rows: usize,
+    },
+
+    /// A list item, emitted once the line after it shows where it ends.
+    ListItem,
+
+    /// An indented code block, emitted once it ends.
+    IndentedCode,
+
+    /// An HTML block, emitted once its terminator arrives.
+    Html,
+}
+
 /// Holds the internal buffer and the current parsing state.
 #[derive(Debug)]
 pub struct Buffer {
@@ -294,6 +319,50 @@ impl Buffer {
     /// Appends a chunk of text to the buffer.
     pub fn push(&mut self, chunk: &str) {
         self.data.push_str(chunk);
+    }
+
+    /// The block the buffer is holding back whole, if any.
+    ///
+    /// Reflects the state after the events already pushed have been drained
+    /// through the [`Iterator`] impl.
+    #[must_use]
+    pub fn held(&self) -> Option<HeldBlock> {
+        if self.data.trim().is_empty() {
+            return None;
+        }
+
+        match self.state {
+            State::BufferingParagraph if self.is_table() => Some(HeldBlock::Table {
+                rows: self.data.matches('\n').count().saturating_sub(2),
+            }),
+            State::InList(_) => Some(HeldBlock::ListItem),
+            State::InIndentedCode => Some(HeldBlock::IndentedCode),
+            State::InHtmlBlock { .. } => Some(HeldBlock::Html),
+            State::AtBoundary => self.held_first_line(),
+            State::BufferingParagraph | State::InFencedCode { .. } => None,
+        }
+    }
+
+    /// What the partial first line waiting at a block boundary is held for,
+    /// when it already reads as a list item or a table header.
+    ///
+    /// Anything else there is the start of a short leaf block, such as a
+    /// heading, and is not reported.
+    fn held_first_line(&self) -> Option<HeldBlock> {
+        /// The most indent a block starter may have before it reads as indented
+        /// code, per CommonMark.
+        const MAX_STARTER_INDENT: usize = 3;
+
+        let (indent, content) = get_indent(self.data.trim_start_matches('\n'));
+        if indent > MAX_STARTER_INDENT {
+            return None;
+        }
+
+        if content.starts_with('|') {
+            return Some(HeldBlock::Table { rows: 0 });
+        }
+
+        parse_list_marker(content).map(|_| HeldBlock::ListItem)
     }
 
     /// Drain all remaining content and emit it as a sequence of events.

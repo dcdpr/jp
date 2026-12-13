@@ -97,5 +97,42 @@ fn defaults_resolve_to_expected_durations() {
         defaults.code_delay,
         Some(DelayDuration(Duration::from_micros(500)))
     );
-    assert_eq!(defaults.max_latency, Some(DelayDuration(Duration::ZERO)));
+    assert_eq!(
+        defaults.max_latency,
+        Some(DelayDuration(Duration::from_millis(200)))
+    );
+}
+
+#[test]
+fn max_block_duration_is_five_times_max_latency() {
+    let config = TypewriterConfig {
+        text_delay: DelayDuration(Duration::from_millis(3)),
+        code_delay: DelayDuration(Duration::from_micros(500)),
+        max_latency: DelayDuration(Duration::from_millis(200)),
+    };
+
+    assert_eq!(config.max_block_duration(), Duration::from_secs(1));
+}
+
+#[test]
+fn max_block_duration_never_drops_below_a_long_line_at_text_delay() {
+    // 5 x 20ms would be 100ms, shorter than a 200-column line takes at 3ms.
+    let config = TypewriterConfig {
+        text_delay: DelayDuration(Duration::from_millis(3)),
+        code_delay: DelayDuration(Duration::from_micros(500)),
+        max_latency: DelayDuration(Duration::from_millis(20)),
+    };
+
+    assert_eq!(config.max_block_duration(), Duration::from_millis(600));
+}
+
+#[test]
+fn max_block_duration_is_unbounded_without_max_latency() {
+    let config = TypewriterConfig {
+        text_delay: DelayDuration(Duration::from_millis(3)),
+        code_delay: DelayDuration(Duration::from_micros(500)),
+        max_latency: DelayDuration(Duration::ZERO),
+    };
+
+    assert_eq!(config.max_block_duration(), Duration::ZERO);
 }

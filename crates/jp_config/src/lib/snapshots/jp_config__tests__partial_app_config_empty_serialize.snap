@@ -474,6 +474,11 @@ PartialAppConfig {
                 delay_secs: None,
                 interval_ms: None,
             },
+            formatting: PartialProgressConfig {
+                show: None,
+                delay_secs: None,
+                interval_ms: None,
+            },
         },
         lock_wait: PartialLockWaitConfig {
             show: None,

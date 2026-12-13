@@ -247,22 +247,6 @@ fn visualize_marks_what_pretty_output_lost() {
 }
 
 #[test]
-fn typewriter_text_the_floor_drops_is_not_left_pending() {
-    // A device control string's payload counts as visible when the task is
-    // queued, and is never written. Left counted, it slows every task after it.
-    let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
-
-    printer.print("ab\x1bPpayload\x1b\\".typewriter(Duration::from_millis(1)));
-    printer.flush();
-
-    assert_eq!(*out.lock(), "ab");
-    assert_eq!(
-        printer.delay_control.pending_chars.load(Ordering::Relaxed),
-        0
-    );
-}
-
-#[test]
 fn test_pretty_false_strips_typewriter_ansi() {
     let (printer, out, _) = Printer::memory(OutputFormat::Text);
 
@@ -431,113 +415,6 @@ fn json_print_strips_ansi_before_wrapping() {
 }
 
 #[test]
-fn effective_delay_returns_cap_when_disabled() {
-    let dc = DelayControl {
-        skip: Mutex::new(false),
-        wake: Condvar::new(),
-        pending_chars: AtomicUsize::new(100),
-        max_latency_nanos: AtomicU64::new(0),
-        drain_snapshot: AtomicUsize::new(0),
-    };
-
-    assert_eq!(
-        dc.effective_delay(Duration::from_millis(3)),
-        Duration::from_millis(3),
-    );
-}
-
-#[test]
-fn effective_delay_returns_cap_when_pending_is_zero() {
-    let dc = DelayControl {
-        skip: Mutex::new(false),
-        wake: Condvar::new(),
-        pending_chars: AtomicUsize::new(0),
-        max_latency_nanos: AtomicU64::new(500_000_000),
-        drain_snapshot: AtomicUsize::new(0),
-    };
-
-    assert_eq!(
-        dc.effective_delay(Duration::from_millis(3)),
-        Duration::from_millis(3),
-    );
-}
-
-#[test]
-fn effective_delay_clamps_to_cap_when_queue_is_small() {
-    // 500ms budget / 10 pending = 50ms per char, but cap is 3ms.
-    let dc = DelayControl {
-        skip: Mutex::new(false),
-        wake: Condvar::new(),
-        pending_chars: AtomicUsize::new(10),
-        max_latency_nanos: AtomicU64::new(500_000_000),
-        drain_snapshot: AtomicUsize::new(0),
-    };
-
-    assert_eq!(
-        dc.effective_delay(Duration::from_millis(3)),
-        Duration::from_millis(3),
-    );
-}
-
-#[test]
-fn effective_delay_accelerates_when_queue_is_large() {
-    // 500ms budget / 1000 pending = 500us per char, under the 3ms cap.
-    let dc = DelayControl {
-        skip: Mutex::new(false),
-        wake: Condvar::new(),
-        pending_chars: AtomicUsize::new(1000),
-        max_latency_nanos: AtomicU64::new(500_000_000),
-        drain_snapshot: AtomicUsize::new(0),
-    };
-
-    assert_eq!(
-        dc.effective_delay(Duration::from_millis(3)),
-        Duration::from_micros(500),
-    );
-}
-
-#[test]
-fn effective_delay_in_drain_mode_uses_snapshot_floor() {
-    // Drain snapshot was taken at 1000 pending. Pending has since dropped
-    // to 50, but the controller still divides by 1000 (so delay stays at
-    // 500us instead of rising back toward the cap).
-    let dc = DelayControl {
-        skip: Mutex::new(false),
-        wake: Condvar::new(),
-        pending_chars: AtomicUsize::new(50),
-        max_latency_nanos: AtomicU64::new(500_000_000),
-        drain_snapshot: AtomicUsize::new(1000),
-    };
-
-    assert_eq!(
-        dc.effective_delay(Duration::from_millis(3)),
-        Duration::from_micros(500),
-    );
-}
-
-#[test]
-fn effective_delay_in_drain_mode_can_speed_up_further() {
-    // Drain snapshot at 100, but in the meantime more typewriter content
-    // arrived and pushed pending to 1000. Since denom = max(snapshot,
-    // pending), the controller speeds up to the new floor rather than
-    // sticking with the old drain pace. This codifies that any new
-    // typewriter task is also expected to clear the snapshot via
-    // `track_pending`; the max() is just a safety net.
-    let dc = DelayControl {
-        skip: Mutex::new(false),
-        wake: Condvar::new(),
-        pending_chars: AtomicUsize::new(1000),
-        max_latency_nanos: AtomicU64::new(500_000_000),
-        drain_snapshot: AtomicUsize::new(100),
-    };
-
-    assert_eq!(
-        dc.effective_delay(Duration::from_millis(3)),
-        Duration::from_micros(500),
-    );
-}
-
-#[test]
 fn visible_char_count_ignores_ansi_and_control() {
     assert_eq!(visible_char_count("hello"), 5);
     assert_eq!(visible_char_count("\x1b[1mhello\x1b[0m"), 5);
@@ -546,90 +423,99 @@ fn visible_char_count_ignores_ansi_and_control() {
 }
 
 #[test]
-fn release_pending_saturates_at_zero() {
-    let dc = DelayControl {
-        skip: Mutex::new(false),
-        wake: Condvar::new(),
-        pending_chars: AtomicUsize::new(3),
-        max_latency_nanos: AtomicU64::new(0),
-        drain_snapshot: AtomicUsize::new(0),
-    };
-
-    release_pending(&dc, 10);
-    assert_eq!(dc.pending_chars.load(Ordering::Relaxed), 0);
-}
-
-#[test]
-fn mark_typewriter_drained_snapshots_pending() {
-    let printer = Printer::sink();
-    printer.set_max_latency(Duration::from_millis(500));
-
-    // Queue typewriter content without letting the worker drain it: use
-    // a delay so big the worker would still be on the first character.
-    printer.print("hello".typewriter(Duration::from_mins(1)));
-    printer.mark_typewriter_drained();
-
-    assert!(
-        printer.delay_control.drain_snapshot.load(Ordering::Relaxed) > 0,
-        "drain snapshot must capture the pending count",
-    );
-
-    // Drain via flush_instant so the test doesn't hang on the 60s sleep.
-    printer.flush_instant();
-}
-
-#[test]
-fn new_typewriter_task_clears_drain_snapshot() {
-    let printer = Printer::sink();
-    printer.set_max_latency(Duration::from_millis(500));
-
-    printer.print("hello".typewriter(Duration::from_mins(1)));
-    printer.mark_typewriter_drained();
-    assert!(printer.delay_control.drain_snapshot.load(Ordering::Relaxed) > 0);
-
-    // Any new typewriter enqueue should reset the snapshot: the producer
-    // is no longer idle.
-    printer.print("more".typewriter(Duration::from_mins(1)));
-    assert_eq!(
-        printer.delay_control.drain_snapshot.load(Ordering::Relaxed),
-        0,
-    );
-
-    printer.flush_instant();
-}
-
-#[test]
-fn track_pending_ignores_instant_tasks() {
-    let printer = Printer::sink();
-    printer.set_max_latency(Duration::from_millis(500));
-
-    printer.print("no counter for me");
-    printer.flush();
-
-    assert_eq!(
-        printer.delay_control.pending_chars.load(Ordering::Relaxed),
-        0,
-    );
-}
-
-#[test]
-fn bounded_latency_controller_drains_large_queue_quickly() {
-    // Without the controller, 200 chars at 50ms cap would take ~10s.
-    // With max_latency=200ms and 200 chars: delay = min(50ms, 200ms/200) =
-    // 1ms. Total ≈ 200ms. Allow generous slack for slow CI machines.
+fn max_block_duration_bounds_a_long_task() {
+    // 5000 characters at 3ms is 15s at the nominal pace. Bounded to 200ms,
+    // each character gets 40us, shorter than a sleep is worth: the worker has
+    // to write them in batches to keep up. Generous slack for slow CI.
     let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
-    printer.set_max_latency(Duration::from_millis(200));
+    printer.set_pacing(PacingLimits {
+        max_latency: Duration::ZERO,
+        max_block_duration: Duration::from_millis(200),
+    });
 
-    let content = "x".repeat(200);
-    let start = std::time::Instant::now();
-    printer.print(content.typewriter(Duration::from_millis(50)));
+    let start = Instant::now();
+    printer.print("x".repeat(5000).typewriter(Duration::from_millis(3)));
     printer.flush();
     let elapsed = start.elapsed();
 
-    assert_eq!(out.lock().len(), 200);
+    assert_eq!(out.lock().len(), 5000);
     assert!(
         elapsed < Duration::from_secs(2),
-        "bounded-latency controller should drain in well under 2s, took {elapsed:?}"
+        "a task bounded to 200ms must not take its nominal 15s, took {elapsed:?}"
+    );
+}
+
+#[test]
+fn a_task_waiting_behind_another_speeds_it_up() {
+    // 50 characters at 40ms is 2s at the nominal pace, which the second task
+    // would wait out without a bound. With `max_latency` at 100ms it starts
+    // within about 100ms of being queued. The 1s limit sits far from both, so
+    // a slow timer leaves room and a first task that never sped up still fails.
+    let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
+    printer.set_pacing(PacingLimits {
+        max_latency: Duration::from_millis(100),
+        max_block_duration: Duration::ZERO,
+    });
+
+    let start = Instant::now();
+    printer.print("x".repeat(50).typewriter(Duration::from_millis(40)));
+    printer.print("y".typewriter(Duration::from_millis(1)));
+    printer.flush();
+    let elapsed = start.elapsed();
+
+    assert_eq!(*out.lock(), format!("{}y", "x".repeat(50)));
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "the first task must speed up for the one behind it, took {elapsed:?}"
+    );
+}
+
+#[test]
+fn a_task_with_nothing_behind_it_types_at_its_own_pace() {
+    // Longer than `max_latency` at the nominal pace, but nothing waits behind
+    // it and `max_block_duration` allows it, so it is not sped up.
+    let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
+    printer.set_pacing(PacingLimits {
+        max_latency: Duration::from_millis(10),
+        max_block_duration: Duration::from_secs(10),
+    });
+
+    let start = Instant::now();
+    printer.print("y".repeat(20).typewriter(Duration::from_millis(5)));
+    printer.flush();
+    let elapsed = start.elapsed();
+
+    assert_eq!(out.lock().len(), 20);
+    assert!(
+        elapsed >= Duration::from_millis(95),
+        "a lone task must type at its nominal 100ms, took {elapsed:?}"
+    );
+}
+
+#[test]
+fn a_finished_task_does_not_speed_up_the_tasks_after_it() {
+    // Once the worker reaches a task it leaves the pacing queue, even when the
+    // floor filters away most of what made it count. Left queued, its start
+    // deadline would pass while the next task types, and that task would be
+    // written at once.
+    let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
+    printer.set_pacing(PacingLimits {
+        max_latency: Duration::from_millis(1),
+        max_block_duration: Duration::ZERO,
+    });
+
+    printer.print("ab\x1bPpayload\x1b\\".typewriter(Duration::from_millis(1)));
+    printer.flush();
+
+    let start = Instant::now();
+    printer.print("cde".typewriter(Duration::from_millis(30)));
+    printer.flush();
+    let elapsed = start.elapsed();
+
+    assert_eq!(*out.lock(), "abcde");
+    assert!(
+        elapsed >= Duration::from_millis(85),
+        "the second task must type at its nominal 90ms, took {elapsed:?}"
     );
 }
 
@@ -1374,9 +1260,8 @@ fn rows_are_bounded_to_the_terminal_width() {
 }
 
 #[test]
-fn static_behavior_preserved_when_max_latency_unset() {
-    // Without max_latency, the worker uses the per-task cap directly.
-    // 20 chars at 5ms = ~100ms; 0 max_latency (the default) means no speed-up.
+fn without_pacing_limits_a_task_types_at_its_own_pace() {
+    // 20 chars at 5ms = ~100ms; the default limits set no bound.
     let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
 
     let content = "y".repeat(20);

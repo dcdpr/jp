@@ -5523,6 +5523,93 @@ async fn test_waiting_indicator_survives_keep_alive_and_shows_status() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn test_waiting_indicator_returns_when_the_stream_pauses_mid_response() {
+    // The first content releases the indicator; a provider that then goes quiet
+    // would leave nothing on screen saying the response is still coming. The
+    // `waiting for more tokens` detail is set only by the claim made after a
+    // text chunk, so its presence proves the indicator came back. Chrome frames
+    // depend on when the worker ticks, so the detail is matched rather than the
+    // stream.
+
+    let test_result = Box::pin(timeout(Duration::from_secs(10), async {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        let storage = root.join(".jp");
+
+        let mut config = AppConfig::new_test();
+        config.style.streaming.progress.show = true;
+        config.style.streaming.progress.delay_secs = 0;
+        config.style.streaming.progress.interval_ms = 50;
+
+        let fs = Arc::new(FsStorageBackend::new(&storage).expect("failed to create backend"));
+        let mut workspace = Workspace::in_memory(root).with_backend(fs.clone());
+
+        let lock = workspace
+            .create_and_lock_conversation(Conversation::default(), Arc::new(config.clone()), None)
+            .unwrap();
+
+        let provider: Arc<dyn DynProvider> =
+            Arc::new(PacedMockProvider::new(Duration::ZERO, vec![vec![
+                (Duration::ZERO, Ok(Event::message(0, "First half, "))),
+                (
+                    Duration::from_millis(300),
+                    Ok(Event::message(0, "second half.")),
+                ),
+                (Duration::ZERO, Ok(Event::flush(0))),
+                (Duration::ZERO, Ok(Event::Finished(FinishReason::Completed))),
+            ]]));
+        let model = provider
+            .model_details(&"test-model".parse().unwrap())
+            .await
+            .unwrap();
+
+        let (printer, out, err) = Printer::memory(OutputFormat::TextPretty);
+        let printer = Arc::new(printer.with_terminal(TerminalCapability::interactive(Some(80))));
+        let router = detached_router();
+
+        run_turn_loop(
+            Arc::clone(&provider),
+            &model,
+            &config,
+            &router,
+            Utf8Path::new("/tmp"),
+            InvocationContext::default(),
+            false, // interactive
+            &[],
+            &lock,
+            ToolChoice::Auto,
+            &[],
+            printer.clone(),
+            Arc::new(MockPromptBackend::new()),
+            ToolCoordinator::new(config.conversation.tools.clone(), empty_executor_source()),
+            ChatRequest::from("Hello"),
+            PendingStreamTrim::default(),
+            router.turn_interrupt(),
+            TurnInterrupts::none(),
+        )
+        .await
+        .unwrap();
+
+        printer.flush();
+
+        let chrome = err.lock();
+        assert!(
+            chrome.contains("(waiting for more tokens)"),
+            "the indicator should come back while the stream is quiet.\nChrome:\n{chrome}"
+        );
+        drop(chrome);
+        assert!(
+            out.lock().contains("First half, second half."),
+            "Output:\n{}",
+            out.lock()
+        );
+    }))
+    .await;
+
+    assert!(test_result.is_ok(), "Test timed out");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn test_waiting_indicator_cleared_before_retry_notice() {
     // A stream error is about to write retry chrome, so the indicator must be
     // finished (line cleared) first. The keep-alive before the error also

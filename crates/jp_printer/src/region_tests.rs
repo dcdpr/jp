@@ -300,6 +300,52 @@ fn a_pending_region_ticks_at_its_remaining_delay() {
 }
 
 #[test]
+fn a_claim_waiting_out_its_delay_leaves_the_region_below_on_screen() {
+    let (mut stack, _id, mut out) = visible_stack(unsized_terminal());
+    out.clear();
+
+    let pending = RegionStyle::new(Duration::from_mins(1), Duration::from_millis(50), |_, _| {
+        "stalled".to_owned()
+    });
+    stack.claim_test(2, pending, unsized_terminal(), &mut out);
+    assert_eq!(
+        out,
+        [] as [u8; 0],
+        "claiming a pending region draws nothing"
+    );
+
+    // A detail is painted only for the claim on screen, so the row below
+    // repainting proves the pending claim did not take its place.
+    stack.set_detail(1, "still waiting".to_owned(), &mut out);
+    assert_eq!(
+        String::from_utf8(out.clone()).unwrap(),
+        "\r\x1b[Kstill waiting"
+    );
+
+    // Released before its delay ends, it never showed, so the row below stays.
+    out.clear();
+    stack.release(2, &mut out);
+    assert_eq!(out, [] as [u8; 0]);
+}
+
+#[test]
+fn a_pending_claim_wakes_the_worker_when_it_is_due_to_take_over() {
+    let (mut stack, _id, mut out) = visible_stack(unsized_terminal());
+    let pending = RegionStyle::new(
+        Duration::from_millis(30),
+        Duration::from_millis(50),
+        |_, _| String::new(),
+    );
+    stack.claim_test(2, pending, unsized_terminal(), &mut out);
+
+    let tick = stack.tick_after().expect("a visible region ticks");
+    assert!(
+        tick <= Duration::from_millis(30),
+        "the worker wakes for the pending claim before the visible one's 50ms tick, got {tick:?}"
+    );
+}
+
+#[test]
 fn a_visible_region_ticks_at_its_interval() {
     let (stack, _id, _out) = visible_stack(unsized_terminal());
 

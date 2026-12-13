@@ -62,7 +62,8 @@ use jp_md::{
     format::{CodeBlockState, Formatter, TerminalOptions, render_separator},
 };
 use jp_printer::{
-    LineSink, OutputLines, OutputWidth, PrintableExt as _, Printer, RegionStyle, StatusRegion,
+    LineSink, OutputLines, OutputWidth, PacingLimits, PrintableExt as _, Printer, RegionStyle,
+    StatusRegion,
 };
 use jp_term::{
     ansi::RESET,
@@ -71,7 +72,7 @@ use jp_term::{
     sanitize::{ContentClass, ContentWriter, SanitizeMode, sanitize_str},
 };
 
-use super::tool::output_lines;
+use super::{formatting::FormattingIndicator, tool::output_lines};
 use crate::format::{markdown, sanitize_mode};
 
 /// The kind of content last pushed into the renderer.
@@ -283,6 +284,9 @@ pub struct ChatRenderer {
     reasoning_filter: ContentWriter<String>,
     /// Filters message text before it reaches the markdown buffer.
     message_filter: ContentWriter<String>,
+    /// The status row shown while the markdown buffer holds a block back for
+    /// formatting.
+    formatting: FormattingIndicator,
 }
 
 impl ChatRenderer {
@@ -301,16 +305,17 @@ impl ChatRenderer {
                     Hyperlinks::Off,
                 )
             });
-        // Configure the printer's bounded-latency controller from the
-        // typewriter style. `max_latency = 0` (the default) leaves the
-        // controller disabled, preserving the original static per-character
-        // delay behavior.
-        printer.set_max_latency(config.typewriter.max_latency.into());
+        printer.set_pacing(PacingLimits {
+            max_latency: config.typewriter.max_latency.into(),
+            max_block_duration: config.typewriter.max_block_duration(),
+        });
         // A turn renders under its own config, which can ask for a different
         // `style.sanitize` than the one the run started with; the printer's
         // floor follows it, or `off` could not show content as written.
         let sanitize = sanitize_mode(config.sanitize);
         printer.set_sanitize_mode(sanitize);
+        let formatting =
+            FormattingIndicator::new(printer.clone(), config.streaming.formatting.clone());
         Self {
             buffer: Buffer::new(),
             formatter,
@@ -333,6 +338,7 @@ impl ChatRenderer {
             sanitize,
             reasoning_filter: model_output_filter(sanitize),
             message_filter: model_output_filter(sanitize),
+            formatting,
         }
     }
 
@@ -351,6 +357,27 @@ impl ChatRenderer {
             ChatResponse::Message { message } => self.render_message(message),
             ChatResponse::Structured { .. } => {}
         }
+        self.update_formatting();
+    }
+
+    /// Whether the renderer has a status row claimed: the reasoning timer or
+    /// window, or the formatting indicator.
+    ///
+    /// Either already tells the user the response is still coming.
+    pub fn shows_status(&self) -> bool {
+        self.reasoning_region.is_active() || self.formatting.is_active()
+    }
+
+    /// Show or release the formatting indicator for what the markdown buffer
+    /// holds now.
+    ///
+    /// Reasoning chrome takes precedence: the indicator stays off while the
+    /// reasoning timer or window is up.
+    /// A replay renders everything at once and never shows it.
+    fn update_formatting(&mut self) {
+        let shown = self.flow == RenderFlow::Live && !self.reasoning_region.is_active();
+        let held = shown.then(|| self.buffer.held()).flatten();
+        self.formatting.update(held);
     }
 
     /// Render a user message (`ChatRequest` content).
@@ -1162,6 +1189,7 @@ impl ChatRenderer {
     ///
     /// [`emit_pending_separator`]: Self::emit_pending_separator
     fn drain_buffer(&mut self) {
+        self.formatting.release();
         self.settle_filter();
 
         // Drain the buffer's end-of-region events through the same fixup +
@@ -1172,16 +1200,6 @@ impl ChatRenderer {
             }
         }
         self.code_block = None;
-    }
-
-    /// Signal that the current typewriter producer is done emitting.
-    ///
-    /// Called by the coordinator on `Event::Finished` after the renderer has
-    /// flushed its remaining content.
-    /// Switches the printer's bounded-latency controller into drain mode so the
-    /// per-character delay can no longer grow as the queue empties.
-    pub fn signal_typewriter_drain(&self) {
-        self.printer.mark_typewriter_drained();
     }
 
     /// Cancel the reasoning timer if one is running.
@@ -1432,6 +1450,7 @@ impl ChatRenderer {
     pub fn reset(&mut self) {
         self.end_reasoning_block();
         self.cancel_reasoning_timer();
+        self.formatting.release();
         self.buffer = Buffer::new();
         self.formatter = transcript_formatter(&self.config, &self.printer);
         self.last_content_kind = None;
