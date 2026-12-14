@@ -774,11 +774,11 @@ impl RegionEntry {
     /// The physical rows to paint: window rows above, then the status row when
     /// the region has one.
     ///
-    /// Every row is bounded to the terminal's current width, and the whole
-    /// block to its current height, so a resize can never leave the worker
-    /// walking up more rows than the viewport has.
-    fn rows(&self) -> Vec<String> {
-        let (columns, height) = self.terminal.live_size();
+    /// Every row is bounded to `size`'s width, and the whole block to its
+    /// height, so a resize can never leave the worker walking up more rows than
+    /// the viewport has.
+    fn rows(&self, size: (Option<u16>, Option<u16>)) -> Vec<String> {
+        let (columns, height) = size;
 
         let status = self.style.format.as_ref().map(|format| {
             let secs = self.claimed_at.elapsed().as_secs_f64();
@@ -1111,7 +1111,10 @@ impl RegionStack {
             return;
         }
 
-        let rows = entry.rows();
+        // One measurement for the rows, the footprint, and the painted record,
+        // so the record names the size the rows were actually cut for.
+        let size = entry.terminal.live_size();
+        let rows = entry.rows(size);
 
         // A window-only region whose window is empty has nothing to show.
         if rows.is_empty() {
@@ -1120,7 +1123,6 @@ impl RegionStack {
         }
 
         let background = entry.background.clone();
-        let size = entry.terminal.live_size();
 
         // Only the row the cursor rests on changed, or none did: rewrite that
         // row in place, or write nothing. A timer tick on the status row is the
