@@ -2,7 +2,10 @@ use std::{io::Write as _, sync::mpsc};
 
 use jp_pty::{Screen, Size, Terminal, Writer};
 
-use super::*;
+use super::{
+    window::{WINDOW_CAPACITY, WindowLine, filter_line},
+    *,
+};
 use crate::printer::OutputFormat;
 
 impl RegionStack {
@@ -1114,6 +1117,15 @@ fn truncate_row_keeps_escapes_whole_and_drops_text() {
         truncate_row("\x1b[2m0123456789\x1b[22m", 4),
         "\x1b[2m0123\x1b[22m"
     );
+}
+
+#[test]
+fn truncate_row_keeps_nothing_after_a_character_that_does_not_fit() {
+    // The wide character does not fit one column, so the `!` after it is
+    // dropped too: drawn now, it would sit where the wide character goes and
+    // jump right once that fits. The escapes are still copied, so the bold
+    // closes.
+    assert_eq!(truncate_row("\x1b[1m界\x1b[0m!", 1), "\x1b[1m\x1b[0m");
 }
 
 #[test]

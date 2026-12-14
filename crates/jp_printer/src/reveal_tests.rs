@@ -69,6 +69,20 @@ fn rows_beyond_the_backlog_are_shown_whole() {
 }
 
 #[test]
+fn rows_already_revealed_by_the_clock_are_not_restarted_by_the_backlog() {
+    // Three 30ms rows pushed together are all revealed by 90ms. A first redraw
+    // at 300ms, as after the window's delay, must not restart one of them.
+    let now = Instant::now();
+    let mut reveal = Reveal::default();
+    for _ in 0..3 {
+        reveal.push(now, ms(30));
+    }
+
+    assert_eq!(reveal.advance(now + ms(300), 2, |_| ms(30)), None);
+    assert_eq!(reveal.pending(), 0);
+}
+
+#[test]
 fn a_row_without_a_delay_waits_behind_one_being_revealed() {
     let now = Instant::now();
     let mut reveal = Reveal::default();

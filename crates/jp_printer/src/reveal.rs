@@ -61,31 +61,31 @@ impl Reveal {
     ///
     /// `duration(back)` is how long the row `back` rows from the end of the
     /// window takes to reveal.
-    /// At most `backlog` rows wait: older ones are shown whole, and the oldest
-    /// row left starts over at `now`.
+    /// Rows whose time has passed by `now` are revealed first; then at most
+    /// `backlog` rows wait, older ones are shown whole, and the oldest row left
+    /// starts over at `now`.
     pub fn advance(
         &mut self,
         now: Instant,
         backlog: usize,
         duration: impl Fn(usize) -> Duration,
     ) -> Option<Duration> {
-        if self.pending > backlog {
-            self.pending = backlog;
-            self.since = now;
-        }
-
         while self.pending > 0 {
             let row = duration(self.pending);
-            let elapsed = now.saturating_duration_since(self.since);
-            if elapsed < row {
-                return Some(elapsed);
+            if now.saturating_duration_since(self.since) < row {
+                break;
             }
 
             self.since += row;
             self.pending -= 1;
         }
 
-        None
+        if self.pending > backlog {
+            self.pending = backlog;
+            self.since = now;
+        }
+
+        (self.pending > 0).then(|| now.saturating_duration_since(self.since))
     }
 }
 

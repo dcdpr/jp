@@ -2981,8 +2981,12 @@ fn the_window_types_reasoning_at_the_text_delay() {
     renderer.render_response(&ChatResponse::reasoning("Checking the README.\n\n"));
     renderer.printer.flush();
 
+    // The timer is matched on its prefix: the worker keeps redrawing while the
+    // row is revealed, and on a slow runner it can read past `0.0s`.
     let screen = chrome_screen(&err);
-    assert_eq!(screen.used(), ["", "⏱ Reasoning… 0.0s"], "{screen}");
+    assert_eq!(screen.row(0), "", "{screen}");
+    assert!(screen.row(1).starts_with("⏱ Reasoning… "), "{screen}");
+    assert_eq!(screen.used().len(), 2, "{screen}");
 }
 
 /// A live renderer whose printer draws status regions on a terminal 80 columns

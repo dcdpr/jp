@@ -274,8 +274,9 @@ The renderer requires seven changes:
    window on current reasoning.
    Releasing the window drops the rows not revealed yet.
    Tool and MCP startup windows push with `LineSink::push`, which draws rows
-   whole, and `style.typewriter.text_delay = "0s"` does the same for
-   reasoning.
+   whole.
+   Reasoning prose is drawn whole with `style.typewriter.text_delay = "0s"`,
+   and code blocks in reasoning with `style.typewriter.code_delay = "0s"`.
 
 ### Configuration types
 
