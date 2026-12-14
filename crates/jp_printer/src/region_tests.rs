@@ -392,7 +392,120 @@ fn a_window_only_region_draws_its_window_rows_alone() {
     // it.
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "\n\x1b[1A\r\x1b[Kone\n\r\x1b[Ktwo"
+        "\x1b[?25l\n\x1b[1A\r\x1b[Kone\n\r\x1b[Ktwo\x1b[?25h"
+    );
+}
+
+#[test]
+fn a_tick_that_changes_nothing_writes_nothing() {
+    let (mut stack, id, mut out) = window_only_stack();
+    stack.push(id, Arc::from("reasoning"), "one");
+    stack.push(id, Arc::from("reasoning"), "two");
+    stack.redraw(&mut out);
+    out.clear();
+
+    stack.redraw(&mut out);
+
+    assert_eq!(String::from_utf8(out).unwrap(), "");
+}
+
+#[test]
+fn a_changed_status_row_is_repainted_without_leaving_its_row() {
+    // The cursor rests on the status row, so a timer tick rewrites that row in
+    // place. Walking up to repaint the window rows above it would show the
+    // cursor in the middle of the block on a terminal that renders mid-frame.
+    let mut stack = RegionStack::new();
+    let mut out = Vec::new();
+    let style = RegionStyle::new(Duration::ZERO, Duration::from_millis(50), |_, detail| {
+        detail.unwrap_or("0.1s").to_owned()
+    })
+    .with_output(OutputLines::Rows(3));
+    let terminal = TerminalCapability::interactive(None).with_rows(Some(40));
+    stack.claim_test(1, style, terminal, &mut out);
+    stack.push(1, Arc::from("reasoning"), "one");
+    stack.push(1, Arc::from("reasoning"), "two");
+    stack.redraw(&mut out);
+    out.clear();
+
+    stack.set_detail(1, "1.2s".to_owned(), &mut out);
+
+    assert_eq!(String::from_utf8(out).unwrap(), "\r\x1b[K1.2s");
+}
+
+#[test]
+fn a_scrolling_window_repaints_the_block_with_the_cursor_hidden() {
+    let (mut stack, id, mut out) = window_only_stack();
+    for line in ["one", "two", "three"] {
+        stack.push(id, Arc::from("reasoning"), line);
+    }
+    stack.redraw(&mut out);
+    out.clear();
+
+    stack.push(id, Arc::from("reasoning"), "four");
+    stack.redraw(&mut out);
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\x1b[?25l\x1b[2A\r\x1b[Ktwo\n\r\x1b[Kthree\n\r\x1b[Kfour\x1b[?25h"
+    );
+}
+
+#[test]
+fn a_redraw_after_an_erase_repaints_every_row() {
+    // An erase hands the rows to whatever writes next, so the rows painted
+    // before it say nothing about what is on screen after it.
+    let (mut stack, id, mut out) = window_only_stack();
+    stack.push(id, Arc::from("reasoning"), "one");
+    stack.push(id, Arc::from("reasoning"), "two");
+    stack.redraw(&mut out);
+    stack.erase(&mut out);
+    out.clear();
+
+    stack.redraw(&mut out);
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\x1b[?25l\n\x1b[1A\r\x1b[Kone\n\r\x1b[Ktwo\x1b[?25h"
+    );
+}
+
+#[test]
+fn a_resize_repaints_every_row() {
+    // A terminal that changed size may have reflowed the rows it holds, so
+    // unchanged rows on record do not mean unchanged rows on screen.
+    let (mut stack, id, mut out) = window_only_stack();
+    stack.push(id, Arc::from("reasoning"), "one");
+    stack.push(id, Arc::from("reasoning"), "two");
+    stack.redraw(&mut out);
+    out.clear();
+
+    stack.entries[0].terminal = TerminalCapability::interactive(Some(80)).with_rows(Some(40));
+    stack.redraw(&mut out);
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\x1b[?25l\x1b[1A\r\x1b[Kone\n\r\x1b[Ktwo\x1b[?25h"
+    );
+}
+
+#[test]
+fn a_background_change_repaints_every_row() {
+    let (mut stack, id, mut out) = window_only_stack();
+    stack.push(id, Arc::from("reasoning"), "one");
+    stack.push(id, Arc::from("reasoning"), "two");
+    stack.redraw(&mut out);
+    out.clear();
+
+    stack.set_background(id, Some("\x1b[48;5;236m".to_owned()), &mut out);
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        concat!(
+            "\x1b[?25l\x1b[1A",
+            "\r\x1b[48;5;236m\x1b[Kone\x1b[49m\n",
+            "\r\x1b[48;5;236m\x1b[Ktwo\x1b[49m",
+            "\x1b[?25h",
+        )
     );
 }
 
@@ -409,7 +522,10 @@ fn a_window_only_region_left_with_no_rows_erases_the_rows_it_drew() {
     stack.entries[0].terminal = TerminalCapability::interactive(None).with_rows(Some(2));
     stack.redraw(&mut out);
 
-    assert_eq!(String::from_utf8(out).unwrap(), "\r\x1b[K\x1b[1A\r\x1b[K");
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\x1b[?25l\r\x1b[K\x1b[1A\r\x1b[K\x1b[?25h"
+    );
 }
 
 #[test]
@@ -422,7 +538,10 @@ fn releasing_a_window_only_region_erases_every_row_it_drew() {
 
     stack.release(id, &mut out);
 
-    assert_eq!(String::from_utf8(out).unwrap(), "\r\x1b[K\x1b[1A\r\x1b[K");
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\x1b[?25l\r\x1b[K\x1b[1A\r\x1b[K\x1b[?25h"
+    );
 }
 
 #[test]
@@ -555,9 +674,10 @@ fn an_unknown_height_leaves_the_region_a_bare_status_row() {
 
     stack.claim_test(1, style, unsized_terminal(), &mut out);
     stack.push(1, Arc::from("build"), "compiling serde");
-    out.clear();
     stack.redraw(&mut out);
 
+    // The claim paints the status row, and the push changes no row on screen,
+    // so the redraw after it writes nothing.
     assert_eq!(String::from_utf8(out).unwrap(), "\r\x1b[K* status");
 }
 
@@ -577,61 +697,6 @@ fn a_window_never_claims_the_whole_terminal() {
     assert_eq!(OutputLines::Rows(100).rows(Some(2)), 0);
     assert_eq!(OutputLines::Auto.rows(None), 0);
     assert_eq!(OutputLines::Rows(3).rows(None), 0);
-}
-
-#[test]
-fn the_filter_keeps_styling_and_closes_it() {
-    assert_eq!(filter_line("\x1b[31mred"), "\x1b[31mred\x1b[0m");
-    assert_eq!(filter_line("plain"), "plain");
-}
-
-#[test]
-fn the_filter_drops_everything_that_is_not_styling() {
-    // A child emitting an erase or cursor movement would corrupt the worker's
-    // own row accounting; one emitting `\x1b[2J` would wipe the screen.
-    assert_eq!(filter_line("\x1b[2Jwiped"), "wiped");
-    assert_eq!(filter_line("a\x1b[1Ab"), "ab");
-    assert_eq!(filter_line("\x1b]0;title\x07text"), "text");
-    assert_eq!(filter_line("tab\there"), "tabhere");
-}
-
-#[test]
-fn the_filter_keeps_a_colour_operand_that_happens_to_be_eight() {
-    // `38`/`48`/`58` carry an operand group, so an `8` inside one is a colour
-    // value rather than the conceal attribute. Filtering parameters
-    // positionally truncated the indexed form and silently recoloured the RGB
-    // one.
-    assert_eq!(filter_line("\x1b[38;5;8mgrey"), "\x1b[38;5;8mgrey\x1b[0m");
-    assert_eq!(
-        filter_line("\x1b[38;2;8;120;200mblue"),
-        "\x1b[38;2;8;120;200mblue\x1b[0m"
-    );
-    // Background and underline colours take the same operand groups.
-    assert_eq!(filter_line("\x1b[48;5;8mx"), "\x1b[48;5;8mx\x1b[0m");
-    assert_eq!(filter_line("\x1b[58;2;8;8;8mx"), "\x1b[58;2;8;8;8mx\x1b[0m");
-}
-
-#[test]
-fn the_filter_still_drops_conceal_beside_a_colour() {
-    // The conceal here is a standalone attribute, not an operand of the colour
-    // that follows it.
-    assert_eq!(filter_line("\x1b[8;38;5;8mx"), "\x1b[38;5;8mx\x1b[0m");
-}
-
-#[test]
-fn the_filter_removes_conceal_but_keeps_its_neighbours() {
-    // Text the reader cannot see has no place in a preview, but dropping the
-    // whole sequence would take the bold and the colour with it.
-    assert_eq!(filter_line("\x1b[1;8;31mx"), "\x1b[1;31mx\x1b[0m");
-    assert_eq!(filter_line("\x1b[8mhidden"), "hidden");
-}
-
-#[test]
-fn the_filter_reads_styling_the_way_a_terminal_does() {
-    // `m` behind a private marker sets a keyboard mode rather than styling,
-    // and `08` conceals as much as `8` does.
-    assert_eq!(filter_line("\x1b[>4;2mkeys"), "keys");
-    assert_eq!(filter_line("\x1b[08mhidden"), "hidden");
 }
 
 // --- Screen-level cases -----------------------------------------------------
@@ -1048,54 +1113,4 @@ fn an_over_wide_row_is_cut_to_the_width() {
     ]);
     assert!(!screen.wrapped(2));
     assert_eq!(stack.drawn_rows, 2);
-}
-
-#[test]
-fn truncate_row_leaves_a_fitting_row_alone() {
-    assert_eq!(truncate_row("⏱ Waiting… 4.2s", 40), "⏱ Waiting… 4.2s");
-}
-
-#[test]
-fn truncate_row_measures_visible_columns() {
-    // The escapes cost no columns, so all ten digits survive a budget of ten.
-    assert_eq!(
-        truncate_row("\x1b[2m0123456789\x1b[22m", 10),
-        "\x1b[2m0123456789\x1b[22m"
-    );
-}
-
-#[test]
-fn truncate_row_keeps_escapes_whole_and_drops_text() {
-    // The cut falls inside the styled run: the opening and closing sequences
-    // are copied verbatim so the terminal is never left mid-sequence, and the
-    // reset still lands.
-    assert_eq!(
-        truncate_row("\x1b[2m0123456789\x1b[22m", 4),
-        "\x1b[2m0123\x1b[22m"
-    );
-}
-
-#[test]
-fn truncate_row_cuts_on_grapheme_boundaries() {
-    // A budget that lands mid-character drops the character rather than
-    // splitting its bytes.
-    assert_eq!(truncate_row("aé日", 2), "aé");
-}
-
-#[test]
-fn escape_end_spans_a_csi_sequence() {
-    assert_eq!(escape_end("\x1b[48;5;236mrest"), 11);
-    assert_eq!(escape_end("\x1b[Krest"), 3);
-}
-
-#[test]
-fn escape_end_spans_an_osc_string() {
-    assert_eq!(escape_end("\x1b]8;;https://example.com\x07rest"), 25);
-    assert_eq!(escape_end("\x1b]0;title\x1b\\rest"), 11);
-}
-
-#[test]
-fn escape_end_runs_to_the_end_of_an_unterminated_sequence() {
-    assert_eq!(escape_end("\x1b[48;5"), 6);
-    assert_eq!(escape_end("\x1b"), 1);
 }
