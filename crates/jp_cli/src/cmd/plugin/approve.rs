@@ -17,7 +17,8 @@ use super::{
 use crate::{
     KeyValueOrPath,
     cli::{CommandArgs, required},
-    cmd, load_user_global_partial,
+    cmd,
+    config_pipeline::load_user_global_partial,
 };
 
 /// Approve a plugin binary, so it runs without asking.
@@ -85,7 +86,7 @@ impl Approve {
         // Approving runs the plugin, so what configuration refuses holds here
         // too. Outside any workspace, the configuration is the user-global one
         // with `--cfg` on top.
-        let config = load_user_global_partial(cfg)?;
+        let config = load_user_global_partial(cfg, printer)?;
         check_not_denied(&config, &name)?;
 
         // Hashed before the plugin runs, so the approval is for the contents

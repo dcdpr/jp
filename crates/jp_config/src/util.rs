@@ -10,12 +10,20 @@ use std::{
 use camino::Utf8Path;
 use glob::{Pattern, glob};
 use relative_path::RelativePath;
-use schematic::{ConfigLoader, PartialConfig as _};
+use schematic::{
+    ConfigError, ConfigLoader, JsonFormat, PartialConfig as _, Source as FileSource, SourceFormat,
+    TomlFormat, YamlFormat, helpers::strip_bom,
+};
+use serde_json::Value;
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
-    AppConfig, BoxedError, PartialAppConfig, error::Error, fs::CONFIG_FILE_EXTENSIONS,
-    loader::PartialLoaderConfig, types::extending_path::ExtendingRelativePath,
+    AppConfig, BoxedError, PartialAppConfig,
+    error::Error,
+    fs::CONFIG_FILE_EXTENSIONS,
+    loader::PartialLoaderConfig,
+    types::extending_path::ExtendingRelativePath,
+    unknown::{Source, UnknownField, unknown_fields},
 };
 
 /// Maximum `extends` recursion depth.
@@ -107,13 +115,19 @@ pub fn load_partials_with_inheritance(
 
 /// Load environment variables into a partial configuration.
 ///
+/// A variable naming a key no field accepts is skipped and appended to
+/// `unknown`.
+///
 /// # Errors
 ///
 /// Returns an error if merging the partials fails, which returns a
 /// [`schematic::MergeError`].
-pub fn load_envs(mut base: PartialAppConfig) -> Result<PartialAppConfig, BoxedError> {
+pub fn load_envs(
+    mut base: PartialAppConfig,
+    unknown: &mut Vec<UnknownField>,
+) -> Result<PartialAppConfig, BoxedError> {
     trace!("Loading environment variable configuration.");
-    let envs = PartialAppConfig::from_envs()?;
+    let envs = PartialAppConfig::from_envs(unknown)?;
     base.merge(&(), envs)?;
 
     Ok(base)
@@ -453,11 +467,20 @@ fn config_segment(relative: &Path) -> Option<String> {
 /// This loads either the file directly, or tries the same name with each
 /// supported extension appended, then substituted.
 ///
+/// A key no field accepts is ignored, and appended to `unknown` with the file
+/// that wrote it, whether that is `path` or a file it extends.
+/// The caller decides what becomes of those keys; see [`unknown::check`].
+///
 /// # Errors
 ///
 /// See [`resolve_extends_graph`].
-pub fn load_partial_at_path<P: Into<PathBuf>>(path: P) -> Result<Option<PartialAppConfig>, Error> {
-    load_partial_at_path_with_max_depth(path, MAX_EXTENDS_DEPTH)
+///
+/// [`unknown::check`]: crate::unknown::check
+pub fn load_partial_at_path<P: Into<PathBuf>>(
+    path: P,
+    unknown: &mut Vec<UnknownField>,
+) -> Result<Option<PartialAppConfig>, Error> {
+    load_partial_at_path_with_max_depth(path, MAX_EXTENDS_DEPTH, unknown)
 }
 
 /// Testable variant of [`load_partial_at_path`] that takes the `extends` depth
@@ -469,6 +492,7 @@ pub fn load_partial_at_path<P: Into<PathBuf>>(path: P) -> Result<Option<PartialA
 fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
     path: P,
     max_depth: u8,
+    unknown: &mut Vec<UnknownField>,
 ) -> Result<Option<PartialAppConfig>, Error> {
     let mut stack = ExtendsStack::new(max_depth);
     let mut entries = Vec::new();
@@ -481,6 +505,8 @@ fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
 
     let mut loader = ConfigLoader::<AppConfig>::new();
     for entry in dedup_keep_last(entries) {
+        unknown.extend(unknown_fields_in_file(&entry.path)?);
+
         if entry.optional {
             loader.file_optional(&entry.path)?;
         } else {
@@ -489,6 +515,47 @@ fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
     }
 
     loader.load_partial(&()).map(Some).map_err(Into::into)
+}
+
+/// The keys in the config file at `path` that no field accepts.
+///
+/// Empty for a file that does not exist, or one in a format the loader does not
+/// read.
+fn unknown_fields_in_file(path: &Path) -> Result<Vec<UnknownField>, Error> {
+    let Some(value) = read_untyped(path)? else {
+        return Ok(vec![]);
+    };
+
+    Ok(unknown_fields(&value, &Source::File(path.to_path_buf())))
+}
+
+/// Parse the config file at `path` into an untyped value, in the format its
+/// extension names.
+///
+/// The typed load ignores the keys a config type has no field for, so finding
+/// them needs the file as it was written.
+fn read_untyped(path: &Path) -> Result<Option<Value>, Error> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+
+    let source = FileSource::file(path, true)?;
+    let content = fs::read_to_string(path).map_err(|error| ConfigError::ReadFileFailed {
+        path: path.to_path_buf(),
+        error: Box::new(error),
+    })?;
+
+    let (json, toml, yaml) = (
+        JsonFormat::default(),
+        TomlFormat::default(),
+        YamlFormat::default(),
+    );
+    let formats: &[&dyn SourceFormat<Value>] = &[&json, &toml, &yaml];
+    let Some(format) = formats.iter().find(|f| f.should_parse(&source)) else {
+        return Ok(None);
+    };
+
+    Ok(Some(format.parse(&source, strip_bom(&content), None)?))
 }
 
 /// Read the `[loader]` section from the config file at `path`, without
@@ -518,19 +585,23 @@ pub fn load_loader_directives<P: AsRef<Path>>(path: P) -> Result<PartialLoaderCo
 /// All found configs are merged together, with deeper (more specific) paths
 /// taking precedence over shallower ones.
 ///
+/// Keys no field accepts are appended to `unknown`, as [`load_partial_at_path`]
+/// does for a single file.
+///
 /// # Errors
 ///
 /// Can error if file parsing fails, or if partial validation fails.
 pub fn load_partial_at_path_recursive<P: Into<PathBuf>>(
     path: P,
     root: Option<&Utf8Path>,
+    unknown: &mut Vec<UnknownField>,
 ) -> Result<Option<PartialAppConfig>, Error> {
     let path: PathBuf = path.into();
 
     // Extract the file name component (e.g. `config.toml`) that we'll look
     // for at every ancestor directory.
     let Some(file_name) = path.file_name().map(OsStr::to_os_string) else {
-        return load_partial_at_path(&path).map(|p| p.filter(|_| path.is_file()));
+        return load_partial_at_path(&path, unknown).map(|p| p.filter(|_| path.is_file()));
     };
 
     // Collect candidate paths from deepest to shallowest.
@@ -562,7 +633,7 @@ pub fn load_partial_at_path_recursive<P: Into<PathBuf>>(
     let mut result: Option<PartialAppConfig> = None;
 
     for candidate in candidates.into_iter().rev() {
-        let partial = load_partial_at_path(&candidate)?;
+        let partial = load_partial_at_path(&candidate, unknown)?;
 
         result = match (result, partial) {
             (Some(mut base), Some(specific)) => {

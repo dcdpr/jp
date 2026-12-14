@@ -912,6 +912,176 @@ fn check_reports_a_board_meeting_every_rule_and_exits_zero() {
     assert_eq!(output.code, 0);
 }
 
+/// A board whose vocabulary misspells `ordered` on one key.
+fn board_with_an_unknown_field() -> Value {
+    json!({
+        "labels": {
+            "priority": { "values": ["high", "low"], "max": 1, "ordred": true }
+        }
+    })
+}
+
+/// `check` lists a field the vocabulary doesn't read as a problem, also when
+/// the host would have refused the vocabulary to any other command.
+#[test]
+fn check_reports_a_vocabulary_field_this_plugin_does_not_read() {
+    let dir = Utf8TempDir::new().unwrap();
+    let Value::Object(options) = board_with_an_unknown_field() else {
+        unreachable!("options are an object");
+    };
+    let expected = "`priority.ordred` in the label vocabulary is not a field a key takes, so it \
+                    is ignored. Fix or remove it, or upgrade to a version that reads \
+                    it.\n\nChecked 0 tickets: 1 problem.\n";
+
+    for config in [
+        json!({}),
+        json!({ "config": { "unknown_fields": { "default": "error" } } }),
+    ] {
+        let options = Options::from_init(&options, &config).unwrap();
+
+        let output = run_with_options(dir.path(), Command::Check, &options).unwrap();
+
+        assert_eq!(output.text, expected);
+        assert_eq!(output.code, 1);
+    }
+}
+
+/// Any other command ignores the field, and says so on the chrome channel ahead
+/// of its own output.
+#[test]
+fn a_command_warns_about_a_vocabulary_field_this_plugin_does_not_read() {
+    let root = Utf8TempDir::new().unwrap();
+
+    let messages = exchange(&init_with_options(
+        root.path(),
+        &["labels"],
+        board_with_an_unknown_field(),
+    ));
+
+    assert_eq!(
+        messages[1],
+        PluginToHost::Print(PrintMessage {
+            text: "Warning: Ignoring unknown configuration field \
+                   `plugins.command.ticket.options.labels.priority.ordred`.\n"
+                .to_owned(),
+            channel: "chrome".to_owned(),
+            format: "plain".into(),
+            language: None,
+        })
+    );
+    assert_eq!(
+        messages.last(),
+        Some(&PluginToHost::Exit(ExitMessage {
+            code: 0,
+            reason: None,
+            expected: false,
+        }))
+    );
+}
+
+/// With the host set to refuse unknown fields, a command that needs the
+/// vocabulary fails, naming the field.
+#[test]
+fn a_command_refuses_a_vocabulary_field_when_the_host_says_error() {
+    let root = Utf8TempDir::new().unwrap();
+    let HostToPlugin::Init(mut init) =
+        init_with_options(root.path(), &["labels"], board_with_an_unknown_field())
+    else {
+        unreachable!("an init message");
+    };
+    init.config = json!({ "config": { "unknown_fields": { "default": "error" } } });
+
+    let messages = exchange(&HostToPlugin::Init(init));
+
+    assert_eq!(messages[1..], [PluginToHost::Exit(ExitMessage {
+        code: 1,
+        reason: Some(
+            "Unknown configuration fields: \
+             `plugins.command.ticket.options.labels.priority.ordred`. Fix or remove them. To load \
+             a configuration that needs them, give each one an entry in \
+             `config.unknown_fields.overrides` set to `notify` or `ignore`."
+                .to_owned()
+        ),
+        expected: false,
+    })]);
+}
+
+/// The host's setting holds every command but `check`, also one that never
+/// reads the vocabulary, as `list` in its default order doesn't.
+#[test]
+fn a_command_that_reads_no_vocabulary_is_refused_when_the_host_says_error() {
+    let root = Utf8TempDir::new().unwrap();
+    let HostToPlugin::Init(mut init) =
+        init_with_options(root.path(), &["list"], board_with_an_unknown_field())
+    else {
+        unreachable!("an init message");
+    };
+    init.config = json!({ "config": { "unknown_fields": { "default": "error" } } });
+
+    let messages = exchange(&HostToPlugin::Init(init));
+
+    assert_eq!(messages[1..], [PluginToHost::Exit(ExitMessage {
+        code: 1,
+        reason: Some(
+            "Unknown configuration fields: \
+             `plugins.command.ticket.options.labels.priority.ordred`. Fix or remove them. To load \
+             a configuration that needs them, give each one an entry in \
+             `config.unknown_fields.overrides` set to `notify` or `ignore`."
+                .to_owned()
+        ),
+        expected: false,
+    })]);
+}
+
+/// A tool call's outcome goes to the assistant, and a configuration problem is
+/// the user's to act on, so a call reads the vocabulary as declared whatever
+/// the host's setting: no refusal, and no warning in the outcome.
+///
+/// `list` with an `order` reads the vocabulary, so the call exercises the read
+/// a command is refused on.
+#[test]
+fn a_tool_call_is_not_held_to_the_hosts_unknown_fields_setting() {
+    for config in [
+        json!({}),
+        json!({ "config": { "unknown_fields": { "default": "error" } } }),
+    ] {
+        let root = Utf8TempDir::new().unwrap();
+        let mut message = init_message(jp_plugin::PROTOCOL_VERSION, root.path(), &[]);
+        let Value::Object(options) = board_with_an_unknown_field() else {
+            unreachable!("options are an object");
+        };
+        message.options = options;
+        message.config = config.clone();
+        message.tool = Some(ToolCall {
+            action: ToolAction::Run,
+            name: "list".to_owned(),
+            arguments: Map::from_iter([("order".to_owned(), json!("filed"))]),
+            answers: Map::new(),
+            options: Map::new(),
+            access: None,
+            conversation: "jp-c17000000000".to_owned(),
+        });
+
+        let messages = exchange(&HostToPlugin::Init(Box::new(message)));
+
+        match messages.as_slice() {
+            [
+                PluginToHost::Ready(_),
+                PluginToHost::ToolOutcome(answer),
+                PluginToHost::Exit(exit),
+            ] => {
+                assert_eq!(
+                    answer.outcome,
+                    json!({ "type": "success", "content": "No tickets match.\n" }),
+                    "{config}"
+                );
+                assert_eq!(exit.code, 0, "{config}");
+            }
+            other => panic!("unexpected exchange under {config}: {other:?}"),
+        }
+    }
+}
+
 #[test]
 fn check_lists_every_problem_and_exits_one() {
     let dir = Utf8TempDir::new().unwrap();

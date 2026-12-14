@@ -3,7 +3,7 @@
 use schematic::Config;
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
@@ -69,14 +69,14 @@ pub struct McpStartupConfig {
 }
 
 impl AssignKeyValue for PartialMcpStartupConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "show" => self.show = kv.try_some_bool()?,
             "delay_secs" => self.delay_secs = kv.try_some_u32()?,
             "interval_ms" => self.interval_ms = kv.try_some_u32()?,
             "stderr_rows" => self.stderr_rows = kv.try_some_bool_number_or_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

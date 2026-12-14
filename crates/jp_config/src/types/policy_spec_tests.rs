@@ -145,6 +145,61 @@ fn reports_the_policy_error_for_an_unreadable_value() {
     assert_eq!(err, "Unknown enum variant nonsense.");
 }
 
+/// A key that is neither the policy nor an option is ignored on a plain read: a
+/// config loader finds it by walking the value against the schema.
+#[test]
+fn ignores_an_unknown_key_of_the_table_form() {
+    let spec: PolicySpec<ToolCallsMode> = serde_json::from_value(serde_json::json!({
+        "policy": "strip-responses",
+        "oer": "1MB"
+    }))
+    .unwrap();
+
+    assert_eq!(spec, PolicySpec::new(ToolCallsMode::StripResponses));
+}
+
+/// A value no config loader inspects, read through the rejecting deserializer.
+#[derive(Debug, PartialEq, Deserialize)]
+struct Stored {
+    #[serde(default, deserialize_with = "deserialize_rejecting_unknown_options")]
+    spec: Option<PolicySpec<ToolCallsMode>>,
+}
+
+#[test]
+fn the_rejecting_deserializer_reads_every_form_a_plain_read_does() {
+    for (value, expected) in [
+        (serde_json::json!({}), None),
+        (serde_json::json!({ "spec": null }), None),
+        (
+            serde_json::json!({ "spec": "omit" }),
+            Some(PolicySpec::new(ToolCallsMode::Omit)),
+        ),
+        (
+            serde_json::json!({ "spec": { "policy": "strip", "over": "16KB" } }),
+            Some(PolicySpec::over(
+                ToolCallsMode::Strip,
+                ByteSize::from_bytes(16 * 1024),
+            )),
+        ),
+    ] {
+        let stored: Stored = serde_json::from_value(value).unwrap();
+
+        assert_eq!(stored.spec, expected);
+    }
+}
+
+/// Dropping a misspelled `over` would apply the policy to every item instead of
+/// the large ones, and nothing else would report the key.
+#[test]
+fn the_rejecting_deserializer_fails_on_an_unknown_key_of_the_table_form() {
+    let error = serde_json::from_value::<Stored>(serde_json::json!({
+        "spec": { "policy": "strip-responses", "oer": "1MB" }
+    }))
+    .unwrap_err();
+
+    assert_eq!(error.to_string(), "unknown policy option `oer`");
+}
+
 // ---------------------------------------------------------------------------
 // String form (`--cfg` assignment and the inline DSL)
 // ---------------------------------------------------------------------------

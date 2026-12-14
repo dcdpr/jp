@@ -54,12 +54,27 @@ impl CommandArgs for Set {
 impl Set {
     pub(crate) async fn run(self, ctx: &mut Ctx, handles: Vec<ConversationHandle>) -> Output {
         let base = ctx.config().to_partial();
+        let mut unknown = Vec::new();
         let config_delta = config_pipeline::build_partial_from_cfg_args(
             &ctx.term.args.config,
             &base,
             Some(&ctx.workspace),
             ctx.fs_backend.as_deref(),
+            &mut unknown,
         )?;
+
+        // A key no field accepts is left out of the delta, so writing the rest
+        // would report a value as set that was not. Refused whatever
+        // `config.unknown_fields` says: that setting is about reading
+        // configuration someone else wrote, not about what to write.
+        if !unknown.is_empty() {
+            let fields: Vec<_> = unknown
+                .iter()
+                .map(|field| format!("`{}`", field.dotted_path()))
+                .collect();
+
+            return Err(format!("Unknown configuration fields: {}", fields.join(", ")).into());
+        }
 
         if handles.is_empty() {
             self.set_in_file(ctx, &config_delta)

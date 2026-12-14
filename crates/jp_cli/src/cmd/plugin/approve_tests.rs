@@ -21,7 +21,7 @@ fn denied_message() -> String {
 }
 
 fn check(cfg: &[KeyValueOrPath]) -> Result<(), String> {
-    let config = load_user_global_partial(cfg).unwrap();
+    let config = load_user_global_partial(cfg, &Printer::sink()).unwrap();
     check_not_denied(&config, "titles").map_err(|e| e.message.unwrap_or_default())
 }
 

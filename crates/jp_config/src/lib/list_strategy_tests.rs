@@ -73,7 +73,7 @@ fn object_merge_assignment_appends_and_preserves_repeated_flags() {
         ..Default::default()
     };
     partial
-        .assign(
+        .assign_strict(
             r#"arguments:+={"value":["--flag","y"],"strategy":"append"}"#
                 .parse()
                 .unwrap(),
@@ -99,7 +99,7 @@ fn object_merge_assignment_prepends() {
         ..Default::default()
     };
     partial
-        .assign(
+        .assign_strict(
             r#"arguments:+={"value":["--verbose"],"strategy":"prepend"}"#
                 .parse()
                 .unwrap(),
@@ -119,7 +119,7 @@ fn object_assignment_and_replace_strategy_replace() {
         ..Default::default()
     };
     partial
-        .assign(
+        .assign_strict(
             r#"arguments:={"value":["first"],"strategy":"append"}"#
                 .parse()
                 .unwrap(),
@@ -131,7 +131,7 @@ fn object_assignment_and_replace_strategy_replace() {
     );
 
     partial
-        .assign(
+        .assign_strict(
             r#"arguments:+={"value":["second"],"strategy":"replace"}"#
                 .parse()
                 .unwrap(),
@@ -147,10 +147,10 @@ fn object_assignment_and_replace_strategy_replace() {
 fn object_merge_assignment_uses_the_fields_dedup_policy() {
     let mut partial = PartialAppConfig::empty();
     partial
-        .assign("editor.envs=EDITOR,VISUAL".parse().unwrap())
+        .assign_strict("editor.envs=EDITOR,VISUAL".parse().unwrap())
         .unwrap();
     partial
-        .assign(
+        .assign_strict(
             r#"editor.envs:+={"value":["VISUAL","MY_EDITOR"],"strategy":"append"}"#
                 .parse()
                 .unwrap(),
@@ -171,14 +171,14 @@ fn object_merge_assignment_uses_the_fields_dedup_policy() {
 fn appending_to_a_replacement_survives_serialization_and_layering() {
     let mut overlay = PartialAppConfig::empty();
     overlay
-        .assign(
+        .assign_strict(
             r#"editor.envs:={"value":["VISUAL"],"strategy":"replace"}"#
                 .parse()
                 .unwrap(),
         )
         .unwrap();
     overlay
-        .assign("editor.envs+=MY_EDITOR".parse().unwrap())
+        .assign_strict("editor.envs+=MY_EDITOR".parse().unwrap())
         .unwrap();
 
     let serialized = to_json(&overlay.editor.envs).unwrap();
@@ -189,7 +189,8 @@ fn appending_to_a_replacement_survives_serialization_and_layering() {
     );
     let overlay = from_toml(&to_toml(&overlay).unwrap()).unwrap();
     let mut base = PartialAppConfig::empty();
-    base.assign("editor.envs=EDITOR".parse().unwrap()).unwrap();
+    base.assign_strict("editor.envs=EDITOR".parse().unwrap())
+        .unwrap();
     base.merge(&(), overlay).unwrap();
 
     assert_eq!(
@@ -201,9 +202,9 @@ fn appending_to_a_replacement_survives_serialization_and_layering() {
 #[test]
 fn indexed_assignment_preserves_metadata_but_whole_list_assignment_replaces_it() {
     let mut partial = PartialAppConfig::empty();
-    partial.assign(r#"editor.envs:={"value":["VISUAL"],"strategy":"replace","dedup":false,"discard_when_merged":true}"#.parse().unwrap()).unwrap();
+    partial.assign_strict(r#"editor.envs:={"value":["VISUAL"],"strategy":"replace","dedup":false,"discard_when_merged":true}"#.parse().unwrap()).unwrap();
     partial
-        .assign("editor.envs.0=MY_EDITOR".parse().unwrap())
+        .assign_strict("editor.envs.0=MY_EDITOR".parse().unwrap())
         .unwrap();
     assert_eq!(
         to_json(&partial.editor.envs).unwrap(),
@@ -211,11 +212,11 @@ fn indexed_assignment_preserves_metadata_but_whole_list_assignment_replaces_it()
     );
 
     partial
-        .assign("editor.envs=EDITOR".parse().unwrap())
+        .assign_strict("editor.envs=EDITOR".parse().unwrap())
         .unwrap();
     assert_eq!(to_json(&partial.editor.envs).unwrap(), r#"["EDITOR"]"#);
     partial
-        .assign("editor.envs:=null".parse().unwrap())
+        .assign_strict("editor.envs:=null".parse().unwrap())
         .unwrap();
     assert_eq!(partial.editor.envs, None);
 }

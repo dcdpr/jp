@@ -103,7 +103,7 @@ fn strip_removes_multiple_unknown_fields_at_different_levels() {
         })
     );
     assert_eq!(
-        json!(stripped.by_parent),
+        json!(stripped.by_parent()),
         json!({
             ".": ["gone_top"],
             "style": ["gone_mid"],
@@ -130,7 +130,7 @@ fn strip_groups_removed_fields_by_the_object_that_held_them() {
     let stripped = strip_unknown_fields(&mut value, &schema);
     assert_eq!(stripped.count(), 3);
     assert_eq!(
-        json!(stripped.by_parent),
+        json!(stripped.by_parent()),
         json!({
             "plugins": ["auto_install"],
             "plugins.command.serve-web": ["install"],

@@ -193,19 +193,28 @@ fn write_labelled(
         return;
     }
 
+    // A struct that rejects the keys it has no field for says so, since that
+    // is part of what the schema tells a consumer it accepts.
+    let strict = match &schema.ty {
+        SchemaType::Struct(struct_type) if struct_type.deny_unknown_fields => {
+            " (rejects unknown keys)"
+        }
+        _ => "",
+    };
+
     if let Some(name) = &schema.name {
         if enclosing.contains(name) {
             let _ = writeln!(out, "{pad}{label}: @{name}");
             return;
         }
 
-        let _ = writeln!(out, "{pad}{label}: {name}");
+        let _ = writeln!(out, "{pad}{label}: {name}{strict}");
         enclosing.push(name.clone());
         write_body(out, schema, depth + 1, enclosing);
         enclosing.pop();
         return;
     }
 
-    let _ = writeln!(out, "{pad}{label}:");
+    let _ = writeln!(out, "{pad}{label}:{strict}");
     write_body(out, schema, depth + 1, enclosing);
 }

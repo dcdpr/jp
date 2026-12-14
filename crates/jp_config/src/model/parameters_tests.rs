@@ -7,7 +7,7 @@ use crate::types::json_value::JsonValue;
 fn assign_unknown_key_delegates_to_other() {
     let mut p = PartialParametersConfig::default();
     let kv = KvAssignment::try_from_cli("seed", "42").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let other = p.other.as_ref().unwrap();
     assert_eq!(other["seed"], JsonValue(json!("42")));
@@ -17,7 +17,7 @@ fn assign_unknown_key_delegates_to_other() {
 fn assign_unknown_nested_key_delegates_to_other() {
     let mut p = PartialParametersConfig::default();
     let kv = KvAssignment::try_from_cli("custom.depth", "3").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let other = p.other.as_ref().unwrap();
     assert_eq!(other["custom"], JsonValue(json!({"depth": "3"})));
@@ -28,9 +28,9 @@ fn assign_unknown_nested_key_delegates_to_other() {
 #[test]
 fn assign_clears_a_collected_parameter() {
     let mut p = PartialParametersConfig::default();
-    p.assign(KvAssignment::try_from_cli("seed", "42").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("seed", "42").unwrap())
         .unwrap();
-    p.assign(KvAssignment::unset("seed")).unwrap();
+    p.assign_strict(KvAssignment::unset("seed")).unwrap();
 
     assert!(
         p.other.as_ref().is_none_or(IndexMap::is_empty),
@@ -44,7 +44,7 @@ fn assign_clears_a_collected_parameter() {
 #[test]
 fn other_is_flattened_on_the_wire() {
     let mut p = PartialParametersConfig::default();
-    p.assign(KvAssignment::try_from_cli("seed", "42").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("seed", "42").unwrap())
         .unwrap();
 
     let json = serde_json::to_value(&p).unwrap();
@@ -259,7 +259,7 @@ fn deserialize_hoists_an_empty_legacy_other_table() {
 #[test]
 fn a_parameter_named_other_is_not_a_wrapper() {
     let mut p = PartialParametersConfig::default();
-    p.assign(KvAssignment::try_from_cli("other", "5").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("other", "5").unwrap())
         .unwrap();
 
     assert_eq!(p.other.as_ref().unwrap()["other"], JsonValue(json!("5")));
@@ -303,11 +303,11 @@ fn assign_known_keys_not_routed_to_other() {
     let mut p = PartialParametersConfig::default();
 
     let kv = KvAssignment::try_from_cli("temperature", "0.7").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert!(p.other.is_none());
 
     let kv = KvAssignment::try_from_cli("max_tokens", "1024").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert!(p.other.is_none());
 }
 
@@ -322,7 +322,7 @@ fn assign_service_tier_parses_every_rung() {
         ("priority", ServiceTier::Priority),
     ] {
         let kv = KvAssignment::try_from_cli("service_tier", input).unwrap();
-        p.assign(kv).unwrap();
+        p.assign_strict(kv).unwrap();
         assert_eq!(p.service_tier, Some(expected));
     }
 
@@ -339,7 +339,7 @@ fn assign_rejects_an_unknown_service_tier() {
     // model; accepting either would hand an unmappable value to the rest.
     for input in ["auto", "scale"] {
         let kv = KvAssignment::try_from_cli("service_tier", input).unwrap();
-        assert!(p.assign(kv).is_err(), "`{input}` must not parse");
+        assert!(p.assign_strict(kv).is_err(), "`{input}` must not parse");
     }
 }
 

@@ -82,7 +82,7 @@ fn the_default_shutdown_timeout_is_assigned_by_key() {
     let mut layer = PartialCommandPluginsConfig::default();
 
     layer
-        .assign(KvAssignment::try_from_cli("*.shutdown_timeout_secs", "20").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("*.shutdown_timeout_secs", "20").unwrap())
         .unwrap();
 
     assert_eq!(layer.defaults.shutdown_timeout_secs, Some(20));
@@ -97,7 +97,7 @@ fn an_object_assigns_the_defaults_and_the_plugins_it_names() {
     "#});
 
     layer
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 ":",
                 r#"{"*":{"shutdown_timeout_secs":20},"serve":{"run":"allow"}}"#,
@@ -123,7 +123,7 @@ fn the_plugins_map_accepts_a_replace_strategy() {
 
     let mut from_cli = PartialCommandPluginsConfig::default();
     from_cli
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 ":",
                 r#"{"value":{"serve":{"run":"allow"}},"strategy":"replace"}"#,
@@ -290,7 +290,7 @@ fn the_default_run_policy_is_assigned_by_key() {
     let mut layer = PartialCommandPluginsConfig::default();
 
     layer
-        .assign(KvAssignment::try_from_cli("*.run", "deny").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("*.run", "deny").unwrap())
         .unwrap();
 
     assert_eq!(layer.defaults.run, Some(RunPolicy::Deny));
@@ -417,13 +417,13 @@ fn an_option_assigned_as_json_keeps_its_type() {
     let mut layer = PartialCommandPluginsConfig::default();
 
     layer
-        .assign("review.options.max_chars:=600".parse().unwrap())
+        .assign_strict("review.options.max_chars:=600".parse().unwrap())
         .unwrap();
     layer
-        .assign(r#"review.options.assistant:="jp""#.parse().unwrap())
+        .assign_strict(r#"review.options.assistant:="jp""#.parse().unwrap())
         .unwrap();
     layer
-        .assign("review.options.port=3001".parse().unwrap())
+        .assign_strict("review.options.port=3001".parse().unwrap())
         .unwrap();
 
     assert_eq!(
@@ -533,7 +533,7 @@ fn a_plugins_shutdown_timeout_is_assigned_by_key() {
     let mut partial = PartialCommandPluginConfig::default();
 
     partial
-        .assign(KvAssignment::try_from_cli("shutdown_timeout_secs", "90").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("shutdown_timeout_secs", "90").unwrap())
         .unwrap();
 
     assert_eq!(partial.shutdown_timeout_secs, Some(90));

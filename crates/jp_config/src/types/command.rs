@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt},
     partial::{ToPartial, partial_opt},
 };
@@ -73,10 +73,10 @@ impl fmt::Display for CommandConfigOrString {
 }
 
 impl AssignKeyValue for PartialCommandConfigOrString {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
             "" if kv.is_json_null() => *self = Self::empty(),
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
 
             // A key addressing the table's fields expands the shorthand first,
             // rather than discarding the program it named. `editor.cmd = "code
@@ -84,10 +84,10 @@ impl AssignKeyValue for PartialCommandConfigOrString {
             _ => match self {
                 Self::String(shorthand) => {
                     let mut config = expand_shorthand(shorthand);
-                    config.assign(kv)?;
+                    config.assign(kv, unknown)?;
                     *self = Self::Config(config);
                 }
-                Self::Config(config) => config.assign(kv)?,
+                Self::Config(config) => config.assign(kv, unknown)?,
             },
         }
 
@@ -297,13 +297,13 @@ impl fmt::Display for CommandConfig {
 }
 
 impl AssignKeyValue for PartialCommandConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "program" => self.program = kv.try_some_string()?,
             _ if kv.p("args") => kv.try_some_vec_of_strings(&mut self.args)?,
             "shell" => self.shell = kv.try_some_bool()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

@@ -67,19 +67,26 @@ fn a_policy_without_a_threshold_serializes_back_as_a_bare_string() {
     assert_eq!(json["tool_calls"], serde_json::json!("strip"));
 }
 
+/// A misspelled option is read like any other unknown key: the table loads
+/// without it, and the schema walk a loader runs over the same value reports
+/// it, so `config.unknown_fields` decides what becomes of it.
 #[test]
-fn a_misspelled_option_key_is_rejected() {
-    // Silently dropping the leftover key would apply the policy to every item
-    // in range instead of the large ones, which is the opposite of what the
-    // line asks for. Every other type in this config tree rejects unknown
-    // fields, so this does too.
-    let err = toml::from_str::<PartialCompactionRuleConfig>(
-        r#"tool_calls = { policy = "strip-responses", oer = "1MB" }"#,
-    )
-    .unwrap_err()
-    .to_string();
+fn a_misspelled_option_key_is_ignored_and_the_schema_walk_reports_it() {
+    let rule = rule_from_toml(r#"tool_calls = { policy = "strip-responses", oer = "1MB" }"#);
 
-    assert!(err.contains("unknown policy option `oer`"), "{err}");
+    assert_eq!(
+        rule.tool_calls,
+        Some(PolicySpec::new(ToolCallsMode::StripResponses))
+    );
+
+    let unknown = crate::unknown::unknown_keys(&serde_json::json!({
+        "conversation": { "compaction": { "rules": [
+            { "tool_calls": { "policy": "strip-responses", "oer": "1MB" } }
+        ] } }
+    }));
+    let paths: Vec<_> = unknown.iter().map(|key| key.join(".")).collect();
+
+    assert_eq!(paths, ["conversation.compaction.rules.0.tool_calls.oer"]);
 }
 
 #[test]
@@ -270,20 +277,20 @@ fn rule_config_deserializes_integer_bounds() {
 fn assigning_a_rule_bound_matches_the_config_file() {
     let mut rule = PartialCompactionRuleConfig::default();
 
-    rule.assign(KvAssignment::try_from_cli("keep_first:", "3").unwrap())
+    rule.assign_strict(KvAssignment::try_from_cli("keep_first:", "3").unwrap())
         .unwrap();
     assert_eq!(rule.keep_first, Some(RuleBound::Turns(3)));
 
-    rule.assign(KvAssignment::try_from_cli("keep_last", "-1").unwrap())
+    rule.assign_strict(KvAssignment::try_from_cli("keep_last", "-1").unwrap())
         .unwrap();
     assert_eq!(rule.keep_last, Some(RuleBound::FromEnd(0)));
 
-    rule.assign(KvAssignment::try_from_cli("keep_last", "5h").unwrap())
+    rule.assign_strict(KvAssignment::try_from_cli("keep_last", "5h").unwrap())
         .unwrap();
     assert!(matches!(rule.keep_last, Some(RuleBound::Duration(_))));
 
     let negative = KvAssignment::try_from_cli("keep_first:", "-1").unwrap();
-    assert!(rule.assign(negative).is_err());
+    assert!(rule.assign_strict(negative).is_err());
     assert_eq!(rule.keep_first, Some(RuleBound::Turns(3)));
 }
 
@@ -293,11 +300,11 @@ fn assigning_a_rule_bound_matches_the_config_file() {
 fn assigning_a_policy_table_matches_the_config_file() {
     let mut rule = PartialCompactionRuleConfig::default();
 
-    rule.assign(
+    rule.assign_strict(
         KvAssignment::try_from_cli("reasoning:", r#"{"policy": "strip", "over": "16KB"}"#).unwrap(),
     )
     .unwrap();
-    rule.assign(
+    rule.assign_strict(
         KvAssignment::try_from_cli(
             "tool_calls:",
             r#"{"over": "1MB", "policy": "strip-responses"}"#,
@@ -322,10 +329,10 @@ fn assigning_a_policy_table_matches_the_config_file() {
     );
 }
 
-/// A misspelled option is refused, as it is in a config file, rather than
-/// dropped so the policy reaches every item instead of the large ones.
+/// A misspelled option is recorded as an unknown key, as it is reported for a
+/// config file, and the table is assigned without it.
 #[test]
-fn assigning_a_policy_table_rejects_an_unknown_option() {
+fn assigning_a_policy_table_records_an_unknown_option() {
     let mut rule = PartialCompactionRuleConfig::default();
     let kv = KvAssignment::try_from_cli(
         "tool_calls:",
@@ -333,10 +340,15 @@ fn assigning_a_policy_table_rejects_an_unknown_option() {
     )
     .unwrap();
 
-    let error = rule.assign(kv).unwrap_err().to_string();
+    let mut unknown = UnknownKeys::default();
+    rule.assign(kv, &mut unknown).unwrap();
 
-    assert!(error.contains("unknown policy option `oer`"), "{error}");
-    assert_eq!(rule.tool_calls, None);
+    let paths: Vec<_> = unknown.into_iter().map(|key| key.path.join(".")).collect();
+    assert_eq!(paths, ["tool_calls.oer"]);
+    assert_eq!(
+        rule.tool_calls,
+        Some(PolicySpec::new(ToolCallsMode::StripResponses))
+    );
 }
 
 /// A rule written as an object in a JSON list hands each nested value to its
@@ -347,7 +359,7 @@ fn a_rule_in_a_json_list_keeps_its_nested_values_whole() {
     let mut config = PartialAppConfig::empty();
 
     config
-        .assign(KvAssignment::root_json(serde_json::json!({
+        .assign_strict(KvAssignment::root_json(serde_json::json!({
             "conversation": { "compaction": { "rules": [{
                 "tool_calls": { "over": "1MB", "policy": "strip-responses" },
                 "summary": { "context": "Keep the decisions." },
@@ -376,14 +388,14 @@ fn a_rule_in_a_json_list_keeps_its_nested_values_whole() {
 fn a_table_assigned_to_a_listed_rule_keeps_its_other_fields() {
     let mut config = PartialCompactionConfig::default();
     config
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("rules:", r#"[{"reasoning": "strip", "keep_last": 3}]"#)
                 .unwrap(),
         )
         .unwrap();
 
     config
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "rules.0:",
                 r#"{"tool_calls": {"policy": "omit", "over": "1MB"}}"#,

@@ -72,8 +72,8 @@ Three traits make a new config type participate in the pipeline:
 tag = "JP Config: Layered Loading"
 content = """\
 Loading is staged. The base layer (files + env) is built once by \
-`jp_cli::load_base_partial`, then `ConfigPipeline` (in \
-`jp_cli::config_pipeline`) sandwiches the per-conversation layer and \
+`jp_cli::config_pipeline::load_base_partial`, then `ConfigPipeline` (in \
+the same module) sandwiches the per-conversation layer and \
 `--cfg` overrides on top. Command-specific CLI flags are applied last, \
 by each command's `apply_cli_config`.
 
@@ -112,6 +112,59 @@ controls the strategy: `replace` (default), `append_vec`, `preserve`, or a \
 custom merge function. When writing or reviewing code that touches a config \
 field, the merge strategy is part of the public contract — check the field \
 declaration before assuming.
+"""
+
+[[assistant.system_prompt_sections]]
+tag = "JP Config: Unknown Fields"
+content = """\
+A `#[derive(Config)]` type ignores an input key it has no field for, so a \
+configuration written for a newer JP loads in an older one. No type rejects \
+a key while it is parsed: what becomes of an unknown key is decided once, \
+after the layers have merged.
+
+- **Loaders report, the CLI decides.** `jp_config::util` (files), \
+  `PartialAppConfig::from_envs` (`JP_CFG_*`), \
+  `PartialAppConfig::assign_from` (`--cfg`), and the query editor's config \
+  block each append an `UnknownField` (path segments and source) per key. \
+  `ConfigPipeline::check_unknown_fields` passes them to \
+  `jp_config::unknown::check`, which applies `config.unknown_fields` as \
+  the files + env + `--cfg` layers set it: `default` (`error`, `notify`, \
+  or `ignore`; `notify` when unset) and `overrides`, a map from a path to \
+  one of those. A rejected key fails the load, a notified one is printed \
+  once per process by `UnknownFieldNotices`, and every key is logged at \
+  `warn`.
+- **A key is found in one of two ways.** A file is walked as a raw value \
+  against the `AppConfig` schema (`jp_config::strip::strip_unknown_fields`). \
+  An assignment records the key in the `UnknownKeys` that \
+  `AssignKeyValue::assign` is handed: the arm that matches no field \
+  returns `missing_key(&kv, unknown)`, and `unknown` is passed on to every \
+  nested `assign` and to the `try_*` helpers that read a whole table.
+- **The schema is the definition of "known".** A type with a hand-written \
+  `Deserialize` or `Schematic` impl has to describe every key it accepts, \
+  or the walk reports a valid key as unknown.
+- **Rejecting by default is a schema marker, not a parser setting.** \
+  `#[config(schema_deny_unknown_fields)]` records in the schema that a \
+  type rejects unknown keys, and `unknown::check` treats every path such a \
+  type sits at as an `error` override the user did not write. The most \
+  specific entry covering a key decides (longest path, then fewest `*`, \
+  then the user's own entry), so an override at least as long as the \
+  type's path relaxes it. Marked: `CommandPluginConfig`, \
+  `CommandPluginDefaultsConfig`, and `StdioConfig`. Mark a type only when \
+  a misspelled key would permit more than the user wrote.
+- **`assign_strict` is for a caller with no settings to apply.** It fails \
+  on the first unknown key, which is what `PartialAppConfig::unset` and \
+  tests want.
+- **`extends` and `loader` are file-only.** Both describe the file that \
+  declares them, so `PartialAppConfig::assign` fails on them with \
+  `file_only_key` instead of recording an unknown key, and no setting \
+  reduces `--cfg loader.reset=none` to a notice.
+- **`[config]` is load-time-only.** It is listed in `LOAD_TIME_ONLY`, a \
+  delta never carries it, and `partial_with_conversation` takes it from \
+  the base layer instead of from the conversation.
+- **Stored data is not held to the settings.** `jp_conversation::compat` \
+  strips a stored config's unknown keys with the same walk, and a stored \
+  compaction rejects a policy table holding a key that is not an option \
+  (`deserialize_rejecting_unknown_options`).
 """
 
 [[assistant.system_prompt_sections]]

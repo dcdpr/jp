@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt, delta_opt_partial},
     fill::{self, FillDefaults},
     internal::merge::vec_with_strategy,
@@ -73,11 +73,11 @@ impl PartialCompactionConfig {
 }
 
 impl AssignKeyValue for PartialCompactionConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("rules") => kv.try_vec_of_nested(self.rules.as_mut())?,
-            _ => return missing_key(&kv),
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("rules") => kv.try_vec_of_nested(self.rules.as_mut(), unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -288,21 +288,21 @@ impl FromStr for PartialCompactionRuleConfig {
 }
 
 impl AssignKeyValue for PartialCompactionRuleConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             // Through `RuleBound`'s deserializer, so a number means what it
             // means in a config file: `1` is a turn count and `-1` is refused,
             // while the string `"-1"` is still the last turn.
-            "keep_first" => self.keep_first = kv.try_some_value()?,
-            "keep_last" => self.keep_last = kv.try_some_value()?,
+            "keep_first" => self.keep_first = kv.try_some_value(unknown)?,
+            "keep_last" => self.keep_last = kv.try_some_value(unknown)?,
             // A table goes through `PolicySpec`'s deserializer, as in a config
             // file, and a string through its `FromStr`, which also reads the
             // `strip,over=1MB` shorthand.
-            "reasoning" => self.reasoning = kv.try_some_object_or_from_str()?,
-            "tool_calls" => self.tool_calls = kv.try_some_object_or_from_str()?,
-            _ if kv.p("summary") => self.summary.assign(kv)?,
-            _ => return missing_key(&kv),
+            "reasoning" => self.reasoning = kv.try_some_object_or_from_str(unknown)?,
+            "tool_calls" => self.tool_calls = kv.try_some_object_or_from_str(unknown)?,
+            _ if kv.p("summary") => self.summary.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -380,14 +380,14 @@ pub struct SummaryConfig {
 }
 
 impl AssignKeyValue for PartialSummaryConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "text" => self.text = kv.try_some_string()?,
-            _ if kv.p("model") => self.model.assign(kv)?,
+            _ if kv.p("model") => self.model.assign(kv, unknown)?,
             "instructions" => self.instructions = kv.try_some_string()?,
             "context" => self.context = kv.try_some_string()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

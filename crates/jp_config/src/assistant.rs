@@ -13,7 +13,7 @@ pub mod tool_choice;
 use schematic::{Config, ConfigError, TransformResult};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     assistant::{
         instructions::{InstructionsConfig, PartialInstructionsConfig},
         request::{PartialRequestConfig, RequestConfig},
@@ -95,15 +95,15 @@ pub struct AssistantConfig {
 }
 
 impl AssignKeyValue for PartialAssistantConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "name" => self.name = kv.try_some_string()?,
-            "system_prompt" => self.system_prompt = kv.try_some_object_or_from_str()?,
+            "system_prompt" => self.system_prompt = kv.try_some_object_or_from_str(unknown)?,
             // Ahead of `system_prompt`: an environment key separates segments
             // with `_`, so `system_prompt` would match `system_prompt_sections`.
             _ if kv.p("system_prompt_sections") => {
-                kv.try_vec_of_nested(self.system_prompt_sections.as_mut())?;
+                kv.try_vec_of_nested(self.system_prompt_sections.as_mut(), unknown)?;
             }
             // Nested keys (`system_prompt.value`, `.strategy`, `.separator`,
             // `.discard_when_merged`, `.dedup`) address the merge metadata, so
@@ -114,12 +114,14 @@ impl AssignKeyValue for PartialAssistantConfig {
                 .get_or_insert_with(|| {
                     PartialMergeableString::Merged(PartialMergedString::default())
                 })
-                .assign(kv)?,
-            _ if kv.p("instructions") => kv.try_vec_of_nested(self.instructions.as_mut())?,
+                .assign(kv, unknown)?,
+            _ if kv.p("instructions") => {
+                kv.try_vec_of_nested(self.instructions.as_mut(), unknown)?;
+            }
             "tool_choice" => self.tool_choice = kv.try_some_from_str()?,
-            _ if kv.p("model") => self.model.assign(kv)?,
-            _ if kv.p("request") => self.request.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("model") => self.model.assign(kv, unknown)?,
+            _ if kv.p("request") => self.request.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

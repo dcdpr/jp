@@ -9,6 +9,12 @@ expression: v
     "extends": [
       "config.d/**/*"
     ],
+    "config": {
+      "unknown_fields": {
+        "default": "notify",
+        "overrides": {}
+      }
+    },
     "assistant": {
       "system_prompt": "You are a helpful assistant.",
       "system_prompt_sections": {

@@ -45,13 +45,16 @@ pub mod fs;
 pub(crate) mod internal;
 pub mod interrupt;
 pub mod loader;
+pub mod meta;
 pub mod model;
 mod partial;
 pub mod plugins;
 pub mod providers;
+pub mod strip;
 pub mod style;
 pub mod template;
 pub mod types;
+pub mod unknown;
 pub mod user;
 pub mod util; // TODO: Rename
 pub(crate) mod validate;
@@ -73,7 +76,10 @@ use serde_json::Value;
 pub use validate::Validator;
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key, type_error},
+    assignment::{
+        AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, file_only_key, missing_key,
+        type_error,
+    },
     assistant::{AssistantConfig, PartialAssistantConfig},
     conversation::{ConversationConfig, PartialConversationConfig},
     delta::{delta_opt_mergeable_vec, path as delta_path},
@@ -81,12 +87,14 @@ use crate::{
     internal::merge::vec_with_strategy,
     interrupt::{InterruptConfig, PartialInterruptConfig},
     loader::{LoaderConfig, PartialLoaderConfig},
+    meta::{MetaConfig, PartialMetaConfig},
     partial::partial_opt,
     plugins::{PartialPluginsConfig, PluginsConfig},
     providers::{PartialProviderConfig, ProviderConfig},
     style::{PartialStyleConfig, StyleConfig},
     template::{PartialTemplateConfig, TemplateConfig},
     types::{extending_path::ExtendingRelativePath, vec::MergeableVec},
+    unknown::{Source, UnknownField},
     user::{PartialUserConfig, UserConfig},
 };
 
@@ -159,6 +167,13 @@ pub struct AppConfig {
     #[setting(nested)]
     pub loader: LoaderConfig,
 
+    /// Settings for how JP reads its configuration.
+    ///
+    /// Decides whether a key JP does not know is ignored with a warning or
+    /// refused.
+    #[setting(nested)]
+    pub config: MetaConfig,
+
     /// Assistant configuration.
     ///
     /// The assistant is the component that takes user input, and uses an LLM to
@@ -230,10 +245,10 @@ pub struct AppConfig {
 }
 
 impl AssignKeyValue for PartialAppConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
             // Root-level JSON object: merge each top-level key individually.
-            "" => return kv.try_merge_object(self),
+            "" => return kv.try_merge_object(self, unknown),
             "inherit" => self.inherit = kv.try_some_bool()?,
             _ if kv.p("config_load_paths") => {
                 let parser = |kv: KvAssignment| match kv.value.clone().into_value() {
@@ -241,18 +256,32 @@ impl AssignKeyValue for PartialAppConfig {
                     _ => type_error(kv.key(), &kv.value, &["string"]).map_err(Into::into),
                 };
 
-                kv.try_some_mergeable_vec(&mut self.config_load_paths, parser, vec_with_strategy)?;
+                kv.try_some_mergeable_vec(
+                    &mut self.config_load_paths,
+                    parser,
+                    vec_with_strategy,
+                    unknown,
+                )?;
             }
-            _ if kv.p("assistant") => self.assistant.assign(kv)?,
-            _ if kv.p("conversation") => self.conversation.assign(kv)?,
-            _ if kv.p("style") => self.style.assign(kv)?,
-            _ if kv.p("interrupt") => self.interrupt.assign(kv)?,
-            _ if kv.p("editor") => self.editor.assign(kv)?,
-            _ if kv.p("template") => self.template.assign(kv)?,
-            _ if kv.p("providers") => self.providers.assign(kv)?,
-            _ if kv.p("plugins") => self.plugins.assign(kv)?,
-            _ if kv.p("user") => self.user.assign(kv)?,
-            _ => return missing_key(&kv),
+            // After `config_load_paths`: an environment variable delimits its
+            // key with `_`, so `config` is a prefix of that name too.
+            _ if kv.p("config") => self.config.assign(kv, unknown)?,
+            _ if kv.p("assistant") => self.assistant.assign(kv, unknown)?,
+            _ if kv.p("conversation") => self.conversation.assign(kv, unknown)?,
+            _ if kv.p("style") => self.style.assign(kv, unknown)?,
+            _ if kv.p("interrupt") => self.interrupt.assign(kv, unknown)?,
+            _ if kv.p("editor") => self.editor.assign(kv, unknown)?,
+            _ if kv.p("template") => self.template.assign(kv, unknown)?,
+            _ if kv.p("providers") => self.providers.assign(kv, unknown)?,
+            _ if kv.p("plugins") => self.plugins.assign(kv, unknown)?,
+            _ if kv.p("user") => self.user.assign(kv, unknown)?,
+            // Both describe the file that declares them, and are acted on
+            // while that file loads ([RFD 038]). An assignment has no file, so
+            // the value would be set where nothing reads it.
+            //
+            // [RFD 038]: https://jp.computer/rfd/038
+            _ if kv.p("extends") || kv.p("loader") => return file_only_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -262,10 +291,11 @@ impl AssignKeyValue for PartialAppConfig {
 impl PartialConfigDelta for PartialAppConfig {
     fn delta(&self, next: Self) -> Self {
         Self {
-            // See `delta::LOAD_TIME_ONLY` for why these three are dropped.
+            // See `delta::LOAD_TIME_ONLY` for why these are dropped.
             extends: None,
             inherit: None,
             loader: PartialLoaderConfig::default(),
+            config: PartialMetaConfig::default(),
 
             config_load_paths: delta_opt_mergeable_vec(
                 self.config_load_paths.as_ref(),
@@ -290,6 +320,7 @@ impl PartialConfigDelta for PartialAppConfig {
             extends: None,
             inherit: None,
             loader: PartialLoaderConfig::default(),
+            config: PartialMetaConfig::default(),
 
             config_load_paths: delta_opt_mergeable_vec(
                 self.config_load_paths.as_ref(),
@@ -344,6 +375,7 @@ impl FillDefaults for PartialAppConfig {
             config_load_paths: self.config_load_paths.or(defaults.config_load_paths),
             extends: self.extends.or(defaults.extends),
             loader: self.loader.fill_from(defaults.loader),
+            config: self.config.fill_from(defaults.config),
             assistant: self.assistant.fill_from(defaults.assistant),
             conversation: self.conversation.fill_from(defaults.conversation),
             style: self.style.fill_from(defaults.style),
@@ -369,6 +401,7 @@ impl ToPartial for AppConfig {
             ),
             extends: partial_opt(&self.extends, defaults.extends),
             loader: self.loader.to_partial(),
+            config: self.config.to_partial(),
             assistant: self.assistant.to_partial(),
             conversation: self.conversation.to_partial(),
             style: self.style.to_partial(),
@@ -750,7 +783,35 @@ impl PartialAppConfig {
     ///
     /// Returns an error if `path` does not name a field.
     pub fn unset(&mut self, path: &str) -> Result<(), BoxedError> {
-        self.assign(KvAssignment::unset(path))
+        self.assign_strict(KvAssignment::unset(path))
+    }
+
+    /// Assign a key-value pair written in `source`.
+    ///
+    /// A key no field accepts is skipped, and appended to `unknown` for the
+    /// caller to pass to [`unknown::check`].
+    /// Everything else the pair names is assigned.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a value is not valid for its field, or if the pair
+    /// names `extends` or `loader`, which only a config file can set.
+    /// The fields assigned before the invalid one keep their new values.
+    pub fn assign_from(
+        &mut self,
+        kv: KvAssignment,
+        source: &Source,
+        unknown: &mut Vec<UnknownField>,
+    ) -> Result<(), BoxedError> {
+        let mut keys = UnknownKeys::default();
+        self.assign(kv, &mut keys)?;
+
+        unknown.extend(
+            keys.into_iter()
+                .map(|key| UnknownField::from_key(key, source.clone())),
+        );
+
+        Ok(())
     }
 
     /// Create a new partial configuration from environment variables.
@@ -761,24 +822,30 @@ impl PartialAppConfig {
     /// `JP_CFG_STYLE_MARKDOWN_THEME`), so more specific keys override broader
     /// table assignments.
     ///
+    /// A variable naming a key no field accepts is skipped and appended to
+    /// `unknown`; see [`Self::assign_from`].
+    ///
     /// # Errors
     ///
-    /// Returns an error if the value of an environment variable is not a valid
-    /// for the given field.
-    pub fn from_envs() -> Result<Self, BoxedError> {
+    /// Returns an error if the value of an environment variable is not valid
+    /// for the given field, or if a variable names `extends` or `loader`, which
+    /// only a config file can set.
+    pub fn from_envs(unknown: &mut Vec<UnknownField>) -> Result<Self, BoxedError> {
         let mut partial = Self::empty();
 
         let mut envs: Vec<_> = std::env::vars_os()
             .filter_map(|(k, v)| k.into_string().ok().map(|k| (k, v)))
             .filter_map(|(k, v)| v.into_string().ok().map(|v| (k, v)))
-            .filter_map(|(k, v)| k.strip_prefix(ENV_PREFIX).map(|k| (k.to_owned(), v)))
-            .map(|(k, v)| (k.to_ascii_lowercase(), v))
+            .filter_map(|(k, v)| {
+                let key = k.strip_prefix(ENV_PREFIX)?.to_ascii_lowercase();
+                Some((key, k, v))
+            })
             .collect();
         envs.sort();
 
-        for (key, value) in envs {
+        for (key, name, value) in envs {
             let assignment = KvAssignment::try_from_env(&key, &value)?;
-            partial.assign(assignment)?;
+            partial.assign_from(assignment, &Source::Env(name), unknown)?;
         }
 
         Ok(partial)

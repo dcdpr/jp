@@ -5,7 +5,7 @@ pub mod generate;
 use schematic::Config;
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     conversation::title::generate::{GenerateConfig, PartialGenerateConfig},
     delta::{PartialConfigDelta, delta_opt, path},
     fill::FillDefaults,
@@ -37,12 +37,12 @@ pub struct TitleConfig {
 }
 
 impl AssignKeyValue for PartialTitleConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "from_heading" => self.from_heading = kv.try_some_bool()?,
-            _ if kv.p("generate") => self.generate.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("generate") => self.generate.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

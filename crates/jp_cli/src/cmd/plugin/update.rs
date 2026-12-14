@@ -16,7 +16,7 @@ use super::{
     discovery::{self, LocalPlugin, Location},
     install, registry,
 };
-use crate::{KeyValueOrPath, cli::CommandArgs, cmd, load_user_global_partial};
+use crate::{KeyValueOrPath, cli::CommandArgs, cmd, config_pipeline::load_user_global_partial};
 
 /// Refresh the plugin registry, and update the plugins JP installed.
 #[derive(Debug)]
@@ -47,7 +47,7 @@ impl Update {
 
         // Outside any workspace, a pin comes from the user-global configuration
         // with `--cfg` on top.
-        let config = load_user_global_partial(cfg)?;
+        let config = load_user_global_partial(cfg, printer)?;
         let mut approvals = ApprovalStore::load();
         let mut current = true;
         let mut failed = Vec::new();

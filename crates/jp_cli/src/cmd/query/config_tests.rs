@@ -119,7 +119,7 @@ fn build_query_config(
     query: &Query,
     handle: Option<&ConversationHandle>,
 ) -> AppConfig {
-    let pipeline = ConfigPipeline::new(cfg_args, Some(workspace), None, || Ok(base)).unwrap();
+    let pipeline = ConfigPipeline::new(cfg_args, Some(workspace), None, |_| Ok(base)).unwrap();
 
     let conversation_partial = handle
         .map(|handle| conversation_config(workspace, PartialAppConfig::default(), handle).unwrap());
@@ -1124,7 +1124,7 @@ fn resolve_config_keeps_a_cleared_conversation_field_across_invocations() {
         ..
     } = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
+        |_| Ok(base.to_partial()),
         &cli.globals.config,
         &mut workspace,
         None,
@@ -1149,7 +1149,7 @@ fn resolve_config_keeps_a_cleared_conversation_field_across_invocations() {
         ..
     } = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
+        |_| Ok(base.to_partial()),
         &cli.globals.config,
         &mut workspace,
         None,
@@ -1198,7 +1198,7 @@ fn second_plain_query_delta(base: &PartialAppConfig) -> Option<ApplyDelta> {
             ..
         } = resolve_config(
             cli.command,
-            || Ok(base.clone()),
+            |_| Ok(base.clone()),
             &cli.globals.config,
             &mut workspace,
             None,

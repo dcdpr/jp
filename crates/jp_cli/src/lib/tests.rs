@@ -103,7 +103,7 @@ fn build_cfg(
     overrides: &[KeyValueOrPath],
     workspace: Option<&Workspace>,
 ) -> Result<PartialAppConfig> {
-    let pipeline = config_pipeline::ConfigPipeline::new(overrides, workspace, None, || Ok(base))?;
+    let pipeline = config_pipeline::ConfigPipeline::new(overrides, workspace, None, |_| Ok(base))?;
     pipeline.partial_without_conversation()
 }
 
@@ -1033,7 +1033,7 @@ fn resolve_config_consumes_default_id() {
     let cli = Cli::try_parse_from(["jp", "conversation", "ls"]).unwrap();
     let Resolved { config, .. } = resolve_config(
         cli.command,
-        || Ok(base),
+        |_| Ok(base),
         &cli.globals.config,
         &mut workspace,
         None,
@@ -1091,7 +1091,7 @@ fn resolve_config_applies_the_compact_model_flag() {
     .unwrap();
     let Resolved { config, .. } = resolve_config(
         cli.command,
-        || Ok(base),
+        |_| Ok(base),
         &cli.globals.config,
         &mut workspace,
         None,
@@ -1132,7 +1132,7 @@ fn resolve_config_rejects_a_cleared_model_without_changing_the_conversation() {
 
     let error = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
+        |_| Ok(base.to_partial()),
         &cli.globals.config,
         &mut workspace,
         None,
@@ -1223,7 +1223,7 @@ fn resolve_config_reset_skips_broken_conversation_config() {
     // Without a reset point, the conversation layer is resolved and fails.
     let result = resolve_config(
         parse().command,
-        || Ok(base_config.to_partial()),
+        |_| Ok(base_config.to_partial()),
         &[],
         &mut workspace,
         None,
@@ -1240,7 +1240,7 @@ fn resolve_config_reset_skips_broken_conversation_config() {
         ..
     } = resolve_config(
         parse().command,
-        || Ok(base_config.to_partial()),
+        |_| Ok(base_config.to_partial()),
         &[
             KeyValueOrPath::Keyword(CfgKeyword::None),
             kv("assistant.model.id=openai/fresh-model"),
@@ -1285,7 +1285,7 @@ fn resolve_config_reset_workspace_layer_contains_resolved_model_ids() {
     let cli = Cli::try_parse_from(["jp", "conversation", "ls"]).unwrap();
     let Resolved { config_reset, .. } = resolve_config(
         cli.command,
-        || Ok(base),
+        |_| Ok(base),
         &[KeyValueOrPath::Keyword(CfgKeyword::Workspace)],
         &mut workspace,
         None,
@@ -1332,7 +1332,7 @@ fn resolve_config_reset_post_layer_contains_resolved_model_ids() {
     let cli = Cli::try_parse_from(["jp", "conversation", "ls"]).unwrap();
     let Resolved { config_reset, .. } = resolve_config(
         cli.command,
-        || unreachable!("NONE skips implicit loading"),
+        |_| unreachable!("NONE skips implicit loading"),
         &[
             KeyValueOrPath::Keyword(CfgKeyword::None),
             kv("providers.llm.aliases.fast=openai/gpt-4"),

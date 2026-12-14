@@ -15,7 +15,7 @@ fn build_assigned(assignments: &[&str]) -> Result<crate::AppConfig, String> {
     let mut partial = PartialAppConfig::new_test();
     for assignment in assignments {
         partial
-            .assign(assignment.parse::<KvAssignment>().unwrap())
+            .assign_strict(assignment.parse::<KvAssignment>().unwrap())
             .unwrap();
     }
     build(partial).map_err(|error| error.to_string())
@@ -1079,7 +1079,7 @@ fn unattended_is_accepted_from_the_command_line() {
     let mut p = PartialToolsConfig::default_values(&()).unwrap().unwrap();
 
     let kv = KvAssignment::try_from_cli("my_tool.run", "unattended").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(p.tools.get("my_tool").unwrap().run, Some(RunMode::Allow));
 }
@@ -1090,12 +1090,12 @@ fn test_enable_assign_kv() {
 
     // Assign via string "true" (bool shorthand fills both fields).
     let kv = KvAssignment::try_from_cli("enable", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.enable, Some(PartialEnableConfig::ON));
 
     // Assign via legacy string "explicit".
     let kv = KvAssignment::try_from_cli("enable", "explicit").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.enable,
         Some(PartialEnableConfig {
@@ -1106,12 +1106,12 @@ fn test_enable_assign_kv() {
 
     // Assign via JSON bool.
     let kv = KvAssignment::try_from_cli("enable:", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.enable, Some(PartialEnableConfig::OFF));
 
     // Nested assignment of a single subfield preserves the other field.
     let kv = KvAssignment::try_from_cli("enable.allow_toggle", "if_named").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.enable,
         Some(PartialEnableConfig {
@@ -1121,7 +1121,7 @@ fn test_enable_assign_kv() {
     );
 
     let kv = KvAssignment::try_from_cli("enable.state", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.enable,
         Some(PartialEnableConfig {
@@ -1145,7 +1145,7 @@ fn test_tools_config() {
     });
 
     let kv = KvAssignment::try_from_cli("cargo_check.enable", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(
         p.tools,
@@ -1160,7 +1160,7 @@ fn test_tools_config() {
     );
 
     let kv = KvAssignment::try_from_cli("foo:", r#"{"source":"builtin"}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.tools,
         MergeableMap::from(IndexMap::<_, _>::from_iter(vec![
@@ -1204,7 +1204,7 @@ fn tools_map_accepts_a_replace_strategy() {
         r#"{"value":{"my_tool":{"source":"builtin"}},"strategy":"replace"}"#,
     )
     .unwrap();
-    from_cli.assign(kv).unwrap();
+    from_cli.assign_strict(kv).unwrap();
 
     for (source, config) in [("toml", &from_toml), ("cfg", &from_cli)] {
         assert!(
@@ -1250,7 +1250,7 @@ fn a_map_strategy_means_the_same_through_cfg_as_through_toml() {
         r#"{"value":{"profile":"release"},"strategy":"replace"}"#,
     )
     .unwrap();
-    from_cli.assign(kv).unwrap();
+    from_cli.assign_strict(kv).unwrap();
 
     for (source, config) in [("toml", &from_toml), ("cfg", &from_cli)] {
         let options = &config.tools["cargo_check"].options;
@@ -1299,7 +1299,7 @@ fn a_delta_dropping_a_nested_tool_option_folds_back_without_it() {
     let mut with_unsets = prev.clone();
     for path in &unsets {
         with_unsets
-            .assign(KvAssignment::unset(path))
+            .assign_strict(KvAssignment::unset(path))
             .expect("a reported path is a field");
     }
     with_unsets.merge(&(), delta).unwrap();
@@ -1330,7 +1330,7 @@ fn a_parameter_field_is_assignable_by_path() {
 
     let mut assign = |key: &str, value: &str| {
         let kv = KvAssignment::try_from_cli(key, value).unwrap();
-        config.assign(kv).unwrap();
+        config.assign_strict(kv).unwrap();
     };
 
     assign("cargo_check.parameters.cmd.type", "string");
@@ -1364,7 +1364,7 @@ fn a_parameter_field_is_assignable_by_path() {
 
     // A clear takes the field it names, leaving the parameter holding it.
     config
-        .assign(KvAssignment::unset("cargo_check.parameters.cmd.enum"))
+        .assign_strict(KvAssignment::unset("cargo_check.parameters.cmd.enum"))
         .unwrap();
 
     let parameters = &config.tools["cargo_check"].parameters;
@@ -1424,7 +1424,7 @@ fn test_tool_config_command() {
     assert!(p.command.is_none());
 
     let kv = KvAssignment::try_from_cli("command", "cargo check").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.command,
         Some(PartialCommandConfigOrString::String(
@@ -1444,7 +1444,7 @@ fn test_tool_config_command() {
         r#"{"program":"cargo","args":["check", "--verbose"],"shell":true}"#,
     )
     .unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.command,
         Some(PartialCommandConfigOrString::Config(PartialCommandConfig {
@@ -1529,7 +1529,7 @@ fn test_tool_config_json_merge_preserves_existing_fields() {
 
     // Override only enable and run via a JSON object.
     let kv = KvAssignment::try_from_cli("my_tool:", r#"{"enable":true,"run":"allow"}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let tool = p.tools.get("my_tool").unwrap();
     assert_eq!(tool.enable, Some(PartialEnableConfig::ON));
@@ -1558,7 +1558,7 @@ fn test_tool_config_json_merge_null_clears_field() {
 
     // null clears enable and run; source and summary survive.
     let kv = KvAssignment::try_from_cli("t:", r#"{"enable":null,"run":null}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let tool = p.tools.get("t").unwrap();
     assert_eq!(tool.enable, None);
@@ -1580,7 +1580,7 @@ fn test_tool_config_json_merge_nested_object() {
     // Nested object for style is forwarded to DisplayStyleConfig::assign.
     let kv =
         KvAssignment::try_from_cli("t:", r#"{"enable":true,"style":{"hidden":true}}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let tool = p.tools.get("t").unwrap();
     assert_eq!(tool.enable, Some(PartialEnableConfig::ON));
@@ -1596,7 +1596,7 @@ fn test_tool_config_json_merge_unknown_key_errors() {
     p.tools.insert("t".to_owned(), PartialToolConfig::default());
 
     let kv = KvAssignment::try_from_cli("t:", r#"{"bogus":"val"}"#).unwrap();
-    let err = p.assign(kv).unwrap_err().to_string();
+    let err = p.assign_strict(kv).unwrap_err().to_string();
     assert!(err.contains("bogus"), "expected 'bogus' in error: {err}");
 }
 
@@ -1781,7 +1781,7 @@ fn test_tool_source_command_plugin_roundtrip() {
 fn test_tool_options_assign_flat() {
     let mut p = PartialToolConfig::default();
     let kv = KvAssignment::try_from_cli("options.verbose", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.options["verbose"], JsonValue(json!("true")));
 }
 
@@ -1789,7 +1789,7 @@ fn test_tool_options_assign_flat() {
 fn test_tool_options_assign_nested() {
     let mut p = PartialToolConfig::default();
     let kv = KvAssignment::try_from_cli("options.web.port", "3000").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.options["web"], JsonValue(json!({"port": "3000"})));
 }
 
@@ -1799,7 +1799,7 @@ fn test_tool_options_assign_preserves_siblings() {
     p.options.insert("debug".to_owned(), JsonValue(json!(true)));
 
     let kv = KvAssignment::try_from_cli("options.verbose", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(p.options["debug"], JsonValue(json!(true)));
     assert_eq!(p.options["verbose"], JsonValue(json!("true")));
@@ -2060,15 +2060,47 @@ fn fan_out_concurrency_of_zero_reads_as_unbounded() {
     );
 }
 
+/// A key the table has no field for is ignored when it is deserialized, and
+/// found by the schema walk a loader runs over the same value.
 #[test]
-fn fan_out_rejects_an_unknown_field() {
-    let err = serde_json::from_value::<PartialFanOutConfig>(json!({ "mode": "sequential" }))
-        .expect_err("an unknown field is rejected");
+fn fan_out_ignores_an_unknown_field_and_the_schema_walk_reports_it() {
+    let partial: PartialFanOutConfig =
+        serde_json::from_value(json!({ "concurrency": 2, "mode": "sequential" })).expect("parses");
 
-    assert!(
-        err.to_string().contains("unknown field `mode`"),
-        "unexpected error: {err}"
-    );
+    assert_eq!(partial, PartialFanOutConfig {
+        enabled: None,
+        concurrency: Some(2),
+        on_error: None,
+    });
+
+    let unknown = crate::unknown::unknown_keys(&json!({
+        "conversation": {
+            "tools": { "bash": { "fan_out": { "concurrency": 2, "mode": "sequential" } } }
+        }
+    }));
+    let paths: Vec<_> = unknown.iter().map(|key| key.join(".")).collect();
+
+    assert_eq!(paths, ["conversation.tools.bash.fan_out.mode"]);
+}
+
+#[test]
+fn enable_ignores_an_unknown_field_and_the_schema_walk_reports_it() {
+    let partial: PartialEnableConfig =
+        serde_json::from_value(json!({ "state": true, "alow_toggle": "never" })).expect("parses");
+
+    assert_eq!(partial, PartialEnableConfig {
+        state: Some(true),
+        allow_toggle: None,
+    });
+
+    let unknown = crate::unknown::unknown_keys(&json!({
+        "conversation": {
+            "tools": { "bash": { "enable": { "state": true, "alow_toggle": "never" } } }
+        }
+    }));
+    let paths: Vec<_> = unknown.iter().map(|key| key.join(".")).collect();
+
+    assert_eq!(paths, ["conversation.tools.bash.enable.alow_toggle"]);
 }
 
 #[test]
@@ -2156,13 +2188,13 @@ fn fan_out_assign_kv_accepts_the_shorthand_and_the_subfields() {
 
     let mut tool = PartialToolConfig::default();
 
-    tool.assign(KvAssignment::try_from_cli("fan_out", "true").expect("parses"))
+    tool.assign_strict(KvAssignment::try_from_cli("fan_out", "true").expect("parses"))
         .expect("assigns");
     assert_eq!(tool.fan_out, Some(PartialFanOutConfig::ON));
 
-    tool.assign(KvAssignment::try_from_cli("fan_out.concurrency", "4").expect("parses"))
+    tool.assign_strict(KvAssignment::try_from_cli("fan_out.concurrency", "4").expect("parses"))
         .expect("assigns");
-    tool.assign(KvAssignment::try_from_cli("fan_out.on_error", "stop").expect("parses"))
+    tool.assign_strict(KvAssignment::try_from_cli("fan_out.on_error", "stop").expect("parses"))
         .expect("assigns");
 
     assert_eq!(

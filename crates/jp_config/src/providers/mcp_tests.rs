@@ -56,7 +56,7 @@ fn assign_startup_timeout_via_cli() {
     assert_eq!(p.startup_timeout_secs, None);
 
     let kv = KvAssignment::try_from_cli("startup_timeout_secs", "300").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.startup_timeout_secs, Some(300));
 }
 
@@ -98,10 +98,10 @@ fn assign_optional_flag_via_cli() {
     assert_eq!(p.optional, None);
 
     let kv = KvAssignment::try_from_cli("optional", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.optional, Some(true));
 
     let kv = KvAssignment::try_from_cli("optional", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.optional, Some(false));
 }

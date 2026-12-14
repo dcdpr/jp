@@ -936,7 +936,7 @@ fn every_number_the_schema_advertises_is_assignable() {
         }
 
         for (form, kv) in forms {
-            if let Err(error) = PartialAppConfig::empty().assign(kv) {
+            if let Err(error) = PartialAppConfig::empty().assign_strict(kv) {
                 failures.push(format!(
                     "{} = {} ({form} form)\n    error: {error:?}",
                     probe.path, probe.value

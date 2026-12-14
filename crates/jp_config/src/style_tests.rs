@@ -39,10 +39,10 @@ fn code_links_can_be_set_to_a_boolean_with_cfg() {
     let mut partial = PartialAppConfig::default();
 
     partial
-        .assign(KvAssignment::try_from_cli("style.code.file_link", "false").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("style.code.file_link", "false").unwrap())
         .unwrap();
     partial
-        .assign(KvAssignment::try_from_cli("style.code.copy_link:", "true").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("style.code.copy_link:", "true").unwrap())
         .unwrap();
 
     assert_eq!(partial.style.code.file_link, Some(LinkStyle::Off));
@@ -55,7 +55,7 @@ fn code_links_can_be_set_to_a_boolean_from_the_environment() {
     let mut partial = PartialAppConfig::default();
 
     partial
-        .assign(KvAssignment::try_from_env("style_code_file_link", "false").unwrap())
+        .assign_strict(KvAssignment::try_from_env("style_code_file_link", "false").unwrap())
         .unwrap();
 
     assert_eq!(partial.style.code.file_link, Some(LinkStyle::Off));
@@ -146,7 +146,7 @@ fn sanitize_can_be_set_with_cfg() {
     let mut partial = PartialAppConfig::default();
 
     partial
-        .assign(KvAssignment::try_from_cli("style.sanitize", "off").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("style.sanitize", "off").unwrap())
         .unwrap();
 
     assert_eq!(partial.style.sanitize, Some(Sanitization::Off));
@@ -159,12 +159,12 @@ fn sanitize_can_be_set_to_a_boolean_with_cfg() {
     let mut partial = PartialAppConfig::default();
 
     partial
-        .assign(KvAssignment::try_from_cli("style.sanitize", "false").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("style.sanitize", "false").unwrap())
         .unwrap();
     assert_eq!(partial.style.sanitize, Some(Sanitization::Off));
 
     partial
-        .assign(KvAssignment::try_from_cli("style.sanitize:", "true").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("style.sanitize:", "true").unwrap())
         .unwrap();
     assert_eq!(partial.style.sanitize, Some(Sanitization::Strip));
 }
@@ -175,7 +175,7 @@ fn sanitize_can_be_set_to_a_boolean_from_the_environment() {
     let mut partial = PartialAppConfig::default();
 
     partial
-        .assign(KvAssignment::try_from_env("style_sanitize", "false").unwrap())
+        .assign_strict(KvAssignment::try_from_env("style_sanitize", "false").unwrap())
         .unwrap();
 
     assert_eq!(partial.style.sanitize, Some(Sanitization::Off));
@@ -185,7 +185,8 @@ fn sanitize_can_be_set_to_a_boolean_from_the_environment() {
 fn sanitize_refuses_an_unknown_value_from_cfg() {
     let mut partial = PartialAppConfig::default();
 
-    let result = partial.assign(KvAssignment::try_from_cli("style.sanitize", "none").unwrap());
+    let result =
+        partial.assign_strict(KvAssignment::try_from_cli("style.sanitize", "none").unwrap());
 
     assert!(result.is_err());
     assert_eq!(partial.style.sanitize, None);
@@ -235,7 +236,7 @@ fn markdown_display_is_assigned_from_the_command_line_and_from_toml() {
     let mut partial = PartialAppConfig::default();
 
     let kv = KvAssignment::try_from_cli("style.markdown.display", "source").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
     assert_eq!(
         partial.style.markdown.display,
         Some(MarkdownDisplay::Source)
@@ -260,7 +261,7 @@ fn markdown_display_rejects_an_unknown_value() {
 
     let kv = KvAssignment::try_from_cli("style.markdown.display", "pretty").unwrap();
 
-    assert!(partial.assign(kv).is_err());
+    assert!(partial.assign_strict(kv).is_err());
     assert_eq!(partial.style.markdown.display, None);
 }
 
@@ -269,14 +270,14 @@ fn test_markdown_elements_math_assign_and_toml() {
     let mut partial = PartialAppConfig::default();
 
     let kv = KvAssignment::try_from_cli("style.markdown.elements.math.fg", "yellow").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
     assert_eq!(
         partial.style.markdown.elements.math.fg,
         Some(Color::Ansi256(3).into())
     );
 
     let kv = KvAssignment::try_from_cli("style.markdown.elements.math.bg", "236").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
     assert_eq!(
         partial.style.markdown.elements.math.bg,
         Some(Color::Ansi256(236).into())
@@ -308,16 +309,22 @@ fn test_markdown_elements_math_assign_and_toml() {
 }
 
 #[test]
-fn the_removed_inline_code_background_key_is_rejected() {
+fn the_removed_inline_code_background_key_is_unknown() {
     // `style.inline_code.background` was replaced by
     // `style.markdown.elements.inline_code.bg`. Only stored conversations still
     // carry the old key, and those are migrated when they are read.
     let kv = KvAssignment::try_from_cli("style.inline_code.background", "240").unwrap();
-    assert!(PartialAppConfig::default().assign(kv).is_err());
+    assert!(PartialAppConfig::default().assign_strict(kv).is_err());
 
     let toml = r"
         [style.inline_code]
         background = 240
     ";
-    assert!(toml::from_str::<PartialAppConfig>(toml).is_err());
+    let partial = toml::from_str::<PartialAppConfig>(toml).unwrap();
+    assert_eq!(partial, PartialAppConfig::default());
+
+    let unknown = crate::unknown::unknown_keys(&toml::from_str(toml).unwrap());
+    let paths: Vec<_> = unknown.iter().map(|key| key.join(".")).collect();
+
+    assert_eq!(paths, ["style.inline_code"]);
 }

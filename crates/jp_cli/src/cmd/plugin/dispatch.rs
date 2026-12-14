@@ -25,6 +25,7 @@ use jp_config::{
     AppConfig,
     interrupt::{StreamingInterruptAction, ToolInterruptAction},
     plugins::PluginsConfig,
+    unknown::UnknownField,
     util::{build, list_configs_in_load_path},
 };
 use jp_conversation::{ConversationId, ConversationStream, EventId, event::ChatRequest};
@@ -80,7 +81,10 @@ use crate::{
         },
         last_request_id, resolve_new_title, turn_answer, turn_structured_data,
     },
-    config_pipeline::{ConfigPipeline, build_partial_over, config_search_roots},
+    config_pipeline::{
+        ConfigPipeline, build_partial_over, check_unknown_fields, config_search_roots,
+        load_base_partial,
+    },
     ctx::McpServerScope,
     editor::{draft_query_text, draft_revision, report_editor_failure},
     output::background_notice_sink,
@@ -355,20 +359,40 @@ fn config_value(config: &AppConfig) -> Result<Value, String> {
         .map_err(|e| format!("failed to serialize config: {e}"))
 }
 
+/// Name on stderr the configuration keys a read on a plugin's behalf ignored,
+/// or refuse the read when `config.unknown_fields` rejects one.
+///
+/// A key is named once per run: the run named the keys of its own configuration
+/// when it started, and a host that stays up reads the configuration again for
+/// every request.
+fn notify_unknown_fields(
+    ctx: &Ctx,
+    checked: crate::Result<Vec<UnknownField>>,
+) -> Result<(), String> {
+    let fields = checked.map_err(|error| error_chain(&error))?;
+    ctx.unknown_field_notices.notify(&ctx.printer, &fields);
+
+    Ok(())
+}
+
 /// Read the configuration again, the way this run read it at startup.
 ///
 /// The files layer (every config file and its `extends` chain, plus the
 /// environment) is read from disk, and `overrides` is the invocation's `--cfg`
 /// list.
 /// No conversation layer: a plugin run has no conversation to take one from.
+///
+/// Returns the configuration, and the keys it ignored that the user is to be
+/// notified about.
+/// A key that `config.unknown_fields` rejects fails the read.
 fn reload_config(
     overrides: &[KeyValueOrPath],
     workspace: &Workspace,
     fs: Option<&FsStorageBackend>,
     cwd: &Utf8Path,
-) -> Result<Value, String> {
-    let pipeline = ConfigPipeline::new(overrides, Some(workspace), fs, || {
-        crate::load_base_partial(fs, cwd.to_owned())
+) -> Result<(Value, Vec<UnknownField>), String> {
+    let pipeline = ConfigPipeline::new(overrides, Some(workspace), fs, |unknown| {
+        load_base_partial(fs, cwd.to_owned(), unknown)
     })
     .map_err(|error| {
         format!(
@@ -376,6 +400,10 @@ fn reload_config(
             error_chain(&error)
         )
     })?;
+
+    let unknown = pipeline
+        .check_unknown_fields()
+        .map_err(|error| error_chain(&error))?;
 
     let mut partial = pipeline.partial_without_conversation().map_err(|error| {
         format!(
@@ -395,7 +423,7 @@ fn reload_config(
         )
     })?;
 
-    config_value(&config)
+    Ok((config_value(&config)?, unknown))
 }
 
 /// Run a plugin binary, handling the full protocol lifecycle.
@@ -915,7 +943,8 @@ async fn message_loop(
                 // in place, so a file saved halfway through an edit costs the
                 // plugin one error rather than every read until it is fixed.
                 let response = match reloaded {
-                    Ok(fresh) => {
+                    Ok((fresh, unknown)) => {
+                        ctx.unknown_field_notices.notify(&ctx.printer, &unknown);
                         *config_json = fresh;
                         handle_read_config(config_json, request.path, request.id)
                     }
@@ -1384,13 +1413,17 @@ fn conversation_config(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("invalid configuration argument: {error}"))?;
 
+    let mut unknown = Vec::new();
     let partial = build_partial_over(
         stored.to_partial(),
         &args,
         Some(&ctx.workspace),
         ctx.fs_backend.as_deref(),
+        &mut unknown,
     )
     .map_err(|error| error.to_string())?;
+
+    notify_unknown_fields(ctx, check_unknown_fields(&partial, unknown))?;
 
     jp_config::util::build(partial)
         .map_err(|error| format!("the resolved configuration is invalid: {error}"))
@@ -1403,14 +1436,18 @@ fn conversation_config(
 /// A host that stays up for hours should start a conversation from the
 /// configuration as it is now, not as it was when the process booted.
 fn new_conversation_config(ctx: &Ctx, cfg: &[String]) -> Result<Arc<AppConfig>, String> {
-    let base =
-        crate::load_base_partial(ctx.fs_backend.as_deref(), ctx.exec.config_cwd().to_owned())
-            .map_err(|error| {
-                format!(
-                    "failed to read the workspace configuration: {}",
-                    error_chain(&error)
-                )
-            })?;
+    let mut unknown = Vec::new();
+    let base = load_base_partial(
+        ctx.fs_backend.as_deref(),
+        ctx.exec.config_cwd().to_owned(),
+        &mut unknown,
+    )
+    .map_err(|error| {
+        format!(
+            "failed to read the workspace configuration: {}",
+            error_chain(&error)
+        )
+    })?;
 
     let args = cfg
         .iter()
@@ -1418,8 +1455,16 @@ fn new_conversation_config(ctx: &Ctx, cfg: &[String]) -> Result<Arc<AppConfig>, 
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("invalid configuration argument: {error}"))?;
 
-    let partial = build_partial_over(base, &args, Some(&ctx.workspace), ctx.fs_backend.as_deref())
-        .map_err(|error| error.to_string())?;
+    let partial = build_partial_over(
+        base,
+        &args,
+        Some(&ctx.workspace),
+        ctx.fs_backend.as_deref(),
+        &mut unknown,
+    )
+    .map_err(|error| error.to_string())?;
+
+    notify_unknown_fields(ctx, check_unknown_fields(&partial, unknown))?;
 
     jp_config::util::build(partial)
         .map(Arc::new)

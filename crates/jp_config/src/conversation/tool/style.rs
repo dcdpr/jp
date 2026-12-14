@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     conversation::tool::CommandConfigOrString,
     delta::{PartialConfigDelta, delta_opt, delta_opt_at, path},
     fill::FillDefaults,
@@ -152,17 +152,17 @@ impl DisplayStyleConfig {
 }
 
 impl AssignKeyValue for PartialDisplayStyleConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "hidden" => self.hidden = kv.try_some_bool()?,
             "joins_reasoning" => self.joins_reasoning = kv.try_some_bool()?,
             "inline_results" => self.inline_results = kv.try_some_from_str()?,
             "results_file_link" => self.results_file_link = kv.try_some_from_str()?,
             "parameters" => self.parameters = kv.try_some_from_str()?,
             "print_stderr" => self.print_stderr = kv.try_some_bool()?,
-            _ if kv.p("error") => self.error.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("error") => self.error.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -273,12 +273,12 @@ pub struct ErrorStyleConfig {
 }
 
 impl AssignKeyValue for PartialErrorStyleConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "inline_results" => self.inline_results = kv.try_some_from_str()?,
             "results_file_link" => self.results_file_link = kv.try_some_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

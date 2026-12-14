@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::unknown::Rejected;
+
 /// Configuration error.
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -42,6 +44,11 @@ pub enum Error {
         /// The ancestor chain at the point the cap was hit.
         chain: Vec<PathBuf>,
     },
+
+    /// Config keys that no field accepts, and that the `config.unknown_fields`
+    /// settings reject.
+    #[error("{0}")]
+    UnknownFields(Rejected),
 
     /// A custom configuration error.
     ///

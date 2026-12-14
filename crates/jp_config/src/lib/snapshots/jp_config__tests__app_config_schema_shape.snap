@@ -97,6 +97,11 @@ assistant: AssistantConfig
           tag: string | null
           title: string | null
   tool_choice?: "auto" | "none" | "required" | string
+config: MetaConfig
+  unknown_fields: UnknownFieldsConfig
+    default?: "error" | "notify" | "ignore"
+    overrides?: UnknownFieldOverrides
+      *: "error" | "notify" | "ignore" | @UnknownFieldOverrides
 config_load_paths: MergeableVec
   |: [string]
   |: MergedVec
@@ -1344,12 +1349,12 @@ loader: LoaderConfig
   reset: "none" | null
 plugins: PluginsConfig
   command: CommandPluginsConfig
-    *: CommandPluginDefaultsConfig
+    *: CommandPluginDefaultsConfig (rejects unknown keys)
       run?: "ask" | "allow" | "deny"
       shutdown_timeout_secs?: int
     plugins (flattened): MergeableMap_CommandPluginConfig
       |:
-        *: CommandPluginConfig
+        *: CommandPluginConfig (rejects unknown keys)
           checksum:
             |: ChecksumConfig
               algorithm?: "sha256" | "sha1"
@@ -1369,7 +1374,7 @@ plugins: PluginsConfig
         discard_when_merged?: bool
         strategy?: "deep_merge" | "merge" | "keep" | "replace" | null
         value?:
-          *: CommandPluginConfig
+          *: CommandPluginConfig (rejects unknown keys)
             checksum:
               |: ChecksumConfig
                 algorithm?: "sha256" | "sha1"
@@ -1483,7 +1488,7 @@ providers: ProviderConfig
   mcp: MergeableMap_McpProviderConfig
     |:
       *: McpProviderConfig
-        |: StdioConfig
+        |: StdioConfig (rejects unknown keys)
           arguments?: MergeableVec
             |: [string]
             |: MergedVec
@@ -1512,7 +1517,7 @@ providers: ProviderConfig
       strategy?: "deep_merge" | "merge" | "keep" | "replace" | null
       value?:
         *: McpProviderConfig
-          |: StdioConfig
+          |: StdioConfig (rejects unknown keys)
             arguments?: MergeableVec
               |: [string]
               |: MergedVec

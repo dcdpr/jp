@@ -18,7 +18,10 @@
 use std::{fmt, str::FromStr};
 
 use schematic::{Schema, SchemaBuilder, Schematic};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{DeserializeOwned, Error as _},
+};
 use serde_json::{Map, Value};
 
 use super::byte_size::ByteSize;
@@ -99,14 +102,22 @@ impl<P: Serialize> Serialize for PolicySpec<P> {
     }
 }
 
-impl<'de, P: DeserializeOwned> Deserialize<'de> for PolicySpec<P> {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::Error as _;
+/// What reading a [`PolicySpec`] does with a key of its table form that is not
+/// an option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UnknownOption {
+    /// Read the spec without the key.
+    Ignore,
 
-        let mut value = Value::deserialize(deserializer)?;
+    /// Fail to read the spec.
+    Reject,
+}
 
+impl<P: DeserializeOwned> PolicySpec<P> {
+    /// Read a spec from its bare or table form.
+    fn from_value(mut value: Value, unknown: UnknownOption) -> Result<Self, String> {
         let over = match value.as_object_mut().and_then(|map| map.remove("over")) {
-            Some(raw) => Some(serde_json::from_value(raw).map_err(D::Error::custom)?),
+            Some(raw) => Some(serde_json::from_value(raw).map_err(|error| error.to_string())?),
             None => None,
         };
 
@@ -120,31 +131,71 @@ impl<'de, P: DeserializeOwned> Deserialize<'de> for PolicySpec<P> {
             Ok(policy) => policy,
             Err(error) => {
                 let Some(map) = value.as_object() else {
-                    return Err(D::Error::custom(error));
+                    return Err(error.to_string());
                 };
                 let promoted = map
                     .get("policy")
                     .cloned()
-                    .ok_or_else(|| D::Error::custom(&error))?;
+                    .ok_or_else(|| error.to_string())?;
 
                 // `P` did not consume the map, so `policy` is the only key it
-                // can account for and anything left is a mistake. Reporting it
-                // matters because the leftover is typically a misspelled option
-                // (`oer = "1MB"`), and silently dropping it would apply the
-                // policy to every item instead of the large ones. The rest of
-                // this config tree rejects unknown fields, so this does too.
-                if let Some(unknown) = map.keys().find(|key| *key != "policy") {
-                    return Err(D::Error::custom(format!(
-                        "unknown policy option `{unknown}`"
-                    )));
+                // can account for, and any other key is typically a misspelled
+                // option (`oer = "1MB"`). Dropping one applies the policy to
+                // every item instead of the large ones.
+                if unknown == UnknownOption::Reject
+                    && let Some(key) = map.keys().find(|key| *key != "policy")
+                {
+                    return Err(format!("unknown policy option `{key}`"));
                 }
 
-                serde_json::from_value(promoted).map_err(|_| D::Error::custom(error))?
+                serde_json::from_value(promoted).map_err(|_| error.to_string())?
             }
         };
 
         Ok(Self { policy, over })
     }
+}
+
+/// Reads the table form leniently: a key that is not an option is ignored.
+///
+/// A config loader finds such a key by walking the value against the schema,
+/// and decides there what becomes of it.
+/// Use [`deserialize_rejecting_unknown_options`] where nothing else looks at
+/// the value.
+impl<'de, P: DeserializeOwned> Deserialize<'de> for PolicySpec<P> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+
+        Self::from_value(value, UnknownOption::Ignore).map_err(D::Error::custom)
+    }
+}
+
+/// Deserialize an optional [`PolicySpec`], failing on a key of its table form
+/// that is not an option.
+///
+/// For serde's `deserialize_with`, on a field holding a spec that no config
+/// loader inspects.
+/// A misspelled `over` that is silently dropped there would apply the policy to
+/// every item instead of the large ones.
+///
+/// # Errors
+///
+/// Returns an error if the value is not a spec, or if its table form holds a
+/// key that is neither part of the policy nor an option.
+// qual:api
+// Named in `#[serde(deserialize_with)]` on `jp_conversation`'s `Compaction`,
+// a reference rustqual doesn't count as a use (T-1p3vmh4).
+pub fn deserialize_rejecting_unknown_options<'de, D, P>(
+    deserializer: D,
+) -> Result<Option<PolicySpec<P>>, D::Error>
+where
+    D: Deserializer<'de>,
+    P: DeserializeOwned,
+{
+    Option::<Value>::deserialize(deserializer)?
+        .map(|value| PolicySpec::from_value(value, UnknownOption::Reject))
+        .transpose()
+        .map_err(D::Error::custom)
 }
 
 impl<P: FromStr> FromStr for PolicySpec<P>
@@ -200,8 +251,9 @@ impl<P: Schematic> Schematic for PolicySpec<P> {
     fn build_schema(mut schema: SchemaBuilder) -> Schema {
         // Either the bare policy, or a table carrying it alongside the options
         // that qualify it. The table is described field by field so a schema
-        // consumer still validates `policy` against `P` and still rejects an
-        // unknown key, rather than falling back to "any value here".
+        // consumer still validates `policy` against `P`, and a walk of a value
+        // against it finds a key that is not an option, rather than falling
+        // back to "any value here".
         let table = schema.nest().structure(schematic::schema::StructType {
             required: Some(vec!["policy".to_owned()]),
             ..schematic::schema::StructType::new([

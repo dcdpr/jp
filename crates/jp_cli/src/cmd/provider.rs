@@ -1066,7 +1066,9 @@ fn read_api_keys() -> Result<Vec<(String, String, String)>, crate::Error> {
         crate::Error::CliConfig(format!("path is not UTF-8: {}", path.display()))
     })?;
 
-    let partial = crate::load_base_partial(None, cwd)?;
+    // Listing keys is not the place to report configuration keys no field
+    // accepts, so they are dropped here.
+    let partial = crate::config_pipeline::load_base_partial(None, cwd, &mut Vec::new())?;
     let defaults = PartialAppConfig::default_values(&())
         .map_err(|error| crate::Error::CliConfig(error.to_string()))?
         .unwrap_or_default();

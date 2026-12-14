@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 // alongside its config, though the grammar itself is shared.
 pub use crate::providers::llm::{AuthEntry, AuthEntryParseError};
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt, delta_opt_mergeable_vec},
     fill::FillDefaults,
     internal::merge::vec_with_strategy,
@@ -162,17 +162,19 @@ impl Validator for AnthropicConfig {
 }
 
 impl AssignKeyValue for PartialAnthropicConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            "api_key_env" => self.api_key_env = kv.try_some_value()?,
+            "" => kv.try_merge_object(self, unknown)?,
+            "api_key_env" => self.api_key_env = kv.try_some_value(unknown)?,
             "base_url" => self.base_url = kv.try_some_string()?,
-            "subscription_flow" => self.subscription_flow = kv.try_some_object_or_from_str()?,
+            "subscription_flow" => {
+                self.subscription_flow = kv.try_some_object_or_from_str(unknown)?;
+            }
             "acp_config_dirs" => {
                 self.acp_config_dirs = if kv.is_json_null() {
                     None
                 } else {
-                    Some(kv.try_object()?)
+                    Some(kv.try_object(unknown)?)
                 };
             }
             _ if kv.p("acp_config_dirs") => {
@@ -193,9 +195,9 @@ impl AssignKeyValue for PartialAnthropicConfig {
                 })?;
             }
             _ if kv.p("beta_headers") => {
-                kv.try_some_mergeable_strings(&mut self.beta_headers, vec_with_strategy)?;
+                kv.try_some_mergeable_strings(&mut self.beta_headers, vec_with_strategy, unknown)?;
             }
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

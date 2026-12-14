@@ -19,7 +19,7 @@ use schematic::{Config, ConfigEnum};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
@@ -316,15 +316,15 @@ impl schematic::Schematic for ComposeInEditor {
 }
 
 impl AssignKeyValue for PartialInterruptConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "escalation_cooldown_secs" => {
                 self.escalation_cooldown_secs = kv.try_some_u32()?;
             }
-            _ if kv.p("streaming") => self.streaming.assign(kv)?,
-            _ if kv.p("tool_call") => self.tool_call.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("streaming") => self.streaming.assign(kv, unknown)?,
+            _ if kv.p("tool_call") => self.tool_call.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -332,12 +332,12 @@ impl AssignKeyValue for PartialInterruptConfig {
 }
 
 impl AssignKeyValue for PartialStreamingInterruptConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "action" => self.action = kv.try_some_from_str()?,
             "compose_in_editor" => self.compose_in_editor = kv.try_some_bool_or_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -345,12 +345,12 @@ impl AssignKeyValue for PartialStreamingInterruptConfig {
 }
 
 impl AssignKeyValue for PartialToolInterruptConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "action" => self.action = kv.try_some_from_str()?,
             "compose_in_editor" => self.compose_in_editor = kv.try_some_bool_or_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

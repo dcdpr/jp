@@ -71,7 +71,7 @@ fn setup(
 #[test]
 fn build_partial_errors_when_no_args() {
     let base = PartialAppConfig::default();
-    let result = build_partial_from_cfg_args(&[], &base, None, None);
+    let result = build_partial_from_cfg_args(&[], &base, None, None, &mut vec![]);
     assert!(result.is_err());
 }
 
@@ -79,7 +79,7 @@ fn build_partial_errors_when_no_args() {
 fn build_partial_applies_key_value() {
     let base = PartialAppConfig::default();
     let args = vec![kv("conversation.start_local=true")];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None).unwrap();
+    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
 }
 
@@ -90,7 +90,7 @@ fn build_partial_applies_multiple_key_values() {
         kv("conversation.start_local=true"),
         kv("conversation.default_id=last"),
     ];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None).unwrap();
+    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
     assert_eq!(
         partial.conversation.default_id,
@@ -106,7 +106,7 @@ fn build_partial_loads_toml_file() {
 
     let base = PartialAppConfig::default();
     let args = vec![KeyValueOrPath::Path(file)];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None).unwrap();
+    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
 }
 
@@ -121,7 +121,7 @@ fn build_partial_merges_file_and_kv() {
         KeyValueOrPath::Path(file),
         kv("conversation.default_id=last"),
     ];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None).unwrap();
+    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
     assert_eq!(
         partial.conversation.default_id,
@@ -133,7 +133,7 @@ fn build_partial_merges_file_and_kv() {
 fn build_partial_errors_on_missing_file() {
     let base = PartialAppConfig::default();
     let args = vec![KeyValueOrPath::Path("/nonexistent/path.toml".into())];
-    let result = build_partial_from_cfg_args(&args, &base, None, None);
+    let result = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]);
     assert!(result.is_err());
 }
 

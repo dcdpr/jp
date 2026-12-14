@@ -101,7 +101,7 @@ impl Fixture {
         let binary = self.binary(name);
         fs::write(&binary, "v1").unwrap();
         self.turn
-            .assign(
+            .assign_strict(
                 format!("plugins.command.{name}.options:={options}")
                     .parse::<KvAssignment>()
                     .unwrap(),

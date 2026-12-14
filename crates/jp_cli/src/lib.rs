@@ -19,6 +19,7 @@ mod shared;
 mod shutdown;
 mod signals;
 mod trash_restore;
+mod unknown_fields;
 
 use std::{
     env, fmt, fs,
@@ -44,11 +45,8 @@ use jp_clock::SystemClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
     assignment::KvAssignment,
-    fs::user_global_config_dir,
-    util::{
-        build, load_envs, load_partial_at_path, load_partial_at_path_recursive,
-        load_partials_with_inheritance, log_load_diagnostics,
-    },
+    unknown::UnknownField,
+    util::{build, log_load_diagnostics},
 };
 use jp_inquire::prompt::TerminalPromptBackend;
 use jp_printer::{Chrome, OutputFormat, OutputWidth, Printer, RegionStyle};
@@ -57,7 +55,6 @@ use jp_term::table::{DetailRow, Details, details, details_markdown};
 use jp_workspace::{
     DEFAULT_STORAGE_DIR, Workspace, roots, session_store::WorkspaceSessionStore, user_data_dir,
 };
-use relative_path::RelativePath;
 use serde_json::Value;
 use tokio::runtime::{self, Runtime};
 use tracing::{debug, info, trace, warn};
@@ -67,7 +64,7 @@ use crate::{
     bootstrap::WorkspaceRequirement,
     cli::flag::{ArgPrompts, Parsed},
     cmd::{plugin::help::print_root_section, target::resolve_request},
-    config_pipeline::{ConfigPipeline, ConfigReset, ConfigResetEvents, build_partial_over},
+    config_pipeline::{ConfigPipeline, ConfigReset, ConfigResetEvents, load_base_partial},
     shutdown::{on_shutdown, until_shutdown},
 };
 
@@ -571,9 +568,10 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
         handles,
         start_new,
         config_reset,
+        unknown_fields,
     } = resolve_config(
         cli.command,
-        || load_base_partial(fs_backend.as_deref(), exec.config_cwd().to_owned()),
+        |unknown| load_base_partial(fs_backend.as_deref(), exec.config_cwd().to_owned(), unknown),
         &cfg_overrides,
         &mut workspace,
         session.as_ref(),
@@ -594,6 +592,8 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
         Arc::new(SystemClock),
     );
     ctx.config_reset = config_reset;
+    ctx.unknown_field_notices
+        .notify(&ctx.printer, &unknown_fields);
     let rt = ctx.handle().clone();
 
     // Run the requested command until it returns or a shutdown request ends
@@ -869,7 +869,7 @@ fn cli_config_error(error: Box<dyn std::error::Error + Send + Sync>) -> Error {
 /// [RFD 038]: https://jp.computer/rfd/038
 pub(crate) fn resolve_config(
     command: Commands<Parsed>,
-    load_base: impl FnOnce() -> Result<PartialAppConfig>,
+    load_base: impl FnOnce(&mut Vec<UnknownField>) -> Result<PartialAppConfig>,
     cfg_overrides: &[KeyValueOrPath],
     workspace: &mut Workspace,
     session: Option<&jp_workspace::session::Session>,
@@ -877,6 +877,10 @@ pub(crate) fn resolve_config(
     interactive: bool,
 ) -> Result<Resolved> {
     let pipeline = ConfigPipeline::new(cfg_overrides, Some(workspace), fs, load_base)?;
+
+    // Before anything is resolved from the configuration, so a key that
+    // `config.unknown_fields` rejects fails the run at the top.
+    let unknown_fields = pipeline.check_unknown_fields()?;
 
     // Repair values for a stored conversation config that lost a required
     // field to schema drift. The files + env layer rather than
@@ -991,6 +995,7 @@ pub(crate) fn resolve_config(
         handles,
         start_new: outcome.start_new,
         config_reset,
+        unknown_fields,
     })
 }
 
@@ -1011,6 +1016,10 @@ pub(crate) struct Resolved {
 
     /// The reset point this invocation records, if any.
     pub(crate) config_reset: Option<ConfigResetEvents>,
+
+    /// Configuration keys no field accepts, which were ignored and are to be
+    /// named on stderr.
+    pub(crate) unknown_fields: Vec<UnknownField>,
 }
 
 /// The `--cfg` directive list used for config resolution.
@@ -1027,91 +1036,6 @@ pub(crate) fn effective_cfg_overrides(globals: &Globals) -> Vec<KeyValueOrPath> 
     }
     overrides.extend(globals.config.iter().cloned());
     overrides
-}
-
-/// Load the base partial config from files and environment variables.
-///
-/// This produces the `files + inheritance + env` layer that serves as input to
-/// [`ConfigPipeline`].
-/// No `--cfg` args or per-conversation config.
-///
-/// `cwd` is the bootstrap-resolved invocation directory for the `.jp.toml`
-/// chain ([`bootstrap::ExecutionContext::config_cwd`]): the launch cwd, or the
-/// workspace root when JP operates on a workspace other than the launch cwd's
-/// own (RFD 087).
-///
-/// See: <https://jp.computer/configuration>
-pub(crate) fn load_base_partial(
-    fs: Option<&FsStorageBackend>,
-    cwd: Utf8PathBuf,
-) -> Result<PartialAppConfig> {
-    let partials = load_partial_configs_from_files(fs, Some(cwd))?;
-    let partial = load_partials_with_inheritance(partials)?;
-
-    load_envs(partial).map_err(|error| Error::CliConfig(error.to_string()))
-}
-
-/// Load the configuration that holds outside any workspace: the user-global
-/// config file, `JP_CFG_*` environment variables, and the `--cfg` arguments
-/// `cfg` carries.
-pub(crate) fn load_user_global_partial(cfg: &[KeyValueOrPath]) -> Result<PartialAppConfig> {
-    let partials = load_partial_configs_from_files(None, None)?;
-    let partial = load_partials_with_inheritance(partials)?;
-    let partial = load_envs(partial).map_err(|error| Error::CliConfig(error.to_string()))?;
-
-    build_partial_over(partial, cfg, None, None)
-}
-
-fn load_partial_configs_from_files(
-    fs: Option<&FsStorageBackend>,
-    cwd: Option<Utf8PathBuf>,
-) -> Result<Vec<PartialAppConfig>> {
-    let config_path = RelativePath::new("config.toml");
-    let mut partials = vec![];
-
-    // Load the user-global config file (see RFD D20).
-    let home = env::home_dir().and_then(|p| Utf8PathBuf::from_path_buf(p).ok());
-    if let Some(user_global_config) = user_global_config_dir(home.as_deref())
-        .and_then(|p| load_partial_at_path(p.join("config.toml")).transpose())
-        .transpose()?
-    {
-        partials.push(user_global_config);
-    }
-
-    // Load `$WORKSPACE_ROOT/.jp/config.{toml,json,yaml}`.
-    if let Some(workspace_config) = fs
-        .map(|f| f.root_with_path(config_path))
-        .and_then(|p| load_partial_at_path(p).transpose())
-        .transpose()?
-    {
-        partials.push(workspace_config);
-    }
-
-    // Load `$CWD/.jp.{toml,json,yaml}`, recursing up the directory tree until
-    // either the root of the workspace, or filesystem is reached.
-    if let Some(cwd_config) = cwd
-        .and_then(|cwd| {
-            load_partial_at_path_recursive(
-                cwd.join(".jp.toml"),
-                Workspace::find_root(cwd, DEFAULT_STORAGE_DIR).as_deref(),
-            )
-            .transpose()
-        })
-        .transpose()?
-    {
-        partials.push(cwd_config);
-    }
-
-    // Load `$XDG_DATA_HOME/jp/workspace/<name>-<id>/config.{toml,json,yaml}`.
-    if let Some(user_workspace_config) = fs
-        .and_then(|f| f.user_storage_with_path(config_path))
-        .and_then(|p| load_partial_at_path(p).transpose())
-        .transpose()?
-    {
-        partials.push(user_workspace_config);
-    }
-
-    Ok(partials)
 }
 
 /// What a workspace load is allowed to change about the workspace it opens.
@@ -1162,7 +1086,9 @@ fn prepare_conversation_store(
     // reported below.
     let trash = fs.map(|fs| {
         let leftovers = trash_restore::restore_trash(fs, || {
-            load_base_partial(Some(fs), config_cwd.to_owned())
+            // The run's own load reports the keys no field accepts; this one
+            // only supplies a config to restore drafts under.
+            load_base_partial(Some(fs), config_cwd.to_owned(), &mut Vec::new())
                 .and_then(|partial| Ok(build(partial)?))
                 .map(Arc::new)
                 .inspect_err(|error| warn!(%error, "Not restoring drafts from the trash."))

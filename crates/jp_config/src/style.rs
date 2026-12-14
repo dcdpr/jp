@@ -16,7 +16,7 @@ use schematic::{Config, ConfigEnum, Schema, SchemaBuilder, schema::BooleanType};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt, path},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
@@ -120,19 +120,19 @@ pub struct StyleConfig {
 }
 
 impl AssignKeyValue for PartialStyleConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "sanitize" => self.sanitize = kv.try_some_bool_or_from_str()?,
-            _ if kv.p("code") => self.code.assign(kv)?,
-            _ if kv.p("markdown") => self.markdown.assign(kv)?,
-            _ if kv.p("mcp_startup") => self.mcp_startup.assign(kv)?,
-            _ if kv.p("reasoning") => self.reasoning.assign(kv)?,
-            _ if kv.p("lock_wait") => self.lock_wait.assign(kv)?,
-            _ if kv.p("streaming") => self.streaming.assign(kv)?,
-            _ if kv.p("tool_call") => self.tool_call.assign(kv)?,
-            _ if kv.p("typewriter") => self.typewriter.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("code") => self.code.assign(kv, unknown)?,
+            _ if kv.p("markdown") => self.markdown.assign(kv, unknown)?,
+            _ if kv.p("mcp_startup") => self.mcp_startup.assign(kv, unknown)?,
+            _ if kv.p("reasoning") => self.reasoning.assign(kv, unknown)?,
+            _ if kv.p("lock_wait") => self.lock_wait.assign(kv, unknown)?,
+            _ if kv.p("streaming") => self.streaming.assign(kv, unknown)?,
+            _ if kv.p("tool_call") => self.tool_call.assign(kv, unknown)?,
+            _ if kv.p("typewriter") => self.typewriter.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

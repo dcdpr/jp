@@ -161,7 +161,7 @@ impl IntoPartialAppConfig for Query {
         }
 
         for kv in parameters.clone() {
-            partial.assistant.model.parameters.assign(kv)?;
+            partial.assistant.model.parameters.assign_strict(kv)?;
         }
 
         if *hide_reasoning {

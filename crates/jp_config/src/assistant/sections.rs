@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt},
     internal::merge::CanonicalItem,
     partial::{ToPartial, partial_opt, partial_opts},
@@ -39,12 +39,12 @@ pub enum SectionConfigOrString {
 }
 
 impl AssignKeyValue for PartialSectionConfigOrString {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => match self {
-                Self::String(_) => return missing_key(&kv),
-                Self::Config(config) => config.assign(kv)?,
+                Self::String(_) => return missing_key(&kv, unknown),
+                Self::Config(config) => config.assign(kv, unknown)?,
             },
         }
 
@@ -164,14 +164,14 @@ impl SectionConfig {
 }
 
 impl AssignKeyValue for PartialSectionConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             "tag" => self.tag = kv.try_some_string()?,
             "title" => self.title = kv.try_some_string()?,
             "content" => self.content = kv.try_some_string()?,
             "position" => self.position = kv.try_some_i32()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

@@ -63,7 +63,7 @@ fn test_assign_auth_chain() {
     let mut partial = PartialOpenaiConfig::default();
     let kv: KvAssignment = r#"auth:=["subscription:personal","api_key"]"#.parse().unwrap();
 
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(
         partial.auth,
@@ -79,7 +79,7 @@ fn test_assign_auth_chain_from_comma_separated_string() {
     let mut partial = PartialOpenaiConfig::default();
     let kv: KvAssignment = "auth=subscription:personal,api_key".parse().unwrap();
 
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(
         partial.auth,
@@ -95,7 +95,7 @@ fn test_assign_codex_base_url() {
     let mut partial = PartialOpenaiConfig::default();
     let kv: KvAssignment = "codex_base_url=http://localhost:8080".parse().unwrap();
 
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(
         partial.codex_base_url.as_deref(),

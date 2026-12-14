@@ -10,7 +10,7 @@ pub mod turn_summary;
 use schematic::{Config, ConfigEnum, ConfigError, HandlerError};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     assistant::{AssistantConfig, PartialAssistantConfig},
     conversation::{
         attachment::{AttachmentConfig, PartialAttachmentConfig},
@@ -126,19 +126,19 @@ impl Validator for ConversationConfig {
 }
 
 impl AssignKeyValue for PartialConversationConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("title") => self.title.assign(kv)?,
-            _ if kv.p("turn_summary") => self.turn_summary.assign(kv)?,
-            _ if kv.p("tools") => self.tools.assign(kv)?,
-            _ if kv.p("compaction") => self.compaction.assign(kv)?,
-            _ if kv.p("attachments") => kv.try_vec_of_nested(self.attachments.as_mut())?,
-            _ if kv.p("labels") => kv.assign_to_mergeable_entry(&mut self.labels)?,
-            _ if kv.p("inquiry") => self.inquiry.assign(kv)?,
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("title") => self.title.assign(kv, unknown)?,
+            _ if kv.p("turn_summary") => self.turn_summary.assign(kv, unknown)?,
+            _ if kv.p("tools") => self.tools.assign(kv, unknown)?,
+            _ if kv.p("compaction") => self.compaction.assign(kv, unknown)?,
+            _ if kv.p("attachments") => kv.try_vec_of_nested(self.attachments.as_mut(), unknown)?,
+            _ if kv.p("labels") => kv.assign_to_mergeable_entry(&mut self.labels, unknown)?,
+            _ if kv.p("inquiry") => self.inquiry.assign(kv, unknown)?,
             _ if kv.p("start_local") => self.start_local = kv.try_some_bool()?,
             "default_id" => self.default_id = kv.try_some_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -256,11 +256,11 @@ pub struct InquiryConfig {
 }
 
 impl AssignKeyValue for PartialInquiryConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("assistant") => self.assistant.assign(kv)?,
-            _ => return missing_key(&kv),
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("assistant") => self.assistant.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

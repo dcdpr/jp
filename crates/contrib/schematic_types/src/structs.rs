@@ -16,6 +16,16 @@ pub struct StructType {
         serde(default, skip_serializing_if = "Option::is_none")
     )]
     pub required: Option<Vec<String>>,
+
+    /// Whether the type rejects a key it has no field for.
+    ///
+    /// This describes the type, and deserializing it may still ignore such a
+    /// key: enforcing the rejection is up to whoever reads the schema.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "std::ops::Not::not")
+    )]
+    pub deny_unknown_fields: bool,
 }
 
 impl StructType {

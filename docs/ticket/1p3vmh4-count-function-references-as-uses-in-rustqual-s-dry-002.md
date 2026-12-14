@@ -28,3 +28,17 @@ This is a fix in the analyzer, so it lands after rustqual is vendored
       `.map(failure_json)`
 - [ ] Remove item 13's cases from any exemption or marker once they stop being
       reported
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-13T07:04:38Z
+
+Another case, marked `// qual:api` until the analyzer counts it:
+`deserialize_rejecting_unknown_options` in
+`crates/jp_config/src/types/policy_spec.rs`.
+Its only uses are two `#[serde(deserialize_with = "...")]` attributes on
+`Compaction` in `crates/jp_conversation/src/compaction.rs`.
+Remove the marker with the others once an attribute reference counts as a use.

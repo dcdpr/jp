@@ -35,19 +35,19 @@ fn assign_window_fields_via_cli() {
     let mut p = PartialReasoningConfig::default();
 
     let kv = KvAssignment::try_from_cli("window.rows", "8").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.window.rows, Some(WindowRows::Fixed(RowCount { rows: 8 })));
 
     let kv = KvAssignment::try_from_cli("window.rows", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.window.rows, Some(WindowRows::Auto));
 
     let kv = KvAssignment::try_from_cli("window.rows", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.window.rows, Some(WindowRows::Off));
 
     let kv = KvAssignment::try_from_cli("window.timer", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.window.timer, Some(false));
 }
 
@@ -58,11 +58,11 @@ fn assign_window_rows_as_json() {
     let mut p = PartialReasoningConfig::default();
 
     let kv = KvAssignment::try_from_cli("window.rows:", "4").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.window.rows, Some(WindowRows::Fixed(RowCount { rows: 4 })));
 
     let kv = KvAssignment::try_from_cli("window.rows:", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.window.rows, Some(WindowRows::Off));
 }
 

@@ -1427,7 +1427,7 @@ fn resolve_config_refuses_an_unknown_tool_word_without_a_user() {
 
     let error = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
+        |_| Ok(base.to_partial()),
         &cli.globals.config,
         &mut workspace,
         None,
@@ -1461,7 +1461,7 @@ fn resolve_config_reads_an_unknown_no_tool_word_as_query_text() {
 
     let resolved = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
+        |_| Ok(base.to_partial()),
         &cli.globals.config,
         &mut workspace,
         None,

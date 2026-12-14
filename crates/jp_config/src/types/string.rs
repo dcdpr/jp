@@ -11,7 +11,7 @@ use serde_untagged::UntaggedEnumVisitor;
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::ToPartial,
@@ -79,9 +79,9 @@ impl Deref for PartialMergeableString {
 }
 
 impl AssignKeyValue for PartialMergeableString {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         if kv.key_string().is_empty() {
-            *self = kv.try_object_or_from_str()?;
+            *self = kv.try_object_or_from_str(unknown)?;
             return Ok(());
         }
 
@@ -99,10 +99,10 @@ impl AssignKeyValue for PartialMergeableString {
         }
 
         let Self::Merged(config) = self else {
-            return missing_key(&kv);
+            return missing_key(&kv, unknown);
         };
 
-        config.assign(kv)
+        config.assign(kv, unknown)
     }
 }
 
@@ -237,9 +237,9 @@ pub struct MergedString {
 }
 
 impl AssignKeyValue for PartialMergedString {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "value" => self.value = kv.try_some_string()?,
             "strategy" => self.strategy = kv.try_some_from_str()?,
             "separator" => self.separator = kv.try_some_from_str()?,
@@ -254,7 +254,7 @@ impl AssignKeyValue for PartialMergedString {
                 Some(setting) => self.dedup = setting.opinion(),
                 None => self.dedup = None,
             },
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

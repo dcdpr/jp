@@ -818,6 +818,65 @@ fn a_required_key_unique_as_a_whole_is_an_error() {
     );
 }
 
+/// A field an entry sets that the vocabulary gives no meaning is ignored: the
+/// key behaves as it does without the field, and the field is named.
+#[test]
+fn a_field_the_vocabulary_does_not_read_is_ignored_and_reported() {
+    let declared = r#"{
+        "package": { "values": ["jp_cli"], "colour": "blue", "aliases": ["pkg"] },
+        "client": { "values": ["cli"], "ordred": true }
+    }"#;
+
+    let vocabulary = Vocabulary::parse(declared).unwrap();
+
+    let fields: Vec<_> = vocabulary
+        .unknown_fields()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(fields, [
+        "client.ordred",
+        "package.aliases",
+        "package.colour"
+    ]);
+
+    assert!(!vocabulary.facet("client").unwrap().is_ordered());
+    assert_eq!(
+        vocabulary.resolve(&owned(&["package=jp_cli", "client=cli"])),
+        Ok(Labels::from_iter([
+            ("client".to_owned(), BTreeSet::from(["cli".to_owned()])),
+            ("package".to_owned(), BTreeSet::from(["jp_cli".to_owned()])),
+        ]))
+    );
+}
+
+#[test]
+fn a_declaration_of_known_fields_reports_no_unknown_field() {
+    assert_eq!(vocabulary().unknown_fields(), []);
+}
+
+/// An entry mapping each value to a description is another shape someone
+/// reaches for.
+/// It reads as a key that takes no value, and every value it meant to declare
+/// is named as a field nothing reads.
+#[test]
+fn an_entry_in_another_shape_names_what_it_wrote() {
+    let vocabulary =
+        Vocabulary::parse(r#"{"client": {"cli": "The CLI.", "web": "The site."}}"#).unwrap();
+
+    assert!(vocabulary.facet("client").unwrap().is_bare());
+    assert_eq!(vocabulary.unknown_fields(), [
+        UnknownEntryField {
+            key: "client".to_owned(),
+            field: "cli".to_owned(),
+        },
+        UnknownEntryField {
+            key: "client".to_owned(),
+            field: "web".to_owned(),
+        },
+    ]);
+}
+
 /// A configuration file declares the vocabulary as a table, which reaches the
 /// reader already parsed.
 #[test]

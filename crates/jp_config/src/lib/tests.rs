@@ -36,7 +36,7 @@ fn an_env_var_for_a_key_wins_over_one_for_the_table_holding_it() {
     let _leaf = EnvVarGuard::set("JP_CFG_STYLE_MARKDOWN_THEME", "leaf");
     let _table = EnvVarGuard::set("JP_CFG_STYLE", r#":{"markdown":{"theme":"table"}}"#);
 
-    let partial = PartialAppConfig::from_envs().unwrap();
+    let partial = PartialAppConfig::from_envs(&mut vec![]).unwrap();
 
     assert_eq!(partial.style.markdown.theme.as_deref(), Some("leaf"));
 }
@@ -1104,15 +1104,16 @@ fn test_ensure_no_missing_assignments() {
 
         let mut p = PartialAppConfig::default();
         let kv = KvAssignment::try_from_cli(&field, "foo").unwrap();
-        if let Err(error) = p.assign(kv) {
+        if let Err(error) = p.assign_strict(kv) {
             let Ok(error) = error.downcast::<KvAssignmentError>() else {
                 continue;
             };
 
             match &error.error {
                 KvAssignmentErrorKind::KvParse { .. }
-                | KvAssignmentErrorKind::UnknownKey { .. }
+                | KvAssignmentErrorKind::UnknownKey
                 | KvAssignmentErrorKind::Moved { .. }
+                | KvAssignmentErrorKind::FileOnly
                 | KvAssignmentErrorKind::UnknownIndex { .. } => {}
 
                 KvAssignmentErrorKind::Json(_)
@@ -1128,34 +1129,73 @@ fn test_ensure_no_missing_assignments() {
     }
 }
 
+/// `extends` and `[loader]` describe the file that declares them, and are acted
+/// on while that file loads.
+/// An assignment has no file, so it fails outright: recording the key as
+/// unknown would let `config.unknown_fields` reduce the mistake to a notice.
+#[test]
+fn assigning_a_key_only_a_file_can_set_is_an_error() {
+    for (kv, expected) in [
+        (
+            KvAssignment::try_from_cli("extends", "other.toml").unwrap(),
+            "extends: can only be set in a config file",
+        ),
+        (
+            KvAssignment::try_from_cli("loader.reset", "none").unwrap(),
+            "loader.reset: can only be set in a config file",
+        ),
+        (
+            KvAssignment::try_from_env("extends", "other.toml").unwrap(),
+            "extends: can only be set in a config file",
+        ),
+        (
+            KvAssignment::try_from_env("loader_reset", "none").unwrap(),
+            "loader_reset: can only be set in a config file",
+        ),
+        (
+            KvAssignment::root_json(serde_json::json!({ "loader": { "reset": "none" } })),
+            "loader: can only be set in a config file",
+        ),
+    ] {
+        let mut partial = PartialAppConfig::empty();
+        let mut unknown = UnknownKeys::default();
+
+        let error = partial.assign(kv, &mut unknown).unwrap_err();
+
+        assert_eq!(error.to_string(), expected);
+        assert_eq!(unknown, UnknownKeys::default(), "{expected}");
+        assert_eq!(partial, PartialAppConfig::empty(), "{expected}");
+    }
+}
+
 #[test]
 fn test_partial_app_config_assign() {
     let mut p = PartialAppConfig::default();
 
     let kv = KvAssignment::try_from_cli("inherit", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.inherit, Some(true));
 
     let kv = KvAssignment::try_from_cli("config_load_paths", "foo,bar").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.config_load_paths,
         Some(vec![RelativePathBuf::from("foo"), "bar".into()].into())
     );
 
     let kv = KvAssignment::try_from_cli("assistant.name", "foo").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.assistant.name.as_deref(), Some("foo"));
 
     let kv = KvAssignment::try_from_cli("assistant:", r#"{"name":"bar","system_prompt":"baz"}"#)
         .unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.assistant.name.as_deref(), Some("bar"));
     assert_eq!(p.assistant.system_prompt.as_deref(), Some("baz"));
 
     let kv = KvAssignment::try_from_cli("config_load_paths:", "[true]").unwrap();
     let error = p
-        .assign(kv)
+        .assign_strict(kv)
         .unwrap_err()
         .downcast::<KvAssignmentError>()
         .unwrap()
@@ -1191,7 +1231,7 @@ fn an_id_object_replaces_the_id_in_every_json_form() {
                 r#"[{"summary": {"model": {"id": "anthropic/claude-haiku-4-5"}}}]"#,
             ),
         ] {
-            p.assign(KvAssignment::try_from_cli(key, value).unwrap())
+            p.assign_strict(KvAssignment::try_from_cli(key, value).unwrap())
                 .unwrap();
         }
         p
@@ -1205,14 +1245,14 @@ fn an_id_object_replaces_the_id_in_every_json_form() {
     };
 
     let mut root = configured();
-    root.assign(KvAssignment::root_json(serde_json::json!({
+    root.assign_strict(KvAssignment::root_json(serde_json::json!({
         "assistant": { "model": { "id": { "provider": "openai" } } }
     })))
     .unwrap();
     assert_eq!(root.assistant.model.id, openai_only);
 
     let mut key = configured();
-    key.assign(
+    key.assign_strict(
         KvAssignment::try_from_cli("assistant.model.id:", r#"{"provider": "openai"}"#).unwrap(),
     )
     .unwrap();
@@ -1220,7 +1260,7 @@ fn an_id_object_replaces_the_id_in_every_json_form() {
 
     let mut listed = configured();
     listed
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "conversation.compaction.rules.0:",
                 r#"{"summary": {"model": {"id": {"provider": "openai"}}}}"#,
@@ -1232,7 +1272,7 @@ fn an_id_object_replaces_the_id_in_every_json_form() {
 
     let mut dotted = configured();
     dotted
-        .assign(KvAssignment::try_from_cli("assistant.model.id.provider", "openai").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("assistant.model.id.provider", "openai").unwrap())
         .unwrap();
     assert_eq!(
         dotted.assistant.model.id,
@@ -1247,7 +1287,7 @@ fn a_dotted_plugin_option_keeps_the_run_policy() {
     let configured = || {
         let mut p = PartialAppConfig::empty();
         for key in ["plugins.command.ticket.run", "plugins.command.wiki.run"] {
-            p.assign(KvAssignment::try_from_cli(key, "allow").unwrap())
+            p.assign_strict(KvAssignment::try_from_cli(key, "allow").unwrap())
                 .unwrap();
         }
         p
@@ -1264,7 +1304,7 @@ fn a_dotted_plugin_option_keeps_the_run_policy() {
 
     let mut dotted = configured();
     dotted
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("plugins.command.ticket.options.assistant", "Ada via jp")
                 .unwrap(),
         )
@@ -1315,10 +1355,10 @@ fn assign_routes_nested_system_prompt_keys() {
     let mut p = PartialAppConfig::default();
 
     let kv = KvAssignment::try_from_cli("assistant.system_prompt.dedup", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let kv = KvAssignment::try_from_cli("assistant.system_prompt.strategy", "prepend").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(
         p.assistant.system_prompt,
@@ -1333,7 +1373,7 @@ fn assign_routes_nested_system_prompt_keys() {
 
     // `inherit` states no opinion, leaving the opt-out set above in force.
     let kv = KvAssignment::try_from_cli("assistant.system_prompt.dedup", "inherit").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(
         p.assistant.system_prompt,
@@ -1350,7 +1390,7 @@ fn assign_routes_nested_system_prompt_keys() {
     // different field, and must not be captured by the nested route.
     let kv = KvAssignment::try_from_cli("assistant.system_prompt_sections:", r#"[{"tag":"foo"}]"#)
         .unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(
         p.assistant.system_prompt_sections.first().unwrap().tag,
@@ -1366,7 +1406,7 @@ fn metadata_only_system_prompt_keeps_the_default_prompt() {
     let mut p = PartialAppConfig::new_test();
 
     let kv = KvAssignment::try_from_cli("assistant.system_prompt.dedup", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let config = AppConfig::from_partial_with_defaults(p).unwrap();
 
@@ -1388,14 +1428,14 @@ fn scalar_system_prompt_accepts_nested_metadata() {
     let mut p = PartialAppConfig::new_test();
 
     let kv = KvAssignment::try_from_cli("assistant.system_prompt", "base").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.assistant.system_prompt,
         Some(PartialMergeableString::String("base".to_owned()))
     );
 
     let kv = KvAssignment::try_from_cli("assistant.system_prompt.dedup", "false").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(
         p.assistant.system_prompt,
@@ -1454,7 +1494,7 @@ fn resolve_model_aliases_resolves_compaction_summary_models() {
 
     let mut partial = PartialAppConfig::empty();
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "conversation.compaction.rules:",
                 r#"[{"summary": {"model": {"id": "fast"}}}, {"reasoning": "strip"}]"#,
@@ -1497,7 +1537,9 @@ fn resolve_model_aliases_resolves_the_reasoning_summary_model() {
 
     let mut partial = PartialAppConfig::empty();
     partial
-        .assign(KvAssignment::try_from_cli("style.reasoning.summary_model.id", "fast").unwrap())
+        .assign_strict(
+            KvAssignment::try_from_cli("style.reasoning.summary_model.id", "fast").unwrap(),
+        )
         .unwrap();
 
     partial.resolve_model_aliases(&aliases);
@@ -1518,7 +1560,9 @@ fn build_resolves_the_reasoning_summary_model_alias() {
         PartialModelIdOrAliasConfig::from("ollama/llama3.2:3b"),
     );
     partial
-        .assign(KvAssignment::try_from_cli("style.reasoning.summary_model.id", "fast").unwrap())
+        .assign_strict(
+            KvAssignment::try_from_cli("style.reasoning.summary_model.id", "fast").unwrap(),
+        )
         .unwrap();
 
     let config = util::build(partial).unwrap();

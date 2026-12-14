@@ -73,7 +73,7 @@ fn every_key_is_assignable_by_path() {
         ),
     ] {
         partial
-            .assign(KvAssignment::try_from_cli(key, value).unwrap())
+            .assign_strict(KvAssignment::try_from_cli(key, value).unwrap())
             .unwrap();
     }
 
@@ -91,7 +91,7 @@ fn the_section_is_assignable_as_one_json_object() {
     let mut partial = PartialAppConfig::empty();
 
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "conversation.turn_summary:",
                 r#"{"generate": {"auto": false, "batch_size": 3}}"#,
@@ -112,7 +112,7 @@ fn a_batch_size_that_is_not_a_count_is_rejected() {
         let kv = KvAssignment::try_from_cli("conversation.turn_summary.generate.batch_size", value)
             .unwrap();
 
-        assert!(partial.assign(kv).is_err(), "accepted {value:?}");
+        assert!(partial.assign_strict(kv).is_err(), "accepted {value:?}");
     }
 }
 
@@ -216,7 +216,7 @@ fn a_model_alias_resolves_before_a_partial_is_stored() {
     )]);
     let mut partial = PartialAppConfig::empty();
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("conversation.turn_summary.generate.model.id", "fast")
                 .unwrap(),
         )
