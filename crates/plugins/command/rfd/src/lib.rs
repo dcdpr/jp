@@ -702,7 +702,7 @@ fn execute<R: BufRead, W: Write>(
         Command::Promote { id, number } => promote(ctx, id, number, session),
 
         Command::Track { id } => {
-            let vocabulary = ticket_vocabulary(ctx.config)?;
+            let (vocabulary, warnings) = ticket_vocabulary(ctx.config)?;
             let tracked = track::track(
                 paths,
                 &vocabulary,
@@ -714,19 +714,23 @@ fn execute<R: BufRead, W: Write>(
 
             let mut output = tracked.report;
             output.text = format!("{}\n", tracked.ticket);
+            output.warnings.splice(0..0, warnings);
             Ok(output)
         }
 
         Command::Start { id } => {
-            let vocabulary = ticket_vocabulary(ctx.config)?;
-            track::start(
+            let (vocabulary, warnings) = ticket_vocabulary(ctx.config)?;
+            let mut output = track::start(
                 paths,
                 &vocabulary,
                 ctx.links(),
                 id,
                 &user(ctx)?,
                 &mut |request| session.read_plan(request),
-            )
+            )?;
+
+            output.warnings.splice(0..0, warnings);
+            Ok(output)
         }
 
         Command::Stop { id } => track::stop(paths, ctx.links(), id),
@@ -839,7 +843,7 @@ fn promote<R: BufRead, W: Write>(
     // A board whose labels leave out the link can't take a tracking ticket, so
     // there is nothing to offer. A vocabulary that doesn't load is left to the
     // filing to report.
-    if let Ok(vocabulary) = ticket_vocabulary(ctx.config)
+    if let Ok((vocabulary, _)) = ticket_vocabulary(ctx.config)
         && !vocabulary.is_empty()
         && !vocabulary
             .keys()
@@ -854,7 +858,8 @@ fn promote<R: BufRead, W: Write>(
 
     let filed = match session.choose(tracking_offer(id)) {
         Ok(Some(answer)) if answer == FILE_TRACKING_TICKET => user(ctx).and_then(|filer| {
-            let vocabulary = ticket_vocabulary(ctx.config)?;
+            let (vocabulary, warnings) = ticket_vocabulary(ctx.config)?;
+            output.warnings.extend(warnings);
             track::track(
                 &ctx.paths,
                 &vocabulary,

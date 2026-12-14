@@ -89,8 +89,17 @@ impl Container<'_> {
         }
     }
 
+    /// Generate the body of `Schematic::build_schema`.
+    ///
+    /// `deny_unknown_fields` is recorded on a named struct's schema, so a
+    /// consumer walking a value against it knows the type rejects keys it has
+    /// no field for.
     #[cfg(feature = "schema")]
-    pub fn generate_schema(&self, attrs: &[&syn::Attribute]) -> TokenStream {
+    pub fn generate_schema(
+        &self,
+        attrs: &[&syn::Attribute],
+        deny_unknown_fields: bool,
+    ) -> TokenStream {
         use crate::utils::{extract_comment, extract_deprecated};
 
         let deprecated = if let Some(comment) = extract_deprecated(attrs) {
@@ -121,15 +130,21 @@ impl Container<'_> {
                     quote! {
                         #deprecated
                         #description
-                        schema.structure(StructType::default())
+                        schema.structure(StructType {
+                            deny_unknown_fields: #deny_unknown_fields,
+                            ..StructType::default()
+                        })
                     }
                 } else {
                     quote! {
                         #deprecated
                         #description
-                        schema.structure(StructType::new([
-                            #(#schema_types),*
-                        ]))
+                        schema.structure(StructType {
+                            deny_unknown_fields: #deny_unknown_fields,
+                            ..StructType::new([
+                                #(#schema_types),*
+                            ])
+                        })
                     }
                 }
             }

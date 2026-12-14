@@ -81,6 +81,19 @@ fn roundtrip_summary_compaction() {
     assert_eq!(compaction, deserialized);
 }
 
+/// A stored compaction is read by nothing that reports unknown keys, so a
+/// policy table carrying a key that is not an option fails to load: dropping a
+/// misspelled `over` would apply the policy to every item.
+#[test]
+fn a_stored_policy_table_with_an_unknown_option_fails_to_load() {
+    let mut json = serde_json::to_value(sample_compaction()).unwrap();
+    json["reasoning"] = serde_json::json!({ "policy": "strip", "oer": "1MB" });
+
+    let error = serde_json::from_value::<Compaction>(json).unwrap_err();
+
+    assert_eq!(error.to_string(), "unknown policy option `oer`");
+}
+
 #[test]
 fn none_policies_omitted_from_json() {
     let compaction = Compaction {

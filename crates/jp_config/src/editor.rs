@@ -7,7 +7,7 @@ use schematic::{Config, ConfigEnum};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{
         PartialConfigDelta, delta_opt, delta_opt_mergeable_vec, delta_opt_partial,
         delta_opt_partial_at, path,
@@ -113,15 +113,15 @@ pub enum InlineEditMode {
 }
 
 impl AssignKeyValue for PartialEditorConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("cmd") => self.cmd.assign(kv)?,
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("cmd") => self.cmd.assign(kv, unknown)?,
             _ if kv.p("envs") => {
-                kv.try_some_mergeable_strings(&mut self.envs, vec_with_strategy)?;
+                kv.try_some_mergeable_strings(&mut self.envs, vec_with_strategy, unknown)?;
             }
-            _ if kv.p("inline") => self.inline.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("inline") => self.inline.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -169,11 +169,11 @@ impl ToPartial for EditorConfig {
 }
 
 impl AssignKeyValue for PartialInlineEditorConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "edit_mode" => self.edit_mode = kv.try_some_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

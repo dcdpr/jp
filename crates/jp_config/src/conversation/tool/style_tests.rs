@@ -83,7 +83,7 @@ fn test_inline_results_deserialization() {
 fn assign_joins_reasoning_accepts_a_bool() {
     let mut partial = PartialDisplayStyleConfig::default();
     let kv = KvAssignment::try_from_cli("joins_reasoning", "false").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(partial.joins_reasoning, Some(false));
 }
@@ -120,7 +120,7 @@ fn an_explicit_joins_reasoning_survives_the_defaults_block() {
 fn test_assign_error_inline_results_only_sets_overlay_field() {
     let mut partial = PartialDisplayStyleConfig::default();
     let kv = KvAssignment::try_from_cli("error.inline_results", "full").unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(partial.error.inline_results, Some(InlineResults::Full));
     assert_eq!(partial.error.results_file_link, None);
@@ -136,7 +136,7 @@ fn test_assign_error_block_via_json() {
         r#"{"inline_results":"off","results_file_link":"osc8"}"#,
     )
     .unwrap();
-    partial.assign(kv).unwrap();
+    partial.assign_strict(kv).unwrap();
 
     assert_eq!(partial.error.inline_results, Some(InlineResults::Off));
     assert_eq!(partial.error.results_file_link, Some(LinkStyle::Osc8));

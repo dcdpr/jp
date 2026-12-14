@@ -5,6 +5,7 @@ use serde_json::json;
 use super::*;
 use crate::{
     AppConfig, PartialAppConfig,
+    conversation::tool::PartialToolConfig,
     plugins::command::{PartialCommandPluginConfig, RunPolicy},
     types::{
         json_value::JsonValue,
@@ -12,6 +13,320 @@ use crate::{
         vec::{MergedVec, MergedVecStrategy},
     },
 };
+
+/// Assign `key` with `value` as `--cfg` writes it, returning the path of each
+/// key no field accepted.
+fn assign_recording(
+    target: &mut PartialAppConfig,
+    key: &str,
+    value: &str,
+) -> Result<Vec<String>, BoxedError> {
+    let mut unknown = UnknownKeys::default();
+    target.assign(
+        KvAssignment::try_from_cli(key, value).unwrap(),
+        &mut unknown,
+    )?;
+
+    Ok(unknown.into_iter().map(|key| key.path.join(".")).collect())
+}
+
+/// Assign `key` with `value` as the variable `JP_CFG_<KEY>` writes it,
+/// returning the keys no field accepted.
+fn assign_recording_env(key: &str, value: &str) -> Vec<UnknownKey> {
+    let mut unknown = UnknownKeys::default();
+    PartialAppConfig::empty()
+        .assign(
+            KvAssignment::try_from_env(key, value).unwrap(),
+            &mut unknown,
+        )
+        .unwrap();
+
+    unknown.as_slice().to_vec()
+}
+
+fn unknown_key(path: &[&str], unsplit_tail: bool) -> UnknownKey {
+    UnknownKey {
+        path: path.iter().map(|segment| (*segment).to_owned()).collect(),
+        unsplit_tail,
+    }
+}
+
+#[test]
+fn assign_records_an_assignment_whose_own_key_is_unknown() {
+    let mut partial = PartialAppConfig::empty();
+
+    let unknown = assign_recording(&mut partial, "assistant.nmae", "typo").unwrap();
+
+    assert_eq!(unknown, ["assistant.nmae"]);
+    assert_eq!(partial, PartialAppConfig::empty());
+}
+
+/// The first segment no field accepts is the unknown key: what follows it names
+/// keys inside it, the way a table under an unknown key does in a file.
+#[test]
+fn assign_records_a_key_up_to_its_first_unknown_segment() {
+    let mut partial = PartialAppConfig::empty();
+
+    let unknown = assign_recording(&mut partial, "assistant.nmae.first.last", "typo").unwrap();
+
+    assert_eq!(unknown, ["assistant.nmae"]);
+}
+
+#[test]
+fn assign_records_nothing_for_a_known_key() {
+    let mut partial = PartialAppConfig::empty();
+
+    let unknown = assign_recording(&mut partial, "assistant.name", "kept").unwrap();
+
+    assert_eq!(unknown, Vec::<String>::new());
+    assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
+}
+
+/// Every unknown key in an object is recorded, at whatever depth, and the keys
+/// around them are assigned.
+#[test]
+fn assign_records_each_unknown_key_of_a_json_object() {
+    let mut partial = PartialAppConfig::empty();
+
+    let unknown = assign_recording(
+        &mut partial,
+        "assistant:",
+        r#"{"nmae": "typo", "name": "kept", "model": {"bogus": 1}}"#,
+    )
+    .unwrap();
+
+    assert_eq!(unknown, ["assistant.nmae", "assistant.model.bogus"]);
+    assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
+}
+
+/// A table deserialized whole never reaches a key-value arm, so its unknown key
+/// is found by walking the table against the schema of its type.
+#[test]
+fn assign_records_an_unknown_key_of_a_table_deserialized_whole() {
+    let mut partial = PartialAppConfig::empty();
+
+    let unknown = assign_recording(
+        &mut partial,
+        "assistant.model.id:",
+        r#"{"provider": "anthropic", "name": "claude", "bogus": 1}"#,
+    )
+    .unwrap();
+
+    assert_eq!(unknown, ["assistant.model.id.bogus"]);
+    assert_eq!(
+        serde_json::to_value(&partial.assistant.model.id).unwrap(),
+        json!({ "provider": "anthropic", "name": "claude" })
+    );
+}
+
+/// A list item's index is a segment of the path, as it is for a key found in a
+/// file.
+#[test]
+fn assign_records_an_unknown_key_of_a_list_item_with_its_index() {
+    let mut partial = PartialAppConfig::empty();
+
+    let whole = assign_recording(
+        &mut partial,
+        "conversation.compaction.rules:",
+        r#"[{"keep_last": 1}, {"keep_last": 2, "bogus": true}]"#,
+    )
+    .unwrap();
+    let indexed = assign_recording(
+        &mut partial,
+        "conversation.compaction.rules.0:",
+        r#"{"bogus": true}"#,
+    )
+    .unwrap();
+    let dotted = assign_recording(
+        &mut partial,
+        "conversation.compaction.rules.1.bogus",
+        "true",
+    )
+    .unwrap();
+
+    assert_eq!(whole, ["conversation.compaction.rules.1.bogus"]);
+    assert_eq!(indexed, ["conversation.compaction.rules.0.bogus"]);
+    assert_eq!(dotted, ["conversation.compaction.rules.1.bogus"]);
+    assert_eq!(
+        serde_json::to_value(&partial.conversation.compaction.rules).unwrap(),
+        json!([{ "keep_last": "1" }, { "keep_last": "2" }])
+    );
+}
+
+/// The keys beside an unknown one are assigned once.
+#[test]
+fn assign_applies_the_rest_of_a_merge_beside_an_unknown_key() {
+    let mut partial = PartialAppConfig::empty();
+    assign_recording(&mut partial, "editor.envs", "FIRST").unwrap();
+
+    let unknown = assign_recording(
+        &mut partial,
+        "editor:+",
+        r#"{"envs": ["SECOND"], "bogus": 1}"#,
+    )
+    .unwrap();
+
+    assert_eq!(unknown, ["editor.bogus"]);
+    assert_eq!(
+        partial.editor.envs.as_deref().cloned(),
+        Some(vec!["FIRST".to_owned(), "SECOND".to_owned()])
+    );
+}
+
+/// A key no field accepts is skipped where it sits, so the table holding it
+/// still comes to exist, exactly as it does when a file writes the same key.
+#[test]
+fn assign_creates_the_table_holding_an_unknown_key_as_a_file_does() {
+    let mut assigned = PartialAppConfig::empty();
+    let unknown = assign_recording(&mut assigned, "conversation.tools.bash.bogus", "1").unwrap();
+
+    let loaded: PartialAppConfig =
+        toml::from_str("[conversation.tools.bash]\nbogus = 1\n").unwrap();
+
+    assert_eq!(unknown, ["conversation.tools.bash.bogus"]);
+    assert_eq!(
+        assigned.conversation.tools.tools.get("bash"),
+        Some(&PartialToolConfig::default())
+    );
+    assert_eq!(
+        assigned.conversation.tools.tools.get("bash"),
+        loaded.conversation.tools.tools.get("bash")
+    );
+}
+
+/// A tool's settings, its access rules, and a compaction policy table record an
+/// unknown key like any other type: what becomes of it is the caller's to
+/// decide.
+#[test]
+fn assign_records_an_unknown_key_in_tool_settings_and_policy_tables() {
+    for (key, value, expected) in [
+        (
+            "conversation.tools.bash.rnu",
+            "ask",
+            "conversation.tools.bash.rnu",
+        ),
+        (
+            "conversation.tools.*.rnu",
+            "ask",
+            "conversation.tools.*.rnu",
+        ),
+        (
+            "conversation.tools.bash.enable:",
+            r#"{"state": true, "alow_toggle": "never"}"#,
+            "conversation.tools.bash.enable.alow_toggle",
+        ),
+        (
+            "conversation.tools.bash.access.fs:",
+            r#"[{"path": "src", "read": true}, {"path": ".", "raed": true}]"#,
+            "conversation.tools.bash.access.fs.1.raed",
+        ),
+        (
+            "conversation.compaction.rules:",
+            r#"[{"tool_calls": {"policy": "strip-responses", "oer": "1MB"}}]"#,
+            "conversation.compaction.rules.0.tool_calls.oer",
+        ),
+    ] {
+        let mut partial = PartialAppConfig::empty();
+
+        let unknown = assign_recording(&mut partial, key, value).unwrap();
+
+        assert_eq!(unknown, [expected]);
+    }
+}
+
+/// An access rule beside a misspelled one is still assigned, and so is the rest
+/// of the misspelled rule.
+#[test]
+fn assign_keeps_the_known_keys_of_an_access_rule_with_an_unknown_one() {
+    let mut partial = PartialAppConfig::empty();
+
+    assign_recording(
+        &mut partial,
+        "conversation.tools.bash.access.fs:",
+        r#"[{"path": "src", "read": true}, {"path": ".", "raed": true}]"#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        serde_json::to_value(&partial.conversation.tools).unwrap(),
+        json!({ "bash": { "access": { "fs": [
+            { "path": "src", "read": true },
+            { "path": "." },
+        ] } } })
+    );
+}
+
+#[test]
+fn assign_fails_on_an_invalid_value() {
+    let mut partial = PartialAppConfig::empty();
+
+    let error = assign_recording(
+        &mut partial,
+        "assistant:",
+        r#"{"name": "kept", "request": {"max_retries": "many"}}"#,
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "assistant.request.max_retries: type error"
+    );
+}
+
+/// An environment variable's key splits where a field name ends a segment.
+/// Past the last one that does, the rest of the key is one segment, marked as
+/// possibly spanning several.
+#[test]
+fn assign_records_the_unsplit_tail_of_an_environment_key() {
+    assert_eq!(assign_recording_env("assistant_nmae", "typo"), [
+        unknown_key(&["assistant", "nmae"], false)
+    ]);
+    assert_eq!(
+        assign_recording_env("assistant_model_nmae_deeper", "typo"),
+        [unknown_key(&["assistant", "model", "nmae_deeper"], true)]
+    );
+    assert_eq!(assign_recording_env("style_gone_deeper", "typo"), [
+        unknown_key(&["style", "gone_deeper"], true)
+    ]);
+}
+
+/// A map entry's name is a segment the assignment consumed, so a key inside the
+/// entry is recorded below it.
+#[test]
+fn assign_records_an_environment_key_inside_a_map_entry() {
+    assert_eq!(assign_recording_env("plugins_command_serve_rnu", "deny"), [
+        unknown_key(&["plugins", "command", "serve", "rnu"], false)
+    ]);
+}
+
+/// A key inside a JSON value is spelled out in full, so it is never an unsplit
+/// tail.
+#[test]
+fn assign_records_an_unknown_key_of_an_environment_json_value() {
+    assert_eq!(
+        assign_recording_env("style_code", r#":{"color": false, "gone": 1}"#),
+        [unknown_key(&["style", "code", "gone"], false)]
+    );
+}
+
+#[test]
+fn assign_strict_fails_naming_the_first_unknown_key() {
+    let mut partial = PartialAppConfig::empty();
+
+    let error = partial
+        .assign_strict(
+            KvAssignment::try_from_cli(
+                "assistant:",
+                r#"{"name": "kept", "nmae": "typo", "model": {"bogus": 1}}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap_err();
+
+    assert_eq!(error.to_string(), "assistant.nmae: unknown key");
+    // The keys beside the unknown one were assigned before it was reported.
+    assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
+}
 
 /// Assign the first of a few generic values `--cfg` accepts for `path` to an
 /// empty config, returning the value and the result.
@@ -23,7 +338,7 @@ fn assigned_from_cli(path: &str) -> Option<(&'static str, PartialAppConfig)> {
     .find_map(|value| {
         let kv = KvAssignment::try_from_cli(path, value).ok()?;
         let mut partial = PartialAppConfig::empty();
-        partial.assign(kv).ok()?;
+        partial.assign_strict(kv).ok()?;
         Some((value, partial))
     })
 }
@@ -50,7 +365,7 @@ fn every_key_is_assigned_the_same_from_the_environment_and_the_command_line() {
 
         let mut actual = PartialAppConfig::empty();
         let assigned = KvAssignment::try_from_env(path.replace('.', "_"), value)
-            .is_ok_and(|kv| actual.assign(kv).is_ok());
+            .is_ok_and(|kv| actual.assign_strict(kv).is_ok());
 
         if !assigned || actual != expected {
             misrouted.push(path);
@@ -72,6 +387,7 @@ fn every_key_is_assigned_the_same_from_the_environment_and_the_command_line() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines)]
 fn test_kv_assignment_from_str() {
     let cases = vec![
         ("foo=bar", KvAssignment {
@@ -79,6 +395,7 @@ fn test_kv_assignment_from_str() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("bar".to_owned()),
             strategy: Strategy::Set,
@@ -89,6 +406,7 @@ fn test_kv_assignment_from_str() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("bar".to_owned()),
             strategy: Strategy::Merge,
@@ -99,6 +417,7 @@ fn test_kv_assignment_from_str() {
                 path: "foo.bar".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo.bar".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("baz".to_owned()),
             strategy: Strategy::Set,
@@ -109,6 +428,7 @@ fn test_kv_assignment_from_str() {
                 path: "foo.bar".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo.bar".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("baz".to_owned()),
             strategy: Strategy::Merge,
@@ -119,6 +439,7 @@ fn test_kv_assignment_from_str() {
                 path: "foo.bar.1".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo.bar.1".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("qux".to_owned()),
             strategy: Strategy::Set,
@@ -129,6 +450,7 @@ fn test_kv_assignment_from_str() {
                 path: "foo.bar.1".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo.bar.1".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("qux".to_owned()),
             strategy: Strategy::Merge,
@@ -139,6 +461,7 @@ fn test_kv_assignment_from_str() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::Json(true.into()),
             strategy: Strategy::Set,
@@ -149,6 +472,7 @@ fn test_kv_assignment_from_str() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::Json(42.into()),
             strategy: Strategy::Set,
@@ -159,6 +483,7 @@ fn test_kv_assignment_from_str() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::Json(vec!["bar".to_owned()].into()),
             strategy: Strategy::Merge,
@@ -178,6 +503,7 @@ fn test_kv_key_trim_prefix() {
         delim: KeyDelim::Dot,
         path: String::new(),
         full_path: String::new(),
+        consumed: vec![],
     };
 
     key.delim = KeyDelim::Dot;
@@ -206,6 +532,7 @@ fn test_kv_assignment_try_from_cli_env() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("bar".to_owned()),
             strategy: Strategy::Set,
@@ -216,6 +543,7 @@ fn test_kv_assignment_try_from_cli_env() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("bar".to_owned()),
             strategy: Strategy::Merge,
@@ -226,6 +554,7 @@ fn test_kv_assignment_try_from_cli_env() {
                 path: "foo.bar".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo.bar".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("baz".to_owned()),
             strategy: Strategy::Set,
@@ -236,6 +565,7 @@ fn test_kv_assignment_try_from_cli_env() {
                 path: "foo.bar".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo.bar".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("baz".to_owned()),
             strategy: Strategy::Merge,
@@ -246,6 +576,7 @@ fn test_kv_assignment_try_from_cli_env() {
                 path: "foo.bar.1".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo.bar.1".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("qux".to_owned()),
             strategy: Strategy::Set,
@@ -256,6 +587,7 @@ fn test_kv_assignment_try_from_cli_env() {
                 path: "foo.bar.1".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo.bar.1".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("qux".to_owned()),
             strategy: Strategy::Merge,
@@ -266,6 +598,7 @@ fn test_kv_assignment_try_from_cli_env() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::Json("quux".into()),
             strategy: Strategy::Set,
@@ -276,6 +609,7 @@ fn test_kv_assignment_try_from_cli_env() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::Json(vec!["quux".to_owned()].into()),
             strategy: Strategy::Merge,
@@ -304,6 +638,7 @@ fn test_kv_assignment_try_from_cli_env_escaped_chars() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Underscore,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("bar".to_owned()),
             strategy: Strategy::Merge,
@@ -314,6 +649,7 @@ fn test_kv_assignment_try_from_cli_env_escaped_chars() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Underscore,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String("+bar".to_owned()),
             strategy: Strategy::Set,
@@ -324,6 +660,7 @@ fn test_kv_assignment_try_from_cli_env_escaped_chars() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Underscore,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::String(":bar".to_owned()),
             strategy: Strategy::Set,
@@ -334,6 +671,7 @@ fn test_kv_assignment_try_from_cli_env_escaped_chars() {
                 path: "foo".to_owned(),
                 delim: KeyDelim::Underscore,
                 full_path: "foo".to_owned(),
+                consumed: vec![],
             },
             value: KvValue::Json(true.into()),
             strategy: Strategy::Set,
@@ -355,12 +693,17 @@ fn test_kv_assignment_try_object() {
         foo: String,
     }
 
+    impl Schematic for Test {}
+
     let kv = KvAssignment::try_from_cli(":", r#"{"foo":"bar"}"#).unwrap();
-    assert_eq!(kv.try_object::<Test>().unwrap(), Test { foo: "bar".into() });
+    assert_eq!(
+        kv.try_object::<Test>(&mut UnknownKeys::default()).unwrap(),
+        Test { foo: "bar".into() }
+    );
 
     let kv = KvAssignment::try_from_cli("foo", r#""bar""#).unwrap();
     assert_matches!(
-        kv.try_object::<Test>().unwrap_err().error,
+        kv.try_object::<Test>(&mut UnknownKeys::default()).unwrap_err().error,
         KvAssignmentErrorKind::Type { need, .. } if need == ["object"]
     );
 }
@@ -372,6 +715,8 @@ fn test_kv_assignment_try_object_or_from_str() {
         foo: String,
     }
 
+    impl Schematic for Test {}
+
     impl FromStr for Test {
         type Err = BoxedError;
 
@@ -381,23 +726,29 @@ fn test_kv_assignment_try_object_or_from_str() {
     }
 
     let kv = KvAssignment::try_from_cli(":", r#"{"foo":"bar"}"#).unwrap();
-    assert_eq!(kv.try_object_or_from_str::<Test, _>().unwrap(), Test {
-        foo: "bar".into()
-    });
+    assert_eq!(
+        kv.try_object_or_from_str::<Test, _>(&mut UnknownKeys::default())
+            .unwrap(),
+        Test { foo: "bar".into() }
+    );
 
     let kv = KvAssignment::try_from_cli("foo:", r#""bar""#).unwrap();
-    assert_eq!(kv.try_object_or_from_str::<Test, _>().unwrap(), Test {
-        foo: "bar".into()
-    });
+    assert_eq!(
+        kv.try_object_or_from_str::<Test, _>(&mut UnknownKeys::default())
+            .unwrap(),
+        Test { foo: "bar".into() }
+    );
 
     let kv = KvAssignment::try_from_cli("foo", "bar").unwrap();
-    assert_eq!(kv.try_object_or_from_str::<Test, _>().unwrap(), Test {
-        foo: "bar".into()
-    });
+    assert_eq!(
+        kv.try_object_or_from_str::<Test, _>(&mut UnknownKeys::default())
+            .unwrap(),
+        Test { foo: "bar".into() }
+    );
 
     let kv = KvAssignment::try_from_cli("foo:", "42").unwrap();
     assert_matches!(
-        kv.try_object_or_from_str::<Test, _>().unwrap_err().error,
+        kv.try_object_or_from_str::<Test, _>(&mut UnknownKeys::default()).unwrap_err().error,
         KvAssignmentErrorKind::Type { need, .. } if need == ["object", "string"]
     );
 }
@@ -554,11 +905,11 @@ fn test_kv_assignment_try_vec_of_nested() {
     }
 
     impl AssignKeyValue for PartialTest {
-        fn assign(&mut self, kv: KvAssignment) -> Result<(), BoxedError> {
+        fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
             match kv.key_string().as_str() {
                 "one" => self.one = Some(kv.try_string()?),
                 "two" => self.two = Some(kv.try_string()?),
-                _ => return missing_key(&kv),
+                _ => return missing_key(&kv, unknown),
             }
 
             Ok(())
@@ -567,12 +918,14 @@ fn test_kv_assignment_try_vec_of_nested() {
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli("0.one", "bar").unwrap();
-    kv.try_vec_of_nested(&mut v).unwrap();
+    kv.try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap();
     assert_eq!(v[0].one, Some("bar".into()));
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli(":", r#"[{ "one": "1" }, { "two": "2" }]"#).unwrap();
-    kv.try_vec_of_nested(&mut v).unwrap();
+    kv.try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap();
     assert_eq!(v, vec![
         PartialTest {
             one: Some("1".into()),
@@ -586,17 +939,20 @@ fn test_kv_assignment_try_vec_of_nested() {
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli("0:", r#"{ "one": "qux" }"#).unwrap();
-    kv.try_vec_of_nested(&mut v).unwrap();
+    kv.try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap();
     assert_eq!(v[0].one, Some("qux".into()));
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli("0", "quux").unwrap();
-    kv.try_vec_of_nested(&mut v).unwrap();
+    kv.try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap();
     assert_eq!(v[0].one, Some("quux".into()));
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli(":", "[]").unwrap();
-    kv.try_vec_of_nested(&mut v).unwrap();
+    kv.try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap();
     assert_eq!(v, [] as [PartialTest; 0]);
 
     let mut v = vec![PartialTest {
@@ -604,7 +960,8 @@ fn test_kv_assignment_try_vec_of_nested() {
         two: Some("foo".into()),
     }];
     let kv = KvAssignment::try_from_cli("+", "bar").unwrap();
-    kv.try_vec_of_nested(&mut v).unwrap();
+    kv.try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap();
     assert_eq!(v, vec![
         PartialTest {
             one: None,
@@ -618,37 +975,51 @@ fn test_kv_assignment_try_vec_of_nested() {
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli("one", "qux").unwrap();
-    let error = kv.try_vec_of_nested(&mut v).unwrap_err();
+    let error = kv
+        .try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap_err();
     assert_eq!(error.to_string(), "one: type error");
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli("1.one", "qux").unwrap();
-    let error = kv.try_vec_of_nested(&mut v).unwrap_err();
+    let error = kv
+        .try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap_err();
     assert_eq!(error.to_string(), "1.one: unknown index");
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli("0.three", "qux").unwrap();
-    let error = kv.try_vec_of_nested(&mut v).unwrap_err();
-    assert_eq!(error.to_string(), "0.three: unknown key");
+    let mut unknown = UnknownKeys::default();
+    kv.try_vec_of_nested(&mut v, &mut unknown).unwrap();
+    assert_eq!(unknown.as_slice(), [unknown_key(&["0", "three"], false)]);
+    assert_eq!(v, [PartialTest::default()]);
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli("0:", "true").unwrap();
-    let error = kv.try_vec_of_nested(&mut v).unwrap_err();
+    let error = kv
+        .try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap_err();
     assert_eq!(error.to_string(), "0: type error");
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli("0.one:", "true").unwrap();
-    let error = kv.try_vec_of_nested(&mut v).unwrap_err();
+    let error = kv
+        .try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap_err();
     assert_eq!(error.to_string(), "0.one: type error");
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli("0", "whoops").unwrap();
-    let error = kv.try_vec_of_nested(&mut v).unwrap_err();
+    let error = kv
+        .try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap_err();
     assert_eq!(error.to_string(), "0: parse error");
 
     let mut v = vec![PartialTest::default()];
     let kv = KvAssignment::try_from_cli(":", "42").unwrap();
-    let error = kv.try_vec_of_nested(&mut v).unwrap_err();
+    let error = kv
+        .try_vec_of_nested(&mut v, &mut UnknownKeys::default())
+        .unwrap_err();
     assert_eq!(error.to_string(), ": type error");
 }
 
@@ -706,7 +1077,8 @@ fn test_kv_assignment_try_vec_of_strings_json_string() {
 fn test_assign_to_entry_sets_value() {
     let mut map = IndexMap::<String, JsonValue>::new();
     let kv = KvAssignment::try_from_cli("port", "3000").unwrap();
-    kv.assign_to_entry(&mut map).unwrap();
+    kv.assign_to_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
     assert_eq!(map["port"], JsonValue(json!("3000")));
 }
 
@@ -714,7 +1086,8 @@ fn test_assign_to_entry_sets_value() {
 fn test_assign_to_entry_nested_key() {
     let mut map = IndexMap::<String, JsonValue>::new();
     let kv = KvAssignment::try_from_cli("web.port", "3000").unwrap();
-    kv.assign_to_entry(&mut map).unwrap();
+    kv.assign_to_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
     assert_eq!(map["web"], JsonValue(json!({"port": "3000"})));
 }
 
@@ -724,7 +1097,8 @@ fn test_assign_to_entry_preserves_existing() {
     map.insert("host".to_owned(), JsonValue(json!("localhost")));
 
     let kv = KvAssignment::try_from_cli("port", "3000").unwrap();
-    kv.assign_to_entry(&mut map).unwrap();
+    kv.assign_to_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
 
     assert_eq!(map["host"], JsonValue(json!("localhost")));
     assert_eq!(map["port"], JsonValue(json!("3000")));
@@ -736,7 +1110,8 @@ fn test_assign_to_entry_merges_into_existing() {
     map.insert("web".to_owned(), JsonValue(json!({"host": "localhost"})));
 
     let kv = KvAssignment::try_from_cli("web.port", "3000").unwrap();
-    kv.assign_to_entry(&mut map).unwrap();
+    kv.assign_to_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
 
     assert_eq!(
         map["web"],
@@ -751,7 +1126,8 @@ fn test_assign_to_entry_object_replaces_map() {
 
     // `foo:={...}` (Set) replaces the whole map.
     let kv = KvAssignment::try_from_cli(":", r#"{"a": "1", "b": "2"}"#).unwrap();
-    kv.assign_to_entry(&mut map).unwrap();
+    kv.assign_to_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
 
     assert_eq!(map.len(), 2);
     assert_eq!(map["a"], JsonValue(json!("1")));
@@ -766,7 +1142,8 @@ fn test_assign_to_entry_object_merges_with_plus() {
 
     // `foo:+={...}` (Merge) keeps existing entries.
     let kv = KvAssignment::try_from_cli(":+", r#"{"a": "1"}"#).unwrap();
-    kv.assign_to_entry(&mut map).unwrap();
+    kv.assign_to_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
 
     assert_eq!(map["kept"], JsonValue(json!("value")));
     assert_eq!(map["a"], JsonValue(json!("1")));
@@ -777,7 +1154,8 @@ fn test_assign_to_entry_object_with_nested_values() {
     let mut map = IndexMap::<String, JsonValue>::new();
 
     let kv = KvAssignment::try_from_cli(":", r#"{"web": {"port": "3000"}}"#).unwrap();
-    kv.assign_to_entry(&mut map).unwrap();
+    kv.assign_to_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
 
     assert_eq!(map["web"], JsonValue(json!({"port": "3000"})));
 }
@@ -791,7 +1169,8 @@ fn mergeable_entry_set_replaces_the_whole_map() {
 
     let kv =
         KvAssignment::try_from_cli(":", r#"{"value":{"a":"1"},"strategy":"replace"}"#).unwrap();
-    kv.assign_to_mergeable_entry(&mut map).unwrap();
+    kv.assign_to_mergeable_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
 
     assert_matches!(&map, MergeableMap::Merged(merged) if merged.strategy == Some(MergedMapStrategy::Replace));
     assert_eq!(map["a"], JsonValue(json!("1")));
@@ -814,7 +1193,8 @@ fn mergeable_entry_merge_keeps_the_entries_already_there() {
         r#"{"value":{"kagi":"search"},"strategy":"deep_merge"}"#,
     )
     .unwrap();
-    kv.assign_to_mergeable_entry(&mut map).unwrap();
+    kv.assign_to_mergeable_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
 
     assert_eq!(map["bookworm"], JsonValue(json!("serve")));
     assert_eq!(map["kagi"], JsonValue(json!("search")));
@@ -835,7 +1215,8 @@ fn mergeable_entry_merge_applies_the_strategy_the_wrapper_names() {
         r#"{"value":{"bookworm":"other","kagi":"search"},"strategy":"keep"}"#,
     )
     .unwrap();
-    kv.assign_to_mergeable_entry(&mut map).unwrap();
+    kv.assign_to_mergeable_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
 
     assert_eq!(map["bookworm"], JsonValue(json!("serve")));
     assert_eq!(map["kagi"], JsonValue(json!("search")));
@@ -848,7 +1229,8 @@ fn mergeable_entry_value_alone_names_an_entry() {
     let mut map = MergeableMap::<JsonValue>::default();
 
     let kv = KvAssignment::try_from_cli(":", r#"{"value":"1"}"#).unwrap();
-    kv.assign_to_mergeable_entry(&mut map).unwrap();
+    kv.assign_to_mergeable_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap();
 
     assert_matches!(&map, MergeableMap::Map(_));
     assert_eq!(map["value"], JsonValue(json!("1")));
@@ -860,7 +1242,9 @@ fn test_assign_to_entry_scalar_with_empty_key_errors() {
 
     // A bare value with no map key and no object is a type error.
     let kv = KvAssignment::try_from_cli(":", r#""scalar""#).unwrap();
-    let err = kv.assign_to_entry(&mut map).unwrap_err();
+    let err = kv
+        .assign_to_entry(&mut map, &mut UnknownKeys::default())
+        .unwrap_err();
     assert!(err.to_string().contains("type error"), "got: {err}");
 }
 
@@ -868,7 +1252,7 @@ fn plugins_allowed_by_files() -> PartialAppConfig {
     let mut config = PartialAppConfig::empty();
     for key in ["plugins.command.ticket.run", "plugins.command.wiki.run"] {
         config
-            .assign(KvAssignment::try_from_cli(key, "allow").unwrap())
+            .assign_strict(KvAssignment::try_from_cli(key, "allow").unwrap())
             .unwrap();
     }
 
@@ -898,7 +1282,7 @@ fn a_root_object_naming_one_map_entry_keeps_the_others() {
     let mut config = plugins_allowed_by_files();
 
     config
-        .assign(KvAssignment::root_json(json!({
+        .assign_strict(KvAssignment::root_json(json!({
             "plugins": { "command": { "ticket": { "options": { "assistant": "Ada via jp" } } } }
         })))
         .unwrap();
@@ -917,7 +1301,7 @@ fn an_object_assigned_to_a_block_keeps_the_entries_of_maps_inside_it() {
     let mut config = plugins_allowed_by_files();
 
     config
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "plugins:",
                 r#"{"command": {"ticket": {"options": {"assistant": "Ada via jp"}}}}"#,
@@ -940,7 +1324,7 @@ fn an_object_assigned_to_a_map_replaces_it() {
     let mut config = plugins_allowed_by_files();
 
     config
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "plugins.command.ticket.options:",
                 r#"{"dir": "docs/ticket"}"#,
@@ -949,7 +1333,7 @@ fn an_object_assigned_to_a_map_replaces_it() {
         )
         .unwrap();
     config
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "plugins.command.ticket.options:",
                 r#"{"assistant": "Ada via jp"}"#,
@@ -972,7 +1356,7 @@ fn an_object_assigned_to_the_command_plugins_block_keeps_the_plugins_it_does_not
     let mut config = plugins_allowed_by_files();
 
     config
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "plugins.command:",
                 r#"{"ticket": {"options": {"assistant": "Ada via jp"}}}"#,
@@ -995,7 +1379,7 @@ fn a_replace_strategy_assigned_to_the_command_plugins_block_drops_the_other_plug
     let mut config = plugins_allowed_by_files();
 
     config
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "plugins.command:",
                 r#"{"value": {"ticket": {"run": "allow"}}, "strategy": "replace"}"#,
@@ -1019,7 +1403,7 @@ fn a_map_strategy_in_a_root_object_combines_with_the_entries_already_there() {
     let mut config = plugins_allowed_by_files();
 
     config
-        .assign(KvAssignment::root_json(json!({
+        .assign_strict(KvAssignment::root_json(json!({
             "plugins": { "command": {
                 "value": { "ticket": { "options": { "assistant": "Ada via jp" } } },
                 "strategy": "deep_merge",
@@ -1046,7 +1430,7 @@ fn a_list_strategy_in_a_root_object_combines_with_the_items_already_there() {
     config.config_load_paths = Some(vec![RelativePathBuf::from("a")].into());
 
     config
-        .assign(KvAssignment::root_json(json!({
+        .assign_strict(KvAssignment::root_json(json!({
             "config_load_paths": { "value": ["b"], "strategy": "append" }
         })))
         .unwrap();
@@ -1068,7 +1452,7 @@ fn a_list_in_a_root_object_replaces_the_list() {
     config.config_load_paths = Some(vec![RelativePathBuf::from("a")].into());
 
     config
-        .assign(KvAssignment::root_json(
+        .assign_strict(KvAssignment::root_json(
             json!({ "config_load_paths": ["b"] }),
         ))
         .unwrap();
@@ -1084,7 +1468,7 @@ fn null_in_a_root_object_clears_the_map() {
     let mut config = plugins_allowed_by_files();
 
     config
-        .assign(KvAssignment::root_json(
+        .assign_strict(KvAssignment::root_json(
             json!({ "plugins": { "command": null } }),
         ))
         .unwrap();

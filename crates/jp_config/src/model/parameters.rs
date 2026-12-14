@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as DeError};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{
         PartialConfigDelta, delta_opt, delta_opt_at, delta_opt_mergeable_vec, delta_opt_partial,
         delta_opt_partial_at, path,
@@ -24,7 +24,7 @@ use crate::{
 /// Parameters JP does not model are collected into [`Self::other`], so a
 /// provider-specific key can be written directly in the parameter block.
 #[derive(Debug, Clone, PartialEq, Config)]
-#[config(default, rename_all = "snake_case", allow_unknown_fields)]
+#[config(default, rename_all = "snake_case")]
 pub struct ParametersConfig {
     /// Maximum number of tokens to generate.
     ///
@@ -240,24 +240,24 @@ impl ParametersConfig {
 }
 
 impl AssignKeyValue for PartialParametersConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "max_tokens" => self.max_tokens = kv.try_some_u32()?,
             "service_tier" => self.service_tier = kv.try_some_from_str()?,
             "temperature" => self.temperature = kv.try_some_f32()?,
             "top_p" => self.top_p = kv.try_some_f32()?,
             "top_k" => self.top_k = kv.try_some_u32()?,
             _ if kv.p("stop_words") => {
-                kv.try_some_mergeable_strings(&mut self.stop_words, vec_with_strategy)?;
+                kv.try_some_mergeable_strings(&mut self.stop_words, vec_with_strategy, unknown)?;
             }
-            _ if kv.p("reasoning") => self.reasoning.assign(kv)?,
+            _ if kv.p("reasoning") => self.reasoning.assign(kv, unknown)?,
 
             // Anything else is a provider parameter JP does not model, named
             // as it reaches the provider. `other` holds them but is flattened,
             // so it is not a name to trim here: a parameter called `other`
             // is addressed like any other.
-            _ => kv.assign_to_entry(self.other.get_or_insert_default())?,
+            _ => kv.assign_to_entry(self.other.get_or_insert_default(), unknown)?,
         }
 
         Ok(())
@@ -413,13 +413,13 @@ pub enum ReasoningConfig {
 }
 
 impl AssignKeyValue for PartialReasoningConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
             "" if kv.is_json_null() => *self = Self::empty(),
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => {
                 let mut custom = PartialCustomReasoningConfig::default();
-                custom.assign(kv)?;
+                custom.assign(kv, unknown)?;
                 *self = Self::Custom(custom);
             }
         }
@@ -492,12 +492,12 @@ pub struct CustomReasoningConfig {
 }
 
 impl AssignKeyValue for PartialCustomReasoningConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "effort" => self.effort = kv.try_some_from_str()?,
             "exclude" => self.exclude = kv.try_some_bool()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

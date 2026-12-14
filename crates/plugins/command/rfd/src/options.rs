@@ -31,6 +31,7 @@
 //! wiki directory from `plugins.command.wiki.options`.
 
 use camino::Utf8PathBuf;
+use doc::unknown::UnknownFields;
 use jp_label::validate_key;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -247,12 +248,34 @@ pub(crate) fn wiki_dir(config: &Value) -> Result<Utf8PathBuf, String> {
 /// Read the ticket label vocabulary from
 /// `plugins.command.ticket.options.labels` in the host configuration,
 /// defaulting to an empty vocabulary.
-pub(crate) fn ticket_vocabulary(config: &Value) -> Result<Vocabulary, String> {
-    match config.pointer("/plugins/command/ticket/options/labels") {
-        None | Some(Value::Null) => Ok(Vocabulary::default()),
+///
+/// A field of the vocabulary this version doesn't read is ignored.
+/// The second value holds a warning line for each ignored field the host's
+/// `config.unknown_fields` settings say to name.
+///
+/// # Errors
+///
+/// Returns an error if the vocabulary doesn't parse, or if those settings
+/// reject a field this version doesn't read.
+pub(crate) fn ticket_vocabulary(config: &Value) -> Result<(Vocabulary, Vec<String>), String> {
+    let vocabulary = match config.pointer("/plugins/command/ticket/options/labels") {
+        None | Some(Value::Null) => return Ok((Vocabulary::default(), vec![])),
         Some(labels) => Vocabulary::from_value(labels.clone())
-            .map_err(|error| format!("`{TICKET_LABELS_KEY}`: {error}")),
-    }
+            .map_err(|error| format!("`{TICKET_LABELS_KEY}`: {error}"))?,
+    };
+
+    let unknown = vocabulary
+        .unknown_fields()
+        .iter()
+        .map(|field| format!("{TICKET_LABELS_KEY}.{field}"))
+        .collect();
+    let warnings = UnknownFields::from_config(config)
+        .warnings(unknown)?
+        .into_iter()
+        .map(|warning| format!("Warning: {warning}"))
+        .collect();
+
+    Ok((vocabulary, warnings))
 }
 
 #[cfg(test)]

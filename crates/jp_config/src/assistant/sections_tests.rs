@@ -5,19 +5,19 @@ fn test_section_assign() {
     let mut p = PartialSectionConfig::default();
 
     let kv = KvAssignment::try_from_cli("tag", "foo").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.tag, Some("foo".into()));
 
     let kv = KvAssignment::try_from_cli("title", "bar").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.title, Some("bar".into()));
 
     let kv = KvAssignment::try_from_cli("content", "baz").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.content, Some("baz".into()));
 
     let kv = KvAssignment::try_from_cli("position", "1").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.position, Some(1));
 }
 

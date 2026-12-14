@@ -16,7 +16,7 @@ use serde::{
 };
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
@@ -41,18 +41,18 @@ pub enum ModelIdOrAliasConfig {
 }
 
 impl AssignKeyValue for PartialModelIdOrAliasConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
             // Clearing replaces the whole id: it is one value spelled across two
             // fields, and half an id takes its missing half from whatever model
             // the layer below names.
             "" if kv.is_json_null() => *self = Self::empty(),
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             "provider" | "name" => match self {
-                Self::Id(id) => id.assign(kv)?,
-                Self::Alias(_) => return missing_key(&kv),
+                Self::Id(id) => id.assign(kv, unknown)?,
+                Self::Alias(_) => return missing_key(&kv, unknown),
             },
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -480,12 +480,12 @@ pub struct ModelIdConfig {
 }
 
 impl AssignKeyValue for PartialModelIdConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_or_from_str()?,
+            "" => *self = kv.try_object_or_from_str(unknown)?,
             "provider" => self.provider = kv.try_some_from_str()?,
             "name" => self.name = kv.try_some_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

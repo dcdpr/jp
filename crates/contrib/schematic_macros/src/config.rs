@@ -187,7 +187,9 @@ fn emit_schematic_impls(args: &SchematicImplArgs<'_>) -> TokenStream {
     } = args;
 
     let schema_name = cfg.get_name();
-    let schema_impl = cfg.type_of.generate_schema(&cfg.attrs);
+    let schema_impl = cfg
+        .type_of
+        .generate_schema(&cfg.attrs, cfg.schema_denies_unknown_fields());
     let partial_schema_name = partial_name.to_string();
     let partial_schema_impl = crate::common::Container::generate_partial_schema(name, cfg.generics);
 

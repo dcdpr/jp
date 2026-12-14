@@ -93,7 +93,7 @@ fn setup_with_config(
 fn build_partial_applies_key_value() {
     let base = PartialAppConfig::default();
     let args = vec![kv("conversation.start_local=true")];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None).unwrap();
+    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
 }
 
@@ -104,7 +104,7 @@ fn build_partial_applies_multiple_key_values() {
         kv("conversation.start_local=true"),
         kv("conversation.default_id=last"),
     ];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None).unwrap();
+    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
     assert_eq!(
         partial.conversation.default_id,
@@ -120,7 +120,7 @@ fn build_partial_loads_toml_file() {
 
     let base = PartialAppConfig::default();
     let args = vec![KeyValueOrPath::Path(file)];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None).unwrap();
+    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
 }
 
@@ -135,7 +135,7 @@ fn build_partial_merges_file_and_kv() {
         KeyValueOrPath::Path(file),
         kv("conversation.default_id=last"),
     ];
-    let partial = build_partial_from_cfg_args(&args, &base, None, None).unwrap();
+    let partial = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]).unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
     assert_eq!(
         partial.conversation.default_id,
@@ -147,7 +147,7 @@ fn build_partial_merges_file_and_kv() {
 fn build_partial_errors_on_missing_file() {
     let base = PartialAppConfig::default();
     let args = vec![KeyValueOrPath::Path("/nonexistent/path.toml".into())];
-    let result = build_partial_from_cfg_args(&args, &base, None, None);
+    let result = build_partial_from_cfg_args(&args, &base, None, None, &mut vec![]);
     assert!(result.is_err());
 }
 
@@ -460,8 +460,14 @@ fn set_auth_chain_in_file_preserves_the_rest_of_the_file() {
 }
 
 fn delta(assignment: &str) -> PartialAppConfig {
-    build_partial_from_cfg_args(&[kv(assignment)], &PartialAppConfig::default(), None, None)
-        .unwrap()
+    build_partial_from_cfg_args(
+        &[kv(assignment)],
+        &PartialAppConfig::default(),
+        None,
+        None,
+        &mut vec![],
+    )
+    .unwrap()
 }
 
 #[test]
@@ -611,7 +617,14 @@ fn only_user_global_set_runs_with_or_without_a_workspace() {
 /// What the values parsed from `args` set, applied to nothing.
 fn values_of(args: &[&str]) -> PartialAppConfig {
     let set = parse_args::<Set>(args).unwrap();
-    build_partial_from_cfg_args(&set.values, &PartialAppConfig::default(), None, None).unwrap()
+    build_partial_from_cfg_args(
+        &set.values,
+        &PartialAppConfig::default(),
+        None,
+        None,
+        &mut vec![],
+    )
+    .unwrap()
 }
 
 #[test]

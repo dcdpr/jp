@@ -23,6 +23,7 @@ use jp_config::{
     assignment::{AssignKeyValue as _, KvAssignment},
     plugins::command::{CommandPluginConfig, RunPolicy},
     types::map::MergeableMap,
+    unknown::Source,
 };
 use jp_conversation::{Conversation, ConversationId, event::ChatResponse};
 use jp_editor::MockEditorBackend;
@@ -1341,13 +1342,61 @@ fn write_workspace_config(tmp: &Utf8TempDir, name: &str) {
 fn a_reload_reads_a_config_file_changed_since_startup() {
     let (workspace, fs, tmp, _env) = workspace_with_config("before");
 
-    let first = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    let (first, _) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
     assert_eq!(first["assistant"]["name"], json!("before"));
 
     write_workspace_config(&tmp, "after");
 
-    let second = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    let (second, _) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
     assert_eq!(second["assistant"]["name"], json!("after"));
+}
+
+/// A key mistyped while the host runs is ignored, and handed back for the host
+/// to name on stderr.
+#[test]
+#[serial(env_vars)]
+fn a_reload_returns_the_unknown_keys_to_notify_about() {
+    let (workspace, fs, tmp, _env) = workspace_with_config("jp");
+    let path = tmp.path().join(".jp/config.toml");
+
+    let (_, unknown) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    assert_eq!(unknown, []);
+
+    let mut toml = fs::read_to_string(&path).unwrap();
+    toml.push_str("\n[style.code]\ngone = 1\n");
+    fs::write(&path, toml).unwrap();
+
+    let (config, unknown) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+
+    assert_eq!(config["assistant"]["name"], json!("jp"));
+    assert_eq!(unknown, [UnknownField {
+        path: vec!["style".to_owned(), "code".to_owned(), "gone".to_owned()],
+        unsplit_tail: false,
+        source: Source::File(path.into()),
+    }]);
+}
+
+/// A key the settings reject fails the reload, so the host keeps the last
+/// configuration it read.
+#[test]
+#[serial(env_vars)]
+fn a_reload_fails_on_an_unknown_key_the_settings_reject() {
+    let (workspace, fs, tmp, _env) = workspace_with_config("jp");
+    let path = tmp.path().join(".jp/config.toml");
+    let mut toml = fs::read_to_string(&path).unwrap();
+    toml.push_str("\n[plugins.command.serve]\nrnu = \"deny\"\n");
+    fs::write(&path, toml).unwrap();
+
+    let error = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap_err();
+
+    assert_eq!(
+        error,
+        format!(
+            "Configuration error: unknown configuration fields:\n- `plugins.command.serve.rnu` in \
+             {path}\nFix or remove them. To load a configuration that needs them, give each one \
+             an entry in `config.unknown_fields.overrides` set to `notify` or `ignore`."
+        )
+    );
 }
 
 /// The invocation's `--cfg` arguments still win over the files they are layered
@@ -1358,7 +1407,7 @@ fn a_reload_layers_the_invocation_cfg_arguments_over_the_files() {
     let (workspace, fs, tmp, _env) = workspace_with_config("from-file");
     let overrides = vec!["assistant.name=from-cfg".parse::<KeyValueOrPath>().unwrap()];
 
-    let config = reload_config(&overrides, &workspace, Some(&fs), tmp.path()).unwrap();
+    let (config, _) = reload_config(&overrides, &workspace, Some(&fs), tmp.path()).unwrap();
 
     assert_eq!(config["assistant"]["name"], json!("from-cfg"));
 }
@@ -1393,7 +1442,7 @@ fn read_config_returns_plugin_options_in_the_shape_init_sends() {
     toml.push_str("\n[plugins.command.ticket.options]\ndir = \"docs/ticket\"\n");
     fs::write(&path, toml).unwrap();
 
-    let config = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    let (config, _) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
 
     assert_eq!(
         config["plugins"]["command"]["ticket"]["options"],
@@ -1416,7 +1465,7 @@ fn read_config_returns_plugin_options_without_their_merge_strategy() {
     );
     fs::write(&path, toml).unwrap();
 
-    let config = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
+    let (config, _) = reload_config(&[], &workspace, Some(&fs), tmp.path()).unwrap();
 
     assert_eq!(
         config["plugins"]["command"]["ticket"]["options"],
@@ -2900,7 +2949,7 @@ fn a_plugin_ignoring_shutdown_is_killed_after_its_own_grace() {
         "plugins.command.patient.shutdown_timeout_secs=3600",
     ] {
         partial
-            .assign(assignment.parse::<KvAssignment>().unwrap())
+            .assign_strict(assignment.parse::<KvAssignment>().unwrap())
             .unwrap();
     }
     let config = build(partial).unwrap();

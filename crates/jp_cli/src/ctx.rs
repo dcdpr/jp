@@ -26,6 +26,7 @@ use tracing::warn;
 use crate::{
     Globals, Result, bootstrap::ExecutionContext, config_pipeline::ConfigResetEvents,
     format::sanitize_mode, shutdown::ShutdownBudgets, signals::SignalRouter,
+    unknown_fields::UnknownFieldNotices,
 };
 
 /// Context for the CLI application
@@ -82,6 +83,9 @@ pub(crate) struct Ctx {
     ///
     /// [RFD 038]: https://jp.computer/rfd/038
     pub(crate) config_reset: Option<ConfigResetEvents>,
+
+    /// The unknown configuration fields this run has named on stderr.
+    pub(crate) unknown_field_notices: UnknownFieldNotices,
 
     runtime: Runtime,
 
@@ -206,6 +210,7 @@ impl Ctx {
             signals: SignalRouter::new(&runtime, escalation_cooldown),
             shutdown_budgets: ShutdownBudgets::default(),
             config_reset: None,
+            unknown_field_notices: UnknownFieldNotices::default(),
             runtime,
             clock,
             providers: Arc::new(ConfiguredProviders),

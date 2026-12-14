@@ -153,6 +153,10 @@ For example, `extends = ["config.d/**/*"]` loads every file in a `config.d/`
 directory next to the declaring file.
 The field must be declared explicitly to have any effect.
 
+`extends` can only be set in a configuration file.
+`--cfg extends=...` and `JP_CFG_EXTENDS` are errors; to load another file for one
+run, pass its path to `--cfg`.
+
 Each entry is merged *before* the declaring file by default, so the declaring
 file wins on conflicting options.
 Use `strategy = "after"` to give the extended file precedence instead.
@@ -192,6 +196,10 @@ names the editor JP opens, and is not a configuration option at all.
 Run `jp config show` to list every configuration key.
 The matching variable is the key uppercased, with `.` replaced by `_`, prefixed
 with `JP_CFG_`.
+
+The exceptions are `extends` and `loader.reset`.
+Both describe the configuration file that declares them, so setting either from
+an environment variable is an error.
 
 You can use `=:` to set raw JSON values, and `=+` to merge into a list:
 
@@ -470,8 +478,11 @@ Configuration accumulated up to this point is thrown away, and the file applies
 on top of program defaults.
 Anything after it on the command line still layers on top.
 
-Three rules keep this predictable:
+Four rules keep this predictable:
 
+- The section can only be set in a file.
+  `--cfg loader.reset=none` and `JP_CFG_LOADER_RESET` are errors; use the `NONE`
+  keyword to reset from the command line.
 - The section is read only from files loaded through `--cfg`.
   A `[loader]` section in `.jp/config.toml` or a `.jp.toml` file is ignored.
 - The section counts only in the file named on the command line.
@@ -489,6 +500,130 @@ the configuration loaded from the above sources, with the CLI-provided
 configuration taking precedence over the other sources.
 For example, the `--model` flag for the `query` command will override any model
 configuration specified in other sources.
+
+## Unknown Configuration Keys
+
+A key JP does not know is ignored, and JP names it on stderr with where it was
+written:
+
+```
+Ignoring unknown configuration field `assistant.nmae` in /home/you/project/.jp/config.toml.
+```
+
+This keeps a configuration written for a newer JP working in an older one, which
+skips the options it has no use for.
+It also means a misspelled key does not stop JP.
+
+`config.unknown_fields.default` sets what JP does with an unknown key:
+
+| Value              | Names the key on stderr | Keeps running |
+| ------------------ | ----------------------- | ------------- |
+| `error`            | yes                     | no            |
+| `notify` (default) | yes                     | yes           |
+| `ignore`           | no                      | yes           |
+
+Whichever applies, JP also logs the key as a warning, which `-v` shows.
+
+```toml
+[config.unknown_fields]
+default = "error"
+```
+
+With `error`, JP refuses to run and lists every unknown key in the configuration
+files, the `JP_CFG_*` environment variables, and the `--cfg` arguments.
+A query written in the editor reopens with the list when its configuration block
+holds one.
+
+`error` catches a misspelled key where it is written.
+It also gives up compatibility between versions: a configuration that sets an
+option added in a newer JP stops loading in an older JP, which does not know the
+option.
+
+### Overrides
+
+`config.unknown_fields.overrides` sets what JP does with the unknown keys at or
+below a path, whatever `default` says:
+
+```toml
+[config.unknown_fields]
+default = "error"
+
+[config.unknown_fields.overrides]
+"providers.llm" = "ignore"
+"conversation.tools.*.sandbox" = "notify"
+```
+
+An entry covers the key it names and every key below it, and `*` stands for any
+one part of a path, such as a tool's name.
+A path reaches any key in the configuration.
+When several entries cover a key, the longest path decides, and of two paths the
+same length, the one with fewer `*`.
+
+This is how a configuration shared between machines uses an option from a newer
+JP while `default` is `error`: give the option an entry set to `notify` or
+`ignore`, and the older JP loads the file.
+
+A path can also be written without quotes (`providers.llm = "ignore"`), which
+TOML reads as a table inside a table.
+Both spellings name the same path.
+
+### Keys That Are An Error By Default
+
+Unknown keys in two places are an `error` unless an override says otherwise:
+
+- A command plugin's settings: `plugins.command.<name>` and
+  `plugins.command.'*'`.
+- An MCP server's settings: `providers.mcp.<name>`.
+
+A misspelled `run` there would run a plugin the configuration meant to deny, and
+a misspelled `checksum` would run a binary without verifying it.
+
+`default` does not change this, and neither does an override for a shorter path
+such as `plugins`.
+An override at least as long does: `"plugins.command.*" = "notify"` covers every
+plugin's settings, and `"providers.mcp.*.cheksum" = "ignore"` covers one key.
+
+### Where The Settings Are Read From
+
+The `[config]` section follows the load order like any other option, so `--cfg
+config.unknown_fields.default=notify` relaxes it for one run.
+The one exception is a conversation's stored configuration, which never supplies
+the section: each run reads it from the files, environment, and `--cfg` it was
+started with.
+
+### Environment Variables
+
+A key from an environment variable is shown as a path, like any other:
+`assistant.nmae` in `JP_CFG_ASSISTANT_NMAE`.
+
+A variable separates the parts of its key with `_`, which a part may also
+contain, so JP splits the name only where it recognizes an option.
+What follows stays in one piece: `JP_CFG_STYLE_GONE_DEEPER` is shown as
+`style.gone_deeper`, and overrides for `style.gone_deeper`, `style.gone.deeper`,
+and `style.gone` all cover it.
+
+For the same reason, an override's path cannot be spelled in a variable's name.
+Set the whole table instead:
+
+```sh
+JP_CFG_CONFIG_UNKNOWN_FIELDS_OVERRIDES=:'{"providers.llm": "ignore"}' jp query "..."
+```
+
+### Outside These Settings
+
+`jp config set` refuses an unknown key whatever these settings say, because it
+would otherwise report a value as set that it did not write.
+
+A plugin's `options` and a tool's `options` are theirs to read, so JP does not
+check them.
+`jp ticket` and `jp wiki` apply `default` and `overrides` to the fields of their
+label vocabulary they do not read, in every command you run.
+`jp rfd` does the same for the ticket vocabulary when it files a tracking
+ticket.
+The tools these plugins serve to the assistant ignore such a field without
+saying so, whatever the settings: a tool's result goes to the assistant, which
+cannot change your configuration.
+`jp ticket check` and `jp wiki check` report such a field whatever the settings.
 
 ## Inspecting And Editing Configuration
 

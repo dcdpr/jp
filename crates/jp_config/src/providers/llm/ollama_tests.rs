@@ -71,12 +71,14 @@ fn keep_alive_round_trips_through_json() {
 fn keep_alive_is_assigned_from_the_environment_and_the_command_line() {
     let mut from_env = PartialAppConfig::empty();
     from_env
-        .assign(KvAssignment::try_from_env("providers_llm_ollama_keep_alive_secs", "24h").unwrap())
+        .assign_strict(
+            KvAssignment::try_from_env("providers_llm_ollama_keep_alive_secs", "24h").unwrap(),
+        )
         .unwrap();
 
     let mut from_cli = PartialAppConfig::empty();
     from_cli
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("providers.llm.ollama.keep_alive_secs", "forever").unwrap(),
         )
         .unwrap();

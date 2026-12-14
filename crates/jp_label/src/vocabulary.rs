@@ -94,6 +94,12 @@
 //! whatever labels it carries, but only [`Vocabulary::resolve`] and
 //! [`Vocabulary::resolve_against`] produce a set a write will accept.
 //!
+//! A declaration is read liberally too.
+//! A field of an entry that this version gives no meaning is ignored, so a
+//! declaration written for a newer version still loads, and
+//! [`Vocabulary::unknown_fields`] names every such field for the consumer to
+//! warn about or refuse.
+//!
 //! [`Selector`]: crate::Selector
 //! [`SortKey`]: crate::SortKey
 
@@ -112,11 +118,7 @@ use crate::{
 };
 
 /// The on-disk shape of one key's entry.
-///
-/// Unknown fields are rejected so a file written in some other shape fails
-/// loudly instead of parsing as an empty facet and refusing every value.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Entry {
     #[serde(default)]
     description: String,
@@ -137,6 +139,32 @@ struct Entry {
     value_type: Option<ValueType>,
     #[serde(default)]
     ordered: bool,
+
+    /// Every field the entry sets that none of the above reads.
+    ///
+    /// Kept rather than rejected, so that a declaration in some other shape is
+    /// reported by name instead of parsing as a facet that silently refuses
+    /// every value.
+    #[serde(flatten)]
+    unknown: BTreeMap<String, Value>,
+}
+
+/// A field of a key's entry that the vocabulary gives no meaning.
+///
+/// Displays as `<key>.<field>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownEntryField {
+    /// The key whose entry sets the field.
+    pub key: String,
+
+    /// The field, as the declaration spells it.
+    pub field: String,
+}
+
+impl fmt::Display for UnknownEntryField {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.key, self.field)
+    }
 }
 
 /// How much of a key one item of a collection holds on its own.
@@ -181,6 +209,8 @@ pub struct Facet {
     /// Active values followed by retired values in declaration order, when
     /// `ordered` is set.
     ranked: Option<Vec<String>>,
+    /// The fields the entry set that the vocabulary gives no meaning, in order.
+    unknown: Vec<String>,
 }
 
 impl Facet {
@@ -469,6 +499,7 @@ impl Vocabulary {
                 ranked: entry
                     .ordered
                     .then(|| declared_order(&declared, &entry.retired)),
+                unknown: entry.unknown.into_keys().collect(),
             };
             check(&facet).map_err(|problem| Error::Unmeetable {
                 key: key.clone(),
@@ -485,6 +516,26 @@ impl Vocabulary {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Every field the declaration set on an entry that the vocabulary gives no
+    /// meaning, ordered by key and then by field.
+    ///
+    /// Such a field has no effect: the vocabulary behaves as if it were not
+    /// written.
+    /// It is a misspelling, or a field from a newer version, and which of the
+    /// two is for the consumer to judge.
+    #[must_use]
+    pub fn unknown_fields(&self) -> Vec<UnknownEntryField> {
+        self.0
+            .iter()
+            .flat_map(|(key, facet)| {
+                facet.unknown.iter().map(|field| UnknownEntryField {
+                    key: key.clone(),
+                    field: field.clone(),
+                })
+            })
+            .collect()
     }
 
     /// Every key, in order.

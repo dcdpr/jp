@@ -7,7 +7,7 @@ use schematic::{Config, ConfigEnum, PartialConfig as _};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::PartialConfigDelta,
     partial::ToPartial,
 };
@@ -90,12 +90,12 @@ impl Deref for ExtendingRelativePath {
 }
 
 impl AssignKeyValue for PartialExtendingRelativePath {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object()?,
+            "" => *self = kv.try_object(unknown)?,
             _ => match self {
-                Self::Path(_) => return missing_key(&kv),
-                Self::WithStrategy(config) => config.assign(kv)?,
+                Self::Path(_) => return missing_key(&kv, unknown),
+                Self::WithStrategy(config) => config.assign(kv, unknown)?,
             },
         }
 
@@ -135,12 +135,12 @@ pub struct RelativePathWithStrategy {
 }
 
 impl AssignKeyValue for PartialRelativePathWithStrategy {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "path" => self.path = kv.try_some_string()?.map(RelativePathBuf::from),
             "strategy" => self.strategy = kv.try_some_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

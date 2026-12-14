@@ -45,11 +45,11 @@ fn compose_in_editor_behavior_flags() {
 #[test]
 fn compose_in_editor_assigns_from_cli() {
     let mut p = PartialStreamingInterruptConfig::default();
-    p.assign(KvAssignment::try_from_cli("compose_in_editor", "always").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("compose_in_editor", "always").unwrap())
         .unwrap();
     assert_eq!(p.compose_in_editor, Some(ComposeInEditor::Always));
 
-    p.assign(KvAssignment::try_from_cli("compose_in_editor", "true").unwrap())
+    p.assign_strict(KvAssignment::try_from_cli("compose_in_editor", "true").unwrap())
         .unwrap();
     assert_eq!(p.compose_in_editor, Some(ComposeInEditor::Editor));
 }
@@ -121,10 +121,10 @@ fn unknown_action_is_rejected() {
 fn assign_sets_nested_action() {
     let mut partial = PartialInterruptConfig::default();
     partial
-        .assign(KvAssignment::try_from_cli("streaming.action", "stop").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("streaming.action", "stop").unwrap())
         .unwrap();
     partial
-        .assign(KvAssignment::try_from_cli("tool_call.action", "restart").unwrap())
+        .assign_strict(KvAssignment::try_from_cli("tool_call.action", "restart").unwrap())
         .unwrap();
 
     assert_eq!(

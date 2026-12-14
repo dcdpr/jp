@@ -19,6 +19,7 @@ use super::{Query, quote::seed_quoted_reply};
 use crate::{
     editor,
     error::{Error, Result},
+    unknown_fields::UnknownFieldNotices,
 };
 
 impl Query {
@@ -230,7 +231,7 @@ impl Query {
             }
         };
 
-        let (content, editor_provided_config) = editor::edit_query(
+        let edited = editor::edit_query(
             config,
             conversation_root,
             stream,
@@ -238,9 +239,13 @@ impl Query {
             backend.as_ref(),
             None,
         )?;
-        request.content = content;
+        request.content = edited.query;
 
-        Ok((QuerySource::Editor, editor_provided_config))
+        // The editor opens once per run, and no other source reports a key of
+        // the draft's config block, so nothing here was named before.
+        UnknownFieldNotices::default().notify(printer, &edited.unknown_fields);
+
+        Ok((QuerySource::Editor, edited.config))
     }
 
     /// Whether the chat request should be echoed to the terminal before the

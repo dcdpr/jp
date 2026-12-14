@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_mergeable_vec},
     internal::merge::vec_with_strategy,
     partial::{ToPartial, partial_opt, partial_opts},
@@ -104,12 +104,12 @@ impl AccessConfig {
 }
 
 impl AssignKeyValue for PartialAccessConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("fs") => kv.try_vec_of_nested(self.fs.as_mut())?,
-            _ if kv.p("env") => kv.try_vec_of_nested(self.env.as_mut())?,
-            _ => return missing_key(&kv),
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("fs") => kv.try_vec_of_nested(self.fs.as_mut(), unknown)?,
+            _ if kv.p("env") => kv.try_vec_of_nested(self.env.as_mut(), unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -205,9 +205,9 @@ impl FsRuleConfig {
 }
 
 impl AssignKeyValue for PartialFsRuleConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "path" => self.path = kv.try_some_string()?,
             "external" => self.external = kv.try_some_bool()?,
             "read" => self.read = kv.try_some_bool()?,
@@ -216,7 +216,7 @@ impl AssignKeyValue for PartialFsRuleConfig {
             "update" => self.update = kv.try_some_bool()?,
             "delete" => self.delete = kv.try_some_bool()?,
             "execute" => self.execute = kv.try_some_bool()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -283,12 +283,12 @@ impl EnvRuleConfig {
 }
 
 impl AssignKeyValue for PartialEnvRuleConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "name" => self.name = kv.try_some_string()?,
             "read" => self.read = kv.try_some_bool()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

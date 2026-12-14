@@ -8,8 +8,8 @@ use serde_json::Value;
 
 use crate::{
     assignment::{
-        AssignKeyValue, AssignResult, KvAssignment, KvValue, assignment_error, missing_key,
-        type_error,
+        AssignKeyValue, AssignResult, KvAssignment, KvValue, UnknownKeys, assignment_error,
+        missing_key, type_error,
     },
     delta::{
         PartialConfigDelta, delta_opt, delta_opt_at, delta_opt_mergeable_vec, delta_opt_partial,
@@ -37,7 +37,7 @@ pub enum McpProviderConfig {
 }
 
 impl AssignKeyValue for PartialMcpProviderConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         // `type` belongs to the entry, not to either transport's fields, so it
         // is read here before the rest reaches the variant.
         match kv.key_string().as_str() {
@@ -65,8 +65,8 @@ impl AssignKeyValue for PartialMcpProviderConfig {
         }
 
         match self {
-            Self::Stdio(config) => config.assign(kv),
-            Self::Http(config) => config.assign(kv),
+            Self::Stdio(config) => config.assign(kv, unknown),
+            Self::Http(config) => config.assign(kv, unknown),
         }
     }
 }
@@ -179,7 +179,7 @@ impl ToPartial for McpProviderConfig {
 
 /// Standard input/output transport.
 #[derive(Debug, Clone, PartialEq, Config)]
-#[config(rename_all = "snake_case")]
+#[config(rename_all = "snake_case", schema_deny_unknown_fields)]
 pub struct StdioConfig {
     /// The command to run.
     pub command: PathBuf,
@@ -258,22 +258,30 @@ pub struct StdioConfig {
 }
 
 impl AssignKeyValue for PartialStdioConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "command" => self.command = kv.try_some_from_str()?,
             _ if kv.p("arguments") => {
-                kv.try_some_mergeable_strings(&mut self.arguments, replacing_vec_with_strategy)?;
+                kv.try_some_mergeable_strings(
+                    &mut self.arguments,
+                    replacing_vec_with_strategy,
+                    unknown,
+                )?;
             }
             _ if kv.p("variables") => {
-                kv.try_some_mergeable_strings(&mut self.variables, ordered_vec_with_strategy)?;
+                kv.try_some_mergeable_strings(
+                    &mut self.variables,
+                    ordered_vec_with_strategy,
+                    unknown,
+                )?;
             }
-            _ if kv.p("checksum") => self.checksum.assign(kv)?,
+            _ if kv.p("checksum") => self.checksum.assign(kv, unknown)?,
             "optional" => self.optional = kv.try_some_bool()?,
             "startup_timeout_secs" => {
                 self.startup_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
             }
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -353,16 +361,16 @@ pub struct HttpConfig {
 }
 
 impl AssignKeyValue for PartialHttpConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "url" => self.url = kv.try_some_string()?,
             "bearer_token_env" => self.bearer_token_env = kv.try_some_string()?,
             "optional" => self.optional = kv.try_some_bool()?,
             "startup_timeout_secs" => {
                 self.startup_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
             }
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -432,12 +440,12 @@ pub struct ChecksumConfig {
 }
 
 impl AssignKeyValue for PartialChecksumConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "algorithm" => self.algorithm = kv.try_some_from_str()?,
             "value" => self.value = kv.try_some_string()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

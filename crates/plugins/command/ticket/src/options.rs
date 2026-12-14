@@ -17,8 +17,16 @@
 //! Every option is optional.
 //! Keys this plugin doesn't read are ignored, so a configuration written for a
 //! newer `jp-ticket` still loads.
+//!
+//! A field of a `labels` entry that this plugin doesn't read is held to the
+//! host's `config.unknown_fields` settings: refused, ignored with a warning, or
+//! ignored without one.
+//! Every command is held to them, whether or not it reads the vocabulary,
+//! except `jp ticket check`, which reports such a field whatever the setting.
+//! A tool call is not: it reads the vocabulary as declared.
 
 use camino::{Utf8Path, Utf8PathBuf};
+use doc::unknown::UnknownFields;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use ticket::{Vocabulary, store};
@@ -55,6 +63,14 @@ pub(crate) struct Options {
     /// Kept as written and read by [`Options::vocabulary`], so a vocabulary
     /// that doesn't parse fails only the commands that label.
     pub labels: Option<Value>,
+
+    /// What the host's `config.unknown_fields` says to do with a field of the
+    /// vocabulary this plugin doesn't read.
+    ///
+    /// Read from the host's configuration by [`Options::from_init`], not from
+    /// the plugin's own options.
+    #[serde(skip)]
+    pub unknown_fields: UnknownFields,
 }
 
 /// How `jp ticket board` lays out the board.
@@ -72,6 +88,7 @@ impl Default for Options {
             assistant: DEFAULT_ASSISTANT.to_owned(),
             board: BoardOptions::default(),
             labels: None,
+            unknown_fields: UnknownFields::default(),
         }
     }
 }
@@ -85,7 +102,20 @@ impl Default for BoardOptions {
 }
 
 impl Options {
-    /// Read the options the host passed in `init`.
+    /// Read the options the host passed in `init`, and from `config`, the whole
+    /// configuration it passed, what to do with a vocabulary field this plugin
+    /// doesn't read.
+    ///
+    /// The error names the setting and says what is wrong with it, for the user
+    /// to fix in their configuration.
+    pub(crate) fn from_init(options: &Map<String, Value>, config: &Value) -> Result<Self, String> {
+        Ok(Self {
+            unknown_fields: UnknownFields::from_config(config),
+            ..Self::read(options)?
+        })
+    }
+
+    /// Read the plugin's own options.
     ///
     /// The error names the setting and says what is wrong with it, for the user
     /// to fix in their configuration.
@@ -114,13 +144,57 @@ impl Options {
     ///
     /// A board that configures none defines none, which is a board that hasn't
     /// started using them rather than an error.
+    ///
+    /// A field of the vocabulary this plugin doesn't read is an error when the
+    /// host's `config.unknown_fields` settings reject it.
+    /// Otherwise the field is ignored, and [`Options::vocabulary_warnings`]
+    /// names it when those settings say to.
     pub(crate) fn vocabulary(&self) -> Result<Vocabulary, String> {
+        let vocabulary = self.declared_vocabulary()?;
+        self.unknown_fields.check(unknown_paths(&vocabulary))?;
+
+        Ok(vocabulary)
+    }
+
+    /// The labels the board defines, whatever the host's
+    /// `config.unknown_fields` says about the fields this plugin doesn't read.
+    ///
+    /// For a caller that reports those fields itself.
+    pub(crate) fn declared_vocabulary(&self) -> Result<Vocabulary, String> {
         match &self.labels {
             None => Ok(Vocabulary::default()),
             Some(labels) => Vocabulary::from_value(labels.clone())
                 .map_err(|error| format!("`{LABELS_KEY}`: {error}")),
         }
     }
+
+    /// A warning for each field of the vocabulary that is ignored because this
+    /// plugin doesn't read it, and that the host's `config.unknown_fields`
+    /// settings say to name.
+    ///
+    /// Empty when the vocabulary doesn't parse: [`Options::vocabulary`] reports
+    /// that to the commands that read it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message naming every field those settings reject.
+    pub(crate) fn vocabulary_warnings(&self) -> Result<Vec<String>, String> {
+        let Ok(vocabulary) = self.declared_vocabulary() else {
+            return Ok(vec![]);
+        };
+
+        self.unknown_fields.warnings(unknown_paths(&vocabulary))
+    }
+}
+
+/// Each field `vocabulary` was declared with and doesn't read, as the option a
+/// user wrote it at.
+fn unknown_paths(vocabulary: &Vocabulary) -> Vec<String> {
+    vocabulary
+        .unknown_fields()
+        .iter()
+        .map(|field| format!("{LABELS_KEY}.{field}"))
+        .collect()
 }
 
 /// The file in `dir` a board defined its labels in before they moved into

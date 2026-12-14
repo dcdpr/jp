@@ -8,7 +8,8 @@ use jp_config::{
 };
 use jp_conversation::stream::ApplyDelta;
 use jp_printer::Printer;
-use jp_workspace::ConversationHandle;
+use jp_storage::backend::FsStorageBackend;
+use jp_workspace::{ConversationHandle, Workspace};
 
 use super::Target;
 use crate::{
@@ -125,10 +126,9 @@ fn parse_values(words: &[String]) -> Result<Vec<KeyValueOrPath>, clap::Error> {
 
 impl Set {
     pub(crate) async fn run(self, ctx: &mut Ctx, handles: Vec<ConversationHandle>) -> Output {
-        let base = ctx.config().to_partial();
-        let config_delta = config_pipeline::build_partial_from_cfg_args(
+        let config_delta = config_delta(
             &self.values,
-            &base,
+            &ctx.config().to_partial(),
             Some(&ctx.workspace),
             ctx.fs_backend.as_deref(),
         )?;
@@ -203,12 +203,7 @@ impl Set {
     pub(crate) fn run_user_global(&self, printer: &Printer, config: &AppConfig) -> Output {
         debug_assert!(self.targets_user_global());
 
-        let config_delta = config_pipeline::build_partial_from_cfg_args(
-            &self.values,
-            &config.to_partial(),
-            None,
-            None,
-        )?;
+        let config_delta = config_delta(&self.values, &config.to_partial(), None, None)?;
 
         let path = write_user_global(&user_global_directory()?, &config_delta)?;
         printer.println(format!("Set configuration in {path}"));
@@ -218,6 +213,36 @@ impl Set {
     pub(crate) fn conversation_load_request(&self) -> ConversationLoadRequest {
         ConversationLoadRequest::explicit_or_none(&self.conversation)
     }
+}
+
+/// Build the configuration delta from `values`, refusing a key no field
+/// accepts.
+///
+/// File paths in `values` are resolved against `base.config_load_paths`.
+fn config_delta(
+    values: &[KeyValueOrPath],
+    base: &PartialAppConfig,
+    workspace: Option<&Workspace>,
+    fs: Option<&FsStorageBackend>,
+) -> Result<PartialAppConfig, Error> {
+    let mut unknown = Vec::new();
+    let config_delta =
+        config_pipeline::build_partial_from_cfg_args(values, base, workspace, fs, &mut unknown)?;
+
+    // A key no field accepts is left out of the delta, so writing the rest
+    // would report a value as set that was not. Refused whatever
+    // `config.unknown_fields` says: that setting is about reading
+    // configuration someone else wrote, not about what to write.
+    if !unknown.is_empty() {
+        let fields: Vec<_> = unknown
+            .iter()
+            .map(|field| format!("`{}`", field.dotted_path()))
+            .collect();
+
+        return Err(format!("Unknown configuration fields: {}", fields.join(", ")).into());
+    }
+
+    Ok(config_delta)
 }
 
 /// Return the directory containing the user-global configuration file.

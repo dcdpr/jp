@@ -3,7 +3,7 @@
 use schematic::Config;
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
@@ -133,13 +133,13 @@ pub struct PreparingConfig {
 }
 
 impl AssignKeyValue for PartialToolCallConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "show" => self.show = kv.try_some_bool()?,
-            _ if kv.p("progress") => self.progress.assign(kv)?,
-            _ if kv.p("preparing") => self.preparing.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("progress") => self.progress.assign(kv, unknown)?,
+            _ if kv.p("preparing") => self.preparing.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -147,14 +147,14 @@ impl AssignKeyValue for PartialToolCallConfig {
 }
 
 impl AssignKeyValue for PartialToolProgressConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "show" => self.show = kv.try_some_bool()?,
             "delay_secs" => self.delay_secs = kv.try_some_duration(DurationUnit::Seconds)?,
             "interval_ms" => self.interval_ms = kv.try_some_duration(DurationUnit::Milliseconds)?,
             "stderr_rows" => self.stderr_rows = kv.try_some_bool_number_or_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -162,13 +162,13 @@ impl AssignKeyValue for PartialToolProgressConfig {
 }
 
 impl AssignKeyValue for PartialPreparingConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "show" => self.show = kv.try_some_bool()?,
             "delay_secs" => self.delay_secs = kv.try_some_duration(DurationUnit::Seconds)?,
             "interval_ms" => self.interval_ms = kv.try_some_duration(DurationUnit::Milliseconds)?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

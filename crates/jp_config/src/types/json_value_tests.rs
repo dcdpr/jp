@@ -345,7 +345,7 @@ fn finalize_preserves_non_annotation_objects() {
 fn assign_terminal_sets_value() {
     let mut v = JsonValue::default();
     let kv = KvAssignment::try_from_cli("", "hello").unwrap();
-    v.assign(kv).unwrap();
+    v.assign_strict(kv).unwrap();
     assert_eq!(v.0, json!("hello"));
 }
 
@@ -353,7 +353,7 @@ fn assign_terminal_sets_value() {
 fn assign_one_level_creates_object() {
     let mut v = JsonValue::default();
     let kv = KvAssignment::try_from_cli("port", "3000").unwrap();
-    v.assign(kv).unwrap();
+    v.assign_strict(kv).unwrap();
     assert_eq!(v.0, json!({"port": "3000"}));
 }
 
@@ -361,7 +361,7 @@ fn assign_one_level_creates_object() {
 fn assign_nested_creates_deep_object() {
     let mut v = JsonValue::default();
     let kv = KvAssignment::try_from_cli("web.port", "3000").unwrap();
-    v.assign(kv).unwrap();
+    v.assign_strict(kv).unwrap();
     assert_eq!(v.0, json!({"web": {"port": "3000"}}));
 }
 
@@ -369,7 +369,7 @@ fn assign_nested_creates_deep_object() {
 fn assign_preserves_existing_siblings() {
     let mut v = JsonValue(json!({"web": {"host": "localhost"}}));
     let kv = KvAssignment::try_from_cli("web.port", "3000").unwrap();
-    v.assign(kv).unwrap();
+    v.assign_strict(kv).unwrap();
     assert_eq!(v.0, json!({"web": {"host": "localhost", "port": "3000"}}));
 }
 
@@ -377,7 +377,7 @@ fn assign_preserves_existing_siblings() {
 fn assign_json_object_merges() {
     let mut v = JsonValue(json!({"host": "localhost"}));
     let kv = KvAssignment::try_from_cli(":", r#"{"port": 3000}"#).unwrap();
-    v.assign(kv).unwrap();
+    v.assign_strict(kv).unwrap();
     assert_eq!(v.0, json!({"host": "localhost", "port": 3000}));
 }
 
@@ -385,7 +385,7 @@ fn assign_json_object_merges() {
 fn assign_overwrites_primitive_with_nested() {
     let mut v = JsonValue(json!("old"));
     let kv = KvAssignment::try_from_cli("nested.key", "val").unwrap();
-    v.assign(kv).unwrap();
+    v.assign_strict(kv).unwrap();
     assert_eq!(v.0, json!({"nested": {"key": "val"}}));
 }
 

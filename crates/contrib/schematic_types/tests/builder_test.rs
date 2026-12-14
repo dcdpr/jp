@@ -308,7 +308,8 @@ fn supports_cycles() {
                 })
             ),]),
             partial: false,
-            required: None
+            required: None,
+            deny_unknown_fields: false,
         }))
     );
 }

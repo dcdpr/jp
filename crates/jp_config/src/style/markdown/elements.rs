@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use super::MarkdownDisplay;
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt, delta_opt_at, path},
     fill::FillDefaults,
     partial::ToPartial,
@@ -47,10 +47,10 @@ macro_rules! element_config {
         nested: [$($nested:ident),* $(,)?] $(,)?
     ) => {
         impl AssignKeyValue for $partial {
-            fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+            fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
                 let key = kv.key_string();
                 if key.is_empty() {
-                    return kv.try_merge_object(self);
+                    return kv.try_merge_object(self, unknown);
                 }
 
                 $(
@@ -63,11 +63,11 @@ macro_rules! element_config {
                 $(
                     let mut kv = kv;
                     if kv.p(stringify!($nested)) {
-                        return self.$nested.assign(kv);
+                        return self.$nested.assign(kv, unknown);
                     }
                 )*
 
-                missing_key(&kv)
+                missing_key(&kv, unknown)
             }
         }
 

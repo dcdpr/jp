@@ -11,8 +11,11 @@ use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::NamedUtf8TempFile;
 use chrono::{FixedOffset, Local};
 use jp_config::{
-    AppConfig, PartialAppConfig, ToPartial as _, editor::EditorConfig,
+    AppConfig, PartialAppConfig, ToPartial as _,
+    editor::EditorConfig,
+    meta::UnknownFieldsConfig,
     model::parameters::PartialReasoningConfig,
+    unknown::{self, Source, UnknownField},
 };
 use jp_conversation::{
     ConversationStream,
@@ -302,8 +305,26 @@ pub(crate) fn open(
     Ok((outcome, content, guard))
 }
 
+/// What the user wrote in the query editor.
+#[derive(Debug)]
+pub(crate) struct EditedQuery {
+    /// The query text.
+    pub query: String,
+
+    /// The configuration the draft's config block sets.
+    pub config: PartialAppConfig,
+
+    /// The keys of the config block that no field accepts, and that the user is
+    /// to be notified about.
+    pub unknown_fields: Vec<UnknownField>,
+}
+
 /// Open an editor for the user to input or edit text using a file in the
 /// workspace
+///
+/// The editor reopens, showing the reason, when the draft's config block cannot
+/// be read: it is not valid TOML, a value does not fit its field, or it holds a
+/// key that `config.unknown_fields` rejects.
 pub(crate) fn edit_query(
     config: &AppConfig,
     conversation_root: &Utf8Path,
@@ -311,7 +332,7 @@ pub(crate) fn edit_query(
     query: &str,
     editor: &dyn EditorBackend,
     config_error: Option<&str>,
-) -> Result<(String, PartialAppConfig)> {
+) -> Result<EditedQuery> {
     let query_file_path = conversation_root.join(QUERY_FILENAME);
     let existing_content = fs::read_to_string(&query_file_path).unwrap_or_default();
     let mut doc = QueryDocument::try_from(existing_content.as_str()).unwrap_or_default();
@@ -352,30 +373,71 @@ pub(crate) fn edit_query(
     // A cancelled editor (non-zero exit) sends nothing: return an empty query so
     // the caller skips it, and let the guard revert `QUERY_MESSAGE.md`.
     if outcome == EditOutcome::Cancelled {
-        return Ok((String::new(), PartialAppConfig::empty()));
+        return Ok(EditedQuery {
+            query: String::new(),
+            config: PartialAppConfig::empty(),
+            unknown_fields: vec![],
+        });
     }
 
     let doc = QueryDocument::try_from(content.as_str()).unwrap_or_default();
     let mut partial = PartialAppConfig::empty();
+    let mut unknown_fields = vec![];
     if !doc.meta.config.value.is_empty() {
-        match toml::from_str::<PartialAppConfig>(doc.meta.config.value) {
+        match read_config_block(doc.meta.config.value, &config.config.unknown_fields) {
             // A block that did not parse when the editor opened was shown with
             // the seed it was written with. Now that it reads, the pre-filled
             // fields the user left alone take this run's values; for a block
             // that was refreshed on open this changes nothing.
-            Ok(v) => match parse_seed(doc.meta.config.seed) {
-                Some(stored) => partial = refresh_untouched(v, Some(&stored), &seed),
-                None => partial = v,
-            },
+            Ok((v, notify)) => {
+                unknown_fields = notify;
+                partial = match parse_seed(doc.meta.config.seed) {
+                    Some(stored) => refresh_untouched(v, Some(&stored), &seed),
+                    None => v,
+                };
+            }
             Err(error) => {
-                let error = error.to_string();
                 return edit_query(config, conversation_root, stream, "", editor, Some(&error));
             }
         }
     }
 
     guard.disarm();
-    Ok((doc.query.to_owned(), partial))
+    Ok(EditedQuery {
+        query: doc.query.to_owned(),
+        config: partial,
+        unknown_fields,
+    })
+}
+
+/// Read the config block of a query draft.
+///
+/// Returns the configuration the block sets, and the keys in it that no field
+/// accepts and that `settings` says to notify the user about.
+///
+/// # Errors
+///
+/// Returns the reason to show the user when the block is not valid TOML, holds
+/// a value that does not fit its field, or holds a key that `settings` rejects.
+fn read_config_block(
+    block: &str,
+    settings: &UnknownFieldsConfig,
+) -> std::result::Result<(PartialAppConfig, Vec<UnknownField>), String> {
+    let partial = toml::from_str::<PartialAppConfig>(block).map_err(|error| error.to_string())?;
+    let notify = unknown::check(unknown_block_fields(block), &settings.to_partial())
+        .map_err(|error| error.to_string())?;
+
+    Ok((partial, notify))
+}
+
+/// The keys of a draft's config block that no field accepts.
+///
+/// The typed read of a block ignores such a key, so finding one takes the block
+/// as it was written.
+/// Empty for a block that is not valid TOML.
+fn unknown_block_fields(block: &str) -> Vec<UnknownField> {
+    toml::from_str(block)
+        .map_or_default(|written| unknown::unknown_fields(&written, &Source::QueryDraft))
 }
 
 /// The config a draft's block is pre-filled with.
@@ -413,7 +475,9 @@ enum ConfigBlock {
 /// A block that is not valid TOML is kept as it is, with its stored seed: its
 /// fields cannot be read, and the parse error it produces reopens the editor on
 /// it.
-/// [`edit_query`] refreshes it once the user's fix makes it read.
+/// So is a block holding a key no field accepts: rendering it again from the
+/// fields that were read would delete the key the user wrote.
+/// [`edit_query`] refreshes either one when it reads the block back.
 fn reconcile_config_block(
     block: &str,
     stored_seed: Option<&str>,
@@ -430,6 +494,9 @@ fn reconcile_config_block(
     let Ok(stored) = toml::from_str::<PartialAppConfig>(block) else {
         return ConfigBlock::Keep;
     };
+    if !unknown_block_fields(block).is_empty() {
+        return ConfigBlock::Keep;
+    }
 
     let stored_seed = parse_seed(stored_seed);
     let refreshed = refresh_untouched(stored.clone(), stored_seed.as_ref(), seed);

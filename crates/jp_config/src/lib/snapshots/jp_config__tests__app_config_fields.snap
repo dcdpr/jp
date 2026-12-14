@@ -387,6 +387,8 @@ expression: "AppConfig::fields()"
     "conversation.inquiry.assistant.model.parameters.top_k",
     "conversation.inquiry.assistant.model.parameters.top_p",
     "conversation.compaction.rules",
+    "config.unknown_fields.default",
+    "config.unknown_fields.overrides",
     "assistant.instructions",
     "assistant.name",
     "assistant.system_prompt",

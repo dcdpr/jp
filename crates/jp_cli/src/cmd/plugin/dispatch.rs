@@ -24,6 +24,7 @@ use jp_config::{
     AppConfig, PartialAppConfig,
     interrupt::{StreamingInterruptAction, ToolInterruptAction},
     plugins::PluginsConfig,
+    unknown::UnknownField,
     util::{build, list_configs_in_load_path},
 };
 use jp_conversation::{ConversationId, ConversationStream, EventId, event::ChatRequest};
@@ -79,7 +80,7 @@ use crate::{
         },
         last_request_id, resolve_new_title, turn_answer, turn_structured_data,
     },
-    config_pipeline::{ConfigPipeline, config_search_roots},
+    config_pipeline::{ConfigPipeline, config_search_roots, load_base_partial},
     ctx::McpServerScope,
     editor::{draft_query_text, draft_revision, report_editor_failure, write_draft_file},
     output::background_notice_sink,
@@ -370,15 +371,19 @@ fn config_value(config: &AppConfig) -> Result<Value, String> {
 ///
 /// `overrides` is the invocation's `--cfg` list.
 /// No conversation layer: a plugin run has no conversation to take one from.
+///
+/// Returns the configuration, and the keys it ignored that the user is to be
+/// notified about.
+/// A key that `config.unknown_fields` rejects fails the read.
 fn reload_config(
     overrides: &[KeyValueOrPath],
     workspace: &Workspace,
     fs: Option<&FsStorageBackend>,
     cwd: &Utf8Path,
-) -> Result<Value, String> {
-    config_value(&resolve_request_config(
-        overrides, workspace, fs, cwd, None,
-    )?)
+) -> Result<(Value, Vec<UnknownField>), String> {
+    let (config, unknown) = resolve_request_config(overrides, workspace, fs, cwd, None)?;
+
+    Ok((config_value(&config)?, unknown))
 }
 
 /// A conversation's own configuration layer, and the paths it explicitly
@@ -392,15 +397,20 @@ type ConversationLayer = (PartialAppConfig, Vec<String>);
 /// given, and `overrides` is applied on top.
 /// A reset point in `overrides` discards the conversation's layer, as it does
 /// for a `jp` run.
+///
+/// Unknown keys are evaluated against `config.unknown_fields` from this run
+/// rather than the conversation's stored config.
+/// Returns the resolved configuration and any unknown keys to report on stderr.
+/// Fails if any unknown key is rejected by `config.unknown_fields`.
 fn resolve_request_config(
     overrides: &[KeyValueOrPath],
     workspace: &Workspace,
     fs: Option<&FsStorageBackend>,
     cwd: &Utf8Path,
     conversation: Option<ConversationLayer>,
-) -> Result<AppConfig, String> {
-    let pipeline = ConfigPipeline::new(overrides, Some(workspace), fs, || {
-        crate::load_base_partial(fs, cwd)
+) -> Result<(AppConfig, Vec<UnknownField>), String> {
+    let pipeline = ConfigPipeline::new(overrides, Some(workspace), fs, |unknown| {
+        load_base_partial(fs, cwd, unknown)
     })
     .map_err(|error| {
         format!(
@@ -408,6 +418,10 @@ fn resolve_request_config(
             error_chain(&error)
         )
     })?;
+
+    let unknown = pipeline
+        .check_unknown_fields()
+        .map_err(|error| error_chain(&error))?;
 
     let conversation = conversation.filter(|_| pipeline.config_reset().is_none());
     let mut partial = match conversation {
@@ -425,12 +439,14 @@ fn resolve_request_config(
     // not part of the configuration the run ended up with.
     partial.conversation.default_id.take();
 
-    build(partial).map_err(|error| {
+    let config = build(partial).map_err(|error| {
         format!(
             "the resolved configuration is invalid: {}",
             error_chain(&error)
         )
-    })
+    })?;
+
+    Ok((config, unknown))
 }
 
 /// Parse `--cfg` arguments supplied by a plugin request.
@@ -958,7 +974,8 @@ async fn message_loop(
                 // in place, so a file saved halfway through an edit costs the
                 // plugin one error rather than every read until it is fixed.
                 let response = match reloaded {
-                    Ok(fresh) => {
+                    Ok((fresh, unknown)) => {
+                        ctx.unknown_field_notices.notify(&ctx.printer, &unknown);
                         *config_json = fresh;
                         handle_read_config(config_json, request.path, request.id)
                     }
@@ -1413,13 +1430,17 @@ fn conversation_config(
         .and_then(|config| Ok((config.to_partial(), events.config_unsets()?)))
         .map_err(|error| format!("the conversation's config is invalid: {error}"))?;
 
-    resolve_request_config(
+    let (config, unknown) = resolve_request_config(
         &parse_cfg(cfg)?,
         &ctx.workspace,
         ctx.fs_backend.as_deref(),
         ctx.exec.config_cwd(),
         Some(layer),
-    )
+    )?;
+
+    ctx.unknown_field_notices.notify(&ctx.printer, &unknown);
+
+    Ok(config)
 }
 
 /// The configuration a conversation created by a query starts from.
@@ -1428,14 +1449,17 @@ fn conversation_config(
 /// A host that stays up for hours should start a conversation from the
 /// configuration as it is now, not as it was when the process booted.
 fn new_conversation_config(ctx: &Ctx, cfg: &[String]) -> Result<Arc<AppConfig>, String> {
-    resolve_request_config(
+    let (config, unknown) = resolve_request_config(
         &parse_cfg(cfg)?,
         &ctx.workspace,
         ctx.fs_backend.as_deref(),
         ctx.exec.config_cwd(),
         None,
-    )
-    .map(Arc::new)
+    )?;
+
+    ctx.unknown_field_notices.notify(&ctx.printer, &unknown);
+
+    Ok(Arc::new(config))
 }
 
 /// Collect what the turn needs, which is the only part that needs the context.

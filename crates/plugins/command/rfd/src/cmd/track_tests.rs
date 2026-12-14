@@ -888,7 +888,7 @@ fn the_plan_query_configuration_names_keys_jp_knows() {
     let mut partial = PartialAppConfig::default();
     for arg in PLAN_CFG {
         let assignment: KvAssignment = arg.parse().unwrap();
-        partial.assign(assignment).unwrap();
+        partial.assign_strict(assignment).unwrap();
     }
 
     assert_eq!(partial.conversation.start_local, Some(true));
