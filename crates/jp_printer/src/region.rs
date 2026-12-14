@@ -774,9 +774,9 @@ impl RegionEntry {
     /// The physical rows to paint: window rows above, then the status row when
     /// the region has one.
     ///
-    /// Every row is bounded to `size`'s width, and the whole block to its
-    /// height, so a resize can never leave the worker walking up more rows than
-    /// the viewport has.
+    /// Every row is truncated to `size`'s width, and the block is capped at its
+    /// height, so a resize cannot leave the worker moving up more rows than the
+    /// viewport has.
     fn rows(&self, size: (Option<u16>, Option<u16>)) -> Vec<String> {
         let (columns, height) = size;
 
@@ -845,7 +845,7 @@ pub struct RegionStack {
     /// The last frame the worker painted, so a redraw can skip the rows that
     /// have not changed.
     /// `None` whenever `drawn_rows` is `0`.
-    painted: Option<Painted>,
+    last_frame: Option<PaintedFrame>,
 
     /// Nesting depth of active suspensions.
     suspensions: usize,
@@ -867,7 +867,7 @@ impl RegionStack {
         Self {
             entries: Vec::new(),
             drawn_rows: 0,
-            painted: None,
+            last_frame: None,
             suspensions: 0,
             content_open: false,
         }
@@ -1075,8 +1075,8 @@ impl RegionStack {
             });
 
         let mut frame = String::new();
-        let walks = reachable > 1;
-        if walks {
+        let moves_cursor = reachable > 1;
+        if moves_cursor {
             frame.push_str(HIDE_CURSOR);
         }
         for index in 0..reachable {
@@ -1085,13 +1085,13 @@ impl RegionStack {
             }
             push_erase(&mut frame);
         }
-        if walks {
+        if moves_cursor {
             frame.push_str(SHOW_CURSOR);
         }
 
         write_frame(writer, &frame);
         self.drawn_rows = 0;
-        self.painted = None;
+        self.last_frame = None;
     }
 
     /// Paint the top claim, or erase when nothing belongs on screen.
@@ -1111,8 +1111,8 @@ impl RegionStack {
             return;
         }
 
-        // One measurement for the rows, the footprint, and the painted record,
-        // so the record names the size the rows were actually cut for.
+        // Measure once for row truncation, footprint calculation, and the
+        // saved frame so all three use the same terminal size.
         let size = entry.terminal.live_size();
         let rows = entry.rows(size);
 
@@ -1124,19 +1124,18 @@ impl RegionStack {
 
         let background = entry.background.clone();
 
-        // Only the row the cursor rests on changed, or none did: rewrite that
-        // row in place, or write nothing. A timer tick on the status row is the
-        // common case, and repainting the whole block for it would walk the
-        // cursor up through the window ten times a second.
+        // If nothing changed, skip writing. If only the bottom row changed
+        // (such as a status-row timer tick), rewrite it in place without moving
+        // the cursor through the window rows above.
         if let Some(frame) = self
-            .painted
+            .last_frame
             .as_ref()
-            .and_then(|painted| painted.update(&rows, background.as_deref(), size))
+            .and_then(|last_frame| last_frame.in_place_update(&rows, background.as_deref(), size))
         {
             if !frame.is_empty() {
                 write_frame(writer, &frame);
             }
-            self.painted = Some(Painted {
+            self.last_frame = Some(PaintedFrame {
                 rows,
                 background,
                 size,
@@ -1167,8 +1166,8 @@ impl RegionStack {
         let back = anchored - 1 + grown;
         let surplus = footprint.saturating_sub(rows.len());
 
-        let walks = back > 0 || surplus > 0;
-        if walks {
+        let moves_cursor = back > 0 || surplus > 0;
+        if moves_cursor {
             frame.push_str(HIDE_CURSOR);
         }
 
@@ -1201,13 +1200,13 @@ impl RegionStack {
             let _err = write!(frame, "\x1b[{surplus}A");
         }
 
-        if walks {
+        if moves_cursor {
             frame.push_str(SHOW_CURSOR);
         }
 
         write_frame(writer, &frame);
         self.drawn_rows = rows.len();
-        self.painted = Some(Painted {
+        self.last_frame = Some(PaintedFrame {
             rows,
             background,
             size,
@@ -1222,27 +1221,27 @@ impl RegionStack {
     }
 }
 
-/// A frame as the worker painted it.
-struct Painted {
-    /// The physical rows, top to bottom, as written after width truncation.
+/// The last status-region frame painted to the terminal.
+struct PaintedFrame {
+    /// Physical rows from top to bottom, after width truncation.
     rows: Vec<String>,
 
-    /// The SGR background escape the rows were painted under.
+    /// SGR background escape sequence active for this frame.
     background: Option<String>,
 
-    /// The terminal's `(columns, rows)` when the frame was painted.
+    /// Terminal `(columns, rows)` when this frame was painted.
     size: (Option<u16>, Option<u16>),
 }
 
-impl Painted {
-    /// The frame that turns this one into `rows` without moving the cursor off
-    /// the last row, or `None` when that takes a full repaint.
+impl PaintedFrame {
+    /// Build an in-place update frame for `rows` without moving the cursor off
+    /// the last row, or return `None` when a full repaint is required.
     ///
-    /// An empty frame means nothing changed.
-    /// Only the last row may differ: it is the row the cursor rests on.
-    /// A changed size or background always takes a full repaint, since a
-    /// resized terminal may have reflowed the rows it holds.
-    fn update(
+    /// Returns an empty string when nothing changed.
+    /// Only the last row may differ because the cursor rests on it.
+    /// A changed terminal size or background always requires a full repaint,
+    /// since a resize may have reflowed the existing rows.
+    fn in_place_update(
         &self,
         rows: &[String],
         background: Option<&str>,

@@ -1344,9 +1344,9 @@ fn a_burst_of_pushes_shows_only_the_newest_lines() {
     // the buffer, so it shows the newest two lines and nothing older. The tick
     // interval is a minute out, so that frame came from a refresh.
     //
-    // The suffix starts at the walk back up: whether that frame also grew the
-    // block, and so opens with line breaks after hiding the cursor, depends on
-    // whether an earlier paint caught the burst.
+    // Match from the cursor-up sequence onward: if this frame also grew the
+    // block, it prefixes newlines after hiding the cursor, which depends on
+    // whether an earlier paint already saw the burst.
     let chrome = err.lock().clone();
     let last = format!(
         "\x1b[2A\r\x1b[Kline {}\n\r\x1b[Kline {PUSHES}\n\r\x1b[K* status\x1b[?25h",

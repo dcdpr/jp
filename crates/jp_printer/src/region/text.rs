@@ -1,8 +1,8 @@
-//! Row text for status regions: filtering what sources push, and bounding rows
-//! to the terminal's width.
+//! Row text for status regions: filtering pushed source lines and truncating
+//! rows to the terminal width.
 //!
-//! Both treat escape sequences as zero-width units that are kept or dropped
-//! whole, never split.
+//! Both `filter_line` and `truncate_row` treat ANSI escape sequences as
+//! zero-width units that are kept or dropped whole.
 
 use jp_term::{
     sanitize::visible_sgr,
@@ -20,9 +20,9 @@ const SGR_RESET: &str = "\x1b[0m";
 /// survives: colours, bold, italic, underline.
 /// Conceal (`SGR 8`) is dropped from the parameter list because text the reader
 /// cannot see has no place in a preview.
-/// Every other escape family — cursor movement, erasure, OSC, DCS — and every
-/// bare control byte goes, since a child emitting `\x1b[2J` would wipe the
-/// screen and one emitting cursor movement would corrupt the worker's own row
+/// Every other escape family (cursor movement, erasure, OSC, DCS) and every
+/// bare control byte is stripped, since a child emitting `\x1b[2J` would wipe
+/// the screen and one emitting cursor movement would corrupt the worker's row
 /// accounting.
 ///
 /// A line that leaves an attribute open is closed with a reset, so child
@@ -55,11 +55,11 @@ pub(super) fn filter_line(line: &str) -> String {
     out
 }
 
-/// Bound `row` to `columns` visible columns, keeping escape sequences whole.
+/// Truncate `row` to `columns` visible columns, keeping escape sequences whole.
 ///
-/// Escapes cost no columns and are copied verbatim, so a styled row is cut on
-/// its text rather than in the middle of a sequence, and a trailing reset
-/// survives the cut.
+/// Escape sequences cost no columns and are copied verbatim, so a styled row is
+/// truncated on visible text rather than inside a sequence, and a trailing
+/// reset is preserved.
 /// A row that already fits is returned unchanged.
 pub(super) fn truncate_row(row: &str, columns: usize) -> String {
     if display_width(row) <= columns {
@@ -100,8 +100,9 @@ fn push_bounded(out: &mut String, text: &str, budget: usize) -> usize {
 
 /// Byte offset just past the escape sequence at the start of `s`.
 ///
-/// A CSI sequence ends at its final byte (`0x40`–`0x7e`) and an OSC string at
-/// BEL or ST; anything else is treated as a two-byte escape.
+/// A CSI sequence ends at its final byte (`0x40`..
+/// =`0x7e`) and an OSC string at BEL or ST; anything else is treated as a
+/// two-byte escape.
 /// A sequence that never terminates runs to the end of the row.
 fn escape_end(s: &str) -> usize {
     let bytes = s.as_bytes();

@@ -452,8 +452,8 @@ fn a_scrolling_window_repaints_the_block_with_the_cursor_hidden() {
 
 #[test]
 fn a_redraw_after_an_erase_repaints_every_row() {
-    // An erase hands the rows to whatever writes next, so the rows painted
-    // before it say nothing about what is on screen after it.
+    // Erasing clears the region for subsequent output, so the previously
+    // painted frame is discarded and the next redraw must paint every row.
     let (mut stack, id, mut out) = window_only_stack();
     stack.push(id, Arc::from("reasoning"), "one");
     stack.push(id, Arc::from("reasoning"), "two");
@@ -471,8 +471,8 @@ fn a_redraw_after_an_erase_repaints_every_row() {
 
 #[test]
 fn a_resize_repaints_every_row() {
-    // A terminal that changed size may have reflowed the rows it holds, so
-    // unchanged rows on record do not mean unchanged rows on screen.
+    // A resized terminal may have reflowed existing rows, so matching the
+    // previous frame does not guarantee the screen still matches.
     let (mut stack, id, mut out) = window_only_stack();
     stack.push(id, Arc::from("reasoning"), "one");
     stack.push(id, Arc::from("reasoning"), "two");
