@@ -169,8 +169,8 @@ struct WindowBlock {
 }
 
 impl WindowBlock {
-    /// Push every row `output` completes, typed out `delay` per column, holding
-    /// back a trailing partial one.
+    /// Push each completed row in `output` with a per-column reveal `delay`,
+    /// buffering any trailing partial line.
     fn push(&mut self, output: &str, delay: Duration) {
         let Some(sink) = &self.sink else {
             return;
@@ -736,9 +736,8 @@ impl ChatRenderer {
         }
     }
 
-    /// Write rendered output into the window while the reasoning block being
-    /// rendered is placed there, and onto stdout otherwise, typed out `delay`
-    /// per character either way.
+    /// Write rendered output to the active reasoning window, or to stdout when
+    /// no reasoning window is open, using `delay` as the typewriter pace.
     fn emit(&mut self, output: String, delay: Duration) {
         match &mut self.reasoning_block {
             Some(ReasoningBlock::Window(window)) => window.push(&output, delay),

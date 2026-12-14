@@ -50,8 +50,7 @@ static NEXT_REGION_ID: AtomicU64 = AtomicU64::new(0);
 /// Anything shorter spins the worker without the terminal showing more.
 const MIN_INTERVAL: Duration = Duration::from_millis(10);
 
-/// Redraw interval while a window row is being typed out: about one frame of a
-/// 60Hz display.
+/// Redraw interval while a window row is being revealed (roughly 60 Hz).
 const REVEAL_INTERVAL: Duration = Duration::from_millis(16);
 
 /// CSI erase-in-line: clear from the cursor to the end of the row.
@@ -697,9 +696,9 @@ impl RegionEntry {
         // must not widen the labels of the ones that are.
         let mut buffer = self.buffer.lock();
         let window_rows = self.style.output.rows(height);
-        let (shown, partial) = buffer.shown(Instant::now(), window_rows);
-        let window = window_rows.min(shown);
-        let visible = || buffer.lines.iter().take(shown).skip(shown - window);
+        let (count, partial_columns) = buffer.advance_reveal(Instant::now(), window_rows);
+        let window = window_rows.min(count);
+        let visible = || buffer.lines.iter().take(count).skip(count - window);
 
         let labelled = visible()
             .map(|line| line.label.as_ref())
@@ -714,7 +713,7 @@ impl RegionEntry {
         let mut rows: Vec<String> = visible()
             .enumerate()
             .map(|(index, line)| {
-                let text = match partial {
+                let text = match partial_columns {
                     Some(columns) if index + 1 == window => truncate_row(&line.text, columns),
                     _ => line.text.clone(),
                 };
@@ -1154,8 +1153,8 @@ fn label_hash(label: &str) -> u64 {
 /// Escapes cost no columns and are copied verbatim, so a styled row is cut on
 /// its text rather than in the middle of a sequence, and a trailing reset
 /// survives the cut.
-/// The text kept is always a prefix of the row's text: once a character does
-/// not fit, nothing after it is kept, even a narrower one.
+/// Truncation stops at the first character that does not fit; narrower
+/// characters after it are also omitted.
 /// A row that already fits is returned unchanged.
 fn truncate_row(row: &str, columns: usize) -> String {
     if display_width(row) <= columns {

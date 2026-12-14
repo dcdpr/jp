@@ -98,15 +98,15 @@ It composes with the proposal, which would reveal the open row as it grows.
 Implemented.
 Resolving the open questions:
 
-- **How far the reveal may fall behind:** at most as many rows as the window
-  shows wait their turn; older ones are shown whole and the oldest remaining row
-  restarts its reveal.
+- **How far the reveal may fall behind:** at most one window height of rows
+  remain pending at once; excess older rows are shown in full and the oldest
+  remaining pending row restarts its reveal.
   `max_latency` does not apply to the window; bounding how far inline output
   falls behind is separate work, in #1460.
 - **Repaint cost:** every frame repaints the whole region, about every 16ms
-  while a row is being revealed.
+  while a reveal is active.
   Repainting only the row being revealed, and synchronized output, are left for
-  when the full repaint shows up as flicker.
+  if full repaints cause visible flicker.
 
 The reveal clock is `jp_printer::reveal::Reveal`; RFD 120 point 7 is updated.
 

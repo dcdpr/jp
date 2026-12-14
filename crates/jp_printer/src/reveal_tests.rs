@@ -32,7 +32,7 @@ fn a_row_starts_once_the_row_ahead_of_it_is_revealed() {
     reveal.push(now, ms(100));
     reveal.push(now, ms(50));
 
-    // Two rows from the end is the first, one from the end the second.
+    // 1-based offset from the end: 2 is the first row, 1 is the second.
     let durations = |back| if back == 2 { ms(100) } else { ms(50) };
 
     assert_eq!(reveal.advance(now + ms(130), 3, durations), Some(ms(30)));
@@ -41,8 +41,8 @@ fn a_row_starts_once_the_row_ahead_of_it_is_revealed() {
 
 #[test]
 fn a_late_redraw_catches_up_rather_than_slowing_the_reveal() {
-    // Asked only after both rows' time has passed, the reveal is finished:
-    // it follows the clock, not the number of times it is asked.
+    // Advancing after both rows' durations have elapsed finishes the reveal
+    // immediately because progress tracks elapsed time, not call count.
     let now = Instant::now();
     let mut reveal = Reveal::default();
     reveal.push(now, ms(100));
@@ -62,7 +62,8 @@ fn rows_beyond_the_backlog_are_shown_whole() {
         reveal.push(now, ms(100));
     }
 
-    // Two may wait; the oldest of those restarts at the time asked.
+    // Cap pending rows at 2; the oldest remaining row restarts its reveal at
+    // `later`.
     let later = now + ms(10);
     assert_eq!(reveal.advance(later, 2, |_| ms(100)), Some(Duration::ZERO));
     assert_eq!(reveal.pending(), 2);
@@ -70,8 +71,9 @@ fn rows_beyond_the_backlog_are_shown_whole() {
 
 #[test]
 fn rows_already_revealed_by_the_clock_are_not_restarted_by_the_backlog() {
-    // Three 30ms rows pushed together are all revealed by 90ms. A first redraw
-    // at 300ms, as after the window's delay, must not restart one of them.
+    // Three 30ms rows pushed together finish revealing by 90ms. Advancing at
+    // 300ms (for example, after the region's initial display delay) must
+    // complete all three instead of clamping and restarting one.
     let now = Instant::now();
     let mut reveal = Reveal::default();
     for _ in 0..3 {

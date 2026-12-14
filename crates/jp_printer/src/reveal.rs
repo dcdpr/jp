@@ -1,23 +1,21 @@
-//! Typing window rows out a column at a time.
+//! Column-by-column reveal clock for window rows.
 //!
-//! A row pushed with a per-column delay is revealed at that pace, after the
-//! rows pushed before it.
-//! [`Reveal`] tracks how far along the rows are from the time that has passed,
-//! not from how often it is asked, so a late redraw catches up instead of
-//! slowing the reveal down.
+//! Rows pushed with a per-column delay are revealed sequentially at that pace.
+//! [`Reveal`] tracks progress from elapsed wall-clock time rather than redraw
+//! count, so a late redraw catches up instead of slowing the reveal.
 
 use std::time::{Duration, Instant};
 
-/// How far the reveal of a window's newest rows has got.
+/// Tracks reveal progress for the newest rows in a window.
 #[derive(Debug)]
 pub struct Reveal {
-    /// Rows at the end of the window not fully revealed yet.
+    /// Number of trailing rows not yet fully revealed.
     ///
-    /// The oldest of them is the one being revealed; the ones after it are not
-    /// drawn.
+    /// The oldest pending row is currently being revealed; newer rows wait
+    /// behind it.
     pending: usize,
 
-    /// When the row being revealed started.
+    /// Timestamp when the current row began revealing.
     since: Instant,
 }
 
@@ -31,14 +29,15 @@ impl Default for Reveal {
 }
 
 impl Reveal {
-    /// Rows at the end of the window not fully revealed yet.
+    /// Number of trailing rows not yet fully revealed.
     pub const fn pending(&self) -> usize {
         self.pending
     }
 
-    /// Record a row pushed at `now`, revealed over `duration`.
+    /// Enqueue a row pushed at `now` that takes `duration` to reveal.
     ///
-    /// A row with nothing to reveal and nothing ahead of it is shown at once.
+    /// If no rows are pending and `duration` is zero, the row is shown
+    /// immediately without entering the pending queue.
     pub const fn push(&mut self, now: Instant, duration: Duration) {
         if self.pending == 0 {
             if duration.is_zero() {
@@ -51,37 +50,39 @@ impl Reveal {
         self.pending += 1;
     }
 
-    /// Keep the pending rows within the `count` rows the window still holds.
+    /// Clamp the pending count to the `count` rows still retained in the
+    /// window.
     pub fn clamp(&mut self, count: usize) {
         self.pending = self.pending.min(count);
     }
 
-    /// Move the reveal on to `now`, returning how long the row being revealed
-    /// has been going, or `None` once every row is revealed.
+    /// Advance the reveal clock to `now`, returning the elapsed reveal time for
+    /// the active row, or `None` once all rows are fully revealed.
     ///
-    /// `duration(back)` is how long the row `back` rows from the end of the
-    /// window takes to reveal.
-    /// Rows whose time has passed by `now` are revealed first; then at most
-    /// `backlog` rows wait, older ones are shown whole, and the oldest row left
-    /// starts over at `now`.
+    /// `duration(from_end)` returns the total reveal duration for the row at
+    /// 1-based offset `from_end` from the end of the buffer.
+    /// Rows whose reveal duration has elapsed by `now` complete first.
+    /// If more than `max_pending` rows remain pending, excess older rows are
+    /// revealed immediately and the oldest remaining pending row restarts its
+    /// reveal at `now`.
     pub fn advance(
         &mut self,
         now: Instant,
-        backlog: usize,
+        max_pending: usize,
         duration: impl Fn(usize) -> Duration,
     ) -> Option<Duration> {
         while self.pending > 0 {
-            let row = duration(self.pending);
-            if now.saturating_duration_since(self.since) < row {
+            let row_duration = duration(self.pending);
+            if now.saturating_duration_since(self.since) < row_duration {
                 break;
             }
 
-            self.since += row;
+            self.since += row_duration;
             self.pending -= 1;
         }
 
-        if self.pending > backlog {
-            self.pending = backlog;
+        if self.pending > max_pending {
+            self.pending = max_pending;
             self.since = now;
         }
 

@@ -1121,10 +1121,10 @@ fn truncate_row_keeps_escapes_whole_and_drops_text() {
 
 #[test]
 fn truncate_row_keeps_nothing_after_a_character_that_does_not_fit() {
-    // The wide character does not fit one column, so the `!` after it is
-    // dropped too: drawn now, it would sit where the wide character goes and
-    // jump right once that fits. The escapes are still copied, so the bold
-    // closes.
+    // The wide character does not fit in one column, so the trailing `!` is
+    // omitted too; otherwise `!` would render in column 0 and shift right once
+    // the wide character fits. Escape sequences are still preserved so bold
+    // closes cleanly.
     assert_eq!(truncate_row("\x1b[1m界\x1b[0m!", 1), "\x1b[1m\x1b[0m");
 }
 

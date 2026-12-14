@@ -1,7 +1,7 @@
-//! The rolling window of source output a region shows above its status row.
+//! Rolling window of source output rendered above a region's status row.
 //!
-//! A [`LineSink`] pushes a source's lines into a [`WindowBuffer`] shared with
-//! the worker, which draws the buffer's tail when it paints the region.
+//! A [`LineSink`] pushes lines into a [`WindowBuffer`] shared with the worker,
+//! which renders the buffer's tail when painting the region.
 
 use std::{
     collections::VecDeque,
@@ -33,8 +33,8 @@ pub(super) const WINDOW_CAPACITY: usize = 256;
 ///
 /// Lines land here directly rather than travelling as commands.
 /// The printer's command channel is unbounded, so a queued line is memory that
-/// grows for as long as the worker is parked — inside a typewriter sleep, or
-/// suspended for a prompt or an external editor — and a child that floods
+/// grows for as long as the worker is parked (inside a typewriter sleep, or
+/// suspended for a prompt or an external editor), and a child that floods
 /// during one of those pauses would queue every line it wrote.
 /// A shared buffer bounds that to its capacity whatever the worker is doing.
 #[derive(Debug, Default)]
@@ -42,13 +42,13 @@ pub struct WindowBuffer {
     /// The most recent lines, oldest first.
     pub(super) lines: VecDeque<WindowLine>,
 
-    /// How far typing out the newest lines has got.
+    /// Reveal progress for the newest lines.
     reveal: Reveal,
 }
 
 impl WindowBuffer {
-    /// Add a line typed out `delay` per column, evicting the oldest once the
-    /// buffer is full.
+    /// Append a line revealed at `delay` per column, evicting the oldest line
+    /// once the buffer exceeds [`WINDOW_CAPACITY`].
     pub(super) fn push(&mut self, label: Arc<str>, line: &str, delay: Duration) {
         let line = WindowLine {
             label,
@@ -64,23 +64,28 @@ impl WindowBuffer {
         self.reveal.clamp(self.lines.len());
     }
 
-    /// Whether a line is still being typed out.
+    /// Returns `true` while any line is still being revealed.
     pub(super) const fn is_revealing(&self) -> bool {
         self.reveal.pending() > 0
     }
 
-    /// Move the reveal on to `now`, with at most `backlog` lines waiting.
+    /// Advance the reveal clock to `now` with at most `max_pending` lines
+    /// pending.
     ///
-    /// Returns how many lines, from the oldest, are drawn: every revealed line
-    /// and the one being revealed.
-    /// When a line is being revealed, also returns how many of its columns are
-    /// shown.
-    pub(super) fn shown(&mut self, now: Instant, backlog: usize) -> (usize, Option<usize>) {
+    /// Returns `(visible_count, partial_columns)`: the number of lines from the
+    /// front of the buffer to render (all fully revealed lines plus the active
+    /// line, if any), and the number of columns to show from the active line
+    /// when one is still being revealed.
+    pub(super) fn advance_reveal(
+        &mut self,
+        now: Instant,
+        max_pending: usize,
+    ) -> (usize, Option<usize>) {
         let count = self.lines.len();
         let lines = &self.lines;
         let elapsed = self
             .reveal
-            .advance(now, backlog, |back| lines[count - back].duration());
+            .advance(now, max_pending, |back| lines[count - back].duration());
 
         let Some(elapsed) = elapsed else {
             return (count, None);
@@ -129,13 +134,14 @@ impl LineSink {
         self.push_typed(line, Duration::ZERO);
     }
 
-    /// Add a line to the region's window, typed out `delay` per column after
-    /// the lines pushed before it.
+    /// Add a line to the region's window, revealing it at `delay` per column
+    /// after earlier pending lines complete.
     ///
-    /// The window shows the lines up to the one being typed out.
-    /// At most as many lines as the window has rows wait their turn: older ones
-    /// are shown whole.
-    /// A zero `delay` shows the line whole, as [`Self::push`] does.
+    /// The window renders lines up through the one currently being revealed.
+    /// At most one window height of lines remain pending at once; excess older
+    /// lines are shown in full.
+    /// A zero `delay` reveals the line in full as soon as earlier pending lines
+    /// finish.
     pub fn push_typed(&self, line: impl Into<String>, delay: Duration) {
         let (Some(buffer), Some(region)) = (&self.buffer, &self.region) else {
             return;
@@ -160,18 +166,18 @@ pub(super) struct WindowLine {
     /// The line, already filtered down to styling.
     pub(super) text: String,
 
-    /// How long each column takes to reveal; zero shows the line whole.
+    /// Per-column reveal delay; zero reveals the line immediately.
     pub(super) delay: Duration,
 }
 
 impl WindowLine {
-    /// How long the whole line takes to reveal.
+    /// Total duration required to reveal all columns of this line.
     pub(super) fn duration(&self) -> Duration {
         let columns = u32::try_from(display_width(&self.text)).unwrap_or(u32::MAX);
         self.delay.saturating_mul(columns)
     }
 
-    /// Columns revealed `elapsed` into the line's reveal.
+    /// Number of columns revealed after `elapsed` time.
     pub(super) fn columns_after(&self, elapsed: Duration) -> usize {
         if self.delay.is_zero() {
             return display_width(&self.text);
@@ -188,7 +194,7 @@ impl WindowLine {
 /// survives: colours, bold, italic, underline.
 /// Conceal (`SGR 8`) is dropped from the parameter list because text the reader
 /// cannot see has no place in a preview.
-/// Every other escape family — cursor movement, erasure, OSC, DCS — and every
+/// Every other escape family (cursor movement, erasure, OSC, DCS) and every
 /// bare control byte goes, since a child emitting `\x1b[2J` would wipe the
 /// screen and one emitting cursor movement would corrupt the worker's own row
 /// accounting.
