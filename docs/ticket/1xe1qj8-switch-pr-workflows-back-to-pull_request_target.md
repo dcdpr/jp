@@ -138,8 +138,8 @@ approximate.
 
 ### Verify the policy
 
-Edit the description of an open PR without merge conflicts, and confirm a
-`link mentions` run still starts under
+Edit the description of an open PR without merge conflicts, and confirm a `link
+mentions` run still starts under
 <https://github.com/dcdpr/jp/actions/workflows/link-mentions.yml>.
 GitHub starts no run for an edit to a conflicting PR.
 No workflow uses `pull_request_target` until the code change below merges, so
@@ -155,8 +155,9 @@ the policy's effect on that event can only be checked afterwards.
       trigger with `pull_request_target`, take the PR number and author
       association from the event again, and delete
       `.github/workflows/link-mentions-trigger.yml`.
-- [ ] In `.github/workflows/link-mentions.yml`, remove the `schedule` trigger and
-      the `sweep` job: `pull_request_target` runs on PRs with merge conflicts.
+- [ ] In `.github/workflows/link-mentions.yml`, remove the `schedule` trigger
+      and the `sweep` job: `pull_request_target` runs on PRs with merge
+      conflicts.
 - [ ] After the change merges to `main`, remove and re-add the
       `merge-when-green` label on an open PR, and confirm a `merge-label` run
       starts under
