@@ -284,8 +284,7 @@ pub struct ChatRenderer {
     reasoning_filter: ContentWriter<String>,
     /// Filters message text before it reaches the markdown buffer.
     message_filter: ContentWriter<String>,
-    /// The status row shown while the markdown buffer holds a block back for
-    /// formatting.
+    /// Status row shown while the markdown buffer holds a block for formatting.
     formatting: FormattingIndicator,
 }
 
@@ -360,22 +359,20 @@ impl ChatRenderer {
         self.update_formatting();
     }
 
-    /// Whether the renderer has a status row claimed that tells the user the
-    /// response is still coming, shown within `within` of its claim: the
-    /// reasoning timer or window, or a formatting row with no longer a delay.
-    pub fn shows_status(&self, within: Duration) -> bool {
-        self.reasoning_region.is_active() || self.formatting.covers(within)
+    /// Returns `true` if an active status row (reasoning timer/window, or a
+    /// formatting indicator whose delay is at most `max_delay`) will appear
+    /// within `max_delay`.
+    pub fn shows_status(&self, max_delay: Duration) -> bool {
+        self.reasoning_region.is_active() || self.formatting.shows_within(max_delay)
     }
 
-    /// Show or release the formatting indicator for what the markdown buffer
-    /// holds now.
+    /// Updates or releases the formatting indicator based on the markdown
+    /// buffer's currently buffered block.
     ///
-    /// Reasoning chrome takes precedence: the indicator stays off while the
-    /// reasoning timer or window is up.
-    /// A replay renders everything at once and never shows it.
+    /// Suppressed during replay and while the reasoning indicator is active.
     fn update_formatting(&mut self) {
         let shown = self.flow == RenderFlow::Live && !self.reasoning_region.is_active();
-        let held = shown.then(|| self.buffer.held()).flatten();
+        let held = shown.then(|| self.buffer.held_block()).flatten();
         self.formatting.update(held);
     }
 
@@ -858,8 +855,8 @@ impl ChatRenderer {
     /// Flush any complete markdown blocks in the buffer.
     fn flush_buffer_blocks(&mut self) {
         while let Some(raw_event) = self.buffer.next() {
-            // Output went out, so a block held after it is held from now: the
-            // formatting row starts over rather than carrying the old clock.
+            // Reset the formatting timer once a block is emitted so any
+            // subsequent buffered block starts a fresh clock.
             self.formatting.release();
 
             // Apply fixups (LLM quirk corrections) to the raw event.

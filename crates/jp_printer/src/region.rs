@@ -757,8 +757,8 @@ impl RegionEntry {
 
 /// The worker's stack of claimed regions and what it last painted.
 ///
-/// Only one entry renders: the most recent claim whose delay has passed.
-/// A claim still waiting out its delay leaves the one below it on screen.
+/// Only one entry renders: the most recent claim whose delay has elapsed.
+/// A claim still within its initial delay leaves the region below it visible.
 /// Every method that changes what belongs on screen takes the chrome writer, so
 /// the terminal and this state can never disagree about how many rows are
 /// drawn.
@@ -830,8 +830,8 @@ impl RegionStack {
             return None;
         }
 
-        // The shown claim ticks at its interval, and every claim above it wakes
-        // the worker when its delay ends and it takes over the screen.
+        // The visible claim ticks at its interval, and any pending claims above
+        // it wake the worker when their delay expires.
         let mut next: Option<Duration> = None;
         for entry in self.entries.iter().rev() {
             let remaining = entry.style.delay.saturating_sub(entry.claimed_at.elapsed());
@@ -900,7 +900,7 @@ impl RegionStack {
             refresh,
         });
 
-        // A claim still waiting out its delay leaves the screen as it is.
+        // A claim still within its delay leaves the visible region unchanged.
         if self.shown_id() != shown {
             self.erase(writer);
             self.redraw(writer);
@@ -1038,17 +1038,19 @@ impl RegionStack {
         self.last_frame = None;
     }
 
-    /// The most recent claim whose delay has passed: the one on screen.
+    /// Returns the most recent claim whose delay has elapsed (the currently
+    /// visible region).
     fn shown(&self) -> Option<&RegionEntry> {
         self.entries.iter().rev().find(|entry| entry.is_visible())
     }
 
-    /// The identifier of [`Self::shown`].
+    /// Returns the identifier of the currently visible region.
     fn shown_id(&self) -> Option<RegionId> {
         self.shown().map(|entry| entry.id)
     }
 
-    /// Paint the claim on screen, or erase when nothing belongs there.
+    /// Repaints the visible region, or erases the region area if none is
+    /// visible.
     pub fn redraw(&mut self, writer: &mut dyn io::Write) {
         if self.suspensions > 0 || self.content_open {
             self.erase(writer);

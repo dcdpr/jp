@@ -1,29 +1,25 @@
 //! Typewriter pacing.
 //!
-//! A typewriter task types out at its own per-character delay, its *nominal*
-//! pace.
-//! [`Pacing`] decides how much faster than nominal the worker has to type to
-//! keep the two bounds in [`PacingLimits`]:
+//! Each typewriter task has a per-character delay (its *nominal* pace).
+//! [`Pacing`] computes a speed multiplier that keeps output within the two
+//! bounds in [`PacingLimits`]:
 //!
-//! - a queued task starts typing within `max_latency` of being queued, and
-//! - a started task finishes typing within `max_block_duration`.
+//! - Every queued task starts typing within `max_latency` of being enqueued.
+//! - Every active task finishes typing within `max_block_duration`.
 //!
-//! Before each character the worker asks for a [speed] and divides the
-//! character's delay by it.
-//! The speed is `1` whenever both bounds hold at the nominal pace, so output
-//! that keeps up types exactly as configured.
+//! Before each character, the worker queries [`Pacing::speed`] and divides the
+//! character's delay by the returned multiplier.
+//! When both bounds are satisfied at nominal pace, the multiplier is `1.0` so
+//! output types at its configured delay.
 //!
-//! Work is measured in time at the nominal pace, so a queue of code (typed at
-//! `code_delay`) weighs less than the same number of characters of prose.
-//! What a renderer holds back before handing it to the printer, such as the
-//! line still being written, never reaches the queue and never counts.
+//! Work is measured as nominal typing duration, so code (typed at `code_delay`)
+//! weighs less than the same number of prose characters.
+//! Content buffered by a renderer before reaching the printer is not queued and
+//! does not count toward the backlog.
 //!
 //! A character already being typed finishes at the speed it started with, so a
-//! task queued during it can start up to one character's delay past
-//! `max_latency`.
-//! At the default delays that is a few milliseconds.
-//!
-//! [speed]: Pacing::speed
+//! task enqueued mid-character can start up to one character delay past
+//! `max_latency` (a few milliseconds at default delays).
 
 use std::{
     collections::VecDeque,
@@ -32,15 +28,14 @@ use std::{
 
 /// Bounds on how far typewriter output may fall behind.
 ///
-/// A zero bound is no bound.
-/// With both zero, every task types at its nominal pace.
+/// A zero duration disables that bound.
+/// When both bounds are zero, every task types at its nominal pace.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PacingLimits {
-    /// Longest a typewriter task waits behind earlier tasks before it starts
-    /// typing.
+    /// Maximum time a queued typewriter task waits before it starts typing.
     pub max_latency: Duration,
 
-    /// Longest a typewriter task takes to type out once it has started.
+    /// Maximum time a single typewriter task takes to finish once started.
     pub max_block_duration: Duration,
 }
 
@@ -48,80 +43,78 @@ pub struct PacingLimits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BurstId(u64);
 
-/// A typewriter task waiting in the printer's queue.
+/// A typewriter task waiting in the pacing queue.
 #[derive(Debug)]
 struct Queued {
-    /// Identifies the task, so the worker can remove it when it starts.
+    /// Unique identifier for removing this entry when the worker starts it.
     id: BurstId,
 
-    /// When the task was queued, which sets its start deadline.
-    since: Instant,
+    /// Enqueue timestamp used to compute the task's start deadline.
+    enqueued_at: Instant,
 
-    /// The task's typing time at its nominal pace.
+    /// Typing duration at the task's nominal pace.
     work: Duration,
 }
 
-/// The typewriter task the worker is typing.
+/// The typewriter task currently being typed by the worker.
 #[derive(Debug)]
 pub struct Head {
-    /// Typing time left at the nominal pace.
+    /// Remaining typing duration at the nominal pace.
     remaining: Duration,
 
-    /// When the task has to be finished, if `max_block_duration` bounds it.
-    ///
-    /// `None` also for a bound too far off for the clock to represent, which is
-    /// no bound in practice.
+    /// Completion deadline derived from `max_block_duration`, or `None` when
+    /// unbounded (or when adding the bound overflows `Instant`).
     deadline: Option<Instant>,
 }
 
 impl Head {
-    /// Account for one character typed at nominal delay `delay`.
+    /// Subtracts one character's nominal `delay` from remaining work.
     pub const fn advance(&mut self, delay: Duration) {
         self.remaining = self.remaining.saturating_sub(delay);
     }
 }
 
-/// The queue of typewriter tasks not yet started, and the limits they are paced
-/// against.
+/// Queue of pending typewriter tasks and the pacing limits applied to them.
 #[derive(Debug, Default)]
 pub struct Pacing {
-    /// The bounds the worker paces against.
+    /// Active latency and block-duration bounds.
     limits: PacingLimits,
 
-    /// The identifier the next queued task gets.
+    /// Monotonically increasing counter for assigning [`BurstId`]s.
     next_id: u64,
 
-    /// Tasks queued and not yet started, in the order the worker reaches them.
+    /// Pending typewriter tasks in FIFO worker order.
     queued: VecDeque<Queued>,
 }
 
 impl Pacing {
-    /// Pace against `limits` from now on, including tasks already queued.
+    /// Updates the pacing limits, applying immediately to already-queued tasks.
     pub const fn set_limits(&mut self, limits: PacingLimits) {
         self.limits = limits;
     }
 
-    /// Record a task queued at `now` that takes `work` to type at its nominal
-    /// pace.
+    /// Enqueues a task arriving at `now` with `work` nominal typing duration.
     pub fn enqueue(&mut self, now: Instant, work: Duration) -> BurstId {
         let id = BurstId(self.next_id);
         self.next_id = self.next_id.wrapping_add(1);
         self.queued.push_back(Queued {
             id,
-            since: now,
+            enqueued_at: now,
             work,
         });
         id
     }
 
-    /// Remove a task from the queue: the worker has reached it.
+    /// Removes a task from the pacing queue once the worker begins processing
+    /// it.
     pub fn dequeue(&mut self, id: BurstId) {
         if let Some(index) = self.queued.iter().position(|queued| queued.id == id) {
             self.queued.remove(index);
         }
     }
 
-    /// Start typing a task at `now` that takes `work` at its nominal pace.
+    /// Creates a [`Head`] for a task starting at `now` with `work` nominal
+    /// typing duration.
     pub fn head(&self, now: Instant, work: Duration) -> Head {
         let cap = self.limits.max_block_duration;
 
@@ -135,17 +128,17 @@ impl Pacing {
         }
     }
 
-    /// How many times faster than nominal to type `head`'s next character.
+    /// Returns the speed multiplier for `head`'s next character.
     ///
-    /// The smallest speed that, held from `now` on, finishes `head` by its
-    /// deadline and starts every queued task within `max_latency` of being
-    /// queued.
-    /// Never below `1`, and infinite once a deadline has passed.
+    /// Computes the smallest multiplier (>= `1.0`) that finishes `head` by its
+    /// deadline and starts every queued task within `max_latency` of its
+    /// enqueue time.
+    /// Returns `f64::INFINITY` once any deadline has passed.
     ///
-    /// Holding the speed this returns keeps it constant: the work left and the
-    /// time left shrink in proportion.
-    /// It changes only when a task is queued, a task starts, or the worker
-    /// falls behind or gets ahead of it.
+    /// Holding the returned multiplier keeps it constant as remaining work and
+    /// remaining time shrink in proportion.
+    /// The multiplier changes only when a task is enqueued, a task starts, or
+    /// actual typing drifts from the target pace.
     pub fn speed(&self, now: Instant, head: &Head) -> f64 {
         let mut speed = 1.0_f64;
 
@@ -162,8 +155,8 @@ impl Pacing {
 
         let mut ahead = head.remaining;
         for queued in &self.queued {
-            // A deadline past what the clock can represent bounds nothing.
-            if let Some(deadline) = queued.since.checked_add(self.limits.max_latency) {
+            // Ignore deadlines that overflow `Instant`.
+            if let Some(deadline) = queued.enqueued_at.checked_add(self.limits.max_latency) {
                 speed = speed.max(ratio(ahead, deadline.saturating_duration_since(now)));
             }
             ahead = ahead.saturating_add(queued.work);
@@ -173,10 +166,10 @@ impl Pacing {
     }
 }
 
-/// A nominal `delay` typed at `speed` times its pace.
+/// Scales a nominal `delay` by `speed`, returning `delay` unchanged for `speed
+/// <= 1.0` and [`Duration::ZERO`] for infinite speed.
 pub fn scaled(delay: Duration, speed: f64) -> Duration {
-    // At the nominal pace the delay is returned as given, rather than rounded
-    // through `f64`.
+    // Return `delay` directly at nominal pace to avoid floating-point rounding.
     if speed <= 1.0 {
         return delay;
     }
@@ -188,17 +181,17 @@ pub fn scaled(delay: Duration, speed: f64) -> Duration {
     delay.div_f64(speed)
 }
 
-/// The speed that does `work` (at the nominal pace) in `left`.
-fn ratio(work: Duration, left: Duration) -> f64 {
+/// Returns the speed multiplier needed to complete `work` within `remaining`.
+fn ratio(work: Duration, remaining: Duration) -> f64 {
     if work.is_zero() {
         return 0.0;
     }
 
-    if left.is_zero() {
+    if remaining.is_zero() {
         return f64::INFINITY;
     }
 
-    work.as_secs_f64() / left.as_secs_f64()
+    work.as_secs_f64() / remaining.as_secs_f64()
 }
 
 #[cfg(test)]

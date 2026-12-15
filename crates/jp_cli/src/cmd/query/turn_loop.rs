@@ -985,12 +985,11 @@ async fn drive_turn(
                                 warn!(%error, "Failed to persist mid-turn; will retry.");
                             }
 
-                            // Each text chunk released the waiting indicator on
-                            // its way in; claiming it again shows a provider that
-                            // goes quiet mid-response. The reasoning timer or
-                            // window, and a formatting row that shows no later
-                            // than this one would, already show that the response
-                            // is still coming, and take precedence.
+                            // Re-arm the waiting indicator after each text chunk
+                            // so a mid-response stall surfaces to the user. Skip
+                            // when the reasoning indicator or a formatting
+                            // indicator (with an equal or shorter delay) already
+                            // covers the wait.
                             if is_text
                                 && matches!(action, LoopAction::Continue)
                                 && !turn_coordinator.renderer_shows_status(Duration::from_secs(

@@ -18,7 +18,8 @@ use parking_lot::Mutex;
 use super::{RegionCommand, RegionRef, text::filter_line};
 use crate::reveal::Reveal;
 
-/// Lines a region's window buffer holds before evicting its oldest.
+/// Maximum number of lines retained in a region's window buffer before evicting
+/// the oldest.
 ///
 /// An upper bound rather than the window's height: the height is re-resolved on
 /// every draw, and a buffer sized for the terminal as it was at claim time

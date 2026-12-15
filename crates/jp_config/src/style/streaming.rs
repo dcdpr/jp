@@ -24,13 +24,15 @@ pub struct StreamingConfig {
 
     /// Formatting indicator configuration.
     ///
-    /// Shows how long a block of the response has been held back for formatting
-    /// while it streams in, such as a table, which is printed only once its
-    /// last row has arrived because a later row can change the width of every
-    /// column.
-    /// The row reads `⏱ Formatting… 4.2s (table, 14 rows)`.
-    /// Paragraphs and fenced code blocks print as they arrive and never show
-    /// it.
+    /// Shows how long a response block has been buffered for formatting while
+    /// it streams in.
+    /// Tables, list items, indented code blocks, and HTML blocks are printed
+    /// only once complete (for example, a table cannot be printed until its
+    /// last row arrives because later rows affect column widths).
+    ///
+    /// Displays `⏱ Formatting… 4.2s (table, 14 rows)`.
+    /// Paragraphs and fenced code blocks stream incrementally and never trigger
+    /// this indicator.
     #[setting(nested)]
     pub formatting: ProgressConfig,
 }

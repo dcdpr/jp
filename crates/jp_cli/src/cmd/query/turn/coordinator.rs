@@ -600,11 +600,11 @@ impl TurnCoordinator {
         self.view.flush();
     }
 
-    /// Whether the renderer has a status row claimed that tells the user the
-    /// response is still coming, shown within `within` of its claim: the
-    /// reasoning timer or window, or the formatting indicator.
-    pub fn renderer_shows_status(&self, within: Duration) -> bool {
-        self.view.shows_status(within)
+    /// Returns `true` if an active status row (reasoning timer/window, or a
+    /// formatting indicator whose delay is at most `max_delay`) will appear
+    /// within `max_delay`.
+    pub fn renderer_shows_status(&self, max_delay: Duration) -> bool {
+        self.view.shows_status(max_delay)
     }
 
     /// Flush the renderer at a streaming-cycle boundary the same response

@@ -3055,8 +3055,8 @@ fn window_config(rows: u16) -> AppConfig {
     config
 }
 
-/// A table is printed only once it is complete; while its rows stream in, a
-/// status row says what is being held, and it is erased once the table prints.
+/// A table is buffered until complete; while its rows stream in, the formatting
+/// row describes it and disappears once the table prints.
 #[test]
 fn a_held_table_shows_the_formatting_row_until_it_prints() {
     let mut config = rendered_config();
@@ -3086,8 +3086,8 @@ fn a_held_table_shows_the_formatting_row_until_it_prints() {
     );
 }
 
-/// A list item that prints ends its hold: the next item is held from then on,
-/// and the row's clock starts over rather than counting across both items.
+/// Emitting a buffered list item resets the formatting timer so the next
+/// buffered item starts at `0.0s`.
 #[test]
 fn the_formatting_row_starts_over_once_a_held_block_prints() {
     let mut config = rendered_config();
@@ -3112,8 +3112,8 @@ fn the_formatting_row_starts_over_once_a_held_block_prints() {
     );
 }
 
-/// The reasoning window already shows the response is coming, and keeps the
-/// screen while a table in the reasoning is held.
+/// Reasoning chrome takes precedence over the formatting indicator when a table
+/// is buffered inside a reasoning block.
 #[test]
 fn reasoning_chrome_takes_precedence_over_the_formatting_row() {
     let mut config = window_config(4);
