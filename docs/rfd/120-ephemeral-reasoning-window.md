@@ -275,7 +275,9 @@ The renderer requires seven changes:
    are shown in full so fast-streaming reasoning stays current.
    Releasing the window drops any unrevealed rows.
    Tool and MCP startup windows continue to use `LineSink::push` and render rows
-   in full, as does reasoning when its configured delay is `"0s"`.
+   in full.
+   Reasoning prose is drawn in full with `style.typewriter.text_delay = "0s"`,
+   and code blocks in reasoning with `style.typewriter.code_delay = "0s"`.
 
 ### Configuration types
 

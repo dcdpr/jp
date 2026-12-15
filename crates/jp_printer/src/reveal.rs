@@ -81,6 +81,9 @@ impl Reveal {
             self.pending -= 1;
         }
 
+        // A zero-duration row left at the front by the cap is returned as the
+        // active row and drawn whole; zero-duration rows behind it are drained
+        // by the next call, one redraw later.
         if self.pending > max_pending {
             self.pending = max_pending;
             self.since = now;
