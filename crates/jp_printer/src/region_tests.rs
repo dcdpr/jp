@@ -16,7 +16,10 @@ impl RegionStack {
     /// then assert on exactly one frame.
     fn push(&self, id: RegionId, label: Arc<str>, line: &str) {
         if let Some(entry) = self.entries.iter().find(|entry| entry.id == id) {
-            entry.buffer.lock().push(label, line, Duration::ZERO);
+            entry
+                .buffer
+                .lock()
+                .push(Instant::now(), label, line, Duration::ZERO);
         }
     }
 
@@ -519,18 +522,12 @@ fn a_typed_row_is_drawn_as_far_as_it_is_revealed_and_hides_the_rows_after_it() {
 
     // A minute per column: the row just pushed has revealed nothing yet, so it
     // is drawn empty, and the row queued behind it is not drawn at all.
-    stack.entries[0]
-        .buffer
-        .lock()
-        .push(Arc::clone(&label), "one", Duration::ZERO);
-    stack.entries[0]
-        .buffer
-        .lock()
-        .push(Arc::clone(&label), "two", Duration::from_mins(1));
-    stack.entries[0]
-        .buffer
-        .lock()
-        .push(label, "three", Duration::from_mins(1));
+    let now = Instant::now();
+    let mut buffer = stack.entries[0].buffer.lock();
+    buffer.push(now, Arc::clone(&label), "one", Duration::ZERO);
+    buffer.push(now, Arc::clone(&label), "two", Duration::from_mins(1));
+    buffer.push(now, label, "three", Duration::from_mins(1));
+    drop(buffer);
     stack.redraw(&mut out);
 
     assert_eq!(
@@ -538,6 +535,25 @@ fn a_typed_row_is_drawn_as_far_as_it_is_revealed_and_hides_the_rows_after_it() {
         "\x1b[?25l\n\x1b[1A\r\x1b[Kone\n\r\x1b[K\x1b[?25h"
     );
     assert_eq!(stack.tick_after(), Some(REVEAL_INTERVAL));
+}
+
+#[test]
+fn a_typed_row_is_drawn_to_the_columns_its_elapsed_time_has_revealed() {
+    let (stack, _id, _out) = window_only_stack();
+    let label = Arc::<str>::from("reasoning");
+
+    // Two and a half minutes into a row typed at a minute per column: two
+    // columns are shown, and the row queued behind it is still not drawn.
+    let pushed = Instant::now();
+    let mut buffer = stack.entries[0].buffer.lock();
+    buffer.push(pushed, Arc::clone(&label), "one", Duration::ZERO);
+    buffer.push(pushed, Arc::clone(&label), "two", Duration::from_mins(1));
+    buffer.push(pushed, label, "three", Duration::from_mins(1));
+    drop(buffer);
+
+    let rows = stack.entries[0].rows((None, Some(40)), pushed + Duration::from_secs(150));
+
+    assert_eq!(rows, ["one", "tw"]);
 }
 
 #[test]

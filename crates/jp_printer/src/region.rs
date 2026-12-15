@@ -693,11 +693,13 @@ impl RegionEntry {
     /// Every row is truncated to `size`'s width, and the block is capped at its
     /// height, so a resize cannot leave the worker moving up more rows than the
     /// viewport has.
-    fn rows(&self, size: (Option<u16>, Option<u16>)) -> Vec<String> {
+    /// The status row's elapsed time and the window's reveal are both measured
+    /// at `now`.
+    fn rows(&self, size: (Option<u16>, Option<u16>), now: Instant) -> Vec<String> {
         let (columns, height) = size;
 
         let status = self.style.format.as_ref().map(|format| {
-            let secs = self.claimed_at.elapsed().as_secs_f64();
+            let secs = now.saturating_duration_since(self.claimed_at).as_secs_f64();
             format(secs, self.detail.as_deref())
         });
 
@@ -707,7 +709,7 @@ impl RegionEntry {
         // must not widen the labels of the ones that are.
         let mut buffer = self.buffer.lock();
         let window_rows = self.style.output.rows(height);
-        let (count, partial_columns) = buffer.advance_reveal(Instant::now(), window_rows);
+        let (count, partial_columns) = buffer.advance_reveal(now, window_rows);
         let window = window_rows.min(count);
         let visible = || buffer.lines.iter().take(count).skip(count - window);
 
@@ -1041,7 +1043,7 @@ impl RegionStack {
         // Measure once for row truncation, footprint calculation, and the
         // saved frame so all three use the same terminal size.
         let size = entry.terminal.live_size();
-        let rows = entry.rows(size);
+        let rows = entry.rows(size, Instant::now());
 
         // A window-only region whose window is empty has nothing to show.
         if rows.is_empty() {

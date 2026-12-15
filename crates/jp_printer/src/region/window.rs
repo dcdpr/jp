@@ -43,15 +43,15 @@ pub struct WindowBuffer {
 }
 
 impl WindowBuffer {
-    /// Append a line revealed at `delay` per column, evicting the oldest line
-    /// once the buffer exceeds [`WINDOW_CAPACITY`].
-    pub(super) fn push(&mut self, label: Arc<str>, line: &str, delay: Duration) {
+    /// Append a line pushed at `now`, revealed at `delay` per column, evicting
+    /// the oldest line once the buffer exceeds [`WINDOW_CAPACITY`].
+    pub(super) fn push(&mut self, now: Instant, label: Arc<str>, line: &str, delay: Duration) {
         let line = WindowLine {
             label,
             text: filter_line(line),
             delay,
         };
-        self.reveal.push(Instant::now(), line.duration());
+        self.reveal.push(now, line.duration());
         self.lines.push_back(line);
 
         while self.lines.len() > WINDOW_CAPACITY {
@@ -145,7 +145,7 @@ impl LineSink {
 
         buffer
             .lock()
-            .push(Arc::clone(&self.label), &line.into(), delay);
+            .push(Instant::now(), Arc::clone(&self.label), &line.into(), delay);
 
         if !self.refresh.swap(true, Ordering::Release) {
             region.send(RegionCommand::Refresh { id: region.id });
