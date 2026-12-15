@@ -169,9 +169,9 @@ pub(super) struct WindowLine {
 impl WindowLine {
     /// Total duration required to reveal all columns of this line.
     ///
-    /// Counts every column, including those the terminal width clips when the
-    /// line is drawn, so a line wider than the terminal holds the lines behind
-    /// it until its clipped columns have elapsed too.
+    /// Counts every display column, including columns clipped by the terminal
+    /// width when rendered, so lines wider than the terminal delay subsequent
+    /// lines for their full unclipped width.
     pub(super) fn duration(&self) -> Duration {
         let columns = u32::try_from(display_width(&self.text)).unwrap_or(u32::MAX);
         self.delay.saturating_mul(columns)

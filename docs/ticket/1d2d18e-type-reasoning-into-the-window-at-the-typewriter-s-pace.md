@@ -103,16 +103,15 @@ Resolving the open questions:
   remaining pending row restarts its reveal.
   `max_latency` does not apply to the window; bounding how far inline output
   falls behind is separate work, in #1460.
-- **Repaint cost:** while a reveal is active the worker checks for a redraw
+- **Repaint cost:** while a reveal is active, the worker checks for a redraw
   about every 16ms.
-  A frame whose rows are unchanged writes nothing, and one where only the
-  bottom row changed rewrites that row in place; anything else repaints the
-  whole region.
-  With `style.reasoning.window.timer = false` the row being revealed is the
-  bottom row, so a reveal rewrites one row per frame; with the timer shown,
-  the row being revealed sits above it and most reveal frames repaint the
+  A frame whose rows are unchanged writes nothing, and one where only the bottom
+  row changed rewrites that row in place; anything else repaints the whole
   region.
-  Synchronized output is left for if those repaints cause visible flicker.
+  With `style.reasoning.window.timer = false`, the active row is the bottom row,
+  so a reveal rewrites one row per frame; with the timer enabled, the active row
+  sits above the timer row, so most reveal frames repaint the region.
+  Synchronized output is deferred unless those repaints cause visible flicker.
 
 The reveal clock is `jp_printer::reveal::Reveal`; RFD 120 point 7 is updated.
 
