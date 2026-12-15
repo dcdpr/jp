@@ -63,3 +63,14 @@ saved conversation has no record of, so stdout and a later `jp conversation
 print` disagree.
 The exit status is 0 either way, and under `--quiet` or with stderr redirected
 neither shape says why.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-15T19:35:16Z
+
+T-23cvvwr (filed from W-0r53c6k) takes up "is a refusal a failed run?" together
+with the other endings a run that exits 0 doesn't report: a turn the user
+stopped or aborted, and a truncated answer (T-0ez6tx1).

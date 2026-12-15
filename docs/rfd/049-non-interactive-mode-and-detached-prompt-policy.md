@@ -273,6 +273,13 @@ later as an alias alongside `--non-interactive`.
   > declined prompts fall back to the detached prompt policy defined in this
   > RFD.
 
+  > [!TIP]
+  > W-0r53c6k records an account in which small unanswered decisions were what
+  > held an unattended system up most.
+  > T-23cvvws proposes the `defer` policy named above: record the inquiry as
+  > pending, end the turn in a resumable state, and continue once it is
+  > answered.
+
 - **New prompt variants.** This RFD uses the `Prompt` enum from [RFD 018] as-is.
 
 ## Risks and Open Questions

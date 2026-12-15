@@ -260,6 +260,12 @@ A provider-specific wire preview can be added separately (for example, as
   `jp a print <url>` to inspect attachment contents.
 - **Wire-format preview.** Out of scope (see Alternatives).
 
+> [!TIP]
+> T-23cvvwv proposes a token count for each system prompt section, tool, and
+> attachment in this output.
+> W-0r53c6k gives the reason: every later request carries an instruction's
+> cost, and nothing shows that cost when deciding whether to keep it.
+
 ## Risks and Open Questions
 
 - **JSON schema stability.** Downstream scripts will depend on the JSON field
