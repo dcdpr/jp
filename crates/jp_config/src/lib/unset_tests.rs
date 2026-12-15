@@ -79,11 +79,9 @@ fn unset_of_an_absent_map_entry_is_a_no_op() {
 
 /// Paths that clearing does not reach, and why.
 ///
-/// Both are load-time fields (see [`crate::delta::LOAD_TIME_ONLY`]) that only a
-/// config file can set, so the key-value dispatch refuses them by name.
-/// `inherit` and `config` are in that set too and *are* settable, so they are
-/// absent here.
-const UNREACHABLE: &[&str] = &["extends", "loader.reset"];
+/// Each describes the config file that declares it, so only a config file can
+/// set it, and the key-value dispatch refuses it by name.
+const UNREACHABLE: &[&str] = &["extends", "inherit", "config_load_paths"];
 
 /// Every field the schema names is reachable by path, or listed as not.
 ///

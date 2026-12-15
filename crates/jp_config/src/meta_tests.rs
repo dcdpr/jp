@@ -170,7 +170,8 @@ fn the_overrides_table_is_assignable_whole() {
 }
 
 /// An environment key separates its parts with `_`, so `config` is also how
-/// `config_load_paths` starts, and the section must not take that key.
+/// `config_load_paths` starts, and the section must not take that key: it is
+/// refused as a key only a file can set.
 #[test]
 fn the_settings_are_assignable_from_an_environment_key() {
     let mut partial = PartialAppConfig::empty();
@@ -181,7 +182,6 @@ fn the_settings_are_assignable_from_an_environment_key() {
             "config_unknown_fields_overrides",
             r#":{"providers.llm": "error"}"#,
         ),
-        ("config_load_paths", ".jp/agents"),
     ] {
         partial
             .assign_strict(KvAssignment::try_from_env(key, value).unwrap())
@@ -196,9 +196,13 @@ fn the_settings_are_assignable_from_an_environment_key() {
         partial.config.unknown_fields.overrides,
         Some(overrides(&[("providers.llm", UnknownFieldAction::Reject)]))
     );
+
+    let error = partial
+        .assign_strict(KvAssignment::try_from_env("config_load_paths", ".jp/agents").unwrap())
+        .unwrap_err();
     assert_eq!(
-        partial.config_load_paths.as_deref().cloned(),
-        Some(vec![".jp/agents".into()])
+        error.to_string(),
+        "config_load_paths: can only be set in a config file"
     );
 }
 

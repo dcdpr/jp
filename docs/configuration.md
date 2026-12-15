@@ -136,6 +136,9 @@ This is checked against the accumulated configuration, so the option affects
 everything that would be loaded *after* the declaring file, not the files loaded
 before it.
 
+`inherit` can only be set in a configuration file.
+`--cfg inherit=...` and `JP_CFG_INHERIT` are errors.
+
 #### Extending Configuration Files
 
 Any configuration file can pull in additional files using the `extends` field:
@@ -197,9 +200,10 @@ Run `jp config show` to list every configuration key.
 The matching variable is the key uppercased, with `.` replaced by `_`, prefixed
 with `JP_CFG_`.
 
-The exception is `extends`.
-It describes the configuration file that declares it, so setting it from an
-environment variable is an error.
+The exceptions are `extends`, `inherit`, and `config_load_paths`.
+Each describes the configuration file that declares it, so setting one from an
+environment variable or a `--cfg` assignment is an error.
+`jp config set` writes them to a configuration file.
 
 You can use `=:` to set raw JSON values, and `=+` to merge into a list:
 
@@ -371,7 +375,8 @@ The value can contain a nested file path, such as `path/to/my_file`, in which
 case any directory in `config_load_paths` will be searched for sub-directories
 named `path/to`, containing the file `my_file` with one of the above extensions.
 
-Directories in `config_load_paths` must be relative.
+Directories in `config_load_paths` must be relative, and can only be set in a
+configuration file.
 Each entry is resolved against three roots, searched in this order:
 
 1. The user-global config directory, e.g. `~/.config/jp/config/` (or the

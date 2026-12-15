@@ -768,25 +768,53 @@ fn load_paths_in_root(base: &PartialAppConfig, root: &Utf8Path) -> Vec<Utf8PathB
         .collect()
 }
 
+/// What `--cfg` key-value arguments are assigned into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CfgTarget {
+    /// The configuration of a run or of a conversation, which refuses the keys
+    /// only a config file can set.
+    Config,
+
+    /// A config file, which also takes the keys describing the file itself:
+    /// `extends`, `inherit`, and `config_load_paths`.
+    File,
+}
+
 /// Apply pre-resolved `--cfg` args onto a partial config.
 /// Pure in-memory merge.
 ///
 /// A key-value assignment naming a key no field accepts is skipped, and the key
 /// appended to `unknown`.
 fn apply_cfg_args(
+    partial: PartialAppConfig,
+    args: &[ResolvedCfgArg],
+    unknown: &mut Vec<UnknownField>,
+) -> Result<PartialAppConfig> {
+    apply_cfg_args_to(partial, args, CfgTarget::Config, unknown)
+}
+
+/// [`apply_cfg_args`], for a configuration written to `target`.
+///
+/// A key-value assignment of a key only a file can set is refused unless
+/// `target` is a file.
+fn apply_cfg_args_to(
     mut partial: PartialAppConfig,
     args: &[ResolvedCfgArg],
+    target: CfgTarget,
     unknown: &mut Vec<UnknownField>,
 ) -> Result<PartialAppConfig> {
     for arg in args {
         match arg {
             ResolvedCfgArg::KeyValue(kv) => {
+                let assigned = match target {
+                    CfgTarget::Config => partial.assign_from(kv.clone(), &Source::Cfg, unknown),
+                    CfgTarget::File => partial.assign_to_file(kv.clone(), &Source::Cfg, unknown),
+                };
+
                 // Assignment errors keep the offending value and the reason
                 // in their source chain; the outermost error is only a
                 // category (`parse error`).
-                partial
-                    .assign_from(kv.clone(), &Source::Cfg, unknown)
-                    .map_err(|e| Error::CliConfig(crate::error::error_chain(e.as_ref())))?;
+                assigned.map_err(|e| Error::CliConfig(crate::error::error_chain(e.as_ref())))?;
             }
             ResolvedCfgArg::Partials(entries) => {
                 for entry in entries {
@@ -808,13 +836,14 @@ fn apply_cfg_args(
 /// Build a [`PartialAppConfig`] from raw `--cfg` arguments, using the same
 /// search-path resolution as the config pipeline.
 ///
-/// Used by `config set` to persist `--cfg` values to a file or conversation.
+/// Used by `config set` to persist `--cfg` values to `target`.
 /// Keys no field accepts are left out of the result and appended to `unknown`.
 pub(crate) fn build_partial_from_cfg_args(
     args: &[KeyValueOrPath],
     base: &PartialAppConfig,
     workspace: Option<&Workspace>,
     fs: Option<&FsStorageBackend>,
+    target: CfgTarget,
     unknown: &mut Vec<UnknownField>,
 ) -> Result<PartialAppConfig> {
     if args.is_empty() {
@@ -832,7 +861,7 @@ pub(crate) fn build_partial_from_cfg_args(
     }
 
     let resolved = resolve_cfg_args(args, base, workspace, fs, unknown)?;
-    apply_cfg_args(PartialAppConfig::empty(), &resolved, unknown)
+    apply_cfg_args_to(PartialAppConfig::empty(), &resolved, target, unknown)
 }
 
 /// Layer raw `--cfg` arguments over a partial, keeping what the base already
