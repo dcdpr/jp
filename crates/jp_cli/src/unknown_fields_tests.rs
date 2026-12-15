@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
-use jp_config::unknown::Source;
+use jp_config::{
+    meta::{UnknownFieldAction, UnknownFieldOverrides},
+    unknown::Source,
+};
 use jp_printer::OutputFormat;
 use pretty_assertions::assert_eq;
 
@@ -59,6 +62,30 @@ fn notify_names_a_field_once_across_calls() {
         *err.lock(),
         "Ignoring unknown configuration field `assistant.nmae` in /w/.jp/config.toml.\nIgnoring \
          unknown configuration field `style.gone` in /w/.jp/config.toml.\n"
+    );
+}
+
+/// An `error` override naming nothing this JP knows is named once, however
+/// often the configuration is read.
+#[test]
+fn notify_overrides_names_an_error_entry_covering_no_field_once() {
+    let (printer, _out, err) = Printer::memory(OutputFormat::Text);
+    let notices = UnknownFieldNotices::default();
+    let overrides: UnknownFieldOverrides = [
+        ("conversation.tols", UnknownFieldAction::Reject),
+        ("conversation.tools", UnknownFieldAction::Reject),
+        ("providers.llm.acme", UnknownFieldAction::Ignore),
+    ]
+    .into_iter()
+    .collect();
+
+    notices.notify_overrides(&printer, &overrides);
+    notices.notify_overrides(&printer, &overrides);
+    printer.flush();
+
+    assert_eq!(
+        *err.lock(),
+        "Unknown override: config.unknown_fields.overrides.\"conversation.tols\"\n"
     );
 }
 

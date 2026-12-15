@@ -5,6 +5,7 @@ use clap::{Arg, ArgMatches, Command, error::ErrorKind};
 use jp_config::{
     AppConfig, PartialAppConfig,
     fs::{ConfigFile, ConfigLoader, ConfigLoaderError, Format, user_global_config_dir},
+    meta::PartialMetaConfig,
 };
 use jp_conversation::stream::ApplyDelta;
 use jp_printer::Printer;
@@ -23,7 +24,7 @@ use crate::{
         conversation_id::{FlagIds, Ids},
         lock::{LockOutcome, LockRequest, acquire_lock},
     },
-    config_pipeline,
+    config_pipeline::{self, global_fields_message},
     ctx::Ctx,
 };
 
@@ -131,6 +132,7 @@ impl Set {
             &ctx.config().to_partial(),
             Some(&ctx.workspace),
             ctx.fs_backend.as_deref(),
+            !handles.is_empty(),
         )?;
 
         if handles.is_empty() {
@@ -203,7 +205,7 @@ impl Set {
     pub(crate) fn run_user_global(&self, printer: &Printer, config: &AppConfig) -> Output {
         debug_assert!(self.targets_user_global());
 
-        let config_delta = config_delta(&self.values, &config.to_partial(), None, None)?;
+        let config_delta = config_delta(&self.values, &config.to_partial(), None, None, false)?;
 
         let path = write_user_global(&user_global_directory()?, &config_delta)?;
         printer.println(format!("Set configuration in {path}"));
@@ -215,19 +217,28 @@ impl Set {
     }
 }
 
-/// Build the configuration delta from `values`, refusing a key no field
-/// accepts.
+/// Build the configuration delta from `values`, rejecting keys invalid for the
+/// target.
 ///
 /// File paths in `values` are resolved against `base.config_load_paths`.
+/// When `to_conversations` is `true`, global `config.*` fields are rejected.
 fn config_delta(
     values: &[KeyValueOrPath],
     base: &PartialAppConfig,
     workspace: Option<&Workspace>,
     fs: Option<&FsStorageBackend>,
+    to_conversations: bool,
 ) -> Result<PartialAppConfig, Error> {
     let mut unknown = Vec::new();
     let config_delta =
         config_pipeline::build_partial_from_cfg_args(values, base, workspace, fs, &mut unknown)?;
+
+    // `config.*` says how each run reads its own configuration, and a
+    // conversation never supplies it, so writing it to one would report a
+    // value as set that no run reads.
+    if to_conversations && config_delta.config != PartialMetaConfig::default() {
+        return Err(global_fields_message(&config_delta.config).into());
+    }
 
     // A key no field accepts is left out of the delta, so writing the rest
     // would report a value as set that was not. Refused whatever

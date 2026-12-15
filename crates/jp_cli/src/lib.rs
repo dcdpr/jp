@@ -590,6 +590,8 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     ctx.config_reset = config_reset;
     ctx.unknown_field_notices
         .notify(&ctx.printer, &unknown_fields);
+    ctx.unknown_field_notices
+        .notify_overrides(&ctx.printer, &ctx.config().config.unknown_fields.overrides);
     let rt = ctx.handle().clone();
 
     // Run the requested command until it returns or a shutdown request ends
@@ -695,7 +697,9 @@ fn run_without_workspace(cli: Cli, printer: &Printer, session: Option<&Session>)
         stdin_interactive(cli.globals.no_interactive),
     )?;
 
-    UnknownFieldNotices::default().notify(printer, &unknown_fields);
+    let notices = UnknownFieldNotices::default();
+    notices.notify(printer, &unknown_fields);
+    notices.notify_overrides(printer, &config.config.unknown_fields.overrides);
 
     build_runtime(cli.root.threads, "jp-worker")?
         .block_on(command.run_without_workspace(printer, &config, &cli.globals))

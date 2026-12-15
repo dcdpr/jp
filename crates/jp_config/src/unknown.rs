@@ -23,7 +23,7 @@ use crate::{
     AppConfig, Error,
     assignment::UnknownKey,
     meta::{PartialUnknownFieldsConfig, UnknownFieldAction, UnknownFieldOverrides},
-    strip::strip_unknown_fields,
+    strip::{strategy_collection, strip_unknown_fields},
 };
 
 /// Cached [`AppConfig`] schema reused across [`unknown_keys`] calls.
@@ -308,11 +308,17 @@ fn collect_rejecting_paths(schema: &Schema, path: &mut Vec<String>, paths: &mut 
         SchemaType::Object(object) => {
             collect_rejecting_paths_below("*", &object.value_type, path, paths);
         }
-        SchemaType::Union(union) => {
-            for variant in &union.variants_types {
-                collect_rejecting_paths(variant, path, paths);
+        // A collection that can state its merge strategy is named by the plain
+        // collection's paths, which is how a key inside its wrapper is
+        // reported too.
+        SchemaType::Union(union) => match strategy_collection(union) {
+            Some(collection) => collect_rejecting_paths(collection, path, paths),
+            None => {
+                for variant in &union.variants_types {
+                    collect_rejecting_paths(variant, path, paths);
+                }
             }
-        }
+        },
         // A reference names a type that is already being walked.
         _ => {}
     }
@@ -355,6 +361,99 @@ pub fn unknown_fields(value: &Value, source: &Source) -> Vec<UnknownField> {
             source: source.clone(),
         })
         .collect()
+}
+
+/// The paths of the `error` entries in `overrides` that name nothing in
+/// [`AppConfig`].
+///
+/// An `error` entry exists to protect the keys at and below its path, so one
+/// whose path no field of this JP's configuration sits at is almost always a
+/// typo.
+/// `notify` and `ignore` entries are left out: naming a key this JP does not
+/// know is what they are for.
+///
+/// A map key and a list index match any segment, and a free-form value, such as
+/// a tool's `options`, matches every path below it.
+#[must_use]
+pub fn unknown_overrides(overrides: &UnknownFieldOverrides) -> Vec<String> {
+    overrides
+        .iter()
+        .filter(|(_, action)| *action == UnknownFieldAction::Reject)
+        .filter(|(path, _)| {
+            let segments: Vec<_> = path.split('.').collect();
+            !names_a_field(&SCHEMA, &segments, &mut Vec::new())
+        })
+        .map(|(path, _)| path.to_owned())
+        .collect()
+}
+
+/// Whether `path` leads from `schema` to a field, a map entry, a list item, or
+/// somewhere inside a free-form value.
+///
+/// `enclosing` holds the named schemas `schema` sits inside, for a
+/// self-referential type to resolve against.
+fn names_a_field<'a>(
+    schema: &'a Schema,
+    path: &[&str],
+    enclosing: &mut Vec<(&'a str, &'a Schema)>,
+) -> bool {
+    let Some((segment, rest)) = path.split_first() else {
+        return true;
+    };
+
+    let named = schema.name.as_deref();
+    if let Some(name) = named {
+        enclosing.push((name, schema));
+    }
+
+    let found = match &schema.ty {
+        SchemaType::Struct(struct_type) => struct_type.fields.iter().any(|(name, field)| {
+            // A flattened field's keys sit beside the struct's own.
+            if field.flatten {
+                return names_a_field(&field.schema, path, enclosing);
+            }
+
+            (*segment == "*" || segment == name) && names_a_field(&field.schema, rest, enclosing)
+        }),
+        SchemaType::Object(object) => names_a_field(&object.value_type, rest, enclosing),
+        SchemaType::Array(array) => names_a_field(&array.items_type, rest, enclosing),
+        // A collection stating its merge strategy is named by the plain
+        // collection's paths.
+        SchemaType::Union(union) => match strategy_collection(union) {
+            Some(collection) => names_a_field(collection, path, enclosing),
+            None => union
+                .variants_types
+                .iter()
+                .any(|variant| names_a_field(variant, path, enclosing)),
+        },
+        SchemaType::Reference(reference) => {
+            let target = enclosing
+                .iter()
+                .rev()
+                .find(|(name, _)| *name == reference.name)
+                .map(|&(_, schema)| schema);
+
+            // The target is enclosing, and walking it again names its own
+            // fields: only a path into one of them goes any deeper.
+            target.is_some_and(|target| match &target.ty {
+                SchemaType::Struct(struct_type) => {
+                    struct_type.fields.iter().any(|(name, field)| {
+                        (*segment == "*" || segment == name)
+                            && names_a_field(&field.schema, rest, enclosing)
+                    })
+                }
+                _ => false,
+            })
+        }
+        SchemaType::Unknown => true,
+        _ => false,
+    };
+
+    if named.is_some() {
+        enclosing.pop();
+    }
+
+    found
 }
 
 #[cfg(test)]

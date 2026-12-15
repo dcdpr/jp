@@ -922,7 +922,7 @@ fn test_load_partial_at_path_empty_yaml() {
     assert_eq!(partial, PartialAppConfig::empty());
 }
 
-/// A type error in a YAML file names the offending key.
+/// A type error in a YAML file names the file and the offending key.
 #[test]
 fn test_load_partial_at_path_yaml_type_error() {
     let tmp = tempdir().unwrap();
@@ -940,10 +940,11 @@ fn test_load_partial_at_path_yaml_type_error() {
     );
 
     let error = load_partial_at_path(root.join("config.yaml"), &mut vec![]).unwrap_err();
-    let Error::Schematic(schematic::ConfigError::Parser { error, .. }) = error else {
+    let Error::Schematic(schematic::ConfigError::Parser { location, error }) = error else {
         panic!("expected a parser error, got {error:?}");
     };
 
+    assert_eq!(location, root.join("config.yaml").as_str());
     assert_eq!(error.message, "expected string scalar at line 4, column 17");
     assert_eq!(error.path, "providers.llm.google.base_url");
 }

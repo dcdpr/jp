@@ -13,7 +13,7 @@ use chrono::{FixedOffset, Local};
 use jp_config::{
     AppConfig, PartialAppConfig, ToPartial as _,
     editor::EditorConfig,
-    meta::UnknownFieldsConfig,
+    meta::{PartialMetaConfig, UnknownFieldsConfig},
     model::parameters::PartialReasoningConfig,
     unknown::{self, Source, UnknownField},
 };
@@ -29,6 +29,7 @@ use sha2::{Digest as _, Sha256};
 use tracing::{info, warn};
 
 use crate::{
+    config_pipeline::global_fields_message,
     editor::parser::QueryDocument,
     error::{Error, Result},
 };
@@ -426,6 +427,11 @@ fn read_config_block(
     let partial = toml::from_str::<PartialAppConfig>(block).map_err(|error| error.to_string())?;
     let notify = unknown::check(unknown_block_fields(block), &settings.to_partial())
         .map_err(|error| error.to_string())?;
+
+    // The block configures this conversation, and `[config]` is global.
+    if partial.config != PartialMetaConfig::default() {
+        return Err(global_fields_message(&partial.config));
+    }
 
     Ok((partial, notify))
 }

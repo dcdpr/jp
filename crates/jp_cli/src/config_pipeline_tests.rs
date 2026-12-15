@@ -83,6 +83,26 @@ fn an_override_matching_the_current_scalar_records_nothing() {
     assert_eq!(override_to_record(&current, overrides).unwrap(), None);
 }
 
+/// `[config]` belongs to each run, so an override is recorded without it, and
+/// an override setting only `[config]` records nothing.
+/// This is what keeps a query draft's config block from storing it.
+#[test]
+fn an_override_is_recorded_without_the_config_section() {
+    let current = base_partial();
+
+    let mut only_config = PartialAppConfig::empty();
+    only_config.config.unknown_fields.default = Some(UnknownFieldAction::Reject);
+    assert_eq!(override_to_record(&current, only_config).unwrap(), None);
+
+    let mut both = PartialAppConfig::empty();
+    both.config.unknown_fields.default = Some(UnknownFieldAction::Reject);
+    both.conversation.start_local = Some(!current.conversation.start_local.unwrap_or(false));
+    let (delta, _) = override_to_record(&current, both).unwrap().unwrap();
+
+    assert_eq!(delta.config, PartialAppConfig::empty().config);
+    assert!(delta.conversation.start_local.is_some());
+}
+
 /// A field that merges by replacement, given a different value.
 #[test]
 fn an_override_changing_a_scalar_is_recorded() {
@@ -1249,6 +1269,36 @@ fn an_override_relaxes_a_plugin_key_only_when_it_is_specific_enough() {
         "plugins.command.serve.rnu=deny",
     ]);
     assert!(too_short.check_unknown_fields().is_err());
+}
+
+/// Whether a `--cfg` key is known does not depend on the shape a layer gives
+/// the value it lands on: a label the conversation pins as a list takes `run`
+/// as one the workspace writes as a table does, so the check and the effective
+/// configuration agree.
+/// The table replaces the list, as it would written in a file.
+#[test]
+fn a_cfg_key_reads_the_same_on_a_conversation_pinning_another_shape() {
+    let base: PartialAppConfig = toml::from_str(indoc::indoc! {r#"
+        [config.unknown_fields]
+        default = "error"
+
+        [conversation.labels.stage]
+        value = "review"
+    "#})
+    .unwrap();
+    let conversation: PartialAppConfig =
+        toml::from_str("[conversation.labels]\nstage = [\"ready\"]\n").unwrap();
+
+    let pipeline = pipeline_with(base, &["conversation.labels.stage.run=allow"]);
+    assert_eq!(notified(&pipeline), Vec::<String>::new());
+
+    let partial = pipeline
+        .partial_with_conversation(conversation, &[])
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&partial.conversation.labels).unwrap(),
+        serde_json::json!({ "stage": { "run": "allow" } })
+    );
 }
 
 /// `[config]` describes how one invocation reads its own layers, so the copy a

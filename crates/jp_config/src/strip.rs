@@ -144,7 +144,9 @@ fn strip_schema_type<'a>(
             strip_map_values(value, &object_type.value_type, enclosing, stripped);
         }
         SchemaType::Union(union_type) => {
-            if let Some(inner) = sole_matching_variant(union_type, value) {
+            if let Some(pair) = StrategyPair::of(union_type) {
+                pair.strip(value, enclosing, stripped);
+            } else if let Some(inner) = sole_matching_variant(union_type, value) {
                 strip_schema(value, inner, enclosing, stripped);
             }
         }
@@ -176,15 +178,11 @@ fn resolve<'a>(reference: &ReferenceType, enclosing: &Enclosing<'a>) -> Option<&
         .map(|&(_, schema)| &schema.ty)
 }
 
-/// The one variant of a union to walk `value` against, if there is one.
-///
+////// The one variant of a union to walk `value` against, if there is one.
 /// A union of one type and null is an `Option`, and the value selects that type
 /// by being present at all, whatever shape it arrived in.
 ///
 /// A union with several real variants is separated by shape instead.
-/// A list field written with a merge strategy arrives as the `{ "value": [...],
-/// "strategy": ... }` object, which only the wrapper variant accepts, while a
-/// bare list only matches the array variant.
 /// A table written at `conversation.tools.<name>.enable` can only be the `{
 /// state, allow_toggle }` struct, never the bool or the legacy strings beside
 /// it.
@@ -192,11 +190,13 @@ fn resolve<'a>(reference: &ReferenceType, enclosing: &Enclosing<'a>) -> Option<&
 /// separated by the tag the table carries.
 /// Ambiguity there yields `None` rather than a guess, so a union of two
 /// untagged tables is left untouched.
+///
+/// A collection that can state its merge strategy is not chosen here; see
+/// [`StrategyPair`].
 fn sole_matching_variant<'a>(union_type: &'a UnionType, value: &Value) -> Option<&'a Schema> {
     let variants = || union_type.variants_types.iter().map(Box::as_ref);
 
     sole(variants().filter(|variant| !variant.is_null()))
-        .or_else(|| strategy_carrying_variant(union_type, value))
         .or_else(|| sole(variants().filter(|variant| matches_struct_tag(&variant.ty, value))))
         .or_else(|| sole(variants().filter(|variant| accepts(&variant.ty, value))))
 }
@@ -227,40 +227,87 @@ fn matches_struct_tag(ty: &SchemaType, value: &Value) -> bool {
         && tags.all(|(name, tag)| obj.get(name).and_then(Value::as_str) == Some(tag.as_str()))
 }
 
-/// The variant of a collection that can state its own merge strategy.
+/// The collection of a union that pairs a map or a list with the wrapper
+/// stating how it merges, if `union_type` is one.
 ///
-/// A `MergeableMap` is the plain map beside a wrapper struct holding it under
-/// `value` next to the strategy.
-/// Both are objects on the wire, so shape alone leaves the union ambiguous, and
-/// every key inside a tool, server, alias or plugin would go unwalked.
+/// The collection is where the wrapper's entries sit: a path through the
+/// wrapper is the path through the plain collection.
+#[must_use]
+pub(crate) fn strategy_collection(union_type: &UnionType) -> Option<&Schema> {
+    StrategyPair::of(union_type).map(|pair| pair.collection)
+}
+
+/// A union of a collection and the wrapper that holds it under `value`, beside
+/// the strategy it merges by: a `MergeableMap` or a `MergeableVec`.
 ///
-/// Told apart the way the wrapper's own deserializer does it: an object
-/// carrying both `value` and `strategy` is the wrapper, anything else is the
-/// map.
-/// An entry named `value` needs the sibling `strategy` before it reads as the
-/// wrapper, which is what keeps a tool called `value` addressable.
-///
-/// The pair is recognised by one side being a map rather than by the wrapper's
-/// own fields: the wrapper type is described once and referred to by name
-/// wherever it appears again, so most of its uses are a reference with no
+/// The pair is recognised by one side being a map or a list rather than by the
+/// wrapper's own fields: the wrapper type is described once and referred to by
+/// name wherever it appears again, so most of its uses are a reference with no
 /// fields to inspect.
-fn strategy_carrying_variant<'a>(union_type: &'a UnionType, value: &Value) -> Option<&'a Schema> {
-    let variants = || {
-        union_type
-            .variants_types
-            .iter()
-            .map(Box::as_ref)
-            .filter(|variant| !variant.is_null())
-    };
+struct StrategyPair<'a> {
+    /// The plain map or list.
+    collection: &'a Schema,
 
-    let is_map = |schema: &Schema| matches!(schema.ty, SchemaType::Object(_));
+    /// The struct holding the collection under `value`.
+    wrapper: &'a Schema,
+}
 
-    let collection = sole(variants().filter(|variant| is_map(variant)))?;
-    let wrapper = sole(variants().filter(|variant| !is_map(variant)))?;
+impl<'a> StrategyPair<'a> {
+    /// The pair `union_type` is, if it is one.
+    fn of(union_type: &'a UnionType) -> Option<Self> {
+        let variants = || {
+            union_type
+                .variants_types
+                .iter()
+                .map(Box::as_ref)
+                .filter(|variant| !variant.is_null())
+        };
+        let is_collection =
+            |schema: &Schema| matches!(schema.ty, SchemaType::Object(_) | SchemaType::Array(_));
 
-    let stated = value.as_object().is_some_and(states_a_strategy);
+        let collection = sole(variants().filter(|variant| is_collection(variant)))?;
+        let wrapper = sole(variants().filter(|variant| !is_collection(variant)))?;
 
-    Some(if stated { wrapper } else { collection })
+        matches!(wrapper.ty, SchemaType::Struct(_) | SchemaType::Reference(_)).then_some(Self {
+            collection,
+            wrapper,
+        })
+    }
+
+    /// Whether `value` is the wrapper rather than the plain collection.
+    ///
+    /// A list's wrapper is any table, since a list is never one.
+    /// A map and its wrapper are both tables, so the keys decide, the way the
+    /// wrapper's own deserializer decides (see [`states_a_strategy`]).
+    fn wraps(&self, value: &Value) -> bool {
+        match self.collection.ty {
+            SchemaType::Array(_) => value.is_object(),
+            _ => value.as_object().is_some_and(states_a_strategy),
+        }
+    }
+
+    /// Walk `value` as the collection, or as the wrapper holding it.
+    fn strip(&self, value: &mut Value, enclosing: &mut Enclosing<'a>, stripped: &mut Stripped) {
+        if !self.wraps(value) {
+            strip_schema(value, self.collection, enclosing, stripped);
+            return;
+        }
+
+        // The wrapper's own keys are walked against the wrapper, and the
+        // collection under `value` against the collection, at the wrapper's
+        // path: `value` is how the strategy is written, not a part of the path
+        // a key inside it is named by.
+        let entries = value.as_object_mut().and_then(|obj| obj.remove("value"));
+        strip_schema(value, self.wrapper, enclosing, stripped);
+
+        let Some(mut entries) = entries else {
+            return;
+        };
+        strip_schema(&mut entries, self.collection, enclosing, stripped);
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("value".to_owned(), entries);
+        }
+    }
 }
 
 /// Whether an object is a collection that states its own merge strategy, rather
@@ -358,32 +405,32 @@ fn strip_struct_fields<'a>(
     // entries otherwise sit: `value` holds the map, and the metadata beside it
     // says how it merges rather than naming an entry. Walking those keys as
     // entries would take the map for a single one and delete every key in it.
-    if has_flatten && states_a_strategy(obj) {
-        if let Some(entry_schema) = entry_schema
-            && let Some(Value::Object(entries)) = obj.get_mut("value")
-        {
-            stripped.path.push("value".to_owned());
-            for (key, entry) in entries.iter_mut() {
-                stripped.path.push(key.clone());
-                strip_schema(entry, entry_schema, enclosing, stripped);
-                stripped.path.pop();
-            }
-            stripped.path.pop();
-        }
-
-        return;
-    }
+    let wrapped = has_flatten && states_a_strategy(obj);
 
     for (key, child) in obj.iter_mut() {
+        // The entries are named at the struct's own path: `value` is how the
+        // strategy is written, not a part of the path.
+        if wrapped && key == "value" {
+            if let Some(entry_schema) = entry_schema {
+                strip_map_values(child, entry_schema, enclosing, stripped);
+            }
+            continue;
+        }
+
         // The flattened field's own name is not a key in the serialized form,
         // so a key matching it is an entry of the map it flattens, not that
-        // field.
-        let schema = struct_type
+        // field. The struct's own fields, such as the `"*"` defaults, still sit
+        // beside a wrapper, where any other key is the wrapper's metadata.
+        let field = struct_type
             .fields
             .get(key)
             .filter(|field| !field.flatten)
-            .map(|field| &field.schema)
-            .or(entry_schema);
+            .map(|field| &field.schema);
+        let schema = if wrapped {
+            field
+        } else {
+            field.or(entry_schema)
+        };
         let Some(schema) = schema else {
             continue;
         };

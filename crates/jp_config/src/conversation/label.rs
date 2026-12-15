@@ -51,7 +51,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     assignment::{
         AssignKeyValue, AssignResult, KvAssignment, KvAssignmentError as AssignError, UnknownKeys,
-        missing_key,
+        assign_switching_form, missing_key,
     },
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
@@ -316,10 +316,18 @@ impl AssignKeyValue for PartialLabelConfig {
                 object.value.assign(kv, unknown)?;
             }
             "" => *self = Self::List(assign_values(self.values(), kv)?),
-            _ => match self {
-                Self::Static(_) | Self::List(_) => return missing_key(&kv, unknown),
-                Self::Object(object) => object.assign(kv, unknown)?,
-            },
+            _ => {
+                if let Self::Object(object) = self {
+                    return object.assign(kv, unknown);
+                }
+
+                // A field of the full form replaces the shorthand with the full
+                // form, as a table written over it in a later file does.
+                let promoted = PartialLabelObject::default();
+                if let Some(object) = assign_switching_form(&promoted, kv, unknown)? {
+                    *self = Self::Object(object);
+                }
+            }
         }
 
         Ok(())
@@ -444,8 +452,15 @@ impl AssignKeyValue for PartialLabelValue {
             "" if kv.is_json_object() => *self = kv.try_object_or_from_str(unknown)?,
             "" => *self = Self::List(assign_values(self.values(), kv)?),
             _ => match self {
-                Self::Static(_) | Self::List(_) => return missing_key(&kv, unknown),
                 Self::Command(command) => command.assign(kv, unknown)?,
+                // A command replaces the values, as a table written over them in
+                // a later file does.
+                Self::Static(_) | Self::List(_) => {
+                    let promoted = PartialLabelCommand::default();
+                    if let Some(command) = assign_switching_form(&promoted, kv, unknown)? {
+                        *self = Self::Command(command);
+                    }
+                }
             },
         }
 

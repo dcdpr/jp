@@ -1,4 +1,5 @@
 use super::*;
+use crate::assignment::UnknownKeys;
 
 #[test]
 fn test_instructions_assign() {
@@ -43,6 +44,34 @@ fn test_instructions_assign() {
         PartialExampleConfig::Generic("quuz".into()),
         PartialExampleConfig::Generic("quuz".into())
     ]);
+}
+
+/// `good` on a string example replaces it with a contrast, as a table written
+/// over it in a later file does; a key no field accepts leaves the example as
+/// written.
+#[test]
+fn a_contrast_field_on_a_string_example() {
+    let mut p = PartialExampleConfig::Generic("use `?`".to_owned());
+
+    let mut unknown = UnknownKeys::default();
+    p.assign(
+        KvAssignment::try_from_cli("godo", "x").unwrap(),
+        &mut unknown,
+    )
+    .unwrap();
+    assert_eq!(p, PartialExampleConfig::Generic("use `?`".to_owned()));
+    assert_eq!(unknown.as_slice().len(), 1);
+
+    p.assign_strict(KvAssignment::try_from_cli("good", "x").unwrap())
+        .unwrap();
+    assert_eq!(
+        p,
+        PartialExampleConfig::Contrast(PartialContrastConfig {
+            good: Some("x".to_owned()),
+            bad: None,
+            reason: None,
+        })
+    );
 }
 
 #[test]

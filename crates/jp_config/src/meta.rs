@@ -78,6 +78,8 @@ pub struct UnknownFieldsConfig {
     /// for any one part of a path, such as a tool's name.
     /// When several entries cover a key, the longest path decides, and a named
     /// part counts for more than a `*`.
+    /// Of two entries that are equally specific, the one set last decides,
+    /// including an entry a later configuration file sets again.
     ///
     /// Unknown keys in a command plugin's settings (`plugins.command.<name>`)
     /// and in an MCP server's settings (`providers.mcp.<name>`) are an `error`
@@ -117,10 +119,28 @@ pub enum UnknownFieldAction {
 pub struct UnknownFieldOverrides(IndexMap<String, UnknownFieldAction>);
 
 impl UnknownFieldOverrides {
-    /// The entries, in the order they were written.
+    /// The entries, in the order they were set.
     pub fn iter(&self) -> impl Iterator<Item = (&str, UnknownFieldAction)> {
         self.0.iter().map(|(path, action)| (path.as_str(), *action))
     }
+
+    /// Set the action for `path`, as the entry set last.
+    fn set(&mut self, path: String, action: UnknownFieldAction) {
+        set_last(&mut self.0, path, action);
+    }
+}
+
+/// Insert `path` at the end of `entries`, replacing an entry for the same path.
+///
+/// Of two equally specific overrides the one set last decides, so an entry set
+/// again moves to the end rather than keeping the place it was first set at.
+fn set_last(
+    entries: &mut IndexMap<String, UnknownFieldAction>,
+    path: String,
+    action: UnknownFieldAction,
+) {
+    entries.shift_remove(&path);
+    entries.insert(path, action);
 }
 
 impl IntoIterator for UnknownFieldOverrides {
@@ -132,11 +152,13 @@ impl IntoIterator for UnknownFieldOverrides {
     }
 }
 
-/// An entry replaces the entry already held for the same path, which is how a
-/// later config layer merges into an earlier one.
+/// An entry replaces the entry already held for the same path, and becomes the
+/// one set last, which is how a later config layer merges into an earlier one.
 impl Extend<(String, UnknownFieldAction)> for UnknownFieldOverrides {
     fn extend<I: IntoIterator<Item = (String, UnknownFieldAction)>>(&mut self, iter: I) {
-        self.0.extend(iter);
+        for (path, action) in iter {
+            self.set(path, action);
+        }
     }
 }
 
@@ -189,7 +211,7 @@ fn collect_overrides(
                 )
             })?;
 
-            entries.insert(path.join("."), action);
+            set_last(entries, path.join("."), action);
         }
         other => {
             return Err(format!(
@@ -288,7 +310,7 @@ impl AssignKeyValue for UnknownFieldOverrides {
         }
 
         validate_path(&path)?;
-        self.0.insert(path, kv.try_from_str()?);
+        self.set(path, kv.try_from_str()?);
 
         Ok(())
     }

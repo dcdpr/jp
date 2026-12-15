@@ -3,6 +3,74 @@ use serde_json::json;
 use super::*;
 use crate::types::json_value::JsonValue;
 
+/// The paths of the keys `assignment` names that no field accepts, assigned to
+/// `parameters`.
+fn assign_recording(parameters: &mut PartialParametersConfig, assignment: &str) -> Vec<String> {
+    let mut unknown = UnknownKeys::default();
+    parameters
+        .assign(assignment.parse().unwrap(), &mut unknown)
+        .unwrap();
+
+    unknown.into_iter().map(|key| key.path.join(".")).collect()
+}
+
+/// A key no field accepts sets nothing, so it leaves `off` and `auto` as they
+/// were rather than switching to the custom form.
+#[test]
+fn an_unknown_reasoning_field_leaves_the_mode_as_it_was() {
+    for mode in ["off", "auto"] {
+        let mut p = PartialParametersConfig::default();
+        p.assign_strict(format!("reasoning={mode}").parse().unwrap())
+            .unwrap();
+        let before = p.reasoning.clone();
+
+        let unknown = assign_recording(&mut p, "reasoning.exlcude=true");
+
+        assert_eq!(unknown, ["reasoning.exlcude"], "{mode}");
+        assert_eq!(p.reasoning, before, "{mode}");
+    }
+}
+
+#[test]
+fn a_reasoning_field_switches_off_to_the_custom_form() {
+    let mut p = PartialParametersConfig::default();
+    p.assign_strict("reasoning=off".parse().unwrap()).unwrap();
+
+    p.assign_strict("reasoning.exclude=true".parse().unwrap())
+        .unwrap();
+
+    assert_eq!(
+        p.reasoning,
+        Some(PartialReasoningConfig::Custom(
+            PartialCustomReasoningConfig {
+                effort: None,
+                exclude: Some(true),
+            }
+        ))
+    );
+}
+
+/// A field set on the custom form keeps the ones set before it.
+#[test]
+fn a_reasoning_field_keeps_the_other_custom_fields() {
+    let mut p = PartialParametersConfig::default();
+
+    p.assign_strict("reasoning.effort=low".parse().unwrap())
+        .unwrap();
+    p.assign_strict("reasoning.exclude=true".parse().unwrap())
+        .unwrap();
+
+    assert_eq!(
+        p.reasoning,
+        Some(PartialReasoningConfig::Custom(
+            PartialCustomReasoningConfig {
+                effort: Some(ReasoningEffort::Low),
+                exclude: Some(true),
+            }
+        ))
+    );
+}
+
 #[test]
 fn assign_unknown_key_delegates_to_other() {
     let mut p = PartialParametersConfig::default();

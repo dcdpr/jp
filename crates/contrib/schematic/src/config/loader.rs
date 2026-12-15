@@ -90,14 +90,6 @@ impl<T: Config> ConfigLoader<T> {
         self.source(Source::file(path, true)?)
     }
 
-    /// Add a file source to load but don't error if the file doesn't exist.
-    pub fn file_optional<S: TryInto<PathBuf>>(
-        &mut self,
-        path: S,
-    ) -> Result<&mut Self, ConfigError> {
-        self.source(Source::file(path, false)?)
-    }
-
     /// Add a custom source.
     pub fn source(&mut self, source: Source) -> Result<&mut Self, ConfigError> {
         self.sources.push(source);
@@ -158,8 +150,9 @@ impl<T: Config> ConfigLoader<T> {
 
     fn get_location<'l>(&'l self, source: &'l Source) -> &'l str {
         match source {
-            Source::Code { .. } => &self.name,
-            Source::File { path, .. } => {
+            // A snippet carries the path of the file it was read from, so a
+            // parse error names that file as it does for a file source.
+            Source::Code { path, .. } | Source::File { path, .. } => {
                 let rel_path = if let Some(root) = &self.root {
                     path.strip_prefix(root).unwrap_or(path)
                 } else {

@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
+    assignment::{
+        AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, assign_switching_form, missing_key,
+    },
     delta::{PartialConfigDelta, delta_opt},
     internal::merge::CanonicalItem,
     partial::{ToPartial, partial_opt, partial_opts},
@@ -43,7 +45,14 @@ impl AssignKeyValue for PartialSectionConfigOrString {
         match kv.key_string().as_str() {
             "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => match self {
-                Self::String(_) => return missing_key(&kv, unknown),
+                // A field of the full form replaces the string with the full
+                // form, as a table written over it in a later file does.
+                Self::String(_) => {
+                    let promoted = PartialSectionConfig::default();
+                    if let Some(config) = assign_switching_form(&promoted, kv, unknown)? {
+                        *self = Self::Config(config);
+                    }
+                }
                 Self::Config(config) => config.assign(kv, unknown)?,
             },
         }

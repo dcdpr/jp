@@ -8,6 +8,7 @@ use crate::{
     assignment::{KvAssignmentError, KvAssignmentErrorKind},
     assistant::instructions::PartialInstructionsConfig,
     model::id::{ModelIdOrAliasConfig, PartialModelIdOrAliasConfig},
+    types::string::PartialMergeableString,
 };
 
 #[path = "duration_field_tests.rs"]
@@ -1424,6 +1425,28 @@ fn metadata_only_system_prompt_keeps_the_default_prompt() {
         config.assistant.system_prompt.as_deref(),
         Some("You are a helpful assistant.")
     );
+}
+
+/// A key no field accepts sets nothing, so a plain string prompt stays plain
+/// rather than being promoted to the form that carries merge metadata.
+#[test]
+fn an_unknown_system_prompt_field_leaves_a_plain_prompt_plain() {
+    let mut p = PartialAppConfig::empty();
+    p.assign_strict(KvAssignment::try_from_cli("assistant.system_prompt", "base").unwrap())
+        .unwrap();
+
+    let mut unknown = UnknownKeys::default();
+    p.assign(
+        KvAssignment::try_from_cli("assistant.system_prompt.dedpu", "false").unwrap(),
+        &mut unknown,
+    )
+    .unwrap();
+
+    assert_eq!(
+        p.assistant.system_prompt,
+        Some(PartialMergeableString::String("base".to_owned()))
+    );
+    assert_eq!(unknown.as_slice().len(), 1);
 }
 
 #[test]

@@ -492,6 +492,39 @@ fn a_rejected_key_in_the_draft_block_reopens_the_editor_with_the_reason() {
     assert_eq!(edited.unknown_fields, []);
 }
 
+/// `[config]` is global, and the block configures one conversation, so the
+/// editor reopens with the reason until the section is gone.
+#[test]
+fn the_config_section_in_the_draft_block_reopens_the_editor() {
+    let dir = Utf8TempDir::new().unwrap();
+    let stream = ConversationStream::new_test();
+
+    let config = config_with_model("claude-opus-5-5");
+    let editor = SequencedEditor::new(&[
+        (
+            r#"reasoning = "auto""#,
+            "reasoning = \"auto\"\n\n[config.unknown_fields]\ndefault = \"ignore\"",
+        ),
+        ("[config.unknown_fields]\ndefault = \"ignore\"\n\n", ""),
+    ]);
+    let edited = edit_query(&config, dir.path(), &stream, "hello", &editor, None).unwrap();
+
+    let shown = editor.shown.lock().unwrap();
+    assert_eq!(shown.len(), 2, "the editor opened once more for the fix");
+
+    let reopened = QueryDocument::try_from(shown[1].as_str()).unwrap();
+    assert_eq!(
+        reopened.meta.config.error,
+        Some(
+            "> ERROR: \"config.unknown_fields.default\" is a global configuration field and \
+             cannot be embedded in a conversation"
+        )
+    );
+
+    assert_eq!(edited.query, "hello");
+    assert_eq!(edited.config.config, PartialAppConfig::empty().config);
+}
+
 /// A draft kept from an earlier run with a key no field accepts is shown as
 /// written: rendering the block again from the fields JP read would delete the
 /// key from the user's draft.

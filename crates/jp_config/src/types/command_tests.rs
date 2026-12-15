@@ -1,5 +1,5 @@
 use super::*;
-use crate::assignment::KvAssignment;
+use crate::assignment::{KvAssignment, UnknownKeys};
 
 #[test]
 fn test_command_config_string_simple_split() {
@@ -243,6 +243,25 @@ fn assigning_args_keeps_the_shorthand_program() {
         args: vec!["--foo".to_owned()],
         shell: false,
     });
+}
+
+/// A key no field accepts sets nothing, so the shorthand stays as written.
+#[test]
+fn an_unknown_field_leaves_the_shorthand_as_written() {
+    let mut p = PartialCommandConfigOrString::String("code --wait".to_owned());
+    let mut unknown = UnknownKeys::default();
+
+    p.assign(
+        KvAssignment::try_from_cli("progarm", "vim").unwrap(),
+        &mut unknown,
+    )
+    .unwrap();
+
+    assert_eq!(
+        p,
+        PartialCommandConfigOrString::String("code --wait".to_owned())
+    );
+    assert_eq!(unknown.as_slice().len(), 1);
 }
 
 /// Assigning a field to a fresh partial works, which is the shape environment

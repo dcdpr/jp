@@ -11,7 +11,9 @@ use serde_untagged::UntaggedEnumVisitor;
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
+    assignment::{
+        AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, assign_switching_form, missing_key,
+    },
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::ToPartial,
@@ -90,12 +92,16 @@ impl AssignKeyValue for PartialMergeableString {
         // `replace` because that is what a plain string means — leaving it
         // unstated would resolve to `append`.
         if let Self::String(value) = self {
-            let value = std::mem::take(value);
-            *self = Self::Merged(PartialMergedString {
-                value: Some(value),
+            let promoted = PartialMergedString {
+                value: Some(value.clone()),
                 strategy: Some(MergedStringStrategy::Replace),
                 ..PartialMergedString::default()
-            });
+            };
+            if let Some(config) = assign_switching_form(&promoted, kv, unknown)? {
+                *self = Self::Merged(config);
+            }
+
+            return Ok(());
         }
 
         let Self::Merged(config) = self else {

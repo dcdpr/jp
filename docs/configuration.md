@@ -558,6 +558,8 @@ one part of a path, such as a tool's name.
 A path reaches any key in the configuration.
 When several entries cover a key, the longest path decides, and of two paths the
 same length, the one with fewer `*`.
+Of two entries that are equally specific, the one set last decides, including an
+entry a later configuration file sets again.
 
 This is how a configuration shared between machines uses an option from a newer
 JP while `default` is `error`: give the option an entry set to `notify` or
@@ -566,6 +568,16 @@ JP while `default` is `error`: give the option an entry set to `notify` or
 A path can also be written without quotes (`providers.llm = "ignore"`), which
 TOML reads as a table inside a table.
 Both spellings name the same path.
+
+An entry set to `error` whose path names nothing this JP knows is almost always a
+typo, since it protects nothing, so JP names it on stderr:
+
+```
+Unknown override: config.unknown_fields.overrides."conversation.tols"
+```
+
+Entries set to `notify` or `ignore` are not checked: naming a key this JP does
+not know is what they are for.
 
 ### Keys That Are An Error By Default
 
@@ -590,6 +602,8 @@ config.unknown_fields.default=notify` relaxes it for one run.
 The one exception is a conversation's stored configuration, which never supplies
 the section: each run reads it from the files, environment, and `--cfg` it was
 started with.
+For the same reason, `jp config set --id` refuses to write `config.*` to a
+conversation.
 
 ### Environment Variables
 

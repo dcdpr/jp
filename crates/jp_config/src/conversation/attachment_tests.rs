@@ -4,7 +4,7 @@ use serde_json::json;
 use super::*;
 use crate::{
     PartialAppConfig,
-    assignment::{KvAssignmentError, KvAssignmentErrorKind},
+    assignment::{KvAssignmentError, KvAssignmentErrorKind, UnknownKeys},
     util::build,
 };
 
@@ -241,6 +241,29 @@ fn an_object_assigned_to_a_url_attachment_keeps_the_fields_it_does_not_name() {
             JsonValue(json!("1-5"))
         )]))
     )]);
+}
+
+/// A key no field accepts sets nothing, so the URL stays as written rather than
+/// being rebuilt from its parts.
+#[test]
+fn an_unknown_field_leaves_a_url_attachment_as_written() {
+    let url = "file://docs/guide.md?lines=1-5#setup";
+    let mut partial = PartialAppConfig::empty();
+    partial
+        .assign_strict(KvAssignment::try_from_cli("conversation.attachments", url).unwrap())
+        .unwrap();
+    let before = attachments(&partial);
+
+    let mut unknown = UnknownKeys::default();
+    partial
+        .assign(
+            KvAssignment::try_from_cli("conversation.attachments.0.pth", "other.md").unwrap(),
+            &mut unknown,
+        )
+        .unwrap();
+
+    assert_eq!(attachments(&partial), before);
+    assert_eq!(unknown.as_slice().len(), 1);
 }
 
 /// The table form always rebuilds `<type>://<path>`, and a handler reads that
