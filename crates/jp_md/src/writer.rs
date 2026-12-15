@@ -12,8 +12,10 @@
 //! [`render`]: crate::render
 //! [`write_escape`]: TerminalWriter::write_escape
 
+mod breaks;
+mod pending;
+
 use std::{
-    cmp::max,
     fmt::{self, Write},
     mem,
 };
@@ -24,6 +26,7 @@ use jp_term::{
     osc::{self, HYPERLINK_END},
 };
 
+use self::{breaks::LineBreaks, pending::PendingLine};
 use crate::{
     format,
     style::{ElementColor, Intensity, Style},
@@ -55,12 +58,13 @@ pub struct LinePrefix {
     /// the line it opens.
     spans: Vec<PrefixSpan>,
 
-    /// Stack of `(start_offset, background_sgr_param)` pushed for each nested
-    /// block prefix, in text order.
+    /// Stack of `(start_offset, attributes)` pushed for each nested block
+    /// prefix, in text order: the attributes active when the block opened.
     ///
-    /// The innermost entry determines the background behind every line's
-    /// prefix.
-    backgrounds: Vec<(usize, Option<String>)>,
+    /// The innermost entry is the state every line's prefix is drawn in, so
+    /// inline attributes interrupted by a line break (a link's underline, a
+    /// strikethrough) stay off the prefix.
+    states: Vec<(usize, AnsiState)>,
 }
 
 impl LinePrefix {
@@ -68,10 +72,10 @@ impl LinePrefix {
     ///
     /// `style` is applied to the run the way [`TerminalWriter::write_marker`]
     /// applies it.
-    /// `background` is the background of the block the run opens, as an SGR
-    /// parameter: every line's prefix is drawn on it, so a quote marker on a
-    /// wrapped line sits on the quote's background as the first one does.
-    pub(crate) fn push(&mut self, text: &str, style: &Style, background: Option<String>) {
+    /// `state` is the attributes of the block the run opens, such as a quote's
+    /// background and body color: every line's prefix is drawn in them, so a
+    /// quote marker on a wrapped line looks as the first one does.
+    pub(crate) fn push(&mut self, text: &str, style: &Style, state: AnsiState) {
         let start = self.text.len();
         if !style.is_empty() && !text.is_empty() {
             self.spans.push(PrefixSpan {
@@ -80,7 +84,7 @@ impl LinePrefix {
                 style: *style,
             });
         }
-        self.backgrounds.push((start, background));
+        self.states.push((start, state));
         self.text.push_str(text);
     }
 
@@ -89,7 +93,7 @@ impl LinePrefix {
         let new_size = self.text.len().saturating_sub(size);
         self.text.truncate(new_size);
         self.spans.retain(|span| span.end <= new_size);
-        self.backgrounds.retain(|(start, _)| *start < new_size);
+        self.states.retain(|(start, _)| *start < new_size);
     }
 
     /// Visual width of the prefix in terminal columns.
@@ -145,21 +149,13 @@ pub struct TerminalWriter<'w> {
     /// The output writer.
     output: &'w mut dyn Write,
 
-    /// Buffer containing only visible text (no ANSI escapes).
-    /// Flushed on newline or wrap.
-    wrap_buffer: String,
-
-    /// ANSI escape sequences keyed by byte offset in `wrap_buffer`.
-    /// Each `(offset, code)` means "emit `code` just before the byte at
-    /// `offset`".
-    /// Offsets equal to `wrap_buffer.len()` are valid.
-    escapes: Vec<(usize, String)>,
+    /// The line being written, held back until it ends or wraps.
+    ///
+    /// Unused when `width` is `0`: output goes straight to `output`.
+    line: PendingLine,
 
     /// The last two bytes written (for newline detection).
     window: Vec<u8>,
-
-    /// Byte offset in `wrap_buffer` of the last breakable space.
-    last_breakable: usize,
 
     /// Accumulated prefix for blockquotes and list indentation.
     pub(crate) prefix: LinePrefix,
@@ -167,8 +163,8 @@ pub struct TerminalWriter<'w> {
     /// Current visual column (ANSI escapes do NOT count).
     pub(crate) column: usize,
 
-    /// Pending newlines to emit.
-    pub(crate) need_cr: u8,
+    /// Line breaks requested before the next content.
+    pub(crate) breaks: LineBreaks,
 
     /// Whether we are at the beginning of a line.
     pub(crate) begin_line: bool,
@@ -179,11 +175,13 @@ pub struct TerminalWriter<'w> {
     /// Whether line breaks are suppressed (e.g. inside headings).
     pub(crate) no_linebreaks: bool,
 
-    /// Whether we are in a tight list item.
-    pub(crate) in_tight_list_item: bool,
-
     /// Whether attrs need restoring after the next prefix write.
+    ///
+    /// Set when a line break reset the terminal while attrs were active.
     pending_attr_restore: bool,
+
+    /// Whether the current line's prefix has been written.
+    line_opened: bool,
 
     /// Whether wrapping is enabled.
     allow_wrap: bool,
@@ -196,23 +194,11 @@ pub struct TerminalWriter<'w> {
     /// This is the renderer's running view of the *intended* state — i.e. the
     /// state implied by every escape ever pushed since the last full reset.
     /// It is not necessarily the state the terminal is in right now: some of
-    /// those escapes may still be sitting in [`escapes`], waiting to be
+    /// those escapes may still be held in the pending [`line`], waiting to be
     /// flushed.
     ///
-    /// [`escapes`]: Self::escapes
+    /// [`line`]: Self::line
     pub(crate) attrs: AnsiState,
-
-    /// ANSI state at the start of the current `wrap_buffer` batch.
-    ///
-    /// Replaying every escape in [`escapes`] on top of this state yields
-    /// [`attrs`].
-    /// Used during wrap-break to reconstruct the state at an arbitrary byte
-    /// offset (specifically, at the break point) without losing escapes that
-    /// were recorded past it.
-    ///
-    /// [`attrs`]: Self::attrs
-    /// [`escapes`]: Self::escapes
-    batch_initial_attrs: AnsiState,
 
     /// The attributes each open [`push_style`] replaced, innermost last.
     ///
@@ -247,42 +233,30 @@ impl<'w> TerminalWriter<'w> {
         default_background: Option<&DefaultBackground>,
         indent: usize,
     ) -> Self {
-        let default_background = default_background.cloned();
-
         // Pre-populate attrs so the restore logic keeps the default background
         // active across line breaks.
-        let attrs = default_background
-            .as_ref()
-            .map_or_else(AnsiState::default, |bg| AnsiState {
-                background: Some(bg.param()),
-                ..Default::default()
-            });
+        let attrs = base_attrs(default_background);
+        let default_background = default_background.cloned();
 
         Self {
             output,
-            wrap_buffer: String::new(),
-            escapes: Vec::new(),
+            line: PendingLine::default(),
             window: Vec::with_capacity(2),
             prefix: LinePrefix {
                 text: " ".repeat(indent),
                 spans: Vec::new(),
-                backgrounds: Vec::new(),
+                states: Vec::new(),
             },
             column: 0,
-            need_cr: 0,
-            last_breakable: 0,
+            breaks: LineBreaks::default(),
             begin_line: true,
             begin_content: true,
             no_linebreaks: false,
-            in_tight_list_item: false,
             pending_attr_restore: false,
+            line_opened: false,
             allow_wrap: width > 0,
             width,
             attrs,
-            // The terminal starts in default state. The first batch's escapes
-            // (including any default-background setup) are responsible for
-            // bringing it to `attrs`.
-            batch_initial_attrs: AnsiState::default(),
             style_stack: Vec::new(),
             link: OpenLink::default(),
             default_background,
@@ -330,19 +304,20 @@ impl<'w> TerminalWriter<'w> {
             return self.output(marker, false);
         }
 
-        // The line the marker opens has to exist before its attributes are
-        // recorded, or they land at the end of the line before it.
+        // The line the marker opens, prefix included, has to exist before its
+        // attributes are recorded, or they land at the end of the line before
+        // it, or around the prefix.
         self.flush_line_breaks()?;
+        self.open_line()?;
         self.push_style(&marker_style(style))?;
         self.output(marker, false)?;
         self.pop_style()
     }
 
-    /// Record an ANSI escape at the current position in the wrap buffer.
+    /// Record an ANSI escape at the current position in the pending line.
     ///
-    /// The escape is stored in a side-channel and injected into the output at
-    /// the correct byte offset when the buffer is flushed or split by the
-    /// wrapping logic.
+    /// The escape is held apart from the visible text and injected at its
+    /// position when the line is flushed or wrapped.
     /// An empty `code` records nothing.
     pub(crate) fn write_escape(&mut self, code: &str) -> fmt::Result {
         if code.is_empty() {
@@ -352,135 +327,89 @@ impl<'w> TerminalWriter<'w> {
         if self.width == 0 {
             self.output.write_str(code)
         } else {
-            let offset = self.wrap_buffer.len();
-            self.escapes.push((offset, code.to_string()));
+            self.line.push_escape(code.to_owned());
             Ok(())
         }
     }
 
-    /// Flush the entire wrap buffer (with escapes) to the output writer.
+    /// Write text that carries its own ANSI escapes, such as a rendered table,
+    /// without wrapping.
     ///
-    /// Callers are expected to push a trailing `RESET` escape before flushing
-    /// when `attrs` is active, so the terminal state is `default` afterwards.
-    /// `batch_initial_attrs` is reset accordingly.
-    fn flush_wrap_buffer(&mut self) -> fmt::Result {
-        let merged = splice_escapes(&self.wrap_buffer, &self.escapes);
-        self.output.write_str(&merged)?;
-        self.wrap_buffer.clear();
-        self.escapes.clear();
-        self.batch_initial_attrs = AnsiState::default();
+    /// Each escape is recorded on the line it styles: after any pending line
+    /// breaks and after that line's prefix, so it never styles the line before
+    /// it or the prefix.
+    pub(crate) fn write_styled(&mut self, s: &str) -> fmt::Result {
+        for segment in ansi::segments(s) {
+            match segment {
+                Segment::Text(text) => self.output(text, false)?,
+                Segment::Escape(escape) => {
+                    self.flush_line_breaks()?;
+                    self.open_line()?;
+                    self.write_escape(escape)?;
+                }
+            }
+        }
         Ok(())
     }
 
-    /// Soft-wrap the current wrap buffer at `last_breakable`.
+    /// Write the pending line, with its escapes, to the output writer.
     ///
-    /// Splits `wrap_buffer` at the last breakable space and starts a fresh line
-    /// with the prefix and the remainder.
-    /// Escapes are partitioned by their offset:
+    /// Callers record a trailing `RESET` before flushing when `attrs` is
+    /// active, so the next pending line starts in the default state.
+    fn flush_line(&mut self) -> fmt::Result {
+        let line = self.line.take();
+        self.output.write_str(&line)
+    }
+
+    /// Soft-wrap the pending line at its last breakable space.
     ///
-    /// - Escapes at offsets `≤ break_pos` are folded into the *first part*
-    ///   (already done by [`splice_escapes`]) and replayed onto
-    ///   [`batch_initial_attrs`] to derive the attribute state at the break
-    ///   point.
-    /// - Escapes at offsets `> break_pos` belong to the *rest* and are
-    ///   re-anchored onto the new buffer at `prefix.len() + (offset -
-    ///   rest_start)`.
-    ///   Dropping them — as a previous version of this code did — caused
-    ///   mid-line attribute changes (e.g. opening `**`) to bleed back to the
-    ///   start of the continuation line.
-    ///
-    /// [`batch_initial_attrs`]: Self::batch_initial_attrs
+    /// The text before the space is written and closed: its hyperlink ended,
+    /// its background filled, and its attributes reset.
+    /// The text after the space starts a new pending line behind the prefix, on
+    /// which the attributes and hyperlink active at the space are opened again.
     fn wrap_break(&mut self) -> fmt::Result {
-        let break_pos = self.last_breakable;
-        let rest_start = break_pos + 1;
+        let wrap = self.line.wrap();
+        self.output.write_str(&wrap.head)?;
 
-        // Emit everything up to (and including escapes anchored at) break_pos.
-        let first_part = splice_escapes(&self.wrap_buffer[..break_pos], &self.escapes);
-        // The column the cursor reaches at the break point, which is where the
-        // wrapped line's fill starts. `self.column` still reflects the full
-        // unwrapped buffer width, so we can't reuse it here.
-        // The prefix is part of `wrap_buffer`, so this line starts at column 0.
-        let first_part_width = ansi::advance_column(0, &first_part);
-        self.output.write_str(&first_part)?;
-
-        // Partition the escapes:
-        //   - `≤ break_pos`: replay onto attrs_at_break.
-        //   - `> break_pos`:  carry forward onto the new line.
-        let mut attrs_at_break = self.batch_initial_attrs.clone();
-        // Every line closes its hyperlink, so each batch starts without an
-        // active link.
-        let mut link_at_break = None;
-        let mut late_escapes: Vec<(usize, String)> = Vec::new();
-        for (offset, code) in self.escapes.drain(..) {
-            if offset <= break_pos {
-                // A recorded escape can be a *compound* sequence: the restore
-                // pushed after a previous wrap concatenates one escape per
-                // active attribute. Scan the whole string rather than parsing
-                // it as a single escape, or every attribute in a compound
-                // restore is silently dropped from the reconstructed state.
-                attrs_at_break.update_from_str(&code);
-                link_at_break = osc::hyperlink_after(&code, link_at_break);
-            } else {
-                let new_offset = self.prefix.text.len() + (offset - rest_start);
-                late_escapes.push((new_offset, code));
-            }
-        }
-
-        if link_at_break.is_some() {
+        if wrap.link.is_some() {
             self.output.write_str(HYPERLINK_END)?;
         }
 
-        // Temporarily swap `self.column` to the actually-emitted width
-        // for the line-fill calculation. Restore after.
+        // The fill starts where the head ends. `self.column` still counts the
+        // tail, so it is swapped for the head's width while filling. The
+        // prefix is part of the head, so the head starts at column 0.
         let saved_column = self.column;
-        self.column = first_part_width;
+        self.column = ansi::advance_column(0, &wrap.head);
         self.emit_line_fill_direct()?;
         self.column = saved_column;
-        if attrs_at_break.is_active() {
+        if wrap.attrs.is_active() {
             self.output.write_str(RESET)?;
         }
         self.output.write_str("\n")?;
 
-        let rest = if rest_start < self.wrap_buffer.len() {
-            self.wrap_buffer[rest_start..].to_string()
-        } else {
-            String::new()
-        };
-        self.wrap_buffer.clear();
-
-        // Re-establish the styling that was active at break_pos for the new
-        // line, the prefix on the block's background. Late escapes take it
-        // from there.
-        let prefix_attrs = prefix_attrs(
-            &attrs_at_break,
-            &self.prefix,
-            self.default_background.as_ref(),
-        );
+        // Draw the prefix in the innermost block's attributes, then re-establish
+        // the styling that was active at the break. The tail's own escapes
+        // take it from there.
+        let prefix_attrs = prefix_attrs(&self.prefix, self.default_background.as_ref());
+        let mut escapes = Vec::new();
         if prefix_attrs.is_active() {
-            self.escapes.push((0, prefix_attrs.restore_sequence()));
+            escapes.push((0, prefix_attrs.restore_sequence()));
         }
-        self.escapes.extend(self.prefix.escapes(&prefix_attrs));
-        let resume = prefix_attrs.transition_to(&attrs_at_break);
+        escapes.extend(self.prefix.escapes(&prefix_attrs));
+        let resume = prefix_attrs.transition_to(&wrap.attrs);
         if !resume.is_empty() {
-            self.escapes.push((self.prefix.text.len(), resume));
+            escapes.push((self.prefix.text.len(), resume));
         }
-        if let Some(start) = link_at_break {
-            self.escapes.push((self.prefix.text.len(), start));
+        if let Some(start) = wrap.link {
+            escapes.push((self.prefix.text.len(), start));
         }
+        self.line.append(&self.prefix.text, escapes);
+        self.line.append(&wrap.tail, wrap.tail_escapes);
 
-        self.wrap_buffer.push_str(&self.prefix.text);
-        self.wrap_buffer.push_str(&rest);
-        self.escapes.extend(late_escapes);
-
-        // The terminal is in default state now (either RESET was emitted, or
-        // attrs_at_break was already inactive). The new batch's escapes
-        // bring it back up to `attrs`.
-        self.batch_initial_attrs = AnsiState::default();
-
-        // `rest` carries no prefix of its own, so it advances from the column
-        // the freshly written prefix leaves the cursor at.
-        self.column = ansi::advance_column(self.prefix.width(), &rest);
-        self.last_breakable = 0;
+        // The tail carries no prefix of its own, so it advances from the column
+        // the prefix leaves the cursor at.
+        self.column = ansi::advance_column(self.prefix.width(), &wrap.tail);
+        self.line_opened = true;
         self.begin_line = false;
         self.begin_content = false;
         self.pending_attr_restore = false;
@@ -511,35 +440,29 @@ impl<'w> TerminalWriter<'w> {
         }
 
         if self.width == 0 {
-            if last_was_cr && self.default_background.is_some() {
+            if last_was_cr {
                 self.emit_line_fill_direct()?;
                 if self.attrs.is_active() {
                     self.output.write_str(RESET)?;
                 }
-                self.output.write_str(s)?;
-                if self.attrs.is_active() {
-                    self.output.write_str(&self.attrs.restore_sequence())?;
-                }
-            } else {
-                self.output.write_str(s)?;
             }
+            self.output.write_str(s)?;
         } else if last_was_cr {
             self.emit_line_fill()?;
             if self.attrs.is_active() {
-                let offset = self.wrap_buffer.len();
-                self.escapes.push((offset, RESET.to_string()));
+                self.line.push_escape(RESET.to_owned());
             }
-            self.flush_wrap_buffer()?;
+            self.flush_line()?;
             self.output.write_str(s)?;
         } else {
-            self.wrap_buffer.push_str(s);
+            self.line.push_str(s);
         }
 
         if last_was_cr {
             self.column = 0;
+            self.line_opened = false;
             self.begin_line = true;
             self.begin_content = true;
-            self.last_breakable = 0;
             if self.attrs.is_active() {
                 self.pending_attr_restore = true;
             }
@@ -548,37 +471,42 @@ impl<'w> TerminalWriter<'w> {
         Ok(())
     }
 
-    /// Open a line with the prefix, leaving the column just past it.
+    /// Open a line with the prefix, leaving the column just past it and the
+    /// terminal in `attrs`.
     ///
-    /// The attributes the last line break closed are re-opened first, so
-    /// visible prefix characters (a blockquote's `>`) are drawn in them.
+    /// Does nothing if the current line is already open.
     fn open_line(&mut self) -> fmt::Result {
-        if self.pending_attr_restore {
-            self.pending_attr_restore = false;
-            if self.attrs.is_active() {
-                let seq = self.attrs.restore_sequence();
-                self.write_escape(&seq)?;
-            }
-        }
-
-        self.write_prefix()?;
-        self.column = self.prefix.width();
-        Ok(())
-    }
-
-    /// Write the accumulated prefix (blockquote `> `, list indent, etc.).
-    ///
-    /// The prefix is drawn on the block's background, so an inline element that
-    /// opens the line, such as inline code, does not shade it.
-    fn write_prefix(&mut self) -> fmt::Result {
-        if self.prefix.text.is_empty() {
+        if self.line_opened {
             return Ok(());
         }
 
-        // `open_line` re-opens `attrs` before the prefix, so that is the state
-        // the prefix departs from and returns to.
-        let base = prefix_attrs(&self.attrs, &self.prefix, self.default_background.as_ref());
-        let mut escapes = vec![(0, self.attrs.transition_to(&base))];
+        // Every line break resets the terminal, so a line opened after one
+        // starts from the default state.
+        let from = if mem::take(&mut self.pending_attr_restore) {
+            AnsiState::default()
+        } else {
+            self.attrs.clone()
+        };
+        self.write_prefix(&from)?;
+        self.column = self.prefix.width();
+        self.line_opened = true;
+        Ok(())
+    }
+
+    /// Write the accumulated prefix (blockquote `> `, list indent, etc.) on a
+    /// line where the terminal is in `from`, leaving it in `attrs`.
+    ///
+    /// The prefix is drawn in the innermost block's attributes, so an inline
+    /// element that continues on the line, such as inline code or an underlined
+    /// link, does not style it.
+    fn write_prefix(&mut self, from: &AnsiState) -> fmt::Result {
+        if self.prefix.text.is_empty() {
+            let escape = from.transition_to(&self.attrs);
+            return self.write_escape(&escape);
+        }
+
+        let base = prefix_attrs(&self.prefix, self.default_background.as_ref());
+        let mut escapes = vec![(0, from.transition_to(&base))];
         escapes.extend(self.prefix.escapes(&base));
         escapes.push((self.prefix.text.len(), base.transition_to(&self.attrs)));
         escapes.retain(|(_, code)| !code.is_empty());
@@ -587,13 +515,7 @@ impl<'w> TerminalWriter<'w> {
             self.output
                 .write_str(&splice_escapes(&self.prefix.text, &escapes))?;
         } else {
-            let start = self.wrap_buffer.len();
-            self.escapes.extend(
-                escapes
-                    .into_iter()
-                    .map(|(offset, code)| (start + offset, code)),
-            );
-            self.wrap_buffer.push_str(&self.prefix.text);
+            self.line.append(&self.prefix.text, escapes);
         }
         self.window.clear();
         let prefix_bytes = self.prefix.text.as_bytes();
@@ -602,13 +524,13 @@ impl<'w> TerminalWriter<'w> {
         Ok(())
     }
 
-    /// Emit the background fill for the current line into the wrap buffer.
+    /// Emit the background fill for the current line into the pending line.
     fn emit_line_fill(&mut self) -> fmt::Result {
         self.emit_fill(false)
     }
 
     /// Like [`emit_line_fill`] but writes straight to the output writer.
-    /// Used in the wrap-break path, where the buffer has already been flushed.
+    /// Used where the pending line has already been written.
     ///
     /// [`emit_line_fill`]: Self::emit_line_fill
     fn emit_line_fill_direct(&mut self) -> fmt::Result {
@@ -622,8 +544,8 @@ impl<'w> TerminalWriter<'w> {
     /// The background escape always precedes it so a temporary background
     /// (inline code, say) can't bleed into the fill.
     ///
-    /// `direct` selects the sink: the output writer when the wrap buffer has
-    /// already been flushed, the buffer otherwise.
+    /// `direct` selects the sink: the output writer when the pending line has
+    /// already been written, the pending line otherwise.
     fn emit_fill(&mut self, direct: bool) -> fmt::Result {
         let Some(ref bg) = self.default_background else {
             return Ok(());
@@ -646,7 +568,7 @@ impl<'w> TerminalWriter<'w> {
         } else {
             self.write_escape(&bg_escape)?;
             if advances {
-                self.wrap_buffer.push_str(&fill);
+                self.line.push_str(&fill);
             } else {
                 self.write_escape(&fill)?;
             }
@@ -675,7 +597,7 @@ impl<'w> TerminalWriter<'w> {
 
             if c == ' ' && wrap {
                 if !self.begin_line {
-                    let last_nonspace = self.wrap_buffer.len();
+                    self.line.mark_breakable();
                     self.write_visible(" ")?;
                     self.column += 1;
                     self.begin_line = false;
@@ -684,7 +606,6 @@ impl<'w> TerminalWriter<'w> {
                     while let Some((_, ' ')) = it.clone().next() {
                         it.next();
                     }
-                    self.last_breakable = last_nonspace;
                 }
             } else if bytes[i] == b'\n' {
                 self.write_visible("\n")?;
@@ -692,7 +613,7 @@ impl<'w> TerminalWriter<'w> {
                 let cs = c.to_string();
                 self.write_visible(&cs)?;
                 // Per-char width: O(1). May be off by 1 for VS16/ZWJ
-                // sequences, but using visual_width(&wrap_buffer) here
+                // sequences, but measuring the whole pending line here
                 // would be O(n) per char → O(n²) per line.
                 // A tab is measured as the cursor move the display makes, since
                 // `UnicodeWidthChar` reports no width for it at all.
@@ -709,7 +630,7 @@ impl<'w> TerminalWriter<'w> {
             if self.width > 0
                 && self.column > self.width
                 && !self.begin_line
-                && self.last_breakable > 0
+                && self.line.can_wrap()
             {
                 self.wrap_break()?;
             }
@@ -726,19 +647,15 @@ impl<'w> TerminalWriter<'w> {
     ///
     /// [`output`]: Self::output
     pub(crate) fn flush_line_breaks(&mut self) -> fmt::Result {
-        if self.in_tight_list_item && self.need_cr > 1 {
-            self.need_cr = 1;
-        }
-
+        let count = self.breaks.take();
         let mut last_crs_consume = self
             .window
             .iter()
             .rev()
             .take_while(|&&b| b == b'\n')
             .count();
-        while self.need_cr > 0 {
-            let more_follow = self.need_cr > 1;
-            self.need_cr -= 1;
+        for index in 0..count {
+            let more_follow = index + 1 < count;
 
             // Nothing was written yet, so there is no line to end.
             if self.window.is_empty() {
@@ -767,20 +684,10 @@ impl<'w> TerminalWriter<'w> {
         Ok(())
     }
 
-    /// Request at least one newline before the next content.
-    pub(crate) fn cr(&mut self) {
-        self.need_cr = max(self.need_cr, 1);
-    }
-
-    /// Request a blank line before the next content.
-    pub(crate) fn blankline(&mut self) {
-        self.need_cr = max(self.need_cr, 2);
-    }
-
     /// Write pre-formatted content directly to output, bypassing wrapping.
     ///
-    /// Flushes any pending wrap buffer content first, emits pending newlines,
-    /// then writes `s` directly.
+    /// Flushes the pending line first, emits pending newlines, then writes `s`
+    /// directly.
     /// Each line is indented to the current prefix column (see [`new`]).
     /// Resets line tracking state afterward (column, `begin_line`, window).
     ///
@@ -797,12 +704,12 @@ impl<'w> TerminalWriter<'w> {
         s: &str,
         shading: Option<&DefaultBackground>,
     ) -> fmt::Result {
-        if !self.wrap_buffer.is_empty() {
-            self.flush_wrap_buffer()?;
+        if !self.line.is_empty() {
+            self.flush_line()?;
         }
 
         // Emit pending newlines with line fill when background is active.
-        while self.need_cr > 0 {
+        for _ in 0..self.breaks.take() {
             if self.default_background.is_some() {
                 self.emit_line_fill_direct()?;
                 if self.attrs.is_active() {
@@ -810,7 +717,6 @@ impl<'w> TerminalWriter<'w> {
                 }
             }
             self.output.write_str("\n")?;
-            self.need_cr -= 1;
         }
 
         let default_background = self.default_background.as_ref();
@@ -819,13 +725,14 @@ impl<'w> TerminalWriter<'w> {
                 s,
                 background,
                 &self.prefix,
-                &prefix_attrs(&self.attrs, &self.prefix, default_background),
+                &prefix_attrs(&self.prefix, default_background),
             ),
             None => indented_block(s, self.prefix.width(), default_background),
         };
         self.output.write_str(&body)?;
 
         self.column = 0;
+        self.line_opened = false;
         self.begin_line = true;
         self.begin_content = true;
         self.window.clear();
@@ -856,13 +763,12 @@ impl<'w> TerminalWriter<'w> {
         let end = self.link.set(None);
         self.write_escape(end)?;
 
-        if !self.wrap_buffer.is_empty() {
+        if !self.line.is_empty() {
             self.emit_line_fill()?;
             if self.attrs.is_active() {
-                let offset = self.wrap_buffer.len();
-                self.escapes.push((offset, RESET.to_string()));
+                self.line.push_escape(RESET.to_owned());
             }
-            self.flush_wrap_buffer()?;
+            self.flush_line()?;
         } else if self.default_background.is_some() {
             self.emit_line_fill_direct()?;
             if self.attrs.is_active() {
@@ -943,26 +849,27 @@ impl OpenLink {
     }
 }
 
-/// Compute the [`AnsiState`] for drawing `prefix` on a line where `attrs` is
-/// active.
+/// The [`AnsiState`] `prefix` is drawn in.
 ///
-/// Uses the innermost block background recorded on `prefix` (or
-/// `default_background` if none), ignoring inline backgrounds such as inline
-/// code.
-fn prefix_attrs(
-    attrs: &AnsiState,
-    prefix: &LinePrefix,
-    default_background: Option<&DefaultBackground>,
-) -> AnsiState {
-    let background = prefix.backgrounds.last().map_or_else(
-        || default_background.map(DefaultBackground::param),
-        |(_, background)| background.clone(),
-    );
+/// This is the state recorded for the innermost block on `prefix`, or the
+/// writer's initial state (`default_background` alone) when no block recorded
+/// one.
+/// Inline attributes active on the line, such as an underline or the background
+/// of inline code, never apply.
+fn prefix_attrs(prefix: &LinePrefix, default_background: Option<&DefaultBackground>) -> AnsiState {
+    prefix.states.last().map_or_else(
+        || base_attrs(default_background),
+        |(_, state)| state.clone(),
+    )
+}
 
-    AnsiState {
-        background,
-        ..attrs.clone()
-    }
+/// The attributes a writer starts in: `default_background`, if any, and nothing
+/// else.
+fn base_attrs(default_background: Option<&DefaultBackground>) -> AnsiState {
+    default_background.map_or_else(AnsiState::default, |background| AnsiState {
+        background: Some(background.param()),
+        ..AnsiState::default()
+    })
 }
 
 /// Pre-formatted lines indented to `prefix_width`, on `default_background`.

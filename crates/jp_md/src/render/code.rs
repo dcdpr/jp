@@ -37,7 +37,7 @@ impl<'a> TerminalFormatter<'a, '_> {
             });
 
         if !first_in_list_item {
-            self.writer.blankline();
+            self.writer.breaks.blankline();
         }
 
         let info = &ncb.info;
@@ -61,7 +61,7 @@ impl<'a> TerminalFormatter<'a, '_> {
             let label = self.sheet.code_block.label;
             self.write_styled(&shown, &label)?;
         }
-        self.writer.cr();
+        self.writer.breaks.cr();
 
         // Content — try syntax highlighting, fall back to plain text.
         if let Some(highlighted) = highlight_code_block(literal, info, self.options.theme) {
@@ -71,9 +71,9 @@ impl<'a> TerminalFormatter<'a, '_> {
         }
 
         // Closing fence.
-        self.writer.cr();
+        self.writer.breaks.cr();
         self.write_delimiter(&fence)?;
-        self.writer.blankline();
+        self.writer.breaks.blankline();
 
         Ok(())
     }
@@ -114,10 +114,10 @@ impl<'a> TerminalFormatter<'a, '_> {
         // Start the code block on its own line (even as the first child of a
         // list item), flushing through the writer so existing trailing
         // newlines are respected.
-        self.writer.cr();
+        self.writer.breaks.cr();
         self.writer.flush_line_breaks()?;
         self.writer.write_raw(&content, Some(background))?;
-        self.writer.blankline();
+        self.writer.breaks.blankline();
 
         Ok(())
     }
