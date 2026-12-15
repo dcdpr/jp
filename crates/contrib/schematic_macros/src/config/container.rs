@@ -2,7 +2,34 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use syn::{GenericParam, Generics, Lifetime, parse_quote};
 
-use crate::common::Container;
+use crate::common::{Container, Field};
+
+/// The statements `from_partial` starts with for a struct with required fields.
+///
+/// They declare `__required_together`, the path segments of every required
+/// field, and `__required_set`, those of the required fields the partial sets.
+/// The error for an unset required field names a set sibling from them, since
+/// required fields of one struct are written together.
+fn generate_required_prelude(settings: &[Field<'_>]) -> TokenStream {
+    let together: Vec<_> = settings
+        .iter()
+        .filter_map(Field::required_segment)
+        .collect();
+    if together.is_empty() {
+        return quote! {};
+    }
+
+    let set: Vec<_> = settings
+        .iter()
+        .filter_map(Field::generate_required_set_statement)
+        .collect();
+
+    quote! {
+        let __required_together: &[&str] = &[#(#together),*];
+        let mut __required_set: Vec<&str> = Vec::new();
+        #(#set)*
+    }
+}
 
 impl Container<'_> {
     pub fn generate_empty_values(&self) -> TokenStream {
@@ -313,7 +340,11 @@ impl Container<'_> {
                     from_partial_values.push(setting.generate_from_partial_value());
                 }
 
+                let required = generate_required_prelude(settings);
+
                 quote! {
+                    #required
+
                     Ok(Self {
                         #(#setting_names: #from_partial_values),*
                     })
@@ -328,7 +359,11 @@ impl Container<'_> {
                     from_partial_values.push(setting.generate_from_partial_value());
                 }
 
+                let required = generate_required_prelude(settings);
+
                 quote! {
+                    #required
+
                     Ok(Self(
                         #(#from_partial_values),*
                     ))

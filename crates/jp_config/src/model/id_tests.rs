@@ -24,7 +24,8 @@ fn an_id_assigned_half_at_a_time_replaces_an_alias() {
 }
 
 /// Half an id that nothing completes fails when the configuration is built, as
-/// the same half written in a file does.
+/// the same half written in a file does, naming the half that was set and the
+/// one to add.
 #[test]
 fn half_an_id_fails_when_the_configuration_is_built() {
     let mut partial = crate::PartialAppConfig::new_test();
@@ -41,7 +42,24 @@ fn half_an_id_fails_when_the_configuration_is_built() {
 
     assert_eq!(
         error.to_string(),
-        "Missing required value for field assistant.model.id.name."
+        "assistant.model.id.provider: cannot set `provider` without `name`, use `{ provider, name \
+         }`"
+    );
+}
+
+/// With neither half set, the id is reported as missing.
+#[test]
+fn an_unset_id_fails_naming_its_first_field() {
+    let mut partial = crate::PartialAppConfig::new_test();
+    partial
+        .assign_strict(KvAssignment::try_from_cli("assistant.model.id:", "null").unwrap())
+        .unwrap();
+
+    let error = crate::util::build(partial).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Missing required value for field assistant.model.id.provider."
     );
 }
 
