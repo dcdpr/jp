@@ -114,7 +114,11 @@ Every unknown key is logged at `warn`, whatever its action.
 An override covers the key it names and every key below it, and `*` stands for
 one segment.
 The most specific entry covering a key decides: the longest path, then the one
-with fewer `*`.
+with fewer `*`, then the one set last, across layers too.
+An `error` entry whose path names nothing this JP knows is almost always a typo,
+and is named on stderr as `Unknown override: config.unknown_fields.overrides."…"`.
+A path through a strategy wrapper (`{ value, strategy }`) is reported without
+the wrapper's `value` segment, so one override covers both spellings.
 
 **No type is strict while it is parsed.** The proposal kept `PolicySpec` and the
 tool access rules strict whatever the setting.
@@ -145,8 +149,13 @@ fails a load, so the decision can wait until the layers are merged.
 
 **Can a later layer relax it?** Yes, by normal precedence.
 `--cfg config.unknown_fields.default=notify` is the one-run escape hatch.
-The section is load-time-only: listed in `LOAD_TIME_ONLY`, never in a delta, and
-a conversation's stored config does not supply it.
+The section is a setting of each run, not of a conversation: listed in
+`LOAD_TIME_ONLY`, never in a delta, and a conversation's stored config does not
+supply it.
+`jp config set --id` and a query draft's config block refuse it with
+`"config.unknown_fields.default" is a global configuration field and cannot be
+embedded in a conversation`, and a plugin continuing a conversation checks its
+request `cfg` against the host's own settings.
 
 **`--cfg` and `JP_CFG_*`.** `AssignKeyValue::assign` takes a `&mut UnknownKeys`.
 The arm that matches no field calls `missing_key(&kv, unknown)`, which records
@@ -161,6 +170,17 @@ override covers it under any split of that piece on `_`.
 apply.
 `jp config set` refuses an unknown key whatever the settings say: it would
 otherwise report a value as set that it did not write.
+
+**A dotted key reads as a table does.** Whether a `--cfg` or `JP_CFG_*` key is
+unknown depends on the schema, not on the shape a layer gave the value.
+A key naming a field of a value's full form, assigned to its short form,
+replaces the short form with the table, as a table written over it in a later
+file does (`assign_switching_form`), so the check before a conversation is
+chosen agrees with the configuration the run uses.
+A key no field accepts never changes the value.
+Half a required pair, such as `assistant.model.id.provider` alone, fails only
+when the configuration is built, with a message naming the half that was set
+and the field to add (`ConfigError::MissingSibling`).
 
 **File-only keys.** `extends` and `loader` describe the file that declares them
 and are acted on while it loads, so an assignment naming one is an error
@@ -177,6 +197,10 @@ nothing in the trait's contract names the root config type.
 A config type in a crate of its own needs both.
 It also needs `missing_key` and the `KvAssignment` helpers to be public, and
 they are `pub(crate)`.
+
+**One read per file.** The `extends` walk reads each config file once, and the
+same contents feed the `extends` lookup, the unknown-key scan, and the typed
+load, so all three see the same revision of a file saved during the load.
 
 **The query editor.** The config block of a query draft is checked like a file.
 A rejected key reopens the editor with the reason; a notified one is named once
