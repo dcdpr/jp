@@ -14,9 +14,6 @@ Ok(
                     ),
                 ],
             ),
-            loader: PartialLoaderConfig {
-                reset: None,
-            },
             config: PartialMetaConfig {
                 unknown_fields: PartialUnknownFieldsConfig {
                     default: None,

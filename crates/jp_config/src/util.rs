@@ -21,7 +21,6 @@ use crate::{
     AppConfig, BoxedError, PartialAppConfig,
     error::Error,
     fs::CONFIG_FILE_EXTENSIONS,
-    loader::PartialLoaderConfig,
     types::extending_path::ExtendingRelativePath,
     unknown::{Source, UnknownField, unknown_fields},
 };
@@ -563,25 +562,6 @@ fn read_config(path: &Path) -> Result<String, Error> {
         }
         .into()
     })
-}
-
-/// Read the `[loader]` section from the config file at `path`, without
-/// resolving its `extends` tree.
-///
-/// Loader directives steer how the declaring entry itself is loaded, so only
-/// the file's own section counts: a `[loader]` section in a file reached
-/// through `extends` must not affect the entry ([RFD 038]).
-///
-/// # Errors
-///
-/// Can error if the file cannot be read or parsed.
-///
-/// [RFD 038]: https://jp.computer/rfd/038
-pub fn load_loader_directives<P: AsRef<Path>>(path: P) -> Result<PartialLoaderConfig, Error> {
-    Ok(ConfigLoader::<AppConfig>::new()
-        .file(path.as_ref())?
-        .load_partial(&())?
-        .loader)
 }
 
 /// Load a partial configuration from a file at `path`, walking upwards until
