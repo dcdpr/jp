@@ -18,6 +18,11 @@
 //! What a renderer holds back before handing it to the printer, such as the
 //! line still being written, never reaches the queue and never counts.
 //!
+//! A character already being typed finishes at the speed it started with, so a
+//! task queued during it can start up to one character's delay past
+//! `max_latency`.
+//! At the default delays that is a few milliseconds.
+//!
 //! [speed]: Pacing::speed
 
 use std::{
@@ -63,6 +68,9 @@ pub struct Head {
     remaining: Duration,
 
     /// When the task has to be finished, if `max_block_duration` bounds it.
+    ///
+    /// `None` also for a bound too far off for the clock to represent, which is
+    /// no bound in practice.
     deadline: Option<Instant>,
 }
 
@@ -119,7 +127,11 @@ impl Pacing {
 
         Head {
             remaining: work,
-            deadline: (!cap.is_zero()).then(|| now + cap),
+            deadline: if cap.is_zero() {
+                None
+            } else {
+                now.checked_add(cap)
+            },
         }
     }
 
@@ -150,8 +162,10 @@ impl Pacing {
 
         let mut ahead = head.remaining;
         for queued in &self.queued {
-            let deadline = queued.since + self.limits.max_latency;
-            speed = speed.max(ratio(ahead, deadline.saturating_duration_since(now)));
+            // A deadline past what the clock can represent bounds nothing.
+            if let Some(deadline) = queued.since.checked_add(self.limits.max_latency) {
+                speed = speed.max(ratio(ahead, deadline.saturating_duration_since(now)));
+            }
             ahead = ahead.saturating_add(queued.work);
         }
 

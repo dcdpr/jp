@@ -13,9 +13,12 @@
 //!
 //! [`TurnRenderer`]: super::TurnRenderer
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 use jp_config::style::StyleConfig;
@@ -306,10 +309,10 @@ impl TurnView {
         self.structured.flush();
     }
 
-    /// Whether the chat renderer has a status row claimed, which already tells
-    /// the user the response is still coming.
-    pub fn shows_status(&self) -> bool {
-        self.chat.shows_status()
+    /// Whether the chat renderer has a status row claimed that tells the user
+    /// the response is still coming, shown within `within` of its claim.
+    pub fn shows_status(&self, within: Duration) -> bool {
+        self.chat.shows_status(within)
     }
 
     /// Flush pending output at a streaming-cycle boundary the same response

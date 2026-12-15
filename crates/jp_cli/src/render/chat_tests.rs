@@ -1,4 +1,4 @@
-use std::io;
+use std::{io, thread};
 
 use jp_config::{
     AppConfig,
@@ -3083,6 +3083,32 @@ fn a_held_table_shows_the_formatting_row_until_it_prints() {
     assert_eq!(
         strip_ansi(&out.lock()),
         "┌─────┬─────┐\n│ a   │ b   │\n├─────┼─────┤\n│ 1   │ 2   │\n└─────┴─────┘\n\n"
+    );
+}
+
+/// A list item that prints ends its hold: the next item is held from then on,
+/// and the row's clock starts over rather than counting across both items.
+#[test]
+fn the_formatting_row_starts_over_once_a_held_block_prints() {
+    let mut config = rendered_config();
+    config.style.typewriter.text_delay = DelayDuration::instant();
+    config.style.streaming.formatting.delay_secs = 0;
+    config.style.streaming.formatting.interval_ms = 60_000;
+    let (mut renderer, out, err) = create_window_renderer(config, 24);
+
+    renderer.render_response(&ChatResponse::message("- one"));
+    renderer.printer.flush();
+    thread::sleep(Duration::from_millis(200));
+
+    renderer.render_response(&ChatResponse::message("\n- two\n- th"));
+    renderer.printer.flush();
+
+    assert_eq!(strip_ansi(&out.lock()), "• one\n");
+    let screen = chrome_screen(&err);
+    assert_eq!(
+        screen.used(),
+        ["⏱ Formatting… 0.0s (list item)"],
+        "{screen}"
     );
 }
 

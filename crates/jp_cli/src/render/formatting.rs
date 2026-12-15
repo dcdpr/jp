@@ -44,6 +44,11 @@ impl FormattingIndicator {
         self.region.is_active()
     }
 
+    /// Whether a row is claimed that shows within `within` of its claim.
+    pub(super) fn covers(&self, within: Duration) -> bool {
+        self.is_active() && Duration::from_secs(u64::from(self.config.delay_secs)) <= within
+    }
+
     /// Track what the buffer holds after a chunk.
     ///
     /// The row's clock starts when a block is first held and keeps running

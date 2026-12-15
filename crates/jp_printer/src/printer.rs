@@ -1958,19 +1958,15 @@ fn write_batch(writer: &mut dyn io::Write, batch: &mut String) {
 
 /// Record a typewriter task in the pacing queue.
 ///
-/// Returns `None` for a task with nothing to pace: an instant task, a zero
-/// delay, or no visible characters.
+/// A task with nothing to type still gets a start deadline, which the tasks
+/// ahead of it are paced against.
+/// Returns `None` for an instant task.
 fn enqueue_burst(pacing: &mut Pacing, task: &PrintTask) -> Option<BurstId> {
     let PrintMode::Typewriter(delay) = task.mode else {
         return None;
     };
 
-    let work = nominal_work(&task.content, delay);
-    if work.is_zero() {
-        return None;
-    }
-
-    Some(pacing.enqueue(Instant::now(), work))
+    Some(pacing.enqueue(Instant::now(), nominal_work(&task.content, delay)))
 }
 
 /// How long `content` takes to type at `delay` per visible character.

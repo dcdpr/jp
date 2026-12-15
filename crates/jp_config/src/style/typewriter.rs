@@ -47,6 +47,9 @@ pub struct TypewriterConfig {
     /// it out, the typewriter speeds up just enough that each line or block
     /// starts typing within `max_latency` of being ready.
     /// While output keeps up, it types at `text_delay` and `code_delay`.
+    /// A character already being typed finishes at its own delay first, so a
+    /// `text_delay` close to `max_latency` can overshoot it by up to one
+    /// character.
     ///
     /// Paragraphs reach the typewriter a line at a time, and lists, tables, and
     /// code blocks a whole block at a time.
