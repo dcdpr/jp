@@ -1,0 +1,16 @@
+name: link mentions trigger
+# Starts `link-mentions.yml` for pull request descriptions.
+#
+# GitHub blocks `pull_request_target` on public repositories without an Actions
+# event policy allowing it, and a `pull_request` run gets a read-only token for
+# fork PRs, so this run cannot edit the description itself. The `workflow_run`
+# run it triggers gets a write token for every PR.
+on:
+  pull_request:
+    types: [opened, edited]
+permissions: {}
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "link-mentions.yml links this description."
