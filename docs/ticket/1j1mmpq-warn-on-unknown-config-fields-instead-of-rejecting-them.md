@@ -182,12 +182,15 @@ Half a required pair, such as `assistant.model.id.provider` alone, fails only
 when the configuration is built, with a message naming the half that was set
 and the field to add (`ConfigError::MissingSibling`).
 
-**File-only keys.** `extends` and `loader` describe the file that declares them
-and are acted on while it loads, so an assignment naming one is an error
-whatever the settings say: `extends: can only be set in a config file`.
-Without an error of their own (`KvAssignmentErrorKind::FileOnly`) the two would
-be reported as unknown keys, although a file may set them, and `--cfg
-loader.reset=none` would be a notice where it was a failure before this change.
+**File-only keys.** `extends`, `inherit`, and `config_load_paths` describe the
+file that declares them and are acted on while it loads, so a `--cfg` or
+`JP_CFG_*` assignment naming one is an error whatever the settings say:
+`inherit: can only be set in a config file`.
+Without an error of their own (`KvAssignmentErrorKind::FileOnly`) they would be
+reported as unknown keys, although a file may set them.
+`jp config set` writes them to a file (`PartialAppConfig::assign_to_file`).
+`[loader] reset` was removed, so a leftover `[loader]` section is an unknown key
+like any other.
 
 **`assignment.rs` no longer names `AppConfig`.** The `known_keys` list
 `missing_key` computed from `AppConfig::fields()` had no reader and is gone, and
