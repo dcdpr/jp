@@ -1,11 +1,11 @@
-//! The status row shown while a block of the response is held back for
-//! formatting.
+//! Status row shown while a markdown block is buffered for formatting.
 //!
-//! A table, a list item, or an HTML block is printed only once it is complete,
-//! so a long one streaming in slowly leaves nothing new on screen for seconds.
-//! [`FormattingIndicator`] claims a status row for the time a block is held,
-//! which appears once `style.streaming.formatting.delay_secs` has passed and
-//! reads `⏱ Formatting… 4.2s (table, 14 rows)`.
+//! Tables, list items, indented code blocks, and HTML blocks are printed only
+//! once complete, so a long block streaming in slowly leaves the terminal quiet
+//! for seconds.
+//! [`FormattingIndicator`] claims a status row while a block is buffered; once
+//! `style.streaming.formatting.delay_secs` elapses, it displays `⏱
+//! Formatting… 4.2s (table, 14 rows)`.
 
 use std::{sync::Arc, time::Duration};
 
@@ -13,19 +13,12 @@ use jp_config::style::streaming::ProgressConfig;
 use jp_md::buffer::HeldBlock;
 use jp_printer::{Printer, RegionStyle, StatusRegion};
 
-/// Shows how long the markdown buffer has held a block back.
+/// Shows how long the markdown buffer has been buffering a block.
 pub(super) struct FormattingIndicator {
-    /// Claims the status row.
     printer: Arc<Printer>,
-
-    /// Whether the row shows, its delay, and its tick.
     config: ProgressConfig,
-
-    /// The claimed row, inert while nothing is held.
     region: StatusRegion,
-
-    /// The held block the row describes, so an unchanged one is not sent again
-    /// for every chunk.
+    /// Last block reported to `region`, used to avoid redundant detail updates.
     held: Option<HeldBlock>,
 }
 
@@ -39,20 +32,24 @@ impl FormattingIndicator {
         }
     }
 
-    /// Whether a row is claimed, shown yet or not.
+    /// Returns `true` if a status region is claimed (whether or not its delay
+    /// has elapsed).
     pub(super) const fn is_active(&self) -> bool {
         self.region.is_active()
     }
 
-    /// Whether a row is claimed that shows within `within` of its claim.
-    pub(super) fn covers(&self, within: Duration) -> bool {
-        self.is_active() && Duration::from_secs(u64::from(self.config.delay_secs)) <= within
+    /// Returns `true` if a status region is claimed and its display delay is at
+    /// most `max_delay`.
+    pub(super) fn shows_within(&self, max_delay: Duration) -> bool {
+        self.is_active() && Duration::from_secs(u64::from(self.config.delay_secs)) <= max_delay
     }
 
-    /// Track what the buffer holds after a chunk.
+    /// Updates the indicator for the block currently buffered by the markdown
+    /// buffer.
     ///
-    /// The row's clock starts when a block is first held and keeps running
-    /// while it stays held; `None` releases the row.
+    /// Starts the timer when a block is first buffered and keeps it running
+    /// while the block remains buffered.
+    /// Passing `None` releases the status row.
     pub(super) fn update(&mut self, held: Option<HeldBlock>) {
         let Some(held) = held.filter(|_| self.config.show) else {
             self.release();
@@ -79,15 +76,15 @@ impl FormattingIndicator {
         }
     }
 
-    /// Release the row, erasing it if it is on screen.
+    /// Releases the status row and erases it if visible.
     pub(super) fn release(&mut self) {
         self.region.release();
         self.held = None;
     }
 }
 
-/// The row's detail for a held block, or `None` for a kind of block this
-/// renderer does not know a name for.
+/// Formats a short description of `held` for the status row, or returns `None`
+/// for unrecognized block variants.
 fn describe(held: HeldBlock) -> Option<String> {
     Some(match held {
         HeldBlock::Table { rows: 1 } => "table, 1 row".to_owned(),

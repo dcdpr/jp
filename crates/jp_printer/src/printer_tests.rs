@@ -522,9 +522,9 @@ fn a_task_with_nothing_behind_it_types_at_its_own_pace() {
 #[test]
 fn a_finished_task_does_not_speed_up_the_tasks_after_it() {
     // Once the worker reaches a task it leaves the pacing queue, even when the
-    // floor filters away most of what made it count. Left queued, its start
-    // deadline would pass while the next task types, and that task would be
-    // written at once.
+    // sanitizer strips most of its content. If it remained queued, its start
+    // deadline would expire during the next task and force that task to flush
+    // immediately.
     let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
     printer.set_pacing(PacingLimits {
         max_latency: Duration::from_millis(1),

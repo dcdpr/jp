@@ -2,8 +2,8 @@ use jp_printer::{OutputFormat, SharedBuffer, TerminalCapability};
 
 use super::*;
 
-/// An indicator on an 80-column terminal, showing the moment a block is held
-/// and ticking too rarely to add a frame during a test.
+/// Creates an indicator on an 80-column terminal with zero delay and a
+/// 60-second tick interval so tests observe deterministic frames.
 fn indicator(show: bool) -> (FormattingIndicator, Arc<Printer>, SharedBuffer) {
     let (printer, _out, err) = Printer::memory(OutputFormat::TextPretty);
     let printer = Arc::new(printer.with_terminal(TerminalCapability::interactive(Some(80))));
@@ -45,8 +45,8 @@ fn an_unchanged_block_keeps_its_row_and_clock() {
     printer.flush();
     err.lock().clear();
 
-    // The same block held after another chunk sends nothing: no new claim
-    // restarting the clock, no repeated detail.
+    // Re-reporting the same block emits nothing: no new claim resets the clock
+    // and no duplicate detail is sent.
     indicator.update(Some(HeldBlock::ListItem));
     printer.flush();
 

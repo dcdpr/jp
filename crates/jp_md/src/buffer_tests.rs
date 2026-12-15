@@ -2085,7 +2085,7 @@ fn held_reports_a_table_and_its_complete_body_rows() {
     buf.push("| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n| 5");
     assert_eq!(buf.by_ref().count(), 0);
 
-    assert_eq!(buf.held(), Some(HeldBlock::Table { rows: 2 }));
+    assert_eq!(buf.held_block(), Some(HeldBlock::Table { rows: 2 }));
 }
 
 #[test]
@@ -2094,7 +2094,7 @@ fn held_reports_a_list_item_until_the_list_moves_on() {
     buf.push("- first item, still going");
     assert_eq!(buf.by_ref().count(), 0);
 
-    assert_eq!(buf.held(), Some(HeldBlock::ListItem));
+    assert_eq!(buf.held_block(), Some(HeldBlock::ListItem));
 }
 
 #[test]
@@ -2102,15 +2102,19 @@ fn held_ignores_a_streaming_paragraph_and_fenced_code() {
     let mut buf = Buffer::new();
     buf.push(&"word ".repeat(40));
     let _ = buf.by_ref().count();
-    assert_eq!(buf.held(), None, "a long paragraph streams");
+    assert_eq!(buf.held_block(), None, "a long paragraph streams");
 
     let mut buf = Buffer::new();
     buf.push("```rust\nlet a = 1;\nlet b");
     let _ = buf.by_ref().count();
-    assert_eq!(buf.held(), None, "fenced code streams a line at a time");
+    assert_eq!(
+        buf.held_block(),
+        None,
+        "fenced code streams a line at a time"
+    );
 }
 
 #[test]
 fn held_is_none_for_an_empty_buffer() {
-    assert_eq!(Buffer::new().held(), None);
+    assert_eq!(Buffer::new().held_block(), None);
 }

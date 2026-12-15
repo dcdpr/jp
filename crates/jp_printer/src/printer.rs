@@ -792,13 +792,13 @@ impl Printer {
         })
     }
 
-    /// Bound how far typewriter output may fall behind.
+    /// Configures typewriter pacing limits.
     ///
-    /// The worker types faster than a task's per-character delay only as much
-    /// as `limits` requires, so output that keeps up types at the delay it was
-    /// printed with.
-    /// Applies to tasks already queued.
-    /// Defaults to [`PacingLimits::default`], which sets no bounds.
+    /// The worker accelerates past a task's per-character delay only as much as
+    /// `limits` requires, so output that keeps up types at its configured
+    /// delay.
+    /// Applies immediately to already-queued tasks.
+    /// Defaults to [`PacingLimits::default`] (unbounded).
     pub fn set_pacing(&self, limits: PacingLimits) {
         self.delay_control.pacing.lock().set_limits(limits);
     }
@@ -852,9 +852,10 @@ impl Printer {
         }
     }
 
-    /// Send a command to the background thread, printing an error if it fails.
+    /// Sends a command to the background worker, logging an error if the
+    /// channel is closed.
     ///
-    /// A `Print` task bound for a stream the chrome policy silences is dropped.
+    /// Drops `Print` tasks targeting a stream suppressed by the chrome policy.
     fn send(&self, command: Command) {
         match command {
             Command::Print(task) if !self.accepts(task.target) => {}
@@ -863,16 +864,18 @@ impl Printer {
         }
     }
 
-    /// Send a print task, recording a typewriter task in the pacing queue.
+    /// Sends a print task to the worker, recording typewriter tasks in the
+    /// pacing queue.
     fn send_print(&self, mut task: PrintTask) {
-        // Recorded and sent under one lock, so the pacing queue lists
-        // typewriter tasks in the order the worker receives them.
+        // Enqueue and send under the same lock so the pacing queue order
+        // matches the worker's channel order.
         let mut pacing = self.delay_control.pacing.lock();
         task.burst = enqueue_burst(&mut pacing, &task);
         self.dispatch(Command::Print(task));
     }
 
-    /// Hand a command to the background thread, logging an error if it is gone.
+    /// Sends a command to the background worker, logging an error if the worker
+    /// thread has exited.
     fn dispatch(&self, command: Command) {
         if let Err(command) = self.tx.send(command) {
             error!(?command, "Failed to send command");
@@ -1421,8 +1424,8 @@ impl<O: io::Write, E: io::Write> Worker<O, E> {
         }
     }
 
-    /// Take a typewriter task out of the pacing queue: the worker has reached
-    /// it, so it no longer waits behind anything.
+    /// Removes a typewriter task from the pacing queue once the worker begins
+    /// processing it.
     fn dequeue(&self, task: &PrintTask) {
         if let Some(id) = task.burst {
             self.delay_control.pacing.lock().dequeue(id);
@@ -1745,8 +1748,7 @@ pub struct PrintTask {
     /// widget owns the terminal, and whether its content is filtered.
     pub origin: PrintOrigin,
 
-    /// The task's place in the pacing queue, set when a typewriter task is
-    /// sent.
+    /// Identifier in the pacing queue, set for typewriter tasks.
     burst: Option<BurstId>,
 }
 
@@ -1870,45 +1872,43 @@ pub(crate) enum Command {
 struct DelayControl {
     /// When `true`, the worker skips all typewriter delays.
     ///
-    /// Set by [`Printer::flush_instant`], cleared by the worker once the queue
+    /// Set by [`Printer::flush_instant`]; cleared by the worker once the queue
     /// is drained.
     skip: Mutex<bool>,
 
-    /// Notified when `skip` transitions to `true`, cutting a sleeping delay
-    /// short.
+    /// Notified when `skip` becomes `true` to interrupt an active sleep.
     wake: Condvar,
 
-    /// The typewriter tasks queued and not yet started, and the limits the
-    /// worker paces them against.
+    /// Queued typewriter tasks and the pacing limits applied to them.
     pacing: Mutex<Pacing>,
 }
 
-/// The least time ahead of the pacing deadline worth sleeping for.
+/// Minimum lead time before the next pacing deadline worth sleeping for.
 ///
-/// Characters due sooner than this go out with the next batch.
-/// A sleep is bounded below by the OS timer resolution, which on Windows is
-/// about 15.6ms, so any shorter sleep costs a full tick there; elsewhere it is
-/// well under a millisecond.
-/// Pacing against a deadline keeps oversleeps from accumulating: the characters
-/// an oversleep delays are written together once it ends.
+/// Characters due sooner than this are batched into the next write.
+/// On Windows, OS timer resolution is ~15.6ms, so shorter sleeps still block
+/// for a full tick.
+/// Pacing against a running deadline prevents oversleeps from accumulating:
+/// characters delayed by an oversleep are flushed together once the sleep ends.
 #[cfg(windows)]
 const SLEEP_GRANULARITY: Duration = Duration::from_millis(10);
 
-/// See the `cfg(windows)` variant.
-/// One millisecond is below what a terminal draws as separate frames, so
-/// batching at it looks the same as typing a character at a time.
+/// Minimum lead time before the next pacing deadline worth sleeping for.
+///
+/// One millisecond is shorter than a terminal frame interval, so batching
+/// within 1ms is visually indistinguishable from single-character writes while
+/// avoiding per-character write and sleep overhead.
 #[cfg(not(windows))]
 const SLEEP_GRANULARITY: Duration = Duration::from_millis(1);
 
-/// Write `content` a character at a time, `delay` apart at the nominal pace,
-/// and faster when the pacing limits require it.
+/// Writes `content` character by character at `delay` per visible character,
+/// accelerating when pacing limits require it.
 ///
-/// Each character's delay is added to a running deadline rather than slept on
-/// its own, so the time spent writing and any oversleep come out of the next
-/// delay instead of adding to it.
-/// Characters falling due within [`SLEEP_GRANULARITY`] of each other are
-/// written together.
-/// Once [`Printer::flush_instant`] sets `skip`, the rest is written at once.
+/// Adds each character's scaled delay to a running deadline rather than
+/// sleeping per character, so write overhead and timer oversleeps are absorbed
+/// by subsequent delays.
+/// Characters due within [`SLEEP_GRANULARITY`] are written in a single batch.
+/// Writes the remainder immediately if [`Printer::flush_instant`] sets `skip`.
 fn type_out(writer: &mut dyn io::Write, content: &str, delay: Duration, control: &DelayControl) {
     let start = Instant::now();
     let mut head = control
@@ -1945,7 +1945,7 @@ fn type_out(writer: &mut dyn io::Write, content: &str, delay: Duration, control:
     write_batch(writer, &mut batch);
 }
 
-/// Write and flush what `batch` holds, leaving it empty.
+/// Writes and flushes `batch`, then clears it.
 fn write_batch(writer: &mut dyn io::Write, batch: &mut String) {
     if batch.is_empty() {
         return;
@@ -1956,11 +1956,11 @@ fn write_batch(writer: &mut dyn io::Write, batch: &mut String) {
     batch.clear();
 }
 
-/// Record a typewriter task in the pacing queue.
+/// Records a typewriter task in the pacing queue, returning `None` for instant
+/// tasks.
 ///
-/// A task with nothing to type still gets a start deadline, which the tasks
-/// ahead of it are paced against.
-/// Returns `None` for an instant task.
+/// Zero-work typewriter tasks still receive a start deadline so preceding tasks
+/// accelerate to stay within `max_latency`.
 fn enqueue_burst(pacing: &mut Pacing, task: &PrintTask) -> Option<BurstId> {
     let PrintMode::Typewriter(delay) = task.mode else {
         return None;
@@ -1969,14 +1969,15 @@ fn enqueue_burst(pacing: &mut Pacing, task: &PrintTask) -> Option<BurstId> {
     Some(pacing.enqueue(Instant::now(), nominal_work(&task.content, delay)))
 }
 
-/// How long `content` takes to type at `delay` per visible character.
+/// Computes the nominal typing duration for `content` at `delay` per visible
+/// character.
 fn nominal_work(content: &str, delay: Duration) -> Duration {
     let count = u32::try_from(visible_char_count(content)).unwrap_or(u32::MAX);
     delay.saturating_mul(count)
 }
 
-/// Count the visible (non-control, non-ANSI-escape) characters in a string, the
-/// ones the typewriter delays on.
+/// Counts visible (non-control, non-ANSI-escape) characters that incur
+/// typewriter delays.
 fn visible_char_count(s: &str) -> usize {
     VisibleCharsIterator::new(s)
         .filter(|&(_, visible)| visible)

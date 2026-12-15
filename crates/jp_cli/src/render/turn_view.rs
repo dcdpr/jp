@@ -309,10 +309,10 @@ impl TurnView {
         self.structured.flush();
     }
 
-    /// Whether the chat renderer has a status row claimed that tells the user
-    /// the response is still coming, shown within `within` of its claim.
-    pub fn shows_status(&self, within: Duration) -> bool {
-        self.chat.shows_status(within)
+    /// Returns `true` if the chat renderer has an active status row that will
+    /// appear within `max_delay`.
+    pub fn shows_status(&self, max_delay: Duration) -> bool {
+        self.chat.shows_status(max_delay)
     }
 
     /// Flush pending output at a streaming-cycle boundary the same response
