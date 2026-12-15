@@ -1887,6 +1887,38 @@ pub(crate) fn file_only_key<T>(kv: &KvAssignment) -> Result<T, BoxedError> {
     Err(KvAssignmentError::new(kv.key.full_path.clone(), KvAssignmentErrorKind::FileOnly).into())
 }
 
+/// Assign `kv` to a value written in a short form, by switching to the full
+/// form `promoted`.
+///
+/// `promoted` is what the short form becomes: for most types the empty full
+/// form, which replaces the short form the way a table written over it in a
+/// later file does.
+///
+/// The value switches only when the assignment set something: a key no field of
+/// the full form accepts is recorded in `unknown` and leaves the short form as
+/// it was.
+/// A dotted key then reads as a table does in a file, where the table's own
+/// shape decides which fields it has.
+///
+/// Returns the full form to store, or `None` to keep the short form.
+///
+/// # Errors
+///
+/// Returns any error assigning `kv` to `promoted` raises.
+pub(crate) fn assign_switching_form<T>(
+    promoted: &T,
+    kv: KvAssignment,
+    unknown: &mut UnknownKeys,
+) -> Result<Option<T>, BoxedError>
+where
+    T: AssignKeyValue + Clone + PartialEq,
+{
+    let mut full = promoted.clone();
+    full.assign(kv, unknown)?;
+
+    Ok((full != *promoted).then_some(full))
+}
+
 #[cfg(test)]
 #[path = "assignment_tests.rs"]
 mod tests;

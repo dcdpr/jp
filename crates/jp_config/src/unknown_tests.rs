@@ -1,9 +1,14 @@
+use std::iter;
+
 use pretty_assertions::assert_eq;
+use schematic::PartialConfig as _;
 use serde_json::json;
 use test_log::test;
 
 use super::*;
-use crate::meta::UnknownFieldAction as Action;
+use crate::{
+    PartialAppConfig, assignment::AssignKeyValue as _, meta::UnknownFieldAction as Action,
+};
 
 fn paths(keys: &[Vec<String>]) -> Vec<String> {
     keys.iter().map(|key| key.join(".")).collect()
@@ -84,7 +89,7 @@ fn unknown_keys_reports_keys_in_tool_settings_and_policy_tables() {
         "conversation.tools.bash.rnu",
         "conversation.tools.bash.enable.alow_toggle",
         "conversation.tools.bash.access.fs.dedpu",
-        "conversation.tools.bash.access.fs.value.0.raed",
+        "conversation.tools.bash.access.fs.0.raed",
         "conversation.compaction.rules.0.tool_calls.oer",
     ]);
 }
@@ -97,9 +102,7 @@ fn unknown_keys_reports_keys_in_tool_settings_and_policy_tables() {
 fn the_rejecting_paths_are_plugin_and_mcp_server_settings() {
     assert_eq!(paths(&rejecting_paths(&AppConfig::schema())), [
         "plugins.command.*",
-        "plugins.command.value.*",
         "providers.mcp.*",
-        "providers.mcp.value.*",
     ]);
 }
 
@@ -231,6 +234,80 @@ fn a_named_segment_outranks_a_wildcard_of_the_same_length() {
     }
 }
 
+/// Of two equally specific entries, the one set last decides, also when a later
+/// layer sets an entry an earlier layer declared first.
+#[test]
+fn of_two_equally_specific_overrides_the_one_set_last_decides_across_layers() {
+    let field = file("conversation.tools.bash.style");
+
+    let mut layered = PartialAppConfig::empty();
+    layered.config.unknown_fields.overrides = Some(
+        [
+            ("conversation.tools.*.style", Action::Ignore),
+            ("conversation.tools.bash.*", Action::Ignore),
+        ]
+        .into_iter()
+        .collect(),
+    );
+
+    let mut later = PartialAppConfig::empty();
+    later.config.unknown_fields.overrides =
+        Some(iter::once(("conversation.tools.*.style", Action::Reject)).collect());
+    layered.merge(&(), later).unwrap();
+
+    assert_eq!(
+        action_for(&field, &layered.config.unknown_fields),
+        Action::Reject
+    );
+
+    let mut assigned = PartialAppConfig::empty();
+    for assignment in [
+        "config.unknown_fields.overrides.conversation.tools.*.style=ignore",
+        "config.unknown_fields.overrides.conversation.tools.bash.*=ignore",
+        "config.unknown_fields.overrides.conversation.tools.*.style=error",
+    ] {
+        assigned.assign_strict(assignment.parse().unwrap()).unwrap();
+    }
+
+    assert_eq!(
+        action_for(&field, &assigned.config.unknown_fields),
+        Action::Reject
+    );
+}
+
+/// An `error` entry exists to protect the keys below its path, so one whose
+/// path names nothing this JP knows is almost always a typo.
+/// `notify` and `ignore` entries name keys this JP does not know on purpose, so
+/// they are left alone.
+#[test]
+fn unknown_overrides_names_error_entries_that_cover_no_field() {
+    let overrides: UnknownFieldOverrides = [
+        ("conversation.tols", Action::Reject),
+        ("conversation.tools", Action::Reject),
+        ("conversation.tools.*.sandbox", Action::Reject),
+        ("conversation.tools.*.run", Action::Reject),
+        ("conversation.tools.bash.options.anything", Action::Reject),
+        (
+            "conversation.tools.bash.parameters.cmd.items.items.type",
+            Action::Reject,
+        ),
+        ("conversation.compaction.rules.0.keep_last", Action::Reject),
+        ("plugins.command.*", Action::Reject),
+        ("providers.mcp.kagi.checksum.value", Action::Reject),
+        ("assistant.name.deeper", Action::Reject),
+        ("providers.llm.acme", Action::Ignore),
+        ("style.gone", Action::Notify),
+    ]
+    .into_iter()
+    .collect();
+
+    assert_eq!(unknown_overrides(&overrides), [
+        "conversation.tols",
+        "conversation.tools.*.sandbox",
+        "assistant.name.deeper",
+    ]);
+}
+
 /// A misspelled `run` or `checksum` on a plugin or an MCP server runs a binary
 /// the configuration meant to refuse or verify, so those keys fail the load
 /// unless an override names them.
@@ -241,7 +318,6 @@ fn plugin_and_mcp_server_settings_are_rejected_by_default() {
         "plugins.command.*.rnu",
         "plugins.command.serve-web.checksum.vlaue",
         "providers.mcp.bookworm.cheksum",
-        "providers.mcp.value.bookworm.cheksum",
     ] {
         for default in [Action::Notify, Action::Ignore] {
             assert_eq!(

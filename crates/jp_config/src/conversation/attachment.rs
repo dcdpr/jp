@@ -44,7 +44,14 @@ impl AssignKeyValue for PartialAttachmentConfig {
                         )
                     })?;
                     let edits_params = kv.key().clone().trim_prefix("params");
+                    let unchanged = object.clone();
                     object.assign(kv, unknown)?;
+
+                    // A key no field accepts sets nothing, so the URL stays as
+                    // written rather than being rebuilt from its parts.
+                    if object == unchanged {
+                        return Ok(());
+                    }
 
                     // Editing `params` leaves the URL's path untouched, so keep
                     // the attachment as a `Url` rebuilt via `<type>://<path>`.

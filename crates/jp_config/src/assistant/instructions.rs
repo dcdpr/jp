@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, KvAssignment, UnknownKeys, missing_key},
+    assignment::{AssignKeyValue, KvAssignment, UnknownKeys, assign_switching_form, missing_key},
     assistant::sections::SectionConfig,
     internal::merge::CanonicalItem,
     partial::{ToPartial, partial_opt, partial_opts},
@@ -199,7 +199,14 @@ impl AssignKeyValue for PartialExampleConfig {
             "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => match self {
                 Self::Contrast(contrast) => contrast.assign(kv, unknown)?,
-                Self::Generic(_) => return missing_key(&kv, unknown),
+                // A field of a contrast replaces the generic example, as a
+                // table written over it in a later file does.
+                Self::Generic(_) => {
+                    let promoted = PartialContrastConfig::default();
+                    if let Some(contrast) = assign_switching_form(&promoted, kv, unknown)? {
+                        *self = Self::Contrast(contrast);
+                    }
+                }
             },
         }
 

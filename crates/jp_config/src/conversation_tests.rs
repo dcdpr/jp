@@ -599,6 +599,66 @@ fn assign_values_onto_an_object_rule_keeps_its_policy() {
     }
 }
 
+/// A field of the full form, named on a rule written as a shorthand, replaces
+/// the shorthand with the full form, as a table written over it in a later file
+/// does.
+#[test]
+fn assign_a_full_form_field_onto_a_shorthand_rule() {
+    use schematic::PartialConfig as _;
+
+    use crate::{assignment::KvAssignment, conversation::label::PartialLabelConfig};
+
+    for toml in [
+        "",
+        "[labels]\nstage = \"review\"\n",
+        "[labels]\nstage = [\"review\", \"ready\"]\n",
+    ] {
+        let mut assigned: PartialConversationConfig = toml::from_str(toml).unwrap();
+        assigned
+            .assign_strict(KvAssignment::try_from_cli("labels.stage.run", "allow").unwrap())
+            .unwrap();
+
+        let mut merged: PartialConversationConfig = toml::from_str(toml).unwrap();
+        merged
+            .merge(
+                &(),
+                toml::from_str("[labels.stage]\nrun = \"allow\"\n").unwrap(),
+            )
+            .unwrap();
+
+        assert!(
+            matches!(
+                assigned.labels.get("stage"),
+                Some(PartialLabelConfig::Object(_))
+            ),
+            "{toml:?}"
+        );
+        assert_eq!(assigned.labels, merged.labels, "{toml:?}");
+    }
+}
+
+/// A command replaces the values a rule names, as a table written over them in
+/// a later file does.
+#[test]
+fn assign_a_command_onto_a_rule_naming_values_replaces_them() {
+    use crate::{
+        assignment::KvAssignment,
+        conversation::label::{PartialLabelConfig, PartialLabelValue},
+    };
+
+    let mut partial: PartialConversationConfig =
+        toml::from_str("[labels.stage]\nvalue = \"review\"\n").unwrap();
+
+    partial
+        .assign_strict(KvAssignment::try_from_cli("labels.stage.value.cmd", "git branch").unwrap())
+        .unwrap();
+
+    let Some(PartialLabelConfig::Object(object)) = partial.labels.get("stage") else {
+        panic!("expected the full form");
+    };
+    assert!(matches!(object.value, PartialLabelValue::Command(_)));
+}
+
 /// The full form is the object-shaped value, so naming `value` and `apply_on`
 /// still works.
 #[test]

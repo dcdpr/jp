@@ -28,6 +28,7 @@ use jp_config::{
     assignment::KvAssignment,
     fs::{load_partial, user_global_config_dir},
     loader::PartialLoaderConfig,
+    meta::PartialMetaConfig,
     unknown::{self, Source, UnknownField},
     util::{
         build, expand_braces, find_files_in_load_path, glob_files, is_glob_pattern, load_envs,
@@ -39,6 +40,7 @@ use jp_printer::Printer;
 use jp_storage::backend::FsStorageBackend;
 use jp_workspace::{DEFAULT_STORAGE_DIR, Workspace};
 use relative_path::RelativePath;
+use serde_json::Value;
 use tracing::{debug, error, warn};
 
 use super::{CfgKeyword, KeyValueOrPath};
@@ -81,6 +83,11 @@ use crate::{
 /// two partials can be compared for — merging is not shape-preserving, so
 /// equal metadata can sit in unequal shapes.
 ///
+/// `[config]` is left out: it says how each run reads its own configuration,
+/// and a conversation never supplies it (see
+/// [`ConfigPipeline::partial_with_conversation`]).
+/// An override setting only `[config]` therefore returns `None`.
+///
 /// The paths returned alongside are the ones merging the override removes.
 /// Merging only ever adds, with one exception: a map the override stamps
 /// `replace` keeps the keys it carries and drops the rest, and a key that is
@@ -90,8 +97,10 @@ use crate::{
 /// from the config files knows not to put the dropped key back.
 pub(crate) fn override_to_record(
     current: &PartialAppConfig,
-    overrides: PartialAppConfig,
+    mut overrides: PartialAppConfig,
 ) -> Result<Option<(PartialAppConfig, Vec<String>)>> {
+    overrides.config = PartialMetaConfig::default();
+
     let mut merged = current.clone();
     merged
         .merge(&(), overrides.clone())
@@ -107,6 +116,42 @@ pub(crate) fn override_to_record(
     };
 
     Ok((before != after).then_some((overrides, unsets)))
+}
+
+/// The error for `config` fields set where only one conversation is configured,
+/// naming each field as its `--cfg` key.
+///
+/// `[config]` says how each run reads its own configuration, so a conversation
+/// never stores it.
+pub(crate) fn global_fields_message(config: &PartialMetaConfig) -> String {
+    let mut paths = Vec::new();
+    let value = serde_json::to_value(config).unwrap_or_default();
+    leaf_paths("config", &value, &mut paths);
+
+    let quoted: Vec<_> = paths.iter().map(|path| format!("\"{path}\"")).collect();
+    if let [path] = quoted.as_slice() {
+        return format!(
+            "{path} is a global configuration field and cannot be embedded in a conversation"
+        );
+    }
+
+    format!(
+        "{} are global configuration fields and cannot be embedded in a conversation",
+        quoted.join(", ")
+    )
+}
+
+/// Push the dotted path of each value set in `value` onto `paths`.
+fn leaf_paths(prefix: &str, value: &Value, paths: &mut Vec<String>) {
+    match value {
+        Value::Null => {}
+        Value::Object(map) => {
+            for (key, value) in map {
+                leaf_paths(&format!("{prefix}.{key}"), value, paths);
+            }
+        }
+        _ => paths.push(prefix.to_owned()),
+    }
 }
 
 /// A config reset point encountered in the `--cfg` directive stream.
@@ -533,7 +578,11 @@ pub(crate) fn load_user_global_partial(
     let partial = build_partial_over(partial, cfg, None, None, &mut unknown)?;
 
     let notify = check_unknown_fields(&partial, unknown)?;
-    UnknownFieldNotices::default().notify(printer, &notify);
+    let notices = UnknownFieldNotices::default();
+    notices.notify(printer, &notify);
+    if let Some(overrides) = &partial.config.unknown_fields.overrides {
+        notices.notify_overrides(printer, overrides);
+    }
 
     Ok(partial)
 }

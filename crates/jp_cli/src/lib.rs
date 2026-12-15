@@ -594,6 +594,8 @@ fn run_inner(cli: Cli, format: OutputFormat) -> Result<()> {
     ctx.config_reset = config_reset;
     ctx.unknown_field_notices
         .notify(&ctx.printer, &unknown_fields);
+    ctx.unknown_field_notices
+        .notify_overrides(&ctx.printer, &ctx.config().config.unknown_fields.overrides);
     let rt = ctx.handle().clone();
 
     // Run the requested command until it returns or a shutdown request ends

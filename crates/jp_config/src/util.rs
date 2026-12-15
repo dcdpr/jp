@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     ffi::OsStr,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -497,53 +497,42 @@ fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
     let mut stack = ExtendsStack::new(max_depth);
     let mut entries = Vec::new();
 
-    match resolve_extends_graph(path, false, &mut stack, &mut entries) {
+    match resolve_extends_graph(path, &mut stack, &mut entries) {
         Ok(()) => {}
         Err(Error::Schematic(schematic::ConfigError::MissingFile(_))) => return Ok(None),
         Err(error) => return Err(error),
     }
 
+    // Each file is parsed from the contents the walk read, so the `extends` it
+    // followed, the unknown keys reported, and the values loaded all come from
+    // the same revision of the file, even when it is saved during the load.
     let mut loader = ConfigLoader::<AppConfig>::new();
     for entry in dedup_keep_last(entries) {
-        unknown.extend(unknown_fields_in_file(&entry.path)?);
-
-        if entry.optional {
-            loader.file_optional(&entry.path)?;
-        } else {
-            loader.file(&entry.path)?;
-        }
+        unknown.extend(unknown_fields_in(&entry.path, &entry.content)?);
+        loader.code(entry.content, entry.path)?;
     }
 
     loader.load_partial(&()).map(Some).map_err(Into::into)
 }
 
-/// The keys in the config file at `path` that no field accepts.
+/// The keys in `content`, the config file at `path`, that no field accepts.
 ///
-/// Empty for a file that does not exist, or one in a format the loader does not
-/// read.
-fn unknown_fields_in_file(path: &Path) -> Result<Vec<UnknownField>, Error> {
-    let Some(value) = read_untyped(path)? else {
+/// Empty for a file in a format the loader does not read.
+fn unknown_fields_in(path: &Path, content: &str) -> Result<Vec<UnknownField>, Error> {
+    let Some(value) = parse_untyped(path, content)? else {
         return Ok(vec![]);
     };
 
     Ok(unknown_fields(&value, &Source::File(path.to_path_buf())))
 }
 
-/// Parse the config file at `path` into an untyped value, in the format its
-/// extension names.
+/// Parse `content`, the config file at `path`, into an untyped value, in the
+/// format its extension names.
 ///
 /// The typed load ignores the keys a config type has no field for, so finding
 /// them needs the file as it was written.
-fn read_untyped(path: &Path) -> Result<Option<Value>, Error> {
-    if !path.is_file() {
-        return Ok(None);
-    }
-
+fn parse_untyped(path: &Path, content: &str) -> Result<Option<Value>, Error> {
     let source = FileSource::file(path, true)?;
-    let content = fs::read_to_string(path).map_err(|error| ConfigError::ReadFileFailed {
-        path: path.to_path_buf(),
-        error: Box::new(error),
-    })?;
 
     let (json, toml, yaml) = (
         JsonFormat::default(),
@@ -555,7 +544,25 @@ fn read_untyped(path: &Path) -> Result<Option<Value>, Error> {
         return Ok(None);
     };
 
-    Ok(Some(format.parse(&source, strip_bom(&content), None)?))
+    Ok(Some(format.parse(&source, strip_bom(content), None)?))
+}
+
+/// Read the config file at `path`.
+///
+/// A file that went missing since it was found is a
+/// [`ConfigError::MissingFile`], as one that was never there is.
+fn read_config(path: &Path) -> Result<String, Error> {
+    fs::read_to_string(path).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            return ConfigError::MissingFile(path.to_path_buf()).into();
+        }
+
+        ConfigError::ReadFileFailed {
+            path: path.to_path_buf(),
+            error: Box::new(error),
+        }
+        .into()
+    })
 }
 
 /// Read the `[loader]` section from the config file at `path`, without
@@ -706,11 +713,8 @@ struct ExtendsEntry {
     /// than one `extends` branch.
     canonical: PathBuf,
 
-    /// Whether the loader tolerates the file going missing.
-    ///
-    /// True for every file reached through `extends`, false for the file the
-    /// walk started from.
-    optional: bool,
+    /// The file's contents, read once when the walk reached it.
+    content: String,
 }
 
 /// Walk the `extends` graph rooted at `path`, collecting every file to load in
@@ -731,7 +735,6 @@ struct ExtendsEntry {
 /// Parse failures in any visited file propagate.
 fn resolve_extends_graph<P: Into<PathBuf>>(
     path: P,
-    optional: bool,
     stack: &mut ExtendsStack,
     entries: &mut Vec<ExtendsEntry>,
 ) -> Result<(), Error> {
@@ -752,24 +755,26 @@ fn resolve_extends_graph<P: Into<PathBuf>>(
     // `ExtendsStack` protects against cycles slipping through in that case.
     let canonical = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
     stack.try_push(canonical.clone())?;
-    let result = resolve_extends_of(&path, canonical, optional, stack, entries);
+    let result = resolve_extends_of(&path, canonical, stack, entries);
     stack.pop();
     result
 }
 
 /// Resolve the `extends` declarations of the file at `path`, then record the
 /// file itself between its `before` and `after` extensions.
+///
+/// The file is read once here, and the entry carries what was read.
 fn resolve_extends_of(
     path: &Path,
     canonical: PathBuf,
-    optional: bool,
     stack: &mut ExtendsStack,
     entries: &mut Vec<ExtendsEntry>,
 ) -> Result<(), Error> {
     let root = path.parent().map(Path::to_path_buf);
+    let content = read_config(path)?;
 
     let (before, after): (Vec<_>, Vec<_>) = ConfigLoader::<AppConfig>::new()
-        .file(path)?
+        .code(content.as_str(), path)?
         .load_partial(&())?
         .extends
         .into_iter()
@@ -781,7 +786,7 @@ fn resolve_extends_of(
     entries.push(ExtendsEntry {
         path: path.to_path_buf(),
         canonical,
-        optional,
+        content,
     });
 
     resolve_extended_paths(after, root.as_deref(), stack, entries)?;
@@ -821,7 +826,14 @@ fn resolve_extended_paths(
         }
 
         for path in glob_files(path_str)? {
-            resolve_extends_graph(&path, true, stack, entries)?;
+            // An extended file deleted between finding it and reading it is
+            // skipped, as one that was never there is.
+            match resolve_extends_graph(&path, stack, entries) {
+                Err(Error::Schematic(ConfigError::MissingFile(_))) => {
+                    warn!(path = %path.display(), "Unable to extend with non-existing file");
+                }
+                result => result?,
+            }
         }
     }
 

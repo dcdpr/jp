@@ -50,6 +50,61 @@ fn strip_leaves_a_catch_all_map_alone() {
     assert_eq!(value, original);
 }
 
+/// A map that states its merge strategy keeps the struct's own fields beside
+/// the wrapper, such as the `"*"` defaults of the command plugins.
+#[test]
+fn fields_beside_a_flattened_strategy_wrapper_are_walked() {
+    let mut value = json!({
+        "plugins": { "command": {
+            "value": { "serve": { "rnu": "allow" } },
+            "strategy": "replace",
+            "*": { "rnu": "deny" }
+        } }
+    });
+
+    let stripped = strip_unknown_fields(&mut value, &AppConfig::schema());
+
+    let paths: Vec<_> = stripped.paths().iter().map(|path| path.join(".")).collect();
+    assert_eq!(paths, [
+        "plugins.command.serve.rnu",
+        "plugins.command.*.rnu"
+    ]);
+}
+
+/// The wrapper stating a collection's merge strategy is not part of the path: a
+/// key inside it is reported where the plain form puts it, for a flattened map,
+/// a map, and a list.
+#[test]
+fn a_key_inside_a_strategy_wrapper_is_reported_at_its_plain_path() {
+    let mut value = json!({
+        "providers": { "mcp": {
+            "value": { "kagi": { "type": "stdio", "command": "kagi", "cheksum": "abc" } },
+            "strategy": "replace"
+        } },
+        "conversation": { "tools": {
+            "value": { "bash": {
+                "rnu": "ask",
+                "access": { "fs": {
+                    "value": [{ "path": ".", "raed": true }],
+                    "strategy": "replace",
+                    "dedpu": true
+                } }
+            } },
+            "strategy": "replace"
+        } }
+    });
+
+    let stripped = strip_unknown_fields(&mut value, &AppConfig::schema());
+
+    let paths: Vec<_> = stripped.paths().iter().map(|path| path.join(".")).collect();
+    assert_eq!(paths, [
+        "providers.mcp.kagi.cheksum",
+        "conversation.tools.bash.rnu",
+        "conversation.tools.bash.access.fs.dedpu",
+        "conversation.tools.bash.access.fs.0.raed",
+    ]);
+}
+
 #[test]
 fn stripped_groups_keys_by_the_object_that_held_them() {
     let mut value = json!({

@@ -39,7 +39,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
+    assignment::{
+        AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, assign_switching_form, missing_key,
+    },
     delta::{PartialConfigDelta, delta_opt},
     partial::{ToPartial, partial_opt},
 };
@@ -83,9 +85,10 @@ impl AssignKeyValue for PartialCommandConfigOrString {
             // --wait"` followed by `editor.cmd.args = ["--foo"]` keeps `code`.
             _ => match self {
                 Self::String(shorthand) => {
-                    let mut config = expand_shorthand(shorthand);
-                    config.assign(kv, unknown)?;
-                    *self = Self::Config(config);
+                    let expanded = expand_shorthand(shorthand);
+                    if let Some(config) = assign_switching_form(&expanded, kv, unknown)? {
+                        *self = Self::Config(config);
+                    }
                 }
                 Self::Config(config) => config.assign(kv, unknown)?,
             },

@@ -16,7 +16,9 @@ use serde::{
 };
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
+    assignment::{
+        AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, assign_switching_form, missing_key,
+    },
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
@@ -50,7 +52,15 @@ impl AssignKeyValue for PartialModelIdOrAliasConfig {
             "" => *self = kv.try_object_or_from_str(unknown)?,
             "provider" | "name" => match self {
                 Self::Id(id) => id.assign(kv, unknown)?,
-                Self::Alias(_) => return missing_key(&kv, unknown),
+                // A field of an id replaces the alias, as a table written over
+                // it in a later file does. An id missing its other half fails
+                // when the configuration is built, unless a later layer adds it.
+                Self::Alias(_) => {
+                    let promoted = PartialModelIdConfig::default();
+                    if let Some(id) = assign_switching_form(&promoted, kv, unknown)? {
+                        *self = Self::Id(id);
+                    }
+                }
             },
             _ => return missing_key(&kv, unknown),
         }

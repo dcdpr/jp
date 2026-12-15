@@ -8,7 +8,9 @@ use serde::{Deserialize, Deserializer, Serialize, de::Error as DeError};
 
 use crate::{
     BoxedError,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
+    assignment::{
+        AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, assign_switching_form, missing_key,
+    },
     delta::{
         PartialConfigDelta, delta_opt, delta_opt_at, delta_opt_mergeable_vec, delta_opt_partial,
         delta_opt_partial_at, path,
@@ -390,9 +392,17 @@ impl AssignKeyValue for PartialReasoningConfig {
             "" if kv.is_json_null() => *self = Self::empty(),
             "" => *self = kv.try_object_or_from_str(unknown)?,
             _ => {
-                let mut custom = PartialCustomReasoningConfig::default();
-                custom.assign(kv, unknown)?;
-                *self = Self::Custom(custom);
+                if let Self::Custom(custom) = self {
+                    return custom.assign(kv, unknown);
+                }
+
+                // A field of the custom form switches to it, unless the
+                // assignment set nothing: a key no field accepts leaves `off`
+                // or `auto` as it was.
+                let promoted = PartialCustomReasoningConfig::default();
+                if let Some(custom) = assign_switching_form(&promoted, kv, unknown)? {
+                    *self = Self::Custom(custom);
+                }
             }
         }
 

@@ -1,7 +1,7 @@
 use std::fs;
 
 use clap::{ArgMatches, Command};
-use jp_config::PartialAppConfig;
+use jp_config::{PartialAppConfig, meta::PartialMetaConfig};
 use jp_conversation::stream::ApplyDelta;
 use jp_workspace::ConversationHandle;
 
@@ -9,11 +9,11 @@ use super::Target;
 use crate::{
     cli::CommandArgs,
     cmd::{
-        ConversationLoadRequest, Output,
+        self, ConversationLoadRequest, Output,
         conversation_id::FlagIds,
         lock::{LockOutcome, LockRequest, acquire_lock},
     },
-    config_pipeline,
+    config_pipeline::{self, global_fields_message},
     ctx::Ctx,
 };
 
@@ -53,6 +53,18 @@ impl CommandArgs for Set {
 
 impl Set {
     pub(crate) async fn run(self, ctx: &mut Ctx, handles: Vec<ConversationHandle>) -> Output {
+        let config_delta = Self::config_delta(ctx, !handles.is_empty())?;
+
+        if handles.is_empty() {
+            self.set_in_file(ctx, &config_delta)
+        } else {
+            Self::set_in_conversations(ctx, handles, config_delta).await
+        }
+    }
+
+    /// The configuration the `--cfg` arguments set, refusing what the target
+    /// cannot take.
+    fn config_delta(ctx: &Ctx, to_conversations: bool) -> Result<PartialAppConfig, cmd::Error> {
         let base = ctx.config().to_partial();
         let mut unknown = Vec::new();
         let config_delta = config_pipeline::build_partial_from_cfg_args(
@@ -62,6 +74,13 @@ impl Set {
             ctx.fs_backend.as_deref(),
             &mut unknown,
         )?;
+
+        // `config.*` says how each run reads its own configuration, and a
+        // conversation never supplies it, so writing it to one would report a
+        // value as set that no run reads.
+        if to_conversations && config_delta.config != PartialMetaConfig::default() {
+            return Err(global_fields_message(&config_delta.config).into());
+        }
 
         // A key no field accepts is left out of the delta, so writing the rest
         // would report a value as set that was not. Refused whatever
@@ -76,11 +95,7 @@ impl Set {
             return Err(format!("Unknown configuration fields: {}", fields.join(", ")).into());
         }
 
-        if handles.is_empty() {
-            self.set_in_file(ctx, &config_delta)
-        } else {
-            Self::set_in_conversations(ctx, handles, config_delta).await
-        }
+        Ok(config_delta)
     }
 
     async fn set_in_conversations(

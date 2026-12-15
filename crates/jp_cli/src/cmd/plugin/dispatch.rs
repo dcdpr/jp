@@ -22,7 +22,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::NamedUtf8TempFile;
 use chrono::{DateTime, TimeDelta, Utc};
 use jp_config::{
-    AppConfig,
+    AppConfig, ToPartial as _,
     interrupt::{StreamingInterruptAction, ToolInterruptAction},
     plugins::PluginsConfig,
     unknown::UnknownField,
@@ -1413,9 +1413,14 @@ fn conversation_config(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("invalid configuration argument: {error}"))?;
 
+    // `[config]` says how this run reads its own configuration. The copy the
+    // conversation stored described the run that created it.
+    let mut base = stored.to_partial();
+    base.config = ctx.config().config.to_partial();
+
     let mut unknown = Vec::new();
     let partial = build_partial_over(
-        stored.to_partial(),
+        base,
         &args,
         Some(&ctx.workspace),
         ctx.fs_backend.as_deref(),

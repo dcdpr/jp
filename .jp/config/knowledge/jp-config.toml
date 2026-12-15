@@ -147,7 +147,9 @@ after the layers have merged.
   type rejects unknown keys, and `unknown::check` treats every path such a \
   type sits at as an `error` override the user did not write. The most \
   specific entry covering a key decides (longest path, then fewest `*`, \
-  then the user's own entry), so an override at least as long as the \
+  then the user's own entry, then the entry set last, which is why \
+  `UnknownFieldOverrides` moves an entry set again to the end), so an \
+  override at least as long as the \
   type's path relaxes it. Marked: `CommandPluginConfig`, \
   `CommandPluginDefaultsConfig`, and `StdioConfig`. Mark a type only when \
   a misspelled key would permit more than the user wrote.
@@ -159,8 +161,17 @@ after the layers have merged.
   `file_only_key` instead of recording an unknown key, and no setting \
   reduces `--cfg loader.reset=none` to a notice.
 - **`[config]` is load-time-only.** It is listed in `LOAD_TIME_ONLY`, a \
-  delta never carries it, and `partial_with_conversation` takes it from \
-  the base layer instead of from the conversation.
+  delta never carries it, `override_to_record` drops it, `jp config set \
+  --id` refuses it, and `partial_with_conversation` and the plugin host's \
+  `conversation_config` take it from the run instead of from the \
+  conversation.
+- **A dotted key reads as a table does.** Whether an assignment's key is \
+  known depends on the schema, not on the shape a layer gave the value: \
+  a field of a value's full form, assigned to its short form, replaces the \
+  short form with the full form (`assign_switching_form`), as a table \
+  written over it in a later file does. Half a model id replacing an \
+  alias fails only when the config is built, so a later layer can \
+  complete it. A key no field accepts never switches the form.
 - **Stored data is not held to the settings.** `jp_conversation::compat` \
   strips a stored config's unknown keys with the same walk, and a stored \
   compaction rejects a policy table holding a key that is not an option \

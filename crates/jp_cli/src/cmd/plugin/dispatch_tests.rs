@@ -21,6 +21,7 @@ use jp_config::model::id::{ModelIdConfig, Name, ProviderId};
 use jp_config::{
     PartialAppConfig,
     assignment::{AssignKeyValue as _, KvAssignment},
+    meta::UnknownFieldAction,
     plugins::command::{CommandPluginConfig, RunPolicy},
     types::map::MergeableMap,
     unknown::Source,
@@ -1374,6 +1375,50 @@ fn a_reload_returns_the_unknown_keys_to_notify_about() {
         unsplit_tail: false,
         source: Source::File(path.into()),
     }]);
+}
+
+/// A plugin continuing a conversation is held to the host's
+/// `config.unknown_fields`, not to the copy the conversation stored when it was
+/// created.
+#[test]
+fn continuing_a_conversation_checks_request_cfg_against_the_host_settings() {
+    let tmp = tempdir().unwrap();
+    let fs = Arc::new(FsStorageBackend::new(&tmp.path().join(".jp")).unwrap());
+    let mut workspace = Workspace::in_memory(tmp.path()).with_backend(fs.clone());
+    workspace.load_conversation_index();
+
+    let id = make_id(1000);
+    let mut stored = AppConfig::new_test();
+    stored.config.unknown_fields.default = UnknownFieldAction::Ignore;
+    workspace.create_conversation_with_id(id, Conversation::default(), stored.into());
+
+    let mut host = AppConfig::new_test();
+    host.config.unknown_fields.default = UnknownFieldAction::Reject;
+    let ctx = Ctx::new(
+        crate::bootstrap::ExecutionContext::for_workspace(&workspace),
+        workspace,
+        Some(fs),
+        tokio::runtime::Runtime::new().unwrap(),
+        Globals::default(),
+        host,
+        None,
+        Printer::sink(),
+        Arc::new(ManualClock::default()),
+    );
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let LockResult::Acquired(lock) = ctx.workspace.lock_conversation(handle, None).unwrap() else {
+        panic!("the conversation starts unlocked");
+    };
+
+    let error = conversation_config(&ctx, &lock, &["assistant.nmae=typo".to_owned()]).unwrap_err();
+
+    assert_eq!(
+        error,
+        "Configuration error: unknown configuration fields:\n- `assistant.nmae` in a `--cfg` \
+         argument\nFix or remove them. To load a configuration that needs them, give each one an \
+         entry in `config.unknown_fields.overrides` set to `notify` or `ignore`."
+    );
 }
 
 /// A key the settings reject fails the reload, so the host keeps the last
