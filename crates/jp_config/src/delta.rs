@@ -48,13 +48,10 @@ pub trait PartialConfigDelta: PartialConfig {
 ///
 /// Each field applies only while configuration layers are loaded: `extends` is
 /// resolved into the merged partial, `inherit` stops parent-directory merging,
-/// `loader` controls how its declaring entry loads ([RFD 038]), and `config`
-/// controls unknown-key handling for the current run.
-/// [`PartialConfigDelta::delta`] zeroes all four so they are never persisted in
-/// conversation streams.
-///
-/// [RFD 038]: https://jp.computer/rfd/038
-pub const LOAD_TIME_ONLY: &[&str] = &["extends", "inherit", "loader", "config"];
+/// and `config` controls unknown-key handling for the current run.
+/// [`PartialConfigDelta::delta`] zeroes all three so they are never persisted
+/// in conversation streams.
+pub const LOAD_TIME_ONLY: &[&str] = &["extends", "inherit", "config"];
 
 /// Join a field name onto its parent's dotted path.
 #[must_use]

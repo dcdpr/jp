@@ -1101,12 +1101,9 @@ fn fields_descends_into_optional_nested_configs() {
 
 #[test]
 fn test_ensure_no_missing_assignments() {
-    // Some fields cannot be assigned via CLI.
-    //
-    // `loader.reset` is load-time metadata steering how the declaring file is
-    // loaded ([RFD 038]): it counts only in a file's own `[loader]` section
-    // and never becomes part of the resolved application config.
-    let skip_fields = ["extends", "loader.reset"];
+    // `extends` describes the file declaring it, so it cannot be assigned via
+    // CLI.
+    let skip_fields = ["extends"];
 
     for field in AppConfig::fields() {
         if skip_fields.contains(&field.as_str()) {
@@ -1140,8 +1137,8 @@ fn test_ensure_no_missing_assignments() {
     }
 }
 
-/// `extends` and `loader` are file-only and fail assignment outright rather
-/// than being recorded as unknown keys.
+/// `extends` is file-only and fails assignment outright rather than being
+/// recorded as an unknown key.
 #[test]
 fn assigning_a_key_only_a_file_can_set_is_an_error() {
     for (kv, expected) in [
@@ -1150,20 +1147,12 @@ fn assigning_a_key_only_a_file_can_set_is_an_error() {
             "extends: can only be set in a config file",
         ),
         (
-            KvAssignment::try_from_cli("loader.reset", "none").unwrap(),
-            "loader.reset: can only be set in a config file",
-        ),
-        (
             KvAssignment::try_from_env("extends", "other.toml").unwrap(),
             "extends: can only be set in a config file",
         ),
         (
-            KvAssignment::try_from_env("loader_reset", "none").unwrap(),
-            "loader_reset: can only be set in a config file",
-        ),
-        (
-            KvAssignment::root_json(serde_json::json!({ "loader": { "reset": "none" } })),
-            "loader: can only be set in a config file",
+            KvAssignment::root_json(serde_json::json!({ "extends": ["other.toml"] })),
+            "extends: can only be set in a config file",
         ),
     ] {
         let mut partial = PartialAppConfig::empty();
