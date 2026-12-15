@@ -7737,10 +7737,11 @@ async fn a_tool_prompt_hides_the_window_and_restores_it() {
             "the prompt must have opened for this test to mean anything"
         );
 
-        // The last thing on the wire when the widget took over is an erase,
-        // not a region frame: the rows are gone before it draws.
+        // The last output before the prompt widget takes over is an erase of
+        // both rows, not a region frame, so the rows are cleared before the
+        // widget draws.
         assert!(
-            seen.ends_with("\r\x1b[K"),
+            seen.ends_with("\x1b[?25l\r\x1b[K\x1b[1A\r\x1b[K\x1b[?25h"),
             "the window must be erased before the prompt draws, got {:?}",
             seen.rsplit('\n').next().unwrap_or(&seen)
         );

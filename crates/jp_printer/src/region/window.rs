@@ -12,15 +12,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jp_term::{sanitize::visible_sgr, width::display_width};
+use jp_term::width::display_width;
 use parking_lot::Mutex;
 
-use super::{RegionCommand, RegionRef, escape_end};
+use super::{RegionCommand, RegionRef, text::filter_line};
 use crate::reveal::Reveal;
-
-/// SGR reset, appended to a filtered line that left an attribute open so child
-/// styling cannot bleed into the region's own rows.
-const SGR_RESET: &str = "\x1b[0m";
 
 /// Lines a region's window buffer holds before evicting its oldest.
 ///
@@ -185,46 +181,4 @@ impl WindowLine {
 
         usize::try_from(elapsed.as_nanos() / self.delay.as_nanos()).unwrap_or(usize::MAX)
     }
-}
-
-/// Reduce a pushed line to styling, dropping everything that could move the
-/// cursor or repaint the screen.
-///
-/// Region content comes from a child process JP did not write, so only SGR
-/// survives: colours, bold, italic, underline.
-/// Conceal (`SGR 8`) is dropped from the parameter list because text the reader
-/// cannot see has no place in a preview.
-/// Every other escape family (cursor movement, erasure, OSC, DCS) and every
-/// bare control byte goes, since a child emitting `\x1b[2J` would wipe the
-/// screen and one emitting cursor movement would corrupt the worker's own row
-/// accounting.
-///
-/// A line that leaves an attribute open is closed with a reset, so child
-/// styling cannot bleed into the rows below it.
-pub(super) fn filter_line(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut styled = false;
-    let mut rest = line;
-
-    while !rest.is_empty() {
-        let text_end = rest.find('\x1b').unwrap_or(rest.len());
-        if text_end > 0 {
-            out.extend(rest[..text_end].chars().filter(|c| !c.is_control()));
-            rest = &rest[text_end..];
-            continue;
-        }
-
-        let end = escape_end(rest);
-        if let Some(sgr) = visible_sgr(&rest[..end]) {
-            out.push_str(&sgr);
-            styled = true;
-        }
-        rest = &rest[end..];
-    }
-
-    if styled {
-        out.push_str(SGR_RESET);
-    }
-
-    out
 }
