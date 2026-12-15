@@ -7,6 +7,17 @@
 - **Summary**: Adds `NONE` and `WORKSPACE` reset keywords to `--cfg`, an
   entry-level `loader.reset` setting, and `ConfigDelta::Reset` events.
 
+> **Note:** `loader.reset` was removed after this RFD was implemented.
+> A file loaded with `--cfg` no longer resets the configuration loaded before
+> it, and a leftover `[loader]` section is reported as an unknown configuration
+> key.
+> `NONE`, `WORKSPACE`, and `ConfigDelta::Reset` remain as described here, and
+> resets that `loader.reset` already recorded in a conversation still replay.
+> To run with one file's configuration alone, name it by its path after `NONE`:
+> `jp query --cfg NONE --cfg ./minimal.toml`.
+> The reasons are recorded in the revision of draft D35 (Extends Overrides and
+> Loader Namespace).
+
 ## Summary
 
 This RFD adds two reserved uppercase reset keywords (`NONE` and `WORKSPACE`) to
