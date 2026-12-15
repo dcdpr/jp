@@ -71,6 +71,20 @@ fn test_wrap_multiple_lines() {
 }
 
 #[test]
+fn test_wrap_keeps_a_space_that_opens_the_content() {
+    // A space at the start of the content is part of it, such as the pad of
+    // inline code; a space at a break is not, and is dropped.
+    let lines = wrap_to_visual_width("\x1b[48;5;1m ab \x1b[49m cd", 4);
+    assert_eq!(lines, vec!["\x1b[48;5;1m ab \x1b[49m", "cd"]);
+}
+
+#[test]
+fn test_wrap_drops_an_opening_space_the_first_word_does_not_fit_beside() {
+    let lines = wrap_to_visual_width(" abcd ef", 4);
+    assert_eq!(lines, vec!["abcd", "ef"]);
+}
+
+#[test]
 fn test_wrap_hard_break() {
     let lines = wrap_to_visual_width("abcdefghij", 4);
     assert_eq!(lines, vec!["abcd", "efgh", "ij"]);

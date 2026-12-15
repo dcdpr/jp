@@ -1150,6 +1150,102 @@ fn strikethrough_after_a_table_in_a_list_item_leaves_the_indent_plain() {
 }
 
 #[test]
+fn inline_code_pads_in_a_link_label_are_neither_underlined_nor_linked() {
+    // The pads stand in for the backticks, which are drawn without the
+    // label's underline. They keep the code background, but only the code
+    // itself is clickable.
+    let rendered = render_linked(
+        Hyperlinks::HideUrl,
+        60,
+        "see [`pull_request`](https://e.example) now",
+    );
+
+    assert_eq!(
+        rendered,
+        format!(
+            concat!(
+                "see \x1b[4m\x1b[38;5;4m{CODE_FG}{CODE_BG}\x1b[24m \x1b[4m",
+                "\x1b]8;;https://e.example\x07pull_request\x1b]8;;\x07",
+                "\x1b[24m \x1b[4m\x1b[38;5;4m\x1b[49m\x1b[24m\x1b[39m now\n",
+            ),
+            CODE_FG = CODE_FG,
+            CODE_BG = CODE_BG,
+        )
+    );
+}
+
+#[test]
+fn inline_code_pads_in_strikethrough_are_not_struck() {
+    assert_eq!(
+        render("~~`x`~~"),
+        format!("{CODE_FG}{CODE_BG} \x1b[9mx\x1b[29m \x1b[9m\x1b[39m\x1b[49m\x1b[29m\n")
+    );
+}
+
+#[test]
+fn a_wrapped_table_cell_keeps_the_pad_that_opens_it() {
+    let rendered = render_linked(
+        Hyperlinks::ShowUrl,
+        60,
+        "| E |\n|---|\n| [`pull_request`](https://e.example/a-long-enough-path-to-wrap) |\n",
+    );
+
+    assert_eq!(
+        link_markers(&rendered),
+        concat!(
+            "┌──────────────────────────────────────────┐\n",
+            "│ E                                        │\n",
+            "├──────────────────────────────────────────┤\n",
+            "│  {link:https://e.example/a-long-enough-path-to-wrap}pull_request{/link}                            │\n",
+            "│ (https://e.example/a-long-enough-path-to │\n",
+            "│ -wrap)                                   │\n",
+            "└──────────────────────────────────────────┘\n",
+        )
+    );
+}
+
+#[test]
+fn a_table_opening_a_blockquote_starts_on_the_marker_line() {
+    let bar = format!("{QUOTE_FG}{DIM}\x1b[39m│ {UNDIM}{QUOTE_FG}");
+
+    assert_eq!(
+        render("> | a | b |\n> |---|---|\n> | c | d |\n"),
+        format!(
+            concat!(
+                "{bar}{DIM}┌─────┬─────┐{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM} \x1b[1mb\x1b[22m   \
+                 {DIM}│{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}├─────┼─────┤{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}│{UNDIM} c   {DIM}│{UNDIM} d   {DIM}│{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}└─────┴─────┘{UNDIM}\x1b[0m\n",
+            ),
+            bar = bar,
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+#[test]
+fn a_rule_opening_a_blockquote_starts_on_the_marker_line() {
+    let rendered = Formatter::with_width(8)
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal("> ---\n")
+        .unwrap();
+
+    assert_eq!(visible_text(&rendered), "│ ──────\n");
+}
+
+#[test]
+fn a_fenced_code_block_opening_a_blockquote_starts_on_the_marker_line() {
+    let rendered = Formatter::new()
+        .format_terminal("> ```\n> x\n> ```\n")
+        .unwrap();
+
+    assert_eq!(visible_text(&rendered), "> ```\n> x\n> ```\n");
+}
+
+#[test]
 fn a_table_in_a_list_item_styles_its_rows_after_the_indent() {
     // The table's own escapes style its rows: none of them reaches the line
     // before the table, the blank line, or the item's indent.

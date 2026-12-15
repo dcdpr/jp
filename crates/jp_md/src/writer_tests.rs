@@ -409,6 +409,33 @@ fn a_column_fill_pads_every_wrapped_line() {
 }
 
 #[test]
+fn raw_output_after_a_blank_line_request_starts_after_a_blank_line() {
+    let mut buf = String::new();
+    let mut w = TerminalWriter::new(&mut buf, 20, None, 0);
+
+    w.output("a", true).unwrap();
+    w.breaks.blankline();
+    w.write_raw("code\n", None).unwrap();
+    w.finish().unwrap();
+
+    assert_eq!(buf, "a\n\ncode\n");
+}
+
+#[test]
+fn raw_output_in_a_tight_list_item_starts_on_the_next_line() {
+    let mut buf = String::new();
+    let mut w = TerminalWriter::new(&mut buf, 20, None, 0);
+
+    w.breaks.in_tight_list_item = true;
+    w.output("a", true).unwrap();
+    w.breaks.blankline();
+    w.write_raw("code\n", None).unwrap();
+    w.finish().unwrap();
+
+    assert_eq!(buf, "a\ncode\n");
+}
+
+#[test]
 fn raw_output_flushes_the_pending_line_first() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 20, None, 0);

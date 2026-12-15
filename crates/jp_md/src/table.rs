@@ -767,9 +767,12 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
             flush_word(&mut lines, &mut current, &mut state, &word, max_width);
             word.clear();
 
-            // Add space separator if room remains on the line.
+            // Add space separator if room remains on the line. A space before
+            // any visible text of the first line is content, such as the pad
+            // of inline code; one at the start of a later line is a break.
             let vw = ansi::visual_width(&current);
-            if vw > 0 && vw < max_width {
+            let opens_content = vw == 0 && lines.is_empty();
+            if (vw > 0 || opens_content) && vw < max_width {
                 current.push(' ');
             } else if vw >= max_width {
                 // Line is full — break before the space.
@@ -828,11 +831,13 @@ fn flush_word(
 
     // Case 2: doesn't fit, but the word fits on a fresh line.
     if word_vw <= max_width {
-        // Trim trailing space from the current line.
+        // Trim trailing space from the current line. A line left with no
+        // visible text, such as one that held only a leading space, is not
+        // ended.
         if current.ends_with(' ') {
             current.pop();
         }
-        if current_vw > 0 {
+        if ansi::visual_width(current) > 0 {
             finalize_line(lines, current, state);
             *current = state.restore_sequence();
         }
@@ -842,10 +847,10 @@ fn flush_word(
     }
 
     // Case 3: single word exceeds max_width — hard-break it.
-    if current_vw > 0 {
-        if current.ends_with(' ') {
-            current.pop();
-        }
+    if current.ends_with(' ') {
+        current.pop();
+    }
+    if ansi::visual_width(current) > 0 {
         finalize_line(lines, current, state);
         *current = state.restore_sequence();
     }

@@ -352,7 +352,7 @@ impl<'w> TerminalWriter<'w> {
     /// Pending line breaks and the current line's prefix are emitted before
     /// each escape sequence so escapes do not bleed onto the preceding line or
     /// the prefix.
-    pub(crate) fn write_styled(&mut self, s: &str) -> fmt::Result {
+    pub(crate) fn write_with_escapes(&mut self, s: &str) -> fmt::Result {
         for segment in ansi::segments(s) {
             match segment {
                 Segment::Text(text) => self.output(text, false)?,
@@ -825,6 +825,26 @@ impl OpenLink {
         let end = self.suspend();
         self.start = uri.map(osc::hyperlink_start);
         end
+    }
+
+    /// Close the active hyperlink until [`resume`], so the text written in
+    /// between is not part of it.
+    ///
+    /// Returns the hyperlink to pass to [`resume`], and [`HYPERLINK_END`] if
+    /// the hyperlink was open on the current line, or `""` otherwise.
+    ///
+    /// [`resume`]: Self::resume
+    pub(crate) fn pause(&mut self) -> (Option<String>, &'static str) {
+        let end = self.suspend();
+        (self.start.take(), end)
+    }
+
+    /// Make `link`, as returned by [`pause`], the active hyperlink again from
+    /// the next visible character.
+    ///
+    /// [`pause`]: Self::pause
+    pub(crate) fn resume(&mut self, link: Option<String>) {
+        self.start = link;
     }
 
     /// Return the escape sequence to emit before a line break (`line_break =
