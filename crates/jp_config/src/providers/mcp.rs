@@ -13,9 +13,9 @@ use crate::{
     },
     delta::{
         PartialConfigDelta, delta_opt, delta_opt_at, delta_opt_mergeable_vec, delta_opt_partial,
-        delta_opt_partial_at, path,
+        delta_opt_partial_at, delta_opt_replacing_vec, path,
     },
-    internal::merge::ordered_vec_with_strategy,
+    internal::merge::{ordered_vec_with_strategy, replacing_vec_with_strategy},
     partial::{ToPartial, partial_opt, partial_opt_config, partial_opts},
     types::{
         duration::{DurationUnit, deserialize_secs, duration_input_shapes},
@@ -98,7 +98,7 @@ impl PartialConfigDelta for PartialMcpProviderConfig {
         match (self, next) {
             (Self::Stdio(prev), Self::Stdio(next)) => Self::Stdio(PartialStdioConfig {
                 command: delta_opt(prev.command.as_ref(), next.command),
-                arguments: delta_opt_mergeable_vec(prev.arguments.as_ref(), next.arguments),
+                arguments: delta_opt_replacing_vec(prev.arguments.as_ref(), next.arguments),
                 variables: delta_opt_mergeable_vec(prev.variables.as_ref(), next.variables),
                 checksum: delta_opt_partial(prev.checksum.as_ref(), next.checksum),
                 optional: delta_opt(prev.optional.as_ref(), next.optional),
@@ -119,7 +119,7 @@ impl PartialConfigDelta for PartialMcpProviderConfig {
                 command: delta_opt(prev.command.as_ref(), next.command),
                 // `arguments` and `variables` state `replace` themselves, so a
                 // dropped element travels in the value.
-                arguments: delta_opt_mergeable_vec(prev.arguments.as_ref(), next.arguments),
+                arguments: delta_opt_replacing_vec(prev.arguments.as_ref(), next.arguments),
                 variables: delta_opt_mergeable_vec(prev.variables.as_ref(), next.variables),
                 checksum: delta_opt_partial_at(
                     &path(prefix, "checksum"),
@@ -186,16 +186,19 @@ pub struct StdioConfig {
 
     /// The arguments to pass to the command.
     ///
-    /// Appends to the list from any earlier layer.
-    /// Set a strategy to override that:
+    /// Replaces the list from any earlier layer, so a layer that changes
+    /// `command` never inherits arguments written for another command.
+    /// Set a strategy to add to the earlier list instead:
     ///
     /// ```toml
-    /// arguments = { value = ["serve"], strategy = "replace" }
+    /// arguments = { value = ["--verbose"], strategy = "append" }
     /// ```
+    ///
+    /// `prepend` puts the new arguments first.
     #[setting(
         default,
         partial_via = MergeableVec::<String>,
-        merge = ordered_vec_with_strategy,
+        merge = replacing_vec_with_strategy,
     )]
     pub arguments: Vec<String>,
 
@@ -205,8 +208,12 @@ pub struct StdioConfig {
     /// You can use this to add additional environment variables, or override
     /// existing ones.
     ///
-    /// Appends to the list from any earlier layer, and accepts a `strategy` the
-    /// same way `arguments` does.
+    /// Appends to the list from any earlier layer.
+    /// Set `strategy = "replace"` or `"prepend"` to change that:
+    ///
+    /// ```toml
+    /// variables = { value = ["RUST_LOG=debug"], strategy = "replace" }
+    /// ```
     #[setting(
         default,
         partial_via = MergeableVec::<String>,
@@ -253,7 +260,7 @@ impl AssignKeyValue for PartialStdioConfig {
             "" => kv.try_merge_object(self)?,
             "command" => self.command = kv.try_some_from_str()?,
             _ if kv.p("arguments") => {
-                kv.try_some_mergeable_strings(&mut self.arguments, ordered_vec_with_strategy)?;
+                kv.try_some_mergeable_strings(&mut self.arguments, replacing_vec_with_strategy)?;
             }
             _ if kv.p("variables") => {
                 kv.try_some_mergeable_strings(&mut self.variables, ordered_vec_with_strategy)?;

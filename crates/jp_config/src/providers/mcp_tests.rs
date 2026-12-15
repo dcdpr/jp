@@ -62,35 +62,173 @@ fn assign_startup_timeout_via_cli() {
 }
 
 #[test]
-fn arguments_and_variables_append_across_layers() {
-    use schematic::PartialConfig as _;
-
-    // Both fields append a later layer onto the earlier one, and keep
-    // duplicates while doing it, so the merged value carries `dedup = false`.
+fn variables_append_across_layers() {
+    // A later layer's variables append onto the earlier one's, and duplicates
+    // are kept, so the merged value carries `dedup = false`.
     let mut base = PartialStdioConfig {
-        arguments: Some(vec!["serve".to_owned()].into()),
         variables: Some(vec!["HOME".to_owned()].into()),
         ..Default::default()
     };
     let overlay = PartialStdioConfig {
-        arguments: Some(vec!["--verbose".to_owned()].into()),
         variables: Some(vec!["PATH".to_owned()].into()),
         ..Default::default()
     };
 
     base.merge(&(), overlay).unwrap();
 
-    let ordered = |values: &[&str]| {
+    assert_eq!(
+        base.variables,
         Some(MergeableVec::Merged(MergedVec {
-            value: values.iter().map(|v| (*v).to_owned()).collect(),
+            value: vec!["HOME".to_owned(), "PATH".to_owned()],
             strategy: None,
             dedup: Some(false),
             discard_when_merged: false,
         }))
-    };
+    );
+}
 
-    assert_eq!(base.arguments, ordered(&["serve", "--verbose"]));
-    assert_eq!(base.variables, ordered(&["HOME", "PATH"]));
+/// Merge `overlay` onto `base`, both written as a stdio server's TOML.
+fn merge_stdio(base: &str, overlay: &str) -> PartialStdioConfig {
+    let mut merged: PartialStdioConfig = toml::from_str(base).unwrap();
+    merged.merge(&(), toml::from_str(overlay).unwrap()).unwrap();
+    merged
+}
+
+/// A layer that points the server at another command brings that command's
+/// arguments, rather than adding to the ones written for the earlier command.
+#[test]
+fn a_later_layer_replaces_the_arguments() {
+    let merged = merge_stdio(
+        r#"
+            command = "sh"
+            arguments = ["-c", "exec bookworm mcp"]
+        "#,
+        r#"
+            command = "bookworm"
+            arguments = ["mcp"]
+        "#,
+    );
+
+    assert_eq!(merged.command, Some("bookworm".into()));
+    assert_eq!(merged.arguments.as_deref(), Some(&vec!["mcp".to_owned()]));
+}
+
+#[test]
+fn an_empty_argument_list_clears_the_earlier_layer() {
+    let merged = merge_stdio(r#"arguments = ["serve"]"#, "arguments = []");
+
+    assert_eq!(merged.arguments.as_deref(), Some(&vec![]));
+}
+
+#[test]
+fn a_layer_that_omits_the_arguments_keeps_the_earlier_ones() {
+    let merged = merge_stdio(r#"arguments = ["serve"]"#, "optional = true");
+
+    assert_eq!(merged.arguments.as_deref(), Some(&vec!["serve".to_owned()]));
+}
+
+#[test]
+fn an_append_strategy_extends_the_earlier_arguments() {
+    let merged = merge_stdio(
+        r#"arguments = ["serve", "--flag", "x"]"#,
+        r#"arguments = { value = ["--flag", "y"], strategy = "append" }"#,
+    );
+
+    // Repetition is part of a command line, so the second `--flag` stays.
+    assert_eq!(
+        merged.arguments.as_deref(),
+        Some(&vec![
+            "serve".to_owned(),
+            "--flag".to_owned(),
+            "x".to_owned(),
+            "--flag".to_owned(),
+            "y".to_owned(),
+        ])
+    );
+}
+
+#[test]
+fn a_prepend_strategy_puts_arguments_before_the_earlier_ones() {
+    let merged = merge_stdio(
+        r#"arguments = ["serve"]"#,
+        r#"arguments = { value = ["--verbose"], strategy = "prepend" }"#,
+    );
+
+    assert_eq!(
+        merged.arguments.as_deref(),
+        Some(&vec!["--verbose".to_owned(), "serve".to_owned()])
+    );
+}
+
+/// Folding the delta between two argument lists onto the first reproduces the
+/// second.
+fn assert_argument_delta_folds_back(before: &[&str], after: &[&str]) {
+    let stdio = |arguments: &[&str]| PartialStdioConfig {
+        command: Some("serve".into()),
+        arguments: Some(
+            arguments
+                .iter()
+                .map(|a| (*a).to_owned())
+                .collect::<Vec<_>>()
+                .into(),
+        ),
+        ..Default::default()
+    };
+    let prev = PartialMcpProviderConfig::Stdio(stdio(before));
+    let next = PartialMcpProviderConfig::Stdio(stdio(after));
+
+    let mut unsets = vec![];
+    for delta in [
+        prev.delta(next.clone()),
+        prev.delta_with_unsets(next, "providers.mcp.x", &mut unsets),
+    ] {
+        let PartialMcpProviderConfig::Stdio(mut folded) = prev.clone() else {
+            unreachable!()
+        };
+        let PartialMcpProviderConfig::Stdio(delta) = delta else {
+            panic!("the transport did not change: {delta:?}");
+        };
+        folded.merge(&(), delta).unwrap();
+
+        assert_eq!(
+            folded.arguments.as_deref().cloned().unwrap_or_default(),
+            after.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>(),
+            "{before:?} -> {after:?}"
+        );
+    }
+    assert_eq!(unsets, Vec::<String>::new());
+}
+
+#[test]
+fn an_appended_argument_delta_folds_back() {
+    assert_argument_delta_folds_back(&["--a"], &["--a", "--b"]);
+}
+
+#[test]
+fn a_removed_argument_delta_folds_back() {
+    assert_argument_delta_folds_back(&["--a", "--b"], &["--a"]);
+}
+
+#[test]
+fn a_repeated_argument_delta_folds_back() {
+    assert_argument_delta_folds_back(&["--flag", "x"], &["--flag", "x", "--flag", "y"]);
+}
+
+#[test]
+fn an_unchanged_argument_list_has_no_delta() {
+    let stdio = PartialStdioConfig {
+        command: Some("serve".into()),
+        arguments: Some(vec!["--a".to_owned()].into()),
+        ..Default::default()
+    };
+    let prev = PartialMcpProviderConfig::Stdio(stdio.clone());
+
+    let delta = prev.delta(PartialMcpProviderConfig::Stdio(stdio));
+
+    assert_eq!(
+        delta,
+        PartialMcpProviderConfig::Stdio(PartialStdioConfig::default())
+    );
 }
 
 #[test]

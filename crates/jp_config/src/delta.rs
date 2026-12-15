@@ -163,6 +163,30 @@ pub fn delta_opt_mergeable_vec<T: Clone + PartialEq>(
     (!delta.is_empty()).then_some(delta)
 }
 
+/// Calculate the delta between two optional lists that merge by replacement.
+///
+/// An absent `next`, or one holding the same elements as `prev`, is no change.
+/// Any other `next` is carried whole with the `replace` strategy: such a list
+/// has no appending form a delta could use, and stating the strategy keeps the
+/// fold correct whatever strategy `next` arrived with.
+pub fn delta_opt_replacing_vec<T: Clone + PartialEq>(
+    prev: Option<&MergeableVec<T>>,
+    next: Option<MergeableVec<T>>,
+) -> Option<MergeableVec<T>> {
+    let next = next?;
+    let unchanged = prev.map_or(next.is_empty(), |prev| prev[..] == next[..]);
+    if unchanged {
+        return None;
+    }
+
+    Some(MergeableVec::Merged(MergedVec {
+        value: next.into_vec(),
+        strategy: Some(MergedVecStrategy::Replace),
+        dedup: None,
+        discard_when_merged: false,
+    }))
+}
+
 /// Delta for an optional nested partial, reporting the fields it cannot reach.
 ///
 /// Mirrors [`delta_opt_partial`], descending with `path` as the nested value's

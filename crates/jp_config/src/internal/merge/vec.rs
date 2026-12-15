@@ -131,6 +131,37 @@ where
     vec_with_strategy(prev, next, context)
 }
 
+/// Merge two lists whose elements only mean something together, such as a
+/// command line.
+///
+/// A later list replaces the earlier one unless it states another strategy, so
+/// two layers never combine into a list neither of them wrote.
+/// An empty later list replaces too.
+/// Duplicates survive, as in [`ordered_vec_with_strategy`].
+pub fn replacing_vec_with_strategy<T>(
+    prev: MergeableVec<T>,
+    next: MergeableVec<T>,
+    context: &(),
+) -> MergeResult<MergeableVec<T>>
+where
+    T: Clone + PartialEq + Serialize + DeserializeOwned + Schematic,
+{
+    let next = match next {
+        MergeableVec::Vec(value) => MergeableVec::Merged(MergedVec {
+            value,
+            strategy: Some(MergedVecStrategy::Replace),
+            dedup: None,
+            discard_when_merged: false,
+        }),
+        MergeableVec::Merged(mut merged) => {
+            merged.strategy.get_or_insert(MergedVecStrategy::Replace);
+            MergeableVec::Merged(merged)
+        }
+    };
+
+    ordered_vec_with_strategy(prev, next, context)
+}
+
 /// Normalization for partial list items before merge deduplication.
 ///
 /// A partial field left `None` and the same field set to `Some(default)`
