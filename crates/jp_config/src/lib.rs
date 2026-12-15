@@ -237,23 +237,15 @@ impl AssignKeyValue for PartialAppConfig {
         match kv.key_string().as_str() {
             // Root-level JSON object: merge each top-level key individually.
             "" => return kv.try_merge_object(self, unknown),
-            "inherit" => self.inherit = kv.try_some_bool()?,
-            _ if kv.p("config_load_paths") => {
-                let parser = |kv: KvAssignment| match kv.value.clone().into_value() {
-                    Value::String(v) => Ok(RelativePathBuf::from(v)),
-                    _ => type_error(kv.key(), &kv.value, &["string"]).map_err(Into::into),
-                };
-
-                kv.try_some_mergeable_vec(
-                    &mut self.config_load_paths,
-                    parser,
-                    vec_with_strategy,
-                    unknown,
-                )?;
+            // Each describes the file that declares it, and is acted on while
+            // that file loads. An assignment has no file, so the value would be
+            // set where nothing reads it. `FileAssignment` takes them.
+            //
+            // `config_load_paths` before `config`: an environment variable
+            // delimits its key with `_`, so `config` is a prefix of that name.
+            _ if kv.p("extends") || kv.p("inherit") || kv.p("config_load_paths") => {
+                return file_only_key(&kv);
             }
-            // Checked after `config_load_paths` because environment keys use
-            // `_` as a delimiter, so `config` is also a prefix of
-            // `config_load_paths`.
             _ if kv.p("config") => self.config.assign(kv, unknown)?,
             _ if kv.p("assistant") => self.assistant.assign(kv, unknown)?,
             _ if kv.p("conversation") => self.conversation.assign(kv, unknown)?,
@@ -264,10 +256,54 @@ impl AssignKeyValue for PartialAppConfig {
             _ if kv.p("providers") => self.providers.assign(kv, unknown)?,
             _ if kv.p("plugins") => self.plugins.assign(kv, unknown)?,
             _ if kv.p("user") => self.user.assign(kv, unknown)?,
-            // `extends` applies to the declaring file at load time and cannot
-            // be set via key-value assignment.
-            _ if kv.p("extends") => return file_only_key(&kv),
             _ => return missing_key(&kv, unknown),
+        }
+
+        Ok(())
+    }
+}
+
+/// Append the keys an assignment written in `source` recorded as unknown.
+fn extend_unknown(unknown: &mut Vec<UnknownField>, keys: UnknownKeys, source: &Source) {
+    unknown.extend(
+        keys.into_iter()
+            .map(|key| UnknownField::from_key(key, source.clone())),
+    );
+}
+
+/// A configuration that is written to a config file.
+///
+/// A file can hold the keys that describe the file itself, which no other
+/// assignment may set: `extends`, `inherit`, and `config_load_paths`.
+/// Every other key is assigned as [`PartialAppConfig::assign`] does.
+struct FileAssignment<'a>(&'a mut PartialAppConfig);
+
+impl AssignKeyValue for FileAssignment<'_> {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
+        match kv.key_string().as_str() {
+            "" if kv.is_json_null() => return self.0.assign(kv, unknown),
+            "" => return kv.try_merge_object_keys(self, unknown),
+            _ if kv.p("extends") => {
+                kv.try_some_vec(&mut self.0.extends, |kv| match kv.value.into_value() {
+                    Value::String(path) => Ok(ExtendingRelativePath::from(path.as_str())),
+                    value => serde_json::from_value(value).map_err(Into::into),
+                })?;
+            }
+            "inherit" => self.0.inherit = kv.try_some_bool()?,
+            _ if kv.p("config_load_paths") => {
+                let parser = |kv: KvAssignment| match kv.value.clone().into_value() {
+                    Value::String(v) => Ok(RelativePathBuf::from(v)),
+                    _ => type_error(kv.key(), &kv.value, &["string"]).map_err(Into::into),
+                };
+
+                kv.try_some_mergeable_vec(
+                    &mut self.0.config_load_paths,
+                    parser,
+                    vec_with_strategy,
+                    unknown,
+                )?;
+            }
+            _ => return self.0.assign(kv, unknown),
         }
 
         Ok(())
@@ -835,7 +871,8 @@ impl PartialAppConfig {
     /// # Errors
     ///
     /// Returns an error if a value is invalid for its field, or if the
-    /// assignment targets `extends` (which can only be set in a config file).
+    /// assignment targets `extends`, `inherit`, or `config_load_paths` (which
+    /// can only be set in a config file).
     /// Fields assigned before the failing key retain their new values.
     pub fn assign_from(
         &mut self,
@@ -845,11 +882,31 @@ impl PartialAppConfig {
     ) -> Result<(), BoxedError> {
         let mut keys = UnknownKeys::default();
         self.assign(kv, &mut keys)?;
+        extend_unknown(unknown, keys, source);
 
-        unknown.extend(
-            keys.into_iter()
-                .map(|key| UnknownField::from_key(key, source.clone())),
-        );
+        Ok(())
+    }
+
+    /// Assign a key-value pair written in `source`, for writing to a config
+    /// file.
+    ///
+    /// The same as [`Self::assign_from`], except that the keys describing the
+    /// file itself, `extends`, `inherit`, and `config_load_paths`, are assigned
+    /// rather than refused.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a value is not valid for its field.
+    /// The fields assigned before the invalid one keep their new values.
+    pub fn assign_to_file(
+        &mut self,
+        kv: KvAssignment,
+        source: &Source,
+        unknown: &mut Vec<UnknownField>,
+    ) -> Result<(), BoxedError> {
+        let mut keys = UnknownKeys::default();
+        FileAssignment(self).assign(kv, &mut keys)?;
+        extend_unknown(unknown, keys, source);
 
         Ok(())
     }
@@ -868,7 +925,8 @@ impl PartialAppConfig {
     /// # Errors
     ///
     /// Returns an error if an environment variable's value is invalid for its
-    /// field, or if a variable targets the file-only key `extends`.
+    /// field, or if a variable targets a file-only key (`extends`, `inherit`,
+    /// or `config_load_paths`).
     pub fn from_envs(unknown: &mut Vec<UnknownField>) -> Result<Self, BoxedError> {
         let mut partial = Self::empty();
 
