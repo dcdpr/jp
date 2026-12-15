@@ -6,9 +6,6 @@ PartialAppConfig {
     inherit: None,
     config_load_paths: None,
     extends: None,
-    loader: PartialLoaderConfig {
-        reset: None,
-    },
     config: PartialMetaConfig {
         unknown_fields: PartialUnknownFieldsConfig {
             default: None,

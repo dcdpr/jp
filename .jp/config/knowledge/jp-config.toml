@@ -156,10 +156,10 @@ after the layers have merged.
 - **`assign_strict` is for a caller with no settings to apply.** It fails \
   on the first unknown key, which is what `PartialAppConfig::unset` and \
   tests want.
-- **`extends` and `loader` are file-only.** Both describe the file that \
-  declares them, so `PartialAppConfig::assign` fails on them with \
-  `file_only_key` instead of recording an unknown key, and no setting \
-  reduces `--cfg loader.reset=none` to a notice.
+- **`extends` is file-only.** It describes the file that declares it, so \
+  `PartialAppConfig::assign` fails on it with `file_only_key` instead of \
+  recording an unknown key, and no setting reduces `--cfg extends=...` to \
+  a notice.
 - **`[config]` is load-time-only.** It is listed in `LOAD_TIME_ONLY`, a \
   delta never carries it, `override_to_record` drops it, `jp config set \
   --id` refuses it, and `partial_with_conversation` and the plugin host's \

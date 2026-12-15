@@ -27,13 +27,11 @@ use jp_config::{
     FillDefaults as _, PartialAppConfig, PartialConfig as _, PartialConfigDelta as _,
     assignment::KvAssignment,
     fs::{load_partial, user_global_config_dir},
-    loader::PartialLoaderConfig,
     meta::PartialMetaConfig,
     unknown::{self, Source, UnknownField},
     util::{
         build, expand_braces, find_files_in_load_path, glob_files, is_glob_pattern, load_envs,
-        load_loader_directives, load_partial_at_path, load_partial_at_path_recursive,
-        load_partials_with_inheritance,
+        load_partial_at_path, load_partial_at_path_recursive, load_partials_with_inheritance,
     },
 };
 use jp_printer::Printer;
@@ -259,56 +257,25 @@ enum ResolvedCfgArg {
     /// A key=value assignment (e.g. `--cfg conversation.default_id=last`).
     KeyValue(KvAssignment),
 
-    /// One or more config entries loaded from a config file path.
+    /// One or more config files loaded from a config file path, each resolved
+    /// including its `extends` tree.
     ///
-    /// A single `--cfg` argument can resolve to multiple entries across search
+    /// A single `--cfg` argument can resolve to multiple files across search
     /// roots; they apply in root precedence order.
-    Partials(Vec<CfgEntry>),
+    Partials(Vec<PartialAppConfig>),
 
     /// A reset keyword (`NONE` or `WORKSPACE`).
     Reset(ConfigReset),
 }
 
-/// A config entry resolved from an explicit `--cfg` file argument.
-#[derive(Debug, Clone)]
-struct CfgEntry {
-    /// The entry declares `loader.reset = "none"` in its own `[loader]`
-    /// section.
-    ///
-    /// The declaration is read shallowly from the entry file itself —
-    /// `[loader]` in a file reached through `extends` is ignored ([RFD 038]).
-    ///
-    /// [RFD 038]: https://jp.computer/rfd/038
-    reset: bool,
-
-    /// The entry's partial, resolved including its `extends` tree.
-    partial: PartialAppConfig,
-}
-
-/// Load a `--cfg` file entry from `path`.
+/// Load a `--cfg` file entry from `path`, including its `extends` tree.
 ///
-/// Combines the fully-resolved partial (including the `extends` tree) with the
-/// loader directives read shallowly from the entry file's own `[loader]`
-/// section.
 /// Keys no field accepts are appended to `unknown`.
 fn load_cfg_entry<P: AsRef<Path>>(
     path: P,
     unknown: &mut Vec<UnknownField>,
-) -> Result<Option<CfgEntry>> {
-    let path = path.as_ref();
-    let Some(mut partial) = load_partial_at_path(path, unknown)? else {
-        return Ok(None);
-    };
-
-    let reset = load_loader_directives(path)?.reset.is_some();
-
-    // Loader metadata is load-time-only ([RFD 038]): its effect is captured
-    // in `reset`, and the section itself (which here may also carry values
-    // merged in from `extends`-reached files) must not travel past the
-    // pipeline into resolved or persisted state.
-    partial.loader = PartialLoaderConfig::default();
-
-    Ok(Some(CfgEntry { reset, partial }))
+) -> Result<Option<PartialAppConfig>> {
+    Ok(load_partial_at_path(path.as_ref(), unknown)?)
 }
 
 /// Resolve a `--cfg` path relative to the current directory.
@@ -376,17 +343,11 @@ impl ConfigPipeline {
         // `NONE` gate: skip implicit loading entirely and start from program
         // defaults (the empty partial; defaults are injected when the partial
         // is finalized into an `AppConfig`).
-        let mut base = if keywords.none {
+        let base = if keywords.none {
             PartialAppConfig::default()
         } else {
             load_base(&mut unknown)?
         };
-
-        // `[loader]` steers how an explicit `--cfg` entry is loaded; in
-        // implicitly-loaded config it has no effect, and it must not linger
-        // in the base state that `WORKSPACE` resets capture and new
-        // conversations persist ([RFD 038]).
-        base.loader = PartialLoaderConfig::default();
 
         let cfg_args = resolve_cfg_args(overrides, &base, workspace, fs, &mut unknown)?;
         Ok(Self {
@@ -480,16 +441,10 @@ impl ConfigPipeline {
     /// A reset discards everything accumulated before it, so only the last
     /// reset point in the directive stream is effective.
     ///
-    /// Reset points come from the `NONE`/`WORKSPACE` keywords and from file
-    /// entries declaring `loader.reset = "none"` — the latter is the
-    /// entry-local equivalent of `--cfg=NONE` immediately before the entry, so
-    /// it maps to a reset to program defaults ([RFD 038]).
+    /// Reset points come from the `NONE`/`WORKSPACE` keywords ([RFD 038]).
     pub fn config_reset(&self) -> Option<ConfigReset> {
         self.cfg_args.iter().rev().find_map(|arg| match arg {
             ResolvedCfgArg::Reset(reset) => Some(reset.clone()),
-            ResolvedCfgArg::Partials(entries) if entries.iter().any(|e| e.reset) => {
-                Some(ConfigReset::Defaults)
-            }
             _ => None,
         })
     }
@@ -755,7 +710,7 @@ fn resolve_cfg_path(
         return Ok((!entries.is_empty()).then_some(ResolvedCfgArg::Partials(entries)));
     }
 
-    let mut matches: Vec<CfgEntry> = Vec::new();
+    let mut matches: Vec<PartialAppConfig> = Vec::new();
     let mut searched: Vec<Utf8PathBuf> = Vec::new();
 
     for root in &config_search_roots(workspace, fs) {
@@ -835,14 +790,7 @@ fn apply_cfg_args(
             }
             ResolvedCfgArg::Partials(entries) => {
                 for entry in entries {
-                    if entry.reset {
-                        // Entry-local reset ([RFD 038]): equivalent to
-                        // `--cfg=NONE` immediately before this entry.
-                        // Discards the accumulated state — including earlier
-                        // entries resolved from the same argument.
-                        partial = PartialAppConfig::default();
-                    }
-                    partial = load_partial(partial, entry.partial.clone())?;
+                    partial = load_partial(partial, entry.clone())?;
                 }
             }
             ResolvedCfgArg::Reset(reset) => {
@@ -853,14 +801,6 @@ fn apply_cfg_args(
             }
         }
     }
-
-    // Defensive cleanup: loader metadata must not leak into resolved or
-    // persisted state ([RFD 038]). No route writes it here today —
-    // a `loader.*` assignment is refused (see
-    // `loader_assignment_is_rejected`), and file entries strip their own
-    // `[loader]` section at load time in `load_cfg_entry` — so this strip
-    // only guards future routes that forget to.
-    partial.loader = PartialLoaderConfig::default();
 
     Ok(partial)
 }

@@ -220,6 +220,10 @@ Rather than design that typed surface here, this RFD removes `cfg` from
 `PluginToHost::Query` (see [Phase 3](#phase-3-boundary-corrections)) until the
 typed form is designed.
 
+> **Note:** `loader.reset` has since been removed (see the note in [RFD 038]),
+> so a resolved entry no longer inserts a reset point.
+> The other two reasons still apply.
+
 Recording this inventory now makes the later crate extraction a mechanical move
 rather than a redesign.
 This RFD moves only the two capabilities listed in [Phase

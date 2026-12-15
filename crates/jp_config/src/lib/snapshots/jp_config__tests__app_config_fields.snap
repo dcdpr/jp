@@ -298,7 +298,6 @@ expression: "AppConfig::fields()"
     "plugins.command",
     "plugins.command.*.run",
     "plugins.command.*.shutdown_timeout_secs",
-    "loader.reset",
     "interrupt.escalation_cooldown_secs",
     "interrupt.tool_call.action",
     "interrupt.tool_call.compose_in_editor",

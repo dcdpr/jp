@@ -1130,8 +1130,8 @@ fn test_ensure_no_missing_assignments() {
     }
 }
 
-/// `extends` and `[loader]` describe the file that declares them, and are acted
-/// on while that file loads.
+/// `extends` describes the file that declares it, and is acted on while that
+/// file loads.
 /// An assignment has no file, so it fails outright: recording the key as
 /// unknown would let `config.unknown_fields` reduce the mistake to a notice.
 #[test]
@@ -1142,20 +1142,12 @@ fn assigning_a_key_only_a_file_can_set_is_an_error() {
             "extends: can only be set in a config file",
         ),
         (
-            KvAssignment::try_from_cli("loader.reset", "none").unwrap(),
-            "loader.reset: can only be set in a config file",
-        ),
-        (
             KvAssignment::try_from_env("extends", "other.toml").unwrap(),
             "extends: can only be set in a config file",
         ),
         (
-            KvAssignment::try_from_env("loader_reset", "none").unwrap(),
-            "loader_reset: can only be set in a config file",
-        ),
-        (
-            KvAssignment::root_json(serde_json::json!({ "loader": { "reset": "none" } })),
-            "loader: can only be set in a config file",
+            KvAssignment::root_json(serde_json::json!({ "extends": ["other.toml"] })),
+            "extends: can only be set in a config file",
         ),
     ] {
         let mut partial = PartialAppConfig::empty();

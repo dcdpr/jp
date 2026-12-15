@@ -44,7 +44,6 @@ mod fixtures;
 pub mod fs;
 pub(crate) mod internal;
 pub mod interrupt;
-pub mod loader;
 pub mod meta;
 pub mod model;
 mod partial;
@@ -86,7 +85,6 @@ use crate::{
     editor::{EditorConfig, PartialEditorConfig},
     internal::merge::vec_with_strategy,
     interrupt::{InterruptConfig, PartialInterruptConfig},
-    loader::{LoaderConfig, PartialLoaderConfig},
     meta::{MetaConfig, PartialMetaConfig},
     partial::partial_opt,
     plugins::{PartialPluginsConfig, PluginsConfig},
@@ -156,16 +154,6 @@ pub struct AppConfig {
     /// `config_load_paths`, which load only when requested with `--cfg`.
     #[setting(default = vec!["config.d/**/*".into()], merge = schematic::merge::preserve)]
     pub extends: Vec<ExtendingRelativePath>,
-
-    /// Loader directives for the config file declaring them.
-    ///
-    /// Interpreted while the declaring file is loaded, never part of the
-    /// resolved runtime configuration: the section is ignored when the file is
-    /// reached through `extends`, and is never persisted ([RFD 038]).
-    ///
-    /// [RFD 038]: https://jp.computer/rfd/038
-    #[setting(nested)]
-    pub loader: LoaderConfig,
 
     /// Settings for how JP reads its configuration.
     ///
@@ -275,12 +263,10 @@ impl AssignKeyValue for PartialAppConfig {
             _ if kv.p("providers") => self.providers.assign(kv, unknown)?,
             _ if kv.p("plugins") => self.plugins.assign(kv, unknown)?,
             _ if kv.p("user") => self.user.assign(kv, unknown)?,
-            // Both describe the file that declares them, and are acted on
-            // while that file loads ([RFD 038]). An assignment has no file, so
-            // the value would be set where nothing reads it.
-            //
-            // [RFD 038]: https://jp.computer/rfd/038
-            _ if kv.p("extends") || kv.p("loader") => return file_only_key(&kv),
+            // It describes the file that declares it, and is acted on while
+            // that file loads. An assignment has no file, so the value would be
+            // set where nothing reads it.
+            _ if kv.p("extends") => return file_only_key(&kv),
             _ => return missing_key(&kv, unknown),
         }
 
@@ -294,7 +280,6 @@ impl PartialConfigDelta for PartialAppConfig {
             // See `delta::LOAD_TIME_ONLY` for why these are dropped.
             extends: None,
             inherit: None,
-            loader: PartialLoaderConfig::default(),
             config: PartialMetaConfig::default(),
 
             config_load_paths: delta_opt_mergeable_vec(
@@ -319,7 +304,6 @@ impl PartialConfigDelta for PartialAppConfig {
             // See `delta::LOAD_TIME_ONLY`.
             extends: None,
             inherit: None,
-            loader: PartialLoaderConfig::default(),
             config: PartialMetaConfig::default(),
 
             config_load_paths: delta_opt_mergeable_vec(
@@ -374,7 +358,6 @@ impl FillDefaults for PartialAppConfig {
             inherit: self.inherit.or(defaults.inherit),
             config_load_paths: self.config_load_paths.or(defaults.config_load_paths),
             extends: self.extends.or(defaults.extends),
-            loader: self.loader.fill_from(defaults.loader),
             config: self.config.fill_from(defaults.config),
             assistant: self.assistant.fill_from(defaults.assistant),
             conversation: self.conversation.fill_from(defaults.conversation),
@@ -400,7 +383,6 @@ impl ToPartial for AppConfig {
                 defaults.config_load_paths,
             ),
             extends: partial_opt(&self.extends, defaults.extends),
-            loader: self.loader.to_partial(),
             config: self.config.to_partial(),
             assistant: self.assistant.to_partial(),
             conversation: self.conversation.to_partial(),
