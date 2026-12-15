@@ -471,6 +471,31 @@ fn a_task_waiting_behind_another_speeds_it_up() {
 }
 
 #[test]
+fn a_task_with_no_delay_still_speeds_up_the_one_ahead() {
+    // A code block at `code_delay = "0s"` behind a long table: it adds no
+    // typing time, but the table has to make way for it within
+    // `max_latency`. 50 characters at 40ms is 2s unbounded; the 1s limit sits
+    // far from both that and the expected ~100ms.
+    let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
+    printer.set_pacing(PacingLimits {
+        max_latency: Duration::from_millis(100),
+        max_block_duration: Duration::ZERO,
+    });
+
+    let start = Instant::now();
+    printer.print("x".repeat(50).typewriter(Duration::from_millis(40)));
+    printer.print("y".typewriter(Duration::ZERO));
+    printer.flush();
+    let elapsed = start.elapsed();
+
+    assert_eq!(*out.lock(), format!("{}y", "x".repeat(50)));
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "the first task must speed up for the one behind it, took {elapsed:?}"
+    );
+}
+
+#[test]
 fn a_task_with_nothing_behind_it_types_at_its_own_pace() {
     // Longer than `max_latency` at the nominal pace, but nothing waits behind
     // it and `max_block_duration` allows it, so it is not sped up.
@@ -485,9 +510,11 @@ fn a_task_with_nothing_behind_it_types_at_its_own_pace() {
     printer.flush();
     let elapsed = start.elapsed();
 
+    // The final batch can go out up to `SLEEP_GRANULARITY` early: characters
+    // due within it of the last wake are written together.
     assert_eq!(out.lock().len(), 20);
     assert!(
-        elapsed >= Duration::from_millis(95),
+        elapsed + SLEEP_GRANULARITY >= Duration::from_millis(100),
         "a lone task must type at its nominal 100ms, took {elapsed:?}"
     );
 }

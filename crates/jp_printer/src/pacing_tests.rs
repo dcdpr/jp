@@ -70,6 +70,16 @@ fn the_task_furthest_behind_sets_the_speed() {
 }
 
 #[test]
+fn limits_past_what_the_clock_can_represent_bound_nothing() {
+    let now = Instant::now();
+    let mut pacing = pacing(Duration::MAX, Duration::MAX);
+    let head = pacing.head(now, ms(1000));
+    pacing.enqueue(now, ms(240));
+
+    assert_eq!(pacing.speed(now, &head), 1.0);
+}
+
+#[test]
 fn a_task_queued_earlier_has_less_time_left_to_start() {
     let now = Instant::now();
     let mut pacing = pacing(ms(250), Duration::ZERO);

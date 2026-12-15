@@ -1,4 +1,7 @@
-use std::sync::{Arc, atomic::AtomicBool};
+use std::{
+    sync::{Arc, atomic::AtomicBool},
+    time::Duration,
+};
 
 use jp_config::{
     PartialAppConfig, ToPartial as _,
@@ -597,10 +600,11 @@ impl TurnCoordinator {
         self.view.flush();
     }
 
-    /// Whether the renderer has a status row claimed: the reasoning timer or
-    /// window, or the formatting indicator.
-    pub fn renderer_shows_status(&self) -> bool {
-        self.view.shows_status()
+    /// Whether the renderer has a status row claimed that tells the user the
+    /// response is still coming, shown within `within` of its claim: the
+    /// reasoning timer or window, or the formatting indicator.
+    pub fn renderer_shows_status(&self, within: Duration) -> bool {
+        self.view.shows_status(within)
     }
 
     /// Flush the renderer at a streaming-cycle boundary the same response

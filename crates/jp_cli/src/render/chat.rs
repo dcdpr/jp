@@ -360,12 +360,11 @@ impl ChatRenderer {
         self.update_formatting();
     }
 
-    /// Whether the renderer has a status row claimed: the reasoning timer or
-    /// window, or the formatting indicator.
-    ///
-    /// Either already tells the user the response is still coming.
-    pub fn shows_status(&self) -> bool {
-        self.reasoning_region.is_active() || self.formatting.is_active()
+    /// Whether the renderer has a status row claimed that tells the user the
+    /// response is still coming, shown within `within` of its claim: the
+    /// reasoning timer or window, or a formatting row with no longer a delay.
+    pub fn shows_status(&self, within: Duration) -> bool {
+        self.reasoning_region.is_active() || self.formatting.covers(within)
     }
 
     /// Show or release the formatting indicator for what the markdown buffer
@@ -859,6 +858,10 @@ impl ChatRenderer {
     /// Flush any complete markdown blocks in the buffer.
     fn flush_buffer_blocks(&mut self) {
         while let Some(raw_event) = self.buffer.next() {
+            // Output went out, so a block held after it is held from now: the
+            // formatting row starts over rather than carrying the old clock.
+            self.formatting.release();
+
             // Apply fixups (LLM quirk corrections) to the raw event.
             if let Some(event) = self.fixups.apply(raw_event) {
                 self.handle_event(event);

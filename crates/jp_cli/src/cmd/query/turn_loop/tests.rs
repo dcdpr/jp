@@ -5686,6 +5686,90 @@ async fn test_waiting_indicator_returns_when_the_stream_pauses_mid_response() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn test_waiting_indicator_returns_behind_a_slower_formatting_row() {
+    // A held table claims the formatting row, but one that waits out a longer
+    // delay than the waiting row would leave the screen blank while the stream
+    // stalls. The waiting row is claimed anyway, and shows first. The stall
+    // ends in a part-less flush, not text, so the only claim that can set the
+    // detail is the one made during the stall.
+
+    let test_result = Box::pin(timeout(Duration::from_secs(10), async {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        let storage = root.join(".jp");
+
+        let mut config = AppConfig::new_test();
+        config.style.streaming.progress.show = true;
+        config.style.streaming.progress.delay_secs = 0;
+        config.style.streaming.progress.interval_ms = 50;
+        config.style.streaming.formatting.delay_secs = 3600;
+
+        let fs = Arc::new(FsStorageBackend::new(&storage).expect("failed to create backend"));
+        let mut workspace = Workspace::in_memory(root).with_backend(fs.clone());
+
+        let lock = workspace
+            .create_and_lock_conversation(Conversation::default(), Arc::new(config.clone()), None)
+            .unwrap();
+
+        let provider: Arc<dyn DynProvider> =
+            Arc::new(PacedMockProvider::new(Duration::ZERO, vec![vec![
+                (
+                    Duration::ZERO,
+                    Ok(Event::message(0, "| a | b |\n| - | - |\n| 1 | 2 |\n")),
+                ),
+                (Duration::from_millis(300), Ok(Event::flush(0))),
+                (Duration::ZERO, Ok(Event::Finished(FinishReason::Completed))),
+            ]]));
+        let model = provider
+            .model_details(&"test-model".parse().unwrap())
+            .await
+            .unwrap();
+
+        let (printer, out, err) = Printer::memory(OutputFormat::TextPretty);
+        let printer = Arc::new(printer.with_terminal(TerminalCapability::interactive(Some(80))));
+        let router = detached_router();
+
+        run_turn_loop(
+            Arc::clone(&provider),
+            &model,
+            &config,
+            &router,
+            Utf8Path::new("/tmp"),
+            InvocationContext::default(),
+            false, // interactive
+            &[],
+            &lock,
+            ToolChoice::Auto,
+            &[],
+            printer.clone(),
+            Arc::new(MockPromptBackend::new()),
+            ToolCoordinator::new(config.conversation.tools.clone(), empty_executor_source()),
+            ChatRequest::from("Hello"),
+            PendingStreamTrim::default(),
+            router.turn_interrupt(),
+            TurnInterrupts::none(),
+        )
+        .await
+        .unwrap();
+
+        printer.flush();
+
+        let chrome = err.lock();
+        assert!(
+            chrome.contains("(waiting for more tokens)"),
+            "the waiting row should show while the formatting row waits.\nChrome:\n{chrome}"
+        );
+        assert!(!chrome.contains("Formatting"), "Chrome:\n{chrome}");
+        drop(chrome);
+        let output = strip_ansi_escapes::strip_str(&*out.lock());
+        assert!(output.contains("| 1   | 2   |"), "Output:\n{output}");
+    }))
+    .await;
+
+    assert!(test_result.is_ok(), "Test timed out");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn test_waiting_indicator_cleared_before_retry_notice() {
     // A stream error is about to write retry chrome, so the indicator must be
     // finished (line cleared) first. The keep-alive before the error also

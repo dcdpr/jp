@@ -988,11 +988,14 @@ async fn drive_turn(
                             // Each text chunk released the waiting indicator on
                             // its way in; claiming it again shows a provider that
                             // goes quiet mid-response. The reasoning timer or
-                            // window, and the formatting row, already show that
-                            // the response is still coming, and take precedence.
+                            // window, and a formatting row that shows no later
+                            // than this one would, already show that the response
+                            // is still coming, and take precedence.
                             if is_text
                                 && matches!(action, LoopAction::Continue)
-                                && !turn_coordinator.renderer_shows_status()
+                                && !turn_coordinator.renderer_shows_status(Duration::from_secs(
+                                    u64::from(cfg.style.streaming.progress.delay_secs),
+                                ))
                             {
                                 waiting = claim_waiting_region(&printer, &cfg.style.streaming);
                                 waiting.set_detail("waiting for more tokens");
