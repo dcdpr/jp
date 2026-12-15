@@ -792,6 +792,16 @@ impl KvAssignment {
             return Ok(());
         }
 
+        self.try_merge_object_keys(target, unknown)
+    }
+
+    /// Assign each top-level key of a JSON object to `target`, as
+    /// [`Self::try_merge_object`] does for a value that is not `null`.
+    pub(crate) fn try_merge_object_keys<T: AssignKeyValue>(
+        self,
+        target: &mut T,
+        unknown: &mut UnknownKeys,
+    ) -> AssignResult {
         let Self {
             key,
             value,

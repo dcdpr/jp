@@ -669,9 +669,15 @@ fn config_set_with_a_replace_file_replaces_a_conversations_attachments() {
     }
     let current = jp_config::util::build(stored).unwrap().to_partial();
 
-    let overrides =
-        build_partial_from_cfg_args(&[file], &PartialAppConfig::empty(), None, None, &mut vec![])
-            .unwrap();
+    let overrides = build_partial_from_cfg_args(
+        &[file],
+        &PartialAppConfig::empty(),
+        None,
+        None,
+        CfgTarget::File,
+        &mut vec![],
+    )
+    .unwrap();
     let (delta, unsets) = override_to_record(&current, overrides)
         .unwrap()
         .expect("replacing the list changes the config");
@@ -705,9 +711,15 @@ fn a_cfg_glob_loads_every_matching_file_in_alphabetical_order() {
         "#});
 
     let glob = KeyValueOrPath::Path(tmp.path().join("*.toml"));
-    let partial =
-        build_partial_from_cfg_args(&[glob], &PartialAppConfig::empty(), None, None, &mut vec![])
-            .unwrap();
+    let partial = build_partial_from_cfg_args(
+        &[glob],
+        &PartialAppConfig::empty(),
+        None,
+        None,
+        CfgTarget::File,
+        &mut vec![],
+    )
+    .unwrap();
 
     // Both files apply, and `run.toml` sorts after `copy.toml`, so its name
     // wins.
@@ -734,6 +746,7 @@ fn cfg_braces_load_each_alternative_in_written_order() {
         &PartialAppConfig::empty(),
         None,
         None,
+        CfgTarget::File,
         &mut vec![],
     )
     .unwrap();
@@ -754,6 +767,7 @@ fn cfg_braces_naming_a_missing_file_is_an_error() {
         &PartialAppConfig::empty(),
         None,
         None,
+        CfgTarget::File,
         &mut vec![],
     )
     .unwrap_err();
@@ -766,9 +780,15 @@ fn a_cfg_glob_matching_nothing_is_a_missing_file() {
     let tmp = camino_tempfile::tempdir().unwrap();
     let glob = KeyValueOrPath::Path(tmp.path().join("*.toml"));
 
-    let error =
-        build_partial_from_cfg_args(&[glob], &PartialAppConfig::empty(), None, None, &mut vec![])
-            .unwrap_err();
+    let error = build_partial_from_cfg_args(
+        &[glob],
+        &PartialAppConfig::empty(),
+        None,
+        None,
+        CfgTarget::File,
+        &mut vec![],
+    )
+    .unwrap_err();
 
     assert_matches!(error, Error::MissingConfigFile { .. });
 }
@@ -931,25 +951,39 @@ fn unknown_field(path: &str, source: Source) -> UnknownField {
     }
 }
 
-/// `extends` is a load-time setting of the file that declares it, not
-/// application config: only a file's own `extends` list is honored, while that
-/// file loads.
-/// A `--cfg` assignment naming it fails instead of leaking the value into the
+/// `extends`, `inherit`, and `config_load_paths` describe the file that
+/// declares them, not application config: only a file's own value is honored,
+/// while that file loads.
+/// A `--cfg` assignment naming one fails instead of leaking the value into the
 /// resolved partial, whatever `config.unknown_fields` says about a key JP does
 /// not know.
 #[test]
-fn extends_assignment_is_rejected() {
-    let expected = "CLI Config error: extends: can only be set in a config file";
-    let pipeline = pipeline_with(PartialAppConfig::empty(), &[
-        "config.unknown_fields.default=ignore",
-        "extends=other.toml",
-    ]);
+fn a_file_only_assignment_is_rejected() {
+    for (arg, expected) in [
+        (
+            "extends=other.toml",
+            "CLI Config error: extends: can only be set in a config file",
+        ),
+        (
+            "inherit=false",
+            "CLI Config error: inherit: can only be set in a config file",
+        ),
+        (
+            "config_load_paths=agents",
+            "CLI Config error: config_load_paths: can only be set in a config file",
+        ),
+    ] {
+        let pipeline = pipeline_with(PartialAppConfig::empty(), &[
+            "config.unknown_fields.default=ignore",
+            arg,
+        ]);
 
-    let error = pipeline.partial_without_conversation().unwrap_err();
-    assert_eq!(error.to_string(), expected);
+        let error = pipeline.partial_without_conversation().unwrap_err();
+        assert_eq!(error.to_string(), expected);
 
-    let error = pipeline.check_unknown_fields().unwrap_err();
-    assert_eq!(error.to_string(), expected);
+        let error = pipeline.check_unknown_fields().unwrap_err();
+        assert_eq!(error.to_string(), expected);
+    }
 }
 
 /// A pipeline over `base`, with each of `cfg` parsed as a `--cfg` argument.

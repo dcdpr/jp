@@ -12,6 +12,7 @@ use crate::{
         map::{MergedMap, MergedMapStrategy},
         vec::{MergedVec, MergedVecStrategy},
     },
+    unknown::Source,
 };
 
 /// Assign `key` with `value` as `--cfg` writes it, returning the path of each
@@ -1430,9 +1431,13 @@ fn a_list_strategy_in_a_root_object_combines_with_the_items_already_there() {
     config.config_load_paths = Some(vec![RelativePathBuf::from("a")].into());
 
     config
-        .assign_strict(KvAssignment::root_json(json!({
-            "config_load_paths": { "value": ["b"], "strategy": "append" }
-        })))
+        .assign_to_file(
+            KvAssignment::root_json(json!({
+                "config_load_paths": { "value": ["b"], "strategy": "append" }
+            })),
+            &Source::Cfg,
+            &mut vec![],
+        )
         .unwrap();
 
     assert_eq!(
@@ -1452,9 +1457,11 @@ fn a_list_in_a_root_object_replaces_the_list() {
     config.config_load_paths = Some(vec![RelativePathBuf::from("a")].into());
 
     config
-        .assign_strict(KvAssignment::root_json(
-            json!({ "config_load_paths": ["b"] }),
-        ))
+        .assign_to_file(
+            KvAssignment::root_json(json!({ "config_load_paths": ["b"] })),
+            &Source::Cfg,
+            &mut vec![],
+        )
         .unwrap();
 
     assert_eq!(
