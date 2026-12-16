@@ -38,7 +38,11 @@ The relay has these drawbacks:
   `link mentions` is unaffected: it only links descriptions written by owners,
   members, and collaborators, whose runs never wait for approval.
 - GitHub skips `pull_request` runs while a PR has a merge conflict.
-  `merge-label` catches up on the push that resolves the conflict.
+  A label change made during the conflict takes effect on the next push to the
+  PR head.
+  If the conflict goes away without one, for example because the base branch
+  reverted the conflicting change, remove and re-add the label to refresh
+  `merge-when-green`.
   For `link mentions`, a `schedule` trigger runs a `sweep` job every ten minutes
   that links the descriptions of all open PRs, so a conflicting PR is linked
   within about ten minutes, or longer when GitHub delays scheduled runs.
@@ -138,10 +142,15 @@ approximate.
 
 ### Verify the policy
 
-Edit the description of an open PR without merge conflicts, and confirm a `link
-mentions` run still starts under
-<https://github.com/dcdpr/jp/actions/workflows/link-mentions.yml>.
-GitHub starts no run for an edit to a conflicting PR.
+On an open PR without merge conflicts, written by an owner, member, or
+collaborator, add an unlinked mention such as `T-1xe1qj8` to the description.
+Confirm that within a minute a `link mentions` run triggered by `workflow_run`
+logs `…: linked.` under
+<https://github.com/dcdpr/jp/actions/workflows/link-mentions.yml>, and the
+mention becomes a link.
+If a `schedule` run does the rewrite instead, the relay is broken.
+GitHub starts no run for an edit to a conflicting PR, and the relay skips the
+write for PRs by other authors.
 No workflow uses `pull_request_target` until the code change below merges, so
 the policy's effect on that event can only be checked afterwards.
 
@@ -164,7 +173,9 @@ the policy's effect on that event can only be checked afterwards.
       <https://github.com/dcdpr/jp/actions/workflows/merge-label.yml> and posts
       the `merge-when-green` status (GitHub reads `pull_request_target`
       workflows from the base branch, so this cannot be verified before merge).
-- [ ] Confirm a `link mentions` run starts on a PR.
+- [ ] On an open PR by an owner, member, or collaborator, add an unlinked
+      mention to the description, and confirm a `link mentions` run triggered
+      by `pull_request_target` links it.
 
 [Default policy for `pull_request_target`]: https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target
 [Governing execution of GitHub Actions workflows]: https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution

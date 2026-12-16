@@ -43,47 +43,57 @@ jobs:
           # `workflow_run.pull_requests` is empty for fork PRs, so find the PR by
           # its head. GitHub sets the head fields; the PR's own copy of
           # `merge-label.yml` cannot change them. Each PR in a stack has its own
-          # head branch, so this matches one PR; the `select` skips the run rather
-          # than guessing if it matches none or several.
-          pr=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" \
+          # head branch, so this matches one PR. The `select` keeps only PRs
+          # whose head is exactly the one GitHub reported.
+          matches=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" \
             -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
-            --jq '[.[] | select(.head.repo.full_name == env.HEAD_REPO and .head.ref == env.HEAD_BRANCH)]
-              | if length == 1 then .[0] else empty end')
-          if [ -z "$pr" ]; then
-            echo "No single open PR has head $HEAD_REPO:$HEAD_BRANCH."
+            --jq '[.[] | select(.head.repo.full_name == env.HEAD_REPO and .head.ref == env.HEAD_BRANCH)]')
+          count=$(jq 'length' <<<"$matches")
+          if [ "$count" -eq 0 ]; then
+            echo "No open PR has head $HEAD_REPO:$HEAD_BRANCH."
             exit 0
           fi
 
-          sha=$(jq -r '.head.sha' <<<"$pr")
+          # PRs with the same head branch have the same head commit.
+          sha=$(jq -r '.[0].head.sha' <<<"$matches")
           if [ "$sha" != "$HEAD_SHA" ]; then
             echo "The PR head moved to $sha; the run for that commit reports."
             exit 0
           fi
-          labels=$(jq -r '.labels[].name' <<<"$pr")
 
-          has_label() { grep -Fxq -- "$1" <<<"$labels"; }
+          # Several PRs from one head branch share the commit, and so the status,
+          # but may carry different labels. Post a non-green status rather than
+          # pick one PR's labels or leave an earlier success in place.
+          if [ "$count" -gt 1 ]; then
+            state=pending
+            description="Several open PRs share this head branch"
+          else
+            labels=$(jq -r '.[0].labels[].name' <<<"$matches")
 
-          state=success
-          description="Ready to merge"
+            has_label() { grep -Fxq -- "$1" <<<"$labels"; }
 
-          while IFS= read -r label; do
-            [ -z "$label" ] && continue
-            if ! has_label "$label"; then
-              state=pending
-              description="Waiting for label: $label"
-              break
-            fi
-          done <<<"$REQUIRED_LABELS"
+            state=success
+            description="Ready to merge"
 
-          if [ "$state" = success ]; then
             while IFS= read -r label; do
               [ -z "$label" ] && continue
-              if has_label "$label"; then
+              if ! has_label "$label"; then
                 state=pending
-                description="Blocked by label: $label"
+                description="Waiting for label: $label"
                 break
               fi
-            done <<<"$BLOCKING_LABELS"
+            done <<<"$REQUIRED_LABELS"
+
+            if [ "$state" = success ]; then
+              while IFS= read -r label; do
+                [ -z "$label" ] && continue
+                if has_label "$label"; then
+                  state=pending
+                  description="Blocked by label: $label"
+                  break
+                fi
+              done <<<"$BLOCKING_LABELS"
+            fi
           fi
 
           gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
