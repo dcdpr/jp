@@ -1,0 +1,22 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: headers-lists, rendered at 60 columns"
+---
+\e[1m\e[38;5;5mJP Project\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mArchitecture\e[22m\e[39m
+
+JP is a CLI tool written in Rust designed for seamless
+integration with existing development workflows.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mFeatures\e[22m\e[39m\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mJP provides a flexible and powerful pair-programming\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mexperience with LLMs.\e[39m
+
+\e[2m• \e[22mCore Modules
+  \e[2m• \e[22mCommand Dispatcher
+  \e[2m• \e[22mLLM Integration Layer
+\e[2m• \e[22mTooling Support
+  \e[2m• \e[22mTest Runner
+  \e[2m• \e[22mCode Scaffolder

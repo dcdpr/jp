@@ -247,8 +247,8 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             NodeValue::Item(..) => self.format_item(node, None, entering)?,
             NodeValue::Heading(nh) => self.format_heading(nh, entering)?,
             NodeValue::CodeBlock(ref ncb) => self.format_code_block(node, ncb, entering)?,
-            NodeValue::HtmlBlock(ref nhb) => self.format_html_block(nhb, entering)?,
-            NodeValue::ThematicBreak => self.format_thematic_break(entering)?,
+            NodeValue::HtmlBlock(ref nhb) => self.format_html_block(node, nhb, entering)?,
+            NodeValue::ThematicBreak => self.format_thematic_break(node, entering)?,
             NodeValue::Paragraph => self.format_paragraph(entering),
             NodeValue::Text(ref literal) => self.format_text(literal, entering)?,
             NodeValue::LineBreak => self.format_line_break(entering, next_is_block)?,
@@ -460,13 +460,36 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         Ok(())
     }
 
+    /// Request a blank line before `node`, unless it is the first block in a
+    /// list item or blockquote.
+    ///
+    /// First blocks in those containers start on the same line as the
+    /// container's opening marker (`-`, `1.`, `│`).
+    fn blankline_before(&mut self, node: Node<'_>) {
+        let opens_container = node.previous_sibling().is_none()
+            && node.parent().is_some_and(|parent| {
+                matches!(
+                    parent.data().value,
+                    NodeValue::Item(..) | NodeValue::TaskItem(..) | NodeValue::BlockQuote
+                )
+            });
+        if !opens_container {
+            self.writer.breaks.blankline();
+        }
+    }
+
     /// Format an HTML block node.
-    fn format_html_block(&mut self, nhb: &NodeHtmlBlock, entering: bool) -> fmt::Result {
+    fn format_html_block(
+        &mut self,
+        node: Node<'a>,
+        nhb: &NodeHtmlBlock,
+        entering: bool,
+    ) -> fmt::Result {
         if !entering {
             return Ok(());
         }
 
-        self.writer.breaks.blankline();
+        self.blankline_before(node);
         self.writer.output(&nhb.literal, false)?;
         self.writer.breaks.blankline();
 
@@ -474,12 +497,12 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     }
 
     /// Format a thematic break (`-----`).
-    fn format_thematic_break(&mut self, entering: bool) -> fmt::Result {
+    fn format_thematic_break(&mut self, node: Node<'a>, entering: bool) -> fmt::Result {
         if !entering {
             return Ok(());
         }
 
-        self.writer.breaks.blankline();
+        self.blankline_before(node);
         let style = self.sheet.thematic_break;
         match self.options.hr_options.style {
             HrStyle::Markdown => {
@@ -847,7 +870,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             return Ok(false);
         }
 
-        self.writer.breaks.blankline();
+        self.blankline_before(node);
 
         // The table is emitted with wrapping disabled, so it has to fit the
         // terminal on its own. The writer prepends its prefix (list indent,
@@ -866,7 +889,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         // The table carries its own escapes, which take no columns: they go
         // through the escape path so a fill to a fixed column counts only the
         // characters a row shows.
-        self.writer.write_styled(&rendered)?;
+        self.writer.write_with_escapes(&rendered)?;
         self.writer.breaks.blankline();
 
         Ok(false)

@@ -274,6 +274,16 @@ impl<'w> TerminalWriter<'w> {
         let escape = self.attrs.transition_to(&next);
         let previous = mem::replace(&mut self.attrs, next);
         self.style_stack.push(previous);
+
+        // Defer emitting the escape when a line break is pending. The new
+        // style applies to text after the break, and opening that line will
+        // emit `self.attrs`; writing the escape immediately would style
+        // trailing background fill on the current line. `pop_style` does not
+        // defer because the line break only resets attributes that are still
+        // active in `self.attrs`.
+        if self.breaks.is_pending() {
+            return Ok(());
+        }
         self.write_style_escape(&escape)
     }
 
@@ -352,7 +362,7 @@ impl<'w> TerminalWriter<'w> {
     /// Pending line breaks and the current line's prefix are emitted before
     /// each escape sequence so escapes do not bleed onto the preceding line or
     /// the prefix.
-    pub(crate) fn write_styled(&mut self, s: &str) -> fmt::Result {
+    pub(crate) fn write_with_escapes(&mut self, s: &str) -> fmt::Result {
         for segment in ansi::segments(s) {
             match segment {
                 Segment::Text(text) => self.output(text, false)?,
@@ -825,6 +835,28 @@ impl OpenLink {
         let end = self.suspend();
         self.start = uri.map(osc::hyperlink_start);
         end
+    }
+
+    /// Temporarily deactivate the active hyperlink until [`resume`] is called.
+    ///
+    /// Text written while paused is excluded from the hyperlink.
+    /// Returns the saved start sequence to pass back to [`resume`], along with
+    /// [`HYPERLINK_END`] if the hyperlink was open on the current line (or `""`
+    /// otherwise).
+    ///
+    /// [`resume`]: Self::resume
+    pub(crate) fn pause(&mut self) -> (Option<String>, &'static str) {
+        let end = self.suspend();
+        (self.start.take(), end)
+    }
+
+    /// Restore a hyperlink saved by [`pause`].
+    ///
+    /// The hyperlink reopens before the next visible character.
+    ///
+    /// [`pause`]: Self::pause
+    pub(crate) fn resume(&mut self, link: Option<String>) {
+        self.start = link;
     }
 
     /// Return the escape sequence to emit before a line break (`line_break =

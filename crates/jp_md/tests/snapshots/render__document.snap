@@ -1,0 +1,452 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: document, rendered at 60 columns"
+---
+This document demos standard and GFM Markdown syntax. It is
+structured to reach approximately 500 lines.\e[0m
+\e[0m
+\e[1m\e[38;5;5mJP Project Documentation\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mSyntax Demonstration\e[22m\e[39m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m1. Headers\e[22m\e[39m\e[0m
+\e[0m
+\e[1m\e[38;5;5mH1\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mH2\e[22m\e[39m
+
+\e[2m### \e[22m\e[1m\e[38;5;2mH3\e[22m\e[39m
+
+\e[2m#### \e[22m\e[1mH4\e[22m
+
+\e[2m##### \e[22m\e[1mH5\e[22m
+
+\e[2m###### \e[22m\e[1mH6\e[22m
+
+\e[2m────────────────────────────────────────────────────────────\e[22m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m2. Emphasis\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6m\e[3mItalic text\e[23m with asterisks. \e[3mItalic text\e[23m with underscores. Bold text with double asterisks. \e[4mBold text\e[24m with double underscores. \e[3mBold and italic\e[23m with triple asterisks. \e[9mStrikethrough text\e[29m using double tildes.\e[22m\e[39m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m3. Lists\e[22m\e[39m
+
+\e[2m#### \e[22m\e[1mUnordered Lists\e[22m
+
+\e[2m• \e[22mItem A
+\e[2m• \e[22mItem B
+  \e[2m• \e[22mNested Item B.1
+  \e[2m• \e[22mNested Item B.2
+    \e[2m• \e[22mDeeply nested item
+\e[2m• \e[22mItem C
+\e[2m• \e[22mAlternative bullet
+\e[2m• \e[22mAnother item
+\e[2m• \e[22mPlus bullet
+\e[2m• \e[22mFinal item
+
+\e[2m#### \e[22m\e[1mOrdered Lists\e[22m
+
+1. First item
+2. Second item
+   1. Sub-item 1
+   2. Sub-item 2
+3. Third item
+
+\e[2m#### \e[22m\e[1mTask Lists\e[22m
+
+☑ Implement Rust CLI parser
+☑ Integrate LLM API
+☐ Add unit tests for \e[38;2;250;189;47m\e[48;2;60;58;54m git \e[39m\e[49m module
+☐ Refactor context loading
+☐ Documentation update
+
+\e[2m────────────────────────────────────────────────────────────\e[22m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m4. Links and Images\e[22m\e[39m\e[0m
+\e[0m
+\e[4m\e[38;5;4m\e]8;;https://github.com/example/jp\aJP Repository\e[24m\e[39m\e]8;;\a \e[2m(https://github.com/example/jp)\e[22m \e[38;5;4mInternal\e[0m
+\e[38;5;4mReference to Headers\e[39m \e[2m(#1-headers)\e[22m Link with title: \e[4m\e[38;5;4m\e]8;;https://google.com\aGoogle\e[24m\e[39m\e]8;;\a
+\e[2m(https://google.com)\e[22m Reference-style links: [Rust][1] is
+used for performance. [LLM][2] provides intelligence.
+
+\e[2m## \e[22m\e[1m\e[38;5;6m![JP Logo](https://via.placeholder.com/150 "JP Logo")\e[22m\e[39m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m5. Blockquotes\e[22m\e[39m\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mJP is a Rust-based command-line toolkit. It integrates\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116minto existing workflows.\e[39m
+
+>> Nested blockquote for citations. >\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mBack to primary blockquote level.\e[39m
+
+\e[2m────────────────────────────────────────────────────────────\e[22m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m6. Code Blocks\e[22m\e[39m
+
+Inline code: \e[38;2;250;189;47m\e[48;2;60;58;54m let x = 5; \e[39m\e[49m Rust Fenced Code Block:
+
+\e[48;2;60;58;54m\e[2m\e[38;2;250;189;47mrust\e[22m\e[39m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;142;192;124mfn\e[38;2;251;241;199m \e[38;2;184;187;38mmain\e[38;2;251;241;199m(\e[38;2;251;241;199m)\e[38;2;251;241;199m \e[38;2;251;241;199m{\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;73;52mlet\e[38;2;251;241;199m project \e[38;2;142;192;124m=\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38mJP\e[38;2;251;241;199m"\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;241;199mprintln!\e[38;2;251;241;199m(\e[38;2;251;241;199m"\e[38;2;184;187;38mHello from \e[38;2;142;192;124m{}\e[38;2;184;187;38m!\e[38;2;251;241;199m"\e[38;2;251;241;199m,\e[38;2;251;241;199m project\e[38;2;251;241;199m)\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;73;52mfor\e[38;2;251;241;199m i \e[38;2;142;192;124min\e[38;2;251;241;199m \e[38;2;211;134;155m0\e[38;2;142;192;124m..\e[38;2;211;134;155m5\e[38;2;251;241;199m \e[38;2;251;241;199m{\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m        \e[38;2;142;192;124mprocess_task\e[38;2;251;241;199m(\e[38;2;251;241;199mi\e[38;2;251;241;199m)\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;241;199m}\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m}\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;142;192;124mfn\e[38;2;251;241;199m \e[38;2;184;187;38mprocess_task\e[38;2;251;241;199m(\e[38;2;251;241;199mid\e[38;2;251;241;199m:\e[38;2;251;241;199m \e[38;2;251;73;52musize\e[38;2;251;241;199m)\e[38;2;251;241;199m \e[38;2;251;241;199m{\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;73;52mmatch\e[38;2;251;241;199m id \e[38;2;251;241;199m{\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m        \e[38;2;211;134;155m0\e[38;2;251;241;199m \e[38;2;142;192;124m=>\e[38;2;251;241;199m \e[38;2;251;241;199mprintln!\e[38;2;251;241;199m(\e[38;2;251;241;199m"\e[38;2;184;187;38mTask 0 started\e[38;2;251;241;199m"\e[38;2;251;241;199m)\e[38;2;251;241;199m,\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m        \e[38;2;142;192;124m_\e[38;2;251;241;199m \e[38;2;142;192;124m=>\e[38;2;251;241;199m \e[38;2;251;241;199mprintln!\e[38;2;251;241;199m(\e[38;2;251;241;199m"\e[38;2;184;187;38mContinuing...\e[38;2;251;241;199m"\e[38;2;251;241;199m)\e[38;2;251;241;199m,\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;241;199m}\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m}\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+
+Bash Script:
+
+\e[48;2;60;58;54m\e[2m\e[38;2;250;189;47mbash\e[22m\e[39m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;146;131;116m#\e[38;2;146;131;116m!/bin/bash\e[38;2;146;131;116m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;146;131;116m#\e[38;2;146;131;116m Install JP\e[38;2;146;131;116m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;142;192;124mcargo\e[38;2;251;241;199m install\e[38;2;251;241;199m --\e[38;2;251;241;199mpath\e[38;2;251;241;199m .\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;142;192;124mjp\e[38;2;251;241;199m --\e[38;2;251;241;199mversion\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+
+JSON Configuration:
+
+\e[48;2;60;58;54m\e[2m\e[38;2;250;189;47mjson\e[22m\e[39m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m{\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m  \e[38;2;251;241;199m"\e[38;2;184;187;38mname\e[38;2;251;241;199m"\e[38;2;251;241;199m:\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38mjp\e[38;2;251;241;199m"\e[38;2;251;241;199m,\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m  \e[38;2;251;241;199m"\e[38;2;184;187;38mversion\e[38;2;251;241;199m"\e[38;2;251;241;199m:\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38m0.1.0\e[38;2;251;241;199m"\e[38;2;251;241;199m,\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m  \e[38;2;251;241;199m"\e[38;2;184;187;38mfeatures\e[38;2;251;241;199m"\e[38;2;251;241;199m:\e[38;2;251;241;199m \e[38;2;251;241;199m[\e[38;2;251;241;199m"\e[38;2;184;187;38mllm\e[38;2;251;241;199m"\e[38;2;251;241;199m,\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38mgit\e[38;2;251;241;199m"\e[38;2;251;241;199m,\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38mfilesystem\e[38;2;251;241;199m"\e[38;2;251;241;199m]\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m}\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+
+\e[2m────────────────────────────────────────────────────────────\e[22m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m7. Tables\e[22m\e[39m
+
+\e[2m┌─────────────────┬───────────────────┬────────────────────┐\e[22m
+\e[2m│\e[22m \e[1mFeature\e[22m         \e[2m│\e[22m      \e[1mStatus\e[22m       \e[2m│\e[22m           \e[1mPriority\e[22m \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m Rust CLI        \e[2m│\e[22m      Stable       \e[2m│\e[22m               High \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m LLM Integration \e[2m│\e[22m       Beta        \e[2m│\e[22m               High \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m Shell Hook      \e[2m│\e[22m       Alpha       \e[2m│\e[22m             Medium \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m Plugins         \e[2m│\e[22m     Planning      \e[2m│\e[22m                Low \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m UI Refactor     \e[2m│\e[22m      Pending      \e[2m│\e[22m             Medium \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m Command         \e[2m│\e[22m    Description    \e[2m│\e[22m            Example \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m ---             \e[2m│\e[22m        ---        \e[2m│\e[22m                --- \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m \e[38;2;250;189;47m\e[48;2;60;58;54m jp ask \e[39m\e[49m        \e[2m│\e[22m   Query the LLM   \e[2m│\e[22m    \e[38;2;250;189;47m\e[48;2;60;58;54m jp ask "How to\e[0m \e[2m│\e[22m
+\e[2m│\e[22m                 \e[2m│\e[22m                   \e[2m│\e[22m           \e[38;2;250;189;47m\e[48;2;60;58;54mregex?" \e[39m\e[49m \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m \e[38;2;250;189;47m\e[48;2;60;58;54m jp scan \e[39m\e[49m       \e[2m│\e[22m Contextual search \e[2m│\e[22m    \e[38;2;250;189;47m\e[48;2;60;58;54m jp scan ./src \e[39m\e[49m \e[2m│\e[22m
+\e[2m├─────────────────┼───────────────────┼────────────────────┤\e[22m
+\e[2m│\e[22m \e[38;2;250;189;47m\e[48;2;60;58;54m jp test \e[39m\e[49m       \e[2m│\e[22m  Generate tests   \e[2m│\e[22m \e[38;2;250;189;47m\e[48;2;60;58;54m jp test module.rs\e[0m \e[2m│\e[22m
+\e[2m└─────────────────┴───────────────────┴────────────────────┘\e[22m
+
+\e[2m────────────────────────────────────────────────────────────\e[22m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m8. Footnotes\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mHere is a footnote reference[^1]. And another one regarding Rust[^2]. [^1]: Footnote content at the bottom. [^2]: Rust is a systems programming language.\e[22m\e[39m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m9. Horizontal Rules\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mThree asterisks:\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mThree dashes:\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mThree underscores:\e[22m\e[39m
+
+\e[2m────────────────────────────────────────────────────────────\e[22m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m10. Escaping\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6m*Literal Asterisks* [Literal Brackets] # Not a header\e[22m\e[39m
+
+\e[2m### \e[22m\e[1m\e[38;5;2m11. Large Scale Content Simulation\e[22m\e[39m
+
+The following sections repeat patterns to reach the line
+length requirement.
+
+\e[2m#### \e[22m\e[1mDeveloper Notes: Module \e[38;2;250;189;47m\e[48;2;60;58;54m core \e[39m\e[49m\e[22m
+
+The core module handles the main loop and signal handling.
+
+\e[2m• \e[22m\e[38;2;250;189;47m\e[48;2;60;58;54m src/main.rs \e[39m\e[49m: Entry point.
+\e[2m• \e[22m\e[38;2;250;189;47m\e[48;2;60;58;54m src/cli.rs \e[39m\e[49m: Command line argument parsing using \e[38;2;250;189;47m\e[48;2;60;58;54m clap \e[39m\e[49m.
+\e[2m• \e[22m\e[38;2;250;189;47m\e[48;2;60;58;54m src/error.rs \e[39m\e[49m: Custom error types for the toolkit.
+
+\e[2m#### \e[22m\e[1mDeveloper Notes: Module \e[38;2;250;189;47m\e[48;2;60;58;54m llm \e[39m\e[49m\e[22m
+
+Interface for multiple providers.
+
+1. OpenAI
+2. Anthropic
+3. Local (Ollama)
+
+\e[48;2;60;58;54m\e[2m\e[38;2;250;189;47mrust\e[22m\e[39m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;73;52mpub\e[38;2;251;241;199m \e[38;2;251;73;52mtrait\e[38;2;251;241;199m \e[38;2;250;189;47mProvider\e[38;2;251;241;199m \e[38;2;251;241;199m{\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;142;192;124mfn\e[38;2;251;241;199m \e[38;2;184;187;38mcomplete\e[38;2;251;241;199m(\e[38;2;142;192;124m&\e[38;2;251;241;199mself\e[38;2;251;241;199m, \e[38;2;251;241;199mprompt\e[38;2;251;241;199m:\e[38;2;251;241;199m \e[38;2;142;192;124m&\e[38;2;251;73;52mstr\e[38;2;251;241;199m)\e[38;2;251;241;199m \e[38;2;251;241;199m->\e[38;2;251;241;199m \e[38;2;250;189;47mResult\e[38;2;251;241;199m<\e[38;2;250;189;47mString\e[38;2;251;241;199m, Error\e[38;2;251;241;199m>\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m}\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+
+\e[2m#### \e[22m\e[1mDetailed Feature Matrix\e[22m
+
+\e[2m┌────────────┬─────────────┬──────────────────┬────────────┐\e[22m
+\e[2m│\e[22m \e[1mComponent\e[22m  \e[2m│\e[22m \e[1mUnit Tested\e[22m \e[2m│\e[22m \e[1mIntegration\e[0m      \e[2m│\e[22m \e[1mDocstrings\e[22m \e[2m│\e[22m
+\e[2m│\e[22m            \e[2m│\e[22m             \e[2m│\e[22m \e[1mTested\e[22m           \e[2m│\e[22m            \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Parser     \e[2m│\e[22m Yes         \e[2m│\e[22m Yes              \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Encoder    \e[2m│\e[22m Yes         \e[2m│\e[22m No               \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Buffer     \e[2m│\e[22m No          \e[2m│\e[22m No               \e[2m│\e[22m Partial    \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Logger     \e[2m│\e[22m Yes         \e[2m│\e[22m Yes              \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Config     \e[2m│\e[22m Yes         \e[2m│\e[22m No               \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m API Client \e[2m│\e[22m No          \e[2m│\e[22m Yes              \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m State      \e[2m│\e[22m Yes         \e[2m│\e[22m Yes              \e[2m│\e[22m Partial    \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Cache      \e[2m│\e[22m Yes         \e[2m│\e[22m No               \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Registry   \e[2m│\e[22m No          \e[2m│\e[22m No               \e[2m│\e[22m No         \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Pipeline   \e[2m│\e[22m Yes         \e[2m│\e[22m Yes              \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Formatter  \e[2m│\e[22m Yes         \e[2m│\e[22m No               \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Sanitizer  \e[2m│\e[22m No          \e[2m│\e[22m No               \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Dispatcher \e[2m│\e[22m Yes         \e[2m│\e[22m Yes              \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Watcher    \e[2m│\e[22m No          \e[2m│\e[22m No               \e[2m│\e[22m No         \e[2m│\e[22m
+\e[2m├────────────┼─────────────┼──────────────────┼────────────┤\e[22m
+\e[2m│\e[22m Runner     \e[2m│\e[22m Yes         \e[2m│\e[22m Yes              \e[2m│\e[22m Yes        \e[2m│\e[22m
+\e[2m└────────────┴─────────────┴──────────────────┴────────────┘\e[22m
+
+\e[2m#### \e[22m\e[1mExtended Task List for Beta Release\e[22m
+
+☑ Fix memory leak in \e[38;2;250;189;47m\e[48;2;60;58;54m tokenizer \e[39m\e[49m
+☑ Update dependencies
+☑ Implement \e[38;2;250;189;47m\e[48;2;60;58;54m --dry-run \e[39m\e[49m
+☐ Profile async runtime
+☐ Add telemetry opt-out
+☐ Create man pages
+☐ Benchmarking suite
+☐ Refactor \e[38;2;250;189;47m\e[48;2;60;58;54m PromptManager \e[39m\e[49m
+☐ Support YAML configs
+☐ Implement retry logic
+☐ Add progress bars
+☐ Optimize build size
+☐ Update README examples
+☐ Security audit
+☐ License check
+☐ CI/CD optimization
+☐ Dockerfile creation
+☐ Shell completions (Zsh)
+☐ Shell completions (Fish)
+☐ Shell completions (Bash)
+☐ Error message clarity review
+☐ Logging verbosity levels
+☐ Environment variable overrides
+☐ Configuration merging logic
+☐ Plugin API stabilization
+☐ Metadata extraction
+☐ Context window management
+☐ Token counting utility
+☐ Stream response handling
+☐ Keyboard interrupt handling
+☐ Terminal color support
+☐ Windows support validation
+☐ macOS support validation
+☐ Linux support validation
+
+\e[2m#### \e[22m\e[1mSample Configuration Example\e[22m
+
+\e[48;2;60;58;54m\e[2m\e[38;2;250;189;47mtoml\e[22m\e[39m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m[\e[38;2;250;189;47mgeneral\e[38;2;251;241;199m]\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;131;165;152meditor\e[38;2;251;241;199m \e[38;2;251;241;199m=\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38mvim\e[38;2;251;241;199m"\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;131;165;152mtimeout\e[38;2;251;241;199m \e[38;2;251;241;199m=\e[38;2;251;241;199m \e[38;2;211;134;155m30\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m[\e[38;2;250;189;47mllm\e[38;2;251;241;199m]\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;131;165;152mmodel\e[38;2;251;241;199m \e[38;2;251;241;199m=\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38mgpt-4\e[38;2;251;241;199m"\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;131;165;152mtemperature\e[38;2;251;241;199m \e[38;2;251;241;199m=\e[38;2;251;241;199m \e[38;2;211;134;155m0.7\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m[\e[38;2;250;189;47mfeatures\e[38;2;251;241;199m]\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;131;165;152mgit_integration\e[38;2;251;241;199m \e[38;2;251;241;199m=\e[38;2;251;241;199m \e[38;2;211;134;155mtrue\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;131;165;152mauto_copy\e[38;2;251;241;199m \e[38;2;251;241;199m=\e[38;2;251;241;199m \e[38;2;211;134;155mfalse\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+
+\e[2m#### \e[22m\e[1mCode Snippet: CLI Definition\e[22m
+
+\e[48;2;60;58;54m\e[2m\e[38;2;250;189;47mrust\e[22m\e[39m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;73;52muse\e[38;2;251;241;199m \e[38;2;251;241;199mclap\e[38;2;251;241;199m::\e[38;2;251;241;199m{\e[38;2;251;241;199mParser\e[38;2;251;241;199m,\e[38;2;251;241;199m Subcommand\e[38;2;251;241;199m}\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m#\e[38;2;251;241;199m[\e[38;2;131;165;152mderive\e[38;2;251;241;199m(\e[38;2;251;241;199mParser\e[38;2;251;241;199m)\e[38;2;251;241;199m]\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m#\e[38;2;251;241;199m[\e[38;2;131;165;152mcommand\e[38;2;251;241;199m(\e[38;2;251;241;199mname \e[38;2;142;192;124m=\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38mjp\e[38;2;251;241;199m"\e[38;2;251;241;199m)\e[38;2;251;241;199m]\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;73;52mpub\e[38;2;251;241;199m \e[38;2;251;73;52mstruct\e[38;2;251;241;199m \e[38;2;250;189;47mCli\e[38;2;251;241;199m \e[38;2;251;241;199m{\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;241;199m#\e[38;2;251;241;199m[\e[38;2;131;165;152mcommand\e[38;2;251;241;199m(\e[38;2;251;241;199msubcommand\e[38;2;251;241;199m)\e[38;2;251;241;199m]\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;73;52mpub\e[38;2;251;241;199m \e[38;2;131;165;152mcommand\e[38;2;251;241;199m:\e[38;2;251;241;199m Commands,\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m}\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m#\e[38;2;251;241;199m[\e[38;2;131;165;152mderive\e[38;2;251;241;199m(\e[38;2;251;241;199mSubcommand\e[38;2;251;241;199m)\e[38;2;251;241;199m]\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;73;52mpub\e[38;2;251;241;199m \e[38;2;251;73;52menum\e[38;2;251;241;199m \e[38;2;250;189;47mCommands\e[38;2;251;241;199m \e[38;2;251;241;199m{\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    Ask \e[38;2;251;241;199m{\e[38;2;251;241;199m query\e[38;2;251;241;199m:\e[38;2;251;241;199m \e[38;2;250;189;47mString\e[38;2;251;241;199m \e[38;2;251;241;199m}\e[38;2;251;241;199m,\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    Fix \e[38;2;251;241;199m{\e[38;2;251;241;199m file\e[38;2;251;241;199m:\e[38;2;251;241;199m \e[38;2;250;189;47mString\e[38;2;251;241;199m \e[38;2;251;241;199m}\e[38;2;251;241;199m,\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m}\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+
+\e[2m#### \e[22m\e[1mCitation Block\e[22m\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m"Good code is its own best documentation. As you're about\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mto add a comment, ask yourself, 'How can I improve the\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mcode so that this comment isn't needed?'" — Steve\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mMcConnell\e[39m
+
+\e[2m#### \e[22m\e[1mRepetitive Content for Length\e[22m
+
+Repeating the logic of the toolkit:
+
+1. Initialize the environment.
+2. Read the configuration file.
+3. Parse the command line arguments.
+4. Execute the requested subcommand.
+5. Return the result to the user. Detailed Step 1:
+   Initialize the environment.
+
+\e[2m• \e[22mCheck for required environment variables.
+
+\e[2m• \e[22mInitialize the logger.
+
+\e[2m• \e[22mSet up panic handlers. Detailed Step 2: Read
+  configuration.
+
+\e[2m• \e[22mLook for \e[38;2;250;189;47m\e[48;2;60;58;54m ~/.config/jp/config.toml \e[39m\e[49m.
+
+\e[2m• \e[22mLook for \e[38;2;250;189;47m\e[48;2;60;58;54m .jp.toml \e[39m\e[49m in current directory.
+
+\e[2m• \e[22mMerge configurations. Detailed Step 3: Parse arguments.
+
+\e[2m• \e[22mUse \e[38;2;250;189;47m\e[48;2;60;58;54m clap \e[39m\e[49m for efficient parsing.
+
+\e[2m• \e[22mValidate inputs.
+
+\e[2m#### \e[22m\e[1mExtended Table for Formatting Test\e[22m
+
+\e[2m┌────────┬─────────────────┬─────────────────┬────────┐\e[22m
+\e[2m│\e[22m \e[1mRow ID\e[22m \e[2m│\e[22m \e[1mDescription\e[22m     \e[2m│\e[22m \e[1mMetadata\e[22m        \e[2m│\e[22m \e[1mActive\e[22m \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 001    \e[2m│\e[22m Initialization  \e[2m│\e[22m Init sequence   \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 002    \e[2m│\e[22m Tokenization    \e[2m│\e[22m LLM pre-proc    \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 003    \e[2m│\e[22m Inference       \e[2m│\e[22m API call        \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 004    \e[2m│\e[22m Post-processing \e[2m│\e[22m Regex clean     \e[2m│\e[22m   ❌   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 005    \e[2m│\e[22m Rendering       \e[2m│\e[22m Terminal output \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 006    \e[2m│\e[22m Caching         \e[2m│\e[22m File based      \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 007    \e[2m│\e[22m Auth            \e[2m│\e[22m API Keys        \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 008    \e[2m│\e[22m History         \e[2m│\e[22m Sqlite          \e[2m│\e[22m   ❌   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 009    \e[2m│\e[22m Export          \e[2m│\e[22m Markdown        \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 010    \e[2m│\e[22m Import          \e[2m│\e[22m Codebase        \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 011    \e[2m│\e[22m Diagnostics     \e[2m│\e[22m Health check    \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 012    \e[2m│\e[22m Update          \e[2m│\e[22m Self-update     \e[2m│\e[22m   ❌   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 013    \e[2m│\e[22m Help            \e[2m│\e[22m Documentation   \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 014    \e[2m│\e[22m Version         \e[2m│\e[22m Semantic        \e[2m│\e[22m   ✅   \e[2m│\e[22m
+\e[2m├────────┼─────────────────┼─────────────────┼────────┤\e[22m
+\e[2m│\e[22m 015    \e[2m│\e[22m Telemetry       \e[2m│\e[22m Usage stats     \e[2m│\e[22m   ❌   \e[2m│\e[22m
+\e[2m└────────┴─────────────────┴─────────────────┴────────┘\e[22m
+
+\e[2m#### \e[22m\e[1mMore Nested Lists\e[22m
+
+\e[2m• \e[22mSystems
+  \e[2m• \e[22mHardware
+    \e[2m• \e[22mCPU
+    \e[2m• \e[22mRAM
+    \e[2m• \e[22mStorage
+  \e[2m• \e[22mSoftware
+    \e[2m• \e[22mOS
+      \e[2m• \e[22mKernel
+      \e[2m• \e[22mDrivers
+    \e[2m• \e[22mUser Space
+      \e[2m• \e[22mShell
+      \e[2m• \e[22mUtilities
+\e[2m• \e[22mDevelopment
+  \e[2m• \e[22mLanguage: Rust
+  \e[2m• \e[22mFramework: Tokio
+  \e[2m• \e[22mLibrary: Serde
+  \e[2m• \e[22mLibrary: Anyhow
+
+\e[2m#### \e[22m\e[1mCode Snippet: File I/O\e[22m
+
+\e[48;2;60;58;54m\e[2m\e[38;2;250;189;47mrust\e[22m\e[39m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;73;52muse\e[38;2;251;241;199m \e[38;2;251;241;199mstd\e[38;2;251;241;199m::\e[38;2;251;241;199mfs\e[38;2;251;241;199m::\e[38;2;251;241;199mFile\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;73;52muse\e[38;2;251;241;199m \e[38;2;251;241;199mstd\e[38;2;251;241;199m::\e[38;2;251;241;199mio\e[38;2;251;241;199m::\e[38;2;251;241;199m{\e[38;2;211;134;155mself\e[38;2;251;241;199m,\e[38;2;251;241;199m Read\e[38;2;251;241;199m}\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;142;192;124mfn\e[38;2;251;241;199m \e[38;2;184;187;38mread_config\e[38;2;251;241;199m(\e[38;2;251;241;199mpath\e[38;2;251;241;199m:\e[38;2;251;241;199m \e[38;2;142;192;124m&\e[38;2;251;73;52mstr\e[38;2;251;241;199m)\e[38;2;251;241;199m \e[38;2;251;241;199m->\e[38;2;251;241;199m \e[38;2;251;241;199mio\e[38;2;251;241;199m::\e[38;2;250;189;47mResult\e[38;2;251;241;199m<\e[38;2;250;189;47mString\e[38;2;251;241;199m>\e[38;2;251;241;199m \e[38;2;251;241;199m{\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;73;52mlet\e[38;2;251;241;199m \e[38;2;251;73;52mmut\e[38;2;251;241;199m file \e[38;2;142;192;124m=\e[38;2;251;241;199m \e[38;2;251;241;199mFile\e[38;2;251;241;199m::\e[38;2;251;241;199mopen\e[38;2;251;241;199m(\e[38;2;251;241;199mpath\e[38;2;251;241;199m)\e[38;2;142;192;124m?\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;251;73;52mlet\e[38;2;251;241;199m \e[38;2;251;73;52mmut\e[38;2;251;241;199m contents \e[38;2;142;192;124m=\e[38;2;251;241;199m \e[38;2;250;189;47mString\e[38;2;251;241;199m::\e[38;2;251;241;199mnew\e[38;2;251;241;199m(\e[38;2;251;241;199m)\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    file\e[38;2;251;241;199m.\e[38;2;142;192;124mread_to_string\e[38;2;251;241;199m(\e[38;2;142;192;124m&\e[38;2;251;73;52mmut\e[38;2;251;241;199m contents\e[38;2;251;241;199m)\e[38;2;142;192;124m?\e[38;2;251;241;199m;\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m    \e[38;2;250;189;47mOk\e[38;2;251;241;199m(\e[38;2;251;241;199mcontents\e[38;2;251;241;199m)\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[38;2;251;241;199m}\e[38;2;251;241;199m\e[K\e[0m
+\e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+
+\e[2m#### \e[22m\e[1mMarkdown Special Cases\e[22m
+
+HTML entities: © & ™ ± Escaped pipe in table:
+
+\e[2m┌─────────────────┬──────────┐\e[22m
+\e[2m│\e[22m \e[1mColumn 1\e[22m        \e[2m│\e[22m \e[1mColumn 2\e[22m \e[2m│\e[22m
+\e[2m├─────────────────┼──────────┤\e[22m
+\e[2m│\e[22m Use | to escape \e[2m│\e[22m Works    \e[2m│\e[22m
+\e[2m└─────────────────┴──────────┘\e[22m
+
+\e[2m#### \e[22m\e[1mLaTeX (Math) Examples (If supported by renderer)\e[22m
+
+Inline: $E = mc^2$ Block: $$ \frac{n!}{k!(n-k)!} =
+\binom{n}{k} $$
+
+\e[2m#### \e[22m\e[1mFinal Summary List\e[22m
+
+☑ Headings
+☑ Text styles
+☑ Nested lists
+☑ Code blocks
+☑ Tables
+☑ Blockquotes
+☑ Horizontal rules
+☑ Images
+☑ Links
+☑ Task lists
+☑ Footnotes
+☑ Math
+☑ HTML Entities
+☑ Escaping
+
+\e[2m#### \e[22m\e[1mFooter Information\e[22m
+
+Document generated for testing JP toolkit rendering
+capabilities. Last updated: 2023-10-27 Maintainer:
+Jean-Pierre (AI) (End of Demo Document)

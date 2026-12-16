@@ -5,7 +5,7 @@ use std::{cmp::max, collections::HashSet, fmt};
 
 use comrak::{
     Node,
-    nodes::{NodeCodeBlock, NodeMath, NodeValue},
+    nodes::{NodeCodeBlock, NodeMath},
 };
 use jp_term::{ansi::AnsiState, background::DefaultBackground};
 use syntect::highlighting::Theme;
@@ -13,7 +13,7 @@ use syntect::highlighting::Theme;
 use super::TerminalFormatter;
 use crate::{
     format::{SYNTAXES, escape_tokens, plain_code},
-    style::ElementColor,
+    style::{ElementColor, Style},
 };
 
 impl<'a> TerminalFormatter<'a, '_> {
@@ -28,17 +28,7 @@ impl<'a> TerminalFormatter<'a, '_> {
             return Ok(());
         }
 
-        let first_in_list_item = node.previous_sibling().is_none()
-            && node.parent().is_some_and(|p| {
-                matches!(
-                    p.data().value,
-                    NodeValue::Item(..) | NodeValue::TaskItem(..)
-                )
-            });
-
-        if !first_in_list_item {
-            self.writer.breaks.blankline();
-        }
+        self.blankline_before(node);
 
         let info = &ncb.info;
         let literal = &ncb.literal;
@@ -142,14 +132,33 @@ impl<'a> TerminalFormatter<'a, '_> {
                 .and_then(ElementColor::color)
                 .is_some();
             if padded {
-                self.writer.output(" ", false)?;
+                self.write_code_pad()?;
             }
             self.write_code_literal(literal)?;
             if padded {
-                self.writer.output(" ", false)?;
+                self.write_code_pad()?;
             }
         }
         self.writer.pop_style()
+    }
+
+    /// Write a padding space at the edge of an inline code span.
+    ///
+    /// The space keeps the inline code background but disables surrounding
+    /// underline, strikethrough, and active hyperlinks, matching how backtick
+    /// delimiters are rendered in source mode.
+    fn write_code_pad(&mut self) -> fmt::Result {
+        let (link, end) = self.writer.link.pause();
+        self.writer.write_escape(end)?;
+        self.writer.push_style(&Style {
+            underline: Some(false),
+            strikethrough: Some(false),
+            ..Style::default()
+        })?;
+        self.writer.output(" ", false)?;
+        self.writer.pop_style()?;
+        self.writer.link.resume(link);
+        Ok(())
     }
 
     /// Write an inline code span between backticks, as markdown source.
