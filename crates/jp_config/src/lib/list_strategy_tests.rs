@@ -198,8 +198,8 @@ fn appending_to_a_replacement_survives_serialization_and_layering() {
     );
 }
 
-/// `+=` onto a list the partial does not hold yet still appends once the
-/// partial is layered onto one that does, whatever the field's default.
+/// `+=` onto an unset list still appends when merged onto a lower layer,
+/// regardless of the field's default strategy.
 #[test]
 fn an_append_onto_an_absent_list_keeps_appending_when_layered() {
     let mut overlay = PartialStdioConfig::default();

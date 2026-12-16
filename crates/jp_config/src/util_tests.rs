@@ -1147,9 +1147,9 @@ fn test_load_partial_at_path_diamond_applies_shared_file_once() {
     assert_eq!(partial.assistant.system_prompt.as_deref(), Some("d"));
 }
 
-/// An `extends` tree merged into one layer keeps the meaning its files gave MCP
-/// `arguments`: the base file's plain list replaces, so the combined layer does
-/// not pick up arguments a lower layer wrote for another command.
+/// An `extends` tree preserves the replace semantics of MCP `arguments`: a base
+/// file's plain list replaces lower layers even after an extending file appends
+/// to it.
 #[test]
 fn an_extends_tree_keeps_its_replacing_arguments_when_layered() {
     use crate::providers::mcp::{PartialMcpProviderConfig, PartialStdioConfig};

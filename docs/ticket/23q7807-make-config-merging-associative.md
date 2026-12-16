@@ -22,7 +22,7 @@ Today's code breaks it in several places; the children below each fix one.
 The problem surfaced in PR #1464, which flips `providers.mcp.*.arguments` to
 merge by replacement.
 Append is the one default under which losing a list's strategy costs nothing, so
-the breaks stayed hidden until a field defaulted to something else.
+these bugs stayed hidden until a field defaulted to something else.
 
 Every child keeps these properties, which earlier fixes (#1103, #1104, #1324)
 established:

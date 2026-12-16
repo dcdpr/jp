@@ -21,8 +21,8 @@ siblings land; its `delta_opt_replacing_vec` goes away with the delta writer
 fix.
 
 Also from the PR review: the `arguments` doc comment promises that a layer
-changing `command` never inherits arguments, but a layer that leaves `arguments`
-out keeps the earlier list.
+changing `command` never inherits arguments, but a layer that omits `arguments`
+keeps the earlier list.
 State that a layer setting `arguments` replaces it, `arguments = []` clears it,
 and omitting it keeps the earlier list, so it should be set whenever `command`
 changes.

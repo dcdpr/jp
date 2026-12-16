@@ -1226,8 +1226,8 @@ impl KvAssignment {
     /// from an enclosing JSON object merges into the existing list via `merge`.
     /// Appends (`+=`, `:+=`) and indexed edits modify the elements while
     /// preserving the existing wrapper's merge strategy.
-    /// An append to a list the partial does not hold yet records `strategy =
-    /// "append"`, so it adds to the list it is later layered onto.
+    /// Appending to an unset list records `strategy = "append"`, so it appends
+    /// to the list in lower layers when merged.
     pub(crate) fn try_some_mergeable_vec<T>(
         self,
         vec: &mut Option<MergeableVec<T>>,
@@ -1253,8 +1253,8 @@ impl KvAssignment {
             return self.assign_merged_vec(vec, value, merge);
         }
 
-        // An append with no list to extend states `append`, so it still adds to
-        // whatever list it is later layered onto rather than taking the
+        // Appending to an unset list records `strategy = "append"` so it
+        // appends to lower layers when merged, rather than falling back to the
         // field's default strategy.
         if self.is_merge() && self.key.is_empty() && vec.is_none() {
             let mut elements = Vec::new();

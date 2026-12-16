@@ -94,8 +94,8 @@ fn merge_stdio(base: &str, overlay: &str) -> PartialStdioConfig {
     merged
 }
 
-/// A layer that points the server at another command brings that command's
-/// arguments, rather than adding to the ones written for the earlier command.
+/// A layer that sets `arguments` replaces the earlier layer's arguments rather
+/// than appending to them.
 #[test]
 fn a_later_layer_replaces_the_arguments() {
     let merged = merge_stdio(
@@ -134,7 +134,8 @@ fn an_append_strategy_extends_the_earlier_arguments() {
         r#"arguments = { value = ["--flag", "y"], strategy = "append" }"#,
     );
 
-    // Repetition is part of a command line, so the second `--flag` stays.
+    // Command-line arguments can repeat flags, so the second `--flag` is
+    // preserved.
     assert_eq!(
         merged.arguments.as_deref(),
         Some(&vec![

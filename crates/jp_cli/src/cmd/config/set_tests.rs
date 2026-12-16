@@ -51,7 +51,6 @@ fn setup(conversation_ids: &[ConversationId]) -> (Ctx, camino_tempfile::Utf8Temp
     setup_with_config(conversation_ids, AppConfig::new_test())
 }
 
-/// [`setup`], with the conversations created from `config`.
 fn setup_with_config(
     conversation_ids: &[ConversationId],
     config: AppConfig,
@@ -225,8 +224,8 @@ fn set_in_conversation_twice_records_one_delta() {
     assert_eq!(events.config_deltas().count(), 1);
 }
 
-/// `+=` adds to the list the conversation holds, even for a list whose layers
-/// replace each other by default.
+/// `+=` appends to the conversation's list even when the field replaces by
+/// default.
 #[test]
 fn set_in_conversation_appends_to_mcp_arguments() {
     let mut config = AppConfig::new_test();

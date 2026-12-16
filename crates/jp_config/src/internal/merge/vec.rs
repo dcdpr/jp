@@ -131,18 +131,15 @@ where
     vec_with_strategy(prev, next, context)
 }
 
-/// Merge two lists whose elements only mean something together, such as a
-/// command line.
+/// Merge two lists by replacing the earlier list unless the later list
+/// specifies another strategy.
 ///
-/// A later list replaces the earlier one unless it states another strategy, so
-/// two layers never combine into a list neither of them wrote.
-/// An empty later list replaces too.
-/// Duplicates survive, as in [`ordered_vec_with_strategy`].
+/// An empty later list also replaces the earlier list.
+/// Duplicate elements are preserved unless deduplication is explicitly enabled.
 ///
-/// A list that states no strategy replaces on either side of the merge, so a
-/// plain `[a]` followed by an appended `[b]` merges into a replacing `[a, b]`.
-/// Merging two lists first and applying the result then gives the same list as
-/// applying them one after the other.
+/// Both `prev` and `next` default to `replace` when they omit a strategy, so
+/// merging a plain `[a]` with an appended `[b]` yields a replacing `[a, b]`.
+/// This keeps the merge associative.
 pub fn replacing_vec_with_strategy<T>(
     prev: MergeableVec<T>,
     next: MergeableVec<T>,
@@ -151,11 +148,15 @@ pub fn replacing_vec_with_strategy<T>(
 where
     T: Clone + PartialEq + Serialize + DeserializeOwned + Schematic,
 {
-    ordered_vec_with_strategy(stated_replace(prev), stated_replace(next), context)
+    ordered_vec_with_strategy(
+        with_default_replace(prev),
+        with_default_replace(next),
+        context,
+    )
 }
 
-/// `list` with `replace` stated, unless it already states a strategy.
-fn stated_replace<T>(list: MergeableVec<T>) -> MergeableVec<T> {
+/// Set `strategy` to `replace` when `list` does not specify one.
+fn with_default_replace<T>(list: MergeableVec<T>) -> MergeableVec<T> {
     match list {
         MergeableVec::Vec(value) => MergeableVec::Merged(MergedVec {
             value,

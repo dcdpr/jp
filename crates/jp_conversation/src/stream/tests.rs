@@ -80,12 +80,10 @@ fn server_arguments_partial(arguments: &[&str]) -> jp_config::PartialAppConfig {
     )
 }
 
-/// The same, with the list stating `replace` explicitly.
 fn replacing_server_arguments_partial(arguments: &[&str]) -> jp_config::PartialAppConfig {
     server_arguments_partial_with(arguments, MergedVecStrategy::Replace)
 }
 
-/// The same, with the list asking to extend rather than replace.
 fn appending_server_arguments_partial(arguments: &[&str]) -> jp_config::PartialAppConfig {
     server_arguments_partial_with(arguments, MergedVecStrategy::Append)
 }
@@ -127,10 +125,10 @@ fn resolved_arguments(stream: &ConversationStream) -> Vec<String> {
     stdio.arguments.clone()
 }
 
-/// Clearing a field lets the delta's value land whole.
+/// Unsetting a field clears it before the delta merges.
 ///
-/// The delta's list asks to append, so without the clear it would be added to
-/// the one already there.
+/// Because this delta specifies `append`, without the unset it would append to
+/// the existing list instead of replacing it.
 #[test]
 fn an_unset_clears_a_field_before_the_delta_merges() {
     let mut stream = stream_with_server(&["serve", "--verbose"]);
@@ -162,13 +160,11 @@ fn a_replacing_list_needs_no_unset() {
     assert_eq!(resolved_arguments(&stream), ["serve"]);
 }
 
-/// Left to append, the same values grow the list rather than shortening it.
+/// Without an unset, an appending delta extends the existing list instead of
+/// shortening it.
 ///
-/// Appended arguments keep duplicates: repetition is meaningful on a command
-/// line.
-/// A delta naming the one argument to keep therefore lands next to the one it
-/// meant to drop, the same result the identical value in a config file
-/// produces.
+/// Because appended arguments preserve duplicates, a delta containing only
+/// `["serve"]` appends `"serve"` to `["serve", "--verbose"]`.
 #[test]
 fn without_an_unset_an_appending_delta_grows_the_list() {
     let mut stream = stream_with_server(&["serve", "--verbose"]);
@@ -186,8 +182,6 @@ fn without_an_unset_an_appending_delta_grows_the_list() {
     );
 }
 
-/// A plain argument list replaces the stored one, as it does between config
-/// files.
 #[test]
 fn a_plain_argument_list_in_a_delta_replaces_the_list() {
     let mut stream = stream_with_server(&["serve", "--verbose"]);

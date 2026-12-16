@@ -18,8 +18,7 @@ and `config set` reported success.
 Once `arguments` defaults to `replace` (PR #1464), the conversation resolved to
 `["--verbose"]` instead of `["mcp", "--verbose"]`.
 
-`+=` onto a whole list the partial does not hold yet stores `{ value, strategy =
-"append" }`.
+`+=` onto an unset list stores `{ value, strategy = "append" }`.
 
 - [x] `set_in_conversation_appends_to_mcp_arguments`
       (`cmd/config/set_tests.rs`): a conversation with `arguments = ["mcp"]`

@@ -13,7 +13,7 @@ use crate::{
 #[path = "law_tests.rs"]
 mod law_tests;
 
-/// A server entry with `variables` set and every other field unset.
+/// A stdio server entry with `variables` set.
 fn server(variables: &[&str]) -> PartialMcpProviderConfig {
     PartialMcpProviderConfig::Stdio(PartialStdioConfig {
         command: Some("serve".into()),
@@ -352,12 +352,10 @@ fn map_delta_keeps_the_changed_fields_of_an_entry() {
     assert_eq!(variables(&delta["kagi"]), Some(&vec!["--b".to_owned()]));
 }
 
-/// An entry whose delta carries nothing is left out entirely.
+/// An entry with an empty delta is omitted from the resulting map.
 ///
-/// Keeping it would hand the caller a map with one entry holding nothing, which
-/// reads as a change to every emptiness check upstream.
-/// A stdio entry no longer reaches that state through its `variables`, which
-/// can now say `replace`, so the case is built directly.
+/// Keeping an empty entry would produce a non-empty map that reads as a change
+/// to upstream emptiness checks.
 #[test]
 fn map_delta_drops_an_entry_whose_delta_is_empty() {
     let entry = |command: &str| -> MergeableMap<PartialMcpProviderConfig> {

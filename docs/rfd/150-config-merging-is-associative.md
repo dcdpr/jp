@@ -11,8 +11,8 @@
 
 Merging config partials is associative: combining two layers first and then
 applying the result gives the same config as applying them one after the other.
-Every path that merges partials holds to this, and a merge that breaks it is a
-bug.
+Every path that merges partials must satisfy this law, and any merge that
+violates it is a bug.
 
 ## Context
 
@@ -23,10 +23,11 @@ JP regularly combines contributions before applying them: an `extends` tree is
 merged into one partial before the layer it belongs to is applied, `--cfg` files
 are loaded the same way, and a conversation's deltas are folded onto its stored
 snapshot.
-Whether a set of layers resolves the same either way decides whether a partial
-means the same thing wherever it travels.
+For a partial to keep the same meaning regardless of how layers are grouped,
+combining layers first must resolve to the same config as applying them one by
+one.
 
-Today it does not.
+Currently, merging is not associative.
 Merging three layers in order and merging the last two first resolve to
 different configs for every mergeable type:
 
@@ -41,15 +42,15 @@ different configs for every mergeable type:
 
 The `arguments` row assumes a replace default for `arguments`, which is how the
 problem surfaced.
-Append is the one default under which a list that loses its stated strategy
-still merges correctly, so the breaks stayed hidden until a field defaulted to
+Append is the one default under which a list that omits its strategy still
+merges correctly, so these bugs stayed hidden until a field defaulted to
 something else.
 
-The causes are a value whose meaning depends on where it is merged (a plain list
-entering a sub-merge before its field's default is applied to it), merge
+The causes are values whose meaning depends on merge order (a plain list
+entering a sub-merge before its field's default strategy applies), merge
 metadata that a sub-merge drops or applies too early (`replace`, `dedup`), and
-conversation deltas that rely on a field's default instead of stating the merge
-they need.
+conversation deltas that rely on a field's default strategy instead of
+specifying the strategy they need.
 
 ## Decision
 
@@ -66,8 +67,7 @@ The rule covers every path that merges partials: config files, `extends` trees,
 Equality is between the resolved configs, not the partials: two partials can
 carry the same meaning in different shapes.
 
-The rule stands beside the two laws config deltas already hold to, and replaces
-neither:
+This law complements the two existing config delta laws:
 
 - Folding the delta between two configs onto the first reproduces the second.
 - The delta between two equal configs is empty.
@@ -76,23 +76,22 @@ neither:
 
 - Every mergeable type (`MergeableVec` under each of its merge functions,
   `MergeableString`, `MergeableMap`, and `JsonValue`) is tested against the law,
-  with layers parsed as config files are.
-- A value that states no strategy means its field's default on either side of a
-  merge, so its meaning doesn't depend on where it is merged.
+  with layers parsed from TOML as config files are.
+- A value that omits a strategy uses its field's default on both sides of a
+  merge, so its meaning does not depend on merge order.
 - Merge metadata survives sub-merges.
   A `replace` followed by an `append` is a `replace` of the combined value, and
   `dedup` takes effect once, on the resolved value, rather than inside each
   merge.
-- A config delta states every property its fold relies on, so it reproduces the
-  same value whatever the field's default or the stream's accumulated settings.
-- Changing a field's default merge strategy changes how that field's authored
-  values are read, and nothing else: values already combined, and deltas written
-  from then on, keep their meaning.
-- A merge that breaks the law is a bug, not a trade-off to weigh against
-  convenience.
+- A config delta specifies every merge property its fold relies on, so it
+  reproduces the same value regardless of the field's default strategy or
+  earlier settings in the conversation stream.
+- Changing a field's default merge strategy only affects how newly authored
+  values for that field are interpreted; already-merged partials and recorded
+  deltas keep their meaning.
+- Any merge that violates this law is a bug.
 
-Today's code does not satisfy this rule.
-The work to make it hold is tracked in [T-23q7807].
+The work to bring all mergeable types into compliance is tracked in [T-23q7807].
 
 ## References
 

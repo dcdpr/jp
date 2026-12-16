@@ -186,17 +186,18 @@ pub struct StdioConfig {
 
     /// The arguments to pass to the command.
     ///
+    /// Defaults to `[]`.
     /// A layer that sets `arguments` replaces the list from earlier layers, and
     /// `arguments = []` clears it.
-    /// A layer that leaves `arguments` out keeps the earlier list, so set it
-    /// whenever you change `command`.
-    /// Set a strategy to add to the earlier list instead:
+    /// A layer that omits `arguments` keeps the earlier list, so set
+    /// `arguments` whenever you change `command`.
+    ///
+    /// Set `strategy = "append"` or `strategy = "prepend"` to add to the
+    /// earlier list instead:
     ///
     /// ```toml
     /// arguments = { value = ["--verbose"], strategy = "append" }
     /// ```
-    ///
-    /// `prepend` puts the new arguments first.
     #[setting(
         default,
         partial_via = MergeableVec::<String>,
@@ -210,8 +211,8 @@ pub struct StdioConfig {
     /// You can use this to add additional environment variables, or override
     /// existing ones.
     ///
-    /// Appends to the list from any earlier layer.
-    /// Set `strategy = "replace"` or `"prepend"` to change that:
+    /// A layer that sets `variables` appends to the list from earlier layers.
+    /// Set `strategy = "replace"` or `strategy = "prepend"` to change that:
     ///
     /// ```toml
     /// variables = { value = ["RUST_LOG=debug"], strategy = "replace" }

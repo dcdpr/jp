@@ -73,11 +73,11 @@ pub fn path(prefix: &str, name: &str) -> String {
 /// the appended tail with the `append` strategy.
 /// Every other difference (removal, reordering, insertion before the end, or a
 /// newly duplicated element) returns the full `next` list with the `replace`
-/// strategy, and with `dedup = false` when the list repeats an element.
+/// strategy, and with `dedup = false` when `next` contains duplicate elements.
 ///
-/// The delta states every part of the merge its fold relies on, so it
-/// reproduces `next` whatever the field's default strategy and whatever `dedup`
-/// setting the layers below it carry.
+/// The delta specifies the merge strategy (and `dedup = false` when needed)
+/// explicitly, so folding it onto `prev` reproduces `next` regardless of the
+/// field's default strategy or any earlier `dedup` setting.
 /// Because [`MergeableVec`] encodes the strategy directly, callers do not need
 /// a separate unset-path entry.
 pub fn delta_mergeable_vec<T: Clone + PartialEq>(
