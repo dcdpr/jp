@@ -4,6 +4,8 @@
 - **Category**: Decision
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-12-16
+- **Summary**: Requires config merging to be associative, so layers combined
+  first resolve the same as layers applied in order.
 
 ## Summary
 
