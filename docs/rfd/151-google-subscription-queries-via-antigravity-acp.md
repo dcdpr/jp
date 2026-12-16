@@ -134,7 +134,7 @@ ambient setting cannot redirect the request to another billing source.
 The working directory is an empty directory JP owns, not the workspace root.
 Antigravity loads hooks, MCP servers, plugins, agents, and rules from a
 workspace's `.agents/` directory, so a repository that commits them for its own
-Antigravity users would have them run outside JP's tool policy.
+Antigravity users would execute them outside JP's tool policy.
 JP's tools reach the workspace through MCP, and the agent has no file tools, so
 Antigravity needs no access to the workspace.
 Workspace isolation is a requirement, qualified by check M18 in W-0rhnyj1.
@@ -200,17 +200,18 @@ per-process endpoint from its environment.
   JP sends the prompt only after the bridge has written the endpoint's
   `tools/list` reply to Antigravity, which JP observes because the bridge is its
   own code.
-  If that does not happen within a bounded wait, the Turn fails with an error
-  that names the bridge; JP never sends the prompt without its tools.
+  If that does not happen within a timeout, the Turn fails with an error that
+  names the bridge; JP never sends the prompt without its tools.
 - **Budget.** Antigravity declares marked tools up to its customization token
   budget, about 60 KB of tool JSON on 1.5.32, and silently drops the rest.
   JP estimates the token count of its tool list before the first prompt and
-  fails the request when it exceeds a margin below the qualified cutoff.
+  fails the request when the estimate exceeds a threshold below the qualified
+  cutoff.
   If W-0rhnyj1 shows that Antigravity drops tools by list order, JP lists the
   result tool first.
 - **Unknown tools.** When Antigravity reports an unknown-tool failure for a tool
-  JP listed, JP fails the Turn: the budget dropped the tool, or Antigravity had
-  not registered it.
+  that JP listed, JP fails the Turn: the budget dropped the tool, or Antigravity
+  had not registered it.
 - **Pairing.** Antigravity requests permission before each call, naming
   `mcp_jp_<tool>` and a call ID, then issues the MCP request without that ID.
   It executes calls one at a time, so each MCP request corresponds to the most
@@ -233,15 +234,15 @@ of the provider-visible events up to that point.
 At query time JP looks for the newest reference whose digest still matches the
 `Thread`:
 
-| Situation                                                                                                                                                            | JP does                                                                                                   |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| No reference matches: a new conversation, another machine or login, a compaction that changed the prefix, or a missing session file                                  | `session/new`; earlier Turns go as carry-over.                                                            |
-| The matching reference is the `Thread`'s last Turn                                                                                                                   | `session/fork` of its session, then the request.                                                          |
-| Later Turns differ from or are absent from the referenced session (another provider's Turns, a replay, an edited Turn, or a Turn whose trailing events were removed) | `session/fork` at the reference's step, then send those Turns, or the kept part of a Turn, as carry-over. |
+| Situation                                                                                                                                                            | JP does                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| No reference matches: a new conversation, another machine or login, a compaction that changed the prefix, or a missing session file                                  | `session/new`; earlier Turns go as carry-over.                                                                   |
+| The matching reference is the `Thread`'s last Turn                                                                                                                   | `session/fork` of its session, then the request.                                                                 |
+| Later Turns differ from or are absent from the referenced session (another provider's Turns, a replay, an edited Turn, or a Turn whose trailing events were removed) | `session/fork` at the reference's step, then send those Turns, or the retained portion of a Turn, as carry-over. |
 
 Removing events from a Turn changes its digest, so its own reference no longer
 matches, and JP forks at the end of the previous Turn.
-A removed tool call or result therefore never returns.
+A removed tool call or result therefore never reappears in the model's history.
 
 **Fork.** `session/fork` copies a session without opening it and adds nothing to
 its history; resuming a session in a new process adds a restart notice every
@@ -250,8 +251,8 @@ A failed prompt leaves the session it forked from untouched.
 `_meta.jetbrains.air.fork` with a step's message ID yields a fork that ends at
 the close of that step's Turn.
 
-**Carry-over.** Turns absent from the native session, or the kept part of a
-Turn, are prepended to the new request as a labelled transcript, preserving
+**Carry-over.** Turns absent from the native session, or the retained portion of
+a Turn, are prepended to the new request as a labelled transcript, preserving
 roles and rendering tool calls and results as text.
 They are sent once; the resulting session retains them from then on.
 
@@ -261,18 +262,18 @@ A later query forks that session as it is.
 
 **Attachments.** Attachments travel as ACP embedded resources with the first
 prompt of a native session.
-The `Thread` holds attachments apart from its events, so the reference's digest
-also covers the content hash of each resolved attachment.
+The `Thread` stores attachments separately from its events, so the reference's
+digest also covers the content hash of each resolved attachment.
 A new attachment travels with the next prompt.
 Removing or replacing one starts a `session/new` with carry-over, because a fork
-keeps every resource its history already holds.
+retains every resource already in its history.
 
 **Cleanup.** A native session file is at least 0.5 MB.
-At the start of each query, JP deletes the sessions this conversation created
-whose references are superseded by a newer completed reference already saved in
+At the start of each query, JP deletes sessions created by this conversation
+whose references have been superseded by a newer completed reference saved in
 `events.json`.
-A failed prompt, or a Turn JP could not save, deletes nothing, so its parent
-stays available to the next attempt.
+A failed prompt or an unsaved Turn deletes nothing, leaving its parent session
+available for the next attempt.
 A reference to a missing session file falls back to carry-over.
 
 ### Structured output and auxiliary requests
@@ -325,8 +326,8 @@ The path lives in JP's credential store with the login directory, not in
 configuration: configuration is saved in conversation streams and committed with
 workspace files, and [RFD 077] keeps machine-local binary paths out of it for
 the same reason.
-It also keeps each login on the binary whose state format its sessions were
-written in.
+Storing the path per login also pins each login to the binary that wrote its
+session state.
 JP always runs the version check and supplies all CLI arguments itself.
 
 Updating the accepted version requires a pull request that passes the checks in
@@ -346,7 +347,8 @@ binary at run time, is deferred until those checks are automated.
   `events.json` records what JP observed, and the two can drift in ways JP does
   not detect.
 - **Carry-over loses structure.** Turns absent from the native session, and the
-  kept part of an edited Turn, arrive as text, without native tool-call pairs.
+  retained portion of an edited Turn, arrive as text, without native tool-call
+  pairs.
 - **Undocumented dependencies.** `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` appears in
   no Antigravity documentation.
   `_meta.jetbrains.air.fork`, `antigravity/alwaysLoad`, and
@@ -390,10 +392,10 @@ and would keep JP the conversation authority.
 It is what the terms call a raw model proxy, and the state is protobuf in SQLite
 with no published schema.
 
-**Cut a partial Turn in Antigravity's state file.** Deleting rows from a fork's
-`steps` table keeps the retained tool calls native.
-It edits Antigravity's state through no supported interface, on a consumer
-account, for a case carry-over already covers.
+**Truncate a partial Turn in Antigravity's state file.** Deleting rows from a
+fork's `steps` table keeps the retained tool calls native.
+It modifies Antigravity's internal state outside any supported interface, on a
+consumer account, for a case carry-over already covers.
 
 **A version range with run-time identity capture.** JP can read the identity
 text from the installed `agy` by pointing it at a loopback model endpoint.
@@ -453,8 +455,8 @@ The headless command accepts no `--gemini-dir`, so it cannot use a named login.
 - **Workspace isolation is untested.** Check M18 has not run; every test run
   used an empty working directory.
 - **Registration after the gate.** Nothing over ACP confirms that Antigravity
-  registered JP's tools; the test runs paused 0.1 seconds after the listing, and
-  a run without that pause has not been made.
+  registered JP's tools; the test runs paused 0.1 seconds after `tools/list`,
+  and a run without that pause has not been tested.
 
 ## Implementation Plan
 
@@ -484,7 +486,7 @@ The headless command accepts no `--gemini-dir`, so it cannot use a named login.
    then classify it, record cooldowns through the credential chain of [RFD 090],
    and enable fallback.
    The same run shows whether a Turn spends purchased credits once the quota is
-   gone.
+   exhausted.
    Depends on phase 3 and on that evidence.
 7. **Platforms and documentation.** Linux and Windows qualification, setup
    documentation with an install method for the pinned version, and the
