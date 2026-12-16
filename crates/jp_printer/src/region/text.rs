@@ -60,6 +60,8 @@ pub(super) fn filter_line(line: &str) -> String {
 /// Escape sequences cost no columns and are copied verbatim, so a styled row is
 /// truncated on visible text rather than inside a sequence, and a trailing
 /// reset is preserved.
+/// Truncation stops at the first character that does not fit; narrower
+/// characters after it are also omitted.
 /// A row that already fits is returned unchanged.
 pub(super) fn truncate_row(row: &str, columns: usize) -> String {
     if display_width(row) <= columns {
@@ -79,7 +81,13 @@ pub(super) fn truncate_row(row: &str, columns: usize) -> String {
             continue;
         }
 
-        budget -= push_bounded(&mut out, &rest[..text_end], budget);
+        let text = &rest[..text_end];
+        let taken = push_bounded(&mut out, text, budget);
+        budget = if taken < display_width(text) {
+            0
+        } else {
+            budget - taken
+        };
         rest = &rest[text_end..];
     }
 
