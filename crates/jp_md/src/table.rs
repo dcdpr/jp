@@ -767,9 +767,9 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
             flush_word(&mut lines, &mut current, &mut state, &word, max_width);
             word.clear();
 
-            // Add space separator if room remains on the line. A space before
-            // any visible text of the first line is content, such as the pad
-            // of inline code; one at the start of a later line is a break.
+            // Preserve a leading space before the first visible character (such
+            // as inline code padding); drop spaces at the start of wrapped
+            // lines.
             let vw = ansi::visual_width(&current);
             let opens_content = vw == 0 && lines.is_empty();
             if (vw > 0 || opens_content) && vw < max_width {
@@ -787,9 +787,10 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
         flush_word(&mut lines, &mut current, &mut state, &word, max_width);
     }
 
-    // A last line holding only escapes, such as those closing a span whose
-    // closing pad broke the line, is dropped rather than shown as a blank row:
-    // the line break already closed what they close.
+    // Drop a trailing line that contains only ANSI escape sequences (for
+    // example, closing escapes after a trailing code pad broke the line).
+    // `finalize_line` already emitted the matching close sequences at the
+    // break.
     if ansi::visual_width(&current) > 0 || (lines.is_empty() && !current.is_empty()) {
         lines.push(current);
     }
@@ -834,9 +835,8 @@ fn flush_word(
 
     // Case 2: doesn't fit, but the word fits on a fresh line.
     if word_vw <= max_width {
-        // Trim trailing space from the current line. A line left with no
-        // visible text, such as one that held only a leading space, is not
-        // ended.
+        // Trim any trailing space; skip finalizing if no visible text remains
+        // (for example, when the line only held a leading space).
         if current.ends_with(' ') {
             current.pop();
         }

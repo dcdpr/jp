@@ -142,11 +142,11 @@ impl<'a> TerminalFormatter<'a, '_> {
         self.writer.pop_style()
     }
 
-    /// Write a space that pads inline code in place of one of its backticks.
+    /// Write a padding space at the edge of an inline code span.
     ///
-    /// The pad is drawn on the code background, but without the underline or
-    /// strikethrough of the text around the span, as a backtick is, and outside
-    /// any hyperlink the span is in.
+    /// The space keeps the inline code background but disables surrounding
+    /// underline, strikethrough, and active hyperlinks, matching how backtick
+    /// delimiters are rendered in source mode.
     fn write_code_pad(&mut self) -> fmt::Result {
         let (link, end) = self.writer.link.pause();
         self.writer.write_escape(end)?;

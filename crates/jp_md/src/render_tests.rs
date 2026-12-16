@@ -1183,7 +1183,7 @@ fn inline_code_pads_in_strikethrough_are_not_struck() {
 }
 
 #[test]
-fn a_wrapped_table_cell_keeps_the_pad_that_opens_it() {
+fn a_wrapped_table_cell_keeps_its_leading_pad() {
     let rendered = render_linked(
         Hyperlinks::ShowUrl,
         60,

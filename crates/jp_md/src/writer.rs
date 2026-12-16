@@ -827,11 +827,12 @@ impl OpenLink {
         end
     }
 
-    /// Close the active hyperlink until [`resume`], so the text written in
-    /// between is not part of it.
+    /// Temporarily deactivate the active hyperlink until [`resume`] is called.
     ///
-    /// Returns the hyperlink to pass to [`resume`], and [`HYPERLINK_END`] if
-    /// the hyperlink was open on the current line, or `""` otherwise.
+    /// Text written while paused is excluded from the hyperlink.
+    /// Returns the saved start sequence to pass back to [`resume`], along with
+    /// [`HYPERLINK_END`] if the hyperlink was open on the current line (or `""`
+    /// otherwise).
     ///
     /// [`resume`]: Self::resume
     pub(crate) fn pause(&mut self) -> (Option<String>, &'static str) {
@@ -839,8 +840,9 @@ impl OpenLink {
         (self.start.take(), end)
     }
 
-    /// Make `link`, as returned by [`pause`], the active hyperlink again from
-    /// the next visible character.
+    /// Restore a hyperlink saved by [`pause`].
+    ///
+    /// The hyperlink reopens before the next visible character.
     ///
     /// [`pause`]: Self::pause
     pub(crate) fn resume(&mut self, link: Option<String>) {

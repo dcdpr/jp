@@ -460,9 +460,11 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         Ok(())
     }
 
-    /// Request a blank line before the block `node`, unless it is the first
-    /// block of a list item or blockquote, which starts on the line the
-    /// container's marker opened.
+    /// Request a blank line before `node`, unless it is the first block in a
+    /// list item or blockquote.
+    ///
+    /// First blocks in those containers start on the same line as the
+    /// container's opening marker (`-`, `1.`, `│`).
     fn blankline_before(&mut self, node: Node<'_>) {
         let opens_container = node.previous_sibling().is_none()
             && node.parent().is_some_and(|parent| {

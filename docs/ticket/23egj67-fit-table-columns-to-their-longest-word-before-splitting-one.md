@@ -8,11 +8,12 @@
 - **Label**: type=enhancement
 
 When a table is wider than the terminal, `fit_columns`
-(`crates/jp_md/src/table.rs`) shares the width out max-min fair: a column at or
-below an equal share keeps its natural width, and the rest split what is left.
-It never considers the longest word a column has to show, so a column can end up
-one character narrower than a word in it, and the word is hard-broken while
-another column has width to spare.
+(`crates/jp_md/src/table.rs`) distributes width using max-min fairness: columns
+at or below an equal share keep their natural width, and the remaining columns
+split what is left.
+It ignores each column's longest unbreakable word, so a column can end up one
+character narrower than a word in it, hard-breaking the word while another
+column has width to spare.
 
 Example, at 60 columns inside a list item:
 
@@ -25,25 +26,26 @@ Example, at 60 columns inside a list item:
 │ )                                   │                  │
 ```
 
-The first column gets 35, and its URL is 36.
+The first column gets 35 columns, while its URL needs 36.
 The second column keeps 16 for `Runs on conflict`, though its longest word,
 `conflict`, needs only 8.
 
 Lay columns out the way browsers lay out auto-width tables: a column's minimum
 is its longest unbreakable word.
-When the minimums of all columns fit the budget, no column is narrowed below its
-minimum, and a column above its minimum gives up width to one below it, so the
-short column wraps between words instead of the long one splitting a word.
-When the minimums don't fit, keep the current distribution.
+When all column minimums fit within the budget, no column is narrowed below its
+minimum, and columns above their minimum give up width to columns below theirs,
+so the short column wraps between words instead of the long column splitting a
+word.
+When the minimums do not fit, keep the current max-min fair distribution.
 
-The cost is that a short column, such as a header, wraps onto two lines where it
-fits on one today.
+The trade-off is that a short column, such as a multi-word header, may wrap onto
+two lines instead of staying on one.
 Wrapping between words is still preferable to splitting a word.
 
 - [ ] Measure each column's longest unbreakable word alongside its natural width
-- [ ] Raise narrowed columns to their minimum, taking the width from columns
-      above theirs
-- [ ] Fall back to the current max-min fair layout when the minimums exceed the
-      budget
+- [ ] Raise narrowed columns to their minimum, taking width from columns above
+      theirs
+- [ ] Fall back to the max-min fair layout when the minimums exceed the budget
 - [ ] Test: the example above keeps the URL whole and wraps `Runs on conflict`
-- [ ] Test: a table whose minimums exceed the budget renders as it does today
+- [ ] Test: a table whose minimums exceed the budget falls back to the max-min
+      fair layout

@@ -4,22 +4,19 @@
 //! cargo run -p jp_md --example render -- <file> [width] [--hide-url] [--shaded]
 //! ```
 //!
-//! - `width`: the column text wraps at, and the width tables are fitted to.
-//!   `0` turns wrapping off, so only the line breaks in the markdown break
-//!   lines, and stops fitting tables to a width; table columns are still capped
-//!   at 40 characters.
-//!   Defaults to `80` when omitted; anything else that is not a number is an
-//!   error.
-//! - `--hide-url`: hyperlink labels without printing their URL after them, as
-//!   `style.markdown.elements.link.hyperlink = "osc8"` does.
-//!   Labels are hyperlinks followed by their URL otherwise, as with
-//!   `osc8-safe`.
-//! - `--shaded`: draw everything on a background, as reasoning is drawn.
+//! - `width`: Maximum column width for text wrapping and table layout.
+//!   `0` disables text wrapping and table width fitting (table columns remain
+//!   capped at 40 characters).
+//!   Defaults to `80`; non-numeric values return an error.
+//! - `--hide-url`: Render link labels as OSC 8 hyperlinks without appending the
+//!   URL (matching `style.markdown.elements.link.hyperlink = "osc8"`).
+//!   By default, both the hyperlink and the URL are shown (`osc8-safe`).
+//! - `--shaded`: Render the output on a dark background, matching reasoning
+//!   blocks.
 //!
-//! Code blocks are shaded to the edge of the terminal, as `jp` shades them in a
-//! terminal.
-//! The file is filtered as model output under `jp`'s default `strip` policy, so
-//! terminal controls in it are removed rather than sent to the terminal.
+//! Code blocks fill their background to the right edge of the terminal.
+//! Input is sanitized as model output under `jp`'s default `strip` policy,
+//! removing raw terminal escape sequences.
 
 use std::{
     env, fs,
@@ -37,17 +34,17 @@ use jp_term::{
     sanitize::{ContentClass, SanitizeMode, sanitize_str},
 };
 
-/// The column text wraps at when no width is given.
+/// Default wrap width in columns.
 const DEFAULT_WIDTH: usize = 80;
 
-/// The 256-color index of the dark grey background `--shaded` draws on.
+/// ANSI 256-color index for the `--shaded` background.
 const SHADE: u8 = 236;
 
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            // Nothing is left to report a failure to write the message to.
+            // Ignore write errors to stderr; there is nowhere else to report them.
             drop(writeln!(io::stderr(), "{message}"));
             ExitCode::FAILURE
         }
@@ -85,8 +82,9 @@ fn run() -> Result<(), String> {
 
     let markdown =
         fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
-    // The source is filtered as `jp` filters a reply; `content` above filters
-    // what character references decode to while rendering.
+    // Sanitize raw input the same way `jp` sanitizes a reply;
+    // `TerminalOptions::content` sanitizes decoded character references during
+    // rendering.
     let markdown = sanitize_str(&markdown, ContentClass::ModelOutput, SanitizeMode::Strip);
     let rendered = Formatter::with_width(width)
         .terminal_width(width)
