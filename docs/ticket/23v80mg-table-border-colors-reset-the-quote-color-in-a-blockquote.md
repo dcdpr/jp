@@ -25,8 +25,8 @@ foreground at all.
 The base should be the writer's active state where the table starts, quote
 foreground included, so every escape a table emits returns to it.
 
-Raised in review of #1474, whose example configuration sets
-`stripe_border = { fg = "cyan" }`.
+Raised in review of #1474, whose example configuration sets `stripe_border = {
+fg = "cyan" }`.
 
 - [ ] Reproduce with a render test: a quoted table with `border.fg` set, and one
       with `stripe_border.fg` set on a striped row
