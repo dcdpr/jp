@@ -28,7 +28,7 @@ use jp_tool::{AccessPolicy, Action, Capability, Context, FsAccessError, Outcome,
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use ticket::{
-    Comment, Labels, NewTicket, Selector, Status, Ticket, TicketId, Vocabulary,
+    Comment, Condition, Labels, NewTicket, Selector, Status, Ticket, TicketId, Vocabulary,
     board::{self, Order, Place, Placement},
     checklist::{self, Marked},
     parse, render, store,
@@ -1191,6 +1191,18 @@ fn list(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall) -> Answer 
             && under.is_none_or(|under| ticket.metadata.parent == Some(under))
     });
 
+    // Label filters match raw ticket metadata, so an undefined label can still
+    // match tickets carrying a removed label; only report undefined labels when
+    // no tickets match. Ignore a broken vocabulary instead of failing the list.
+    let undefined_notes = if found.is_empty() && !selectors.is_empty() {
+        tickets
+            .options
+            .vocabulary()
+            .map_or_default(|vocabulary| describe_undefined_labels(&selectors, &vocabulary))
+    } else {
+        vec![]
+    };
+
     let laid_out = match order {
         ListOrder::Board => in_board_order(&found, &board_order(tickets, &mut unreadable)),
         ListOrder::Sorted(sort) => {
@@ -1214,7 +1226,62 @@ fn list(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall) -> Answer 
         footer
     });
 
-    Ok(render_list(shown, footer.as_deref(), &unreadable).into())
+    Ok(render_list(shown, &undefined_notes, footer.as_deref(), &unreadable).into())
+}
+
+/// Return one diagnostic sentence for each selector whose key or value is not
+/// defined in `vocabulary`.
+///
+/// Returns an empty list when `vocabulary` is empty.
+/// Open keys accept any value and produce no diagnostics.
+fn describe_undefined_labels(selectors: &[Selector], vocabulary: &Vocabulary) -> Vec<String> {
+    if vocabulary.is_empty() {
+        return vec![];
+    }
+
+    selectors
+        .iter()
+        .filter_map(|selector| describe_undefined_label(selector, vocabulary))
+        .collect()
+}
+
+/// Return a diagnostic sentence if `selector` names an undefined key or value
+/// in `vocabulary`, or `None` if it is defined.
+///
+/// Matches keys and values case-insensitively and treats retired values as
+/// defined, since existing tickets may still carry them.
+fn describe_undefined_label(selector: &Selector, vocabulary: &Vocabulary) -> Option<String> {
+    let Some((key, facet)) = vocabulary
+        .facets()
+        .find(|(key, _)| key.eq_ignore_ascii_case(&selector.key))
+    else {
+        let keys = vocabulary.keys().collect::<Vec<_>>().join(", ");
+        return Some(format!(
+            "`{}` is not a label key on this board. Valid keys: {keys}.",
+            selector.key
+        ));
+    };
+    let Condition::Equals(value) = &selector.condition else {
+        return None;
+    };
+    if facet.is_open() {
+        return None;
+    }
+
+    let mut values: Vec<&str> = facet.values().chain(facet.retired()).collect();
+    if values.iter().any(|known| known.eq_ignore_ascii_case(value)) {
+        return None;
+    }
+    values.sort_unstable();
+    let takes = if values.is_empty() {
+        "no value".to_owned()
+    } else {
+        values.join(", ")
+    };
+
+    Some(format!(
+        "`{selector}` is not a label on this board: `{key}` takes {takes}."
+    ))
 }
 
 /// The readable tickets among `entries` filed under `id`, in board order.
@@ -1336,8 +1403,12 @@ fn preview(document: &str) -> String {
 /// Render one page of tickets (one line per ticket: ID, status, filing date,
 /// title, labels, checklist progress, and comment count), followed by the
 /// pagination `footer` and any `unreadable` file errors.
+///
+/// When `tickets` is empty, appends each message in `undefined_notes` on its
+/// own line.
 fn render_list(
     tickets: &[(TicketId, &Ticket)],
+    undefined_notes: &[String],
     footer: Option<&str>,
     unreadable: &[String],
 ) -> String {
@@ -1345,6 +1416,9 @@ fn render_list(
 
     if tickets.is_empty() {
         out.push_str("No tickets match.\n");
+        for sentence in undefined_notes {
+            out.push_str(&format!("{sentence}\n"));
+        }
     }
     for (id, ticket) in tickets {
         let id = id.to_string();
