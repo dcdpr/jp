@@ -39,8 +39,10 @@ to the points above:
   ignored by current models, where the same restriction enforced by the
   surrounding program held.
 - **Review granularity.** Cold-read data from one team: 2.4% of changes of ten
-  lines or fewer had a description that disagreed with the diff, against 39.5%
+  lines or fewer were graded C or worse by the cold-read judge, against 39.5%
   above a thousand lines.
+  The judge compares the change (description, diff, and history) with an
+  independent read of the diff.
 - **How much unreviewed output a run may leave.** Every source caps it, usually
   as open pull requests per loop.
 - **Which credentials a run may use.** The thread carries an unverified report

@@ -80,10 +80,12 @@ W-0r53c6k compares "Principles of Loop Engineering" and related sources with the
 `jp` currently needs.
 For the question above of what belongs in core `jp`:
 
-- **Why a run failed.** `jp` already names the cause: a stream error's `kind` is
-  a field of the error record on stderr under `-F json`.
+- **Why a run failed.** `jp` already names the cause: a stream error carries an
+  entry `["kind", "<name>"]` in the `metadata` array of the error record on
+  stderr under `-F json` (a list of pairs, not an object, so `.metadata.kind`
+  doesn't find it).
   `turn_hit_a_limit` and `turn_hit_transient` grep the text output instead.
-  The field carries the `Debug` name of a Rust enum without a stability
+  The entry carries the `Debug` name of a Rust enum without a stability
   contract; T-23cvvwr and RFD D34 will settle that.
 - **How a run that exited 0 ended.** Not reported: T-23cvvwr.
 - **Which conversation `--new` created.** Not reported.

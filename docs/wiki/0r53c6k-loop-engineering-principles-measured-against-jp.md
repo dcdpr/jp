@@ -49,7 +49,8 @@ The resulting proposals are filed separately and listed at the bottom.
   share of changes merged unreviewed), is an identity, not a finding.
 - **The author's cold-read data** (<https://jonathannen.com/cold-cases/>). 1,894
   pull requests, each described from its diff by an agent that never saw the
-  description, then graded on how well the two agree.
+  description, then graded A to F by a judge on how well the change
+  (description, diff, and history) agrees with that reading.
   These are the post's only measurements.
   They come from one team, and the changes got smaller over the same months.
 - **Kyle Mistele, "Loop Engineering from First Principles"**
@@ -60,9 +61,11 @@ The resulting proposals are filed separately and listed at the bottom.
 - **Cognition, "Multi-Agents: What's Actually Working"**
   (<https://cognition.com/blog/multi-agents-working>, April 2026).
   Which multi-agent arrangements survived in a shipped product.
-- **arXiv 2602.07900** (<https://arxiv.org/abs/2602.07900>). 5,000 agent runs on
-  SWE-bench Verified, with prompts that encourage or discourage writing tests.
-  It is the one controlled study the thread cites.
+- **arXiv 2602.07900** (<https://arxiv.org/abs/2602.07900>).
+  An analysis of 5,000 recorded SWE-bench Verified runs from six models, then a
+  prompt intervention on four of them that encourages or discourages writing
+  tests.
+  The intervention is the one controlled study the thread cites.
 - **The thread.** Two accounts from people building a "software factory", one
   from someone who watched one fail, and a long argument about test-driven
   development.
@@ -75,9 +78,11 @@ The resulting proposals are filed separately and listed at the bottom.
    HumanLayer's loops stacked up duplicate and conflicting pull requests
    whenever the team was away, until each loop refused to run while one of its
    own was open.
-2. **Small changes are reviewed better.** In the cold-read data, 2.4% of changes
-   of ten lines or fewer were graded C or worse on agreement between description
-   and diff, against 39.5% of changes above a thousand lines.
+2. **Smaller changes get better cold-read grades.** In the cold-read data, 2.4%
+   of changes of ten lines or fewer were graded C or worse, against 39.5% of
+   changes above a thousand lines.
+   The grade is an association, measured on one team while its changes got
+   smaller, not a measurement of review quality.
    HumanLayer's controller picks the smallest remaining item.
 3. **A reviewer with a clean context finds what the writer can't, as long as
    only one agent writes.** Cognition reports its reviewer finding two bugs on
@@ -133,8 +138,8 @@ The resulting proposals are filed separately and listed at the bottom.
   (<https://jonathannen.com/start-with-one/>).
 - **That tests an agent writes are a useful check.** In arXiv 2602.07900,
   prompting agents to write tests, or not to, moved the number of resolved tasks
-  by 0 to 13 out of 500, none of it significant, while token use changed
-  substantially for three of four models.
+  by 0 to 13 out of 500, none of it significant, while API calls or token use
+  changed substantially for three of four models.
 - **That the scaffolding outlasts the models.** Several commenters report
   replacing loop machinery with a written rubric on current models.
 - **The post's headline numbers.** The claimed rates of 100 and 200 pull
@@ -145,17 +150,17 @@ The resulting proposals are filed separately and listed at the bottom.
 Each row says what the binary does today.
 A design that is not built is named with its RFD and status.
 
-| Principle                                     | `jp` today                                                                                                                                                                                                                                     | Verdict                                                              |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 1. Backpressure                               | Nothing. The limit is how much unreviewed work a user will accept, and only the program that starts the runs can count it.                                                                                                                     | Outside `jp`'s scope.                                                |
-| 2. One owner per output                       | One writer per conversation, through a lock held across processes (RFD 020). What a tool may read and write can be declared in its config (`access`, RFD 076), for the tool to enforce.                                                        | Holds within `jp`'s scope.                                           |
-| 3. Close the loop                             | A turn is recorded as a durable event stream: requests, responses, tool calls and results, inquiries and answers, and config deltas. Token usage, cost, and response finish reasons are not recorded.                                          | The record exists. The measurements don't.                           |
-| 4. One purpose per loop                       | A conversation carries its own system prompt, instructions, model, tools, and attachments, assembled from config files with `--cfg` and `extends`. A new conversation sees nothing of another unless that one is attached (`jp://`) or forked. | Holds. The separate context the post asks for is a new conversation. |
-| 5. The codebase is the harness                | Workspace config is files in the repository: `.jp/config.toml`, and the directories `config_load_paths` names. A tool is a config entry naming a command, an MCP server, or a plugin.                                                          | Holds by design.                                                     |
-| 6. A loop has to be able to subtract          | Compaction reduces the conversation history sent to the model (RFD 064). Nothing reports the token cost of a system prompt section, an instruction, or a tool schema.                                                                          | Gap.                                                                 |
-| 7. Fast feedback                              | A tool's result is the only feedback channel back to the model during a turn, and failed calls return an error. `jp` has no hook mechanism around tool calls.                                                                                  | Depends on the tool.                                                 |
-| 8. A loop cannot rewrite its own instructions | A conversation pins its config when it is created, so a turn that edits config files does not change the system prompt or instructions it is running under.                                                                                    | Holds, with two openings.                                            |
-| 9. Stop triggers and a kill switch            | Ctrl-C or SIGTERM ends the run with exit status 130 and preserves recorded events (RFD 045). Per-request limits exist for response byte size, stream silence timeout, and retry count. Nothing bounds a turn's tool-call cycles or spend.      | Kill switch, yes. Stop trigger, no.                                  |
+| Principle                                     | `jp` today                                                                                                                                                                                                                                                                                                                                                                                      | Verdict                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 1. Backpressure                               | Nothing. The limit is how much unreviewed work a user will accept, and only the program that starts the runs can count it.                                                                                                                                                                                                                                                                      | Outside `jp`'s scope.                                                |
+| 2. One owner per output                       | One writer per conversation, through a lock held across processes (RFD 020). What a tool may read and write can be declared in its config (`access`, RFD 076), for the tool to enforce.                                                                                                                                                                                                         | Holds within `jp`'s scope.                                           |
+| 3. Close the loop                             | A turn is recorded as a durable event stream: requests, responses, tool calls and results, inquiries and answers, and config deltas. Token usage, cost, and response finish reasons are not recorded.                                                                                                                                                                                           | The record exists. The measurements don't.                           |
+| 4. One purpose per loop                       | A conversation carries its own system prompt, instructions, model, tools, and attachments, assembled from config files with `--cfg` and `extends`. A new conversation sees nothing of another unless that one is attached (`jp://`) or forked.                                                                                                                                                  | Holds. The separate context the post asks for is a new conversation. |
+| 5. The codebase is the harness                | Workspace config is files in the repository: `.jp/config.toml`, and the directories `config_load_paths` names. A tool is a config entry naming a command, an MCP server, or a plugin.                                                                                                                                                                                                           | Holds by design.                                                     |
+| 6. A loop has to be able to subtract          | Deleting code, features, or obsolete checks is work a loop gives `jp`, not something `jp` does. For the instructions a loop runs under, nothing reports what a system prompt section, an instruction, or a tool schema costs to send.                                                                                                                                                           | The caller's, plus one gap (5).                                      |
+| 7. Fast feedback                              | A tool's result is the only feedback channel back to the model during a turn, and failed calls return an error. `jp` has no hook mechanism around tool calls.                                                                                                                                                                                                                                   | Depends on the tool.                                                 |
+| 8. A loop cannot rewrite its own instructions | A conversation pins its config when it is created, so a turn that edits config files does not change the system prompt or instructions it is running under.                                                                                                                                                                                                                                     | Holds, with two openings.                                            |
+| 9. Stop triggers and a kill switch            | SIGTERM, or a Ctrl-C that escalates past the interrupt menu, ends the run with exit status 130 and preserves recorded events (RFD 045). Stopping or aborting from the menu, or through a configured `interrupt` action, ends the turn and exits 0. Per-request limits exist for response byte size, stream silence timeout, and retry count. Nothing bounds a turn's tool-call cycles or spend. | Kill switch, yes. Stop trigger, no.                                  |
 
 ### Principle 7: where a check can live
 
@@ -186,25 +191,27 @@ that the paper it reviewed doesn't establish that post-edit diagnostics help.
 A loop decides its next step from what the last run reported.
 This is what a program gets back from `jp query` today.
 
-| Question                               | Answer                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Did the run fail?                      | Exit status 0, 1, or 130 for an interrupt.                                                                                                                                                                                                                                                                                                                                                                  |
-| Why did it fail?                       | The status is 1 for every cause. The error `jp` prints names the cause: a stream error carries a `kind` (`RateLimit`, `Timeout`, `Connect`, `Transient`, `InsufficientQuota`, `SubscriptionExhausted`, and others), as a row in text output and as a field of the error record on stderr under `-F json`. The value is the `Debug` name of a Rust enum, and is not part of a documented stability contract. |
-| How did a run that exited 0 end?       | Not reported. A turn that finished, one the user stopped or aborted, one the model refused (T-0eyhhgp), and one truncated at the output-token limit (T-0ez6tx1) all exit 0. A command plugin that delegates a turn receives a `query_complete` `outcome` of `finished`, `stopped`, or `aborted`.                                                                                                            |
-| Which conversation did `--new` create? | Not reported. `jp conversation fork` prints the new conversation ID; `jp query --new` does not. A caller that sets `JP_SESSION` can continue the conversation without knowing its ID. RFD 050 (in discussion) adds `jp conversation new`, which prints the created ID.                                                                                                                                      |
-| How long is the conversation?          | `jp conversation ls -F json` gives an event count.                                                                                                                                                                                                                                                                                                                                                          |
-| What did the run cost?                 | Not reported, and not recorded.                                                                                                                                                                                                                                                                                                                                                                             |
-| Did a prompt go unanswered?            | Not applicable: in non-interactive mode, `jp` executes tools whose `run` mode is `ask` or `edit` as if approved, routes user questions to the inquiry model, and delivers tool results without review. Only requests for secrets are refused. RFD 049 (in discussion) replaces this behavior with a configurable policy that defaults to refusing.                                                          |
+| Question                               | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Did the run fail?                      | Once its arguments parse, exit status 0, 1, or 130 when a Ctrl-C escalates to shutdown or on SIGTERM. A usage error exits 2 from `clap` before any turn starts. A turn stopped or aborted from the interrupt menu exits 0.                                                                                                                                                                                                                                |
+| Why did it fail?                       | The status is 1 for every cause. The error `jp` prints names the cause: a stream error carries a `kind` (`RateLimit`, `Timeout`, `Connect`, `Transient`, `InsufficientQuota`, `SubscriptionExhausted`, and others), as a row in text output and as an entry `["kind", "<name>"]` in the `metadata` array of the error record on stderr under `-F json`. The value is the `Debug` name of a Rust enum, and is not part of a documented stability contract. |
+| How did a run that exited 0 end?       | Not reported. A turn that finished, one the user stopped or aborted, one the model refused (T-0eyhhgp), and one truncated at the output-token limit (T-0ez6tx1) all exit 0. A command plugin that delegates a turn receives a `query_complete` `outcome` of `finished`, `stopped`, or `aborted`.                                                                                                                                                          |
+| Which conversation did `--new` create? | Not reported. `jp conversation fork` prints the new conversation ID; `jp query --new` does not. A caller that sets `JP_SESSION` can continue the conversation without knowing its ID. RFD 050 (in discussion) adds `jp conversation new`, which prints the created ID.                                                                                                                                                                                    |
+| How long is the conversation?          | `jp conversation ls -F json` gives an event count.                                                                                                                                                                                                                                                                                                                                                                                                        |
+| What did the run cost?                 | Not reported, and not recorded.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Did a prompt go unanswered?            | Not applicable: in non-interactive mode, `jp` executes tools whose `run` mode is `ask` or `edit` as if approved, routes user questions to the inquiry model, and delivers tool results without review. Only requests for secrets are refused. RFD 049 (in discussion) replaces this behavior with a configurable policy that defaults to refusing.                                                                                                        |
 
 The script this repository uses to run `jp` unattended on JP's own code
 illustrates the workarounds these gaps force on a caller.
 It scans the last 40 lines of each run's text output for rate-limit and
-stream-error strings, finds a new conversation by listing conversations and
-matching the title it assigned, budgets a run in hours, and tells the model in
-every prompt that nobody will answer questions.
+stream-error strings, finds a new conversation by its title or as the most
+recent one in its session, budgets a run in hours, and tells the model in every
+prompt that nobody will answer questions.
 The first workaround already has a better alternative: under `-F json`, the
-error cause is a structured field rather than prose.
-The other workarounds have no built-in alternative.
+error cause is a `kind` entry in the error record's `metadata` rather than
+prose.
+The others have no direct answer: `jp query --new` doesn't print the ID it
+created, and nothing reports spend or lets a prompt wait.
 
 ## Where `jp` is ahead
 

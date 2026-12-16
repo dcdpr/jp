@@ -23,10 +23,11 @@ in the `--explain` output, along with a total.
 
 To decide while implementing:
 
-- **The counter.** A provider's own count is exact and costs a request (RFD D70
-  proposes `Provider::count_input_tokens`).
-  A local estimate is free and off by a margin that depends on the model.
-  `--explain` makes no provider call.
+- **The estimator.** The counts are local estimates, labelled as estimates in
+  both text and JSON output, since `--explain` makes no provider call.
+  A provider-side count (RFD D70's `Provider::count_input_tokens`) is itself an
+  estimate of a whole request, would need one request per section, and would
+  break that property; if it is wanted, it is a separate opt-in design.
 - **The schema.** Whether the token counts are added to the v1 schema or
   deferred to v2.
 

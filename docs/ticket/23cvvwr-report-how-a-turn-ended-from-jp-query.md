@@ -12,13 +12,15 @@
 
 `jp query` reports how a turn ended in three places, and none is complete.
 
-- **The exit status** is 0, 1, or 130 for an interrupt.
+- **The exit status**, once its arguments parse, is 0, 1, or 130 when a Ctrl-C
+  escalates to shutdown or on SIGTERM.
   Every failure is 1.
+  A usage error exits 2 from `clap` before any turn starts.
 - **The error printed on failure** names the cause.
   A stream error carries a `kind` in its metadata (`RateLimit`, `Timeout`,
   `Connect`, `Transient`, `InsufficientQuota`, `SubscriptionExhausted`, and
-  others): a row in text output, a field of the error record on stderr under `-F
-  json`.
+  others): a row in text output, and an entry `["kind", "<name>"]` in the
+  `metadata` array of the error record on stderr under `-F json`.
   The value is the `Debug` name of `StreamErrorKind` (`cmd.rs`, `impl
   From<jp_llm::Error>`), which is not part of a documented stability contract.
 - **A run that exits 0 says nothing.** A turn that finished, one the user
@@ -41,8 +43,10 @@ T-0eyhhgp, T-0ez6tx1, and T-0eyhkvs each address one part of this problem.
 ## What to decide
 
 - **The endings a caller can act on.** A first list: finished, stopped, aborted,
-  refused, truncated, rate limited, stream failed, bounded (T-0n0pmyh), blocked
-  on a prompt (RFD 049's `deny`).
+  refused, truncated, rate limited, stream failed, bounded (T-0n0pmyh), parked
+  on a prompt (T-23cvvws).
+  Under RFD 049's `deny`, a refused prompt fails one tool call and the turn goes
+  on; it is not an ending unless the RFD decides it should be.
 - **Which of them are failures.** T-0eyhhgp poses this for a refusal.
 - **Where an ending is reported:** the exit status, the `error` record or a
   closing record under `-F json`, the conversation (T-0eyhkvs proposes the

@@ -440,9 +440,9 @@ In exchange, JP owns its entire exit-code namespace.
 > [!TIP]
 > T-23cvvwr proposes that `jp query` report how a turn ended (finished, stopped,
 > refused, rate limited, and others).
-> Callers cannot distinguish most of these endings: every failure exits `1`, and
-> the cause is a `kind` in the `error` record's metadata carrying the `Debug`
-> name of a Rust enum (W-0r53c6k).
+> Callers cannot distinguish most of these endings: every failure after argument
+> parsing exits `1`, and the cause is a `kind` in the `error` record's metadata
+> carrying the `Debug` name of a Rust enum (W-0r53c6k).
 > Any exit statuses T-23cvvwr introduces will share this namespace and avoid
 > `20` and `21`.
 
