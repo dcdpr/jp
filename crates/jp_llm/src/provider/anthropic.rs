@@ -5,6 +5,7 @@ mod block_binding;
 mod http;
 mod quota;
 pub mod resolve;
+mod thinking_off;
 mod thinking_repair;
 
 use std::{env, mem, sync::LazyLock, time::Duration};
@@ -617,6 +618,7 @@ impl Provider for Anthropic {
                     create_request(&model, query.clone(), true, &this.beta)
                         .map_err(|e| StreamError::other(e.to_string()))?;
                 block_binding::set_prefix_mismatch_behavior(&mut request, this.prefix_mismatch);
+                thinking_off::omit_earlier_thinking(&mut request, &model);
 
                 // Chaining is disabled for structured output — the provider
                 // guarantees schema compliance so the response won't hit
