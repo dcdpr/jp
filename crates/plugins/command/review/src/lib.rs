@@ -16,7 +16,7 @@
 //! comments with `review_propose` that the reviewer endorses or dismisses
 //! (`delegation`, `delegate`).
 //!
-//! See: `docs/rfd/143-delegated-review.md`
+//! See: `docs/rfd/150-delegated-review.md`
 //!
 //! - `text`, `anchor`, `model`, `pass`, and `prompt` are pure domain modules:
 //!   line/column indexing and line-diff projection (`text`), anchor types and

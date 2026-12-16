@@ -185,7 +185,7 @@ branch = "main"
 assistant = "jp"
 cfg = ["skill/review"]
 
-# Delegated review profiles (RFD 143). `rfd` reviews an RFD using
+# Delegated review profiles (RFD 150). `rfd` reviews an RFD using
 # `personas/rfd-reviewer`, filing each finding as a proposal for the reviewer to
 # endorse or dismiss.
 [plugins.command.review.options.delegate]

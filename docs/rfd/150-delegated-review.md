@@ -1,4 +1,4 @@
-# RFD 143: Delegated Review
+# RFD 150: Delegated Review
 
 - **Status**: Discussion
 - **Category**: Design
@@ -108,8 +108,8 @@ From the terminal:
 ```sh
 $ jp review delegate R-1h4k2m9 --profile rfd -m "Focus on the Security section."
 Delegated review 1 on a new conversation, jp-c17650000000.
-#4  proposed  docs/rfd/143-delegated-review.md:42:5-42:31: This contradicts the Store section.
-#5  proposed  docs/rfd/143-delegated-review.md:88-90, suggestion: Shorter.
+#4  proposed  docs/rfd/150-delegated-review.md:42:5-42:31: This contradicts the Store section.
+#5  proposed  docs/rfd/150-delegated-review.md:88-90, suggestion: Shorter.
 Delegated review 1 completed: 2 proposals.
 Endorse or dismiss them before the next pass: `jp review endorse --all R-1h4k2m9`, or `jp review dismiss --all R-1h4k2m9`.
 
@@ -175,7 +175,7 @@ wrote it and the reviewer's answer:
   "role": "reviewer",
   "author": "RFD review",
   "proposal": { "delegation": 1, "endorsed_at": "2026-12-08T10:05:00Z" },
-  "anchor": { "version": 3, "path": "docs/rfd/143-delegated-review.md", "range": "42:5-42:31" },
+  "anchor": { "version": 3, "path": "docs/rfd/150-delegated-review.md", "range": "42:5-42:31" },
   "body": "This contradicts the Store section.",
   "replies": [{ "role": "reviewer", "author": "Jane Doe <jane@example.com>", "body": "And name the section." }]
 }
@@ -253,16 +253,16 @@ from other runs included, so the delegate doesn't repeat what is there:
 
 Focus on the Security section.
 
-## docs/rfd/143-delegated-review.md (version 3)
+## docs/rfd/150-delegated-review.md (version 3)
 
 ```
- 1 | # RFD 143: Delegated Review
+ 1 | # RFD 150: Delegated Review
 [...]
 ```
 
 ## Comments
 
-### R-1h4k2m9#2 at 143-delegated-review.md:12-14, draft
+### R-1h4k2m9#2 at 150-delegated-review.md:12-14, draft
 
 > - **Status**: Draft
 
