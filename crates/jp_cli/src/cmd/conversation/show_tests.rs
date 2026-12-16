@@ -150,6 +150,15 @@ fn json_lists_the_enabled_tools_of_the_stored_config_by_name() {
     );
     let (mut ctx, out, handle) = setup_with_config("Tools", OutputFormat::Json, config);
 
+    // The invocation's config disagrees with the stored one, so only a list
+    // read from the conversation passes.
+    let mut invocation = AppConfig::new_test();
+    invocation
+        .conversation
+        .tools
+        .insert("lint".into(), tool(json!({"source": "builtin"})));
+    ctx.swap_config(Arc::new(invocation));
+
     show().run(&mut ctx, vec![handle]).unwrap();
     ctx.printer.flush();
     let details: serde_json::Value = serde_json::from_str(&out.lock().clone()).unwrap();
