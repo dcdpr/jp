@@ -112,13 +112,14 @@ fn a_typed_key_is_described_with_its_type() {
 /// A key with a `values_hint` is described by it rather than by its values, so
 /// its values can't be listed either: the vocabulary is described in words.
 /// A write is offered the values it may add, and a filter also retired ones, so
-/// a key with only retired values is left out of a write's description.
+/// a key with only retired values is left out of a write's description, hint or
+/// not.
 #[test]
 fn a_hinted_key_is_described_by_its_hint() {
     let vocabulary = Vocabulary::parse(
         r#"{
             "client": {"values": ["cli", "macos"], "retired": ["web"]},
-            "legacy": {"retired": ["old"]},
+            "legacy": {"retired": ["old"], "values_hint": "a former name"},
             "package": {
                 "values": ["jp_cli", "jp_llm"],
                 "retired": ["jp_legacy"],
@@ -138,8 +139,8 @@ fn a_hinted_key_is_described_by_its_hint() {
     assert_eq!(
         render("t", "labels", &vocabulary, "ticket", Role::Filter),
         "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label, or \
-         a bare `key` for any value under it. client: cli, macos, web; legacy: old; package: a \
-         crate name, such as `jp_cli`; triaged: no value, written as `triaged`.\"\n"
+         a bare `key` for any value under it. client: cli, macos, web; legacy: a former name; \
+         package: a crate name, such as `jp_cli`; triaged: no value, written as `triaged`.\"\n"
     );
 }
 
