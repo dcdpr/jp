@@ -38,7 +38,10 @@ use crate::{
     event_builder::EventBuilder,
     provider::{
         Provider,
-        openai::{fits_strict_subset, parameters_with_decoding},
+        openai::strict::{
+            disjoint_one_of_as_any_of, fits_strict_subset, has_strict_rejected_keyword,
+            parameters_with_decoding,
+        },
         output_schema_is_open, trace_to_tmpfile,
     },
     query::ChatQuery,
@@ -770,18 +773,26 @@ fn create_request(
     let config = thread.events.config()?;
     let parameters = &config.assistant.model.parameters;
 
-    let response_format = thread
-        .events
-        .schema()
-        .map(|schema| ResponseFormat::JsonSchema {
+    let response_format = thread.events.schema().map(|schema| {
+        // An open object, or a keyword such as `not` or an overlapping
+        // `oneOf`, is outside the strict subset of the upstream providers
+        // that enforce one. A `oneOf` whose branches cannot overlap goes
+        // as the `anyOf` that subset accepts.
+        let open = output_schema_is_open(&schema);
+        let mut schema = Value::Object(schema);
+        let strict = !open && !has_strict_rejected_keyword(&schema);
+        if strict {
+            disjoint_one_of_as_any_of(&mut schema);
+        }
+
+        ResponseFormat::JsonSchema {
             json_schema: JsonSchemaFormat {
                 name: "structured_output".to_owned(),
-                // An open object is outside the strict subset of the upstream
-                // providers that enforce one.
-                strict: Some(!output_schema_is_open(&schema)),
-                schema: Value::Object(schema),
+                strict: Some(strict),
+                schema,
             },
-        });
+        }
+    });
 
     let is_structured = response_format.is_some();
 

@@ -34,3 +34,20 @@ Review that encoding gap together with decoding rather than treating every null
 at a referenced optional property as omission.
 
 Related: T-063sw1z (shared argument validation).
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-14T21:26:26Z
+
+One narrow case of the encoding gap is now closed: an optional untyped `anyOf`
+whose every branch names a single primitive type (`string`, `number`, `integer`,
+`boolean`) gets a `{"type": "null"}` branch in strict mode, and that `null`
+decodes to an omission.
+The source union cannot accept `null`, so the null is always the converter's.
+The same applies to a `oneOf` of disjoint primitive types, which strict mode now
+sends as `anyOf` (`provider/openai/strict.rs`).
+Unions with object or array branches, references, and decoding inside unions
+remain open here.

@@ -24,7 +24,10 @@ use tracing::{debug, trace, warn};
 use super::{
     EventStream, ModelDetails, Provider,
     lookup::find_listed,
-    openai::{flatten_all_of, parameters_with_strict_mode},
+    openai::strict::{
+        disjoint_one_of_as_any_of, flatten_all_of, has_unrewritable_one_of,
+        parameters_with_strict_mode,
+    },
     openai_compat::{event_source, merge_consecutive_assistant_messages, parse_chunk},
 };
 use crate::{
@@ -576,29 +579,41 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(Value, bool
     }
 
     if let Some(schema) = structured_schema {
-        // Strict mode closes every object, which would leave the model only
-        // `{}` for an open one, and has no composition keywords, so an
-        // `allOf` is merged into its holder. Unstrict, the schema is a hint
-        // and goes as declared, since the strict-subset rules no longer apply.
-        let open = output_schema_is_open(&schema);
-        let mut schema = Value::Object(schema);
-        let strict = !open && flatten_all_of(&mut schema);
-        let schema = match schema {
-            Value::Object(schema) if strict => transform_schema(schema),
-            schema => schema,
-        };
-
-        body["response_format"] = json!({
-            "type": "json_schema",
-            "json_schema": {
-                "name": "structured_output",
-                "schema": schema,
-                "strict": strict,
-            },
-        });
+        body["response_format"] = response_format(schema);
     }
 
     Ok((body, is_structured))
+}
+
+/// The `response_format` asking for a structured answer matching `schema`.
+///
+/// Strict mode closes every object, which would leave the model only `{}` for
+/// an open one, and has no composition keywords, so an `allOf` is merged into
+/// its holder and a `oneOf` whose branches cannot overlap goes as `anyOf`.
+/// Any other `oneOf` would become a description hint on a node with no type, so
+/// the schema goes unstrict.
+/// Unstrict, the schema is a hint and goes as declared, since the strict-subset
+/// rules no longer apply.
+fn response_format(schema: Map<String, Value>) -> Value {
+    let open = output_schema_is_open(&schema);
+    let mut schema = Value::Object(schema);
+    let strict = !open && !has_unrewritable_one_of(&schema) && flatten_all_of(&mut schema);
+    if strict {
+        disjoint_one_of_as_any_of(&mut schema);
+    }
+    let schema = match schema {
+        Value::Object(schema) if strict => transform_schema(schema),
+        schema => schema,
+    };
+
+    json!({
+        "type": "json_schema",
+        "json_schema": {
+            "name": "structured_output",
+            "schema": schema,
+            "strict": strict,
+        },
+    })
 }
 
 /// Map a requested tier onto Cerebras's `service_tier` parameter.

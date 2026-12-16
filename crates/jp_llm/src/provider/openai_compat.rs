@@ -37,7 +37,7 @@ use tracing::{debug, trace, warn};
 
 use super::{
     EventStream,
-    openai::{fits_strict_subset, parameters_with_decoding},
+    openai::strict::{fits_strict_subset, parameters_with_decoding},
 };
 use crate::{
     decoding::ArgumentDecoders,

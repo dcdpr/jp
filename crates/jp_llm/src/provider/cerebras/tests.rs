@@ -810,6 +810,62 @@ fn structured_output_merges_an_all_of_entry() {
     );
 }
 
+/// A `oneOf` moved into the description would leave `price` with no type at
+/// all.
+/// No value is both a string and a number, so it goes as `anyOf`.
+#[test]
+fn structured_output_sends_a_disjoint_one_of_as_any_of() {
+    let format = response_format_for(json!({
+        "type": "object",
+        "properties": {
+            "price": { "oneOf": [{ "type": "string" }, { "type": "number" }] }
+        },
+        "required": ["price"]
+    }));
+
+    assert_eq!(
+        format["json_schema"],
+        json!({
+            "name": "structured_output",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "price": { "anyOf": [{ "type": "string" }, { "type": "number" }] }
+                },
+                "required": ["price"],
+                "additionalProperties": false
+            },
+            "strict": true
+        })
+    );
+}
+
+/// An integer matches both branches, so `anyOf` would accept a value `oneOf`
+/// rejects.
+/// Unstrict, the schema goes as declared.
+#[test]
+fn structured_output_with_an_overlapping_one_of_is_unstrict() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "price": { "oneOf": [{ "type": "number" }, { "type": "integer" }] }
+        },
+        "required": ["price"]
+    });
+
+    assert_eq!(
+        response_format_for(schema.clone()),
+        json!({
+            "type": "json_schema",
+            "json_schema": {
+                "name": "structured_output",
+                "schema": schema,
+                "strict": false
+            }
+        })
+    );
+}
+
 #[test]
 fn structured_output_with_a_fixed_shape_is_strict() {
     let format = response_format_for(json!({
