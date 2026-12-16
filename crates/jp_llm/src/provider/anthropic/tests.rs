@@ -834,13 +834,13 @@ mod prefix_mismatch {
     }
 
     /// Return the `input_transformations` list from each streamed response in
-    /// cassette `name`, in request order, or `None` for a response that carries
-    /// no list.
+    /// cassette `name`, in request order, or `None` when a response omits the
+    /// field.
     ///
     /// The API only reports the list on a request with the
     /// `thinking-binding-controls-2026-08-01` beta header, so an empty list
-    /// means the API checked every replayed block and none failed, where a
-    /// missing list means it reported nothing.
+    /// means the API checked every replayed block and none failed, whereas
+    /// `None` means the response omitted the field.
     fn reported_input_transformations(name: &str) -> Vec<Option<Vec<types::InputTransformation>>> {
         let path = jp_test::fixtures_dir()
             .join(fixture_dir(PROVIDER, ProviderTestMode::Api))
@@ -1246,23 +1246,24 @@ mod prefix_mismatch {
         Ok(())
     }
 
-    /// A config delta that sets `reasoning`.
     fn reasoning(reasoning: PartialReasoningConfig) -> jp_config::PartialAppConfig {
         let mut delta = jp_config::PartialAppConfig::empty();
         delta.assistant.model.parameters.reasoning = Some(reasoning);
         delta
     }
 
-    /// Records what Claude Sonnet 5.5 does when the system prompt changes and
-    /// reasoning is then turned off, and then on again.
+    /// Records what Claude Sonnet 5.5 does when the system prompt changes,
+    /// reasoning is turned off, and reasoning is then turned back on.
     ///
-    /// With reasoning off the request sends `thinking: between_tools`, which
+    /// With reasoning off, the request sends `thinking: between_tools`, which
     /// cannot carry `block_binding`.
-    /// The earlier answers' thinking follows the old system prompt, so that
-    /// request must omit it to be answered without a rejection and repair.
+    /// The earlier turns' thinking blocks are bound to the previous system
+    /// prompt, so the reasoning-off request must omit them to succeed without a
+    /// rejection and repair.
     ///
-    /// With reasoning on again the request sends that thinking, and
-    /// `drop_block` must make the API drop it and answer.
+    /// When reasoning is turned back on, the request replays those thinking
+    /// blocks, and `drop_block` causes the API to drop them and complete the
+    /// response.
     #[test(tokio::test)]
     async fn test_thinking_off_after_a_system_prompt_change() -> Result {
         let name = function_name!();
@@ -1320,18 +1321,18 @@ mod prefix_mismatch {
             );
         }
 
-        // The conversation keeps the earlier thinking, which the request with
-        // reasoning on sends again.
+        // The stored conversation keeps the earlier thinking blocks so the
+        // reasoning-on request replays them.
         assert_eq!(stored[..both_answers.len()], both_answers);
 
-        // The request with reasoning off carries the beta header without a
-        // `block_binding`, so its response reports the list, and the list is
-        // empty: no block in that request failed the prefix check.
+        // The reasoning-off request sends the beta header without a
+        // `block_binding`, so the response includes an empty
+        // `input_transformations` list (no block failed the prefix check).
         assert_eq!(reported_input_transformations(name)[2], Some(vec![]));
 
         // Each answer is one thinking block followed by text. The answer with
-        // reasoning off is text only, so the request with reasoning on drops
-        // exactly the two earlier blocks, which follow the old system prompt.
+        // reasoning off is text only, so the reasoning-on request drops
+        // exactly the two earlier blocks bound to the previous system prompt.
         assert_eq!(recorded_input_transformations(name), vec![
             vec![],
             vec![],
@@ -1383,23 +1384,24 @@ mod prefix_mismatch {
     /// Records what Claude Sonnet 5.5 does when reasoning is turned off in the
     /// middle of a turn.
     ///
-    /// The turn starts with reasoning on, so the model thinks with the earlier
-    /// turns' thinking in front of it, then calls a tool.
-    /// The request that returns the tool result has reasoning off: it keeps the
-    /// turn's thinking and omits the earlier turns' thinking, which this
-    /// thinking was produced after.
-    /// That request must be answered without a rejection or repair, and its
-    /// response must report an empty `input_transformations` list, which shows
-    /// that the kept block passes the prefix check with its earlier blocks
-    /// omitted.
-    /// A 200 alone does not show that: Sonnet 5.5 can answer a request whose
-    /// block fails the check.
+    /// The turn starts with reasoning enabled, so the model thinks with earlier
+    /// turns' thinking blocks in the prefix and calls a tool.
+    /// The follow-up request with the tool result has reasoning disabled: it
+    /// keeps the current turn's thinking block and omits the earlier turns'
+    /// thinking blocks that preceded it.
+    /// That request must succeed without a rejection or repair, and its
+    /// response must include an empty `input_transformations` list, confirming
+    /// the kept block passes the prefix check even though earlier thinking
+    /// blocks were omitted.
+    /// An HTTP 200 alone does not prove this because Sonnet 5.5 can still
+    /// answer when a block fails the check.
     ///
     /// The prefix is unchanged throughout, so every earlier block is still
-    /// valid, and only the omission could make the kept block fail.
+    /// valid, and only the omission could cause the kept block to fail.
     ///
-    /// A reasoning change between a tool call and its result does not happen in
-    /// JP today; the test makes it to check the API's rule for omitted blocks.
+    /// JP does not change reasoning settings between a tool call and its
+    /// result; this test injects a mid-turn config delta to verify the API's
+    /// rule for omitted earlier blocks.
     #[test(tokio::test)]
     async fn test_thinking_off_keeps_the_thinking_of_the_turn_in_progress() -> Result {
         let name = function_name!();
@@ -1432,8 +1434,8 @@ mod prefix_mismatch {
                 let mut requests = vec![send(provider, &model, &prefix, &mut stream).await];
                 stream.add_config_delta(reasoning(PartialReasoningConfig::Off));
 
-                // The number of signed blocks of this turn that the last
-                // request with reasoning off sent again.
+                // Number of signed thinking blocks from this turn replayed in
+                // the last reasoning-off request.
                 let mut replayed = 0;
                 while requests.len() < 4 && answer_tool_calls(&mut stream) > 0 {
                     replayed = thinking_signatures(&stream).len() - before_turn;

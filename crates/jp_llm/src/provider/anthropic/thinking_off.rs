@@ -1,21 +1,20 @@
-//! Replayed thinking in Anthropic requests with thinking off.
+//! Omit earlier thinking blocks from Anthropic requests with thinking off.
 //!
 //! A model with preserved thinking checks each replayed `thinking` block
 //! against the preceding `system`, `tools`, and messages.
 //! A request with `thinking: disabled` or `thinking: between_tools` cannot
 //! carry `thinking.block_binding`, so the API cannot drop a block that fails
 //! that check.
-//! [`omit_earlier_thinking`] is the entry point: it removes the thinking blocks
-//! of earlier turns from such a request, and keeps those of the turn in
-//! progress.
-//! The request then holds no earlier block that could fail the check.
+//! [`omit_earlier_thinking`] is the entry point: it removes earlier turns'
+//! thinking blocks from such a request while keeping the current turn's
+//! thinking blocks.
 //!
 //! Such a request also carries the `thinking-binding-controls-2026-08-01` beta
 //! header without a `block_binding`.
-//! The header changes nothing the model receives, and makes the response list
-//! each block that failed the check and reached the model anyway as a
-//! `thinking_mismatch_allowed` entry in `input_transformations`, which the
-//! provider logs.
+//! The header does not change what the model receives.
+//! Instead, it instructs the API to report any block that failed the prefix
+//! check as a `thinking_mismatch_allowed` entry in `input_transformations`,
+//! which the provider logs.
 //!
 //! See:
 //! <https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks>
@@ -30,27 +29,27 @@ use super::{
 };
 use crate::model::ModelDetails;
 
-/// Remove the thinking blocks of earlier turns from `request` when it has
-/// thinking off and `model` has preserved thinking.
+/// Remove earlier turns' thinking blocks from `request` when thinking is off
+/// (`disabled` or `between_tools`) and `model` supports preserved thinking.
 ///
-/// The turn in progress starts at the last user message that is not purely tool
-/// results, which is how Anthropic groups messages into turns.
-/// Its thinking blocks stay, so the reasoning behind a pending tool call is
-/// replayed with the tool result.
+/// The current turn starts at the last user message that is not purely tool
+/// results, matching how Anthropic groups messages into turns.
+/// Current-turn thinking blocks are kept so the reasoning behind a pending tool
+/// call is replayed with its tool result.
 ///
-/// An assistant message left without content is removed, and the user messages
-/// on either side of it are joined into one, so the request keeps alternating
+/// If removing thinking blocks leaves an assistant message empty, that message
+/// is removed and the adjacent user messages are merged to preserve alternating
 /// roles.
-/// Thinking of the turn in progress produced before that join, with reasoning
-/// on, follows a different message layout; T-21hnb0y tracks that case.
+/// Current-turn thinking produced with reasoning enabled before that merge has
+/// a different message layout; T-21hnb0y tracks that case.
 ///
-/// The request gets the `thinking-binding-controls-2026-08-01` beta header,
-/// whether or not any thinking was omitted, so the response reports a remaining
-/// block that failed the prefix check.
+/// Adds the `thinking-binding-controls-2026-08-01` beta header even when no
+/// thinking blocks are omitted, so the response still reports any remaining
+/// block that fails the prefix check.
 ///
-/// A request with any other `thinking` setting, or none, is left unchanged, as
-/// is a request to a model without preserved thinking: the API ignores the
-/// thinking of earlier turns there.
+/// Leaves `request` unchanged for other `thinking` modes, when `thinking` is
+/// unset, or when `model` does not support preserved thinking (where the API
+/// ignores earlier turns' thinking).
 pub(super) fn omit_earlier_thinking(request: &mut CreateMessagesRequest, model: &ModelDetails) {
     let thinking_off = matches!(
         request.thinking,
@@ -95,16 +94,15 @@ pub(super) fn omit_earlier_thinking(request: &mut CreateMessagesRequest, model: 
     remove_empty_assistant_messages(&mut request.messages);
     debug!(
         omitted,
-        "Omitted the thinking of earlier turns from a request with thinking off."
+        "Omitted earlier turns' thinking blocks from request with thinking off."
     );
 }
 
-/// Remove every assistant message without content, joining the user messages
-/// that become adjacent.
+/// Remove empty assistant messages and merge any user messages that become
+/// adjacent.
 ///
-/// The API reads consecutive user messages as one, so joining them keeps every
-/// message position in the request matching the position the API reports in an
-/// error.
+/// The API merges consecutive user messages, so merging them here keeps message
+/// indices aligned with the positions the API reports in errors.
 fn remove_empty_assistant_messages(messages: &mut Vec<Message>) {
     let mut index = 0;
     while index < messages.len() {

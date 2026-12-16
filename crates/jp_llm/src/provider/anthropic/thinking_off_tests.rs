@@ -110,7 +110,7 @@ fn a_new_turn_with_thinking_disabled_sends_no_earlier_thinking() {
 }
 
 #[test]
-fn the_turn_in_progress_keeps_its_thinking_with_between_tools() {
+fn current_turn_keeps_its_thinking_with_between_tools() {
     let (_, sent) = messages(
         "claude-sonnet-5-5",
         tool_call_in_second_turn(),
@@ -181,10 +181,10 @@ fn a_model_without_preserved_thinking_keeps_the_thinking_of_earlier_turns() {
     assert_eq!(sent[1]["content"][0]["signature"], "sig_1");
 }
 
-/// An answer that holds only reasoning leaves an assistant message with no
-/// content once its thinking is omitted.
+/// An answer containing only reasoning leaves an empty assistant message once
+/// its thinking is omitted.
 #[test]
-fn an_emptied_assistant_message_is_removed_and_its_neighbours_joined() {
+fn an_emptied_assistant_message_is_removed_and_its_neighbors_merged() {
     let mut events = ConversationStream::new_test().with_turn("What is 2 + 2?");
     events.extend([signed_reasoning("Two plus two.", "sig_1")]);
     events.start_turn("Are you there?");
@@ -216,8 +216,8 @@ fn betas(model: &str, events: ConversationStream, delta: PartialAppConfig) -> Ve
     request.betas
 }
 
-/// The header asks the API to report a block that fails the prefix check, so it
-/// is sent even when no earlier thinking was there to omit.
+/// The header asks the API to report any block that fails the prefix check, so
+/// it is sent even when there is no earlier thinking to omit.
 #[test]
 fn thinking_off_asks_for_input_transformations_without_a_block_binding() {
     let events = ConversationStream::new_test().with_turn("What is 2 + 2?");

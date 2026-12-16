@@ -193,7 +193,7 @@ The comments above keep the findings from the API.
 - **Date**: 2026-12-11T22:06:37Z
 
 The omission is in `anthropic/thinking_off.rs` (`omit_earlier_thinking`), called
-in `chat_completion_stream` beside `set_prefix_mismatch_behavior`.
+in `chat_completion_stream` alongside `set_prefix_mismatch_behavior`.
 
 Two scope decisions the description does not state:
 
@@ -207,10 +207,10 @@ Two scope decisions the description does not state:
   from `create_request`, so the omission is not in `create_request`.
   That route is T-1va4c21.
 
-The turn in progress starts at the last user message that is not purely tool
+The current turn starts at the last user message that is not purely tool
 results, the grouping `thinking_repair` already uses.
-An assistant message left empty is removed and the user messages on either side
-are joined, so message positions still match the ones the API reports.
+An assistant message left empty is removed and the adjacent user messages are
+merged, keeping message indices aligned with the positions the API reports.
 
 Not covered: `force_tool_retry` sets `thinking: disabled` on a request already
 built and sent through `call`, so it still replays earlier thinking.
@@ -233,12 +233,13 @@ Recorded against `claude-sonnet-5-5` on 2026-12-12:
 - `test_thinking_off_keeps_the_thinking_of_the_turn_in_progress`: a turn that
   thinks and calls a tool with reasoning on, then returns the tool result with
   reasoning off.
-  That request carries the turn's thinking and omits the earlier turns'
-  thinking, which was in front of it when it was produced, and the API answers.
+  That request carries the turn's thinking and omits the earlier turns' thinking
+  that preceded it, and the API answers.
   The request carries `thinking-binding-controls-2026-08-01` without a
   `block_binding`, and its response reports an empty `input_transformations`
   list, so no block in it failed the prefix check.
-  So the API accepts a thinking block whose earlier blocks are omitted.
+  This confirms the API accepts a thinking block when earlier thinking blocks
+  are omitted.
 
 Two findings:
 
@@ -248,6 +249,6 @@ Two findings:
   The recorded case is a reasoning change in the middle of a turn.
 - **The omission costs one cache miss.** The tool-result request with reasoning
   off read nothing from the prompt cache (`cache_read_input_tokens: 0`,
-  `cache_creation_input_tokens: 1911`), because leaving out the earlier thinking
-  changes its prefix.
+  `cache_creation_input_tokens: 1911`), because omitting the earlier thinking
+  blocks changes the prefix.
   A switch back to reasoning on changes it again.
