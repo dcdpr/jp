@@ -4,7 +4,10 @@
 //! directory until the turn starts, so an interrupted run can seed the next `jp
 //! query --edit` buffer from the saved draft.
 
-use std::{fs, io};
+use std::{
+    fs, io,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::Utf8TempDir;
@@ -24,6 +27,12 @@ pub(super) fn draft_store(ctx: &Ctx) -> Option<&FsStorageBackend> {
     ctx.fs_backend
         .as_deref()
         .filter(|_| ctx.workspace.persists())
+}
+
+/// Return a shared handle to the storage backend that holds saved query drafts,
+/// or `None` under `--no-persist`.
+pub(super) fn shared_draft_store(ctx: &Ctx) -> Option<Arc<FsStorageBackend>> {
+    ctx.fs_backend.clone().filter(|_| ctx.workspace.persists())
 }
 
 /// Resolve the directory where the query draft for conversation `id` should be
@@ -82,6 +91,113 @@ pub(super) fn preserve_query_message_file(conversation_dir: &Utf8Path, content: 
         fs::create_dir_all(conversation_dir).and_then(|()| fs::write(&path, content))
     {
         warn!(path = %path, %error, "Failed to preserve query message file.");
+    }
+}
+
+/// Handle to a conversation's query draft for saving an unsent reply when the
+/// user backs out with `Esc`.
+///
+/// The next `jp query` editor session pre-populates with this draft.
+///
+/// Clones share the expected draft revision, so a reply saved through one clone
+/// updates the expected revision for all clones.
+#[derive(Clone)]
+pub(crate) struct ReplyDraft(Option<Arc<DraftTarget>>);
+
+/// Target conversation and expected revision for a [`ReplyDraft`].
+struct DraftTarget {
+    store: Arc<FsStorageBackend>,
+    id: ConversationId,
+
+    /// Expected draft revision: initialized from the draft at turn send (or
+    /// `None` if absent) and updated after each save.
+    expected: Mutex<Option<String>>,
+}
+
+/// Outcome of attempting to save a reply to the query draft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DraftSave {
+    /// The reply replaced the query draft.
+    Saved,
+
+    /// There is no query draft to write to.
+    Unavailable,
+
+    /// The query draft was modified externally during the turn, so it was left
+    /// unchanged.
+    Changed,
+}
+
+impl ReplyDraft {
+    /// Create a no-op draft handle that discards saves.
+    pub(crate) fn none() -> Self {
+        Self(None)
+    }
+
+    /// Create a draft handle for conversation `id` in `store`, or a no-op
+    /// handle when `store` is `None`.
+    ///
+    /// `at_send` is the draft revision recorded when the turn sent its request
+    /// (from [`draft_fingerprint`]), or `None` if no draft existed.
+    pub(crate) fn new(
+        store: Option<Arc<FsStorageBackend>>,
+        id: ConversationId,
+        at_send: Option<String>,
+    ) -> Self {
+        Self(store.map(|store| {
+            Arc::new(DraftTarget {
+                store,
+                id,
+                expected: Mutex::new(at_send),
+            })
+        }))
+    }
+
+    /// Replace the query draft with `text`.
+    ///
+    /// Returns [`DraftSave::Unavailable`] without writing when created with
+    /// [`ReplyDraft::none`] or when the conversation has no directory in
+    /// user-local storage.
+    /// Drafts are never written to workspace storage, where they could be
+    /// committed.
+    ///
+    /// Returns [`DraftSave::Changed`] without writing when the on-disk draft
+    /// revision no longer matches the expected revision (for example, after a
+    /// plugin's `write_draft` modified it during the turn).
+    ///
+    /// The directory is looked up on every save because a title set during the
+    /// turn renames it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the draft cannot be read or written.
+    /// A failed write leaves the existing draft intact.
+    pub(crate) fn save(&self, text: &str) -> io::Result<DraftSave> {
+        let Some(target) = &self.0 else {
+            return Ok(DraftSave::Unavailable);
+        };
+        let Some(dir) = target.store.find_user_local_conversation_dir(&target.id) else {
+            return Ok(DraftSave::Unavailable);
+        };
+        let path = dir.join(editor::QUERY_FILENAME);
+
+        let current = match fs::read_to_string(&path) {
+            Ok(content) => Some(editor::draft_revision(&content)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+
+        let mut expected = target
+            .expected
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if current != *expected {
+            return Ok(DraftSave::Changed);
+        }
+
+        editor::write_draft_file(&path, text)?;
+        *expected = Some(editor::draft_revision(text));
+        Ok(DraftSave::Saved)
     }
 }
 

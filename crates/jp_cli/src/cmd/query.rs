@@ -638,7 +638,8 @@ impl Query {
             // the signal router.
             TurnInterrupts::none(),
         )
-        .await?;
+        .await?
+        .with_draft_at_send(draft_at_send.clone());
 
         // Direct CLI queries treat all `TurnEnding` variants as a clean exit.
         let mut turn_result = inputs
