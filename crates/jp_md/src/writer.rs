@@ -275,12 +275,12 @@ impl<'w> TerminalWriter<'w> {
         let previous = mem::replace(&mut self.attrs, next);
         self.style_stack.push(previous);
 
-        // A style opened while a line break is pending styles the text after
-        // the break, and opening that line brings the terminal to `attrs`.
-        // Written now, it would style the end of the current line instead,
-        // such as the padding of a fill. Only opening waits: the line break
-        // resets the terminal only when `attrs` is active, so a style closed
-        // here has to be closed here.
+        // Defer emitting the escape when a line break is pending. The new
+        // style applies to text after the break, and opening that line will
+        // emit `self.attrs`; writing the escape immediately would style
+        // trailing background fill on the current line. `pop_style` does not
+        // defer because the line break only resets attributes that are still
+        // active in `self.attrs`.
         if self.breaks.is_pending() {
             return Ok(());
         }

@@ -7,9 +7,9 @@
 - **Label**: package=comfort
 - **Label**: type=bug
 
-`comfort --language markdown` aligns a table's columns to text that is not what
-ends up in the file, so a table whose cells hold links comes out misaligned, and
-a second run changes it again.
+`comfort --language markdown` aligns table columns against intermediate text
+rather than the final cell text, so a table whose cells contain links comes out
+misaligned and a second run modifies it again.
 
 The markdown pass in `crates/contrib/comfort/src/format.rs` (around line 151)
 runs in this order:
@@ -23,20 +23,19 @@ runs in this order:
 Two steps measure the wrong text:
 
 - **First run:** `align_tables` pads the column to the inline link
-  `[`x`](https://…)`, and step 4 then replaces it with `[`x`][a longer label]`,
-  so the column no longer lines up.
-- **Second run:** the citation is in reference form now, so step 1 swaps it for
-  the 13-character sentinel, `align_tables` pads the column to the sentinel, and
+  ``[`x`](https://…)``, and step 4 then replaces it with ``[`x`][a longer
+  label]``, so the column no longer lines up.
+- **Second run:** the citation is in reference form, so step 1 swaps it for the
+  13-character sentinel, `align_tables` pads the column to the sentinel, and
   step 3 restores the long citation.
   The result is still misaligned, but a third run reproduces it, so `comfort
   --check` passes.
 
-Seen in `crates/jp_md/examples/line-prefixes.md` (since moved to
-`tests/fixtures/`), where `just fmt` had to run twice and left the
-`pull_request` row far wider than the rest of its column.
+Seen in `crates/jp_md/tests/fixtures/line-prefixes.md`, where `just fmt` had to
+run twice and left the `pull_request` row wider than the rest of its column.
 
 Align tables last, after link extraction and citation restoration, against the
-text the file will hold.
+final cell text.
 
 - [ ] Align tables after `extract_reference_links` and after citations are
       restored

@@ -405,8 +405,8 @@ fn a_style_opened_before_a_pending_line_break_opens_on_the_next_line() {
     w.pop_style().unwrap();
     w.finish().unwrap();
 
-    // The underline belongs to `b`. Opened at the end of `a`'s line, it would
-    // underline the padding the fill writes there.
+    // The underline applies to `b`; emitting it before the line break would
+    // underline the background fill padding on `a`'s line.
     assert_eq!(
         buf,
         concat!(
@@ -428,8 +428,8 @@ fn a_style_closed_before_a_pending_line_break_closes_on_its_own_line() {
     w.output("b", true).unwrap();
     w.finish().unwrap();
 
-    // The line break resets only what `attrs` says is active, so the underline
-    // has to be closed where it was closed, not held for the next line.
+    // The line break only resets attributes active in `attrs`, so `pop_style`
+    // must emit the closing escape on `a`'s line rather than deferring it.
     assert_eq!(buf, "\x1b[4ma\x1b[24m\nb\n");
 }
 

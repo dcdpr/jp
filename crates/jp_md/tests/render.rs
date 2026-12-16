@@ -1,10 +1,10 @@
-//! Terminal rendering of the fixture corpus, snapshotted.
+//! Snapshot tests for terminal rendering of the markdown fixture corpus.
 //!
-//! Every fixture is rendered as `jp` renders a reply in a terminal: rendered
-//! markdown, wrapped and fitted to [`WIDTH`] columns, with hyperlinks and their
-//! URLs, and code blocks shaded to the edge.
-//! Escapes are written visibly (`\e[4m`, `\e]8;;…\a`), so a snapshot has one
-//! line per rendered line and its diff shows which escape moved where.
+//! Each fixture is rendered with `jp`'s terminal reply settings: rendered
+//! markdown wrapped to [`WIDTH`] columns, OSC 8 hyperlinks with visible URLs,
+//! and code blocks filled to the terminal edge.
+//! ANSI escape sequences are formatted visibly (`\e[4m`, `\e]8;;…\a`) so each
+//! snapshot line corresponds to one rendered line.
 #![expect(
     clippy::tests_outside_test_module,
     reason = "integration tests need no cfg(test) module: rust-lang/rust-clippy#11024"
@@ -18,11 +18,11 @@ use jp_md::{
 };
 use jp_term::background::BackgroundFill;
 
-/// The width text wraps at and tables are fitted to: narrow enough that the
-/// fixtures' long lines, link labels, and tables wrap.
+/// Wrap and table width in columns, narrow enough to exercise wrapping on long
+/// lines, link labels, and tables.
 const WIDTH: usize = 60;
 
-/// `rendered` with the escape and bell characters written as `\e` and `\a`.
+/// Replace ESC and BEL bytes with `\e` and `\a` for readable snapshots.
 fn visible_escapes(rendered: &str) -> String {
     rendered.replace('\x1b', "\\e").replace('\x07', "\\a")
 }
