@@ -840,8 +840,8 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
     /// Format a table with aligned columns.
     ///
-    /// The table is rendered whole on entering, so its children are not walked
-    /// and it is never exited.
+    /// Renders the entire table on entry and skips child traversal, so the exit
+    /// callback is never invoked.
     fn format_table_aligned(&mut self, node: Node<'a>, entering: bool) -> Result<bool, fmt::Error> {
         if !entering {
             return Ok(false);

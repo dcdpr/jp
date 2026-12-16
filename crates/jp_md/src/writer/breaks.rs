@@ -1,4 +1,4 @@
-//! The line breaks a [`TerminalWriter`] writes before its next content.
+//! Pending line-break requests for [`TerminalWriter`].
 //!
 //! [`TerminalWriter`]: super::TerminalWriter
 
@@ -6,17 +6,17 @@ use std::{cmp::max, mem};
 
 /// Line breaks requested before the next content.
 ///
-/// Requests do not add up: the largest one is kept, so a block that asks for a
-/// blank line after itself and the next block that asks for one before itself
-/// leave a single blank line between them.
+/// Requests take the maximum rather than summing, so a block requesting a blank
+/// line after itself followed by a block requesting one before itself produces
+/// a single blank line.
 #[derive(Default)]
 pub struct LineBreaks {
-    /// The line breaks requested: `1` ends the line, `2` also leaves a blank
+    /// Pending line breaks: `1` ends the current line, `2` also inserts a blank
     /// line.
     count: u8,
 
-    /// Whether the next content is in a tight list item, where a blank line is
-    /// written as a single line break.
+    /// Whether the next content is inside a tight list item, clamping blank
+    /// lines to a single line break.
     pub in_tight_list_item: bool,
 }
 
@@ -31,9 +31,9 @@ impl LineBreaks {
         self.count = max(self.count, 2);
     }
 
-    /// Return the number of line breaks to write, and clear the request.
+    /// Return the number of line breaks to write and clear the pending count.
     ///
-    /// In a tight list item, a requested blank line counts as one line break.
+    /// In a tight list item, a requested blank line is clamped to `1`.
     pub(super) fn take(&mut self) -> u8 {
         let count = mem::take(&mut self.count);
         if self.in_tight_list_item {

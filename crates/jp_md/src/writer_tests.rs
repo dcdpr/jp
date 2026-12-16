@@ -294,8 +294,8 @@ fn an_escape_after_the_last_space_moves_to_the_wrapped_line() {
     w.pop_style().unwrap();
     w.finish().unwrap();
 
-    // Bold opens after the space the line breaks at, so it moves with `ghi`
-    // and never reaches the first line.
+    // Bold opens after the breakable space, so it moves with `ghi` and never
+    // reaches the first line.
     assert_eq!(buf, "abcdef\nghi\x1b[1mbold\x1b[22m\n");
 }
 
@@ -327,8 +327,8 @@ fn styles_open_across_two_wraps_are_restored_on_each_line() {
     w.pop_style().unwrap();
     w.finish().unwrap();
 
-    // The second wrap has to read both attributes back out of the restore the
-    // first wrap recorded.
+    // The second wrap must reconstruct both attributes from the compound
+    // restore sequence emitted by the first wrap.
     assert_eq!(
         buf,
         concat!(

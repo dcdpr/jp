@@ -662,7 +662,7 @@ fn a_wrapped_label_is_linked_on_each_line_without_its_prefix() {
 }
 
 // The list indent that opens a continuation line belongs to the list item, not
-// to the inline span the line break interrupted, so it is drawn without the
+// to the inline span interrupted by the line break, so it is drawn without the
 // span's underline or strikethrough.
 
 #[test]
@@ -1084,10 +1084,10 @@ fn a_paragraph_after_a_table_is_set_off_by_a_blank_line() {
     );
 }
 
-// A block whose output ends in its own line break, such as a table, leaves the
-// next line unopened. A style the following block opens before its first
-// character belongs on that block's own line, after the quote bar or indent,
-// and the blank line between the two blocks carries no inline style.
+// A block whose output ends with its own newline (such as a table) leaves the
+// next line unopened. Any style opened by the following block before its first
+// character must be emitted on that block's line after the quote bar or indent,
+// and the blank line between blocks carries no inline style.
 
 #[test]
 fn a_link_after_a_table_in_a_quote_leaves_the_bar_plain() {
@@ -1122,8 +1122,9 @@ fn a_link_after_a_table_in_a_quote_leaves_the_bar_plain() {
 
 #[test]
 fn strikethrough_after_a_table_in_a_list_item_leaves_the_indent_plain() {
-    // With wrapping off, escapes go straight to the output, so this is the
-    // path where an escape written before the line opens is never held back.
+    // With wrapping off, escapes are written directly to output rather than
+    // buffered, exercising the unbuffered path when a style opens before the
+    // line.
     assert_eq!(
         render_linked(
             Hyperlinks::Off,

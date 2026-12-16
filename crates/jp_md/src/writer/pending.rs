@@ -1,4 +1,4 @@
-//! The line a [`TerminalWriter`] holds back until it ends or wraps.
+//! Buffered line state for [`TerminalWriter`] while word-wrapping.
 //!
 //! [`TerminalWriter`]: super::TerminalWriter
 
@@ -6,50 +6,51 @@ use jp_term::{ansi::AnsiState, osc};
 
 use super::splice_escapes;
 
-/// The visible text of the line being written, with the escapes interleaved in
-/// it held apart by byte offset.
+/// Buffered visible text for the current line, with ANSI escapes stored
+/// separately by byte offset.
 ///
-/// Holding the escapes apart lets the line be measured and split at a space
-/// without the escapes counting toward its width.
-/// The terminal is in its default state where a pending line starts: every line
-/// before it ends with a reset when attributes are active.
+/// Separating escapes from visible text lets the writer measure and split the
+/// line at spaces without escapes affecting column width.
+/// Every `PendingLine` starts with the terminal in its default state, because
+/// preceding lines end with a reset whenever attributes are active.
 #[derive(Default)]
 pub(super) struct PendingLine {
-    /// The visible text.
+    /// Visible text without ANSI escapes.
     text: String,
 
-    /// `(offset, code)` pairs, ordered by offset: `code` is emitted just before
-    /// the byte at `offset` in `text`.
+    /// `(offset, code)` pairs ordered by offset; `code` is emitted before the
+    /// byte at `offset` in `text`.
     ///
-    /// An offset equal to the size of `text` places `code` after it.
+    /// An offset equal to `text.len()` emits `code` at the end of `text`.
     escapes: Vec<(usize, String)>,
 
-    /// Byte offset in `text` of the last space the line can break at, or `0`
-    /// when it has none.
+    /// Byte offset in `text` of the last breakable space, or `0` if none.
     breakable: usize,
 }
 
-/// A [`PendingLine`] split at its last breakable space, which belongs to
-/// neither half.
+/// Result of splitting a [`PendingLine`] at its last breakable space.
+///
+/// The breakable space itself is omitted from both halves.
 pub(super) struct Wrap {
-    /// The text before the space, with its escapes in place.
+    /// Text before the breakable space, with its ANSI escapes spliced in.
     pub(super) head: String,
 
-    /// The attributes active at the space.
+    /// ANSI attributes active at the break point.
     pub(super) attrs: AnsiState,
 
-    /// The start sequence of the hyperlink open at the space, if any.
+    /// OSC 8 start sequence of the hyperlink active at the break point, if any.
     pub(super) link: Option<String>,
 
-    /// The visible text after the space.
+    /// Visible text after the breakable space (without ANSI escapes).
     pub(super) tail: String,
 
-    /// The escapes recorded in `tail`, by byte offset into it.
+    /// ANSI escapes in `tail`, keyed by byte offset into `tail`.
     pub(super) tail_escapes: Vec<(usize, String)>,
 }
 
 impl PendingLine {
-    /// Whether the line holds no visible text, though it may hold escapes.
+    /// Return `true` if the line has no visible text (it may still contain
+    /// escapes).
     pub(super) const fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
@@ -59,13 +60,13 @@ impl PendingLine {
         self.text.push_str(text);
     }
 
-    /// Record `code` at the end of the line, after everything recorded so far.
+    /// Append an ANSI escape sequence at the current end of `text`.
     pub(super) fn push_escape(&mut self, code: String) {
         self.escapes.push((self.text.len(), code));
     }
 
-    /// Append `text` with the escapes recorded in it, given by byte offset into
-    /// `text` and ordered by offset.
+    /// Append `text` along with `escapes` keyed by byte offset into `text`
+    /// (ordered by offset).
     pub(super) fn append(&mut self, text: &str, escapes: Vec<(usize, String)>) {
         let start = self.text.len();
         self.escapes.extend(
@@ -76,41 +77,42 @@ impl PendingLine {
         self.text.push_str(text);
     }
 
-    /// Mark the end of the line as a place it can break, before the space
-    /// written there.
+    /// Record the current end of `text` as a break point, just before writing a
+    /// breakable space.
     pub(super) const fn mark_breakable(&mut self) {
         self.breakable = self.text.len();
     }
 
-    /// Whether the line has a space it can break at.
+    /// Return `true` if the line contains a breakable space.
     pub(super) const fn can_wrap(&self) -> bool {
         self.breakable > 0
     }
 
-    /// Return the line with its escapes in place, leaving it empty.
+    /// Splice escapes into `text`, return the resulting line, and clear the
+    /// buffer.
     pub(super) fn take(&mut self) -> String {
         let line = splice_escapes(&self.text, &self.escapes);
         self.clear();
         line
     }
 
-    /// Split the line at its last breakable space, leaving it empty.
+    /// Split the line at its last breakable space and clear the buffer.
     ///
-    /// An escape recorded at the space belongs to the head; one recorded after
-    /// it belongs to the tail.
+    /// Escapes at or before the breakable space belong to `head`; escapes after
+    /// it are re-anchored to `tail`.
     pub(super) fn wrap(&mut self) -> Wrap {
-        let at = self.breakable;
-        let tail_start = at + 1;
+        let break_offset = self.breakable;
+        let tail_start = break_offset + 1;
 
-        let head = splice_escapes(&self.text[..at], &self.escapes);
+        let head = splice_escapes(&self.text[..break_offset], &self.escapes);
         let mut attrs = AnsiState::default();
         let mut link = None;
         let mut tail_escapes = Vec::new();
         for (offset, code) in self.escapes.drain(..) {
-            if offset <= at {
-                // A recorded escape can be a compound sequence, such as the
-                // restore a previous wrap recorded with one escape per active
-                // attribute, so the whole string is scanned.
+            if offset <= break_offset {
+                // A recorded escape can be a compound sequence (for example, a
+                // multi-attribute restore sequence from an earlier wrap), so
+                // scan the entire string.
                 attrs.update_from_str(&code);
                 link = osc::hyperlink_after(&code, link);
             } else {
@@ -129,7 +131,7 @@ impl PendingLine {
         }
     }
 
-    /// Empty the line of text and escapes, and forget its breakable space.
+    /// Clear buffered text, escapes, and the breakable space offset.
     fn clear(&mut self) {
         self.text.clear();
         self.escapes.clear();
