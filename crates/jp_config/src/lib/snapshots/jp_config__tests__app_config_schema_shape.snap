@@ -1778,6 +1778,15 @@ style: StyleConfig
           italic: bool | null
           strikethrough: bool | null
           underline: bool | null
+        stripe: "always" | "auto" | "off" | null
+        stripe_bg: int | string | null
+        stripe_border: ElementStyleConfig
+          bg: int | string | null
+          fg: int | string | null
+          intensity: "normal" | "bold" | "dim" | "inherit" | null
+          italic: bool | null
+          strikethrough: bool | null
+          underline: bool | null
       task_checkbox: TaskCheckboxConfig
         checked: MarkerStyleConfig
           bg: int | string | null
@@ -1811,7 +1820,6 @@ style: StyleConfig
         strikethrough: bool | null
         underline: bool | null
     hr_style?: "markdown" | "line"
-    table_continuation_edge?: bool
     table_max_column_width?: int
     theme?: string | null
     theme_dark?: string

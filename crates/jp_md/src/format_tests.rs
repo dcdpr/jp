@@ -1404,12 +1404,8 @@ fn test_table_is_fitted_to_the_terminal_width() {
 
     let actual = formatter.format_terminal(input).unwrap();
 
-    // Wrapped rows continue on a line opening with `┆` rather than `|`.
     let plain = strip_ansi_for_test(&actual);
-    let rows: Vec<&str> = plain
-        .lines()
-        .filter(|l| l.starts_with('|') || l.starts_with('┆'))
-        .collect();
+    let rows: Vec<&str> = plain.lines().filter(|l| l.starts_with('|')).collect();
     assert!(rows.len() > 3, "expected wrapped rows:\n{actual}");
     for row in rows {
         assert_eq!(
@@ -1717,7 +1713,7 @@ fn test_terminal_math_in_wrapped_table_cells() {
     assert_eq!(
         plain,
         "| Option             | Accuracy         |\n|:-------------------|:-----------------|\n| \
-         Turn $\\le N-1$     | High on $0..N-1$ |\n┆ during Turn $N$    |                  |\n"
+         Turn $\\le N-1$     | High on $0..N-1$ |\n| during Turn $N$    |                  |\n"
     );
     assert!(
         actual.contains("\x1b[38;5;3m$\\le N-1$\x1b[39m"),

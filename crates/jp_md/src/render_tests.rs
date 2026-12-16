@@ -10,7 +10,7 @@ use crate::{
     format::{Formatter, TerminalOptions},
     style::{
         BlockquoteStyles, CodeBlockStyles, Color, ElementColor, HeadingStyles, Intensity,
-        LinkStyles, MarkdownStyleSheet, Style, TaskCheckboxStyles,
+        LinkStyles, MarkdownStyleSheet, Stripe, Style, TableStyles, TaskCheckboxStyles,
     },
 };
 
@@ -1290,8 +1290,8 @@ fn a_table_in_a_list_item_styles_its_rows_after_the_indent() {
 }
 
 /// A cell that closes its styling with a full reset, as a truncated header and
-/// a wrapped styled cell do, leaves the rest of the row on the region's
-/// background.
+/// a wrapped styled cell do, leaves the rest of the row on its background: the
+/// region's for the header, and the stripe the lone body row takes.
 #[test]
 fn a_table_cell_cut_or_wrapped_keeps_the_row_shaded() {
     let options = TerminalOptions {
@@ -1317,12 +1317,124 @@ fn a_table_cell_cut_or_wrapped_keeps_the_row_shaded() {
                 "\x1b[48;5;236m{DIM}|{UNDIM} \x1b[1mabcd…\x1b[0m\x1b[48;5;236m {DIM}|{UNDIM} ",
                 "\x1b[1mb\x1b[22m   {DIM}|{UNDIM}\x1b[0m\n",
                 "\x1b[48;5;236m{DIM}|-------|-----|{UNDIM}\x1b[0m\n",
-                "\x1b[48;5;236m{DIM}|{UNDIM} {DIM}**{UNDIM}\x1b[1mone\x1b[0m",
-                "\x1b[48;5;236m {DIM}|{UNDIM} c   {DIM}|{UNDIM}\x1b[0m\n",
-                "\x1b[48;5;236m{DIM}┆{UNDIM} \x1b[1mtwo\x1b[22m{DIM}**{UNDIM} ",
-                "{DIM}|{UNDIM}     {DIM}|{UNDIM}\x1b[0m\n",
+                "{STRIPE}{DIM}|{UNDIM} {DIM}**{UNDIM}\x1b[1mone\x1b[0m",
+                "{STRIPE} {DIM}|{UNDIM} c   {DIM}|{UNDIM}\x1b[48;5;236m\x1b[0m\n",
+                "{STRIPE}{DIM}|{UNDIM} \x1b[1mtwo\x1b[22m{DIM}**{UNDIM} ",
+                "{DIM}|{UNDIM}     {DIM}|{UNDIM}\x1b[48;5;236m\x1b[0m\n",
                 "\x1b[0m",
             ),
+            STRIPE = "\x1b[48;5;237m",
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+/// A striped row in a shaded region is shaded to its last border, and the
+/// region's background fills the line past it.
+#[test]
+fn a_striped_row_in_a_shaded_region_returns_to_the_region_past_the_table() {
+    let options = TerminalOptions {
+        default_background: Some(DefaultBackground {
+            color: Color::Rgb {
+                r: 0x28,
+                g: 0x28,
+                b: 0x28,
+            },
+            fill: BackgroundFill::Column(20),
+        }),
+        suppress_trailing_separator: true,
+        ..TerminalOptions::default()
+    };
+    let output = Formatter::with_width(0)
+        .theme(Some("gruvbox-dark"))
+        .table_max_column_width(5)
+        .format_terminal_with(
+            "| a | b |\n|---|---|\n| c | one two |\n| d | e |\n",
+            &options,
+        )
+        .unwrap();
+
+    assert_eq!(
+        output,
+        format!(
+            concat!(
+                "{BG}{DIM}|{UNDIM} \x1b[1ma\x1b[22m   {DIM}|{UNDIM} \x1b[1mb\x1b[22m     ",
+                "{DIM}|{UNDIM}{BG}     \x1b[0m\n",
+                "{BG}{DIM}|-----|-------|{UNDIM}{BG}     \x1b[0m\n",
+                "{BG}{DIM}|{UNDIM} c   {DIM}|{UNDIM} one   {DIM}|{UNDIM}{BG}     \x1b[0m\n",
+                "{BG}{DIM}|{UNDIM}     {DIM}|{UNDIM} two   {DIM}|{UNDIM}{BG}     \x1b[0m\n",
+                "{STRIPE}{DIM}|{UNDIM} d   {DIM}|{UNDIM} e     {DIM}|{UNDIM}",
+                "{BG}{BG}     \x1b[0m\n",
+                "{BG}                    \x1b[0m",
+            ),
+            BG = "\x1b[48;2;40;40;40m",
+            STRIPE = "\x1b[48;2;51;51;51m",
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+/// The border that opens a row in a quote keeps the border's dim style: the
+/// quote marker is drawn in its own style and hands the line back to the dim
+/// border, rather than ending it just before the `|`.
+#[test]
+fn a_table_in_a_quote_keeps_its_opening_border_dim() {
+    let output = Formatter::with_width(80)
+        .format_terminal("> | a |\n> |---|\n> | c |\n")
+        .unwrap();
+
+    let row = output
+        .lines()
+        .find(|line| line.contains(" c "))
+        .expect("the body row");
+    assert_eq!(
+        row,
+        format!("{QUOTE_FG}{DIM}\x1b[39m> {UNDIM}{QUOTE_FG}{DIM}|{UNDIM} c   {DIM}|{UNDIM}\x1b[0m")
+    );
+}
+
+/// In a quote, the quote marker stays on the region's background and the stripe
+/// starts at the row's first border.
+#[test]
+fn a_striped_row_in_a_quote_leaves_the_marker_unshaded() {
+    let options = TerminalOptions {
+        default_background: Some(DefaultBackground {
+            color: Color::Rgb {
+                r: 0x28,
+                g: 0x28,
+                b: 0x28,
+            },
+            fill: BackgroundFill::Content,
+        }),
+        suppress_trailing_separator: true,
+        ..TerminalOptions::default()
+    };
+    let sheet = MarkdownStyleSheet {
+        table: TableStyles {
+            stripe: Some(Stripe::Always),
+            stripe_background: Some(Color::Ansi256(236).into()),
+            ..TableStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    };
+    let output = Formatter::with_width(80)
+        .style_sheet(sheet)
+        .format_terminal_with("> | a |\n> |---|\n> | c |\n> | e |\n", &options)
+        .unwrap();
+
+    let striped = output
+        .lines()
+        .find(|line| line.contains(" e "))
+        .expect("the second body row");
+    assert_eq!(
+        striped,
+        format!(
+            "{QUOTE_FG}{REGION}{DIM}\x1b[39m> {UNDIM}{QUOTE_FG}{STRIPE}{DIM}|{UNDIM} e   \
+             {DIM}|{UNDIM}{REGION}\x1b[0m",
+            STRIPE = "\x1b[48;5;236m",
+            REGION = "\x1b[48;2;40;40;40m",
             DIM = DIM,
             UNDIM = UNDIM,
         )

@@ -10,6 +10,7 @@ use jp_config::{
         MarkdownConfig, MarkdownDisplay,
         elements::{
             ElementStyleConfig, HeadingMarkersConfig, HeadingStylesConfig, Hyperlink, Intensity,
+            TableStripe,
         },
     },
     types::color::{Color, ElementColor},
@@ -18,7 +19,7 @@ use jp_md::{
     display::{DisplayMode, DisplayOverrides, HeadingMarkers, Hyperlinks},
     style::{
         BlockquoteStyles, CodeBlockStyles, Color as MdColor, ElementColor as MdElementColor,
-        HeadingStyles, Intensity as MdIntensity, LinkStyles, MarkdownStyleSheet, Style,
+        HeadingStyles, Intensity as MdIntensity, LinkStyles, MarkdownStyleSheet, Stripe, Style,
         TableStyles, TaskCheckboxStyles,
     },
     theme,
@@ -130,6 +131,13 @@ pub(crate) fn style_sheet(markdown: &MarkdownConfig) -> MarkdownStyleSheet {
         table: TableStyles {
             border: style(&elements.table.border),
             header: style(&elements.table.header),
+            stripe: elements.table.stripe.map(|stripe| match stripe {
+                TableStripe::Always => Stripe::Always,
+                TableStripe::Auto => Stripe::Auto,
+                TableStripe::Off => Stripe::Off,
+            }),
+            stripe_background: elements.table.stripe_bg.map(element_color),
+            stripe_border: style(&elements.table.stripe_border),
         },
     }
 }
