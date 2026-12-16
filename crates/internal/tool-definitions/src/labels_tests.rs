@@ -64,9 +64,8 @@ fn the_bounds_are_described_to_the_tools_that_write_labels() {
     );
 }
 
-/// A key taking any value can't be listed, so a vocabulary with one gets no
-/// lists: its labels are described in words instead, grouped under their key,
-/// along with the keys one item holds on its own.
+/// Open keys cannot be enumerated in a JSON Schema `enum`, so the vocabulary is
+/// described in prose, grouped by key with per-key uniqueness constraints.
 #[test]
 fn open_and_unique_keys_are_described_in_words() {
     let vocabulary = Vocabulary::parse(
@@ -109,11 +108,10 @@ fn a_typed_key_is_described_with_its_type() {
     );
 }
 
-/// A key with a `values_hint` is described by it rather than by its values, so
-/// its values can't be listed either: the vocabulary is described in words.
-/// A write is offered the values it may add, and a filter also retired ones, so
-/// a key with only retired values is left out of a write's description, hint or
-/// not.
+/// A key with a `values_hint` displays its hint instead of enumerating its
+/// values, which prevents emitting a JSON Schema `enum`.
+/// Keys whose values are all retired are omitted from write descriptions even
+/// when a `values_hint` is set, while filters still include them.
 #[test]
 fn a_hinted_key_is_described_by_its_hint() {
     let vocabulary = Vocabulary::parse(
@@ -144,7 +142,6 @@ fn a_hinted_key_is_described_by_its_hint() {
     );
 }
 
-/// A key's bounds and uniqueness are named beside it, together.
 #[test]
 fn a_bounded_unique_key_names_both_rules() {
     let vocabulary = Vocabulary::parse(

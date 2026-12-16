@@ -2225,13 +2225,11 @@ fn list_narrows_to_tickets_carrying_every_label() {
     );
 }
 
-/// A filter naming a label the board doesn't define finds nothing, and the
-/// empty listing says which label it was and what the key takes, so the
-/// assistant doesn't read the silence as there being no such tickets.
-/// A known label that matches nothing, retired or not, is no mistake and gets
-/// no note.
+/// An empty listing reports any undefined label keys or values in the filter
+/// along with the accepted values.
+/// Known labels (including retired ones) that match no tickets produce no note.
 #[test]
-fn an_empty_listing_names_the_labels_the_board_doesnt_define() {
+fn empty_listing_reports_undefined_filter_labels() {
     let dir = Utf8TempDir::new().unwrap();
     write_labelled(&dir, "T-02wt0k1", "Labelled", DATE, &["client=cli"]);
 
@@ -2242,7 +2240,7 @@ fn an_empty_listing_names_the_labels_the_board_doesnt_define() {
             json!({ "labels": ["package=jp_nope", "CLIENT=CLI", "team"] }),
         )),
         "No tickets match.\n`package=jp_nope` is not a label on this board: `package` takes \
-         jp_cli, jp_config, jp_legacy.\n`team` is not a label key on this board, which has \
+         jp_cli, jp_config, jp_legacy.\n`team` is not a label key on this board. Valid keys: \
          client, package.\n"
     );
     assert_eq!(
