@@ -839,9 +839,11 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     }
 
     /// Format a table with aligned columns.
+    ///
+    /// The table is rendered whole on entering, so its children are not walked
+    /// and it is never exited.
     fn format_table_aligned(&mut self, node: Node<'a>, entering: bool) -> Result<bool, fmt::Error> {
         if !entering {
-            self.writer.breaks.blankline();
             return Ok(false);
         }
 
@@ -865,6 +867,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         // through the escape path so a fill to a fixed column counts only the
         // characters a row shows.
         self.writer.write_styled(&rendered)?;
+        self.writer.breaks.blankline();
 
         Ok(false)
     }

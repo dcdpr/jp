@@ -108,7 +108,7 @@ fn source_inline_code_takes_palette_colors_from_a_palette_theme() {
     // `base16` has palette entry 10 as its gutter background.
     assert_eq!(
         source_with_theme("base16", "`x`"),
-        format!("\x1b[38;5;2m\x1b[48;5;10m{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
+        format!("{DIM}\x1b[38;5;2m\x1b[48;5;10m`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
     );
 }
 
@@ -116,7 +116,7 @@ fn source_inline_code_takes_palette_colors_from_a_palette_theme() {
 fn source_inline_code_is_marked_by_its_color_under_a_theme_on_the_default_background() {
     assert_eq!(
         source_with_theme("ansi", "`x`"),
-        format!("\x1b[38;5;2m{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\n")
+        format!("{DIM}\x1b[38;5;2m`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\n")
     );
 }
 
@@ -202,7 +202,7 @@ fn rendered_emphasis_keeps_the_style_and_drops_the_delimiters() {
     assert_eq!(render("Hello __World__!"), "Hello \x1b[4mWorld\x1b[24m!\n");
     assert_eq!(
         render("***Hello***!"),
-        "\x1b[3m\x1b[1mHello\x1b[22m\x1b[23m!\n"
+        "\x1b[1m\x1b[3mHello\x1b[22m\x1b[23m!\n"
     );
 }
 
@@ -242,7 +242,7 @@ fn rendered_inline_code_takes_the_string_color_of_a_theme_without_one_for_raw_ma
 fn source_inline_code_is_in_the_code_colors_with_dim_backticks() {
     assert_eq!(
         Formatter::new().format_terminal("`x`").unwrap(),
-        format!("{CODE_FG}{CODE_BG}{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
+        format!("{DIM}{CODE_FG}{CODE_BG}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
     );
 }
 
@@ -1065,6 +1065,90 @@ fn a_table_in_a_region_filled_to_a_column_fills_every_row_to_it() {
 }
 
 #[test]
+fn a_paragraph_after_a_table_is_set_off_by_a_blank_line() {
+    assert_eq!(
+        render("| a |\n|---|\n| b |\n\nafter\n"),
+        format!(
+            concat!(
+                "{DIM}┌─────┐{UNDIM}\n",
+                "{DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM}\n",
+                "{DIM}├─────┤{UNDIM}\n",
+                "{DIM}│{UNDIM} b   {DIM}│{UNDIM}\n",
+                "{DIM}└─────┘{UNDIM}\n",
+                "\n",
+                "after\n",
+            ),
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+// A block whose output ends in its own line break, such as a table, leaves the
+// next line unopened. A style the following block opens before its first
+// character belongs on that block's own line, after the quote bar or indent,
+// and the blank line between the two blocks carries no inline style.
+
+#[test]
+fn a_link_after_a_table_in_a_quote_leaves_the_bar_plain() {
+    let bar = format!("{QUOTE_FG}{DIM}\x1b[39m│ {UNDIM}{QUOTE_FG}");
+
+    assert_eq!(
+        render_linked(
+            Hyperlinks::ShowUrl,
+            80,
+            "> x\n>\n> | a |\n> |---|\n> | b |\n>\n> [docs](https://e.example)\n",
+        ),
+        format!(
+            concat!(
+                "{bar}x\x1b[0m\n",
+                "{bar}\x1b[0m\n",
+                "{bar}{DIM}┌─────┐{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}├─────┤{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}│{UNDIM} b   {DIM}│{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}└─────┘{UNDIM}\x1b[0m\n",
+                "{bar}\x1b[0m\n",
+                "{bar}\x1b[4m\x1b[38;5;4m\x1b]8;;https://e.example\x07docs\x1b[24m{QUOTE_FG}",
+                "\x1b]8;;\x07 \x1b[2m(https://e.example)\x1b[22m\x1b[39m\n",
+            ),
+            bar = bar,
+            DIM = DIM,
+            UNDIM = UNDIM,
+            QUOTE_FG = QUOTE_FG,
+        )
+    );
+}
+
+#[test]
+fn strikethrough_after_a_table_in_a_list_item_leaves_the_indent_plain() {
+    // With wrapping off, escapes go straight to the output, so this is the
+    // path where an escape written before the line opens is never held back.
+    assert_eq!(
+        render_linked(
+            Hyperlinks::Off,
+            0,
+            "- x\n\n  | a |\n  |---|\n  | b |\n\n  ~~gone~~\n",
+        ),
+        format!(
+            concat!(
+                "{DIM}• {UNDIM}x\n",
+                "  \n",
+                "  {DIM}┌─────┐{UNDIM}\n",
+                "  {DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM}\n",
+                "  {DIM}├─────┤{UNDIM}\n",
+                "  {DIM}│{UNDIM} b   {DIM}│{UNDIM}\n",
+                "  {DIM}└─────┘{UNDIM}\n",
+                "  \x1b[0m\n",
+                "  \x1b[9mgone\x1b[29m\n",
+            ),
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+#[test]
 fn a_table_in_a_list_item_styles_its_rows_after_the_indent() {
     // The table's own escapes style its rows: none of them reaches the line
     // before the table, the blank line, or the item's indent.
@@ -1368,7 +1452,7 @@ fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() 
             },
             "`x`"
         ),
-        format!("{CODE_FG}{CODE_BG}{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
+        format!("{DIM}{CODE_FG}{CODE_BG}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
     );
 
     // A code block keeps its fences, dim, and has no background.

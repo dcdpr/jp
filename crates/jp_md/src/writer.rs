@@ -175,12 +175,11 @@ pub struct TerminalWriter<'w> {
     /// Whether line breaks are suppressed (e.g. inside headings).
     pub(crate) no_linebreaks: bool,
 
-    /// Whether attrs need restoring after the next prefix write.
-    ///
-    /// Set when a line break reset the terminal while attrs were active.
-    pending_attr_restore: bool,
-
     /// Whether the current line's prefix has been written.
+    ///
+    /// No style escape is written on a line before its prefix, so until then
+    /// the terminal is in the state the writer started in (its default
+    /// background, if any), or, after a line break, in its default state.
     line_opened: bool,
 
     /// Whether wrapping is enabled.
@@ -252,7 +251,6 @@ impl<'w> TerminalWriter<'w> {
             begin_line: true,
             begin_content: true,
             no_linebreaks: false,
-            pending_attr_restore: false,
             line_opened: false,
             allow_wrap: width > 0,
             width,
@@ -274,7 +272,7 @@ impl<'w> TerminalWriter<'w> {
         let escape = self.attrs.transition_to(&next);
         let previous = mem::replace(&mut self.attrs, next);
         self.style_stack.push(previous);
-        self.write_escape(&escape)
+        self.write_style_escape(&escape)
     }
 
     /// Restore the attributes replaced by the matching [`push_style`].
@@ -287,7 +285,18 @@ impl<'w> TerminalWriter<'w> {
 
         let escape = self.attrs.transition_to(&previous);
         self.attrs = previous;
-        self.write_escape(&escape)
+        self.write_style_escape(&escape)
+    }
+
+    /// Write `escape`, a change to `attrs`, on the current line.
+    ///
+    /// On a line not yet opened, nothing is written: the line's prefix is drawn
+    /// first, and opening the line brings the terminal to `attrs` after it.
+    fn write_style_escape(&mut self, escape: &str) -> fmt::Result {
+        if !self.line_opened {
+            return Ok(());
+        }
+        self.write_escape(escape)
     }
 
     /// Write a block marker (list bullet, quote bar, or heading `#` prefix).
@@ -412,7 +421,6 @@ impl<'w> TerminalWriter<'w> {
         self.line_opened = true;
         self.begin_line = false;
         self.begin_content = false;
-        self.pending_attr_restore = false;
 
         Ok(())
     }
@@ -463,9 +471,6 @@ impl<'w> TerminalWriter<'w> {
             self.line_opened = false;
             self.begin_line = true;
             self.begin_content = true;
-            if self.attrs.is_active() {
-                self.pending_attr_restore = true;
-            }
         }
 
         Ok(())
@@ -476,51 +481,56 @@ impl<'w> TerminalWriter<'w> {
     ///
     /// Does nothing if the current line is already open.
     fn open_line(&mut self) -> fmt::Result {
-        if self.line_opened {
-            return Ok(());
-        }
-
-        // Every line break resets the terminal, so a line opened after one
-        // starts from the default state.
-        let from = if mem::take(&mut self.pending_attr_restore) {
-            AnsiState::default()
-        } else {
-            self.attrs.clone()
-        };
-        self.write_prefix(&from)?;
-        self.column = self.prefix.width();
-        self.line_opened = true;
-        Ok(())
+        let attrs = self.attrs.clone();
+        self.open_line_in(&attrs)
     }
 
-    /// Write the accumulated prefix (blockquote `> `, list indent, etc.) on a
-    /// line where the terminal is in `from`, leaving it in `attrs`.
+    /// Open a line with the accumulated prefix (blockquote `> `, list indent,
+    /// etc.), leaving the column just past it and the terminal in `state`.
     ///
     /// The prefix is drawn in the innermost block's attributes, so an inline
     /// element that continues on the line, such as inline code or an underlined
     /// link, does not style it.
-    fn write_prefix(&mut self, from: &AnsiState) -> fmt::Result {
-        if self.prefix.text.is_empty() {
-            let escape = from.transition_to(&self.attrs);
-            return self.write_escape(&escape);
+    /// A line that stays blank is opened in those attributes too: inline
+    /// attributes would style nothing on it but the padding of a fill.
+    /// Does nothing if the current line is already open.
+    fn open_line_in(&mut self, state: &AnsiState) -> fmt::Result {
+        if self.line_opened {
+            return Ok(());
         }
 
-        let base = prefix_attrs(&self.prefix, self.default_background.as_ref());
-        let mut escapes = vec![(0, from.transition_to(&base))];
-        escapes.extend(self.prefix.escapes(&base));
-        escapes.push((self.prefix.text.len(), base.transition_to(&self.attrs)));
-        escapes.retain(|(_, code)| !code.is_empty());
-
-        if self.width == 0 {
-            self.output
-                .write_str(&splice_escapes(&self.prefix.text, &escapes))?;
+        // Nothing written yet means no line break has reset the terminal: it is
+        // in the state the caller started the writer in.
+        let from = if self.window.is_empty() {
+            base_attrs(self.default_background.as_ref())
         } else {
-            self.line.append(&self.prefix.text, escapes);
+            AnsiState::default()
+        };
+
+        if self.prefix.text.is_empty() {
+            let escape = from.transition_to(state);
+            self.write_escape(&escape)?;
+        } else {
+            let base = prefix_attrs(&self.prefix, self.default_background.as_ref());
+            let mut escapes = vec![(0, from.transition_to(&base))];
+            escapes.extend(self.prefix.escapes(&base));
+            escapes.push((self.prefix.text.len(), base.transition_to(state)));
+            escapes.retain(|(_, code)| !code.is_empty());
+
+            if self.width == 0 {
+                self.output
+                    .write_str(&splice_escapes(&self.prefix.text, &escapes))?;
+            } else {
+                self.line.append(&self.prefix.text, escapes);
+            }
+            self.window.clear();
+            let prefix_bytes = self.prefix.text.as_bytes();
+            let start = prefix_bytes.len().saturating_sub(2);
+            self.window.extend_from_slice(&prefix_bytes[start..]);
         }
-        self.window.clear();
-        let prefix_bytes = self.prefix.text.as_bytes();
-        let start = prefix_bytes.len().saturating_sub(2);
-        self.window.extend_from_slice(&prefix_bytes[start..]);
+
+        self.column = self.prefix.width();
+        self.line_opened = true;
         Ok(())
     }
 
@@ -662,22 +672,24 @@ impl<'w> TerminalWriter<'w> {
                 continue;
             }
 
+            // The line opened before a line break that follows stays blank, and
+            // still takes the prefix: the bar of a blockquote runs through the
+            // gap between its paragraphs.
+            let blank = prefix_attrs(&self.prefix, self.default_background.as_ref());
+
             // A line break the output already ends with counts as one of the
             // requested ones. The blank line after it still takes the prefix.
             if last_crs_consume > 0 {
                 last_crs_consume -= 1;
                 if more_follow {
-                    self.open_line()?;
+                    self.open_line_in(&blank)?;
                 }
                 continue;
             }
 
             self.write_visible("\n")?;
-
-            // The line just opened stays blank, and still takes the prefix: the
-            // bar of a blockquote runs through the gap between its paragraphs.
             if more_follow {
-                self.open_line()?;
+                self.open_line_in(&blank)?;
             }
         }
 
@@ -737,12 +749,6 @@ impl<'w> TerminalWriter<'w> {
         self.begin_content = true;
         self.window.clear();
         self.window.push(b'\n');
-
-        // The raw content likely ends with RESET, so subsequent output
-        // calls need to re-establish active attrs.
-        if self.attrs.is_active() {
-            self.pending_attr_restore = true;
-        }
 
         Ok(())
     }

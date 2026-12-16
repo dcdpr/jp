@@ -1,26 +1,24 @@
 use super::*;
 use crate::style::{Color, ElementColor, Intensity};
 
-/// Regression test: a 1-byte prefix used to underflow in `write_prefix` because
-/// `prefix.len() - 2` wraps to `usize::MAX`.
+/// Opening a line keeps the last two bytes of the prefix, which underflows a
+/// 1-byte prefix if computed as `prefix.len() - 2`.
 #[test]
-fn write_prefix_single_byte_no_panic() {
+fn a_single_byte_prefix_does_not_panic() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 80, None, 0);
 
     w.prefix.push(">", &Style::default(), AnsiState::default());
 
-    // Force a newline so the next output triggers write_prefix.
+    // Force a newline so the next output opens a line behind the prefix.
     w.output("a\nb", true).unwrap();
     w.finish().unwrap();
 
     assert!(buf.contains('>'), "prefix byte should appear in output");
 }
 
-/// Sanity check: empty prefix still works (was already guarded by early
-/// return).
 #[test]
-fn write_prefix_empty() {
+fn an_empty_prefix_writes_nothing() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 80, None, 0);
 
@@ -358,6 +356,35 @@ fn a_hyperlink_open_across_two_wraps_is_linked_on_each_line() {
         "\x1b]8;;https://e.example\x07aaaa\x1b]8;;\x07\n\
          \x1b]8;;https://e.example\x07bbbb\x1b]8;;\x07\n\
          \x1b]8;;https://e.example\x07cccc\x1b]8;;\x07\n"
+    );
+}
+
+#[test]
+fn a_blank_line_holds_no_inline_style_open_for_the_next_line() {
+    let mut buf = String::new();
+    let bg = DefaultBackground {
+        color: Color::Ansi256(236),
+        fill: BackgroundFill::Column(6),
+    };
+    let mut w = TerminalWriter::new(&mut buf, 20, Some(&bg), 0);
+
+    w.write_escape("\x1b[48;5;236m").unwrap();
+    w.output("a\n", true).unwrap();
+    w.breaks.blankline();
+    w.push_style(&underline()).unwrap();
+    w.output("b", true).unwrap();
+    w.pop_style().unwrap();
+    w.finish().unwrap();
+
+    // The underline opens on the line it styles. The blank line before it is
+    // padded on the background alone, so its padding is not underlined.
+    assert_eq!(
+        buf,
+        concat!(
+            "\x1b[48;5;236ma\x1b[48;5;236m     \x1b[0m\n",
+            "\x1b[48;5;236m\x1b[48;5;236m      \x1b[0m\n",
+            "\x1b[4m\x1b[48;5;236mb\x1b[24m\x1b[48;5;236m     \x1b[0m\n",
+        )
     );
 }
 
