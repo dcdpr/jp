@@ -271,15 +271,23 @@ fn comment(prompt: &Prompt<'_>, found: &Comment) -> String {
     let mut out = format!("\n### {}\n", heading(&view, shown, false));
     out.push_str(&render::excerpt(&view));
 
-    let (body, replies) = found.unanswered();
+    let (body, unanswered) = found.unanswered();
     if body && !view.body.is_empty() {
         out.push_str(&format!("\n{}\n", view.body));
     }
     // The reviewer's reply after a delegate's comment or reply is their note on
     // it.
     let mut noting = found.proposal.is_some();
-    // The same replies as `view` carries them, which name a delegate's profile.
-    let replies = &view.replies[view.replies.len().saturating_sub(replies.len())..];
+    // The same replies as `view` carries them, which name a delegate's profile,
+    // without a note on an answer reopening set aside.
+    let since = found.replies.len().saturating_sub(unanswered.len());
+    let replies = view
+        .replies
+        .iter()
+        .enumerate()
+        .skip(since)
+        .filter(|(index, _)| !found.set_aside(*index))
+        .map(|(_, reply)| reply);
     for reply in replies {
         let label = match &reply.proposal {
             Some(proposal) => {

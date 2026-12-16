@@ -139,6 +139,7 @@ impl ApiError {
             | Refusal::Comment(..)
             | Refusal::NothingToSend
             | Refusal::Bound(_)
+            | Refusal::Delegate(_)
             | Refusal::PassRunning(_)
             | Refusal::DelegationRunning(_)
             | Refusal::NotDelegating(_)
@@ -332,9 +333,9 @@ pub(crate) fn create(ctx: &Context<'_>, request: &NewReview) -> Result<Reply, Ap
 }
 
 /// `GET /api/reviews/{id}`: return the running pass or delegated review,
-/// whether the working tree changed since the latest version, and (unless
-/// `query.revision` is current) the review with its comments projected into
-/// `query.version` and the profiles a delegated review can run under.
+/// whether the working tree changed since the latest version, the profiles a
+/// delegated review can run under, and (unless `query.revision` is current) the
+/// review with its comments projected into `query.version`.
 ///
 /// `here` is the run this server runs for `id`, if any.
 pub(crate) fn detail(
@@ -363,11 +364,8 @@ pub(crate) fn detail(
         revision: review.revision,
         running,
         working_tree_changed,
-        review: changed.then(|| {
-            let mut detail = view::detail(id, &review, shown, &texts);
-            detail.profiles = workspace.options.profiles();
-            detail
-        }),
+        profiles: workspace.options.profiles(),
+        review: changed.then(|| view::detail(id, &review, shown, &texts)),
     })
 }
 

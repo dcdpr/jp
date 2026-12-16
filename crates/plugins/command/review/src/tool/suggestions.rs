@@ -5,7 +5,12 @@
 //! records the versions on either side of the change, and answers each
 //! suggestion applied with `accept`.
 
-use std::{collections::BTreeMap, fs, ops};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{self, Write as _},
+    ops,
+};
 
 use camino::Utf8Path;
 use chrono::{DateTime, Utc};
@@ -120,9 +125,10 @@ impl Writer<'_> {
 /// The suggestions of one `review_apply` call, spliced into their files' text
 /// and not yet written.
 struct Spliced {
-    /// Each file's new text, and the comments applied to it with the bytes
-    /// their replacements take.
-    files: BTreeMap<String, apply::Spliced>,
+    /// Each file's text as the suggestions were spliced into it, and its new
+    /// text with the comments applied to it and the bytes their replacements
+    /// take.
+    files: BTreeMap<String, (String, apply::Spliced)>,
 
     /// What became of each suggestion already, by comment number: those that
     /// can't apply, and those skipped for overlapping another.
@@ -157,7 +163,8 @@ impl Spliced {
         let mut files = BTreeMap::new();
         for (path, edits) in edits {
             let name = review.blob(before, &path).unwrap_or_default();
-            let spliced = apply::splice(&blobs.get(name)?, edits);
+            let base = blobs.get(name)?;
+            let spliced = apply::splice(&base, edits);
             for (number, first) in &spliced.overlapping {
                 refused.insert(
                     *number,
@@ -167,7 +174,7 @@ impl Spliced {
                     }),
                 );
             }
-            files.insert(path, spliced);
+            files.insert(path, (base, spliced));
         }
 
         Ok(Self { files, refused })
@@ -236,29 +243,66 @@ impl Spliced {
 /// Write the new text of each file in `files` that a suggestion applied to,
 /// returning those written.
 ///
-/// A file that can't be written fails the suggestions applied to it, in
-/// `outcomes`.
+/// A file is written only while it still holds the text the suggestions were
+/// spliced into, and is replaced whole, so it holds either its old text or its
+/// new one.
+/// A file that changed since, or can't be read or written, fails the
+/// suggestions applied to it, in `outcomes`.
+/// A write can still land between the read and the replacement: nothing that
+/// edits the file takes a lock.
 fn write_files(
     root: &Utf8Path,
-    files: BTreeMap<String, apply::Spliced>,
+    files: BTreeMap<String, (String, apply::Spliced)>,
     outcomes: &mut BTreeMap<u32, Applied>,
 ) -> Vec<(String, apply::Spliced)> {
     let mut written = vec![];
-    for (path, spliced) in files {
+    for (path, (base, spliced)) in files {
         if spliced.applied.is_empty() {
             continue;
         }
-        match fs::write(root.join(&path), &spliced.text) {
+        match write_file(root, &path, &base, &spliced.text) {
             Ok(()) => written.push((path, spliced)),
-            Err(error) => {
+            Err(why) => {
                 for (number, _) in spliced.applied {
-                    outcomes.insert(number, Err(format!("{path} couldn't be written: {error}")));
+                    outcomes.insert(number, Err(why.clone()));
                 }
             }
         }
     }
 
     written
+}
+
+/// Replace `path`, under `root`, with `text`, when it holds `base`.
+///
+/// The new text goes to a file beside the one it replaces, with the same
+/// permissions, and is renamed over it; a symlink is followed, so the file it
+/// points to is the one replaced.
+fn write_file(root: &Utf8Path, path: &str, base: &str, text: &str) -> Result<(), String> {
+    let unread = |error: io::Error| format!("{path} couldn't be read: {error}");
+    let target = root.join(path).canonicalize_utf8().map_err(unread)?;
+    let held = fs::read_to_string(&target).map_err(unread)?;
+    if held != base {
+        return Err(format!(
+            "{path} changed while the suggestions were applied; apply them again."
+        ));
+    }
+
+    let permissions = fs::metadata(&target).map_err(unread)?.permissions();
+    let name = target.file_name().unwrap_or(path);
+    let temp = target.with_file_name(format!(".{name}.review-apply"));
+    let replaced = File::create(&temp)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::set_permissions(&temp, permissions))
+        .and_then(|()| fs::rename(&temp, &target));
+
+    replaced.map_err(|error| {
+        drop(fs::remove_file(&temp));
+        format!("{path} couldn't be written: {error}")
+    })
 }
 
 /// The edit applying the suggestion of `comment` to the text its file holds in
@@ -356,3 +400,7 @@ fn standing(
 
     new.bytes(projected).ok_or_else(changed)
 }
+
+#[cfg(test)]
+#[path = "suggestions_tests.rs"]
+mod tests;

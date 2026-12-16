@@ -8,7 +8,7 @@
 //! On a narrow one they are a sheet over the bottom of the screen, which the
 //! top bar's button and a tap on a comment's passage show.
 
-use jp_review_api::{Comment, Delegation, Pass};
+use jp_review_api::{Comment, Delegation, Pass, Profile};
 use reactive_graph::{computed::Memo, prelude::*, signal::RwSignal};
 use tachys::{
     html::{
@@ -151,14 +151,18 @@ fn settle(page: Page) -> Option<impl RenderHtml> {
 /// delegate's closing message, and the ones before it folded away, each opening
 /// to its own; nothing for a review that has had none.
 fn delegations(page: Page) -> Option<impl RenderHtml> {
+    let profiles: Vec<Profile> = page.status.with(|status| {
+        status
+            .as_ref()
+            .map_or_default(|status| status.profiles.clone())
+    });
     let labelled: Vec<(Delegation, String)> = page.review.with(|review| {
         review.as_ref().map_or_default(|review| {
             review
                 .delegations
                 .iter()
                 .map(|delegation| {
-                    let label = review
-                        .profiles
+                    let label = profiles
                         .iter()
                         .find(|profile| profile.name == delegation.profile)
                         .map_or_else(

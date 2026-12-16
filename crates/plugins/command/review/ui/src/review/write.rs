@@ -300,8 +300,8 @@ fn send(page: Page) -> AnyView {
 /// a picker of several; nothing when none is.
 fn delegate(page: Page) -> Option<AnyView> {
     let profiles: Vec<Profile> = page
-        .review
-        .with(|review| review.as_ref().map(|review| review.profiles.clone()))?;
+        .status
+        .with(|status| status.as_ref().map(|status| status.profiles.clone()))?;
     let open = move |profile: &Profile| {
         page.compose()
             .open(Draft::delegate(profile.name.clone(), profile.label.clone()));

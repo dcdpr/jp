@@ -604,13 +604,15 @@ impl Writer<'_> {
     /// Called from the conversation the passes run in, it shows only what the
     /// review sent there ([`sent_only`]); a delegate's conversation reads it
     /// all.
+    /// A conversation recorded as both reads as the passes' conversation.
     fn show(&self, args: &ShowArguments) -> Result<String, String> {
         let id: ReviewId = args.review.parse().map_err(|error| format!("{error}"))?;
         let review = self.readable(id)?;
         let shown = cmd::version(id, &review, None)?;
         let texts = cmd::load(&self.store.blobs(id), view::blobs_needed(&review, shown))?;
         let mut detail = view::detail(id, &review, shown, &texts);
-        if !review.delegations.delegates_in(self.conversation) {
+        let author = review.passes.conversation.as_deref() == Some(self.conversation);
+        if author || !review.delegations.delegates_in(self.conversation) {
             sent_only(&mut detail);
         }
 
@@ -663,8 +665,11 @@ impl Writer<'_> {
 
     /// The review `id`, when the call comes from its conversation or one its
     /// delegated reviews run in.
+    ///
+    /// Read without settling a run left without an outcome: a read writes
+    /// nothing, and the next writer records it as interrupted.
     fn readable(&self, id: ReviewId) -> Result<Review, String> {
-        let review = self.store.read(id)?;
+        let review = self.store.peek(id)?;
         if review.passes.admits(self.conversation)
             || review.delegations.delegates_in(self.conversation)
         {

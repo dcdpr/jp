@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     delegation::Proposed,
-    model::{Refusal, Reply, Review, Role, Why},
+    model::{Comment, Refusal, Reply, Review, Role, Why},
 };
 
 /// A review's passes, and the conversation they run in.
@@ -360,6 +360,13 @@ impl Review {
     pub fn submit(&mut self, new: NewPass) -> Result<u32, Refusal> {
         self.writable()?;
         self.idle()?;
+        if let Some(named) = new
+            .conversation
+            .as_deref()
+            .filter(|named| self.delegations.delegates_in(named))
+        {
+            return Err(Refusal::Delegate(named.to_owned()));
+        }
         let waiting = self.proposals().len();
         if waiting > 0 {
             return Err(Refusal::Proposals(waiting));
@@ -372,22 +379,7 @@ impl Review {
 
         let number = self.passes.list.last().map_or(1, |pass| pass.number + 1);
         for &sent in &comments {
-            let comment = self.comment_mut(sent)?;
-            if comment.role == Role::Reviewer {
-                comment.pass.get_or_insert(number);
-            }
-            // The note the reviewer answered a proposal with is sent with it.
-            for note in comment
-                .replies
-                .iter_mut()
-                .filter(|reply| reply.role == Role::Reviewer && reply.pass.is_none())
-            {
-                note.pass = Some(number);
-            }
-            if let Some(mut reply) = comment.draft_reply.take() {
-                reply.pass = Some(number);
-                comment.replies.push(reply);
-            }
+            self.comment_mut(sent)?.send(number);
         }
         let mut comments: Vec<u32> = comments
             .into_iter()
@@ -410,14 +402,43 @@ impl Review {
     }
 }
 
+impl Comment {
+    /// Record that pass `number` sends the comment: a draft stops being one,
+    /// and the reviewer's note on a proposal and their draft reply go with it.
+    ///
+    /// A note on an answer reopening set aside is not sent.
+    fn send(&mut self, number: u32) {
+        if self.role == Role::Reviewer {
+            self.pass.get_or_insert(number);
+        }
+        let notes: Vec<usize> = self
+            .replies
+            .iter()
+            .enumerate()
+            .filter(|(_, reply)| reply.role == Role::Reviewer && reply.pass.is_none())
+            .filter(|(index, _)| !self.set_aside(*index))
+            .map(|(index, _)| index)
+            .collect();
+        for index in notes {
+            self.replies[index].pass = Some(number);
+        }
+        if let Some(mut reply) = self.draft_reply.take() {
+            reply.pass = Some(number);
+            self.replies.push(reply);
+        }
+    }
+}
+
 impl Review {
     /// Move comment `sent`, sent with pass `number`, into the thread it replies
     /// in when it is a proposed reply, returning that thread's number; `sent`
     /// otherwise.
     ///
     /// It becomes a reply by the delegate, keeping the record of the proposal
-    /// it was, followed by the reviewer's notes on it, and its number is
-    /// retired.
+    /// it was, followed by the reviewer's note on the answer the pass sends,
+    /// and its number is retired.
+    /// A note on an earlier answer, which reopening set aside, isn't carried
+    /// into the thread: the delegate read it when it was written.
     /// A resolved thread is opened again, as a reply waits in it.
     fn send_into(&mut self, sent: u32, number: u32) -> u32 {
         let Some(index) = self.comments.iter().position(|comment| {
@@ -433,6 +454,13 @@ impl Review {
         }
 
         let proposal = self.comments.remove(index);
+        let notes: Vec<Reply> = proposal
+            .replies
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !proposal.set_aside(*index))
+            .map(|(_, note)| note.clone())
+            .collect();
         let reply = Reply {
             role: Role::Reviewer,
             author: proposal.author,
@@ -448,7 +476,7 @@ impl Review {
         };
         if let Ok(target) = self.comment_mut(thread) {
             target.replies.push(reply);
-            target.replies.extend(proposal.replies);
+            target.replies.extend(notes);
             target.resolved_at = None;
         }
 

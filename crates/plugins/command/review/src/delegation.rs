@@ -33,7 +33,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    model::{NewComment, Refusal, Reply, Review, Role, Status, Why},
+    model::{Comment, NewComment, Refusal, Reply, Review, Role, Status, Why},
     pass::{Ended, Outcome},
 };
 
@@ -95,6 +95,39 @@ pub struct Proposal {
     /// view on the dismissal.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shared: bool,
+
+    /// Where the note on the reviewer's latest answer starts in the comment's
+    /// replies: the replies before it are notes on answers reopening set aside.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub notes_from: usize,
+}
+
+/// Whether `count` is zero, for leaving a count out of `review.json`.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
+impl Comment {
+    /// Whether the reply at `index` is a note the reviewer wrote on an earlier
+    /// answer to this proposal, which reopening it set aside.
+    ///
+    /// It stays in the thread for the delegate to read, and no pass sends it: a
+    /// note goes with the answer it was written on.
+    pub(crate) fn set_aside(&self, index: usize) -> bool {
+        let Some(proposal) = &self.proposal else {
+            return false;
+        };
+
+        index < proposal.notes_from
+            && self
+                .replies
+                .get(index)
+                .is_some_and(|reply| reply.role == Role::Reviewer && reply.pass.is_none())
+    }
 }
 
 /// A reply in a thread that a delegated review proposed, once a pass sent it:
@@ -265,6 +298,7 @@ impl Review {
         if let Ok(comment) = self.comment_mut(number) {
             comment.proposal = Some(Proposal {
                 delegation,
+                notes_from: 0,
                 endorsed_at: None,
                 dismissed_at: None,
                 shared: false,
@@ -328,6 +362,9 @@ impl Review {
                 proposal.shared = share;
             }
         }
+        // A note on an answer before this one, which a reopening set aside,
+        // isn't sent with it.
+        proposal.notes_from = comment.replies.len();
         comment.replies.extend(note);
 
         Ok(())

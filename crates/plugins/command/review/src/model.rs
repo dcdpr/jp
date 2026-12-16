@@ -218,6 +218,10 @@ pub enum Refusal {
     /// The review runs its passes in this conversation, not the one named.
     Bound(String),
 
+    /// The conversation named runs the review's delegated reviews, so its
+    /// passes can't run there.
+    Delegate(String),
+
     /// The pass with this number has not ended.
     PassRunning(u32),
 
@@ -310,6 +314,10 @@ impl Refusal {
             Self::Bound(conversation) => format!(
                 "{id} runs its passes in {conversation}; leave out `--id` to continue there."
             ),
+            Self::Delegate(conversation) => format!(
+                "{conversation} runs {id}'s delegated reviews; name another conversation, or \
+                 leave out `--id`."
+            ),
             Self::PassRunning(number) => format!("Pass {number} of {id} has not ended."),
             Self::DelegationRunning(number) => {
                 format!("Delegated review {number} of {id} has not ended.")
@@ -325,7 +333,7 @@ impl Refusal {
                 };
                 format!(
                     "{them} in {id}; endorse or dismiss them before sending a pass (`jp review \
-                     endorse --all {id}`, or `jp review dismiss`)."
+                     endorse --all {id}`, or `jp review dismiss --all {id}`)."
                 )
             }
             Self::ApprovalWithoutRange => {

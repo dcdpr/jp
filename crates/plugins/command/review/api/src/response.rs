@@ -110,6 +110,14 @@ pub struct DetailReply {
     /// A tracked file that can't be read counts as differing.
     pub working_tree_changed: bool,
 
+    /// The profiles a delegated review can run under, as the server is
+    /// configured now; empty when none is.
+    ///
+    /// Sent on every poll, as the review's revision says nothing of the
+    /// server's configuration.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<Profile>,
+
     /// The review; absent when the caller holds its revision already.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Detail>,
@@ -169,11 +177,6 @@ pub struct Detail {
     /// Every delegated review, in the order they were started.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delegations: Vec<Delegation>,
-
-    /// The profiles a delegated review can run under, as the server is
-    /// configured; empty when none is, and in what `jp review show` prints.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub profiles: Vec<Profile>,
 
     pub comments: Vec<Comment>,
 

@@ -75,8 +75,6 @@ pub(crate) fn detail(id: ReviewId, review: &Review, shown: u32, texts: &Texts) -
         conversation: review.passes.conversation.clone(),
         passes: review.passes.list.iter().map(pass).collect(),
         delegations: review.delegations.list.iter().map(delegation).collect(),
-        // The configured profiles are the server's to add.
-        profiles: vec![],
         comments: review
             .comments
             .iter()

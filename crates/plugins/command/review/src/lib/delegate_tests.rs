@@ -71,7 +71,7 @@ fn a_delegated_review_proposes_comments_for_the_reviewer() {
             "Delegated review 1 on a new conversation, {CONVERSATION}.\n#1  proposed  \
              docs/a.md:3:1-3:6: Name it.\n#2  proposed  the review: Too short.\nDelegated review \
              1 completed: 2 proposals.\nEndorse or dismiss them before the next pass: `jp review \
-             endorse --all {id}`, or `jp review dismiss`.\n"
+             endorse --all {id}`, or `jp review dismiss --all {id}`.\n"
         )
     );
 
@@ -123,7 +123,7 @@ fn a_pass_waits_until_every_proposal_is_answered() {
             1,
             Some(format!(
                 "2 proposals wait in {id}; endorse or dismiss them before sending a pass (`jp \
-                 review endorse --all {id}`, or `jp review dismiss`)."
+                 review endorse --all {id}`, or `jp review dismiss --all {id}`)."
             ))
         )
     );
@@ -268,6 +268,42 @@ fn a_pass_says_who_wrote_a_delegated_comment_and_how_it_was_answered() {
              {id}#2 on the review, by rfd's delegated review, dismissed by the reviewer, who asks \
              for your view on the dismissal\n\nToo short.\n\n#### The reviewer's note\n\nI think \
              it's fine.\n"
+        )
+    );
+}
+
+/// A reason given to the delegate on a dismissal stays with the reviewer when
+/// the proposal is reopened and endorsed: the pass sends it with no note.
+#[test]
+fn a_reason_on_a_reopened_dismissal_is_not_sent() {
+    let root = workspace();
+    let id = start(root.path());
+    delegated(root.path(), &id);
+    run_args(root.path(), &[
+        "dismiss",
+        &format!("{id}#1"),
+        "-m",
+        "Out of scope.",
+    ]);
+    run_args(root.path(), &["reopen", &format!("{id}#1")]);
+    run_args(root.path(), &["endorse", &format!("{id}#1")]);
+    run_args(root.path(), &["dismiss", &format!("{id}#2")]);
+
+    let messages = session(vec![
+        init_step(root.path(), &["submit", &id]),
+        created(),
+        completed(QueryOutcome::Finished),
+    ]);
+
+    let content = &query_of(&messages).content;
+    let comments = content
+        .split_once("\n## Comments\n")
+        .map_or("", |(_, comments)| comments);
+    assert_eq!(
+        comments,
+        format!(
+            "\n### {id}#1 at docs/a.md:3:1-3:6, by rfd's delegated review, endorsed by the \
+             reviewer\n\n> First\n\nName it.\n"
         )
     );
 }

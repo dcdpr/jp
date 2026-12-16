@@ -102,6 +102,7 @@ fn a_proposal_is_the_delegates_comment_waiting_for_an_answer() {
         comment.proposal,
         Some(Proposal {
             delegation: 1,
+            notes_from: 0,
             endorsed_at: None,
             dismissed_at: None,
             shared: false,
@@ -301,6 +302,69 @@ fn pass(minute: u32) -> NewPass {
         message: None,
         conversation: None,
     }
+}
+
+/// A note goes with the answer it was written on: dismissed with a reason for
+/// the delegate, reopened, and endorsed with a note of its own, the proposal
+/// goes to the assistant with that note alone, and the reason stays in its
+/// thread.
+#[test]
+fn a_note_on_an_answer_reopening_set_aside_is_not_sent() {
+    let mut review = proposing();
+    review.delegations.end(1, ended(at(3)));
+    review
+        .answer_proposal(
+            1,
+            Answer::Dismiss { share: false },
+            at(4),
+            Some(note("Out of scope.", 4)),
+        )
+        .unwrap();
+    review.comment_mut(1).unwrap().reopen().unwrap();
+    review
+        .answer_proposal(1, Answer::Endorse, at(6), Some(note("Go ahead.", 6)))
+        .unwrap();
+
+    let number = review.submit(pass(7)).unwrap();
+
+    let notes: Vec<(&str, Option<u32>)> = review
+        .comment(1)
+        .unwrap()
+        .replies
+        .iter()
+        .map(|reply| (reply.body.as_str(), reply.pass))
+        .collect();
+    assert_eq!(notes, [
+        ("Out of scope.", None),
+        ("Go ahead.", Some(number))
+    ]);
+}
+
+/// A review's passes never run in a conversation its delegated reviews run in,
+/// which holds the delegate's instructions and reasoning.
+#[test]
+fn a_pass_is_refused_a_delegates_conversation() {
+    let mut review = proposing();
+    review.delegations.end(1, ended(at(3)));
+    review
+        .answer_proposal(1, Answer::Endorse, at(4), None)
+        .unwrap();
+
+    assert_eq!(
+        review.submit(NewPass {
+            conversation: Some("jp-c1".to_owned()),
+            ..pass(5)
+        }),
+        Err(Refusal::Delegate("jp-c1".to_owned()))
+    );
+    assert_eq!(review.passes.conversation, None);
+    assert_eq!(
+        review.submit(NewPass {
+            conversation: Some("jp-c2".to_owned()),
+            ..pass(5)
+        }),
+        Ok(1)
+    );
 }
 
 /// A delegate replies only in an open thread: a draft has nothing to reply to.

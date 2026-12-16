@@ -111,7 +111,7 @@ Delegated review 1 on a new conversation, jp-c17650000000.
 #4  proposed  docs/rfd/143-delegated-review.md:42:5-42:31: This contradicts the Store section.
 #5  proposed  docs/rfd/143-delegated-review.md:88-90, suggestion: Shorter.
 Delegated review 1 completed: 2 proposals.
-Endorse or dismiss them before the next pass: `jp review endorse --all R-1h4k2m9`, or `jp review dismiss`.
+Endorse or dismiss them before the next pass: `jp review endorse --all R-1h4k2m9`, or `jp review dismiss --all R-1h4k2m9`.
 
 $ jp review endorse R-1h4k2m9#4 -m "And name the section."
 Endorsed R-1h4k2m9#4.
@@ -197,6 +197,8 @@ note, when there is one, as the reviewer's reply; a pass sends the note with the
 proposal.
 Nothing is removed: a dismissed proposal stays in the review, and reopening it
 proposes it again.
+A note goes with the answer it was written on: the note on a dismissal that was
+reopened stays in the thread, and no pass sends it with a later answer.
 The delegate's text can't be edited or withdrawn before a pass sends it, and a
 proposal takes no other reply and can't be resolved while it waits.
 
@@ -226,6 +228,7 @@ in its prompt stay valid even if the reviewer saves the file during the run.
 A delegated review never runs in the conversation the review's passes run in:
 reviewer instructions would enter the author's context, and the author would
 read the delegate's reasoning.
+The converse holds too: a pass refuses to run in a delegate's conversation.
 Each profile gets one conversation per review, created on its first run (`query`
 with `new = true`, titled `Review R-1h4k2m9: <title> (rfd)`) and reused on later
 runs, so the delegate knows what it proposed before.
@@ -385,8 +388,10 @@ delegate` says how to add one.
 
 `GET /api/reviews/{id}` reports a running delegated review the way it reports a
 running pass (`running` gains `kind`), lists delegated reviews beside passes,
-gives each proposal its `proposal` record, and lists the configured profiles by
-name and label.
+and gives each proposal its `proposal` record.
+Every poll also lists the configured profiles by name and label, beside the
+review rather than in it: a profile configured while a page is open reaches it
+without the review changing.
 `POST /api/reviews/{id}/comments/{n}/reopen` proposes a dismissed proposal
 again.
 The bulk endpoints take the same `note` and `share` as the single ones.

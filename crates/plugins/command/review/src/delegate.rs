@@ -263,7 +263,7 @@ fn report(ctx: &Context<'_>, id: ReviewId, review: &Review, number: u32) -> Resu
         if !proposals.is_empty() {
             text.push_str(&format!(
                 "Endorse or dismiss them before the next pass: `jp review endorse --all {id}`, or \
-                 `jp review dismiss`.\n"
+                 `jp review dismiss --all {id}`.\n"
             ));
         }
         Output::from(text)

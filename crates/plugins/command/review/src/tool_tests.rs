@@ -667,6 +667,39 @@ fn the_authors_conversation_reads_only_what_was_sent() {
         show(CONVERSATION, Some(format!("{id}#3"))),
         format!("{:?}", error(&format!("{id} holds no comment {id}#3.")))
     );
+
+    // A record naming the passes' conversation a delegate's too still reads as
+    // the passes'.
+    store
+        .update(id, |review, _| {
+            review
+                .delegations
+                .delegates
+                .insert("security".to_owned(), CONVERSATION.to_owned());
+            Ok::<_, String>(())
+        })
+        .unwrap();
+    let both = show(CONVERSATION, None);
+    assert!(!both.contains("Unread proposal."), "{both}");
+}
+
+/// A read tool writes nothing, even where a pass was left without an outcome:
+/// recording it as interrupted is left to the next writer.
+#[test]
+fn reading_a_review_leaves_a_run_left_running_as_it_is() {
+    let (root, id, pass) = reviewed();
+    // The process running the pass is gone.
+    drop(pass);
+    let before = stored(root.path(), id);
+
+    let shown = run_with(
+        root.path(),
+        json!({}),
+        &call("show", json!({ "review": id.to_string() }), CONVERSATION),
+    );
+
+    assert!(matches!(shown, Outcome::Success { .. }), "{shown:?}");
+    assert_eq!(stored(root.path(), id), before);
 }
 
 /// A workspace holding `docs/a.md`, and a review of it whose first pass is

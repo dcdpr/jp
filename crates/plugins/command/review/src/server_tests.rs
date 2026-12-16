@@ -562,7 +562,7 @@ async fn a_delegated_review_is_started_and_watched() {
     let (_, after) = served.get(&detail);
 
     assert_eq!(
-        before["review"]["profiles"],
+        before["profiles"],
         json!([{ "name": "rfd", "label": "RFD review", "default": true }])
     );
     assert_eq!(started, 202, "{delegation}");
@@ -590,6 +590,26 @@ async fn a_delegated_review_is_started_and_watched() {
     assert_eq!(
         after["review"]["delegations"][0]["ended"]["outcome"],
         "completed"
+    );
+}
+
+/// A page that holds the review's revision still learns of a profile configured
+/// after it loaded: the profiles come with every poll.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_configured_later_reaches_an_open_page() {
+    let served = served().await;
+    let id = served.start();
+    let (_, loaded) = served.get(&format!("/api/reviews/{id}"));
+    let revision = loaded["revision"].as_u64().unwrap();
+
+    served.profiled();
+    let (_, polled) = served.get(&format!("/api/reviews/{id}?revision={revision}"));
+
+    assert_eq!(loaded["profiles"], Value::Null);
+    assert_eq!(polled["review"], Value::Null, "the review didn't change");
+    assert_eq!(
+        polled["profiles"],
+        json!([{ "name": "rfd", "label": "RFD review", "default": true }])
     );
 }
 
@@ -658,7 +678,7 @@ async fn proposals_are_endorsed_and_dismissed_before_a_pass() {
             json!({
                 "error": format!(
                     "2 proposals wait in {id}; endorse or dismiss them before sending a pass (`jp \
-                     review endorse --all {id}`, or `jp review dismiss`)."
+                     review endorse --all {id}`, or `jp review dismiss --all {id}`)."
                 )
             })
         )

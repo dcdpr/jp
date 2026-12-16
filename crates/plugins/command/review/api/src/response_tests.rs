@@ -61,7 +61,7 @@ fn a_listing_names_its_workspace_and_its_reviews() {
 }
 
 /// A poll by a caller holding the revision carries no review, and still says
-/// who runs a pass and whether the files changed.
+/// who runs a pass, whether the files changed, and which profiles there are.
 #[test]
 fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
     pinned(
@@ -75,13 +75,19 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
                 stoppable: true,
             }),
             working_tree_changed: false,
+            profiles: vec![Profile {
+                name: "rfd".to_owned(),
+                label: "RFD review".to_owned(),
+                default: true,
+            }],
             review: None,
         },
         concat!(
             r#"{"workspace":"jp","revision":4,"#,
             r#""running":{"kind":"pass","number":2,"conversation":"jp-c17629384710","#,
             r#""stoppable":true},"#,
-            r#""working_tree_changed":false}"#,
+            r#""working_tree_changed":false,"#,
+            r#""profiles":[{"name":"rfd","label":"RFD review","default":true}]}"#,
         ),
     );
     pinned(
@@ -90,6 +96,7 @@ fn a_detail_reply_leaves_out_a_review_the_caller_holds() {
             revision: 4,
             running: None,
             working_tree_changed: true,
+            profiles: vec![],
             review: None,
         },
         r#"{"workspace":"jp","revision":4,"running":null,"working_tree_changed":true}"#,
@@ -218,7 +225,6 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
             conversation: Some("jp-c17629384710".to_owned()),
             passes: vec![completed_pass()],
             delegations: vec![],
-            profiles: vec![],
             comments: vec![Comment {
                 id: "R-1h4k2m9#1".to_owned(),
                 status: Status::Open,
@@ -561,8 +567,8 @@ fn an_error_is_its_message() {
     );
 }
 
-/// A delegated review, and a comment it proposed, as a detail carries them; the
-/// profiles a server offers sit beside them.
+/// A delegated review, and a comment it proposed, as a detail carries them, and
+/// a profile a server offers.
 #[test]
 fn a_detail_carries_delegated_reviews_profiles_and_proposals() {
     pinned(
