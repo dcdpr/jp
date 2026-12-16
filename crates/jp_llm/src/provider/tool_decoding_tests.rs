@@ -11,7 +11,7 @@ use crate::{
     event::Event,
     event_builder::EventBuilder,
     model::ModelDetails,
-    provider::{get_provider, openai::parameters_with_decoding},
+    provider::{get_provider, openai::strict::parameters_with_decoding},
     query::ChatQuery,
 };
 
@@ -318,6 +318,31 @@ async fn strict_tool_decodes_properties_merged_from_all_of() {
     assert_eq!(
         assemble(&schema, true, r#"{"query":"parse_document","limit":null}"#).await,
         json!({"query": "parse_document"})
+    );
+}
+
+/// Neither union accepts `null`, so strict mode adds it to stand for omitting
+/// the property, and it decodes away.
+/// A union that declares its own `null` keeps it.
+#[tokio::test]
+async fn strict_tool_decodes_omitted_primitive_unions() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "price": {"oneOf": [{"type": "string"}, {"type": "number"}]},
+            "label": {"anyOf": [{"type": "string"}, {"type": "integer"}]},
+            "quantity": {"oneOf": [{"type": "string"}, {"type": "number"}]},
+            "note": {"oneOf": [{"type": "string"}, {"type": "null"}]}
+        }
+    });
+    assert_eq!(
+        assemble(
+            &schema,
+            true,
+            r#"{"price":null,"label":null,"quantity":"2","note":null}"#
+        )
+        .await,
+        json!({"quantity": "2", "note": null})
     );
 }
 

@@ -47,3 +47,15 @@ trips `SRP-002` on its own.
 A split along the table's own grain would be current versus retired models (the
 entries carrying `ModelDeprecation::deprecated`), but that is a judgement call;
 see the conversation that moved it.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-14T21:26:26Z
+
+Second step: the strict-mode schema conversion (`ensure_strict_schema`,
+`fits_strict_subset`, `flatten_all_of`, `parameters_with_decoding`,
+`make_schema_nullable` and their helpers) moved to `provider/openai/strict.rs`,
+together with the `oneOf` handling that prompted the move.
+The Cerebras, OpenRouter, and OpenAI-compatible providers import it from there.
+The pin on `openai.rs` is lowered to `file_length=1520`.

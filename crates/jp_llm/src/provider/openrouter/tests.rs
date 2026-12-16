@@ -289,6 +289,47 @@ fn structured_output_with_a_free_form_object_is_unstrict() {
     );
 }
 
+/// An upstream with OpenAI's strict subset rejects `oneOf` and fails the
+/// request, and an integer matches both branches, so `anyOf` cannot stand in.
+#[test]
+fn structured_output_with_an_overlapping_one_of_is_unstrict() {
+    let format = response_format_for(json!({
+        "type": "object",
+        "properties": {
+            "price": { "oneOf": [{ "type": "number" }, { "type": "integer" }] }
+        },
+        "required": ["price"]
+    }));
+
+    assert_eq!(format["json_schema"]["strict"], json!(false));
+}
+
+#[test]
+fn structured_output_sends_a_disjoint_one_of_as_any_of() {
+    let format = response_format_for(json!({
+        "type": "object",
+        "properties": {
+            "price": { "oneOf": [{ "type": "string" }, { "type": "number" }] }
+        },
+        "required": ["price"]
+    }));
+
+    assert_eq!(
+        format["json_schema"],
+        json!({
+            "name": "structured_output",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "price": { "anyOf": [{ "type": "string" }, { "type": "number" }] }
+                },
+                "required": ["price"]
+            },
+            "strict": true
+        })
+    );
+}
+
 #[test]
 fn structured_output_with_a_fixed_shape_is_strict() {
     let format = response_format_for(json!({

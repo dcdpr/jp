@@ -279,6 +279,51 @@ mod structured_output {
         assert_eq!(format["schema"], schema);
     }
 
+    /// Strict mode accepts `anyOf` but not `oneOf`.
+    /// An integer matches both branches, so `oneOf` rejects it and `anyOf`
+    /// would not: the two are not interchangeable.
+    #[test]
+    fn an_overlapping_one_of_sends_the_schema_unstrict() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "price": { "oneOf": [{ "type": "number" }, { "type": "integer" }] }
+            },
+            "required": ["price"]
+        });
+
+        let format = format_for(schema.clone());
+
+        assert_eq!(format["strict"], json!(false));
+        assert_eq!(format["schema"], schema);
+    }
+
+    /// No value is both a string and a number, so `anyOf` accepts the same
+    /// values as `oneOf`.
+    #[test]
+    fn a_disjoint_one_of_is_sent_as_any_of() {
+        let format = format_for(json!({
+            "type": "object",
+            "properties": {
+                "price": { "oneOf": [{ "type": "string" }, { "type": "number" }] }
+            },
+            "required": ["price"]
+        }));
+
+        assert_eq!(format["strict"], json!(true));
+        assert_eq!(
+            format["schema"],
+            json!({
+                "type": "object",
+                "properties": {
+                    "price": { "anyOf": [{ "type": "string" }, { "type": "number" }] }
+                },
+                "required": ["price"],
+                "additionalProperties": false
+            })
+        );
+    }
+
     #[test]
     fn a_fixed_shape_stays_strict() {
         let format = format_for(json!({
@@ -303,7 +348,7 @@ mod structured_output {
 mod make_schema_nullable {
     use serde_json::json;
 
-    use super::super::make_schema_nullable;
+    use super::super::strict::make_schema_nullable;
 
     #[test]
     fn primitive_string_extends_type_array() {
@@ -429,7 +474,7 @@ mod make_schema_nullable {
 mod parameters_with_strict_mode {
     use serde_json::json;
 
-    use super::super::parameters_with_strict_mode;
+    use super::super::strict::parameters_with_strict_mode;
 
     /// Regression for the `crate_search_items.kinds` schema rejected by
     /// OpenAI's strict validator with "array schema missing items" when the
@@ -757,6 +802,165 @@ mod convert_tools {
         );
     }
 
+    /// Strict mode accepts `anyOf` but rejects `oneOf` at any depth, failing
+    /// the whole request.
+    /// The shape is the one a Moneybird MCP server declares for an invoice
+    /// line's price.
+    /// Its branches cannot both match, so it goes as `anyOf`, and being
+    /// optional, gains the `null` that stands for omitting it.
+    #[test]
+    fn a_nested_disjoint_one_of_is_sent_as_any_of() {
+        let price = json!({ "oneOf": [{ "type": "string" }, { "type": "number" }] });
+        let tool = converted(json!({
+            "type": "object",
+            "properties": {
+                "invoice": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "details": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": { "price": price }
+                                    }
+                                }
+                            }
+                        },
+                        { "type": "null" }
+                    ]
+                }
+            }
+        }));
+
+        assert_eq!(tool["strict"], json!(true));
+        assert_eq!(
+            tool["parameters"]["properties"]["invoice"]["anyOf"][0]["properties"]["details"]
+                ["anyOf"][0]["items"]["properties"]["price"],
+            json!({
+                "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "null" }]
+            })
+        );
+    }
+
+    /// An integer matches both branches, so `anyOf` would accept a value
+    /// `oneOf` rejects.
+    #[test]
+    fn an_overlapping_one_of_drops_strict_mode() {
+        let price = json!({ "oneOf": [{ "type": "number" }, { "type": "integer" }] });
+        let tool = converted(json!({
+            "type": "object",
+            "properties": { "price": price }
+        }));
+
+        assert_eq!(tool["strict"], json!(false));
+        assert_eq!(tool["parameters"]["properties"]["price"], price);
+    }
+
+    /// Strict mode would require the object branch's `note` and stand `null` in
+    /// for omitting it, which nothing decodes inside a union.
+    #[test]
+    fn a_one_of_with_an_object_branch_drops_strict_mode() {
+        let tool = converted(json!({
+            "type": "object",
+            "properties": {
+                "price": {
+                    "oneOf": [
+                        { "type": "number" },
+                        { "type": "object", "properties": { "note": { "type": "string" } } }
+                    ]
+                }
+            }
+        }));
+
+        assert_eq!(tool["strict"], json!(false));
+    }
+
+    /// Merging the `allOf` lifts its `oneOf` to the root, where strict mode
+    /// rejects a union of either kind.
+    #[test]
+    fn a_one_of_merged_into_the_root_drops_strict_mode() {
+        let tool = converted(json!({
+            "type": "object",
+            "properties": { "id": { "type": "string" } },
+            "allOf": [{
+                "type": "object",
+                "properties": { "id": { "type": "string" } },
+                "oneOf": [{ "type": "string" }, { "type": "number" }]
+            }]
+        }));
+
+        assert_eq!(tool["strict"], json!(false));
+    }
+
+    /// A required union has no omission to stand in for.
+    #[test]
+    fn a_required_disjoint_one_of_is_not_made_nullable() {
+        let tool = converted(json!({
+            "type": "object",
+            "properties": {
+                "price": { "oneOf": [{ "type": "string" }, { "type": "number" }] }
+            },
+            "required": ["price"]
+        }));
+
+        assert_eq!(tool["strict"], json!(true));
+        assert_eq!(
+            tool["parameters"]["properties"]["price"],
+            json!({ "anyOf": [{ "type": "string" }, { "type": "number" }] })
+        );
+    }
+
+    #[test]
+    fn a_conditional_in_a_definition_drops_strict_mode() {
+        let tool = converted(json!({
+            "type": "object",
+            "properties": { "id": { "$ref": "#/$defs/Id" } },
+            "$defs": {
+                "Id": {
+                    "type": "string",
+                    "if": { "minLength": 3 },
+                    "then": { "pattern": "^x" }
+                }
+            }
+        }));
+
+        assert_eq!(tool["strict"], json!(false));
+    }
+
+    /// Merging the `allOf` would carry the `not` into the holder.
+    #[test]
+    fn a_not_inside_an_all_of_entry_drops_strict_mode() {
+        let tool = converted(json!({
+            "type": "object",
+            "properties": { "id": { "type": "string" } },
+            "allOf": [{
+                "type": "object",
+                "properties": { "id": { "type": "string" } },
+                "not": { "required": ["id"] }
+            }]
+        }));
+
+        assert_eq!(tool["strict"], json!(false));
+    }
+
+    /// The rejected keywords only count where a schema keyword can be, not as
+    /// parameter names.
+    #[test]
+    fn parameters_named_like_rejected_keywords_stay_strict() {
+        let tool = converted(json!({
+            "type": "object",
+            "properties": {
+                "not": { "type": "boolean" },
+                "if": { "type": "string" },
+                "oneOf": { "type": "string" }
+            }
+        }));
+
+        assert_eq!(tool["strict"], json!(true));
+    }
+
     /// `Optional[Model]` in Pydantic: the wrapper has no `type` of its own, but
     /// every branch is typed and closed, so the tool stays strict.
     #[test]
@@ -816,7 +1020,7 @@ mod convert_tools {
 mod ensure_strict_schema {
     use serde_json::{Value, json};
 
-    use super::super::ensure_strict_schema;
+    use super::super::strict::ensure_strict_schema;
 
     /// Helper to call `ensure_strict_schema` on a JSON value and return it.
     /// Lets test fixtures stay in their natural `json!({...})` form.
