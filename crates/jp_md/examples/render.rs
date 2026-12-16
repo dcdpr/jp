@@ -1,7 +1,8 @@
 //! Render a markdown file to the terminal as `jp` renders an assistant reply.
 //!
 //! ```sh
-//! cargo run -p jp_md --example render -- <file> [width] [--hide-url] [--shaded]
+//! cargo run -p jp_md --example render -- <file> [width] [--hide-url] [--shaded] \
+//!     [--source] [--stripe always|auto|off]
 //! ```
 //!
 //! `crates/jp_md/tests/fixtures/line-prefixes.md` exercises inline styles
@@ -16,7 +17,13 @@
 //!   URL (matching `style.markdown.elements.link.hyperlink = "osc8"`).
 //!   By default, both the hyperlink and the URL are shown (`osc8-safe`).
 //! - `--shaded`: Render the output on a dark background, matching reasoning
-//!   blocks.
+//!   blocks on a terminal with 24-bit color.
+//! - `--source`: Show markdown as source (`style.markdown.display = "source"`)
+//!   instead of rendered.
+//!   Tables are drawn with `|` rather than as a box.
+//! - `--stripe`: Which tables have every second body row striped, as
+//!   `style.markdown.elements.table.stripe` sets it.
+//!   Defaults to `auto`, which stripes a `source` table with a wrapped row.
 //!
 //! Code blocks fill their background to the right edge of the terminal.
 //! Input is sanitized as model output under `jp`'s default `strip` policy,
@@ -31,6 +38,7 @@ use std::{
 use jp_md::{
     display::{DisplayMode, Hyperlinks},
     format::{Formatter, TerminalOptions},
+    style::{MarkdownStyleSheet, Stripe, TableStyles},
 };
 use jp_term::{
     background::{BackgroundFill, DefaultBackground},
@@ -41,8 +49,20 @@ use jp_term::{
 /// Default wrap width in columns.
 const DEFAULT_WIDTH: usize = 80;
 
-/// ANSI 256-color index for the `--shaded` background.
-const SHADE: u8 = 236;
+/// The `--shaded` background.
+///
+/// RGB rather than a palette index, as reasoning is shaded on a terminal with
+/// 24-bit color: a palette background cannot be shaded further, so table
+/// stripes would not show on it.
+const SHADE: Color = Color::Rgb {
+    r: 0x30,
+    g: 0x30,
+    b: 0x30,
+};
+
+/// The usage line printed when no file is given.
+const USAGE: &str =
+    "usage: render <file> [width] [--hide-url] [--shaded] [--source] [--stripe always|auto|off]";
 
 fn main() -> ExitCode {
     match run() {
@@ -57,9 +77,7 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let path = args
-        .first()
-        .ok_or("usage: render <file> [width] [--hide-url] [--shaded]")?;
+    let path = args.first().ok_or(USAGE)?;
 
     let width = match args.get(1).filter(|arg| !arg.starts_with("--")) {
         None => DEFAULT_WIDTH,
@@ -77,7 +95,7 @@ fn run() -> Result<(), String> {
             .iter()
             .any(|arg| arg == "--shaded")
             .then_some(DefaultBackground {
-                color: Color::Ansi256(SHADE),
+                color: SHADE,
                 fill: BackgroundFill::Terminal,
             }),
         content: Some((ContentClass::ModelOutput, SanitizeMode::Strip)),
@@ -90,10 +108,24 @@ fn run() -> Result<(), String> {
     // `TerminalOptions::content` sanitizes decoded character references during
     // rendering.
     let markdown = sanitize_str(&markdown, ContentClass::ModelOutput, SanitizeMode::Strip);
+    let display = if args.iter().any(|arg| arg == "--source") {
+        DisplayMode::Source
+    } else {
+        DisplayMode::Rendered
+    };
+    let sheet = MarkdownStyleSheet {
+        table: TableStyles {
+            stripe: stripe(&args)?,
+            ..TableStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    };
+
     let rendered = Formatter::with_width(width)
         .terminal_width(width)
         .code_fill(BackgroundFill::Terminal)
-        .display_mode(DisplayMode::Rendered)
+        .display_mode(display)
+        .style_sheet(sheet)
         .hyperlinks(hyperlinks)
         .format_terminal_with(&markdown, &options)
         .map_err(|error| format!("cannot render {path}: {error}"))?;
@@ -101,4 +133,20 @@ fn run() -> Result<(), String> {
     io::stdout()
         .write_all(rendered.as_bytes())
         .map_err(|error| format!("cannot write to stdout: {error}"))
+}
+
+/// The value of `--stripe` in `args`, or `None` to keep the default.
+fn stripe(args: &[String]) -> Result<Option<Stripe>, String> {
+    let Some(index) = args.iter().position(|arg| arg == "--stripe") else {
+        return Ok(None);
+    };
+
+    match args.get(index + 1).map(String::as_str) {
+        Some("always") => Ok(Some(Stripe::Always)),
+        Some("auto") => Ok(Some(Stripe::Auto)),
+        Some("off") => Ok(Some(Stripe::Off)),
+        other => Err(format!(
+            "invalid --stripe {other:?}: expected always, auto, or off"
+        )),
+    }
 }
