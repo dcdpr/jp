@@ -1,4 +1,4 @@
-use jp_review_api::{AnchorView, Reply};
+use jp_review_api::{AnchorView, Proposal, Reply};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -13,6 +13,7 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
         verdict: None,
         pass: None,
         change: None,
+        proposal: None,
     };
 
     Comment {
@@ -37,7 +38,36 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
         replies: replies.iter().copied().map(reply).collect(),
         draft_reply: draft_reply.then(|| reply(Role::Reviewer)),
         resolved_at: None,
+        proposal: None,
+        reply_to: None,
     }
+}
+
+/// A proposal is endorsed or dismissed, and holds the next pass back rather
+/// than going with it; answered, its text stays as the delegate wrote it, and a
+/// dismissal can be reopened.
+#[test]
+fn a_proposal_is_endorsed_or_dismissed_and_holds_the_pass_back() {
+    let proposal = comment(Status::Proposed, Role::Reviewer, &[], false);
+    let draft = comment(Status::Draft, Role::Reviewer, &[], false);
+    let delegated = |status| Comment {
+        proposal: Some(Proposal {
+            delegation: 1,
+            profile: "rfd".to_owned(),
+            endorsed_at: None,
+            dismissed_at: None,
+            shared: false,
+        }),
+        ..comment(status, Role::Reviewer, &[], false)
+    };
+
+    assert_eq!(actions(&proposal), [Action::Endorse, Action::Dismiss]);
+    assert_eq!(actions(&delegated(Status::Draft)), []);
+    assert_eq!(actions(&delegated(Status::Dismissed)), [Action::Reopen]);
+    assert!(!awaits_assistant(&proposal));
+    assert!(!awaits_assistant(&delegated(Status::Dismissed)));
+    assert_eq!(pending(&[proposal.clone(), draft.clone()]), 1);
+    assert_eq!(proposals(&[proposal, draft]), 1);
 }
 
 #[test]

@@ -3,8 +3,9 @@
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use jp_review_api::{
-    AnchorView, Change, Comment as CommentView, Counts, Detail, DiffView, Pass as PassView, Placed,
-    ReadUntil, Reply as ReplyView, Summary, Version,
+    AnchorView, Change, Comment as CommentView, Counts, Delegation as DelegationView, Detail,
+    DiffView, Ended as EndedView, Pass as PassView, Placed, ReadUntil, Reply as ReplyView, Summary,
+    Version,
 };
 
 use crate::{
@@ -39,9 +40,11 @@ pub(crate) fn row(summary: &Summary) -> String {
 /// are none.
 fn counts(counts: &Counts) -> String {
     let parts: Vec<String> = [
+        (counts.proposed, "proposed"),
         (counts.draft, "draft"),
         (counts.open, "open"),
         (counts.resolved, "resolved"),
+        (counts.dismissed, "dismissed"),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
@@ -71,9 +74,27 @@ pub(crate) fn detail(detail: &Detail) -> String {
     if !detail.passes.is_empty() {
         out.push_str(&format!("- **Passes**: {}\n", passes(&detail.passes)));
     }
+    if !detail.delegations.is_empty() {
+        out.push_str(&format!(
+            "- **Delegated reviews**: {}\n",
+            delegations(&detail.delegations)
+        ));
+    }
 
     for pass in &detail.passes {
-        out.push_str(&closing(pass));
+        out.push_str(&closing(
+            &format!("Pass {}", pass.number),
+            pass.ended.as_ref(),
+        ));
+    }
+    for delegation in &detail.delegations {
+        out.push_str(&closing(
+            &format!(
+                "Delegated review {} ({})",
+                delegation.number, delegation.profile
+            ),
+            delegation.ended.as_ref(),
+        ));
     }
     out.push_str(&progress(detail));
     for view in &detail.comments {
@@ -108,10 +129,26 @@ fn passes(passes: &[PassView]) -> String {
         .join(", ")
 }
 
-/// What the assistant said last in a pass, under a heading naming the pass;
-/// nothing for a pass whose turn left no closing message.
-fn closing(pass: &PassView) -> String {
-    let Some(ended) = &pass.ended else {
+/// Each delegated review's number, profile, and how it ended: `1 rfd completed,
+/// 2 security running`.
+fn delegations(delegations: &[DelegationView]) -> String {
+    delegations
+        .iter()
+        .map(|delegation| match &delegation.ended {
+            Some(ended) => format!(
+                "{} {} {}",
+                delegation.number, delegation.profile, ended.outcome
+            ),
+            None => format!("{} {} running", delegation.number, delegation.profile),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// What the model said last in a turn, under a heading naming the turn, `name`;
+/// nothing for a turn that is running or left no closing message.
+fn closing(name: &str, ended: Option<&EndedView>) -> String {
+    let Some(ended) = ended else {
         return String::new();
     };
     let Some(answer) = ended
@@ -123,10 +160,7 @@ fn closing(pass: &PassView) -> String {
         return String::new();
     };
 
-    format!(
-        "\n## Pass {} ({})\n\n{answer}\n",
-        pass.number, ended.outcome
-    )
+    format!("\n## {name} ({})\n\n{answer}\n", ended.outcome)
 }
 
 /// How far the reviewer has read each file, and the passages they approved,
@@ -172,7 +206,7 @@ pub(crate) fn read_through(read: &ReadUntil, shown: u32) -> String {
 }
 
 /// A comment, its anchor placed in version `shown`.
-fn comment(view: &CommentView, shown: u32) -> String {
+pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
     let kind = if view.suggestion.is_some() {
         " suggestion"
     } else {
@@ -185,6 +219,21 @@ fn comment(view: &CommentView, shown: u32) -> String {
         view.author,
         time(view.created_at)
     ));
+    if let Some(proposal) = &view.proposal {
+        let answered = match (proposal.endorsed_at, proposal.dismissed_at, proposal.shared) {
+            (Some(_), _, _) => ", endorsed by the reviewer",
+            (None, Some(_), true) => ", dismissed by the reviewer and shared with the assistant",
+            (None, Some(_), false) => ", dismissed by the reviewer",
+            (None, None, _) => "",
+        };
+        let reply_in = view
+            .reply_to
+            .map_or_else(String::new, |thread| format!(" as a reply in #{thread}"));
+        out.push_str(&format!(
+            "Proposed by {} in delegated review {}{reply_in}{answered}\n",
+            proposal.profile, proposal.delegation
+        ));
+    }
 
     out.push_str(&excerpt(view));
     if !view.body.is_empty() {
@@ -264,14 +313,21 @@ fn changed(excerpt: &str, replacement: &str) -> String {
     removed.chain(added).collect()
 }
 
-/// A reply under a comment, its heading opening with `lead`.
+/// A reply under a comment, its heading opening with `lead`; a delegated
+/// review's names the run that proposed it.
 fn reply(reply: &ReplyView, lead: &str) -> String {
     let verdict = reply
         .verdict
         .map_or_else(String::new, |verdict| format!(", {verdict}"));
+    let proposed = reply
+        .proposal
+        .as_ref()
+        .map_or_else(String::new, |proposal| {
+            format!(", from delegated review {}", proposal.delegation)
+        });
 
     format!(
-        "\n### {lead}{}{verdict}, {}\n\n{}\n",
+        "\n### {lead}{}{verdict}{proposed}, {}\n\n{}\n",
         reply.author,
         time(reply.created_at),
         reply.body
@@ -307,6 +363,24 @@ pub(crate) fn opened_line(comment: &Comment) -> String {
         "#{}  {:<LABEL_WIDTH$}  {}: {}\n",
         comment.number,
         "opened",
+        written(&comment.content.anchor),
+        first_line(&comment.content.body)
+    )
+}
+
+/// The line `jp review delegate` prints for a proposal: `#4  proposed
+/// docs/a.md:12: The heading skips a level.`
+pub(crate) fn proposed_line(comment: &Comment) -> String {
+    let kind = if comment.content.suggestion.is_some() {
+        ", suggestion"
+    } else {
+        ""
+    };
+
+    format!(
+        "#{}  {:<LABEL_WIDTH$}  {}{kind}: {}\n",
+        comment.number,
+        "proposed",
         written(&comment.content.anchor),
         first_line(&comment.content.body)
     )

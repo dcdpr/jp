@@ -80,6 +80,7 @@ fn answer(review: &mut Review, number: u32) {
             verdict: Some(Verdict::Accept),
             pass: None,
             change: None,
+            proposed: None,
         })
         .unwrap();
 }

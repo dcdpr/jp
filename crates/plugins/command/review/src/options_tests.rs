@@ -60,7 +60,84 @@ fn every_option_is_read_and_unknown_keys_are_ignored() {
             port: Some(8080),
             allowed_hosts: Some(vec!["my-machine.local".to_owned()]),
         },
+        delegate: Delegate::default(),
     });
+}
+
+/// A delegated review runs under a configured profile, after the options a pass
+/// forwards; an unnamed one under `default`, or the only profile.
+#[test]
+fn a_delegated_review_runs_under_its_profile() {
+    let read = Options::read(&options(json!({
+        "delegate": {
+            "default": "rfd",
+            "max_chars": 1500,
+            "profiles": {
+                "rfd": { "label": "RFD review", "cfg": ["review/delegate", "personas/rfd"] },
+                "security": { "cfg": ["review/delegate"] }
+            }
+        }
+    })))
+    .unwrap();
+
+    let (name, profile) = read.profile(None).unwrap();
+    assert_eq!(name, "rfd");
+    assert_eq!(read.delegate_cfg(profile), [
+        "plugins.command.review.options.assistant:=\"assistant\"",
+        "plugins.command.review.options.max_chars:=600",
+        "plugins.command.review.options.delegate.max_chars:=1500",
+        "review/delegate",
+        "personas/rfd",
+    ]);
+    assert_eq!(read.profile(Some("security")).unwrap().0, "security");
+    assert_eq!(
+        read.profile(Some("style")).unwrap_err(),
+        "No delegated review profile `style`; the profiles are `rfd`, `security`."
+    );
+    assert_eq!(read.profiles(), [
+        jp_review_api::Profile {
+            name: "rfd".to_owned(),
+            label: "RFD review".to_owned(),
+            default: true,
+        },
+        jp_review_api::Profile {
+            name: "security".to_owned(),
+            label: "security".to_owned(),
+            default: false,
+        },
+    ]);
+}
+
+#[test]
+fn several_profiles_without_a_default_need_one_named() {
+    let read = Options::read(&options(json!({
+        "delegate": { "profiles": { "rfd": {}, "security": {} } }
+    })))
+    .unwrap();
+
+    assert_eq!(
+        read.profile(None).unwrap_err(),
+        "Name a profile with `--profile`: `rfd`, `security`. Or set \
+         `plugins.command.review.options.delegate.default`."
+    );
+    assert_eq!(
+        read.profiles().iter().filter(|found| found.default).count(),
+        0
+    );
+}
+
+#[test]
+fn a_default_naming_no_profile_is_refused() {
+    let refused = Options::read(&options(json!({
+        "delegate": { "default": "rfd", "profiles": { "security": {} } }
+    })))
+    .unwrap_err();
+
+    assert_eq!(
+        refused,
+        "`plugins.command.review.options.delegate.default` names unknown profile `rfd`; configure \
+         it under `plugins.command.review.options.delegate.profiles`."
+    );
 }
 
 /// `localhost` is the most common way to name loopback.

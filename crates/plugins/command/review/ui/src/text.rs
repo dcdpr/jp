@@ -1,7 +1,9 @@
 //! The words the UI shows for what the API answers.
 
 use chrono::{DateTime, Utc};
-use jp_review_api::{Counts, Ended, Pass, Replaced, Running, Version};
+use jp_review_api::{
+    Counts, Delegation, Ended, Pass, Proposal, Replaced, RunKind, Running, Version,
+};
 
 use crate::route::Showing;
 
@@ -66,9 +68,11 @@ pub fn suggestion(excerpt: &str, replacement: &str) -> Vec<(Line, String)> {
 #[must_use]
 pub fn counts(counts: &Counts) -> String {
     let parts: Vec<String> = [
+        (counts.proposed, "proposed"),
         (counts.draft, "draft"),
         (counts.open, "open"),
         (counts.resolved, "resolved"),
+        (counts.dismissed, "dismissed"),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
@@ -199,14 +203,106 @@ pub fn conversation(conversation: &str) -> String {
     format!("Passes run in {conversation}")
 }
 
-/// The pass running on a review, as its header says it.
+/// The pass or delegated review running on a review, as its header says it.
 #[must_use]
 pub fn running(running: &Running) -> String {
+    let name = match running.kind {
+        RunKind::Pass => format!("Pass {}", running.number),
+        RunKind::Delegation => format!("Delegated review {}", running.number),
+    };
     if running.stoppable {
-        return format!("Pass {} running", running.number);
+        return format!("{name} running");
     }
 
-    format!("Pass {} running in another process", running.number)
+    format!("{name} running in another process")
+}
+
+/// How many proposals the comments list waits on the reader: `1 proposal
+/// waiting`, `3 proposals waiting`.
+#[must_use]
+pub fn waiting(count: usize) -> String {
+    if count == 1 {
+        return "1 proposal waiting".to_owned();
+    }
+
+    format!("{count} proposals waiting")
+}
+
+/// The opening of a comment's Markdown `body`, which a folded card shows: its
+/// text with whitespace collapsed to single spaces, truncated to `max`
+/// characters with `…` after it when longer.
+#[must_use]
+pub fn opening(body: &str, max: usize) -> String {
+    let collapsed = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.chars().count() <= max {
+        return collapsed;
+    }
+
+    let mut opening: String = collapsed.chars().take(max).collect();
+    opening.truncate(opening.trim_end().len());
+    opening.push('…');
+    opening
+}
+
+/// How many replies a folded card holds: `1 reply`, `3 replies`.
+#[must_use]
+pub fn replies(count: usize) -> String {
+    if count == 1 {
+        return "1 reply".to_owned();
+    }
+
+    format!("{count} replies")
+}
+
+/// Why a pass can't be sent while `count` proposals wait, as the disabled send
+/// button says it, in full and for a narrow screen: `3 proposals to endorse or
+/// dismiss` and `3 to answer`.
+#[must_use]
+pub fn proposals_waiting(count: usize) -> (String, String) {
+    let proposals = if count == 1 {
+        "1 proposal".to_owned()
+    } else {
+        format!("{count} proposals")
+    };
+
+    (
+        format!("{proposals} to endorse or dismiss"),
+        format!("{count} to answer"),
+    )
+}
+
+/// Where a delegated review's comment or reply came from, and how the reviewer
+/// answered it: `From delegated review 1, endorsed by you`, or, for a proposal
+/// replying in the thread of comment `reply_to`, `Reply in #4 from delegated
+/// review 1, waiting for your answer`.
+#[must_use]
+pub fn proposed(proposal: &Proposal, reply_to: Option<u32>) -> String {
+    let from = match reply_to {
+        Some(thread) => format!(
+            "Reply in #{thread} from delegated review {}",
+            proposal.delegation
+        ),
+        None => format!("From delegated review {}", proposal.delegation),
+    };
+
+    match (proposal.endorsed_at, proposal.dismissed_at, proposal.shared) {
+        (Some(_), _, _) => format!("{from}, endorsed by you"),
+        (None, Some(_), true) => format!("{from}, dismissed by you and shown to the assistant"),
+        (None, Some(_), false) => format!("{from}, dismissed by you"),
+        (None, None, _) => format!("{from}, waiting for your answer"),
+    }
+}
+
+/// How a delegated review ended: `Delegated review 1 (RFD review) completed`;
+/// `running` for one that hasn't.
+#[must_use]
+pub fn delegation(delegation: &Delegation, label: &str) -> String {
+    let outcome = delegation
+        .ended
+        .as_ref()
+        .map_or_else(|| "running".to_owned(), |ended| ended.outcome.to_string());
+
+    format!("Delegated review {} ({label}) {outcome}", delegation.number)
 }
 
 /// How a pass ended: `Pass 2 completed`; `Pass 2 running` for one that hasn't.

@@ -1,13 +1,19 @@
-//! Handlers for the `review_reply`, `review_comment`, and `review_start` tools.
+//! Handlers for the `review_*` tools.
 //!
 //! Dispatched when the host's `init` message carries a [`ToolCall`] (`source =
 //! "plugin.command.review.<name>"`).
 //! `review_start` starts a review bound to the conversation the call comes
 //! from.
-//! The other two are accepted only from the conversation bound to the review
-//! (or its currently running pass), and persist each reply or comment
-//! immediately under the review's lock so partial progress survives if the turn
-//! is stopped.
+//! `review_reply`, `review_apply`, and `review_comment` are accepted only from
+//! the conversation bound to the review (or its currently running pass), and
+//! `review_propose` only from the conversation of the delegated review running
+//! on it.
+//! `review_apply` writes workspace files, each checked against the call's
+//! access policy.
+//! Each persists what it writes immediately under the review's lock, so partial
+//! progress survives if the turn is stopped.
+//! `review_show` and `review_diff` read a review, from its conversation or one
+//! its delegated reviews run in.
 //!
 //! When the review store is inside the workspace root, filesystem access checks
 //! are enforced against [`ToolCall::access`]; stores in user-local data outside
@@ -17,6 +23,7 @@
 use camino::Utf8Path;
 use chrono::{DateTime, Utc};
 use jp_plugin::message::{InitMessage, ToolAction, ToolCall};
+use jp_review_api::Detail;
 use jp_tool::{AccessPolicy, Action, Context as ToolContext, FsAccessError, Outcome};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
@@ -26,15 +33,21 @@ use crate::{
     cmd::{self, Context},
     comments,
     id::{CommentRef, ReviewId},
-    model::{Content, NewComment, Reply, Review, Role, Verdict},
+    model::{Content, NewComment, Reply, Review, Role, Status, Verdict},
     options::Options,
+    pass::PassRef,
     paths, render, snapshot,
     store::{Blobs, Store, now},
     text::{Range, Text},
+    view,
 };
 
+mod suggestions;
+
 /// The tools this plugin serves, by the name a `source` gives them.
-pub(crate) const TOOLS: &[&str] = &["comment", "reply", "start"];
+pub(crate) const TOOLS: &[&str] = &[
+    "apply", "comment", "diff", "propose", "reply", "show", "start",
+];
 
 /// Answer one tool call.
 ///
@@ -98,6 +111,10 @@ fn answer(init: &InitMessage, call: &ToolCall, options: &Options) -> Result<Stri
     };
     match call.name.as_str() {
         "reply" => writer.reply(arguments(&call.arguments)?),
+        "apply" => writer.apply(&policy, &arguments(&call.arguments)?),
+        "propose" => writer.propose(arguments(&call.arguments)?),
+        "show" => writer.show(&arguments(&call.arguments)?),
+        "diff" => writer.diff(&arguments(&call.arguments)?),
         _ => writer.comment(arguments(&call.arguments)?),
     }
 }
@@ -114,14 +131,25 @@ fn check_access(
         return Ok(());
     };
 
+    let name = call.name.as_str();
+    if matches!(name, "show" | "diff") {
+        return policy
+            .check_read(store)
+            .map(drop)
+            .map_err(|error| format!("`{name}` can't read the review store: {error}"));
+    }
     let refused =
-        |error: FsAccessError| format!("`{}` can't write to the review store: {error}", call.name);
+        |error: FsAccessError| format!("`{name}` can't write to the review store: {error}");
     policy.check_read(store).map_err(refused)?;
     policy.check_update(store).map_err(refused)?;
     // A comment, and a reply saying where its change is, can record a new
     // version, whose contents are new blobs; a review started is a new
-    // directory.
-    let records = call.name != "reply" || call.arguments.contains_key("lines");
+    // directory. A proposal is anchored to a version already recorded.
+    let records = match name {
+        "reply" => call.arguments.contains_key("lines"),
+        "propose" => false,
+        _ => true,
+    };
     if records {
         policy.check_create(store).map_err(refused)?;
     }
@@ -235,6 +263,59 @@ struct StartArguments {
     title: Option<String>,
 }
 
+/// What `review_propose` takes.
+#[derive(Debug, Deserialize)]
+struct ProposeArguments {
+    review: String,
+
+    #[serde(default)]
+    path: Option<String>,
+
+    #[serde(default)]
+    lines: Option<String>,
+
+    #[serde(default)]
+    quote: Option<String>,
+
+    #[serde(default)]
+    body: String,
+
+    #[serde(default)]
+    suggestion: Option<String>,
+
+    /// The comment whose thread the proposal replies in, `R-1h4k2m9#2`.
+    #[serde(default)]
+    comment: Option<String>,
+}
+
+/// What `review_show` takes.
+#[derive(Debug, Deserialize)]
+struct ShowArguments {
+    review: String,
+
+    /// One comment, `R-1h4k2m9#2`, to show in full.
+    #[serde(default)]
+    comment: Option<String>,
+}
+
+/// What `review_diff` takes.
+#[derive(Debug, Deserialize)]
+struct DiffArguments {
+    review: String,
+
+    #[serde(default)]
+    from: Option<u32>,
+
+    #[serde(default)]
+    to: Option<u32>,
+
+    #[serde(default)]
+    pass: Option<u32>,
+
+    #[serde(default)]
+    path: Option<String>,
+}
+
 /// What `review_comment` takes.
 #[derive(Debug, Deserialize)]
 struct CommentArguments {
@@ -306,6 +387,7 @@ impl Writer<'_> {
                 verdict: args.verdict,
                 pass: None,
                 change: change.clone(),
+                proposed: None,
             };
             review
                 .answer(comment.number, reply)
@@ -400,6 +482,225 @@ impl Writer<'_> {
             render::written(&anchor)
         ))
     }
+
+    /// Write a proposal for the delegated review running in the call's
+    /// conversation, under its profile's label.
+    ///
+    /// Its lines count in the version the delegated review started with, the
+    /// one its message showed, whatever the working tree holds now.
+    fn propose(&self, args: ProposeArguments) -> Result<String, String> {
+        if args.comment.is_some() {
+            return self.propose_reply(&args);
+        }
+        let id: ReviewId = args.review.parse().map_err(|error| format!("{error}"))?;
+        let body = match (&args.suggestion, args.body.trim().is_empty()) {
+            (Some(_), true) => String::new(),
+            _ => bounded(&args.body, self.options.delegate.max_chars)?,
+        };
+        let place = Place::read(args.path, args.lines.as_deref(), args.quote)?;
+        let at = now();
+
+        let (number, anchor) = self.store.update(id, |review, blobs| {
+            let (delegation, version, profile) = review
+                .delegations
+                .proposing(self.conversation)
+                .map(|found| (found.number, found.version, found.profile.clone()))
+                .ok_or_else(|| {
+                    format!(
+                        "No delegated review of {id} runs in this conversation; `review_propose` \
+                         writes only during one."
+                    )
+                })?;
+            let anchor = Anchor {
+                version,
+                target: place.target(self.root, review, blobs, version)?,
+            };
+            let number = review
+                .propose(delegation, NewComment {
+                    role: Role::Reviewer,
+                    author: self.options.label(&profile),
+                    created_at: at,
+                    content: Content {
+                        anchor: anchor.clone(),
+                        body,
+                        suggestion: args.suggestion,
+                    },
+                })
+                .map_err(|refusal| refusal.message(id))?;
+
+            Ok::<_, String>((number, anchor))
+        })?;
+
+        Ok(format!(
+            "Proposed {} on {}.",
+            CommentRef { review: id, number },
+            render::written(&anchor)
+        ))
+    }
+
+    /// Write a proposal replying in the thread `args.comment` names, for the
+    /// delegated review running in the call's conversation, under its profile's
+    /// label; a reply has no place or suggestion of its own.
+    fn propose_reply(&self, args: &ProposeArguments) -> Result<String, String> {
+        let id: ReviewId = args.review.parse().map_err(|error| format!("{error}"))?;
+        let thread: CommentRef = args.comment.as_deref().unwrap_or_default().parse()?;
+        if thread.review != id {
+            return Err(format!("{thread} is not in {id}."));
+        }
+        if args.path.is_some()
+            || args.lines.is_some()
+            || args.quote.is_some()
+            || args.suggestion.is_some()
+        {
+            return Err(
+                "A reply in a thread inherits its comment's anchor; omit `path`, `lines`, \
+                 `quote`, and `suggestion`."
+                    .to_owned(),
+            );
+        }
+        let body = bounded(&args.body, self.options.delegate.max_chars)?;
+        let at = now();
+
+        let number = self.store.update(id, |review, _| {
+            let (delegation, profile) = review
+                .delegations
+                .proposing(self.conversation)
+                .map(|found| (found.number, found.profile.clone()))
+                .ok_or_else(|| {
+                    format!(
+                        "No delegated review of {id} runs in this conversation; `review_propose` \
+                         writes only during one."
+                    )
+                })?;
+            let anchor = review
+                .comment(thread.number)
+                .map_err(|refusal| refusal.message(id))?
+                .content
+                .anchor
+                .clone();
+
+            review
+                .propose_reply(delegation, thread.number, NewComment {
+                    role: Role::Reviewer,
+                    author: self.options.label(&profile),
+                    created_at: at,
+                    content: Content {
+                        anchor,
+                        body,
+                        suggestion: None,
+                    },
+                })
+                .map_err(|refusal| refusal.message(id))
+        })?;
+
+        Ok(format!("Proposed {} as a reply in {thread}.", CommentRef {
+            review: id,
+            number
+        }))
+    }
+
+    /// The review as `jp review show` prints it, or one comment's thread.
+    ///
+    /// Called from the conversation the passes run in, it shows only what the
+    /// review sent there ([`sent_only`]); a delegate's conversation reads it
+    /// all.
+    /// A conversation recorded as both reads as the passes' conversation.
+    fn show(&self, args: &ShowArguments) -> Result<String, String> {
+        let id: ReviewId = args.review.parse().map_err(|error| format!("{error}"))?;
+        let review = self.readable(id)?;
+        let shown = cmd::version(id, &review, None)?;
+        let texts = cmd::load(&self.store.blobs(id), view::blobs_needed(&review, shown))?;
+        let mut detail = view::detail(id, &review, shown, &texts);
+        let author = review.passes.conversation.as_deref() == Some(self.conversation);
+        if author || !review.delegations.delegates_in(self.conversation) {
+            sent_only(&mut detail);
+        }
+
+        let Some(comment) = &args.comment else {
+            return Ok(render::detail(&detail));
+        };
+        let comment: CommentRef = comment.parse()?;
+        detail
+            .comments
+            .iter()
+            .find(|found| found.id == comment.to_string())
+            .map(|found| render::comment(found, shown))
+            .ok_or_else(|| format!("{id} holds no comment {comment}."))
+    }
+
+    /// What changed in the review's files between two versions, or across a
+    /// pass, as a unified diff.
+    fn diff(&self, args: &DiffArguments) -> Result<String, String> {
+        let id: ReviewId = args.review.parse().map_err(|error| format!("{error}"))?;
+        let review = self.readable(id)?;
+        let span = if let Some(pass) = args.pass {
+            review
+                .passes
+                .span(PassRef::Number(pass))
+                .map_err(|why| why.message(id))?
+                .1
+        } else {
+            let to = cmd::version(id, &review, args.to)?;
+            let from = cmd::version(id, &review, Some(args.from.unwrap_or(cmd::before(to))))?;
+            [from, to]
+        };
+        let paths = match &args.path {
+            None => review.paths.clone(),
+            Some(typed) => vec![
+                paths::tracked(self.root, self.root, &review.paths, typed)
+                    .ok_or_else(|| format!("`{typed}` is not a file in {id}."))?,
+            ],
+        };
+
+        let changes = cmd::changes(&self.store.blobs(id), id, &review, &paths, span)?;
+        if changes.files.is_empty() {
+            return Ok(format!(
+                "Nothing changed from version {} to version {}.",
+                span[0], span[1]
+            ));
+        }
+
+        Ok(render::diff(&changes))
+    }
+
+    /// The review `id`, when the call comes from its conversation or one its
+    /// delegated reviews run in.
+    ///
+    /// Read without settling a run left without an outcome: a read writes
+    /// nothing, and the next writer records it as interrupted.
+    fn readable(&self, id: ReviewId) -> Result<Review, String> {
+        let review = self.store.peek(id)?;
+        if review.passes.admits(self.conversation)
+            || review.delegations.delegates_in(self.conversation)
+        {
+            return Ok(review);
+        }
+
+        Err(format!(
+            "{id} is read from its own conversation, or one its delegated reviews run in, and \
+             this call comes from neither."
+        ))
+    }
+}
+
+/// `detail` as the conversation the passes run in may read it: the comments and
+/// replies passes sent, and the assistant's own.
+///
+/// Proposals waiting or dismissed without being shared, the reviewer's unsent
+/// drafts and draft replies, and the delegated reviews with their closing
+/// messages stay with the reviewer until a pass sends what they answered.
+/// A sent comment keeps the record of the delegated review that proposed it.
+fn sent_only(detail: &mut Detail) {
+    detail.comments.retain(|comment| {
+        !matches!(
+            comment.status,
+            Status::Proposed | Status::Draft | Status::Dismissed
+        )
+    });
+    for comment in &mut detail.comments {
+        comment.draft_reply = None;
+    }
+    detail.delegations.clear();
 }
 
 /// Refuse a call that doesn't come from the review's conversation, or from the

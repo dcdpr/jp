@@ -11,7 +11,13 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::*;
-use crate::tests::test_support::{CONVERSATION, Host, Written, eventually, http, http_text};
+use crate::{
+    anchor::{Anchor, Target},
+    delegation::NewDelegation,
+    model::{Content, NewComment, Refusal, Role},
+    store::now,
+    tests::test_support::{CONVERSATION, Host, Written, eventually, http, http_text},
+};
 
 /// What a page of the server's own sends.
 const SAME_ORIGIN: [(&str, &str); 1] = [("Sec-Fetch-Site", "same-origin")];
@@ -499,6 +505,223 @@ async fn a_file_is_served_rendered_and_a_diff_of_one_file() {
     );
 }
 
+impl Served {
+    /// Serve the profile `rfd` from here on, as a configuration read again
+    /// would.
+    fn profiled(&self) {
+        let options = Options::read(
+            json!({
+                "delegate": {
+                    "profiles": { "rfd": { "label": "RFD review", "cfg": ["review/delegate"] } }
+                }
+            })
+            .as_object()
+            .unwrap(),
+        )
+        .unwrap();
+        self.server.reconfigure(
+            json!({ "user": { "name": "Jane Doe <jane@example.com>" } }),
+            options,
+        );
+    }
+}
+
+/// A browser starts a delegated review under a configured profile and watches
+/// it run, and a pass waits until it ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delegated_review_is_started_and_watched() {
+    let mut served = served().await;
+    served.profiled();
+    let id = served.start();
+    let detail = format!("/api/reviews/{id}");
+    let (_, before) = served.get(&detail);
+
+    let address = served.address;
+    let delegations = format!("/api/reviews/{id}/delegations");
+    let starting = thread::spawn(move || {
+        http(
+            address,
+            "POST",
+            &delegations,
+            &SAME_ORIGIN,
+            r#"{"message":"Look."}"#,
+        )
+    });
+    let query = served.written.first_query().await;
+    served.host.created(&query);
+    let (started, delegation) = starting.join().unwrap();
+    let (_, watched) = served.get(&detail);
+    let during = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/passes"),
+        r#"{"message":"Go."}"#,
+    );
+    served.host.completed(&query, QueryOutcome::Finished);
+    let polled = detail.clone();
+    eventually(move || http(address, "GET", &polled, &[], "").1["running"].is_null()).await;
+    let (_, after) = served.get(&detail);
+
+    assert_eq!(
+        before["profiles"],
+        json!([{ "name": "rfd", "label": "RFD review", "default": true }])
+    );
+    assert_eq!(started, 202, "{delegation}");
+    assert_eq!(
+        (
+            delegation["number"].clone(),
+            delegation["profile"].clone(),
+            delegation["conversation"].clone()
+        ),
+        (json!(1), json!("rfd"), json!(CONVERSATION))
+    );
+    assert_eq!(
+        query.title.as_deref(),
+        Some(format!("Review {id}: docs/a.md (rfd)").as_str())
+    );
+    assert_eq!(
+        query.cfg.last().map(String::as_str),
+        Some("review/delegate")
+    );
+    assert_eq!(
+        watched["running"],
+        json!({ "kind": "delegation", "number": 1, "conversation": CONVERSATION, "stoppable": true })
+    );
+    assert_eq!(during.0, 409, "{}", during.1);
+    assert_eq!(
+        after["review"]["delegations"][0]["ended"]["outcome"],
+        "completed"
+    );
+}
+
+/// A page that holds the review's revision still learns of a profile configured
+/// after it loaded: the profiles come with every poll.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_configured_later_reaches_an_open_page() {
+    let served = served().await;
+    let id = served.start();
+    let (_, loaded) = served.get(&format!("/api/reviews/{id}"));
+    let revision = loaded["revision"].as_u64().unwrap();
+
+    served.profiled();
+    let (_, polled) = served.get(&format!("/api/reviews/{id}?revision={revision}"));
+
+    assert_eq!(loaded["profiles"], Value::Null);
+    assert_eq!(polled["review"], Value::Null, "the review didn't change");
+    assert_eq!(
+        polled["profiles"],
+        json!([{ "name": "rfd", "label": "RFD review", "default": true }])
+    );
+}
+
+/// The browser endorses one proposal with a note and dismisses the rest in
+/// bulk, sharing them with a note, and a pass waits until every one is
+/// answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn proposals_are_endorsed_and_dismissed_before_a_pass() {
+    let served = served().await;
+    let id = served.start();
+    let review_id: ReviewId = id.parse().unwrap();
+    let proposal = |body: &str| NewComment {
+        role: Role::Reviewer,
+        author: String::new(),
+        created_at: now(),
+        content: Content {
+            anchor: Anchor {
+                version: 1,
+                target: Target::Review,
+            },
+            body: body.to_owned(),
+            suggestion: None,
+        },
+    };
+    // What a delegated review that proposed twice leaves.
+    served
+        .server
+        .workspace()
+        .store
+        .update(review_id, |review, _| {
+            let refused = |refusal: Refusal| refusal.message(review_id);
+            review
+                .delegate(NewDelegation {
+                    profile: "rfd".to_owned(),
+                    author: "Jane".to_owned(),
+                    created_at: now(),
+                    version: 1,
+                    message: None,
+                })
+                .map_err(refused)?;
+            review.propose(1, proposal("One.")).map_err(refused)?;
+            review.propose(1, proposal("Two.")).map_err(refused)?;
+            review.delegations.interrupt(now());
+            Ok::<_, String>(())
+        })
+        .unwrap();
+    let passes = format!("/api/reviews/{id}/passes");
+
+    let waiting = served.send("POST", &passes, r#"{"message":"Go."}"#);
+    let endorsed = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/comments/1/endorse"),
+        r#"{"note":"And say why."}"#,
+    );
+    let dismissed = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/proposals/dismiss"),
+        r#"{"comments":[2],"note":"Not now.","share":true}"#,
+    );
+    let (_, after) = served.get(&format!("/api/reviews/{id}"));
+
+    assert_eq!(
+        waiting,
+        (
+            409,
+            json!({
+                "error": format!(
+                    "2 proposals wait in {id}; endorse or dismiss them before sending a pass (`jp \
+                     review endorse --all {id}`, or `jp review dismiss --all {id}`)."
+                )
+            })
+        )
+    );
+    assert_eq!(
+        (endorsed.0, endorsed.1["status"].clone()),
+        (200, json!("draft"))
+    );
+    assert_eq!(endorsed.1["replies"][0]["body"], "And say why.");
+    assert_eq!(
+        dismissed,
+        (
+            200,
+            json!({ "review": id, "endorsed": [], "dismissed": [2] })
+        )
+    );
+    let comments = &after["review"]["comments"];
+    assert_eq!(comments[0]["proposal"]["profile"], "rfd");
+    // Shared, so it goes with the next pass, as a draft does.
+    assert_eq!(comments[1]["status"], "draft");
+    assert_eq!(comments[1]["proposal"]["shared"], true);
+    assert_eq!(comments[1]["replies"][0]["body"], "Not now.");
+}
+
+/// A delegated review needs a configured profile, and the request can't name a
+/// configuration of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delegated_review_without_a_profile_is_refused() {
+    let served = served().await;
+    let id = served.start();
+
+    let refused = served.send("POST", &format!("/api/reviews/{id}/delegations"), "");
+    let naming = served.send(
+        "POST",
+        &format!("/api/reviews/{id}/delegations"),
+        r#"{"cfg":["personas/anything"]}"#,
+    );
+
+    assert_eq!(refused.0, 400, "{}", refused.1);
+    assert_eq!(naming.0, 400, "{}", naming.1);
+    assert_eq!(served.written.queries().len(), 0);
+}
+
 /// A browser starts a pass, watches it run, and stops it, and the pass records
 /// that it was stopped.
 #[tokio::test(flavor = "multi_thread")]
@@ -537,7 +760,7 @@ async fn a_pass_is_started_watched_and_stopped() {
     );
     assert_eq!(
         watched["running"],
-        json!({ "number": 1, "conversation": CONVERSATION, "stoppable": true })
+        json!({ "kind": "pass", "number": 1, "conversation": CONVERSATION, "stoppable": true })
     );
     assert_eq!(
         (stopping_another, interrupts_before),
@@ -553,7 +776,10 @@ async fn a_pass_is_started_watched_and_stopped() {
     );
     assert_eq!(
         stopping,
-        (202, json!({ "review": id, "number": 1, "stopping": true }))
+        (
+            202,
+            json!({ "review": id, "kind": "pass", "number": 1, "stopping": true })
+        )
     );
     assert_eq!(
         (interrupt.conversation.as_str(), interrupt.action),
@@ -601,7 +827,7 @@ async fn a_review_without_a_pass_here_has_none_to_stop() {
         served.send("POST", &format!("/api/reviews/{id}/stop"), ""),
         (
             409,
-            json!({ "error": format!("No pass of {id} is running.") })
+            json!({ "error": format!("No pass or delegated review of {id} is running.") })
         )
     );
 }

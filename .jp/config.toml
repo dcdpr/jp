@@ -185,6 +185,16 @@ branch = "main"
 assistant = "jp"
 cfg = ["skill/review"]
 
+# Delegated review profiles (RFD 150). `rfd` reviews an RFD using
+# `personas/rfd-reviewer`, filing each finding as a proposal for the reviewer to
+# endorse or dismiss.
+[plugins.command.review.options.delegate]
+default = "rfd"
+
+[plugins.command.review.options.delegate.profiles.rfd]
+label = "RFD review"
+cfg = ["personas/rfd-reviewer", "review/delegate"]
+
 [providers.llm.aliases]
 # Anthropic aliases
 fable = "anthropic/claude-fable-5-2"
