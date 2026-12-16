@@ -567,7 +567,11 @@ fn a_stored_delta_holds_only_the_fields_that_changed() {
                     "tools": {
                         "bash": {
                             "access": {
-                                "fs": [{ "path": "docs", "read": true }]
+                                "fs": {
+                                    "value": [{ "path": "docs", "read": true }],
+                                    "strategy": "append",
+                                    "discard_when_merged": false
+                                }
                             }
                         }
                     }

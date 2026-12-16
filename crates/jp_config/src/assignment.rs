@@ -15,7 +15,11 @@ use serde_json::{Value, from_str};
 use crate::{
     AppConfig, BoxedError,
     internal::merge::map_with_strategy,
-    types::{duration::DurationUnit, map::MergeableMap, vec::MergeableVec},
+    types::{
+        duration::DurationUnit,
+        map::MergeableMap,
+        vec::{MergeableVec, MergedVec, MergedVecStrategy},
+    },
 };
 
 /// The result of assigning a key-value pair to a configuration.
@@ -1222,6 +1226,8 @@ impl KvAssignment {
     /// from an enclosing JSON object merges into the existing list via `merge`.
     /// Appends (`+=`, `:+=`) and indexed edits modify the elements while
     /// preserving the existing wrapper's merge strategy.
+    /// An append to a list the partial does not hold yet records `strategy =
+    /// "append"`, so it adds to the list it is later layered onto.
     pub(crate) fn try_some_mergeable_vec<T>(
         self,
         vec: &mut Option<MergeableVec<T>>,
@@ -1244,17 +1250,21 @@ impl KvAssignment {
         if self.key.is_empty()
             && let KvValue::Json(value @ Value::Object(_)) = self.value.clone()
         {
-            let next = serde_json::from_value(value).map_err(|error| kv_error(&self.key, error))?;
+            return self.assign_merged_vec(vec, value, merge);
+        }
 
-            *vec = if !self.replaces_collection()
-                && let Some(prev) = vec.as_ref()
-            {
-                merge(prev.clone(), next, &()).or_else(|error| {
-                    assignment_error(&self.key, self.value.clone().into_value(), error.into())
-                })?
-            } else {
-                Some(next)
-            };
+        // An append with no list to extend states `append`, so it still adds to
+        // whatever list it is later layered onto rather than taking the
+        // field's default strategy.
+        if self.is_merge() && self.key.is_empty() && vec.is_none() {
+            let mut elements = Vec::new();
+            self.try_vec(&mut elements, parser)?;
+            *vec = Some(MergeableVec::Merged(MergedVec {
+                value: elements,
+                strategy: Some(MergedVecStrategy::Append),
+                dedup: None,
+                discard_when_merged: false,
+            }));
             return Ok(());
         }
 
@@ -1266,6 +1276,34 @@ impl KvAssignment {
         let mut elements = Vec::new();
         self.try_vec(&mut elements, parser)?;
         *vec = Some(elements.into());
+
+        Ok(())
+    }
+
+    /// Assign a `{ value, strategy }` object to a [`MergeableVec`] field.
+    ///
+    /// `:=` written directly on the field's key replaces the list; any other
+    /// assignment merges the object into the existing list via `merge`.
+    fn assign_merged_vec<T>(
+        self,
+        vec: &mut Option<MergeableVec<T>>,
+        object: Value,
+        merge: impl Fn(MergeableVec<T>, MergeableVec<T>, &()) -> MergeResult<MergeableVec<T>>,
+    ) -> Result<(), KvAssignmentError>
+    where
+        T: Clone + DeserializeOwned,
+    {
+        let next = serde_json::from_value(object).map_err(|error| kv_error(&self.key, error))?;
+
+        *vec = if !self.replaces_collection()
+            && let Some(prev) = vec.as_ref()
+        {
+            merge(prev.clone(), next, &()).or_else(|error| {
+                assignment_error(&self.key, self.value.clone().into_value(), error.into())
+            })?
+        } else {
+            Some(next)
+        };
 
         Ok(())
     }

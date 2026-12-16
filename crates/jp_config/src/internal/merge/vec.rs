@@ -138,6 +138,11 @@ where
 /// two layers never combine into a list neither of them wrote.
 /// An empty later list replaces too.
 /// Duplicates survive, as in [`ordered_vec_with_strategy`].
+///
+/// A list that states no strategy replaces on either side of the merge, so a
+/// plain `[a]` followed by an appended `[b]` merges into a replacing `[a, b]`.
+/// Merging two lists first and applying the result then gives the same list as
+/// applying them one after the other.
 pub fn replacing_vec_with_strategy<T>(
     prev: MergeableVec<T>,
     next: MergeableVec<T>,
@@ -146,7 +151,12 @@ pub fn replacing_vec_with_strategy<T>(
 where
     T: Clone + PartialEq + Serialize + DeserializeOwned + Schematic,
 {
-    let next = match next {
+    ordered_vec_with_strategy(stated_replace(prev), stated_replace(next), context)
+}
+
+/// `list` with `replace` stated, unless it already states a strategy.
+fn stated_replace<T>(list: MergeableVec<T>) -> MergeableVec<T> {
+    match list {
         MergeableVec::Vec(value) => MergeableVec::Merged(MergedVec {
             value,
             strategy: Some(MergedVecStrategy::Replace),
@@ -157,9 +167,7 @@ where
             merged.strategy.get_or_insert(MergedVecStrategy::Replace);
             MergeableVec::Merged(merged)
         }
-    };
-
-    ordered_vec_with_strategy(prev, next, context)
+    }
 }
 
 /// Normalization for partial list items before merge deduplication.

@@ -198,6 +198,27 @@ fn appending_to_a_replacement_survives_serialization_and_layering() {
     );
 }
 
+/// `+=` onto a list the partial does not hold yet still appends once the
+/// partial is layered onto one that does, whatever the field's default.
+#[test]
+fn an_append_onto_an_absent_list_keeps_appending_when_layered() {
+    let mut overlay = PartialStdioConfig::default();
+    overlay
+        .assign("arguments+=--verbose".parse().unwrap())
+        .unwrap();
+
+    let mut base = PartialStdioConfig {
+        arguments: Some(vec!["mcp".to_owned()].into()),
+        ..Default::default()
+    };
+    base.merge(&(), overlay).unwrap();
+
+    assert_eq!(
+        base.arguments.as_deref(),
+        Some(&vec!["mcp".to_owned(), "--verbose".to_owned()])
+    );
+}
+
 #[test]
 fn indexed_assignment_preserves_metadata_but_whole_list_assignment_replaces_it() {
     let mut partial = PartialAppConfig::empty();

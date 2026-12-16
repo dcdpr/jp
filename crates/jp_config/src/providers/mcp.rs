@@ -13,7 +13,7 @@ use crate::{
     },
     delta::{
         PartialConfigDelta, delta_opt, delta_opt_at, delta_opt_mergeable_vec, delta_opt_partial,
-        delta_opt_partial_at, delta_opt_replacing_vec, path,
+        delta_opt_partial_at, path,
     },
     internal::merge::{ordered_vec_with_strategy, replacing_vec_with_strategy},
     partial::{ToPartial, partial_opt, partial_opt_config, partial_opts},
@@ -98,7 +98,7 @@ impl PartialConfigDelta for PartialMcpProviderConfig {
         match (self, next) {
             (Self::Stdio(prev), Self::Stdio(next)) => Self::Stdio(PartialStdioConfig {
                 command: delta_opt(prev.command.as_ref(), next.command),
-                arguments: delta_opt_replacing_vec(prev.arguments.as_ref(), next.arguments),
+                arguments: delta_opt_mergeable_vec(prev.arguments.as_ref(), next.arguments),
                 variables: delta_opt_mergeable_vec(prev.variables.as_ref(), next.variables),
                 checksum: delta_opt_partial(prev.checksum.as_ref(), next.checksum),
                 optional: delta_opt(prev.optional.as_ref(), next.optional),
@@ -119,7 +119,7 @@ impl PartialConfigDelta for PartialMcpProviderConfig {
                 command: delta_opt(prev.command.as_ref(), next.command),
                 // `arguments` and `variables` state `replace` themselves, so a
                 // dropped element travels in the value.
-                arguments: delta_opt_replacing_vec(prev.arguments.as_ref(), next.arguments),
+                arguments: delta_opt_mergeable_vec(prev.arguments.as_ref(), next.arguments),
                 variables: delta_opt_mergeable_vec(prev.variables.as_ref(), next.variables),
                 checksum: delta_opt_partial_at(
                     &path(prefix, "checksum"),
@@ -186,8 +186,10 @@ pub struct StdioConfig {
 
     /// The arguments to pass to the command.
     ///
-    /// Replaces the list from any earlier layer, so a layer that changes
-    /// `command` never inherits arguments written for another command.
+    /// A layer that sets `arguments` replaces the list from earlier layers, and
+    /// `arguments = []` clears it.
+    /// A layer that leaves `arguments` out keeps the earlier list, so set it
+    /// whenever you change `command`.
     /// Set a strategy to add to the earlier list instead:
     ///
     /// ```toml

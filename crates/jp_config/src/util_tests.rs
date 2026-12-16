@@ -1147,6 +1147,64 @@ fn test_load_partial_at_path_diamond_applies_shared_file_once() {
     assert_eq!(partial.assistant.system_prompt.as_deref(), Some("d"));
 }
 
+/// An `extends` tree merged into one layer keeps the meaning its files gave MCP
+/// `arguments`: the base file's plain list replaces, so the combined layer does
+/// not pick up arguments a lower layer wrote for another command.
+#[test]
+fn an_extends_tree_keeps_its_replacing_arguments_when_layered() {
+    use crate::providers::mcp::{PartialMcpProviderConfig, PartialStdioConfig};
+
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    write_config(
+        &root.join("bookworm.toml"),
+        indoc::indoc!(
+            r#"
+                [providers.mcp.bookworm]
+                type = "stdio"
+                command = "bookworm"
+                arguments = ["mcp"]
+            "#
+        ),
+    );
+    write_config(
+        &root.join("verbose.toml"),
+        indoc::indoc!(
+            r#"
+                extends = ["bookworm.toml"]
+
+                [providers.mcp.bookworm]
+                type = "stdio"
+                arguments = { value = ["--verbose"], strategy = "append" }
+            "#
+        ),
+    );
+
+    let tree = load_partial_at_path(root.join("verbose.toml"))
+        .unwrap()
+        .unwrap();
+    let mut workspace: PartialAppConfig = toml::from_str(indoc::indoc!(
+        r#"
+            [providers.mcp.bookworm]
+            type = "stdio"
+            command = "sh"
+            arguments = ["-c", "exec bookworm mcp"]
+        "#
+    ))
+    .unwrap();
+    workspace.merge(&(), tree).unwrap();
+
+    let PartialMcpProviderConfig::Stdio(PartialStdioConfig { arguments, .. }) =
+        &workspace.providers.mcp["bookworm"]
+    else {
+        panic!("bookworm is a stdio server");
+    };
+    assert_eq!(
+        arguments.as_deref(),
+        Some(&vec!["mcp".to_owned(), "--verbose".to_owned()])
+    );
+}
+
 #[test]
 fn test_load_partial_at_path_diamond_keeps_shared_file_last() {
     // a -> b -> d

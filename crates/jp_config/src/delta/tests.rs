@@ -113,7 +113,12 @@ fn variables(entry: &PartialMcpProviderConfig) -> Option<&Vec<String>> {
 
 /// A list the fold appends, holding `values`.
 fn appended(values: &[&str]) -> MergeableVec<String> {
-    values.iter().map(|v| (*v).to_owned()).collect()
+    MergeableVec::Merged(MergedVec {
+        value: values.iter().map(|v| (*v).to_owned()).collect(),
+        strategy: Some(MergedVecStrategy::Append),
+        dedup: None,
+        discard_when_merged: false,
+    })
 }
 
 /// A list the fold replaces, holding `values`.

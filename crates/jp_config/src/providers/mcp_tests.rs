@@ -160,6 +160,29 @@ fn a_prepend_strategy_puts_arguments_before_the_earlier_ones() {
     );
 }
 
+/// Merging the last two layers first gives the same arguments as merging all
+/// three in order.
+#[test]
+fn argument_merges_are_associative() {
+    let parse = |toml: &str| -> PartialStdioConfig { toml::from_str(toml).unwrap() };
+    let a = parse(r#"arguments = ["-c", "exec bookworm mcp"]"#);
+    let b = parse(r#"arguments = ["mcp"]"#);
+    let c = parse(r#"arguments = { value = ["--verbose"], strategy = "append" }"#);
+
+    let mut in_order = a.clone();
+    in_order.merge(&(), b.clone()).unwrap();
+    in_order.merge(&(), c.clone()).unwrap();
+
+    let mut combined = b;
+    combined.merge(&(), c).unwrap();
+    let mut grouped = a;
+    grouped.merge(&(), combined).unwrap();
+
+    let expected = vec!["mcp".to_owned(), "--verbose".to_owned()];
+    assert_eq!(in_order.arguments.as_deref(), Some(&expected));
+    assert_eq!(grouped.arguments.as_deref(), Some(&expected));
+}
+
 /// Folding the delta between two argument lists onto the first reproduces the
 /// second.
 fn assert_argument_delta_folds_back(before: &[&str], after: &[&str]) {
@@ -212,6 +235,41 @@ fn a_removed_argument_delta_folds_back() {
 #[test]
 fn a_repeated_argument_delta_folds_back() {
     assert_argument_delta_folds_back(&["--flag", "x"], &["--flag", "x", "--flag", "y"]);
+}
+
+/// A recorded list keeps its repeated flags when folded onto a conversation
+/// whose earlier config turned `dedup` on for the list.
+#[test]
+fn a_repeated_argument_delta_survives_an_earlier_dedup() {
+    let stdio = |arguments: &[&str]| {
+        PartialMcpProviderConfig::Stdio(PartialStdioConfig {
+            command: Some("serve".into()),
+            arguments: Some(
+                arguments
+                    .iter()
+                    .map(|a| (*a).to_owned())
+                    .collect::<Vec<_>>()
+                    .into(),
+            ),
+            ..Default::default()
+        })
+    };
+    let after = ["mcp", "--include", "a", "--include", "b"];
+    let PartialMcpProviderConfig::Stdio(delta) = stdio(&["mcp"]).delta(stdio(&after)) else {
+        unreachable!()
+    };
+
+    let mut folded: PartialStdioConfig = toml::from_str(indoc::indoc! {r#"
+        command = "serve"
+        arguments = { value = ["mcp"], dedup = true }
+    "#})
+    .unwrap();
+    folded.merge(&(), delta).unwrap();
+
+    assert_eq!(
+        folded.arguments.as_deref().cloned(),
+        Some(after.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>())
+    );
 }
 
 #[test]
