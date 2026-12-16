@@ -65,8 +65,8 @@ fn the_bounds_are_described_to_the_tools_that_write_labels() {
 }
 
 /// A key taking any value can't be listed, so a vocabulary with one gets no
-/// lists: its labels are described in words instead, along with the keys one
-/// item holds on its own.
+/// lists: its labels are described in words instead, grouped under their key,
+/// along with the keys one item holds on its own.
 #[test]
 fn open_and_unique_keys_are_described_in_words() {
     let vocabulary = Vocabulary::parse(
@@ -79,14 +79,13 @@ fn open_and_unique_keys_are_described_in_words() {
 
     assert_eq!(
         render("t", "labels", &vocabulary, "ticket", Role::Create),
-        "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label: \
-         type=bug, or rfd=<value> with any value. Only one ticket carries each `rfd` value.\"\n"
+        "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label. rfd \
+         (each value on only one ticket): any value; type: bug.\"\n"
     );
     assert_eq!(
         render("t", "labels", &vocabulary, "ticket", Role::Filter),
         "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label, or \
-         a bare `key` for any value under it: rfd, type, type=bug, or rfd=<value> with any \
-         value.\"\n"
+         a bare `key` for any value under it. rfd: any value; type: bug.\"\n"
     );
 }
 
@@ -99,16 +98,67 @@ fn a_typed_key_is_described_with_its_type() {
 
     assert_eq!(
         render("t", "labels", &vocabulary, "ticket", Role::Add),
-        "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label: \
-         due=<value>, with any value. A ticket carries at most one label under `due`. `due` takes \
-         a date, written YYYY-MM-DD.\"\n"
+        "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label. due \
+         (at most one label): a date, written YYYY-MM-DD.\"\n"
     );
     assert_eq!(
         render("t", "labels", &vocabulary, "ticket", Role::Filter),
         "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label, or \
-         a bare `key` for any value under it: due, or due=<value> with any value. `due` holds a \
-         date, written YYYY-MM-DD; compare it with `<`, `<=`, `>`, or `>=`, as in \
-         `due<2026-12-01`.\"\n"
+         a bare `key` for any value under it. due: a date, written YYYY-MM-DD. Compare `due` with \
+         `<`, `<=`, `>`, or `>=`, as in `due<2026-12-01`.\"\n"
+    );
+}
+
+/// A key with a `values_hint` is described by it rather than by its values, so
+/// its values can't be listed either: the vocabulary is described in words.
+/// A write is offered the values it may add, and a filter also retired ones, so
+/// a key with only retired values is left out of a write's description.
+#[test]
+fn a_hinted_key_is_described_by_its_hint() {
+    let vocabulary = Vocabulary::parse(
+        r#"{
+            "client": {"values": ["cli", "macos"], "retired": ["web"]},
+            "legacy": {"retired": ["old"]},
+            "package": {
+                "values": ["jp_cli", "jp_llm"],
+                "retired": ["jp_legacy"],
+                "values_hint": "a crate name, such as `jp_cli`"
+            },
+            "triaged": {}
+        }"#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        render("t", "labels", &vocabulary, "ticket", Role::Add),
+        "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label. \
+         client: cli, macos; package: a crate name, such as `jp_cli`; triaged: no value, written \
+         as `triaged`.\"\n"
+    );
+    assert_eq!(
+        render("t", "labels", &vocabulary, "ticket", Role::Filter),
+        "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label, or \
+         a bare `key` for any value under it. client: cli, macos, web; legacy: old; package: a \
+         crate name, such as `jp_cli`; triaged: no value, written as `triaged`.\"\n"
+    );
+}
+
+/// A key's bounds and uniqueness are named beside it, together.
+#[test]
+fn a_bounded_unique_key_names_both_rules() {
+    let vocabulary = Vocabulary::parse(
+        r#"{
+            "owner": {"values": ["jean", "jp"], "max": 1, "unique": "key"},
+            "rfd": {"values": [], "min": 1, "max": 2, "unique": "key-value"}
+        }"#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        render("t", "labels", &vocabulary, "ticket", Role::Add),
+        "\n[conversation.tools.t.parameters.labels.items]\nsummary = \"One `key=value` label. \
+         owner (at most one label, on only one ticket): jean, jp; rfd (between 1 and 2 labels, \
+         each value on only one ticket): any value.\"\n"
     );
 }
 

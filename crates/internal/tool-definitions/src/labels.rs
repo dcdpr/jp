@@ -8,11 +8,13 @@
 //! facet, which is how a filter asks for any value under it.
 //!
 //! A vocabulary with an open key (`values = []`) cannot use a JSON Schema
-//! `enum`, which would reject unlisted values for that key.
-//! Instead, it describes the accepted labels in prose, including any
-//! [`ValueType`] constraints and, for filters, the date comparison operators.
+//! `enum`, which would reject unlisted values for that key, and one with a key
+//! declaring a `values_hint` asks not to list that key's values.
+//! Either describes the accepted labels in prose instead, grouped by key: each
+//! key's values, its `values_hint`, or its [`ValueType`], with the key's bounds
+//! and uniqueness beside it, and for filters the date comparison operators.
 
-use jp_label::{Unique, ValueType, Vocabulary};
+use jp_label::{Unique, ValueType, Vocabulary, vocabulary::Facet};
 
 use crate::toml_string;
 
@@ -48,18 +50,6 @@ pub(crate) fn render(
     }
 
     let filter = role == Role::Filter;
-    let tokens = tokens(vocabulary, filter);
-    let open: Vec<&str> = vocabulary.open_keys().collect();
-    let rules = if filter {
-        None
-    } else {
-        rules(vocabulary, item)
-    };
-    let notes = [rules, types(vocabulary, filter)]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>();
-    let notes = (!notes.is_empty()).then(|| notes.join(" "));
 
     let mut out = String::new();
     if role == Role::Create && vocabulary.facets().any(|(_, facet)| facet.min() > 0) {
@@ -70,18 +60,32 @@ pub(crate) fn render(
     out.push_str(&format!(
         "\n[conversation.tools.{key}.parameters.{parameter}.items]\n"
     ));
-    if let Some(summary) = summary(&tokens, &open, notes.as_deref(), filter) {
+
+    if !listable(vocabulary) {
+        let summary = described(vocabulary, item, filter);
         out.push_str(&format!("summary = {}\n", toml_string(&summary)));
-    }
-    if open.is_empty() {
-        out.push_str("enum = [\n");
-        for token in tokens {
-            out.push_str(&format!("  {},\n", toml_string(&token)));
-        }
-        out.push_str("]\n");
+        return out;
     }
 
+    if !filter && let Some(rules) = rules(vocabulary, item) {
+        let summary = format!("One `key=value` label. {rules}");
+        out.push_str(&format!("summary = {}\n", toml_string(&summary)));
+    }
+    out.push_str("enum = [\n");
+    for token in tokens(vocabulary, filter) {
+        out.push_str(&format!("  {},\n", toml_string(&token)));
+    }
+    out.push_str("]\n");
+
     out
+}
+
+/// Whether every label of `vocabulary` can be listed in an `enum`: no key takes
+/// any value, and no key asks to be described by its `values_hint` instead.
+fn listable(vocabulary: &Vocabulary) -> bool {
+    vocabulary
+        .facets()
+        .all(|(_, facet)| !facet.is_open() && facet.values_hint().is_none())
 }
 
 /// The labels a parameter is offered: what a write may add, or for a `filter`,
@@ -99,62 +103,101 @@ fn tokens(vocabulary: &Vocabulary, filter: bool) -> Vec<String> {
     tokens
 }
 
-/// The description of one label in a tool's schema, or `None` when the list of
-/// accepted values says all there is.
+/// The labels of `vocabulary` in words, for a schema that can't list them.
 ///
-/// With `open` keys there is no list, so the labels are named here instead.
-/// A `filter` also takes a bare key, for any value under it.
-fn summary(tokens: &[String], open: &[&str], rules: Option<&str>, filter: bool) -> Option<String> {
-    if open.is_empty() && rules.is_none() {
-        return None;
-    }
-
-    let mut summary = if filter {
-        "One `key=value` label, or a bare `key` for any value under it".to_owned()
-    } else {
-        "One `key=value` label".to_owned()
-    };
-    if !open.is_empty() {
-        let any = open
-            .iter()
-            .map(|key| format!("{key}=<value>"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        summary.push_str(&if tokens.is_empty() {
-            format!(": {any}, with any value")
-        } else {
-            format!(": {}, or {any} with any value", tokens.join(", "))
-        });
-    }
-    summary.push('.');
-    if let Some(rules) = rules {
-        summary.push(' ');
-        summary.push_str(rules);
-    }
-
-    Some(summary)
-}
-
-/// Prose describing the [`ValueType`] constraints on the vocabulary's keys, or
-/// `None` if no key is typed.
-///
-/// When `filter` is `true`, includes the comparison operators for date-typed
-/// keys.
-fn types(vocabulary: &Vocabulary, filter: bool) -> Option<String> {
-    let sentences: Vec<String> = vocabulary
+/// Each key is named once, followed by what it takes: its values, its
+/// `values_hint`, its [`ValueType`], or any value.
+/// A write is also told each key's bounds and uniqueness, beside the key; a
+/// `filter` is told how to compare dates instead.
+fn described(vocabulary: &Vocabulary, item: &str, filter: bool) -> String {
+    let keys: Vec<String> = vocabulary
         .facets()
-        .filter_map(|(key, facet)| facet.value_type().map(|kind| (key, kind)))
-        .map(|(key, kind)| match kind {
-            ValueType::Date if filter => format!(
-                "`{key}` holds {}; compare it with `<`, `<=`, `>`, or `>=`, as in \
-                 `{key}<2026-12-01`.",
-                kind.describe()
-            ),
-            ValueType::Date => format!("`{key}` takes {}.", kind.describe()),
-        })
+        .filter_map(|(key, facet)| key_summary(key, facet, item, filter))
         .collect();
 
-    (!sentences.is_empty()).then(|| sentences.join(" "))
+    let mut sentences = vec![if filter {
+        "One `key=value` label, or a bare `key` for any value under it.".to_owned()
+    } else {
+        "One `key=value` label.".to_owned()
+    }];
+    if !keys.is_empty() {
+        sentences.push(format!("{}.", keys.join("; ")));
+    }
+    if filter {
+        sentences.extend(comparisons(vocabulary));
+    }
+
+    sentences.join(" ")
+}
+
+/// One key and what it takes, as `key (rules): values`, or `None` for a key a
+/// write can add no value of, because every value it lists is retired.
+///
+/// A `filter` is offered retired values too, and is held to no rules.
+fn key_summary(key: &str, facet: &Facet, item: &str, filter: bool) -> Option<String> {
+    let values = values_in_words(key, facet, filter)?;
+    let rules = if filter {
+        vec![]
+    } else {
+        key_rules(facet, item)
+    };
+
+    Some(if rules.is_empty() {
+        format!("{key}: {values}")
+    } else {
+        format!("{key} ({}): {values}", rules.join(", "))
+    })
+}
+
+/// What `key` takes: no value, its `values_hint`, its [`ValueType`], any value,
+/// or its values listed, with retired ones for a `filter`.
+///
+/// `None` for a key listing no value to offer.
+fn values_in_words(key: &str, facet: &Facet, filter: bool) -> Option<String> {
+    if facet.is_bare() {
+        return Some(format!("no value, written as `{key}`"));
+    }
+    if let Some(hint) = facet.values_hint() {
+        return Some(hint.to_owned());
+    }
+    if facet.is_open() {
+        let kind = facet.value_type().map_or("any value", ValueType::describe);
+        return Some(kind.to_owned());
+    }
+
+    let mut values: Vec<&str> = facet.values().collect();
+    if filter {
+        values.extend(facet.retired());
+        values.sort_unstable();
+    }
+
+    (!values.is_empty()).then(|| values.join(", "))
+}
+
+/// What one key asks of an `item`: how many of its values the item carries, and
+/// whether other items may carry them too.
+fn key_rules(facet: &Facet, item: &str) -> Vec<String> {
+    let mut rules: Vec<String> = facet.bound().into_iter().collect();
+    match facet.unique() {
+        Some(Unique::KeyValue) if !facet.is_bare() => {
+            rules.push(format!("each value on only one {item}"));
+        }
+        Some(_) => rules.push(format!("on only one {item}")),
+        None => {}
+    }
+
+    rules
+}
+
+/// How a filter compares the values of each typed key, one sentence per key.
+fn comparisons(vocabulary: &Vocabulary) -> impl Iterator<Item = String> {
+    vocabulary.facets().filter_map(|(key, facet)| {
+        facet.value_type().map(|kind| match kind {
+            ValueType::Date => {
+                format!("Compare `{key}` with `<`, `<=`, `>`, or `>=`, as in `{key}<2026-12-01`.")
+            }
+        })
+    })
 }
 
 /// What the vocabulary's bounded and unique keys ask of an `item`, as

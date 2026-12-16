@@ -45,8 +45,10 @@ const SYNCED_NOTES: &str = "\
 # key needs one, so the assistant knows before its first call.
 #
 # A board with a key that takes any value gets no lists at all: a list holds
-# only the values it names, so it would refuse that key's. Its labels are
-# described in words instead.
+# only the values it names, so it would refuse that key's. Nor does one with a
+# key declaring a `values_hint`, which stands in for that key's values. Its
+# labels are described in words instead, grouped by key, with each key's bounds
+# beside it.
 #
 # `list` is also offered the orders it accepts: `board`, `filed`, and each
 # label key the board can sort by, with `:desc` to reverse it.

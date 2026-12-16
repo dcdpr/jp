@@ -38,8 +38,9 @@ const SYNCED_NOTES: &str = "\
 # how a filter asks for any value under it.
 #
 # A vocabulary with a key that takes any value gets no label lists: a list holds
-# only the values it names, so it would refuse that key's. Its labels are
-# described in words instead.
+# only the values it names, so it would refuse that key's. Nor does one with a
+# key declaring a `values_hint`, which stands in for that key's values. Its
+# labels are described in words instead, grouped by key.
 ";
 
 /// What a synced file adds to its notes when the wiki defines no labels.
