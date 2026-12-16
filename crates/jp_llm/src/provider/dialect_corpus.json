@@ -1,0 +1,119 @@
+{
+  "flat": {
+    "type": "object",
+    "properties": {
+      "path": { "type": "string", "description": "File to read." },
+      "start_line": { "type": "integer", "minimum": 1 },
+      "mode": { "type": "string", "enum": ["read", "write"], "default": "read" }
+    },
+    "required": ["path"]
+  },
+  "pydantic": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "CreateNote",
+    "type": "object",
+    "properties": {
+      "title": { "title": "Title", "type": "string", "minLength": 1 },
+      "tags": {
+        "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/Tag" } }, { "type": "null" }],
+        "default": null
+      },
+      "author": { "$ref": "#/$defs/Author", "description": "Who wrote it." }
+    },
+    "required": ["title"],
+    "$defs": {
+      "Tag": { "type": "string", "pattern": "^[a-z-]+$", "$comment": "kebab" },
+      "Author": {
+        "title": "Author",
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "email": { "type": "string", "format": "email" }
+        },
+        "required": ["name"]
+      }
+    }
+  },
+  "moneybird": {
+    "type": "object",
+    "properties": {
+      "invoice": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "price": { "oneOf": [{ "type": "string" }, { "type": "number" }] },
+                    "amount": { "oneOf": [{ "type": "number" }, { "type": "integer" }] }
+                  }
+                }
+              }
+            }
+          },
+          { "type": "null" }
+        ]
+      }
+    }
+  },
+  "map": {
+    "type": "object",
+    "properties": {
+      "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+      "body": { "type": "object" }
+    },
+    "required": ["headers"]
+  },
+  "recursive": {
+    "type": "object",
+    "properties": { "root": { "$ref": "#/$defs/Node" } },
+    "required": ["root"],
+    "$defs": {
+      "Node": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "children": { "type": "array", "items": { "$ref": "#/$defs/Node" } }
+        },
+        "required": ["name"]
+      }
+    }
+  },
+  "all_of": {
+    "type": "object",
+    "properties": { "id": { "type": "string" } },
+    "allOf": [
+      { "type": "object", "properties": { "limit": { "type": "integer", "maximum": 50 } } }
+    ]
+  },
+  "conditional": {
+    "type": "object",
+    "properties": {
+      "kind": { "type": "string", "const": "file" },
+      "key": {
+        "type": "string",
+        "not": {
+          "enum": ["reserved-key-one", "reserved-key-two", "reserved-key-three", "reserved-key-four"]
+        },
+        "if": { "minLength": 3 },
+        "then": { "pattern": "^x" }
+      },
+      "items": {
+        "type": "array",
+        "items": { "type": "string" },
+        "minItems": 2,
+        "uniqueItems": true
+      }
+    },
+    "dependentRequired": { "key": ["kind"] }
+  },
+  "union_beside_type": {
+    "type": "object",
+    "properties": { "a": { "type": "string" }, "b": { "type": "string" } },
+    "anyOf": [{ "required": ["a"] }, { "required": ["b"] }]
+  },
+  "empty": { "type": "object", "properties": {} }
+}

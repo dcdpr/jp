@@ -629,6 +629,20 @@ fn map_model_unknown_returns_empty() {
     assert!(details.context_window.is_none());
 }
 
+/// A structured output schema through Cerebras's strict subset.
+fn transform_schema(schema: serde_json::Map<String, Value>) -> Value {
+    let dialect = json_schema_dialect(SchemaSurface::Output);
+    Value::Object(
+        adapt(
+            &Value::Object(schema),
+            dialect,
+            SchemaSurface::Output,
+            Hints::Full,
+        )
+        .schema,
+    )
+}
+
 #[test]
 fn transform_schema_moves_array_constraints_to_description() {
     let schema: serde_json::Map<String, Value> = serde_json::from_value(json!({
@@ -691,8 +705,10 @@ fn transform_schema_moves_string_constraints_to_description() {
     assert!(desc.contains("pattern"), "desc = {desc}");
 }
 
+/// Every object is closed, and properties keep the `required` list they were
+/// declared with: Cerebras's strict mode accepts optional properties.
 #[test]
-fn transform_schema_forces_strict_objects() {
+fn transform_schema_closes_objects_and_keeps_optional_properties() {
     let schema: serde_json::Map<String, Value> = serde_json::from_value(json!({
       "type": "object",
       "properties": {
@@ -716,17 +732,22 @@ fn transform_schema_forces_strict_objects() {
 
     let result = transform_schema(schema);
 
-    // Root object: additionalProperties false, all props required.
-    assert_eq!(result["additionalProperties"], false);
-    let required = result["required"].as_array().unwrap();
-    assert!(required.contains(&json!("name")));
-    assert!(required.contains(&json!("nested")));
-
-    // Nested object: same treatment.
-    let nested = &result["properties"]["nested"];
-    assert_eq!(nested["additionalProperties"], false);
-    let nested_req = nested["required"].as_array().unwrap();
-    assert!(nested_req.contains(&json!("value")));
+    assert_eq!(
+        result,
+        json!({
+            "type": "object",
+            "properties": {
+                "name": { "type": "string" },
+                "nested": {
+                    "type": "object",
+                    "properties": { "value": { "type": "integer" } },
+                    "additionalProperties": false
+                }
+            },
+            "required": ["name"],
+            "additionalProperties": false
+        })
+    );
 }
 
 /// The `response_format` a request for `schema` sends.
@@ -802,7 +823,6 @@ fn structured_output_merges_an_all_of_entry() {
                     "id": { "type": "string" },
                     "name": { "type": "string" }
                 },
-                "required": ["id", "name"],
                 "additionalProperties": false
             },
             "strict": true
@@ -841,26 +861,33 @@ fn structured_output_sends_a_disjoint_one_of_as_any_of() {
 }
 
 /// An integer matches both branches, so `anyOf` would accept a value `oneOf`
-/// rejects.
-/// Unstrict, the schema goes as declared.
+/// rejects; the answer stays strict, and the hint carries the rule.
 #[test]
-fn structured_output_with_an_overlapping_one_of_is_unstrict() {
-    let schema = json!({
-        "type": "object",
-        "properties": {
-            "price": { "oneOf": [{ "type": "number" }, { "type": "integer" }] }
-        },
-        "required": ["price"]
-    });
-
+fn structured_output_sends_an_overlapping_one_of_as_any_of_with_a_hint() {
     assert_eq!(
-        response_format_for(schema.clone()),
+        response_format_for(json!({
+            "type": "object",
+            "properties": {
+                "price": { "oneOf": [{ "type": "number" }, { "type": "integer" }] }
+            },
+            "required": ["price"]
+        })),
         json!({
             "type": "json_schema",
             "json_schema": {
                 "name": "structured_output",
-                "schema": schema,
-                "strict": false
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "price": {
+                            "anyOf": [{ "type": "number" }, { "type": "integer" }],
+                            "description": "Exactly one of the `anyOf` alternatives must match."
+                        }
+                    },
+                    "required": ["price"],
+                    "additionalProperties": false
+                },
+                "strict": true
             }
         })
     );

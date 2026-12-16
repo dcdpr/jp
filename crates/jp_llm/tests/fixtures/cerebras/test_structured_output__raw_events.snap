@@ -45,16 +45,18 @@ expression: v
         },
         Part {
             index: 1,
-            part: Structured(
-                "{\"titles\":[\"Conversation Title Generation Request\"]",
-            ),
+            part: Structured {
+                json: "{\"titles\":[\"Conversation Title Generation Request\"]",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "}",
-            ),
+            part: Structured {
+                json: "}",
+                decoding: None,
+            },
             metadata: {},
         },
         Flush {

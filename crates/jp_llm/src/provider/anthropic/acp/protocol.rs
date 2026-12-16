@@ -662,7 +662,10 @@ impl State {
                         })?;
                         events.push(Event::Part {
                             index: self.next_index,
-                            part: EventPart::Structured(data.to_string()),
+                            part: EventPart::Structured {
+                                json: data.to_string(),
+                                decoding: None,
+                            },
                             metadata: Map::new(),
                         });
                         events.push(Event::flush(self.next_index));

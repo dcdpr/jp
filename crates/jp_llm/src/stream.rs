@@ -160,7 +160,7 @@ fn content_byte_size(item: &Result<Event, StreamError>) -> u64 {
             let content = match part {
                 EventPart::Message(text)
                 | EventPart::Reasoning(text)
-                | EventPart::Structured(text) => text.len(),
+                | EventPart::Structured { json: text, .. } => text.len(),
                 EventPart::ToolCall(ToolCallPart::ArgumentChunk(json)) => json.len(),
                 EventPart::ToolCall(ToolCallPart::Start { id, name, .. }) => id.len() + name.len(),
             };

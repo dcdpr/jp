@@ -7,6 +7,7 @@ pub mod model;
 pub mod provider;
 pub mod query;
 pub mod retry;
+pub(crate) mod schema;
 mod stream;
 pub mod title;
 pub mod turn_summary;

@@ -13,7 +13,6 @@ use std::{
 };
 
 use camino::Utf8PathBuf;
-use indexmap::IndexMap;
 use jp_attachment::Attachment;
 use jp_config::{
     AppConfig, assistant::tool_choice::ToolChoice, model::id::ModelIdConfig,
@@ -32,7 +31,7 @@ use jp_mcp::{
 };
 use jp_printer::{Printer, RegionStyle, StatusRegion};
 use jp_process::SystemProcessRunner;
-use jp_tool::{InvocationContext, ToolDefinition, ToolDocs};
+use jp_tool::{DESCRIBE_TOOLS, InvocationContext, ToolDefinition};
 use jp_workspace::{ConversationLock, Id as WorkspaceId};
 use tracing::{debug, info, warn};
 use url::Url;
@@ -95,13 +94,10 @@ impl Query {
         turn_interrupt: TurnInterrupt,
         interrupts: TurnInterrupts,
     ) -> Result<TurnEnding> {
-        // Build docs map from the resolved definitions for describe_tools.
-        let docs_map: IndexMap<String, ToolDocs> = tools
-            .iter()
-            .map(|t| (t.name.clone(), t.docs.clone()))
-            .collect();
-        let builtin_executors =
-            BuiltinExecutors::new().register("describe_tools", DescribeTools::new(docs_map));
+        // `describe_tools` shows each tool's own schema, the one a call's
+        // arguments are validated against, rather than a fan-out envelope.
+        let builtin_executors = BuiltinExecutors::new()
+            .register(DESCRIBE_TOOLS, DescribeTools::new(tools.iter().cloned()));
         let (executor_source, execution_owner) = TerminalExecutorSource::start_with_metadata(
             builtin_executors,
             Arc::new(SystemProcessRunner),

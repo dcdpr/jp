@@ -154,25 +154,28 @@ mod truncation {
 }
 
 mod structured_output {
+    use futures::{StreamExt as _, executor::block_on_stream, stream};
     use jp_config::assistant::tool_choice::ToolChoice;
     use jp_conversation::{ConversationStream, event::ChatRequest, thread::Thread};
     use serde_json::{Value, json};
 
     use super::super::create_request;
     use crate::{
+        event::Event,
+        event_builder::structured_data,
         model::ModelDetails,
         provider::ProviderId,
         query::{ChatQuery, Truncation},
     };
 
-    /// The `text.format` a request for `schema` sends.
-    fn format_for(schema: Value) -> Value {
+    /// A query asking for an answer matching `schema`.
+    fn query_for(schema: Value) -> ChatQuery {
         let events = ConversationStream::new_test().with_turn(ChatRequest {
             content: "Extract".into(),
             schema: Some(serde_json::from_value(schema).unwrap()),
             author: None,
         });
-        let query = ChatQuery {
+        ChatQuery {
             thread: Thread {
                 system_prompt: None,
                 sections: vec![],
@@ -182,12 +185,51 @@ mod structured_output {
             tools: vec![],
             tool_choice: ToolChoice::Auto,
             truncation: Truncation::default(),
-        };
+        }
+    }
 
-        let model = ModelDetails::empty((ProviderId::Openai, "gpt-5.6").try_into().unwrap());
-        let (request, ..) = create_request(&model, query).unwrap();
+    fn model() -> ModelDetails {
+        ModelDetails::empty((ProviderId::Openai, "gpt-5.6").try_into().unwrap())
+    }
+
+    /// The `text.format` a request for `schema` sends.
+    fn format_for(schema: Value) -> Value {
+        let (request, ..) = create_request(&model(), query_for(schema)).unwrap();
 
         serde_json::to_value(request).unwrap()["text"]["format"].clone()
+    }
+
+    /// Strict mode makes the optional `tags` required and nullable; the `null`
+    /// the model sends for it is decoded away, so the answer matches the schema
+    /// the user gave.
+    #[test]
+    fn an_optional_field_left_out_of_the_answer_is_omitted() {
+        let (.., decoders) = create_request(
+            &model(),
+            query_for(json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "tags": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["title"]
+            })),
+        )
+        .unwrap();
+
+        let events = block_on_stream(
+            decoders.attach(
+                stream::iter(vec![
+                    Ok(Event::structured(0, r#"{"title":"x","tags":null}"#)),
+                    Ok(Event::flush(0)),
+                ])
+                .boxed(),
+            ),
+        )
+        .map(Result::unwrap)
+        .collect();
+
+        assert_eq!(structured_data(events), Some(json!({ "title": "x" })));
     }
 
     /// Strict mode would close `meta` and leave the model only `{}` for it.
@@ -280,22 +322,26 @@ mod structured_output {
     }
 
     /// Strict mode accepts `anyOf` but not `oneOf`.
-    /// An integer matches both branches, so `oneOf` rejects it and `anyOf`
-    /// would not: the two are not interchangeable.
+    /// An integer matches both branches, so `anyOf` also accepts what `oneOf`
+    /// rejects; the answer stays strict, and the hint carries the rule.
     #[test]
-    fn an_overlapping_one_of_sends_the_schema_unstrict() {
-        let schema = json!({
+    fn an_overlapping_one_of_is_sent_as_any_of_with_a_hint() {
+        let format = format_for(json!({
             "type": "object",
             "properties": {
                 "price": { "oneOf": [{ "type": "number" }, { "type": "integer" }] }
             },
             "required": ["price"]
-        });
+        }));
 
-        let format = format_for(schema.clone());
-
-        assert_eq!(format["strict"], json!(false));
-        assert_eq!(format["schema"], schema);
+        assert_eq!(format["strict"], json!(true));
+        assert_eq!(
+            format["schema"]["properties"]["price"],
+            json!({
+                "anyOf": [{ "type": "number" }, { "type": "integer" }],
+                "description": "Exactly one of the `anyOf` alternatives must match."
+            })
+        );
     }
 
     /// No value is both a string and a number, so `anyOf` accepts the same
@@ -348,7 +394,7 @@ mod structured_output {
 mod make_schema_nullable {
     use serde_json::json;
 
-    use super::super::strict::make_schema_nullable;
+    use crate::schema::strict::make_schema_nullable;
 
     #[test]
     fn primitive_string_extends_type_array() {
@@ -471,27 +517,39 @@ mod make_schema_nullable {
     }
 }
 
-mod parameters_with_strict_mode {
-    use serde_json::json;
+mod parameters_with_decoding {
+    use serde_json::{Map, Value, json};
 
-    use super::super::strict::parameters_with_strict_mode;
+    use crate::{
+        provider::openai::JSON_SCHEMA_DIALECT,
+        schema::{Hints, SchemaSurface, adapt},
+    };
+
+    /// The parameters schema a tool sends in strict mode.
+    fn parameters_with_decoding(parameters: &Value) -> Map<String, Value> {
+        let adapted = adapt(
+            parameters,
+            JSON_SCHEMA_DIALECT,
+            SchemaSurface::Tool,
+            Hints::Full,
+        );
+        assert!(adapted.strict);
+        adapted.schema
+    }
 
     /// Regression for the `crate_search_items.kinds` schema rejected by
     /// OpenAI's strict validator with "array schema missing items" when the
     /// parameter is encoded as `{type: ["array", "null"], items: ...}`.
     #[test]
     fn nullable_array_parameter_renders_as_anyof() {
-        let schema = parameters_with_strict_mode(
-            &json!({
-                "type": "object",
-                "properties": {
-                    "crate_name": { "type": "string" },
-                    "kinds": { "type": "array", "items": { "type": "string" } }
-                },
-                "required": ["crate_name"]
-            }),
-            true,
-        );
+        let schema = parameters_with_decoding(&json!({
+            "type": "object",
+            "properties": {
+                "crate_name": { "type": "string" },
+                "kinds": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["crate_name"]
+        }));
 
         let kinds = &schema["properties"]["kinds"];
         assert!(
@@ -511,14 +569,11 @@ mod parameters_with_strict_mode {
 
     #[test]
     fn nullable_primitive_parameter_keeps_type_array_form() {
-        let schema = parameters_with_strict_mode(
-            &json!({
-                "type": "object",
-                "properties": { "label": { "type": "string" } },
-                "required": []
-            }),
-            true,
-        );
+        let schema = parameters_with_decoding(&json!({
+            "type": "object",
+            "properties": { "label": { "type": "string" } },
+            "required": []
+        }));
 
         assert_eq!(
             schema["properties"]["label"]["type"],
@@ -528,16 +583,13 @@ mod parameters_with_strict_mode {
 
     #[test]
     fn required_array_parameter_is_not_wrapped() {
-        let schema = parameters_with_strict_mode(
-            &json!({
-                "type": "object",
-                "properties": {
-                    "paths": { "type": "array", "items": { "type": "string" } }
-                },
-                "required": ["paths"]
-            }),
-            true,
-        );
+        let schema = parameters_with_decoding(&json!({
+            "type": "object",
+            "properties": {
+                "paths": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["paths"]
+        }));
 
         let paths = &schema["properties"]["paths"];
         assert_eq!(paths["type"], json!("array"));
@@ -547,20 +599,17 @@ mod parameters_with_strict_mode {
 
     #[test]
     fn array_enum_keeps_complete_array_values() {
-        let schema = parameters_with_strict_mode(
-            &json!({
-                "type": "object",
-                "properties": {
-                    "tags": {
-                        "type": "array",
-                        "enum": [["projects/jp"], ["task", "idea"]],
-                        "items": { "type": "string" }
-                    }
-                },
-                "required": ["tags"]
-            }),
-            true,
-        );
+        let schema = parameters_with_decoding(&json!({
+            "type": "object",
+            "properties": {
+                "tags": {
+                    "type": "array",
+                    "enum": [["projects/jp"], ["task", "idea"]],
+                    "items": { "type": "string" }
+                }
+            },
+            "required": ["tags"]
+        }));
 
         assert_eq!(
             schema["properties"]["tags"],
@@ -576,20 +625,17 @@ mod parameters_with_strict_mode {
     /// the API intact.
     #[test]
     fn references_and_definitions_are_preserved() {
-        let schema = parameters_with_strict_mode(
-            &json!({
-                "type": "object",
-                "properties": { "kinds": {
-                    "type": "array",
-                    "items": { "$ref": "#/$defs/EntryType" }
-                } },
-                "required": ["kinds"],
-                "$defs": {
-                    "EntryType": { "type": "string", "enum": ["Enum", "Method"] }
-                }
-            }),
-            true,
-        );
+        let schema = parameters_with_decoding(&json!({
+            "type": "object",
+            "properties": { "kinds": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/EntryType" }
+            } },
+            "required": ["kinds"],
+            "$defs": {
+                "EntryType": { "type": "string", "enum": ["Enum", "Method"] }
+            }
+        }));
 
         assert_eq!(
             schema["properties"]["kinds"]["items"],
@@ -606,17 +652,42 @@ mod convert_tools {
     use jp_tool::{ToolDefinition, ToolDocs};
     use serde_json::json;
 
-    use super::super::convert_tools;
+    use super::super::{JSON_SCHEMA_DIALECT, convert_tools};
 
     /// One converted tool, as it goes on the wire.
     fn converted(parameters: serde_json::Value) -> serde_json::Value {
-        let (tools, _) = convert_tools(vec![ToolDefinition {
-            name: "store".to_owned(),
-            docs: ToolDocs::default(),
-            parameters,
-        }]);
+        let dialect = JSON_SCHEMA_DIALECT;
+        let (tools, _) = convert_tools(
+            vec![ToolDefinition {
+                name: "store".to_owned(),
+                docs: ToolDocs::default(),
+                parameters,
+            }],
+            dialect,
+        );
 
         serde_json::to_value(tools.first().expect("one tool")).expect("serializable tool")
+    }
+
+    /// A constraint OpenAI's strict subset lacks goes as a hint, and a tool's
+    /// long one is named without its value.
+    #[test]
+    fn a_long_tool_hint_is_named_without_its_value() {
+        let tool = converted(json!({
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string",
+                    "not": { "enum": ["reserved-key-one", "reserved-key-two", "reserved-key-three", "reserved-key-four", "reserved-key-five"] }
+                }
+            },
+            "required": ["key"]
+        }));
+
+        assert_eq!(
+            tool["parameters"]["properties"]["key"]["description"],
+            json!("{not}")
+        );
     }
 
     /// OpenAI's strict subset requires a type on every property, and a
@@ -845,23 +916,31 @@ mod convert_tools {
     }
 
     /// An integer matches both branches, so `anyOf` would accept a value
-    /// `oneOf` rejects.
+    /// `oneOf` rejects; the tool stays strict, and the hint carries the rule.
     #[test]
-    fn an_overlapping_one_of_drops_strict_mode() {
-        let price = json!({ "oneOf": [{ "type": "number" }, { "type": "integer" }] });
+    fn an_overlapping_one_of_stays_strict_with_a_hint() {
         let tool = converted(json!({
             "type": "object",
-            "properties": { "price": price }
+            "properties": {
+                "price": { "oneOf": [{ "type": "number" }, { "type": "integer" }] }
+            },
+            "required": ["price"]
         }));
 
-        assert_eq!(tool["strict"], json!(false));
-        assert_eq!(tool["parameters"]["properties"]["price"], price);
+        assert_eq!(tool["strict"], json!(true));
+        assert_eq!(
+            tool["parameters"]["properties"]["price"],
+            json!({
+                "anyOf": [{ "type": "number" }, { "type": "integer" }],
+                "description": "Exactly one of the `anyOf` alternatives must match."
+            })
+        );
     }
 
-    /// Strict mode would require the object branch's `note` and stand `null` in
-    /// for omitting it, which nothing decodes inside a union.
+    /// One value can match two object schemas, so a `oneOf` with an object
+    /// branch carries the hint too, and its object is closed like any other.
     #[test]
-    fn a_one_of_with_an_object_branch_drops_strict_mode() {
+    fn a_one_of_with_an_object_branch_stays_strict_with_a_hint() {
         let tool = converted(json!({
             "type": "object",
             "properties": {
@@ -871,10 +950,26 @@ mod convert_tools {
                         { "type": "object", "properties": { "note": { "type": "string" } } }
                     ]
                 }
-            }
+            },
+            "required": ["price"]
         }));
 
-        assert_eq!(tool["strict"], json!(false));
+        assert_eq!(tool["strict"], json!(true));
+        assert_eq!(
+            tool["parameters"]["properties"]["price"],
+            json!({
+                "anyOf": [
+                    { "type": "number" },
+                    {
+                        "type": "object",
+                        "properties": { "note": { "type": ["string", "null"] } },
+                        "required": ["note"],
+                        "additionalProperties": false
+                    }
+                ],
+                "description": "Exactly one of the `anyOf` alternatives must match."
+            })
+        );
     }
 
     /// Merging the `allOf` lifts its `oneOf` to the root, where strict mode
@@ -912,8 +1007,10 @@ mod convert_tools {
         );
     }
 
+    /// A conditional only narrows what its node accepts, so it goes as a hint
+    /// and the tool stays strict; validation enforces it.
     #[test]
-    fn a_conditional_in_a_definition_drops_strict_mode() {
+    fn a_conditional_in_a_definition_becomes_a_hint() {
         let tool = converted(json!({
             "type": "object",
             "properties": { "id": { "$ref": "#/$defs/Id" } },
@@ -926,12 +1023,20 @@ mod convert_tools {
             }
         }));
 
-        assert_eq!(tool["strict"], json!(false));
+        assert_eq!(tool["strict"], json!(true));
+        assert_eq!(
+            tool["parameters"]["$defs"]["Id"],
+            json!({
+                "type": "string",
+                "description": "{if: {\"minLength\":3}, then: {\"pattern\":\"^x\"}}"
+            })
+        );
     }
 
-    /// Merging the `allOf` would carry the `not` into the holder.
+    /// Merging the `allOf` carries the `not` into the holder, where it goes as
+    /// a hint.
     #[test]
-    fn a_not_inside_an_all_of_entry_drops_strict_mode() {
+    fn a_not_inside_an_all_of_entry_becomes_a_hint() {
         let tool = converted(json!({
             "type": "object",
             "properties": { "id": { "type": "string" } },
@@ -942,7 +1047,11 @@ mod convert_tools {
             }]
         }));
 
-        assert_eq!(tool["strict"], json!(false));
+        assert_eq!(tool["strict"], json!(true));
+        assert_eq!(
+            tool["parameters"]["description"],
+            json!("{not: {\"required\":[\"id\"]}}")
+        );
     }
 
     /// The rejected keywords only count where a schema keyword can be, not as
@@ -1020,12 +1129,15 @@ mod convert_tools {
 mod ensure_strict_schema {
     use serde_json::{Value, json};
 
-    use super::super::strict::ensure_strict_schema;
+    use crate::{
+        provider::openai::json_schema::STRICT_SUBSET,
+        schema::{Hints, strict::ensure_strict_schema},
+    };
 
     /// Helper to call `ensure_strict_schema` on a JSON value and return it.
     /// Lets test fixtures stay in their natural `json!({...})` form.
     fn run(mut schema: Value) -> Value {
-        ensure_strict_schema(&mut schema);
+        ensure_strict_schema(&mut schema, &STRICT_SUBSET, Hints::Full);
         schema
     }
 
@@ -1039,7 +1151,7 @@ mod ensure_strict_schema {
             }
         });
 
-        ensure_strict_schema(&mut schema);
+        ensure_strict_schema(&mut schema, &STRICT_SUBSET, Hints::Full);
 
         assert_eq!(schema["additionalProperties"], json!(false));
         assert_eq!(schema["required"], json!(["name", "age"]));
@@ -1066,7 +1178,7 @@ mod ensure_strict_schema {
             "required": ["old", "new"]
         });
 
-        ensure_strict_schema(&mut schema);
+        ensure_strict_schema(&mut schema, &STRICT_SUBSET, Hints::Full);
 
         assert_eq!(schema["required"], json!(["old", "new", "paths"]));
         // old and new were already required, types unchanged.
@@ -1106,7 +1218,7 @@ mod ensure_strict_schema {
             "required": ["id"]
         });
 
-        ensure_strict_schema(&mut schema);
+        ensure_strict_schema(&mut schema, &STRICT_SUBSET, Hints::Full);
 
         let meta = &schema["properties"]["meta"];
         let variants = meta["anyOf"].as_array().expect("anyOf array");
@@ -1144,7 +1256,7 @@ mod ensure_strict_schema {
             "required": ["inner"]
         });
 
-        ensure_strict_schema(&mut schema);
+        ensure_strict_schema(&mut schema, &STRICT_SUBSET, Hints::Full);
 
         let inner = &schema["properties"]["inner"];
         assert_eq!(inner["additionalProperties"], json!(false));
@@ -1164,7 +1276,7 @@ mod ensure_strict_schema {
             }
         });
 
-        ensure_strict_schema(&mut schema);
+        ensure_strict_schema(&mut schema, &STRICT_SUBSET, Hints::Full);
 
         // Should not add a second "null".
         assert_eq!(
@@ -1187,7 +1299,7 @@ mod ensure_strict_schema {
             }
         });
 
-        ensure_strict_schema(&mut schema);
+        ensure_strict_schema(&mut schema, &STRICT_SUBSET, Hints::Full);
 
         let items = &schema["items"];
         assert_eq!(items["required"], json!(["a", "b"]));
@@ -1206,7 +1318,7 @@ mod ensure_strict_schema {
             "required": ["x", "y"]
         });
 
-        ensure_strict_schema(&mut schema);
+        ensure_strict_schema(&mut schema, &STRICT_SUBSET, Hints::Full);
 
         assert_eq!(schema["required"], json!(["x", "y"]));
         // Both were already required, types stay as-is.
@@ -1296,6 +1408,8 @@ mod ensure_strict_schema {
         assert_eq!(step_def["required"], json!(["explanation"]));
     }
 
+    /// `step` is required so it is not wrapped with `null`, which
+    /// `an_optional_reference_is_sent_nullable` covers.
     #[test]
     fn standalone_ref_kept_as_is() {
         let out = run(json!({
@@ -1303,6 +1417,7 @@ mod ensure_strict_schema {
             "properties": {
                 "step": { "$ref": "#/$defs/Step" }
             },
+            "required": ["step"],
             "$defs": {
                 "Step": {
                     "type": "object",
@@ -1561,7 +1676,7 @@ mod ensure_strict_schema {
     #[test]
     fn title_schema_gets_strict_treatment() {
         let mut input = Value::Object(crate::title::title_schema(3));
-        ensure_strict_schema(&mut input);
+        ensure_strict_schema(&mut input, &STRICT_SUBSET, Hints::Full);
 
         assert_eq!(input["additionalProperties"], json!(false));
         assert_eq!(input["required"], json!(["titles"]));

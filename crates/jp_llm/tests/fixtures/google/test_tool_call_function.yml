@@ -28,7 +28,7 @@ when:
                 "properties": {
                   "foo": {
                     "type": "string",
-                    "default": "foo"
+                    "description": "{default: \"foo\"}"
                   },
                   "bar": {
                     "type": [

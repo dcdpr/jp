@@ -347,79 +347,26 @@ The schema on historical requests is preserved for replay and auditing only.
 
 ### Native Structured Output Mapping
 
-Each provider maps the schema to its native API:
+Every provider builds the schema it sends with `jp_llm::schema::adapt`, given
+the `JsonSchemaDialect` it declares for the model: what its strict mode accepts
+(a keyword allowlist, whether every property must be required, whether a `$ref`
+must stand alone), whether references are inlined, and the rewrites it needs,
+such as Gemini's `const` as a one-value `enum` and `propertyOrdering`.
+`adapt` returns the schema, whether to send it strict, and the `SchemaDecoding`
+plan that turns the response back into what the source schema expects.
 
-**Anthropic:**
+| Provider           | Field                            | Strict                                                                              |
+| ------------------ | -------------------------------- | ----------------------------------------------------------------------------------- |
+| Anthropic          | `output_config.format`           | Its strict subset; a schema it cannot hold is refused, as there is no unstrict mode |
+| OpenAI, OpenRouter | `text.format`, `response_format` | OpenAI's strict subset, or unstrict as declared                                     |
+| Cerebras           | `response_format`                | Its strict subset, or unstrict as declared                                          |
+| Google             | `responseJsonSchema`             | Compiled into a grammar within its keyword list                                     |
+| Llamacpp, vLLM     | `response_format`                | Compiled into a grammar within the server's keyword list                            |
+| Ollama             | `format`                         | Compiled with llama.cpp's converter, within its keyword list                        |
 
-```rust
-if let Some(schema) = structured_schema {
-    builder.output_config(OutputConfig {
-        effort: existing_effort,
-        format: Some(JsonOutputFormat::JsonSchema { schema }),
-    });
-}
-```
-
-Note: `OutputConfig` in `async_anthropic::types` has been extended with a
-`format` field:
-
-```rust
-pub struct OutputConfig {
-    pub effort: Option<Effort>,
-    pub format: Option<JsonOutputFormat>,
-}
-
-pub enum JsonOutputFormat {
-    JsonSchema { schema: Map<String, Value> },
-}
-```
-
-When both `effort` (from reasoning config) and `format` (from structured
-request) are needed, they coexist on the same `OutputConfig`.
-The current code that sets `effort` must be updated to merge with `format`
-rather than replacing the entire `OutputConfig`.
-
-**OpenAI:**
-
-```rust
-if let Some(schema) = structured_schema {
-    request.response_format = Some(ResponseFormat::JsonSchema {
-        json_schema: JsonSchemaFormat {
-            name: "structured_output".to_owned(),
-            schema: Value::Object(schema),
-            strict: Some(true),
-        },
-    });
-}
-```
-
-**Google:**
-
-```rust
-if let Some(schema) = structured_schema {
-    request.generation_config.response_mime_type =
-        Some("application/json".to_owned());
-    request.generation_config.response_schema =
-        Some(Value::Object(schema));
-}
-```
-
-**Ollama:**
-
-```rust
-if let Some(schema) = structured_schema {
-    request.format = Some(Value::Object(schema));
-}
-```
-
-**OpenRouter:**
-
-OpenRouter passes through to the underlying provider.
-Set the OpenAI-style `response_format` field, which OpenRouter forwards.
-
-**Llamacpp:**
-
-Uses the OpenAI-compatible `response_format` field.
+A keyword the dialect does not list moves into its node's description as
+`{keyword: value}`, in full: the schema is sent once per request, and the model
+cannot look it up while answering.
 
 ### Event Conversion
 
@@ -564,17 +511,21 @@ buffer, it is ignored with a warning.
 
 ### Flush Behavior
 
-On flush, the accumulated string is parsed into a `Value`:
+On flush, the accumulated string is parsed into a `Value` and decoded with the
+`SchemaDecoding` the provider attached to the chunks:
 
 ```rust
-IndexBuffer::Structured { content } => {
-    let data = serde_json::from_str::<Value>(&content).unwrap_or_else(|e| {
-        warn!("Failed to parse structured response JSON: {e}");
-        Value::String(content)
-    });
-    ConversationEvent::now(ChatResponse::Structured { data })
+IndexBuffer::Structured { content, decoding } => {
+    ConversationEvent::now(ChatResponse::Structured {
+        data: structured_data_of(content, decoding.as_deref()),
+    })
 }
 ```
+
+Decoding removes each `null` that a strict encoding uses to mark an optional
+property the model left out, so the stored answer matches the user's schema.
+A `null` the source schema accepts, or one in a union whose branches read it
+differently, is kept.
 
 `handle_flush` merges the metadata from the parts and the flush onto the event
 and returns `Ok(Some(event))` (the `Err` variant of `handle_flush` only occurs
@@ -688,6 +639,9 @@ conversation's last turn, or a `StructuredDataError`:
 - `NotJson`: the response failed to parse and was recorded as its raw text in a
   JSON string, while the schema's root `type` rules a string out.
   This is usually a response cut off at the output token limit.
+- `Invalid`: the response breaks the schema; the error names every place it
+  does.
+  The response stays in the conversation.
 
 <!-- end list -->
 
@@ -1004,27 +958,22 @@ Rate limits, timeouts, and transient errors are retried automatically.
 
 ### Schema Compliance
 
-With native structured output APIs, the provider **guarantees** the response
-conforms to the schema.
-No client-side validation or retry is needed for providers with native support.
+A provider enforces a schema only as far as its strict mode reaches.
+`jp_llm::schema::adapt` sends what the provider cannot enforce as hints in the
+schema's descriptions (see [Native Structured Output
+Mapping](#native-structured-output-mapping)), so a response can still break the
+schema the user gave: an overlapping `oneOf` sent as `anyOf`, a `pattern` the
+provider skips, or a schema sent unstrict.
 
-If a provider does not support native structured output (detected by absence of
-the feature in `ModelDetails`), the request should fail with a clear error
-rather than silently falling back to the tool-call workaround:
+`turn_structured_data` therefore checks the decoded response against the source
+schema with `jp_tool::violation::violations`, and refuses one that breaks it
+(see [Post-Turn Extraction](#post-turn-extraction)).
+`format` is read as an annotation, as JSON Schema 2020-12 defines it.
+A schema the checker cannot compile, such as one with a `$ref` into another
+document, is not checked.
 
-```rust
-if structured_schema.is_some()
-    && !model.features.contains(&"structured-outputs")
-{
-    return Err(Error::StructuredOutputNotSupported {
-        model: model.id.to_string(),
-    });
-}
-```
-
-This is a deliberate design choice.
-The tool-call fallback is removed entirely.
-Providers that lack native support can add it over time.
+Tool call arguments get the same check against the tool's own schema in
+`jp_mcp`'s execution service, before the call runs.
 
 ### JSON Parse Failure
 

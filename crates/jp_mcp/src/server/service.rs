@@ -32,10 +32,12 @@ use jp_tool::{
     ToolDefinition, ToolResult,
     definition::{apply_parameter_defaults, validate_tool_arguments},
     schema::Node,
+    violation::{Violations, violations},
 };
 use serde_json::{Map, Value};
 use tokio::sync::{Notify, broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
+use tracing::warn;
 
 use super::{
     Answers, CommandPlugins, CommandResult, Execution, ExecutionOutcome, InvocationContext,
@@ -346,9 +348,9 @@ pub enum ServiceError {
     /// The Host returned data outside the tool's requested answer shape.
     #[error("Invalid answer for tool question `{0}`")]
     InvalidAnswer(QuestionId),
-    /// An argument violates the schema's type or enumeration.
-    #[error("Invalid tool argument at `{path}`: value violates its type or enum")]
-    InvalidArgument { path: String },
+    /// The arguments break the tool's parameters schema.
+    #[error("Invalid tool arguments:\n{0}")]
+    InvalidArguments(Violations),
     /// A configured name cannot select multiple tool implementations.
     #[error("Duplicate tool configured: {0}")]
     DuplicateTool(String),
@@ -898,6 +900,12 @@ async fn ask<T>(
 }
 
 /// Coerce, default, and validate `arguments` against the tool's own schema.
+///
+/// Missing and unknown arguments are reported first, as their names are the
+/// likeliest mistake; arguments that have the right names are then checked
+/// against the whole schema, and every place they break it is reported at once.
+/// A schema that cannot be compiled, such as one with a `$ref` into another
+/// document, is not checked beyond the names.
 pub(super) fn validate_arguments(
     definition: &ToolDefinition,
     arguments: &mut Map<String, Value>,
@@ -905,31 +913,16 @@ pub(super) fn validate_arguments(
     definition.coerce_arguments(arguments);
     apply_parameter_defaults(arguments, &definition.parameters);
     validate_tool_arguments(arguments, &definition.parameters)?;
-    for (name, node) in Node::root(&definition.parameters).properties() {
-        if let Some(value) = arguments.get(&name) {
-            validate_value(&name, value, &node)?;
-        }
-    }
-    Ok(())
-}
 
-fn validate_value(path: &str, value: &Value, node: &Node<'_>) -> Result<(), ServiceError> {
-    if !node.permits(value) {
-        return Err(ServiceError::InvalidArgument { path: path.into() });
-    }
-    if let Some(object) = value.as_object() {
-        for (name, child) in node.properties() {
-            if let Some(value) = object.get(&name) {
-                validate_value(&format!("{path}.{name}"), value, &child)?;
-            }
+    let value = Value::Object(arguments.clone());
+    match violations(&definition.parameters, &value) {
+        Ok(found) if found.is_empty() => Ok(()),
+        Ok(found) => Err(ServiceError::InvalidArguments(Violations(found))),
+        Err(error) => {
+            warn!(tool = definition.name, %error, "Skipping argument validation.");
+            Ok(())
         }
     }
-    if let (Some(values), Some(items)) = (value.as_array(), node.items()) {
-        for (index, value) in values.iter().enumerate() {
-            validate_value(&format!("{path}[{index}]"), value, &items)?;
-        }
-    }
-    Ok(())
 }
 
 async fn run_call(

@@ -47,7 +47,7 @@ use serde_json::{Map, Value};
 use tracing::warn;
 
 use crate::{
-    decoding::ArgumentDecoding,
+    decoding::SchemaDecoding,
     event::{Event, EventPart, ToolCallPart},
 };
 
@@ -88,6 +88,24 @@ pub fn structured_data(events: Vec<Event>) -> Option<Value> {
         .into_iter()
         .filter_map(ConversationEvent::into_chat_response)
         .find_map(ChatResponse::into_structured_data)
+}
+
+/// Parse the JSON of a structured response, and decode it with `decoding`.
+///
+/// JSON that does not parse is kept as the string it arrived as.
+fn structured_data_of(content: String, decoding: Option<&SchemaDecoding>) -> Value {
+    match serde_json::from_str::<Value>(&content) {
+        Ok(mut data) => {
+            if let Some(decoding) = decoding {
+                decoding.apply(&mut data);
+            }
+            data
+        }
+        Err(e) => {
+            warn!("Failed to parse structured response JSON: {e}");
+            Value::String(content)
+        }
+    }
 }
 
 /// A flushed tool call whose arguments are not a JSON object.
@@ -241,15 +259,37 @@ impl EventBuilder {
                     e.insert(buffer);
                 }
             },
-            EventPart::Structured(chunk) => match self.buffers.entry(index) {
-                Entry::Occupied(mut e) => match e.get_mut().as_structured_mut() {
-                    Some(content) => content.push_str(&chunk),
-                    None => warn_mismatch(e.get(), "Structured"),
-                },
-                Entry::Vacant(e) => {
-                    e.insert(IndexBuffer::Structured { content: chunk });
+            EventPart::Structured { json, decoding } => self.push_structured(index, json, decoding),
+        }
+    }
+
+    /// Append a chunk of structured response JSON to the buffer for `index`,
+    /// keeping the first decoding a chunk carries.
+    fn push_structured(
+        &mut self,
+        index: usize,
+        json: String,
+        decoding: Option<Arc<SchemaDecoding>>,
+    ) {
+        match self.buffers.entry(index) {
+            Entry::Occupied(mut e) => match e.get_mut() {
+                IndexBuffer::Structured {
+                    content,
+                    decoding: buffered,
+                } => {
+                    content.push_str(&json);
+                    if buffered.is_none() {
+                        *buffered = decoding;
+                    }
                 }
+                other => warn_mismatch(other, "Structured"),
             },
+            Entry::Vacant(e) => {
+                e.insert(IndexBuffer::Structured {
+                    content: json,
+                    decoding,
+                });
+            }
         }
     }
 
@@ -305,7 +345,7 @@ impl EventBuilder {
                     }
                 };
                 if let Some(decoding) = decoding {
-                    decoding.apply(&mut arguments);
+                    decoding.apply_object(&mut arguments);
                 }
                 ConversationEvent::now(ToolCallRequest {
                     id,
@@ -313,12 +353,10 @@ impl EventBuilder {
                     arguments,
                 })
             }
-            IndexBuffer::Structured { content } => {
-                let data = serde_json::from_str::<Value>(&content).unwrap_or_else(|e| {
-                    warn!("Failed to parse structured response JSON: {e}");
-                    Value::String(content)
-                });
-                ConversationEvent::now(ChatResponse::Structured { data })
+            IndexBuffer::Structured { content, decoding } => {
+                ConversationEvent::now(ChatResponse::Structured {
+                    data: structured_data_of(content, decoding.as_deref()),
+                })
             }
         };
 
@@ -447,16 +485,18 @@ enum IndexBuffer {
         /// Raw JSON arguments accumulated from chunks.
         arguments_json: String,
         /// Decoding chosen by the first non-empty tool name.
-        decoding: Option<Arc<ArgumentDecoding>>,
+        decoding: Option<Arc<SchemaDecoding>>,
     },
     /// Accumulates streamed JSON chunks for a structured response.
     ///
     /// During streaming, providers emit `EventPart::Structured` chunks.
-    /// On flush, the concatenated string is parsed into a `Value`.
+    /// On flush, the concatenated string is parsed into a `Value` and decoded.
     /// If parsing fails, the raw string is preserved.
     Structured {
         /// The JSON string accumulated so far.
         content: String,
+        /// Decoding carried by the first chunk that had one.
+        decoding: Option<Arc<SchemaDecoding>>,
     },
 }
 
@@ -509,14 +549,6 @@ impl IndexBuffer {
     const fn as_message_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::Message { content } => Some(content),
-            _ => None,
-        }
-    }
-
-    /// Returns a mutable reference to the structured buffer content, if any.
-    const fn as_structured_mut(&mut self) -> Option<&mut String> {
-        match self {
-            Self::Structured { content } => Some(content),
             _ => None,
         }
     }

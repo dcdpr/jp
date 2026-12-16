@@ -32,17 +32,15 @@ use jp_tool::ToolDefinition;
 use reqwest::RequestBuilder;
 use reqwest_eventsource::{Event as SseEvent, EventSource, retry::Never};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tracing::{debug, trace, warn};
 
-use super::{
-    EventStream,
-    openai::strict::{fits_strict_subset, parameters_with_decoding},
-};
+use super::{EventStream, openai};
 use crate::{
-    decoding::ArgumentDecoders,
+    decoding::SchemaDecoders,
     error::{Error, StreamError},
     event::{Event, FinishReason},
+    schema::{Hints, JsonSchemaDialect, SchemaSurface, adapt},
     stream::aggregator::reasoning::ReasoningExtractor,
 };
 
@@ -257,6 +255,33 @@ pub(crate) fn convert_events(events: ConversationStream) -> Vec<Value> {
     merge_consecutive_assistant_messages(messages)
 }
 
+/// What a server speaking the OpenAI-compatible API accepts for tools.
+///
+/// A tool schema follows OpenAI's strict subset: a server that compiles it into
+/// a grammar honors a closed object literally, so a schema outside the subset
+/// goes unstrict rather than losing its open objects.
+pub(crate) const TOOL_DIALECT: JsonSchemaDialect = openai::JSON_SCHEMA_DIALECT;
+
+/// The `response_format` asking for a structured answer matching `schema`, in
+/// the server's `dialect`.
+pub(crate) fn response_format(dialect: JsonSchemaDialect, schema: Map<String, Value>) -> Value {
+    let adapted = adapt(
+        &Value::Object(schema),
+        dialect,
+        SchemaSurface::Output,
+        Hints::Full,
+    );
+
+    json!({
+        "type": "json_schema",
+        "json_schema": {
+            "name": "structured_output",
+            "schema": adapted.schema,
+            "strict": adapted.strict,
+        },
+    })
+}
+
 /// Convert tool definitions to the OpenAI-compatible JSON format.
 ///
 /// If [`ToolChoice::Function`] is set, only include the named tool. llama.cpp
@@ -266,8 +291,9 @@ pub(crate) fn convert_events(events: ConversationStream) -> Vec<Value> {
 pub(crate) fn convert_tools(
     tools: Vec<ToolDefinition>,
     tool_choice: &ToolChoice,
-) -> (Vec<Value>, ArgumentDecoders) {
-    let mut decoders = ArgumentDecoders::default();
+    dialect: JsonSchemaDialect,
+) -> (Vec<Value>, SchemaDecoders) {
+    let mut decoders = SchemaDecoders::default();
     let tools = tools
         .into_iter()
         .filter(|tool| match tool_choice {
@@ -275,19 +301,20 @@ pub(crate) fn convert_tools(
             _ => true,
         })
         .map(|tool| {
-            // A server that compiles the schema into a grammar honors a closed
-            // object literally, so a schema outside the strict subset goes
-            // unstrict rather than losing its open objects.
-            let strict = fits_strict_subset(&tool.parameters);
-            let (parameters, decoding) = parameters_with_decoding(&tool.parameters, strict);
-            decoders.insert(&tool.name, decoding);
+            let adapted = adapt(
+                &tool.parameters,
+                dialect,
+                SchemaSurface::Tool,
+                Hints::Capped,
+            );
+            decoders.insert(&tool.name, adapted.decoding);
             json!({
                 "type": "function",
                 "function": {
                     "name": tool.name,
                     "description": tool.docs.schema_description().unwrap_or_default(),
-                    "parameters": parameters,
-                    "strict": strict,
+                    "parameters": adapted.schema,
+                    "strict": adapted.strict,
                 },
             })
         })

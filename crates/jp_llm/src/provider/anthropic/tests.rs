@@ -4223,14 +4223,15 @@ fn test_create_request_drops_trailing_redacted_thinking() {
     ));
 }
 
-mod strict_tools {
+/// Tools go unstrict: a request takes at most 20 strict tools, which a typical
+/// tool catalogue exceeds.
+mod tools {
     use jp_tool::{ToolDefinition, ToolDocs};
     use serde_json::{Value, json};
 
     use super::convert_tools;
 
-    /// One tool converted with strict tool use available, as it goes on the
-    /// wire.
+    /// One converted tool, as it goes on the wire.
     fn converted(parameters: Value) -> Value {
         let tools = convert_tools(
             vec![ToolDefinition {
@@ -4238,7 +4239,6 @@ mod strict_tools {
                 docs: ToolDocs::default(),
                 parameters,
             }],
-            true,
             None,
             &mut 0,
         );
@@ -4246,8 +4246,6 @@ mod strict_tools {
         serde_json::to_value(tools.first().expect("one tool")).expect("serializable tool")
     }
 
-    /// Strict tool use requires `additionalProperties: false` on every object,
-    /// which would leave the model only `{}` for `body`.
     #[test]
     fn a_free_form_object_parameter_is_sent_unstrict() {
         let parameters = json!({
@@ -4265,8 +4263,6 @@ mod strict_tools {
         assert_eq!(tool["input_schema"], parameters);
     }
 
-    /// Strict mode would overwrite `additionalProperties` and drop the extra
-    /// keys a map type admits.
     #[test]
     fn a_map_type_parameter_is_sent_unstrict() {
         let parameters = json!({
@@ -4286,8 +4282,6 @@ mod strict_tools {
         assert_eq!(tool["input_schema"], parameters);
     }
 
-    /// Strict mode would overwrite the root's `additionalProperties` and drop
-    /// the dynamic keys the tool accepts.
     #[test]
     fn a_map_type_root_is_sent_unstrict() {
         let parameters = json!({
@@ -4303,23 +4297,17 @@ mod strict_tools {
     }
 
     #[test]
-    fn a_fixed_shape_stays_strict() {
-        let tool = converted(json!({
+    fn a_fixed_shape_is_sent_unstrict_as_declared() {
+        let parameters = json!({
             "type": "object",
-            "properties": { "url": { "type": "string" } },
+            "properties": { "url": { "type": "string", "minLength": 1 } },
             "required": ["url"]
-        }));
+        });
 
-        assert_eq!(tool["strict"], json!(true));
-        assert_eq!(
-            tool["input_schema"],
-            json!({
-                "type": "object",
-                "properties": { "url": { "type": "string" } },
-                "required": ["url"],
-                "additionalProperties": false
-            })
-        );
+        let tool = converted(parameters.clone());
+
+        assert_eq!(tool.get("strict"), None);
+        assert_eq!(tool["input_schema"], parameters);
     }
 }
 
@@ -4419,14 +4407,42 @@ fn structured_output_with_a_free_form_object_is_refused() {
     assert_eq!(
         error.to_string(),
         "The `anthropic` provider cannot constrain structured output to this schema: it contains \
-         an object with no declared properties, or one that allows additional properties"
+         an object with no declared properties, one that allows additional properties, or a union \
+         at its root"
     );
 }
 
+/// A union at the root of the answer has no strict form, and Anthropic has no
+/// unstrict mode for structured output.
+#[test]
+fn structured_output_with_a_root_union_is_refused() {
+    let schema = json!({
+        "type": "object",
+        "properties": { "id": { "type": "string" } },
+        "oneOf": [{ "required": ["id"] }, { "properties": { "id": { "type": "string" } } }]
+    });
+
+    let dialect = json_schema_dialect(SchemaSurface::Output);
+    assert!(!adapt(&schema, dialect, SchemaSurface::Output, Hints::Full).strict);
+}
+
+/// Structured output through Anthropic's strict subset.
 mod transform_schema {
     use serde_json::{Map, Value, json};
 
-    use super::transform_schema;
+    use super::{SchemaSurface, adapt, json_schema_dialect};
+    use crate::schema::Hints;
+
+    fn transform_schema(schema: Map<String, Value>) -> Map<String, Value> {
+        let dialect = json_schema_dialect(SchemaSurface::Output);
+        adapt(
+            &Value::Object(schema),
+            dialect,
+            SchemaSurface::Output,
+            Hints::Full,
+        )
+        .schema
+    }
 
     #[expect(clippy::needless_pass_by_value)]
     fn schema(v: Value) -> Map<String, Value> {
@@ -4448,16 +4464,19 @@ mod transform_schema {
         assert_eq!(out["properties"]["name"]["type"], "string");
     }
 
+    /// Closing an object that allows extra keys would reject answers the source
+    /// accepts, so the schema cannot go strict, and Anthropic has no other mode
+    /// for structured output.
     #[test]
-    fn object_drops_existing_additional_properties() {
-        let input = schema(json!({
+    fn an_object_allowing_additional_properties_cannot_go_strict() {
+        let input = json!({
             "type": "object",
-            "properties": {},
+            "properties": { "name": { "type": "string" } },
             "additionalProperties": true
-        }));
+        });
 
-        let out = transform_schema(input);
-        assert_eq!(out["additionalProperties"], json!(false));
+        let dialect = json_schema_dialect(SchemaSurface::Output);
+        assert!(!adapt(&input, dialect, SchemaSurface::Output, Hints::Full).strict);
     }
 
     #[test]
@@ -4575,8 +4594,7 @@ mod transform_schema {
             "$defs": {
                 "Address": {
                     "type": "object",
-                    "properties": { "city": { "type": "string" } },
-                    "additionalProperties": true
+                    "properties": { "city": { "type": "string" } }
                 }
             }
         }));
@@ -4605,8 +4623,7 @@ mod transform_schema {
             "definitions": {
                 "Address": {
                     "type": "object",
-                    "properties": { "city": { "type": "string" } },
-                    "additionalProperties": true
+                    "properties": { "city": { "type": "string" } }
                 }
             }
         }));
@@ -4737,8 +4754,7 @@ mod transform_schema {
             "$defs": {
                 "Address": {
                     "type": "object",
-                    "properties": { "city": { "type": "string" } },
-                    "additionalProperties": true
+                    "properties": { "city": { "type": "string" } }
                 }
             }
         }));
@@ -4749,20 +4765,52 @@ mod transform_schema {
     }
 
     #[test]
-    fn one_of_converted_to_any_of() {
+    fn a_disjoint_one_of_is_sent_as_any_of() {
         let input = schema(json!({
-            "oneOf": [
-                { "type": "string" },
-                { "type": "integer" }
-            ]
+            "type": "object",
+            "properties": {
+                "id": { "oneOf": [{ "type": "string" }, { "type": "integer" }] }
+            },
+            "required": ["id"]
         }));
 
         let out = transform_schema(input);
-        assert!(out.get("oneOf").is_none());
-        let any_of = out["anyOf"].as_array().unwrap();
-        assert_eq!(any_of.len(), 2);
-        assert_eq!(any_of[0]["type"], "string");
-        assert_eq!(any_of[1]["type"], "integer");
+
+        assert_eq!(
+            Value::Object(out),
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "anyOf": [{ "type": "string" }, { "type": "integer" }] }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+            })
+        );
+    }
+
+    /// Structured output has no unstrict mode, so an overlapping `oneOf` goes
+    /// as `anyOf` and says that only one branch may match; validation rejects
+    /// an answer matching both.
+    #[test]
+    fn an_overlapping_one_of_is_sent_as_any_of_with_a_hint() {
+        let input = schema(json!({
+            "type": "object",
+            "properties": {
+                "n": { "oneOf": [{ "type": "number" }, { "type": "integer" }] }
+            },
+            "required": ["n"]
+        }));
+
+        let out = transform_schema(input);
+
+        assert_eq!(
+            out["properties"]["n"],
+            json!({
+                "anyOf": [{ "type": "number" }, { "type": "integer" }],
+                "description": "Exactly one of the `anyOf` alternatives must match."
+            })
+        );
     }
 
     #[test]
@@ -4774,8 +4822,7 @@ mod transform_schema {
                     "type": "array",
                     "items": {
                         "type": "object",
-                        "properties": { "id": { "type": "integer", "minimum": 0 } },
-                        "additionalProperties": true
+                        "properties": { "id": { "type": "integer", "minimum": 0 } }
                     },
                     "maxItems": 10
                 }

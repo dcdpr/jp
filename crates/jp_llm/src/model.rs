@@ -96,12 +96,6 @@ impl ModelDetails {
         self.subscription.unwrap_or(false)
     }
 
-    /// Returns `true` if the model is known to support structured output.
-    #[must_use]
-    pub fn supports_structured_output(&self) -> bool {
-        self.structured_output.unwrap_or(false)
-    }
-
     /// Returns `true` if the model is known to support assistant prefill.
     ///
     /// Unknown support reads as `false`: injecting a synthetic continuation for

@@ -22,9 +22,8 @@ when:
               "type": "object",
               "properties": {
                 "ops": {
-                  "description": "The files to read, one element per file.",
+                  "description": "The files to read, one element per file.\n\n{minItems: 1}",
                   "type": "array",
-                  "minItems": 1,
                   "items": {
                     "type": "object",
                     "properties": {
@@ -48,7 +47,7 @@ when:
               "required": [
                 "ops"
               ],
-              "additionalProperties": false
+              "description": "{additionalProperties: false}"
             }
           }
         }

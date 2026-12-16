@@ -369,10 +369,20 @@ fn test_peek_partial_events_after_partial_flush() {
 fn test_accumulates_structured_chunks() {
     let mut builder = EventBuilder::new();
 
-    builder.handle_part(0, EventPart::Structured("{\"name".into()), Map::new());
     builder.handle_part(
         0,
-        EventPart::Structured("\": \"Alice\"}".into()),
+        EventPart::Structured {
+            json: "{\"name".into(),
+            decoding: None,
+        },
+        Map::new(),
+    );
+    builder.handle_part(
+        0,
+        EventPart::Structured {
+            json: "\": \"Alice\"}".into(),
+            decoding: None,
+        },
         Map::new(),
     );
     let event = builder.handle_flush(0, Map::new()).unwrap().unwrap();
@@ -385,7 +395,14 @@ fn test_accumulates_structured_chunks() {
 fn test_structured_malformed_json_falls_back_to_string() {
     let mut builder = EventBuilder::new();
 
-    builder.handle_part(0, EventPart::Structured("{\"truncated".into()), Map::new());
+    builder.handle_part(
+        0,
+        EventPart::Structured {
+            json: "{\"truncated".into(),
+            decoding: None,
+        },
+        Map::new(),
+    );
     let event = builder.handle_flush(0, Map::new()).unwrap().unwrap();
 
     let resp = event.as_chat_response().unwrap();
@@ -401,7 +418,10 @@ fn test_structured_preserves_metadata() {
 
     builder.handle_part(
         0,
-        EventPart::Structured("{}".into()),
+        EventPart::Structured {
+            json: "{}".into(),
+            decoding: None,
+        },
         Map::from_iter([("provider".to_owned(), json!("anthropic"))]),
     );
 
@@ -420,7 +440,14 @@ fn test_structured_preserves_metadata() {
 fn test_structured_not_included_in_peek_partial_events() {
     let mut builder = EventBuilder::new();
 
-    builder.handle_part(0, EventPart::Structured("{\"partial".into()), Map::new());
+    builder.handle_part(
+        0,
+        EventPart::Structured {
+            json: "{\"partial".into(),
+            decoding: None,
+        },
+        Map::new(),
+    );
 
     // Structured buffers are not a usable resume point.
     assert_eq!(builder.peek_partial_events(), [] as [ChatResponse; 0]);
@@ -643,7 +670,10 @@ fn test_structured_array_response() {
 
     builder.handle_part(
         0,
-        EventPart::Structured("[\"title one\",\"title two\"]".into()),
+        EventPart::Structured {
+            json: "[\"title one\",\"title two\"]".into(),
+            decoding: None,
+        },
         Map::new(),
     );
     let event = builder.handle_flush(0, Map::new()).unwrap().unwrap();

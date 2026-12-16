@@ -37,7 +37,7 @@ use jp_conversation::{
     event::{ChatResponse, ConversationEvent, EventKind},
 };
 use jp_credentials::CredentialStore;
-use jp_tool::{ToolDefinition, schema::has_unconstrained_node};
+use jp_tool::ToolDefinition;
 use serde_json::{Map, Value, json};
 use tokio::time::timeout;
 use tracing::{debug, info, trace, warn};
@@ -51,7 +51,7 @@ use super::{
     CONTINUE_MESSAGE, Provider,
     lookup::{self, MODEL_LOOKUP_TIMEOUT},
     notices::SeenNotices,
-    output_schema_is_open, trace_to_tmpfile,
+    trace_to_tmpfile,
 };
 use crate::{
     credential::Credential,
@@ -66,6 +66,10 @@ use crate::{
         catalog::{Catalog, Cataloged, Entry},
     },
     query::{ChatQuery, QueryContext, QueryStream, ToolExecution},
+    schema::{
+        Hints, JsonSchemaDialect, Keyword, SchemaSurface, StrictMode, StrictSubset, adapt,
+        is_primitive, is_primitive_list,
+    },
     stream::{EventStream, chain::find_merge_point, with_tool_call_keepalive},
 };
 
@@ -136,8 +140,8 @@ const REDACTED_THINKING_KEY: &str = "anthropic_redacted_thinking";
 const RETRYABLE_ANTHROPIC_ERROR_TYPES: &[&str] =
     &["rate_limit_error", "overloaded_error", "api_error"];
 
-/// Supported string `format` values for Anthropic structured output.
-const SUPPORTED_STRING_FORMATS: &[&str] = &[
+/// The string `format` values Anthropic's strict mode accepts.
+const STRICT_STRING_FORMATS: &[&str] = &[
     "date-time",
     "time",
     "date",
@@ -149,6 +153,56 @@ const SUPPORTED_STRING_FORMATS: &[&str] = &[
     "ipv6",
     "uuid",
 ];
+
+/// The JSON Schema subset Anthropic's strict mode accepts.
+///
+/// Properties may stay optional and a `$ref` may carry siblings.
+/// `pattern` is supported for simple expressions only, and a complex one gets
+/// the request rejected, so it goes as a hint, as Anthropic's SDK sends it.
+///
+/// See:
+/// <https://platform.claude.com/docs/en/build-with-claude/structured-outputs#json-schema-limitations>
+const STRICT_SUBSET: StrictSubset = StrictSubset {
+    keywords: &[
+        Keyword::any("type"),
+        Keyword::any("title"),
+        Keyword::any("default"),
+        Keyword::when("enum", is_primitive_list),
+        Keyword::when("const", is_primitive),
+        Keyword::any("anyOf"),
+        Keyword::any("allOf"),
+        Keyword::any("$ref"),
+        Keyword::any("$defs"),
+        Keyword::any("definitions"),
+        Keyword::any("properties"),
+        Keyword::any("required"),
+        Keyword::when("additionalProperties", |value| *value == Value::Bool(false)),
+        Keyword::any("items"),
+        Keyword::when("minItems", |value| value.as_u64().is_some_and(|n| n <= 1)),
+        Keyword::when("format", |value| {
+            value
+                .as_str()
+                .is_some_and(|format| STRICT_STRING_FORMATS.contains(&format))
+        }),
+    ],
+    all_required: false,
+    inline_ref_siblings: false,
+};
+
+/// What Anthropic's API accepts for `surface`.
+///
+/// Tools are sent unstrict, as declared: a request takes at most 20 strict
+/// tools, and few enough optional and union-typed parameters across them that a
+/// typical tool catalogue exceeds it.
+///
+/// See:
+/// <https://platform.claude.com/docs/en/build-with-claude/structured-outputs#explicit-limits>
+pub(super) const fn json_schema_dialect(surface: SchemaSurface) -> JsonSchemaDialect {
+    match surface {
+        SchemaSurface::Tool => JsonSchemaDialect::new(StrictMode::Unavailable),
+        SchemaSurface::Output => JsonSchemaDialect::new(StrictMode::Subset(&STRICT_SUBSET)),
+    }
+}
 
 /// Default minimum overlap for merge point detection during chaining.
 const CHAIN_MIN_OVERLAP: usize = 5;
@@ -1320,12 +1374,6 @@ impl BetaFeatures {
     fn context_editing(&self) -> bool {
         self.0.iter().any(|h| h == "context-editing-2025-06-27")
     }
-
-    /// See:
-    /// <https://platform.claude.com/docs/en/build-with-claude/structured-outputs>
-    fn structured_outputs(&self) -> bool {
-        self.0.iter().any(|h| h == "structured-outputs-2025-10-27")
-    }
 }
 
 /// The beta feature that admits `speed: "fast"`.
@@ -1446,19 +1494,25 @@ fn create_request(
 
     // Extract schema and config before into_parts() consumes the thread.
     //
-    // Anthropic has no unconstrained structured output mode, and its grammar
-    // requires every object closed, so an open object cannot be sent as
-    // declared.
+    // Anthropic has no unconstrained structured output mode, so a schema that
+    // cannot go strict, such as one with an open object, cannot be sent.
     let format = thread
         .events
         .schema()
         .map(|schema| {
-            if output_schema_is_open(&schema) {
+            let dialect = json_schema_dialect(SchemaSurface::Output);
+            let adapted = adapt(
+                &Value::Object(schema),
+                dialect,
+                SchemaSurface::Output,
+                Hints::Full,
+            );
+            if !adapted.strict {
                 return Err(Error::UnsupportedOutputSchema { provider: PROVIDER });
             }
 
             Ok(JsonOutputFormat::JsonSchema {
-                schema: transform_schema(schema),
+                schema: adapted.schema,
             })
         })
         .transpose()?;
@@ -1638,8 +1692,7 @@ fn create_request(
         })
         .collect();
 
-    let strict_tools = model.supports_structured_output() && beta.structured_outputs();
-    let tools = convert_tools(tools, strict_tools, cache, &mut cache_budget);
+    let tools = convert_tools(tools, cache, &mut cache_budget);
 
     // From testing, it seems that sending a single tool with the
     // "function" tool choice can result in incorrect API responses from
@@ -2498,161 +2551,6 @@ fn quota_reset_at(seconds: u64) -> Option<chrono::DateTime<chrono::Utc>> {
         .and_then(|secs| chrono::DateTime::from_timestamp(secs, 0))
 }
 
-/// Transform a JSON schema to conform to Anthropic's structured output
-/// constraints.
-///
-/// Anthropic's structured output supports a subset of JSON Schema.
-/// Unsupported properties are stripped and appended to the `description` field
-/// so the model can still see them as soft hints.
-///
-/// Mirrors the logic from Anthropic's Python SDK `transform_schema`.
-///
-/// See:
-/// <https://docs.claude.com/en/docs/build-with-claude/structured-outputs#json-schema-limitations>
-fn transform_schema(mut src: Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-
-    // Recursive Transformation Helpers
-    let transform_val = |v: Value| match v {
-        Value::Object(o) => Value::Object(transform_schema(o)),
-        other => other,
-    };
-
-    let transform_map = |m: Map<String, Value>| -> Map<String, Value> {
-        m.into_iter().map(|(k, v)| (k, transform_val(v))).collect()
-    };
-
-    let transform_vec =
-        |v: Vec<Value>| -> Vec<Value> { v.into_iter().map(transform_val).collect() };
-
-    // Handle Recursive Dictionaries
-    //
-    // Extract `$defs` and `definitions` before returning early on `$ref`, so a
-    // root `$ref` schema (such as Pydantic's `RootModel`) retains its sibling
-    // definitions.
-    for key in ["$defs", "definitions"] {
-        if let Some(Value::Object(defs)) = src.remove(key) {
-            out.insert(key.into(), Value::Object(transform_map(defs)));
-        }
-    }
-
-    if let Some(r) = src.remove("$ref") {
-        out.insert("$ref".into(), r);
-        return out;
-    }
-
-    // Helper macro to move a field from src to out.
-    macro_rules! move_field {
-        ($key:literal) => {
-            if let Some(v) = src.remove($key) {
-                out.insert($key.into(), v);
-            }
-        };
-    }
-
-    // Extract common fields
-    move_field!("title");
-    move_field!("description");
-
-    // Anthropic accepts only string, number, boolean, and null enum members,
-    // and rejects a request with any other. Leave any other `enum` in `src` to
-    // be appended to `description` rather than sent as a constraint. The whole
-    // list moves, so a mixed enum doesn't lose its complex members.
-    if let Some(values) = src.remove("enum") {
-        let primitive = values
-            .as_array()
-            .is_some_and(|members| members.iter().all(|m| !m.is_array() && !m.is_object()));
-
-        if primitive {
-            out.insert("enum".into(), values);
-        } else {
-            src.insert("enum".into(), values);
-        }
-    }
-
-    // Handle Combinators
-    if let Some(Value::Array(variants)) = src.remove("anyOf") {
-        out.insert("anyOf".into(), Value::Array(transform_vec(variants)));
-    } else if let Some(Value::Array(variants)) = src.remove("oneOf") {
-        // Remap oneOf -> anyOf
-        out.insert("anyOf".into(), Value::Array(transform_vec(variants)));
-    } else if let Some(Value::Array(variants)) = src.remove("allOf") {
-        out.insert("allOf".into(), Value::Array(transform_vec(variants)));
-    }
-
-    // Handle Type-Specific Logic
-    //
-    // We remove "type" now so it doesn't get caught in the "leftovers" logic
-    // later.
-    let type_val = src.remove("type");
-    match type_val.as_ref().and_then(Value::as_str) {
-        Some("object") => {
-            if let Some(Value::Object(props)) = src.remove("properties") {
-                out.insert("properties".into(), Value::Object(transform_map(props)));
-            }
-
-            move_field!("required");
-
-            // Force strictness
-            src.remove("additionalProperties");
-            out.insert("additionalProperties".into(), Value::Bool(false));
-        }
-        Some("array") => {
-            if let Some(items) = src.remove("items") {
-                out.insert("items".into(), transform_val(items));
-            }
-
-            // Enforce minItems logic
-            if let Some(min) = src.remove("minItems") {
-                if min.as_u64().is_some_and(|n| n <= 1) {
-                    out.insert("minItems".into(), min);
-                } else {
-                    // Put it back into src so it falls into description
-                    src.insert("minItems".into(), min);
-                }
-            }
-        }
-        Some("string") => {
-            if let Some(format) = src.remove("format") {
-                let is_supported = format
-                    .as_str()
-                    .is_some_and(|f| SUPPORTED_STRING_FORMATS.contains(&f));
-
-                if is_supported {
-                    out.insert("format".into(), format);
-                } else {
-                    src.insert("format".into(), format);
-                }
-            }
-        }
-        _ => {}
-    }
-
-    // Re-insert type.
-    if let Some(t) = type_val {
-        out.insert("type".into(), t);
-    }
-
-    // 7. Handle "Leftovers" (Unsupported fields -> Description)
-    if !src.is_empty() {
-        let extra_info = src
-            .iter()
-            .map(|(k, v)| format!("{k}: {v}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-
-        out.entry("description")
-            .and_modify(|v| {
-                if let Some(s) = v.as_str() {
-                    *v = Value::from(format!("{s}\n\n{{{extra_info}}}"));
-                }
-            })
-            .or_insert_with(|| Value::from(format!("{{{extra_info}}}")));
-    }
-
-    out
-}
-
 /// Map a MIME type string to Anthropic's `ImageMediaType` enum.
 fn to_anthropic_image_media_type(media_type: &str) -> Option<types::ImageMediaType> {
     match media_type {
@@ -2675,34 +2573,25 @@ fn convert_tool_choice(choice: ToolChoice) -> types::ToolChoice {
 
 fn convert_tools(
     tools: Vec<ToolDefinition>,
-    strict: bool,
     cache: Option<types::CacheControl>,
     cache_budget: &mut usize,
 ) -> Vec<types::Tool> {
+    let dialect = json_schema_dialect(SchemaSurface::Tool);
     let mut tools: Vec<_> = tools
         .into_iter()
         .map(|tool| {
-            // Strict mode closes every object, which would leave the model
-            // only `{}` for an open one or drop a map type's extra keys, so a
-            // tool with an open object is sent unstrict.
-            let strict = strict && !has_unconstrained_node(&tool.parameters);
+            let adapted = adapt(
+                &tool.parameters,
+                dialect,
+                SchemaSurface::Tool,
+                Hints::Capped,
+            );
 
             types::Tool::Custom(types::CustomTool {
                 name: tool.name,
                 description: tool.docs.schema_description().map(str::to_owned),
-                strict: strict.then_some(true),
-                input_schema: {
-                    // The document arrives as its source declared it. `$ref`
-                    // and `$defs` are supported, so they pass through; strict
-                    // mode additionally requires the closed-object subset,
-                    // which `transform_schema` produces.
-                    let document = tool.parameters.as_object().cloned().unwrap_or_default();
-                    if strict {
-                        transform_schema(document).into()
-                    } else {
-                        document.into()
-                    }
-                },
+                strict: adapted.strict.then_some(true),
+                input_schema: adapted.schema.into(),
                 cache_control: None,
             })
         })

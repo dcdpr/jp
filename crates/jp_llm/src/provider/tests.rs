@@ -27,6 +27,9 @@ pub(crate) mod test_support;
 #[path = "tool_decoding_tests.rs"]
 mod tool_decoding_tests;
 
+#[path = "dialect_tests.rs"]
+mod dialect_tests;
+
 /// Generate every provider's recorded suite, once per billing route.
 ///
 /// `every_route` cases describe behavior a provider owes on each route it

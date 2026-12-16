@@ -160,13 +160,13 @@ pub enum Event {
 pub enum EventPart {
     Message(String),
     Reasoning(String),
-    Structured(String),
+    Structured { json: String, decoding: Option<Arc<SchemaDecoding>> },
     ToolCall(ToolCallPart),
 }
 
 pub enum ToolCallPart {
     /// The call's identity. The first non-empty id and name win.
-    Start { id: String, name: String, decoding: Option<Arc<ArgumentDecoding>> },
+    Start { id: String, name: String, decoding: Option<Arc<SchemaDecoding>> },
 
     /// A chunk of the call's arguments, as JSON text.
     ArgumentChunk(String),
@@ -199,6 +199,7 @@ the turn loop acts on; none of them becomes a conversation event.
    Ollama) emit `Start` and a single `ArgumentChunk` together.
    `decoding` is request-local state that tells `EventBuilder` which `null`
    placeholders were injected for strict-mode schemas; it is not persisted.
+   A structured response's chunks carry the same, for the whole answer.
 
 **Example stream (single cycle, metadata omitted):**
 

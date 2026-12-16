@@ -17,6 +17,7 @@ version.workspace = true
 fixtures = []
 
 [dependencies]
+boon = { workspace = true }
 camino = { workspace = true, features = ["serde1"] }
 indexmap = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["std", "derive"] }

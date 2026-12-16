@@ -952,7 +952,7 @@ async fn malformed_arguments_are_rejected_before_approval() {
         .await;
     assert_eq!(
         response,
-        json!({"jsonrpc":"2.0","id":27,"error":{"code":-32602,"message":"Invalid tool argument at `value`"}})
+        json!({"jsonrpc":"2.0","id":27,"error":{"code":-32602,"message":"Invalid tool arguments:\n- at `/value`: want integer, but got string"}})
     );
     assert_eq!(count.load(Ordering::SeqCst), 0);
     assert!(matches!(fixture.host.try_recv(), Err(TryRecvError::Empty)));
@@ -1150,7 +1150,7 @@ async fn edited_arguments_are_checked_before_execution_release() {
         .unwrap();
     assert_eq!(
         response.reply(37).await,
-        json!({"jsonrpc":"2.0","id":37,"error":{"code":-32602,"message":"Invalid tool argument at `value`"}})
+        json!({"jsonrpc":"2.0","id":37,"error":{"code":-32602,"message":"Invalid tool arguments:\n- at `/value`: want integer, but got string"}})
     );
     assert_eq!(count.load(Ordering::SeqCst), 0);
     assert!(matches!(fixture.host.try_recv(), Err(TryRecvError::Empty)));

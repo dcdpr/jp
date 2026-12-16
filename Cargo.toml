@@ -60,7 +60,6 @@ tool-definitions = { path = "crates/internal/tool-definitions" }
 xct2cli = { path = "crates/contrib/xct2cli" }
 
 addr2line = { version = "0.27" }
-ahash = { version = "0.8", default-features = false, features = ["runtime-rng", "std", "serde"] }
 # Browser UIs only; see `leptos_dom` below.
 any_spawner = { version = "0.3", default-features = false }
 assert_matches = { version = "1", default-features = false }
@@ -68,6 +67,9 @@ async-stream = { version = "0.3", default-features = false }
 axum = { version = "0.8", default-features = false }
 backon = { git = "https://github.com/JeanMertz/backon", default-features = false } # fork: adds `ExponentialBuilder` getters used by `crates/contrib/async-anthropic`
 base64 = { version = "0.22", default-features = false }
+# `jp_tool::violation` replaces its default loader, which reads `file://`
+# references from disk.
+boon = { version = "0.6", default-features = false }
 camino = { version = "1", default-features = false }
 camino-tempfile = { version = "1", default-features = false }
 cargo_metadata = { version = "0.23", default-features = false }

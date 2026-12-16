@@ -324,10 +324,10 @@ impl TurnCoordinator {
                                 reasoning: text.clone(),
                             });
                     }
-                    EventPart::Structured(chunk) => {
+                    EventPart::Structured { json, .. } => {
                         self.view
                             .render_chat_response_chunk(&ChatResponse::Structured {
-                                data: serde_json::Value::String(chunk.clone()),
+                                data: serde_json::Value::String(json.clone()),
                             });
                     }
                     EventPart::ToolCall(_) => {

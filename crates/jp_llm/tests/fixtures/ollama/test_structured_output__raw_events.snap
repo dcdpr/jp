@@ -10,373 +10,426 @@ expression: v
         },
         Part {
             index: 1,
-            part: Structured(
-                "Here",
-            ),
+            part: Structured {
+                json: "Here",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Are",
-            ),
+            part: Structured {
+                json: " Are",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " the",
-            ),
+            part: Structured {
+                json: " the",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Top",
-            ),
+            part: Structured {
+                json: " Top",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " 5",
-            ),
+            part: Structured {
+                json: " 5",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "0",
-            ),
+            part: Structured {
+                json: "0",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " SEO",
-            ),
+            part: Structured {
+                json: " SEO",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Strategies",
-            ),
+            part: Structured {
+                json: " Strategies",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " to",
-            ),
+            part: Structured {
+                json: " to",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Boost",
-            ),
+            part: Structured {
+                json: " Boost",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Your",
-            ),
+            part: Structured {
+                json: " Your",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Rankings",
-            ),
+            part: Structured {
+                json: " Rankings",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "!",
-            ),
+            part: Structured {
+                json: "!",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " 🚀",
-            ),
+            part: Structured {
+                json: " 🚀",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "\n\nThe",
-            ),
+            part: Structured {
+                json: "\n\nThe",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " world",
-            ),
+            part: Structured {
+                json: " world",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " of",
-            ),
+            part: Structured {
+                json: " of",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " search",
-            ),
+            part: Structured {
+                json: " search",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " engines",
-            ),
+            part: Structured {
+                json: " engines",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " is",
-            ),
+            part: Structured {
+                json: " is",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " constantly",
-            ),
+            part: Structured {
+                json: " constantly",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " evolving",
-            ),
+            part: Structured {
+                json: " evolving",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                ",",
-            ),
+            part: Structured {
+                json: ",",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " but",
-            ),
+            part: Structured {
+                json: " but",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " with",
-            ),
+            part: Structured {
+                json: " with",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " the",
-            ),
+            part: Structured {
+                json: " the",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " right",
-            ),
+            part: Structured {
+                json: " right",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " tactics",
-            ),
+            part: Structured {
+                json: " tactics",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "...",
-            ),
+            part: Structured {
+                json: "...",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " [",
-            ),
+            part: Structured {
+                json: " [",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "Continue",
-            ),
+            part: Structured {
+                json: "Continue",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " reading",
-            ),
+            part: Structured {
+                json: " reading",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "]",
-            ),
+            part: Structured {
+                json: "]",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "  \n\n📊",
-            ),
+            part: Structured {
+                json: "  \n\n📊",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " **",
-            ),
+            part: Structured {
+                json: " **",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "Pro",
-            ),
+            part: Structured {
+                json: "Pro",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Tip",
-            ),
+            part: Structured {
+                json: " Tip",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                ":**",
-            ),
+            part: Structured {
+                json: ":**",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Don",
-            ),
+            part: Structured {
+                json: " Don",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "'t",
-            ),
+            part: Structured {
+                json: "'t",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " forget",
-            ),
+            part: Structured {
+                json: " forget",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " local",
-            ),
+            part: Structured {
+                json: " local",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " keywords",
-            ),
+            part: Structured {
+                json: " keywords",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " if",
-            ),
+            part: Structured {
+                json: " if",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " you",
-            ),
+            part: Structured {
+                json: " you",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "'re",
-            ),
+            part: Structured {
+                json: "'re",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " targeting",
-            ),
+            part: Structured {
+                json: " targeting",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " specific",
-            ),
+            part: Structured {
+                json: " specific",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " cities",
-            ),
+            part: Structured {
+                json: " cities",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " or",
-            ),
+            part: Structured {
+                json: " or",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " regions",
-            ),
+            part: Structured {
+                json: " regions",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "!",
-            ),
+            part: Structured {
+                json: "!",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " 🔍",
-            ),
+            part: Structured {
+                json: " 🔍",
+                decoding: None,
+            },
             metadata: {},
         },
         Flush {

@@ -4,6 +4,35 @@ use serde_json::json;
 use super::*;
 use crate::query::Truncation;
 
+/// Ollama models only some keywords on a tool's parameter; the rest go as a
+/// hint the model reads whatever the server version does with the keyword.
+#[test]
+fn tool_parameters_hint_what_ollama_does_not_model() {
+    let tools = vec![ToolDefinition {
+        name: "search".to_owned(),
+        docs: ToolDocs::default(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "minLength": 3 },
+                "limit": { "type": "integer", "default": 10 }
+            },
+            "required": ["query"]
+        }),
+    }];
+
+    let converted = convert_tools(tools).expect("tools convert");
+    let parameters = serde_json::to_value(&converted[0].function.parameters).expect("serializes");
+
+    assert_eq!(
+        parameters["properties"],
+        json!({
+            "query": { "type": "string", "description": "{minLength: 3}" },
+            "limit": { "type": "integer", "description": "{default: 10}" }
+        })
+    );
+}
+
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 

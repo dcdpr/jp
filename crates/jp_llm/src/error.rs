@@ -601,14 +601,16 @@ pub enum Error {
         tier: ServiceTier,
     },
 
-    /// The provider always constrains structured output to closed objects, and
-    /// the schema has an object that closing would change.
+    /// The provider always constrains structured output to its strict subset,
+    /// and the schema cannot go strict without rejecting answers it accepts.
     ///
     /// Refused rather than closed: a free-form object would only ever come back
-    /// as `{}`, and a map type would lose its extra keys.
+    /// as `{}`, a map type would lose its extra keys, and a union at the root
+    /// is refused by the provider.
     #[error(
         "The `{provider}` provider cannot constrain structured output to this schema: it contains \
-         an object with no declared properties, or one that allows additional properties"
+         an object with no declared properties, one that allows additional properties, or a union \
+         at its root"
     )]
     UnsupportedOutputSchema { provider: ProviderId },
 

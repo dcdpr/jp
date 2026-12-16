@@ -1,4 +1,4 @@
-// qual:allow(srp, file_length=1520) reason: "provider, request building, and stream mapping in one file; split in T-1hb8d4k"
+// qual:allow(srp, file_length=1490) reason: "provider, request building, and stream mapping in one file; split in T-1hb8d4k"
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, PoisonError},
@@ -23,7 +23,6 @@ use jp_conversation::{
     thread::text_attachments_to_xml,
 };
 use jp_credentials::CredentialStore;
-use jp_tool::ToolDefinition;
 use openai_responses::{
     Client, CreateError, StreamError as OpenaiStreamError,
     types::{self, Include, Request, SummaryConfig},
@@ -37,34 +36,33 @@ use tracing::{debug, trace, warn};
 use super::{EventStream, ModelDetails, Provider, notices::SeenNotices};
 use crate::{
     credential::Credential,
-    decoding::ArgumentDecoders,
+    decoding::SchemaDecoders,
     error::{
         Error, Result, StreamError, StreamErrorKind, extract_retry_from_text,
         looks_like_context_window_error, looks_like_quota_error,
     },
     event::{Event, FinishReason},
     model::ReasoningDetails,
-    provider::{output_schema_is_open, trace_to_tmpfile},
+    provider::trace_to_tmpfile,
     query::{ChatQuery, Truncation},
+    schema::SchemaSurface,
     stream::with_tool_call_keepalive,
 };
 
 pub mod auth;
 mod input_transformations;
+pub(crate) mod json_schema;
 mod models;
 pub mod oauth;
 pub mod rate_limits;
 pub(crate) mod resolve;
-pub(crate) mod strict;
 mod subscription_request;
 pub mod usage;
 
 use input_transformations::input_transformation_notices;
+pub(crate) use json_schema::JSON_SCHEMA_DIALECT;
+use json_schema::{convert_tools, json_schema_dialect, text_format};
 use models::{is_api_only, map_model, subscription_models};
-use strict::{
-    ensure_strict_schema, fits_strict_subset, flatten_all_of, has_strict_rejected_keyword,
-    parameters_with_decoding,
-};
 use subscription_request::prepare_subscription_request;
 
 /// The path the subscription host serves the responses endpoint at.
@@ -1060,13 +1058,13 @@ impl ModelResponse {
 
 /// Create a request for the given model and query details.
 ///
-/// Returns the request, structured-output and reasoning flags, and tool
-/// argument decoding plans.
+/// Returns the request, structured-output and reasoning flags, and the plans
+/// decoding tool arguments and the structured response.
 #[expect(clippy::too_many_lines)]
 fn create_request(
     model: &ModelDetails,
     query: ChatQuery,
-) -> Result<(Request, bool, bool, ArgumentDecoders)> {
+) -> Result<(Request, bool, bool, SchemaDecoders)> {
     let ChatQuery {
         thread,
         tools,
@@ -1109,30 +1107,13 @@ fn create_request(
     let service_tier = parameters.service_tier.and_then(convert_service_tier);
 
     // Build the text config from structured output schema and/or verbosity.
-    // A schema inside the strict subset is transformed into its strict shape.
-    // One with an open object goes unstrict as declared: closing the object
-    // would leave the model only `{}` for it, or drop a map type's extra keys.
-    // So does one using a keyword strict mode rejects, such as `not` or an
-    // overlapping `oneOf`.
+    let mut output_decoding = None;
     let text = match thread.events.schema() {
         Some(schema) => {
-            let open = output_schema_is_open(&schema);
-            let mut schema = Value::Object(schema);
-            let strict =
-                !open && !has_strict_rejected_keyword(&schema) && flatten_all_of(&mut schema);
-            if strict {
-                ensure_strict_schema(&mut schema);
-            }
+            let (format, decoding) = text_format(model, schema);
+            output_decoding = Some(decoding);
 
-            Some(types::TextConfig {
-                format: types::TextFormat::JsonSchema {
-                    schema,
-                    description: "Structured output".to_owned(),
-                    name: "structured_output".to_owned(),
-                    strict: Some(strict),
-                },
-                verbosity,
-            })
+            Some(types::TextConfig { format, verbosity })
         }
         None => verbosity.map(|v| types::TextConfig {
             format: types::TextFormat::default(),
@@ -1299,7 +1280,11 @@ fn create_request(
     };
 
     messages.extend(convert_events(parts.events));
-    let (tools, decoders) = convert_tools(tools);
+    let (tools, mut decoders) =
+        convert_tools(tools, json_schema_dialect(model, SchemaSurface::Tool));
+    if let Some(decoding) = output_decoding {
+        decoders.set_output(decoding);
+    }
     let request = Request {
         model: types::Model::Other(model.id.name.to_string()),
         input: types::Input::List(messages),
@@ -1876,34 +1861,6 @@ fn convert_tool_choice(choice: ToolChoice) -> types::ToolChoice {
         ToolChoice::Required => types::ToolChoice::Required,
         ToolChoice::Function(name) => types::ToolChoice::Function(name),
     }
-}
-
-fn convert_tools(tools: Vec<ToolDefinition>) -> (Vec<types::Tool>, ArgumentDecoders) {
-    let mut decoders = ArgumentDecoders::default();
-    let tools = tools
-        .into_iter()
-        .map(|tool| {
-            // The strict subset requires a type on every property and a
-            // fixed, closed key set on every object, which a free-form
-            // parameter, an object that declares no properties, or a map type
-            // does not have, nor does an `allOf` whose entries disagree with
-            // their holder, nor a rejected keyword such as `not` or an
-            // overlapping `oneOf`. Dropping strict mode for that one tool
-            // costs its adherence guarantee; sending it strict costs the whole
-            // request, and every other tool in it.
-            let strict = fits_strict_subset(&tool.parameters);
-            let (parameters, decoding) = parameters_with_decoding(&tool.parameters, strict);
-            decoders.insert(&tool.name, decoding);
-
-            types::Tool::Function {
-                name: tool.name,
-                strict,
-                description: tool.docs.schema_description().map(str::to_owned),
-                parameters: parameters.into(),
-            }
-        })
-        .collect();
-    (tools, decoders)
 }
 
 /// Parse an OpenAI reasoning execution mode value (`standard` or `pro`).

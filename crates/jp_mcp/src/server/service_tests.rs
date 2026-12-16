@@ -34,6 +34,7 @@ use crate::server::{
     AdmittedPlugin, PluginInit,
     builtin::BuiltinTool,
     command::sha256_file,
+    json_schema::with_overrides,
     tests::test_support::{echoing, no_commands, printed},
 };
 
@@ -1310,9 +1311,131 @@ async fn wrong_argument_type_fails_before_host_approval() {
         .unwrap();
     assert_matches!(
         finished,
-        Err(ServiceError::InvalidArgument { path }) if path == "path"
+        Err(error @ ServiceError::InvalidArguments(_))
+            if error.to_string() == "Invalid tool arguments:\n- at `/path`: want string, but got number"
     );
     assert_eq!(count.load(Ordering::SeqCst), 0);
+}
+
+/// Every argument that breaks the schema is reported in one error, each at its
+/// place, so the model fixes all of them in one retry.
+#[test]
+fn every_invalid_argument_is_reported_at_once() {
+    let definition = ToolDefinition {
+        name: "search".into(),
+        docs: ToolDocs::default(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "minLength": 3},
+                "limit": {"type": "integer", "maximum": 50}
+            },
+            "required": ["query"]
+        }),
+    };
+    let mut arguments = json!({"query": "ab", "limit": 100})
+        .as_object()
+        .unwrap()
+        .clone();
+
+    let error = validate_arguments(&definition, &mut arguments).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Invalid tool arguments:\n- at `/query`: length must be >=3, but got 2\n- at `/limit`: \
+         must be <=50, but got 100"
+    );
+}
+
+/// The `run_me` schema the recorded provider fixtures in `jp_llm` declare.
+fn run_me() -> ToolDefinition {
+    ToolDefinition {
+        name: "run_me".into(),
+        docs: ToolDocs::default(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "foo": {"type": "string", "default": "foo"},
+                "bar": {
+                    "type": ["string", "array"],
+                    "enum": ["foo"],
+                    "items": {"type": "string", "enum": ["foo", "bar"]}
+                }
+            },
+            "required": ["bar"]
+        }),
+    }
+}
+
+/// The invalid calls Cerebras, Google, and llama.cpp made in the recorded
+/// `test_tool_call_*` fixtures each stop before the tool runs. llama.cpp's
+/// JSON-looking string does not coerce: the array it parses to is outside the
+/// enum too.
+#[test]
+fn recorded_invalid_provider_calls_are_rejected() {
+    let cases = [
+        ("cerebras", json!({"foo": "test", "bar": "hello"})),
+        ("google", json!({"foo": "baz", "bar": ["foo", "bar"]})),
+        (
+            "llamacpp",
+            json!({"foo": "Hello World", "bar": "[\"foo\"]"}),
+        ),
+    ];
+
+    let errors: Vec<(&str, String)> = cases
+        .into_iter()
+        .map(|(provider, arguments)| {
+            let mut arguments = arguments.as_object().unwrap().clone();
+            let error = validate_arguments(&run_me(), &mut arguments).unwrap_err();
+            (provider, error.to_string())
+        })
+        .collect();
+
+    assert_eq!(errors, vec![
+        (
+            "cerebras",
+            "Invalid tool arguments:\n- at `/bar`: value must be 'foo'".to_owned()
+        ),
+        (
+            "google",
+            "Invalid tool arguments:\n- at `/bar`: value must be 'foo'".to_owned()
+        ),
+        (
+            "llamacpp",
+            "Invalid tool arguments:\n- at `/bar`: value must be 'foo'".to_owned()
+        ),
+    ]);
+}
+
+/// A parameter override in the tool's configuration narrows the schema the
+/// service validates against, not only the one the model is shown.
+#[test]
+fn a_configured_parameter_override_is_enforced() {
+    let source = json!({
+        "type": "object",
+        "properties": {"tags": {"type": "array", "items": {"type": "string"}}},
+        "required": ["tags"]
+    });
+    let overrides = IndexMap::from([(
+        "tags".to_owned(),
+        serde_json::from_value(json!({"items": {"enum": ["task", "idea"]}})).unwrap(),
+    )]);
+    let definition = ToolDefinition {
+        name: "note".into(),
+        docs: ToolDocs::default(),
+        parameters: with_overrides("tools.note.parameters", &source, &overrides).unwrap(),
+    };
+    let mut arguments = json!({"tags": ["task", "chore"]})
+        .as_object()
+        .unwrap()
+        .clone();
+
+    let error = validate_arguments(&definition, &mut arguments).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "Invalid tool arguments:\n- at `/tags/1`: value must be one of 'task', 'idea'"
+    );
 }
 
 struct BlockedTool {

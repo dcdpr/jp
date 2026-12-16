@@ -1394,10 +1394,23 @@ mod thought_signature_recovery {
     }
 }
 
+/// Structured output through Gemini's dialect.
 mod transform_schema {
     use serde_json::{Map, Value, json};
 
-    use super::transform_schema;
+    use super::{SchemaSurface, adapt, json_schema_dialect};
+    use crate::schema::Hints;
+
+    fn transform_schema(schema: Map<String, Value>) -> Map<String, Value> {
+        let dialect = json_schema_dialect(SchemaSurface::Output);
+        adapt(
+            &Value::Object(schema),
+            dialect,
+            SchemaSurface::Output,
+            Hints::Full,
+        )
+        .schema
+    }
 
     #[expect(clippy::needless_pass_by_value)]
     fn schema(v: Value) -> Map<String, Value> {
@@ -1503,130 +1516,79 @@ mod transform_schema {
         assert_eq!(items["enum"], json!(["only_value"]));
     }
 
+    /// Gemini compiles references itself, so they reach it as declared, and
+    /// their definitions are rewritten like any other schema.
     #[test]
-    fn ref_inlined_from_defs() {
+    fn references_pass_through_with_their_definitions() {
         let input = schema(json!({
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/CountryInfo"
-          },
-          "$defs": {
-            "CountryInfo": {
-              "type": "object",
-              "properties": {
-                "continent": {
-                  "type": "string"
+            "type": "object",
+            "properties": {
+                "home": { "$ref": "#/$defs/Address", "description": "Where they live." },
+                "kind": { "$ref": "#/definitions/Kind" }
+            },
+            "$defs": {
+                "Address": {
+                    "type": "object",
+                    "properties": {
+                        "city": { "type": "string" },
+                        "zip": { "type": "string", "minLength": 4 }
+                    }
+                }
+            },
+            "definitions": { "Kind": { "const": "home" } }
+        }));
+
+        let out = transform_schema(input);
+
+        assert_eq!(
+            Value::Object(out),
+            json!({
+                "type": "object",
+                "properties": {
+                    "home": { "$ref": "#/$defs/Address", "description": "Where they live." },
+                    "kind": { "$ref": "#/definitions/Kind" }
                 },
-                "gdp": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "continent",
-                "gdp"
-              ]
-            }
-          }
-        }));
-
-        let out = transform_schema(input);
-
-        // $defs should be removed from the output.
-        assert!(out.get("$defs").is_none());
-
-        // items should be the inlined definition.
-        let items = out["items"].as_object().unwrap();
-        assert_eq!(items["type"], "object");
-        assert_eq!(items["properties"]["continent"]["type"], "string");
-        assert_eq!(items["properties"]["gdp"]["type"], "integer");
-        assert_eq!(items["required"], json!(["continent", "gdp"]));
-    }
-
-    #[test]
-    fn ref_with_sibling_fields_preserved() {
-        let input = schema(json!({
-          "type": "object",
-          "properties": {
-            "person": {
-              "$ref": "#/$defs/Person",
-              "description": "The main person"
-            }
-          },
-          "$defs": {
-            "Person": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }));
-
-        let out = transform_schema(input);
-
-        // Sibling "description" should be preserved alongside inlined def.
-        let person = out["properties"]["person"].as_object().unwrap();
-        assert_eq!(person["type"], "object");
-        assert_eq!(person["description"], "The main person");
-        assert_eq!(person["properties"]["name"]["type"], "string");
-    }
-
-    #[test]
-    fn ref_in_nested_property() {
-        let input = schema(json!({
-          "type": "object",
-          "properties": {
-            "addr": {
-              "$ref": "#/$defs/Address"
-            }
-          },
-          "$defs": {
-            "Address": {
-              "type": "object",
-              "properties": {
-                "city": {
-                  "type": "string"
+                "$defs": {
+                    "Address": {
+                        "type": "object",
+                        "properties": {
+                            "city": { "type": "string" },
+                            "zip": { "type": "string", "description": "{minLength: 4}" }
+                        },
+                        "propertyOrdering": ["city", "zip"]
+                    }
                 },
-                "zip": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }));
-
-        let out = transform_schema(input);
-
-        let addr = out["properties"]["addr"].as_object().unwrap();
-        assert_eq!(addr["type"], "object");
-        assert_eq!(addr["properties"]["city"]["type"], "string");
-        assert_eq!(addr["properties"]["zip"]["type"], "string");
-        // Inlined object gets propertyOrdering.
-        assert_eq!(addr["propertyOrdering"], json!(["city", "zip"]));
+                "definitions": { "Kind": { "enum": ["home"] } },
+                "propertyOrdering": ["home", "kind"]
+            })
+        );
     }
 
+    /// A recursive definition, such as an org chart's `reports`, stays a
+    /// reference rather than losing its definition.
     #[test]
-    fn definitions_also_removed() {
+    fn a_recursive_reference_keeps_its_definition() {
         let input = schema(json!({
-          "type": "object",
-          "properties": {
-            "x": {
-              "$ref": "#/$defs/X"
+            "$ref": "#/$defs/Employee",
+            "$defs": {
+                "Employee": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" },
+                        "reports": { "type": "array", "items": { "$ref": "#/$defs/Employee" } }
+                    },
+                    "required": ["name"]
+                }
             }
-          },
-          "definitions": {
-            "X": {
-              "type": "string"
-            }
-          }
         }));
 
         let out = transform_schema(input);
 
-        assert!(out.get("definitions").is_none());
-        assert_eq!(out["properties"]["x"]["type"], "string");
+        assert_eq!(out["$ref"], json!("#/$defs/Employee"));
+        assert_eq!(
+            out["$defs"]["Employee"]["properties"]["reports"]["items"],
+            json!({ "$ref": "#/$defs/Employee" })
+        );
     }
 
     #[test]
@@ -1715,29 +1677,31 @@ mod transform_schema {
         assert_eq!(variants[1]["type"], "integer");
     }
 
+    /// Gemini ignores a union on a node that also sets a `type`, so the union
+    /// goes as a hint there, and stays on a node without one.
     #[test]
-    fn anyof_with_ref_resolved() {
+    fn a_union_beside_a_type_becomes_a_hint() {
         let input = schema(json!({
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Str"
+            "type": "object",
+            "properties": {
+                "a": { "type": "string" },
+                "b": { "type": "string" },
+                "either": { "anyOf": [{ "type": "string" }, { "type": "integer" }] }
             },
-            {
-              "type": "integer"
-            }
-          ],
-          "$defs": {
-            "Str": {
-              "type": "string"
-            }
-          }
+            "anyOf": [{ "required": ["a"] }, { "required": ["b"] }]
         }));
 
         let out = transform_schema(input);
 
-        let variants = out["anyOf"].as_array().unwrap();
-        assert_eq!(variants[0]["type"], "string");
-        assert_eq!(variants[1]["type"], "integer");
+        assert_eq!(out.get("anyOf"), None);
+        assert_eq!(
+            out["description"],
+            json!("{anyOf: [{\"required\":[\"a\"]},{\"required\":[\"b\"]}]}")
+        );
+        assert_eq!(
+            out["properties"]["either"],
+            json!({ "anyOf": [{ "type": "string" }, { "type": "integer" }] })
+        );
     }
 
     #[test]
@@ -1888,6 +1852,36 @@ mod transform_schema {
         assert_eq!(out, input);
     }
 
+    /// Gemini strips a length bound and ignores an `allOf`; the bound goes as a
+    /// hint, and the `allOf` entry is merged into its holder.
+    #[test]
+    fn unenforced_keywords_become_hints_and_all_of_merges() {
+        let input = schema(json!({
+            "type": "object",
+            "properties": {
+                "name": { "type": "string", "minLength": 1 }
+            },
+            "allOf": [{
+                "type": "object",
+                "properties": { "age": { "type": "integer", "minimum": 0 } }
+            }]
+        }));
+
+        let out = transform_schema(input);
+
+        assert_eq!(
+            Value::Object(out),
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "{minLength: 1}" },
+                    "age": { "type": "integer", "minimum": 0 }
+                },
+                "propertyOrdering": ["name", "age"]
+            })
+        );
+    }
+
     /// Matches the example from the Python SDK docstring.
     #[test]
     fn sdk_docstring_example() {
@@ -1921,21 +1915,24 @@ mod transform_schema {
 
         let out = transform_schema(input);
 
-        // $defs removed, $ref inlined, propertyOrdering added.
+        // The reference stays, propertyOrdering is added, and the titles that
+        // only restate a property's or definition's name are dropped.
         assert_eq!(
             Value::Object(out),
             json!({
                 "title": "Placeholder",
                 "type": "array",
-                "items": {
-                    "properties": {
-                        "continent": { "title": "Continent", "type": "string" },
-                        "gdp": { "title": "Gdp", "type": "integer" }
-                    },
-                    "required": ["continent", "gdp"],
-                    "title": "CountryInfo",
-                    "type": "object",
-                    "propertyOrdering": ["continent", "gdp"]
+                "items": { "$ref": "#/$defs/CountryInfo" },
+                "$defs": {
+                    "CountryInfo": {
+                        "properties": {
+                            "continent": { "type": "string" },
+                            "gdp": { "type": "integer" }
+                        },
+                        "required": ["continent", "gdp"],
+                        "type": "object",
+                        "propertyOrdering": ["continent", "gdp"]
+                    }
                 }
             })
         );

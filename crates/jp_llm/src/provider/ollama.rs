@@ -29,12 +29,13 @@ use serde_json::Value;
 use tracing::{debug, trace, warn};
 use url::Url;
 
-use super::{EventStream, ModelDetails, Provider, lookup::find_listed, trace_to_tmpfile};
+use super::{EventStream, ModelDetails, Provider, llamacpp, lookup::find_listed, trace_to_tmpfile};
 use crate::{
     error::{Error, Result, StreamError},
     event::{Event, FinishReason},
     model::ReasoningDetails,
     query::ChatQuery,
+    schema::{Hints, JsonSchemaDialect, Keyword, References, SchemaSurface, StrictMode, adapt},
 };
 
 static PROVIDER: ProviderId = ProviderId::Ollama;
@@ -259,7 +260,16 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(ChatMessage
     let structured_schema = thread
         .events
         .schema()
-        .map(|schema| JsonStructure::new_for_schema(schema.into()))
+        .map(|schema| {
+            let schema = adapt(
+                &Value::Object(schema),
+                json_schema_dialect(SchemaSurface::Output),
+                SchemaSurface::Output,
+                Hints::Full,
+            )
+            .schema;
+            JsonStructure::new_for_schema(schema.into())
+        })
         .map(|schema| FormatType::StructuredJson(Box::new(schema)));
 
     let is_structured = structured_schema.is_some();
@@ -396,23 +406,58 @@ impl TryFrom<&OllamaConfig> for Ollama {
     }
 }
 
-/// Convert tool definitions to Ollama's tool format.
+/// The keywords Ollama models on a tool's parameter.
 ///
-/// Ollama decodes tool parameters into a fixed structure rather than accepting
-/// JSON Schema: a property may carry `type`, `description`, `enum`, `items`,
-/// `anyOf`, `properties` and `required`, and every other keyword is dropped as
-/// the request is read.
-/// `$ref` is among the dropped keys, so a property that kept its reference
-/// would reach the model with no type at all.
-/// References are expanded here instead.
+/// Depending on the server version, Ollama drops any other keyword as the
+/// request is read or passes it through unmodeled, so it goes as a hint, which
+/// reaches the model either way.
+///
+/// See: <https://github.com/ollama/ollama/blob/main/api/types.go>
+/// (`ToolProperty`)
+const TOOL_KEYWORDS: &[Keyword] = &[
+    Keyword::any("type"),
+    Keyword::any("enum"),
+    Keyword::any("items"),
+    Keyword::any("anyOf"),
+    Keyword::any("properties"),
+    Keyword::any("required"),
+];
+
+/// What Ollama accepts for `surface`.
+///
+/// A tool's parameters keep the keywords in [`TOOL_KEYWORDS`], with references
+/// inlined: a server that drops `$ref` would leave the property with no type at
+/// all.
+/// A structured output schema is compiled into a grammar by llama.cpp's
+/// converter, which Ollama vendors.
+///
+/// See: <https://docs.ollama.com/capabilities/structured-outputs>
+pub(super) const fn json_schema_dialect(surface: SchemaSurface) -> JsonSchemaDialect {
+    match surface {
+        SchemaSurface::Tool => JsonSchemaDialect {
+            references: References::Inline,
+            keywords: Some(TOOL_KEYWORDS),
+            ..JsonSchemaDialect::new(StrictMode::Unavailable)
+        },
+        SchemaSurface::Output => JsonSchemaDialect {
+            keywords: Some(llamacpp::GRAMMAR_KEYWORDS),
+            ..JsonSchemaDialect::new(StrictMode::Grammar)
+        },
+    }
+}
+
+/// Convert tool definitions to Ollama's tool format.
 fn convert_tools(tools: Vec<ToolDefinition>) -> Result<Vec<ToolInfo>> {
     tools
         .into_iter()
         .map(|tool| {
-            let parameters = jp_tool::schema::inline(&tool.parameters)
-                .as_object()
-                .cloned()
-                .unwrap_or_default();
+            let parameters = adapt(
+                &tool.parameters,
+                json_schema_dialect(SchemaSurface::Tool),
+                SchemaSurface::Tool,
+                Hints::Capped,
+            )
+            .schema;
 
             Ok(ToolInfo {
                 tool_type: ToolType::Function,

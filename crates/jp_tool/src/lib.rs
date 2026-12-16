@@ -11,6 +11,7 @@ mod error;
 #[cfg(any(test, feature = "fixtures"))]
 mod fixtures;
 pub mod schema;
+pub mod violation;
 
 pub use access::{
     AccessPolicy, Capability, EntryKind, EnvRule, FsAccessError, FsRule, NetRule, Resolve,
@@ -18,7 +19,7 @@ pub use access::{
     resolve_path,
 };
 pub use content::{ContentBlock, InputRequest, Resource, ResourceContent, ToolResult};
-pub use definition::{ParameterDocs, ToolDefinition, ToolDocs};
+pub use definition::{DESCRIBE_TOOLS, ParameterDocs, ToolDefinition, ToolDocs};
 pub use error::Error;
 
 /// Which workspace and conversation a tool call belongs to.

@@ -813,12 +813,17 @@ expression: v
                     id: "AAQH0fOCOKOQ7FEc1rUn0FBCOS4b7S47",
                     name: "run_me",
                     decoding: Some(
-                        ArgumentDecoding {
-                            omit_null: [
-                                "foo",
-                            ],
-                            properties: {},
-                            items: None,
+                        SchemaDecoding {
+                            root: Plan {
+                                omit_null: [
+                                    "foo",
+                                ],
+                                properties: {},
+                                items: None,
+                                reference: None,
+                                branches: [],
+                            },
+                            definitions: {},
                         },
                     ),
                 },

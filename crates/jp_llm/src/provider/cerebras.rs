@@ -24,10 +24,6 @@ use tracing::{debug, trace, warn};
 use super::{
     EventStream, ModelDetails, Provider,
     lookup::find_listed,
-    openai::strict::{
-        disjoint_one_of_as_any_of, flatten_all_of, has_unrewritable_one_of,
-        parameters_with_strict_mode,
-    },
     openai_compat::{event_source, merge_consecutive_assistant_messages, parse_chunk},
 };
 use crate::{
@@ -37,8 +33,12 @@ use crate::{
         ModelDeprecation, ReasoningDetails,
         catalog::{Catalog, Entry},
     },
-    provider::{output_schema_is_open, trace_to_tmpfile},
+    provider::trace_to_tmpfile,
     query::ChatQuery,
+    schema::{
+        Hints, JsonSchemaDialect, Keyword, SchemaSurface, StrictMode, StrictSubset, ToolRoot,
+        adapt, is_primitive,
+    },
     stream::with_tool_call_keepalive,
 };
 
@@ -585,33 +585,68 @@ fn create_request(model: &ModelDetails, query: ChatQuery) -> Result<(Value, bool
     Ok((body, is_structured))
 }
 
-/// The `response_format` asking for a structured answer matching `schema`.
+/// The JSON Schema subset Cerebras's strict mode accepts.
 ///
-/// Strict mode closes every object, which would leave the model only `{}` for
-/// an open one, and has no composition keywords, so an `allOf` is merged into
-/// its holder and a `oneOf` whose branches cannot overlap goes as `anyOf`.
-/// Any other `oneOf` would become a description hint on a node with no type, so
-/// the schema goes unstrict.
-/// Unstrict, the schema is a hint and goes as declared, since the strict-subset
-/// rules no longer apply.
-fn response_format(schema: Map<String, Value>) -> Value {
-    let open = output_schema_is_open(&schema);
-    let mut schema = Value::Object(schema);
-    let strict = !open && !has_unrewritable_one_of(&schema) && flatten_all_of(&mut schema);
-    if strict {
-        disjoint_one_of_as_any_of(&mut schema);
+/// Properties may stay optional, and a `$ref` may carry siblings.
+/// String `pattern` and `format`, and array `minItems` and `maxItems`, are
+/// unsupported; `minLength` and `maxLength` depend on the model, so they are
+/// left out too.
+///
+/// See:
+/// <https://inference-docs.cerebras.ai/capabilities/structured-outputs#supported-schemas>
+const STRICT_SUBSET: StrictSubset = StrictSubset {
+    keywords: &[
+        Keyword::any("type"),
+        Keyword::any("title"),
+        Keyword::any("default"),
+        Keyword::any("enum"),
+        Keyword::when("const", is_primitive),
+        Keyword::any("anyOf"),
+        Keyword::any("$ref"),
+        Keyword::any("$defs"),
+        Keyword::any("definitions"),
+        Keyword::any("properties"),
+        Keyword::any("required"),
+        Keyword::any("additionalProperties"),
+        Keyword::any("items"),
+        Keyword::any("minimum"),
+        Keyword::any("maximum"),
+        Keyword::any("exclusiveMinimum"),
+        Keyword::any("exclusiveMaximum"),
+        Keyword::any("multipleOf"),
+    ],
+    all_required: false,
+    inline_ref_siblings: false,
+};
+
+/// What Cerebras accepts for `surface`.
+///
+/// Tools are sent unstrict.
+pub(super) const fn json_schema_dialect(surface: SchemaSurface) -> JsonSchemaDialect {
+    match surface {
+        SchemaSurface::Tool => JsonSchemaDialect {
+            tool_root: ToolRoot::Normalized,
+            ..JsonSchemaDialect::new(StrictMode::Unavailable)
+        },
+        SchemaSurface::Output => JsonSchemaDialect::new(StrictMode::Subset(&STRICT_SUBSET)),
     }
-    let schema = match schema {
-        Value::Object(schema) if strict => transform_schema(schema),
-        schema => schema,
-    };
+}
+
+/// The `response_format` asking for a structured answer matching `schema`.
+fn response_format(schema: Map<String, Value>) -> Value {
+    let adapted = adapt(
+        &Value::Object(schema),
+        json_schema_dialect(SchemaSurface::Output),
+        SchemaSurface::Output,
+        Hints::Full,
+    );
 
     json!({
         "type": "json_schema",
         "json_schema": {
             "name": "structured_output",
-            "schema": schema,
-            "strict": strict,
+            "schema": adapted.schema,
+            "strict": adapted.strict,
         },
     })
 }
@@ -623,135 +658,6 @@ fn convert_service_tier(tier: ServiceTier) -> Option<&'static str> {
         ServiceTier::Flex => Some("flex"),
         ServiceTier::Standard => Some("default"),
         ServiceTier::Priority => Some("priority"),
-    }
-}
-
-/// Transform a JSON schema for Cerebras's strict structured output mode.
-///
-/// Cerebras requires `additionalProperties: false` on all objects and all
-/// properties listed in `required`.
-/// It does not support `minItems`, `maxItems`, string `pattern`, or string
-/// `format`.
-///
-/// See:
-/// <https://inference-docs.cerebras.ai/capabilities/structured-outputs#supported-schemas>
-fn transform_schema(src: Map<String, Value>) -> Value {
-    Value::Object(process_schema(src))
-}
-
-/// Build a clean output map from `src`, moving only supported fields and
-/// recursing into nested schemas.
-/// Anything left in `src` after extraction is unsupported and gets appended to
-/// the `description` as a soft hint.
-fn process_schema(mut src: Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-
-    macro_rules! move_field {
-        ($key:literal) => {
-            if let Some(v) = src.remove($key) {
-                out.insert($key.into(), v);
-            }
-        };
-    }
-
-    // Common fields.
-    move_field!("title");
-    move_field!("description");
-    move_field!("const");
-    move_field!("enum");
-    move_field!("default");
-    move_field!("$ref");
-
-    // Recursive definitions.
-    for key in ["$defs", "definitions"] {
-        if let Some(Value::Object(defs)) = src.remove(key) {
-            let processed: Map<String, Value> = defs
-                .into_iter()
-                .map(|(k, v)| (k, process_value(v)))
-                .collect();
-            out.insert(key.into(), Value::Object(processed));
-        }
-    }
-
-    // Combinators.
-    if let Some(Value::Array(variants)) = src.remove("anyOf") {
-        out.insert(
-            "anyOf".into(),
-            Value::Array(variants.into_iter().map(process_value).collect()),
-        );
-    }
-
-    // Type-specific handling. Remove `type` from src so it doesn't end up
-    // in the leftovers.
-    let type_val = src.remove("type");
-    match type_val.as_ref().and_then(Value::as_str) {
-        Some("object") => {
-            if let Some(Value::Object(props)) = src.remove("properties") {
-                let processed: Map<String, Value> = props
-                    .into_iter()
-                    .map(|(k, v)| (k, process_value(v)))
-                    .collect();
-
-                // All properties must be in `required` for strict mode.
-                let keys: Vec<_> = processed.keys().map(|k| Value::String(k.clone())).collect();
-                out.insert("required".into(), Value::Array(keys));
-                out.insert("properties".into(), Value::Object(processed));
-            }
-
-            src.remove("required");
-            src.remove("additionalProperties");
-            out.insert("additionalProperties".into(), Value::Bool(false));
-        }
-        Some("array") => {
-            if let Some(items) = src.remove("items") {
-                out.insert("items".into(), process_value(items));
-            }
-
-            // Number constraints on arrays are unsupported — leave them in
-            // `src` so they fall through to the description hint.
-        }
-        // `string`: `pattern` and `format` are unsupported — left in `src`
-        // so they fall through to the description hint.
-        Some("number" | "integer") => {
-            // Number constraints are supported.
-            move_field!("minimum");
-            move_field!("maximum");
-            move_field!("exclusiveMinimum");
-            move_field!("exclusiveMaximum");
-            move_field!("multipleOf");
-        }
-        _ => {}
-    }
-
-    if let Some(t) = type_val {
-        out.insert("type".into(), t);
-    }
-
-    // Anything still in `src` is unsupported. Append to description so the
-    // model sees it as a soft hint.
-    if !src.is_empty() {
-        let extra = src
-            .iter()
-            .map(|(k, v)| format!("{k}: {v}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-
-        out.entry("description")
-            .and_modify(|v| {
-                if let Some(s) = v.as_str() {
-                    *v = Value::from(format!("{s}\n\n{{{extra}}}"));
-                }
-            })
-            .or_insert_with(|| Value::from(format!("{{{extra}}}")));
-    }
-
-    out
-}
-
-fn process_value(value: Value) -> Value {
-    match value {
-        Value::Object(map) => Value::Object(process_schema(map)),
-        other => other,
     }
 }
 
@@ -803,12 +709,18 @@ fn convert_tools(tools: Vec<ToolDefinition>) -> Vec<Value> {
     tools
         .into_iter()
         .map(|tool| {
+            let adapted = adapt(
+                &tool.parameters,
+                json_schema_dialect(SchemaSurface::Tool),
+                SchemaSurface::Tool,
+                Hints::Capped,
+            );
             json!({
                 "type": "function",
                 "function": {
                     "name": tool.name,
                     "description": tool.docs.schema_description().unwrap_or_default(),
-                    "parameters": parameters_with_strict_mode(&tool.parameters, false),
+                    "parameters": adapted.schema,
                 },
             })
         })

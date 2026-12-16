@@ -6,6 +6,38 @@ use crate::{provider::openai_compat::StreamChunk, query::Truncation};
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
+/// The converter skips a keyword it does not enforce without a word, so the
+/// model reads it as a hint instead: a bound on a `number`, and a `pattern`
+/// that is not anchored.
+#[test]
+fn structured_output_hints_what_the_grammar_would_skip() {
+    let format = response_format(
+        json_schema_dialect(SchemaSurface::Output),
+        serde_json::from_value(serde_json::json!({
+            "type": "object",
+            "properties": {
+                "count": { "type": "integer", "minimum": 1 },
+                "ratio": { "type": "number", "maximum": 1 },
+                "code": { "type": "string", "pattern": "[a-z]+" },
+                "slug": { "type": "string", "pattern": "^[a-z]+$" }
+            },
+            "required": ["count"]
+        }))
+        .unwrap(),
+    );
+
+    assert_eq!(
+        format["json_schema"]["schema"]["properties"],
+        serde_json::json!({
+            "count": { "type": "integer", "minimum": 1 },
+            "ratio": { "type": "number", "description": "{maximum: 1}" },
+            "code": { "type": "string", "description": "{pattern: \"[a-z]+\"}" },
+            "slug": { "type": "string", "pattern": "^[a-z]+$" }
+        })
+    );
+    assert_eq!(format["json_schema"]["strict"], serde_json::json!(true));
+}
+
 fn qwen_model() -> LlamacppModel {
     serde_json::from_value(serde_json::json!({
         "id": "unsloth/Qwen3.5-9B-GGUF",

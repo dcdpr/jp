@@ -1,8 +1,20 @@
 use indexmap::IndexMap;
-use jp_tool::{Outcome, ParameterDocs, ToolDocs};
+use jp_tool::{Outcome, ParameterDocs, ToolDefinition, ToolDocs};
 use serde_json::{Value, json};
 
 use super::*;
+
+/// The schema section `definition` renders.
+const SCHEMA: &str = "\n### Schema\n\n```json\n{\"type\":\"object\",\"properties\":{}}\n```\n";
+
+/// A tool named `name` documented by `docs`, taking no arguments.
+fn definition(name: &str, docs: ToolDocs) -> ToolDefinition {
+    ToolDefinition {
+        name: name.to_owned(),
+        docs,
+        parameters: json!({ "type": "object", "properties": {} }),
+    }
+}
 
 fn empty_tool_docs() -> ToolDocs {
     ToolDocs {
@@ -195,7 +207,7 @@ fn test_format_no_parameters_section_when_all_params_empty() {
 
 #[tokio::test]
 async fn test_execute_missing_tools_argument() {
-    let tool = DescribeTools::new(IndexMap::new());
+    let tool = DescribeTools::new([]);
     let result = tool.execute(&json!({}), &no_answers()).await;
     let Outcome::Error {
         message, transient, ..
@@ -209,7 +221,7 @@ async fn test_execute_missing_tools_argument() {
 
 #[tokio::test]
 async fn test_execute_tools_not_an_array() {
-    let tool = DescribeTools::new(IndexMap::new());
+    let tool = DescribeTools::new([]);
     let result = tool
         .execute(&json!({"tools": "my_tool"}), &no_answers())
         .await;
@@ -221,7 +233,7 @@ async fn test_execute_tools_not_an_array() {
 
 #[tokio::test]
 async fn test_execute_empty_tools_array() {
-    let tool = DescribeTools::new(IndexMap::new());
+    let tool = DescribeTools::new([]);
     let result = tool.execute(&json!({"tools": []}), &no_answers()).await;
     let Outcome::Error { message, .. } = result else {
         panic!("expected Outcome::Error");
@@ -231,13 +243,10 @@ async fn test_execute_empty_tools_array() {
 
 #[tokio::test]
 async fn test_execute_single_known_tool() {
-    let mut docs = IndexMap::new();
-    docs.insert("my_tool".to_owned(), ToolDocs {
+    let tool = DescribeTools::new([definition("my_tool", ToolDocs {
         summary: Some("Tool summary.".to_owned()),
         ..empty_tool_docs()
-    });
-
-    let tool = DescribeTools::new(docs);
+    })]);
     let result = tool
         .execute(&json!({"tools": ["my_tool"]}), &no_answers())
         .await;
@@ -245,15 +254,12 @@ async fn test_execute_single_known_tool() {
     let Outcome::Success { content } = result else {
         panic!("expected Outcome::Success");
     };
-    assert_eq!(content, "## my_tool\n\nTool summary.\n");
+    assert_eq!(content, format!("## my_tool\n\nTool summary.\n{SCHEMA}"));
 }
 
 #[tokio::test]
 async fn test_execute_known_tool_with_empty_docs() {
-    let mut docs = IndexMap::new();
-    docs.insert("bare_tool".to_owned(), empty_tool_docs());
-
-    let tool = DescribeTools::new(docs);
+    let tool = DescribeTools::new([definition("bare_tool", empty_tool_docs())]);
     let result = tool
         .execute(&json!({"tools": ["bare_tool"]}), &no_answers())
         .await;
@@ -261,22 +267,21 @@ async fn test_execute_known_tool_with_empty_docs() {
     let Outcome::Success { content } = result else {
         panic!("expected Outcome::Success");
     };
-    assert_eq!(content, "## bare_tool\n");
+    assert_eq!(content, format!("## bare_tool\n{SCHEMA}"));
 }
 
 #[tokio::test]
 async fn test_execute_multiple_known_tools_separated_by_divider() {
-    let mut docs = IndexMap::new();
-    docs.insert("tool_a".to_owned(), ToolDocs {
-        summary: Some("A.".to_owned()),
-        ..empty_tool_docs()
-    });
-    docs.insert("tool_b".to_owned(), ToolDocs {
-        summary: Some("B.".to_owned()),
-        ..empty_tool_docs()
-    });
-
-    let tool = DescribeTools::new(docs);
+    let tool = DescribeTools::new([
+        definition("tool_a", ToolDocs {
+            summary: Some("A.".to_owned()),
+            ..empty_tool_docs()
+        }),
+        definition("tool_b", ToolDocs {
+            summary: Some("B.".to_owned()),
+            ..empty_tool_docs()
+        }),
+    ]);
     let result = tool
         .execute(&json!({"tools": ["tool_a", "tool_b"]}), &no_answers())
         .await;
@@ -284,12 +289,15 @@ async fn test_execute_multiple_known_tools_separated_by_divider() {
     let Outcome::Success { content } = result else {
         panic!("expected Outcome::Success");
     };
-    assert_eq!(content, "## tool_a\n\nA.\n\n---\n\n## tool_b\n\nB.\n");
+    assert_eq!(
+        content,
+        format!("## tool_a\n\nA.\n{SCHEMA}\n---\n\n## tool_b\n\nB.\n{SCHEMA}")
+    );
 }
 
 #[tokio::test]
 async fn test_execute_single_unknown_tool() {
-    let tool = DescribeTools::new(IndexMap::new());
+    let tool = DescribeTools::new([]);
     let result = tool
         .execute(&json!({"tools": ["unknown_tool"]}), &no_answers())
         .await;
@@ -297,15 +305,12 @@ async fn test_execute_single_unknown_tool() {
     let Outcome::Success { content } = result else {
         panic!("expected Outcome::Success");
     };
-    assert_eq!(
-        content,
-        "No additional documentation available for: unknown_tool"
-    );
+    assert_eq!(content, "No such tool: unknown_tool");
 }
 
 #[tokio::test]
 async fn test_execute_multiple_unknown_tools() {
-    let tool = DescribeTools::new(IndexMap::new());
+    let tool = DescribeTools::new([]);
     let result = tool
         .execute(&json!({"tools": ["foo", "bar"]}), &no_answers())
         .await;
@@ -313,21 +318,15 @@ async fn test_execute_multiple_unknown_tools() {
     let Outcome::Success { content } = result else {
         panic!("expected Outcome::Success");
     };
-    assert_eq!(
-        content,
-        "No additional documentation available for: foo, bar"
-    );
+    assert_eq!(content, "No such tool: foo, bar");
 }
 
 #[tokio::test]
 async fn test_execute_mixed_known_and_unknown_tools() {
-    let mut docs = IndexMap::new();
-    docs.insert("known".to_owned(), ToolDocs {
+    let tool = DescribeTools::new([definition("known", ToolDocs {
         summary: Some("Summary.".to_owned()),
         ..empty_tool_docs()
-    });
-
-    let tool = DescribeTools::new(docs);
+    })]);
     let result = tool
         .execute(&json!({"tools": ["known", "unknown"]}), &no_answers())
         .await;
@@ -337,6 +336,34 @@ async fn test_execute_mixed_known_and_unknown_tools() {
     };
     assert_eq!(
         content,
-        "## known\n\nSummary.\n\n---\n\nNo additional documentation available for: unknown"
+        format!("## known\n\nSummary.\n{SCHEMA}\n---\n\nNo such tool: unknown")
+    );
+}
+
+/// The schema is the source's, with every constraint a provider's tool schema
+/// may have shortened into a hint.
+#[tokio::test]
+async fn test_execute_shows_the_source_schema() {
+    let tool = DescribeTools::new([ToolDefinition {
+        name: "search".to_owned(),
+        docs: empty_tool_docs(),
+        parameters: json!({
+            "type": "object",
+            "properties": { "query": { "type": "string", "pattern": "^[a-z]+$" } },
+            "required": ["query"]
+        }),
+    }]);
+    let result = tool
+        .execute(&json!({"tools": ["search"]}), &no_answers())
+        .await;
+
+    let Outcome::Success { content } = result else {
+        panic!("expected Outcome::Success");
+    };
+    assert_eq!(
+        content,
+        "## search\n\n### \
+         Schema\n\n```json\n{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"\
+         pattern\":\"^[a-z]+$\"}},\"required\":[\"query\"]}\n```\n"
     );
 }

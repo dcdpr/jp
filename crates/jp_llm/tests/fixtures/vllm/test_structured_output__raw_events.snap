@@ -6,58 +6,66 @@ expression: v
     [
         Part {
             index: 1,
-            part: Structured(
-                "{\n ",
-            ),
+            part: Structured {
+                json: "{\n ",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "\"tit",
-            ),
+            part: Structured {
+                json: "\"tit",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "les\": ",
-            ),
+            part: Structured {
+                json: "les\": ",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "[\n  \"AI Assistant Conve",
-            ),
+            part: Structured {
+                json: "[\n  \"AI Assistant Conve",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "rsatio",
-            ),
+            part: Structured {
+                json: "rsatio",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "n Sta",
-            ),
+            part: Structured {
+                json: "n Sta",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "r",
-            ),
+            part: Structured {
+                json: "r",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "t\"\n ]\n}",
-            ),
+            part: Structured {
+                json: "t\"\n ]\n}",
+                decoding: None,
+            },
             metadata: {},
         },
         Flush {

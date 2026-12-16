@@ -1,6 +1,6 @@
 # Enforce resolved tool argument constraints before every dispatch
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-08-21
 - **Label**: domain=llm
@@ -89,3 +89,35 @@ The alternative shape (persist what the model emitted, decode on the way into
 the executor) was weighed and rejected: anything reading arguments off the
 stream rather than off the dispatch path would still see `kinds: null`, which is
 the case this work exists to fix.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-16T15:08:27Z
+
+Fixed in the schema-unification branch.
+
+- **Full validation.** `jp_tool::violation::violations` checks a value against
+  its whole schema with the `boon` crate, whose loader is replaced so a `$ref`
+  never reaches the network or the disk.
+  `format` stays an annotation for every draft, as in JSON Schema 2020-12.
+  A schema that can't be compiled (an invalid one, or a `$ref` into another
+  document) is skipped with a warning.
+- **Every source.** `jp_mcp`'s `validate_arguments` runs it after coercion,
+  defaults, and the existing missing/unknown check, and before `execute`
+  dispatches to a local, MCP, or built-in tool.
+  A fanned-out call validates each operation.
+- **All failures at once.** `ServiceError::InvalidArguments(Violations)`
+  replaces `InvalidArgument { path }`.
+  The `invalid_params` message the model reads lists every failing place with
+  its JSON pointer and reason.
+- **Null placeholders.** These are removed before validation, by decoding
+  (T-0h28vbn) and by coercion's existing "`null` on an optional field means
+  omitted".
+- **Tests.** `recorded_invalid_provider_calls_are_rejected` replays the invalid
+  calls Cerebras, Google, and llama.cpp made in the `run_me` fixtures.
+  `a_configured_parameter_override_is_enforced` shows that an `items.enum`
+  override applied by `with_overrides` rejects a value at dispatch.
+
+Structured responses get the same check in `turn_structured_data`, which returns
+`StructuredDataError::Invalid` naming every violation.

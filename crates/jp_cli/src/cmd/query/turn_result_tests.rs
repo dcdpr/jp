@@ -2,6 +2,7 @@ use camino::Utf8Path;
 use jp_config::AppConfig;
 use jp_conversation::event::TurnStart;
 use jp_printer::Printer;
+use serde_json::json;
 
 use super::*;
 use crate::cmd::query::Query;
@@ -37,6 +38,28 @@ fn turn_structured_data_keeps_a_string_a_string_schema_asks_for() {
     assert_eq!(
         turn_structured_data(&stream, None, Some(&schema_of_type("string"))),
         Ok(Value::from("a summary"))
+    );
+}
+
+/// The answer breaks the schema in two places; both are named, and nothing is
+/// returned for the script to read as a valid answer.
+#[test]
+fn turn_structured_data_refuses_an_answer_that_breaks_the_schema() {
+    let stream = stream_with_structured(json!({ "title": 1, "tags": "x" }));
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "title": { "type": "string" },
+            "tags": { "type": "array" }
+        }
+    });
+
+    let error = turn_structured_data(&stream, None, schema.as_object()).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "the assistant's structured response does not match the schema:\n- at `/title`: want \
+         string, but got number\n- at `/tags`: want array, but got string"
     );
 }
 

@@ -11,24 +11,33 @@ expression: v
                     id: "call_b61e14c72ab34325afc4089214ca2af1",
                     name: "read_files",
                     decoding: Some(
-                        ArgumentDecoding {
-                            omit_null: [],
-                            properties: {
-                                "ops": ArgumentDecoding {
-                                    omit_null: [],
-                                    properties: {},
-                                    items: Some(
-                                        ArgumentDecoding {
-                                            omit_null: [
-                                                "start_line",
-                                            ],
-                                            properties: {},
-                                            items: None,
-                                        },
-                                    ),
+                        SchemaDecoding {
+                            root: Plan {
+                                omit_null: [],
+                                properties: {
+                                    "ops": Plan {
+                                        omit_null: [],
+                                        properties: {},
+                                        items: Some(
+                                            Plan {
+                                                omit_null: [
+                                                    "start_line",
+                                                ],
+                                                properties: {},
+                                                items: None,
+                                                reference: None,
+                                                branches: [],
+                                            },
+                                        ),
+                                        reference: None,
+                                        branches: [],
+                                    },
                                 },
+                                items: None,
+                                reference: None,
+                                branches: [],
                             },
-                            items: None,
+                            definitions: {},
                         },
                     ),
                 },

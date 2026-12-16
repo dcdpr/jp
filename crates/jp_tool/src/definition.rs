@@ -61,6 +61,10 @@ impl ToolDocs {
     }
 }
 
+/// The name of the built-in tool that returns a tool's full documentation and
+/// parameters schema.
+pub const DESCRIBE_TOOLS: &str = "describe_tools";
+
 /// The definition of a tool.
 #[derive(Debug, Clone)]
 pub struct ToolDefinition {

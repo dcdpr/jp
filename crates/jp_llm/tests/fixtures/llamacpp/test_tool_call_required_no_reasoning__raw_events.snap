@@ -15,12 +15,17 @@ expression: v
                     id: "ZW1MdWVmgv8OKwLkD32GuBJYjfiTk99G",
                     name: "run_me",
                     decoding: Some(
-                        ArgumentDecoding {
-                            omit_null: [
-                                "foo",
-                            ],
-                            properties: {},
-                            items: None,
+                        SchemaDecoding {
+                            root: Plan {
+                                omit_null: [
+                                    "foo",
+                                ],
+                                properties: {},
+                                items: None,
+                                reference: None,
+                                branches: [],
+                            },
+                            definitions: {},
                         },
                     ),
                 },

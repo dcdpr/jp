@@ -1,6 +1,6 @@
 # Decode strict-tool omissions through references and composed schemas
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-09-11
 - **Label**: domain=llm
@@ -51,3 +51,41 @@ The same applies to a `oneOf` of disjoint primitive types, which strict mode now
 sends as `anyOf` (`provider/openai/strict.rs`).
 Unions with object or array branches, references, and decoding inside unions
 remain open here.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-16T14:36:29Z
+
+Fixed in the schema-unification branch, in `jp_llm::schema::strict` and
+`jp_llm::decoding`.
+
+- **Plan model.** `SchemaDecoding` (renamed from `ArgumentDecoding`) holds a
+  root plan and the plans of every node a `$ref` points to, keyed by the
+  pointer's unescaped segments.
+  A plan can name a definition, so shared and recursive definitions decode at
+  every use.
+- **References.** An optional `$ref` is wrapped as `anyOf: [{"$ref": ...},
+  {"type": "null"}]`, the way Pydantic sends `Optional[Model]`.
+  A `$ref` with siblings is inlined, and its decoding plan is now kept rather
+  than dropped.
+- **Unions.** Each `anyOf` branch keeps its own plan and the shape its strict
+  form generates.
+  A value decodes with the branch whose shape it matches.
+  A value matching several branches decodes only if they all decode it the same
+  way, so a `null` one branch requires stays.
+- **Source nulls.** A property is decoded only when its source schema provably
+  rejects `null` (`accepts_null` follows `type`, `enum`, `const`, unions,
+  `allOf`, and references).
+  When that can't be decided, the `null` is kept.
+- **Encoding gap.** An optional `enum` or `const` wraps in `anyOf` with `null`,
+  since `type: ["string", "null"]` beside an `enum` without `null` still
+  rejected it.
+- **One resolver.** `jp_tool::schema::follow_pointer` and `pointer_segments` are
+  public and handle `~0`, `~1`, and percent-encoding.
+  `strict.rs`'s own resolver is gone.
+
+`provider/tool_decoding_tests.rs` pins the provider schema output and the
+decoded arguments for references, recursion, escaped pointers, branch-dependent
+requirements, and source-accepted nulls.
+The same plan now decodes structured responses too.

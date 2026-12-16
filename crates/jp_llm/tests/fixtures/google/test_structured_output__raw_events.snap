@@ -6,9 +6,10 @@ expression: v
     [
         Part {
             index: 0,
-            part: Structured(
-                "{\n  \"titles\": [\"Title Generation Request\"]\n}",
-            ),
+            part: Structured {
+                json: "{\n  \"titles\": [\"Title Generation Request\"]\n}",
+                decoding: None,
+            },
             metadata: {},
         },
         Flush {

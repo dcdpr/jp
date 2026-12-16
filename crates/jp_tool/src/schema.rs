@@ -610,17 +610,62 @@ fn pointer_of(node: &Value) -> Option<String> {
 }
 
 /// Look up a same-document JSON pointer, such as `#/$defs/EntryType`.
-fn follow_pointer(pointer: &str, root: &Value) -> Option<Map<String, Value>> {
-    if pointer == "#" {
-        return root.as_object().cloned();
-    }
-
+///
+/// Returns `None` for a pointer that leaves the document, does not parse, or
+/// names no schema object.
+#[must_use]
+pub fn follow_pointer(pointer: &str, root: &Value) -> Option<Map<String, Value>> {
     let mut current = root;
-    for segment in pointer.strip_prefix("#/")?.split('/') {
-        current = current.get(segment.replace("~1", "/").replace("~0", "~"))?;
+    for segment in pointer_segments(pointer)? {
+        current = current.get(segment.as_str())?;
     }
 
     current.as_object().cloned()
+}
+
+/// The keys a same-document `$ref` pointer walks, unescaped: `#` walks none,
+/// and `#/$defs/a~1b` walks `$defs`, then `a/b`.
+///
+/// The fragment is percent-decoded before its `~1` and `~0` escapes are, as RFC
+/// 6901 orders it for a pointer inside a URI.
+/// Returns `None` for a pointer into another document, or one that does not
+/// decode.
+#[must_use]
+pub fn pointer_segments(pointer: &str) -> Option<Vec<String>> {
+    let fragment = percent_decode(pointer.strip_prefix('#')?)?;
+    if fragment.is_empty() {
+        return Some(vec![]);
+    }
+
+    let segments = fragment
+        .strip_prefix('/')?
+        .split('/')
+        .map(|segment| segment.replace("~1", "/").replace("~0", "~"))
+        .collect();
+
+    Some(segments)
+}
+
+/// The base of the two digits in a `%XX` escape.
+const PERCENT_ESCAPE_RADIX: u32 = 16;
+
+/// Decode `%XX` escapes, or `None` when an escape is malformed or the result is
+/// not UTF-8.
+fn percent_decode(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'%' {
+            let hex = str::from_utf8(tail.get(..2)?).ok()?;
+            bytes.push(u8::from_str_radix(hex, PERCENT_ESCAPE_RADIX).ok()?);
+            rest = tail.get(2..)?;
+        } else {
+            bytes.push(byte);
+            rest = tail;
+        }
+    }
+
+    String::from_utf8(bytes).ok()
 }
 
 /// The property names a schema object lists as required.

@@ -22,7 +22,7 @@ use jp_conversation::{
     thread::{ThreadParts, text_attachments_to_xml},
 };
 use jp_tool::ToolDefinition;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use tracing::{debug, trace, warn};
 
 use super::{CONTINUE_MESSAGE, EventStream, Provider, lookup::find_listed, trace_to_tmpfile};
@@ -38,6 +38,7 @@ use crate::{
         catalog::{Catalog, Entry},
     },
     query::ChatQuery,
+    schema::{Hints, JsonSchemaDialect, Keyword, SchemaSurface, StrictMode, ToolRoot, adapt},
     stream::with_response_keepalive,
 };
 
@@ -459,13 +460,18 @@ fn create_request(
     // We use `_responseJsonSchema` (the JSON Schema field) rather than
     // `responseSchema` (the OpenAPI Schema field) so that standard JSON
     // Schema properties like `additionalProperties` are accepted.
-    //
-    // The schema is transformed to rewrite unsupported properties (e.g.
-    // `const` → `enum`) so constraints aren't silently dropped.
     let (response_mime_type, response_json_schema) = match structured_schema {
         Some(schema) => (
             Some("application/json".to_owned()),
-            Some(Value::Object(transform_schema(schema))),
+            Some(Value::Object(
+                adapt(
+                    &Value::Object(schema),
+                    json_schema_dialect(SchemaSurface::Output),
+                    SchemaSurface::Output,
+                    Hints::Full,
+                )
+                .schema,
+            )),
         ),
         None => (None, None),
     };
@@ -1083,137 +1089,73 @@ fn convert_service_tier(tier: ServiceTier) -> Option<types::ServiceTier> {
     }
 }
 
-/// Transform a JSON schema to conform to Google's structured output
-/// constraints.
+/// The string `format` values Gemini's constrained decoding documents.
+const STRING_FORMATS: &[&str] = &["date-time", "date", "time"];
+
+/// The keywords Gemini's constrained decoding enforces, for function calls and
+/// structured output alike.
 ///
-/// Google's Gemini API supports a subset of JSON Schema.
-/// This transformation:
+/// Gemini strips `minLength`, `maxLength`, `minProperties`, `maxProperties`,
+/// `uniqueItems`, and `contains`, ignores `allOf`, reads `oneOf` as `anyOf`,
+/// and ignores a union on a node that also sets a `type`; each goes as a hint
+/// instead, like every keyword left out here.
 ///
-/// - Inlines `$ref` references by replacing them with the referenced `$defs`
-/// - Removes `$defs`/`definitions` from the output after inlining
-/// - Rewrites `const` to `enum` with a single value (Google ignores `const`)
-/// - Adds `propertyOrdering` to objects with multiple properties
-/// - Recursively processes `anyOf`, object properties, `additionalProperties`,
-///   array `items`, and `prefixItems`
+/// See:
 ///
-/// Mirrors the logic from Google's Python SDK `process_schema`.
+/// - <https://aistudio.google.com/docs/structured-output#json-schema-support>
+/// - <https://aistudio.google.com/docs/structured-output#combining-schemas>
+/// - <https://aistudio.google.com/docs/function-calling#limitations>
+const KEYWORDS: &[Keyword] = &[
+    Keyword::any("type"),
+    Keyword::any("title"),
+    Keyword::any("properties"),
+    Keyword::any("required"),
+    Keyword::any("additionalProperties"),
+    Keyword::any("enum"),
+    Keyword::when("format", |value| {
+        value
+            .as_str()
+            .is_some_and(|format| STRING_FORMATS.contains(&format))
+    }),
+    Keyword::on("minimum", &["number", "integer"]),
+    Keyword::on("maximum", &["number", "integer"]),
+    Keyword::any("items"),
+    Keyword::any("prefixItems"),
+    Keyword::any("minItems"),
+    Keyword::any("maxItems"),
+    Keyword::untyped("anyOf"),
+    Keyword::untyped("oneOf"),
+    Keyword::any("$ref"),
+    Keyword::any("$defs"),
+    Keyword::any("definitions"),
+    Keyword::any("propertyOrdering"),
+];
+
+/// What Gemini accepts for `surface`.
 ///
-/// See: <https://ai.google.dev/gemini-api/docs/structured-output>
-fn transform_schema(mut src: Map<String, Value>) -> Map<String, Value> {
-    // Extract $defs from the root. They are inlined wherever $ref appears
-    // and discarded from the output.
-    let defs = src
-        .remove("$defs")
-        .or_else(|| src.remove("definitions"))
-        .and_then(|v| match v {
-            Value::Object(m) => Some(m),
-            _ => None,
-        })
-        .unwrap_or_default();
+/// Both are compiled into a grammar within [`KEYWORDS`], with references as
+/// declared and `const` sent as a one-value `enum`: a function call in
+/// `VALIDATED` or `ANY` mode is constrained the way a structured answer is.
+/// A tool's parameters root is closed to the keys it declares, and a structured
+/// answer's objects carry a `propertyOrdering` so its keys come in declaration
+/// order.
+pub(super) const fn json_schema_dialect(surface: SchemaSurface) -> JsonSchemaDialect {
+    let dialect = JsonSchemaDialect {
+        const_as_enum: true,
+        keywords: Some(KEYWORDS),
+        ..JsonSchemaDialect::new(StrictMode::Grammar)
+    };
 
-    process_schema(src, &defs)
-}
-
-/// Core recursive processor for a single schema node.
-fn process_schema(mut src: Map<String, Value>, defs: &Map<String, Value>) -> Map<String, Value> {
-    // Resolve $ref by inlining the referenced definition.
-    if let Some(Value::String(ref_path)) = src.remove("$ref")
-        && let Some(resolved) = resolve_ref(&ref_path, defs)
-    {
-        let mut merged = resolved;
-        // Preserve sibling fields (e.g. description, nullable) from the
-        // referring schema — the definition's own fields take precedence.
-        for (k, v) in src {
-            merged.entry(k).or_insert(v);
-        }
-        return process_schema(merged, defs);
+    match surface {
+        SchemaSurface::Tool => JsonSchemaDialect {
+            tool_root: ToolRoot::Closed,
+            ..dialect
+        },
+        SchemaSurface::Output => JsonSchemaDialect {
+            property_ordering: true,
+            ..dialect
+        },
     }
-
-    // Rewrite `const` to `enum` with a single-element array. Google supports
-    // `enum` for strings and numbers but not `const`.
-    if let Some(val) = src.remove("const") {
-        src.insert("enum".into(), Value::Array(vec![val]));
-    }
-
-    // Handle anyOf: recurse into each variant, then return early (matching the
-    // Python SDK's behavior).
-    if let Some(Value::Array(variants)) = src.remove("anyOf") {
-        src.insert(
-            "anyOf".into(),
-            Value::Array(
-                variants
-                    .into_iter()
-                    .map(|v| resolve_and_process(v, defs))
-                    .collect(),
-            ),
-        );
-        return src;
-    }
-
-    // Type-specific processing.
-    match src.get("type").and_then(Value::as_str) {
-        Some("object") => {
-            if let Some(Value::Object(props)) = src.remove("properties") {
-                let keys: Vec<String> = props.keys().cloned().collect();
-                let processed: Map<String, Value> = props
-                    .into_iter()
-                    .map(|(k, v)| (k, resolve_and_process(v, defs)))
-                    .collect();
-
-                // Deterministic output ordering for objects with >1 property.
-                if keys.len() > 1 && !src.contains_key("propertyOrdering") {
-                    src.insert(
-                        "propertyOrdering".into(),
-                        Value::Array(keys.into_iter().map(Value::String).collect()),
-                    );
-                }
-
-                src.insert("properties".into(), Value::Object(processed));
-            }
-
-            // Process additionalProperties when it's a schema (not a boolean).
-            if let Some(additional) = src.remove("additionalProperties") {
-                src.insert("additionalProperties".into(), match additional {
-                    Value::Object(schema) => Value::Object(process_schema(schema, defs)),
-                    other => other,
-                });
-            }
-        }
-        Some("array") => {
-            if let Some(items) = src.remove("items") {
-                src.insert("items".into(), resolve_and_process(items, defs));
-            }
-
-            if let Some(Value::Array(prefixes)) = src.remove("prefixItems") {
-                src.insert(
-                    "prefixItems".into(),
-                    Value::Array(
-                        prefixes
-                            .into_iter()
-                            .map(|v| resolve_and_process(v, defs))
-                            .collect(),
-                    ),
-                );
-            }
-        }
-        _ => {}
-    }
-
-    src
-}
-
-/// Resolve any `$ref` inside a value, then recursively process it.
-fn resolve_and_process(value: Value, defs: &Map<String, Value>) -> Value {
-    match value {
-        Value::Object(map) => Value::Object(process_schema(map, defs)),
-        other => other,
-    }
-}
-
-/// Look up a `$ref` path (e.g. `#/$defs/MyType`) in the definitions map.
-fn resolve_ref(ref_path: &str, defs: &Map<String, Value>) -> Option<Map<String, Value>> {
-    let name = ref_path.rsplit("defs/").next().unwrap_or(ref_path);
-    defs.get(name).and_then(Value::as_object).cloned()
 }
 
 fn convert_tool_choice(choice: ToolChoice) -> types::ToolConfig {
@@ -1232,25 +1174,6 @@ fn convert_tool_choice(choice: ToolChoice) -> types::ToolConfig {
     }
 }
 
-/// Close the root object of a tool's parameters schema.
-///
-/// Gemini accepts JSON Schema as declared, references included, so the document
-/// passes through.
-/// Only `additionalProperties` is added, to state that the argument object
-/// takes no keys beyond the ones it declares.
-fn closed_object_schema(parameters: Value) -> Value {
-    let mut document = match parameters {
-        Value::Object(document) => document,
-        other => return other,
-    };
-
-    document
-        .entry("additionalProperties")
-        .or_insert(Value::Bool(false));
-
-    Value::Object(document)
-}
-
 fn convert_tools(tools: Vec<ToolDefinition>) -> Vec<types::Tool> {
     tools
         .into_iter()
@@ -1258,7 +1181,15 @@ fn convert_tools(tools: Vec<ToolDefinition>) -> Vec<types::Tool> {
             types::Tool::FunctionDeclaration(types::ToolConfigFunctionDeclaration {
                 function_declarations: vec![types::FunctionDeclaration {
                     parameters: None,
-                    parameters_json_schema: Some(closed_object_schema(tool.parameters)),
+                    parameters_json_schema: Some(Value::Object(
+                        adapt(
+                            &tool.parameters,
+                            json_schema_dialect(SchemaSurface::Tool),
+                            SchemaSurface::Tool,
+                            Hints::Capped,
+                        )
+                        .schema,
+                    )),
                     name: tool.name,
                     description: tool
                         .docs

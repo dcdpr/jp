@@ -687,6 +687,7 @@ fn a_free_form_object_parameter_is_sent_unstrict() {
             }),
         }],
         &ToolChoice::Auto,
+        TOOL_DIALECT,
     );
 
     assert_eq!(tools, vec![json!({

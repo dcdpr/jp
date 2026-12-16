@@ -18,16 +18,81 @@ use super::{
     EventStream, ModelDetails,
     lookup::find_listed,
     openai_compat::{
-        assemble_event_stream, convert_events, convert_tool_choice, convert_tools, event_source,
-        to_system_messages,
+        TOOL_DIALECT, assemble_event_stream, convert_events, convert_tool_choice, convert_tools,
+        event_source, response_format, to_system_messages,
     },
 };
 use crate::{
-    decoding::ArgumentDecoders, error::Error, provider::Provider, query::ChatQuery,
+    decoding::SchemaDecoders,
+    error::Error,
+    provider::Provider,
+    query::ChatQuery,
+    schema::{JsonSchemaDialect, Keyword, SchemaSurface, StrictMode},
     stream::with_tool_call_keepalive,
 };
 
 static PROVIDER: ProviderId = ProviderId::Llamacpp;
+
+/// The string `format` values llama.cpp compiles into a grammar.
+const GRAMMAR_STRING_FORMATS: &[&str] = &["date", "time", "date-time", "uuid"];
+
+/// The keywords llama.cpp's JSON-Schema-to-grammar converter enforces.
+///
+/// The converter skips any other keyword silently, so it goes as a hint.
+/// Numeric bounds hold only on integers, a `pattern` only when anchored with
+/// `^` and `$`, and `prefixItems` is broken, so those go as hints otherwise.
+/// Ollama compiles a structured output schema with the same converter.
+///
+/// See:
+/// <https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md#json-schemas--gbnf>
+pub(crate) const GRAMMAR_KEYWORDS: &[Keyword] = &[
+    Keyword::any("type"),
+    Keyword::any("title"),
+    Keyword::any("enum"),
+    Keyword::any("const"),
+    Keyword::any("anyOf"),
+    Keyword::any("oneOf"),
+    Keyword::any("allOf"),
+    Keyword::any("$ref"),
+    Keyword::any("$defs"),
+    Keyword::any("definitions"),
+    Keyword::any("properties"),
+    Keyword::any("required"),
+    Keyword::any("additionalProperties"),
+    Keyword::any("items"),
+    Keyword::any("minItems"),
+    Keyword::any("maxItems"),
+    Keyword::any("minLength"),
+    Keyword::any("maxLength"),
+    Keyword::when("pattern", |value| {
+        value
+            .as_str()
+            .is_some_and(|pattern| pattern.starts_with('^') && pattern.ends_with('$'))
+    }),
+    Keyword::when("format", |value| {
+        value
+            .as_str()
+            .is_some_and(|format| GRAMMAR_STRING_FORMATS.contains(&format))
+    }),
+    Keyword::on("minimum", &["integer"]),
+    Keyword::on("maximum", &["integer"]),
+    Keyword::on("exclusiveMinimum", &["integer"]),
+    Keyword::on("exclusiveMaximum", &["integer"]),
+];
+
+/// What llama.cpp accepts for `surface`.
+///
+/// A structured output schema is compiled into a grammar within
+/// [`GRAMMAR_KEYWORDS`].
+pub(super) const fn json_schema_dialect(surface: SchemaSurface) -> JsonSchemaDialect {
+    match surface {
+        SchemaSurface::Tool => TOOL_DIALECT,
+        SchemaSurface::Output => JsonSchemaDialect {
+            keywords: Some(GRAMMAR_KEYWORDS),
+            ..JsonSchemaDialect::new(StrictMode::Grammar)
+        },
+    }
+}
 
 /// How often to inject a synthetic keep-alive while a tool call is streaming.
 ///
@@ -117,7 +182,7 @@ impl Llamacpp {
 fn create_request(
     model: &ModelDetails,
     query: ChatQuery,
-) -> Result<(Value, bool, ArgumentDecoders), Error> {
+) -> Result<(Value, bool, SchemaDecoders), Error> {
     let ChatQuery {
         thread,
         tools,
@@ -178,7 +243,8 @@ fn create_request(
     }
 
     messages.extend(convert_events(parts.events));
-    let (converted_tools, decoders) = convert_tools(tools, &tool_choice);
+    let dialect = json_schema_dialect(SchemaSurface::Tool);
+    let (converted_tools, decoders) = convert_tools(tools, &tool_choice, dialect);
     let tool_choice_val = convert_tool_choice(&tool_choice);
 
     trace!(
@@ -235,14 +301,8 @@ fn create_request(
     }
 
     if let Some(schema) = structured_schema {
-        body["response_format"] = json!({
-            "type": "json_schema",
-            "json_schema": {
-                "name": "structured_output",
-                "schema": schema,
-                "strict": true,
-            },
-        });
+        body["response_format"] =
+            response_format(json_schema_dialect(SchemaSurface::Output), schema);
     }
 
     Ok((body, is_structured, decoders))

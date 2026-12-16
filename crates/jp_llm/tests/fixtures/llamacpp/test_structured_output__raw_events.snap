@@ -6,121 +6,138 @@ expression: v
     [
         Part {
             index: 1,
-            part: Structured(
-                "{\n ",
-            ),
+            part: Structured {
+                json: "{\n ",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " ",
-            ),
+            part: Structured {
+                json: " ",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "\"t",
-            ),
+            part: Structured {
+                json: "\"t",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "it",
-            ),
+            part: Structured {
+                json: "it",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "l",
-            ),
+            part: Structured {
+                json: "l",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "es\"",
-            ),
+            part: Structured {
+                json: "es\"",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                ": ",
-            ),
+            part: Structured {
+                json: ": ",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "[\n  ",
-            ),
+            part: Structured {
+                json: "[\n  ",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "  \"Chat ",
-            ),
+            part: Structured {
+                json: "  \"Chat ",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "History ",
-            ),
+            part: Structured {
+                json: "History ",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "S",
-            ),
+            part: Structured {
+                json: "S",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "u",
-            ),
+            part: Structured {
+                json: "u",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "m",
-            ),
+            part: Structured {
+                json: "m",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "ma",
-            ),
+            part: Structured {
+                json: "ma",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "r",
-            ),
+            part: Structured {
+                json: "r",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "y",
-            ),
+            part: Structured {
+                json: "y",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "\"\n  ]\n}",
-            ),
+            part: Structured {
+                json: "\"\n  ]\n}",
+                decoding: None,
+            },
             metadata: {},
         },
         Flush {

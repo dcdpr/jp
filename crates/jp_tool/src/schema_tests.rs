@@ -563,6 +563,51 @@ mod has_unconstrained_node {
     }
 }
 
+mod pointer_segments {
+    use super::*;
+
+    #[test]
+    fn the_document_root_walks_no_keys() {
+        assert_eq!(pointer_segments("#"), Some(vec![]));
+    }
+
+    /// `~1` is `/` and `~0` is `~`, unescaped in that order so `~01` stays
+    /// `~1`.
+    #[test]
+    fn escapes_are_unescaped() {
+        assert_eq!(
+            pointer_segments("#/$defs/a~1b/c~01"),
+            Some(vec!["$defs".to_owned(), "a/b".to_owned(), "c~1".to_owned()])
+        );
+    }
+
+    /// In a URI fragment the pointer is percent-encoded too, and that decodes
+    /// first.
+    #[test]
+    fn the_fragment_is_percent_decoded() {
+        assert_eq!(
+            pointer_segments("#/$defs/My%20Type"),
+            Some(vec!["$defs".to_owned(), "My Type".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_pointer_into_another_document_is_refused() {
+        assert_eq!(pointer_segments("other.json#/$defs/A"), None);
+        assert_eq!(pointer_segments("#/$defs/%zz"), None);
+    }
+
+    #[test]
+    fn follow_pointer_reads_an_escaped_definition() {
+        let root = json!({ "$defs": { "a/b": { "type": "string" } } });
+
+        assert_eq!(
+            follow_pointer("#/$defs/a~1b", &root).map(Value::Object),
+            Some(json!({ "type": "string" }))
+        );
+    }
+}
+
 mod inline {
     use super::*;
 

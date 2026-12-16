@@ -1,6 +1,5 @@
 ---
 source: crates/jp_test/src/mock.rs
-assertion_line: 134
 expression: v
 ---
 [
@@ -198,12 +197,17 @@ expression: v
                     id: "call_ASyCmpktnp9V9J73QldUIcMS",
                     name: "run_me",
                     decoding: Some(
-                        ArgumentDecoding {
-                            omit_null: [
-                                "foo",
-                            ],
-                            properties: {},
-                            items: None,
+                        SchemaDecoding {
+                            root: Plan {
+                                omit_null: [
+                                    "foo",
+                                ],
+                                properties: {},
+                                items: None,
+                                reference: None,
+                                branches: [],
+                            },
+                            definitions: {},
                         },
                     ),
                 },

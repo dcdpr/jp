@@ -18,22 +18,22 @@ expression: v
     "schema": {
       "type": "json_schema",
       "schema": {
-        "properties": {
-          "titles": {
-            "items": {
-              "description": "A concise, descriptive title for the conversation",
-              "type": "string"
-            },
-            "minItems": 1,
-            "type": "array",
-            "description": "{maxItems: 1}"
-          }
-        },
+        "type": "object",
         "required": [
           "titles"
         ],
         "additionalProperties": false,
-        "type": "object"
+        "properties": {
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "A concise, descriptive title for the conversation"
+            },
+            "minItems": 1,
+            "description": "{maxItems: 1}"
+          }
+        }
       }
     }
   }

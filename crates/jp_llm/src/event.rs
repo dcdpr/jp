@@ -3,7 +3,7 @@ use std::{fmt, sync::Arc};
 use jp_conversation::{ConversationStream, OverlayAction, OverlayMatcher, OverlayPatch};
 use serde_json::{Map, Value};
 
-use crate::decoding::ArgumentDecoding;
+use crate::decoding::SchemaDecoding;
 
 /// Represents a completed event from the LLM.
 ///
@@ -153,7 +153,18 @@ pub enum EventPart {
     Reasoning(String),
 
     /// A chunk of structured response JSON.
-    Structured(String),
+    Structured {
+        /// The chunk of JSON text.
+        json: String,
+
+        /// Request-local instructions for restoring the values the provider's
+        /// schema encoding turned into nulls.
+        ///
+        /// Set by `SchemaDecoders::attach` on the provider's stream and applied
+        /// by `EventBuilder::handle_flush` to the whole response.
+        /// It is never persisted.
+        decoding: Option<Arc<SchemaDecoding>>,
+    },
 
     /// Tool call streaming data.
     ToolCall(ToolCallPart),
@@ -175,11 +186,11 @@ pub enum ToolCallPart {
         /// Request-local instructions for restoring arguments the provider's
         /// schema encoding turned into nulls.
         ///
-        /// Set by `ArgumentDecoders::attach` on the provider's stream and
-        /// applied by `EventBuilder::handle_flush`.
+        /// Set by `SchemaDecoders::attach` on the provider's stream and applied
+        /// by `EventBuilder::handle_flush`.
         /// It is never persisted: no code path constructs a `ToolCallRequest`
         /// from a `ToolCallPart` outside the builder.
-        decoding: Option<Arc<ArgumentDecoding>>,
+        decoding: Option<Arc<SchemaDecoding>>,
     },
 
     /// A raw JSON chunk of tool call arguments.
@@ -193,7 +204,7 @@ impl EventPart {
     pub fn as_text(&self) -> Option<&str> {
         match self {
             Self::Message(s) | Self::Reasoning(s) => Some(s),
-            Self::Structured(_) | Self::ToolCall(_) => None,
+            Self::Structured { .. } | Self::ToolCall(_) => None,
         }
     }
 
@@ -203,7 +214,7 @@ impl EventPart {
     pub fn as_text_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::Message(s) | Self::Reasoning(s) => Some(s),
-            Self::Structured(_) | Self::ToolCall(_) => None,
+            Self::Structured { .. } | Self::ToolCall(_) => None,
         }
     }
 
@@ -338,7 +349,10 @@ impl Event {
     pub fn structured(index: usize, content: impl Into<String>) -> Self {
         Self::Part {
             index,
-            part: EventPart::Structured(content.into()),
+            part: EventPart::Structured {
+                json: content.into(),
+                decoding: None,
+            },
             metadata: Map::new(),
         }
     }

@@ -392,8 +392,8 @@ fn protocol_error(error: ServiceError) -> ErrorData {
         ServiceError::Tool(ToolError::NotFound { name }) => {
             ErrorData::invalid_params(format!("Unknown tool: {name}"), None)
         }
-        ServiceError::InvalidArgument { path } => {
-            ErrorData::invalid_params(format!("Invalid tool argument at `{path}`"), None)
+        error @ ServiceError::InvalidArguments(_) => {
+            ErrorData::invalid_params(error.to_string(), None)
         }
         other => ErrorData::internal_error(other.to_string(), None),
     }

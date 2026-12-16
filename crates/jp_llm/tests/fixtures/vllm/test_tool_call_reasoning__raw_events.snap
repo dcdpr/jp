@@ -414,12 +414,17 @@ expression: v
                     id: "chatcmpl-tool-a98401c926abb39c",
                     name: "run_me",
                     decoding: Some(
-                        ArgumentDecoding {
-                            omit_null: [
-                                "foo",
-                            ],
-                            properties: {},
-                            items: None,
+                        SchemaDecoding {
+                            root: Plan {
+                                omit_null: [
+                                    "foo",
+                                ],
+                                properties: {},
+                                items: None,
+                                reference: None,
+                                branches: [],
+                            },
+                            definitions: {},
                         },
                     ),
                 },

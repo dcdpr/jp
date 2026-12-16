@@ -13,6 +13,30 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::query::Truncation;
 
+/// Guidance rejects a `format` it does not implement, so one goes as a hint.
+#[test]
+fn structured_output_hints_an_unimplemented_format() {
+    let format = response_format(
+        json_schema_dialect(SchemaSurface::Output),
+        serde_json::from_value(json!({
+            "type": "object",
+            "properties": {
+                "at": { "type": "string", "format": "date-time" },
+                "phone": { "type": "string", "format": "phone" }
+            }
+        }))
+        .unwrap(),
+    );
+
+    assert_eq!(
+        format["json_schema"]["schema"]["properties"],
+        json!({
+            "at": { "type": "string", "format": "date-time" },
+            "phone": { "type": "string", "description": "{format: \"phone\"}" }
+        })
+    );
+}
+
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 

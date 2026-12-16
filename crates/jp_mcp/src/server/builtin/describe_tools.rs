@@ -3,19 +3,38 @@
 use std::future;
 
 use indexmap::IndexMap;
-use jp_tool::{Outcome, ToolDocs};
+use jp_tool::{Outcome, ToolDefinition, ToolDocs};
 use serde_json::Value;
 
 use crate::server::BuiltinTool;
 
+/// Returns the documentation of the tools a request offers, and each one's
+/// parameters schema as its source declared it.
+///
+/// The schema is the one a call's arguments are validated against, including
+/// any constraint a provider's tool schema had to leave out or shorten.
 pub struct DescribeTools {
-    docs: IndexMap<String, ToolDocs>,
+    tools: IndexMap<String, ToolDefinition>,
 }
 
 impl DescribeTools {
     #[must_use]
-    pub fn new(docs: IndexMap<String, ToolDocs>) -> Self {
-        Self { docs }
+    pub fn new(tools: impl IntoIterator<Item = ToolDefinition>) -> Self {
+        Self {
+            tools: tools
+                .into_iter()
+                .map(|tool| (tool.name.clone(), tool))
+                .collect(),
+        }
+    }
+
+    /// The documentation of `tool`, followed by its parameters schema.
+    fn format_tool(tool: &ToolDefinition) -> String {
+        let mut out = Self::format_tool_docs(&tool.name, &tool.docs);
+        out.push_str("\n### Schema\n\n```json\n");
+        out.push_str(&tool.parameters.to_string());
+        out.push_str("\n```\n");
+        out
     }
 
     fn format_tool_docs(name: &str, docs: &ToolDocs) -> String {
@@ -98,8 +117,8 @@ impl DescribeTools {
         let mut not_found = Vec::new();
 
         for name in &tool_names {
-            match self.docs.get(*name) {
-                Some(docs) => sections.push(Self::format_tool_docs(name, docs)),
+            match self.tools.get(*name) {
+                Some(tool) => sections.push(Self::format_tool(tool)),
                 None => not_found.push(*name),
             }
         }
@@ -110,10 +129,7 @@ impl DescribeTools {
             if !output.is_empty() {
                 output.push_str("\n---\n\n");
             }
-            output.push_str(&format!(
-                "No additional documentation available for: {}",
-                not_found.join(", ")
-            ));
+            output.push_str(&format!("No such tool: {}", not_found.join(", ")));
         }
 
         Outcome::Success { content: output }

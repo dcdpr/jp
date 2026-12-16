@@ -78,9 +78,10 @@ expression: v
         KeepAlive,
         Part {
             index: 2,
-            part: Structured(
-                "{\"titles\":[\"Generating a Conversation Title\"]}",
-            ),
+            part: Structured {
+                json: "{\"titles\":[\"Generating a Conversation Title\"]}",
+                decoding: None,
+            },
             metadata: {},
         },
         Flush {

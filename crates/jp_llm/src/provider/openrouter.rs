@@ -16,15 +16,14 @@ use jp_openrouter::{
     types::{
         self,
         chat::Message,
-        request::{self, JsonSchemaFormat, ResponseFormat},
+        request,
         response::{
             self, ChatCompletion as OpenRouterChunk, FinishReason, ReasoningDetails,
             ReasoningDetailsFormat, ReasoningDetailsKind,
         },
-        tool::{self, Tool, ToolFunction},
+        tool,
     },
 };
-use jp_tool::ToolDefinition;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use tracing::{debug, error, info, trace, warn};
@@ -32,25 +31,21 @@ use tracing::{debug, error, info, trace, warn};
 use super::{EventStream, ModelDetails, lookup::find_listed};
 use crate::{
     Error, StreamError,
-    decoding::ArgumentDecoders,
+    decoding::SchemaDecoders,
     error::{Result, StreamErrorKind, looks_like_quota_error},
     event::{self, Event, EventPart, ToolCallPart},
     event_builder::EventBuilder,
-    provider::{
-        Provider,
-        openai::strict::{
-            disjoint_one_of_as_any_of, fits_strict_subset, has_strict_rejected_keyword,
-            parameters_with_decoding,
-        },
-        output_schema_is_open, trace_to_tmpfile,
-    },
+    provider::{Provider, trace_to_tmpfile},
     query::ChatQuery,
+    schema::SchemaSurface,
     stream::with_tool_call_keepalive,
 };
 
+mod json_schema;
 mod messages;
 mod models;
 
+use json_schema::{convert_tools, json_schema_dialect, response_format};
 use messages::{RequestMessages, convert_conversation_events};
 use models::map_models;
 
@@ -726,34 +721,11 @@ fn force_nudge(choice: &tool::ToolChoice) -> String {
     }
 }
 
-fn convert_tools(tools: Vec<ToolDefinition>) -> (Vec<Tool>, ArgumentDecoders) {
-    let mut decoders = ArgumentDecoders::default();
-    let tools = tools
-        .into_iter()
-        .map(|tool| {
-            // A schema outside the strict subset gets the whole request
-            // rejected, or its open objects closed; send that one tool unstrict.
-            let strict = fits_strict_subset(&tool.parameters);
-            let (parameters, decoding) = parameters_with_decoding(&tool.parameters, strict);
-            decoders.insert(&tool.name, decoding);
-            Tool::Function {
-                function: ToolFunction {
-                    parameters,
-                    name: tool.name,
-                    description: tool.docs.schema_description().map(str::to_owned),
-                    strict,
-                },
-            }
-        })
-        .collect();
-    (tools, decoders)
-}
-
 /// Create the request for the OpenRouter API.
 ///
 /// Returns the request, whether structured output is active, and any fallback
 /// required because reasoning prevents a forced tool choice on the wire,
-/// followed by the tool argument decoding plans.
+/// followed by the plans decoding tool arguments and the structured response.
 fn create_request(
     model: &ModelDetails,
     query: ChatQuery,
@@ -761,7 +733,7 @@ fn create_request(
     request::ChatCompletion,
     bool,
     Option<ForcedToolFallback>,
-    ArgumentDecoders,
+    SchemaDecoders,
 )> {
     let ChatQuery {
         thread,
@@ -773,26 +745,11 @@ fn create_request(
     let config = thread.events.config()?;
     let parameters = &config.assistant.model.parameters;
 
-    let response_format = thread.events.schema().map(|schema| {
-        // An open object, or a keyword such as `not` or an overlapping
-        // `oneOf`, is outside the strict subset of the upstream providers
-        // that enforce one. A `oneOf` whose branches cannot overlap goes
-        // as the `anyOf` that subset accepts.
-        let open = output_schema_is_open(&schema);
-        let mut schema = Value::Object(schema);
-        let strict = !open && !has_strict_rejected_keyword(&schema);
-        if strict {
-            disjoint_one_of_as_any_of(&mut schema);
-        }
-
-        ResponseFormat::JsonSchema {
-            json_schema: JsonSchemaFormat {
-                name: "structured_output".to_owned(),
-                strict: Some(strict),
-                schema,
-            },
-        }
-    });
+    let (response_format, output_decoding) = thread
+        .events
+        .schema()
+        .map(|schema| response_format(model, schema))
+        .unzip();
 
     let is_structured = response_format.is_some();
 
@@ -800,7 +757,11 @@ fn create_request(
     let reasoning = model.custom_reasoning_config(parameters.reasoning, model.max_output_tokens);
 
     let mut messages: RequestMessages = (&model.id, thread).try_into()?;
-    let (tools, decoders) = convert_tools(tools);
+    let (tools, mut decoders) =
+        convert_tools(tools, json_schema_dialect(model, SchemaSurface::Tool));
+    if let Some(decoding) = output_decoding {
+        decoders.set_output(decoding);
+    }
     let thinking_active = reasoning.is_some()
         || model
             .reasoning

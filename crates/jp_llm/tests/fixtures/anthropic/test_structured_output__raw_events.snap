@@ -6,31 +6,35 @@ expression: v
     [
         Part {
             index: 0,
-            part: Structured(
-                "",
-            ),
+            part: Structured {
+                json: "",
+                decoding: None,
+            },
             metadata: {},
         },
         KeepAlive,
         Part {
             index: 0,
-            part: Structured(
-                "{\"",
-            ),
+            part: Structured {
+                json: "{\"",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 0,
-            part: Structured(
-                "titles\": [\"Generate",
-            ),
+            part: Structured {
+                json: "titles\": [\"Generate",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 0,
-            part: Structured(
-                " a title for this conversation\"]}",
-            ),
+            part: Structured {
+                json: " a title for this conversation\"]}",
+                decoding: None,
+            },
             metadata: {},
         },
         Flush {

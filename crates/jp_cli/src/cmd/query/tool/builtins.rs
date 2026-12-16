@@ -7,9 +7,10 @@ use jp_config::conversation::tool::{
         PartialErrorStyleConfig,
     },
 };
+use jp_tool::DESCRIBE_TOOLS;
 
 pub fn all() -> IndexMap<String, PartialToolConfig> {
-    IndexMap::from([("describe_tools".to_owned(), describe_tools())])
+    IndexMap::from([(DESCRIBE_TOOLS.to_owned(), describe_tools())])
 }
 
 /// Returns the built-in `describe_tools` tool configuration.
@@ -19,7 +20,10 @@ pub fn describe_tools() -> PartialToolConfig {
         source: Some(ToolSource::Builtin { tool: None }),
         enable: Some(PartialEnableConfig::LOCKED_ON),
         description: Some(
-            "Get detailed descriptions and usage examples for one or more tools.".to_owned(),
+            "Get detailed descriptions, usage examples, and the full parameters schema for one or \
+             more tools, including the constraints a parameter's description names without their \
+             values."
+                .to_owned(),
         ),
         parameters: IndexMap::from([("tools".to_owned(), PartialToolParameterConfig {
             kind: Some(PartialOneOrManyTypes::One("array".to_owned())),

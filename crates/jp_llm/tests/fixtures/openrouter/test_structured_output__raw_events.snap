@@ -22,79 +22,90 @@ expression: v
         },
         Part {
             index: 1,
-            part: Structured(
-                "{\"",
-            ),
+            part: Structured {
+                json: "{\"",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "titles",
-            ),
+            part: Structured {
+                json: "titles",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "\":[\"",
-            ),
+            part: Structured {
+                json: "\":[\"",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "Generate",
-            ),
+            part: Structured {
+                json: "Generate",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " a",
-            ),
+            part: Structured {
+                json: " a",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Title",
-            ),
+            part: Structured {
+                json: " Title",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " for",
-            ),
+            part: Structured {
+                json: " for",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " this",
-            ),
+            part: Structured {
+                json: " this",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                " Conversation",
-            ),
+            part: Structured {
+                json: " Conversation",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "\"]",
-            ),
+            part: Structured {
+                json: "\"]",
+                decoding: None,
+            },
             metadata: {},
         },
         Part {
             index: 1,
-            part: Structured(
-                "}",
-            ),
+            part: Structured {
+                json: "}",
+                decoding: None,
+            },
             metadata: {},
         },
         Flush {

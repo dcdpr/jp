@@ -2,12 +2,14 @@
 //! assistant message.
 
 use jp_conversation::{ConversationEvent, ConversationStream, EventId, event::ChatResponse};
+use jp_tool::violation::{Violations, violations};
 use serde_json::{Map, Value};
+use tracing::warn;
 
 use super::turn_start::last_request_id;
 
 /// Reasons a turn has no structured response to return.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum StructuredDataError {
     #[error("the turn was stopped before it started")]
     NotStarted,
@@ -20,6 +22,9 @@ pub(crate) enum StructuredDataError {
          output token limit"
     )]
     NotJson,
+
+    #[error("the assistant's structured response does not match the schema:\n{0}")]
+    Invalid(Violations),
 }
 
 /// Extract the structured response from the turn started by this run.
@@ -36,6 +41,9 @@ pub(crate) enum StructuredDataError {
 /// If `schema` specifies a root `type` other than `"string"`, a string value is
 /// rejected with [`StructuredDataError::NotJson`] (typically caused by hitting
 /// the output token limit).
+/// A response that breaks `schema` anywhere is rejected with
+/// [`StructuredDataError::Invalid`], naming every place it does; a schema that
+/// cannot be compiled is not checked.
 pub(crate) fn turn_structured_data(
     events: &ConversationStream,
     before: Option<&EventId>,
@@ -67,7 +75,17 @@ pub(crate) fn turn_structured_data(
         return Err(StructuredDataError::NotJson);
     }
 
-    Ok(data)
+    let Some(schema) = schema else {
+        return Ok(data);
+    };
+    match violations(&Value::Object(schema.clone()), &data) {
+        Ok(found) if found.is_empty() => Ok(data),
+        Ok(found) => Err(StructuredDataError::Invalid(Violations(found))),
+        Err(error) => {
+            warn!(%error, "Skipping structured response validation.");
+            Ok(data)
+        }
+    }
 }
 
 /// Extract the last non-empty assistant message from the turn started by this

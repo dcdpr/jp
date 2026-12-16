@@ -7,18 +7,25 @@ use serde_json::{Value, json};
 
 use crate::{
     EventStream,
-    decoding::ArgumentDecoders,
+    decoding::SchemaDecoders,
     event::Event,
     event_builder::EventBuilder,
     model::ModelDetails,
-    provider::{get_provider, openai::strict::parameters_with_decoding},
+    provider::{get_provider, openai},
     query::ChatQuery,
+    schema::{Hints, JsonSchemaDialect, SchemaSurface, StrictMode, adapt},
 };
 
 async fn assemble(schema: &Value, strict: bool, arguments: &str) -> Value {
-    let (_parameters, decoding) = parameters_with_decoding(schema, strict);
-    let mut decoders = ArgumentDecoders::default();
-    decoders.insert("search", decoding);
+    let dialect = if strict {
+        openai::JSON_SCHEMA_DIALECT
+    } else {
+        JsonSchemaDialect::new(StrictMode::Unavailable)
+    };
+    let adapted = adapt(schema, dialect, SchemaSurface::Tool, Hints::Full);
+    assert_eq!(adapted.strict, strict);
+    let mut decoders = SchemaDecoders::default();
+    decoders.insert("search", adapted.decoding);
     let events: EventStream = stream::iter(vec![
         Ok(Event::tool_call_start(0, "call_1", "search")),
         Ok(Event::tool_call_args(0, arguments)),
@@ -262,8 +269,12 @@ async fn openai_non_streaming_decodes_before_tool_dispatch() {
     .await;
 }
 
+/// An optional property declared through a reference becomes nullable, and the
+/// referenced definition's own optional properties decode too.
+/// A union whose branches read a `null` differently keeps it: the second branch
+/// requires `value` to be `null`.
 #[tokio::test]
-async fn reference_and_composition_paths_remain_undecoded() {
+async fn references_decode_and_ambiguous_branches_keep_their_nulls() {
     let schema = json!({
         "type": "object",
         "properties": {
@@ -283,8 +294,148 @@ async fn reference_and_composition_paths_remain_undecoded() {
             r#"{"inline":null,"referenced":{"value":null},"composed":{"value":null}}"#
         )
         .await,
-        json!({"referenced": {"value": null}, "composed": {"value": null}})
+        json!({"referenced": {}, "composed": {"value": null}})
     );
+    assert_eq!(
+        assemble(
+            &schema,
+            true,
+            r#"{"inline":"x","referenced":null,"composed":null}"#
+        )
+        .await,
+        json!({"inline": "x"})
+    );
+}
+
+/// The provider schema wraps the optional reference with `null`, and keeps the
+/// reference standing alone, as OpenAI's strict mode requires.
+#[test]
+fn an_optional_reference_is_sent_nullable() {
+    let adapted = adapt(
+        &json!({
+            "type": "object",
+            "properties": {"home": {"$ref": "#/$defs/Address", "description": "Where."}},
+            "$defs": {"Address": {"type": "object", "properties": {"city": {"type": "string"}}}}
+        }),
+        openai::JSON_SCHEMA_DIALECT,
+        SchemaSurface::Tool,
+        Hints::Full,
+    );
+
+    assert!(adapted.strict);
+    assert_eq!(
+        adapted.schema["properties"]["home"],
+        json!({
+            "description": "Where.",
+            "anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]
+        })
+    );
+    assert_eq!(
+        adapted.schema["$defs"]["Address"],
+        json!({
+            "type": "object",
+            "properties": {"city": {"type": ["string", "null"]}},
+            "required": ["city"],
+            "additionalProperties": false
+        })
+    );
+}
+
+/// A reference whose definition accepts `null` keeps a `null` the model sends:
+/// the value is one the source allows, not a placeholder.
+#[tokio::test]
+async fn a_reference_to_a_nullable_definition_keeps_its_null() {
+    let schema = json!({
+        "type": "object",
+        "properties": {"note": {"$ref": "#/$defs/Note"}},
+        "$defs": {"Note": {"type": ["string", "null"]}}
+    });
+    assert_eq!(
+        assemble(&schema, true, r#"{"note":null}"#).await,
+        json!({"note": null})
+    );
+}
+
+/// A recursive definition decodes at every depth, and a definition shared by
+/// two properties decodes under both.
+/// The definition's name needs escaping in the pointer (`~1` for `/`).
+#[tokio::test]
+async fn recursive_and_shared_definitions_decode_at_every_use() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "root": {"$ref": "#/$defs/tree~1node"},
+            "other": {"$ref": "#/$defs/tree~1node"}
+        },
+        "required": ["root", "other"],
+        "$defs": {"tree/node": {
+            "type": "object",
+            "properties": {
+                "label": {"type": "string"},
+                "children": {"type": "array", "items": {"$ref": "#/$defs/tree~1node"}}
+            },
+            "required": ["children"]
+        }}
+    });
+    assert_eq!(
+        assemble(
+            &schema,
+            true,
+            r#"{"root":{"label":null,"children":[{"label":"leaf","children":[{"label":null,"children":[]}]}]},"other":{"label":null,"children":[]}}"#
+        )
+        .await,
+        json!({
+            "root": {"children": [{"label": "leaf", "children": [{"children": []}]}]},
+            "other": {"children": []}
+        })
+    );
+}
+
+/// A union of objects decodes the branch the value's keys belong to, whether
+/// the source wrote it as `oneOf` or `anyOf`.
+#[tokio::test]
+async fn a_union_decodes_the_branch_its_keys_match() {
+    let schema = json!({
+        "type": "object",
+        "properties": {"target": {"oneOf": [
+            {"type": "object", "properties": {"path": {"type": "string"}, "line": {"type": "integer"}}, "required": ["path"]},
+            {"type": "object", "properties": {"url": {"type": "string"}, "anchor": {"type": "string"}}, "required": ["url"]}
+        ]}},
+        "required": ["target"]
+    });
+    assert_eq!(
+        assemble(&schema, true, r#"{"target":{"path":"a.rs","line":null}}"#).await,
+        json!({"target": {"path": "a.rs"}})
+    );
+    assert_eq!(
+        assemble(
+            &schema,
+            true,
+            r#"{"target":{"url":"https://x","anchor":null}}"#
+        )
+        .await,
+        json!({"target": {"url": "https://x"}})
+    );
+}
+
+/// An optional `enum` gains `null` in a form OpenAI accepts, and decodes it.
+#[tokio::test]
+async fn an_optional_enum_decodes_its_null() {
+    let schema = json!({
+        "type": "object",
+        "properties": {"unit": {"type": "string", "enum": ["F", "C"]}}
+    });
+    let adapted = adapt(
+        &schema,
+        openai::JSON_SCHEMA_DIALECT,
+        SchemaSurface::Tool,
+        Hints::Full,
+    );
+    assert_eq!(
+        adapted.schema["properties"]["unit"],
+        json!({"anyOf": [{"type": "string", "enum": ["F", "C"]}, {"type": "null"}]})
+    );
+    assert_eq!(assemble(&schema, true, r#"{"unit":null}"#).await, json!({}));
 }
 
 #[tokio::test]
