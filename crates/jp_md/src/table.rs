@@ -767,9 +767,12 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
             flush_word(&mut lines, &mut current, &mut state, &word, max_width);
             word.clear();
 
-            // Add space separator if room remains on the line.
+            // Preserve a leading space before the first visible character (such
+            // as inline code padding); drop spaces at the start of wrapped
+            // lines.
             let vw = ansi::visual_width(&current);
-            if vw > 0 && vw < max_width {
+            let opens_content = vw == 0 && lines.is_empty();
+            if (vw > 0 || opens_content) && vw < max_width {
                 current.push(' ');
             } else if vw >= max_width {
                 // Line is full — break before the space.
@@ -784,7 +787,11 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
         flush_word(&mut lines, &mut current, &mut state, &word, max_width);
     }
 
-    if !current.is_empty() {
+    // Drop a trailing line that contains only ANSI escape sequences (for
+    // example, closing escapes after a trailing code pad broke the line).
+    // `finalize_line` already emitted the matching close sequences at the
+    // break.
+    if ansi::visual_width(&current) > 0 || (lines.is_empty() && !current.is_empty()) {
         lines.push(current);
     }
 
@@ -828,11 +835,12 @@ fn flush_word(
 
     // Case 2: doesn't fit, but the word fits on a fresh line.
     if word_vw <= max_width {
-        // Trim trailing space from the current line.
+        // Trim any trailing space; skip finalizing if no visible text remains
+        // (for example, when the line only held a leading space).
         if current.ends_with(' ') {
             current.pop();
         }
-        if current_vw > 0 {
+        if ansi::visual_width(current) > 0 {
             finalize_line(lines, current, state);
             *current = state.restore_sequence();
         }
@@ -842,10 +850,10 @@ fn flush_word(
     }
 
     // Case 3: single word exceeds max_width — hard-break it.
-    if current_vw > 0 {
-        if current.ends_with(' ') {
-            current.pop();
-        }
+    if current.ends_with(' ') {
+        current.pop();
+    }
+    if ansi::visual_width(current) > 0 {
         finalize_line(lines, current, state);
         *current = state.restore_sequence();
     }

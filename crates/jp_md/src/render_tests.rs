@@ -108,7 +108,7 @@ fn source_inline_code_takes_palette_colors_from_a_palette_theme() {
     // `base16` has palette entry 10 as its gutter background.
     assert_eq!(
         source_with_theme("base16", "`x`"),
-        format!("\x1b[38;5;2m\x1b[48;5;10m{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
+        format!("{DIM}\x1b[38;5;2m\x1b[48;5;10m`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
     );
 }
 
@@ -116,7 +116,7 @@ fn source_inline_code_takes_palette_colors_from_a_palette_theme() {
 fn source_inline_code_is_marked_by_its_color_under_a_theme_on_the_default_background() {
     assert_eq!(
         source_with_theme("ansi", "`x`"),
-        format!("\x1b[38;5;2m{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\n")
+        format!("{DIM}\x1b[38;5;2m`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\n")
     );
 }
 
@@ -202,7 +202,7 @@ fn rendered_emphasis_keeps_the_style_and_drops_the_delimiters() {
     assert_eq!(render("Hello __World__!"), "Hello \x1b[4mWorld\x1b[24m!\n");
     assert_eq!(
         render("***Hello***!"),
-        "\x1b[3m\x1b[1mHello\x1b[22m\x1b[23m!\n"
+        "\x1b[1m\x1b[3mHello\x1b[22m\x1b[23m!\n"
     );
 }
 
@@ -242,7 +242,7 @@ fn rendered_inline_code_takes_the_string_color_of_a_theme_without_one_for_raw_ma
 fn source_inline_code_is_in_the_code_colors_with_dim_backticks() {
     assert_eq!(
         Formatter::new().format_terminal("`x`").unwrap(),
-        format!("{CODE_FG}{CODE_BG}{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
+        format!("{DIM}{CODE_FG}{CODE_BG}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
     );
 }
 
@@ -319,7 +319,46 @@ fn rendered_bullets_are_dim_dots() {
 fn rendered_nested_bullets_indent_under_their_parent() {
     assert_eq!(
         render("- one\n  - two\n"),
-        "\x1b[2m• \x1b[22mone\n\x1b[2m  • \x1b[22mtwo\n"
+        "\x1b[2m• \x1b[22mone\n  \x1b[2m• \x1b[22mtwo\n"
+    );
+}
+
+#[test]
+fn rendered_loose_items_keep_a_blank_line_between_them() {
+    assert_eq!(
+        render("- one\n\n- two\n"),
+        format!("{DIM}• {UNDIM}one\n\n{DIM}• {UNDIM}two\n")
+    );
+}
+
+#[test]
+fn a_tight_list_nested_in_a_loose_one_stays_tight() {
+    // The outer items are separated by blank lines, the inner ones are not, and
+    // the outer list is loose again once the inner one ends.
+    assert_eq!(
+        render("- one\n\n- two\n  - a\n  - b\n\n- three\n"),
+        format!(
+            concat!(
+                "{DIM}• {UNDIM}one\n",
+                "\n",
+                "{DIM}• {UNDIM}two\n",
+                "  \n",
+                "  {DIM}• {UNDIM}a\n",
+                "  {DIM}• {UNDIM}b\n",
+                "\n",
+                "{DIM}• {UNDIM}three\n",
+            ),
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+#[test]
+fn a_paragraph_after_a_tight_list_is_set_off_by_a_blank_line() {
+    assert_eq!(
+        render("- one\n- two\n\nafter\n"),
+        format!("{DIM}• {UNDIM}one\n{DIM}• {UNDIM}two\n\nafter\n")
     );
 }
 
@@ -364,10 +403,7 @@ fn rendered_quote_bar_does_not_take_the_style_of_the_text_it_precedes() {
 
     assert_eq!(
         second_line,
-        format!(
-            "\x1b[1m{QUOTE_FG}\x1b[22m\x1b[2m\x1b[39m│ \x1b[22m\x1b[1m{QUOTE_FG}five \
-             six\x1b[22m\x1b[39m"
-        )
+        format!("{QUOTE_FG}\x1b[2m\x1b[39m│ \x1b[22m{QUOTE_FG}\x1b[1mfive six\x1b[22m\x1b[39m")
     );
 }
 
@@ -622,6 +658,54 @@ fn a_wrapped_label_is_linked_on_each_line_without_its_prefix() {
         "│ see {link:https://e.example}alpha{/link}\n\
          │ {link:https://e.example}beta gamma{/link}\n\
          │ (https://e.example)\n"
+    );
+}
+
+// The list indent that opens a continuation line belongs to the list item, not
+// to the inline span interrupted by the line break, so it is drawn without the
+// span's underline or strikethrough.
+
+#[test]
+fn a_link_label_wrapped_in_a_list_item_leaves_the_indent_plain() {
+    let rendered = render_linked(
+        Hyperlinks::ShowUrl,
+        20,
+        "3. see the [events docs](https://e.example) now",
+    );
+
+    assert_eq!(
+        rendered,
+        "3. see the \x1b[4m\x1b[38;5;4m\x1b]8;;https://e.example\x07events\x1b]8;;\x07\x1b[0m\n   \
+         \x1b[4m\x1b[38;5;4m\x1b]8;;https://e.example\x07docs\x1b[24m\x1b[39m\x1b]8;;\x07\n   \
+         \x1b[2m(https://e.example)\x1b[22m\n   now\n"
+    );
+}
+
+#[test]
+fn a_link_label_across_a_line_break_in_a_list_item_leaves_the_indent_plain() {
+    // With wrapping off, the soft break inside the label is a line break, which
+    // closes the label's attributes as a wrap does.
+    let rendered = render_linked(
+        Hyperlinks::ShowUrl,
+        0,
+        "3. see the [events\n   docs](https://e.example) now",
+    );
+
+    assert_eq!(
+        rendered,
+        "3. see the \x1b[4m\x1b[38;5;4m\x1b]8;;https://e.example\x07events\x1b]8;;\x07\x1b[0m\n   \
+         \x1b[4m\x1b[38;5;4m\x1b]8;;https://e.example\x07docs\x1b[24m\x1b[39m\x1b]8;;\x07 \
+         \x1b[2m(https://e.example)\x1b[22m now\n"
+    );
+}
+
+#[test]
+fn strikethrough_wrapped_in_a_list_item_leaves_the_indent_plain() {
+    let rendered = render_linked(Hyperlinks::Off, 14, "3. see ~~alpha beta gamma~~ x");
+
+    assert_eq!(
+        rendered,
+        "3. see \x1b[9malpha\x1b[0m\n   \x1b[9mbeta gamma\x1b[29m\n   x\n"
     );
 }
 
@@ -969,11 +1053,235 @@ fn a_table_in_a_region_filled_to_a_column_fills_every_row_to_it() {
             concat!(
                 "\x1b[48;5;236m{DIM}|{UNDIM} \x1b[1ma\x1b[22m   {DIM}|{UNDIM} \x1b[1mb\x1b[22m   ",
                 "{DIM}|{UNDIM}\x1b[48;5;236m       \x1b[0m\n",
-                "\x1b[48;5;236m{DIM}\x1b[48;5;236m|-----|-----|{UNDIM}\x1b[48;5;236m       \
-                 \x1b[0m\n",
-                "\x1b[48;5;236m{DIM}\x1b[48;5;236m|{UNDIM} c   {DIM}|{UNDIM} d   ",
+                "\x1b[48;5;236m{DIM}|-----|-----|{UNDIM}\x1b[48;5;236m       \x1b[0m\n",
+                "\x1b[48;5;236m{DIM}|{UNDIM} c   {DIM}|{UNDIM} d   ",
                 "{DIM}|{UNDIM}\x1b[48;5;236m       \x1b[0m\n",
-                "\x1b[48;5;236m\x1b[48;5;236m                    \x1b[0m",
+                "\x1b[48;5;236m                    \x1b[0m",
+            ),
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+#[test]
+fn a_paragraph_after_a_table_is_set_off_by_a_blank_line() {
+    assert_eq!(
+        render("| a |\n|---|\n| b |\n\nafter\n"),
+        format!(
+            concat!(
+                "{DIM}┌─────┐{UNDIM}\n",
+                "{DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM}\n",
+                "{DIM}├─────┤{UNDIM}\n",
+                "{DIM}│{UNDIM} b   {DIM}│{UNDIM}\n",
+                "{DIM}└─────┘{UNDIM}\n",
+                "\n",
+                "after\n",
+            ),
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+// A block whose output ends with its own newline (such as a table) leaves the
+// next line unopened. Any style opened by the following block before its first
+// character must be emitted on that block's line after the quote bar or indent,
+// and the blank line between blocks carries no inline style.
+
+#[test]
+fn a_link_after_a_table_in_a_quote_leaves_the_bar_plain() {
+    let bar = format!("{QUOTE_FG}{DIM}\x1b[39m│ {UNDIM}{QUOTE_FG}");
+
+    assert_eq!(
+        render_linked(
+            Hyperlinks::ShowUrl,
+            80,
+            "> x\n>\n> | a |\n> |---|\n> | b |\n>\n> [docs](https://e.example)\n",
+        ),
+        format!(
+            concat!(
+                "{bar}x\x1b[0m\n",
+                "{bar}\x1b[0m\n",
+                "{bar}{DIM}┌─────┐{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}├─────┤{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}│{UNDIM} b   {DIM}│{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}└─────┘{UNDIM}\x1b[0m\n",
+                "{bar}\x1b[0m\n",
+                "{bar}\x1b[4m\x1b[38;5;4m\x1b]8;;https://e.example\x07docs\x1b[24m{QUOTE_FG}",
+                "\x1b]8;;\x07 \x1b[2m(https://e.example)\x1b[22m\x1b[39m\n",
+            ),
+            bar = bar,
+            DIM = DIM,
+            UNDIM = UNDIM,
+            QUOTE_FG = QUOTE_FG,
+        )
+    );
+}
+
+#[test]
+fn strikethrough_after_a_table_in_a_list_item_leaves_the_indent_plain() {
+    // With wrapping off, escapes are written directly to output rather than
+    // buffered, exercising the unbuffered path when a style opens before the
+    // line.
+    assert_eq!(
+        render_linked(
+            Hyperlinks::Off,
+            0,
+            "- x\n\n  | a |\n  |---|\n  | b |\n\n  ~~gone~~\n",
+        ),
+        format!(
+            concat!(
+                "{DIM}• {UNDIM}x\n",
+                "  \n",
+                "  {DIM}┌─────┐{UNDIM}\n",
+                "  {DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM}\n",
+                "  {DIM}├─────┤{UNDIM}\n",
+                "  {DIM}│{UNDIM} b   {DIM}│{UNDIM}\n",
+                "  {DIM}└─────┘{UNDIM}\n",
+                "  \x1b[0m\n",
+                "  \x1b[9mgone\x1b[29m\n",
+            ),
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+#[test]
+fn inline_code_pads_in_a_link_label_are_neither_underlined_nor_linked() {
+    // The pads stand in for the backticks, which are drawn without the
+    // label's underline. They keep the code background, but only the code
+    // itself is clickable.
+    let rendered = render_linked(
+        Hyperlinks::HideUrl,
+        60,
+        "see [`pull_request`](https://e.example) now",
+    );
+
+    assert_eq!(
+        rendered,
+        format!(
+            concat!(
+                "see \x1b[4m\x1b[38;5;4m{CODE_FG}{CODE_BG}\x1b[24m \x1b[4m",
+                "\x1b]8;;https://e.example\x07pull_request\x1b]8;;\x07",
+                "\x1b[24m \x1b[4m\x1b[38;5;4m\x1b[49m\x1b[24m\x1b[39m now\n",
+            ),
+            CODE_FG = CODE_FG,
+            CODE_BG = CODE_BG,
+        )
+    );
+}
+
+#[test]
+fn inline_code_pads_in_strikethrough_are_not_struck() {
+    assert_eq!(
+        render("~~`x`~~"),
+        format!("{CODE_FG}{CODE_BG} \x1b[9mx\x1b[29m \x1b[9m\x1b[39m\x1b[49m\x1b[29m\n")
+    );
+}
+
+#[test]
+fn a_wrapped_table_cell_keeps_its_leading_pad() {
+    let rendered = render_linked(
+        Hyperlinks::ShowUrl,
+        60,
+        "| E |\n|---|\n| [`pull_request`](https://e.example/a-long-enough-path-to-wrap) |\n",
+    );
+
+    assert_eq!(
+        link_markers(&rendered),
+        concat!(
+            "┌──────────────────────────────────────────┐\n",
+            "│ E                                        │\n",
+            "├──────────────────────────────────────────┤\n",
+            "│  {link:https://e.example/a-long-enough-path-to-wrap}pull_request{/link}                            │\n",
+            "│ (https://e.example/a-long-enough-path-to │\n",
+            "│ -wrap)                                   │\n",
+            "└──────────────────────────────────────────┘\n",
+        )
+    );
+}
+
+#[test]
+fn inline_code_that_fills_its_cell_adds_no_blank_row() {
+    // The opening pad and `abc` fill the four columns, so the closing pad
+    // breaks the line with nothing visible after it.
+    let rendered = Formatter::new()
+        .display_mode(DisplayMode::Rendered)
+        .table_max_column_width(4)
+        .format_terminal("| h |\n|---|\n| `abc` |\n")
+        .unwrap();
+
+    assert_eq!(
+        visible_text(&rendered),
+        concat!(
+            "┌──────┐\n",
+            "│ h    │\n",
+            "├──────┤\n",
+            "│  abc │\n",
+            "└──────┘\n",
+        )
+    );
+}
+
+#[test]
+fn a_table_opening_a_blockquote_starts_on_the_marker_line() {
+    let bar = format!("{QUOTE_FG}{DIM}\x1b[39m│ {UNDIM}{QUOTE_FG}");
+
+    assert_eq!(
+        render("> | a | b |\n> |---|---|\n> | c | d |\n"),
+        format!(
+            concat!(
+                "{bar}{DIM}┌─────┬─────┐{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM} \x1b[1mb\x1b[22m   \
+                 {DIM}│{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}├─────┼─────┤{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}│{UNDIM} c   {DIM}│{UNDIM} d   {DIM}│{UNDIM}\x1b[0m\n",
+                "{bar}{DIM}└─────┴─────┘{UNDIM}\x1b[0m\n",
+            ),
+            bar = bar,
+            DIM = DIM,
+            UNDIM = UNDIM,
+        )
+    );
+}
+
+#[test]
+fn a_rule_opening_a_blockquote_starts_on_the_marker_line() {
+    let rendered = Formatter::with_width(8)
+        .display_mode(DisplayMode::Rendered)
+        .format_terminal("> ---\n")
+        .unwrap();
+
+    assert_eq!(visible_text(&rendered), "│ ──────\n");
+}
+
+#[test]
+fn a_fenced_code_block_opening_a_blockquote_starts_on_the_marker_line() {
+    let rendered = Formatter::new()
+        .format_terminal("> ```\n> x\n> ```\n")
+        .unwrap();
+
+    assert_eq!(visible_text(&rendered), "> ```\n> x\n> ```\n");
+}
+
+#[test]
+fn a_table_in_a_list_item_styles_its_rows_after_the_indent() {
+    // The table's own escapes style its rows: none of them reaches the line
+    // before the table, the blank line, or the item's indent.
+    assert_eq!(
+        render("- x\n\n  | a |\n  |---|\n  | b |\n"),
+        format!(
+            concat!(
+                "{DIM}• {UNDIM}x\n",
+                "  \n",
+                "  {DIM}┌─────┐{UNDIM}\n",
+                "  {DIM}│{UNDIM} \x1b[1ma\x1b[22m   {DIM}│{UNDIM}\n",
+                "  {DIM}├─────┤{UNDIM}\n",
+                "  {DIM}│{UNDIM} b   {DIM}│{UNDIM}\n",
+                "  {DIM}└─────┘{UNDIM}\n",
             ),
             DIM = DIM,
             UNDIM = UNDIM,
@@ -1008,12 +1316,12 @@ fn a_table_cell_cut_or_wrapped_keeps_the_row_shaded() {
             concat!(
                 "\x1b[48;5;236m{DIM}|{UNDIM} \x1b[1mabcd…\x1b[0m\x1b[48;5;236m {DIM}|{UNDIM} ",
                 "\x1b[1mb\x1b[22m   {DIM}|{UNDIM}\x1b[0m\n",
-                "\x1b[48;5;236m{DIM}\x1b[48;5;236m|-------|-----|{UNDIM}\x1b[0m\n",
-                "\x1b[48;5;236m{DIM}\x1b[48;5;236m|{UNDIM} {DIM}**{UNDIM}\x1b[1mone\x1b[0m",
+                "\x1b[48;5;236m{DIM}|-------|-----|{UNDIM}\x1b[0m\n",
+                "\x1b[48;5;236m{DIM}|{UNDIM} {DIM}**{UNDIM}\x1b[1mone\x1b[0m",
                 "\x1b[48;5;236m {DIM}|{UNDIM} c   {DIM}|{UNDIM}\x1b[0m\n",
-                "\x1b[48;5;236m{DIM}\x1b[48;5;236m┆{UNDIM} \x1b[1mtwo\x1b[22m{DIM}**{UNDIM} ",
+                "\x1b[48;5;236m{DIM}┆{UNDIM} \x1b[1mtwo\x1b[22m{DIM}**{UNDIM} ",
                 "{DIM}|{UNDIM}     {DIM}|{UNDIM}\x1b[0m\n",
-                "\x1b[48;5;236m\x1b[0m",
+                "\x1b[0m",
             ),
             DIM = DIM,
             UNDIM = UNDIM,
@@ -1187,7 +1495,10 @@ fn an_empty_quote_marker_leaves_the_marker_and_its_style_out() {
 
     // The quoted text keeps its color, with nothing in front of either line:
     // no marker, and none of the escapes that would style one.
-    assert_eq!(rendered, format!("{QUOTE_FG}one\n{QUOTE_FG}two\x1b[39m\n"));
+    assert_eq!(
+        rendered,
+        format!("{QUOTE_FG}one\x1b[0m\n{QUOTE_FG}two\x1b[39m\n")
+    );
 }
 
 #[test]
@@ -1260,7 +1571,7 @@ fn an_element_shown_as_source_in_rendered_markdown_looks_as_it_does_in_source() 
             },
             "`x`"
         ),
-        format!("{CODE_FG}{CODE_BG}{DIM}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
+        format!("{DIM}{CODE_FG}{CODE_BG}`{UNDIM}x{DIM}`{UNDIM}\x1b[39m\x1b[49m\n")
     );
 
     // A code block keeps its fences, dim, and has no background.
@@ -1598,7 +1909,7 @@ fn the_default_background_is_kept_on_a_wrapped_line() {
     // region's background, and the span's text leaves it again.
     let expected = [
         format!("\x1b[48;5;236maaaa {CODE_FG}\x1b[49mbbbb\x1b[0m\n"),
-        format!("{CODE_FG}\x1b[48;5;236m\x1b[49mcccc dddd\x1b[39m\x1b[48;5;236m\x1b[0m\n"),
+        format!("\x1b[48;5;236m{CODE_FG}\x1b[49mcccc dddd\x1b[39m\x1b[48;5;236m\x1b[0m\n"),
         "\x1b[48;5;236meeee\x1b[0m\n".to_owned(),
     ]
     .concat();

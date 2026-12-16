@@ -71,6 +71,28 @@ fn test_wrap_multiple_lines() {
 }
 
 #[test]
+fn test_wrap_keeps_leading_space() {
+    // Keep a leading space (such as inline code padding); drop spaces at line
+    // breaks.
+    let lines = wrap_to_visual_width("\x1b[48;5;1m ab \x1b[49m cd", 4);
+    assert_eq!(lines, vec!["\x1b[48;5;1m ab \x1b[49m", "cd"]);
+}
+
+#[test]
+fn test_wrap_drops_trailing_escape_only_line() {
+    // The closing pad triggers a line break and only closing escapes follow it;
+    // those escapes were already emitted at the break.
+    let lines = wrap_to_visual_width("\x1b[48;5;1m ab \x1b[49m", 3);
+    assert_eq!(lines, vec!["\x1b[48;5;1m ab\x1b[0m"]);
+}
+
+#[test]
+fn test_wrap_drops_leading_space_when_first_word_fills_width() {
+    let lines = wrap_to_visual_width(" abcd ef", 4);
+    assert_eq!(lines, vec!["abcd", "ef"]);
+}
+
+#[test]
 fn test_wrap_hard_break() {
     let lines = wrap_to_visual_width("abcdefghij", 4);
     assert_eq!(lines, vec!["abcd", "efgh", "ij"]);

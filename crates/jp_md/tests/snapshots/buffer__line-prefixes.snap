@@ -1,0 +1,164 @@
+---
+source: crates/jp_md/tests/buffer.rs
+description: "Source: line-prefixes"
+---
+[
+    Block {
+        content: "# Inline styles and line prefixes\n",
+        indent: 0,
+    },
+    Block {
+        content: "In every case below, the indent or quote bar that opens a continuation line\nkeeps its own style (a plain indent, a dim bar) and picks up none of the\nunderline, strikethrough, or bold of the text it precedes.\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Link label across a line break in a list item\n",
+        indent: 0,
+    },
+    Block {
+        content: "3. **id=4932548165** (ticket, lines 36-37, nit): \"GitHub also skips\n   `pull_request` workflows when the PR has a merge conflict.\"\n\n   **Verdict: Accept.** The [events\n   docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)\n   confirm it, so the ticket's list of drawbacks should include it.\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Link label wrapped in a list item\n",
+        indent: 0,
+    },
+    Block {
+        content: "- See the [GitHub Actions documentation on events that trigger workflows](https://docs.github.com/en/actions) for details.\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Strikethrough wrapped in a list item\n",
+        indent: 0,
+    },
+    Block {
+        content: "1. The old plan was ~~to relay every event through a second workflow that runs with write access~~ dropped.\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Link wrapped in a blockquote\n",
+        indent: 0,
+    },
+    Block {
+        content: "> A quote whose [link label runs long enough to wrap onto the next line](https://example.com/quoted) keeps its bar plain.\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Bold wrapped in a blockquote\n",
+        indent: 0,
+    },
+    Block {
+        content: "> **This bold sentence runs long enough to wrap onto a second line of the quote.**\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Inline code in a link and in strikethrough\n",
+        indent: 0,
+    },
+    Block {
+        content: "The pads around inline code are shaded, but neither underlined nor struck:\nsee [`pull_request`](https://docs.github.com/en/actions) and ~~`old_name`~~.\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Nested bullets\n",
+        indent: 0,
+    },
+    Block {
+        content: "- one\n",
+        indent: 0,
+    },
+    Block {
+        content: "- two\n",
+        indent: 2,
+    },
+    Block {
+        content: "- three\n\n",
+        indent: 4,
+    },
+    Block {
+        content: "## Tight and loose lists\n",
+        indent: 0,
+    },
+    Block {
+        content: "- tight one\n",
+        indent: 0,
+    },
+    Block {
+        content: "- tight two\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "After a tight list.\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "- loose one\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "- loose two\n",
+        indent: 0,
+    },
+    Block {
+        content: "- nested tight a\n",
+        indent: 2,
+    },
+    Block {
+        content: "- nested tight b\n\n",
+        indent: 2,
+    },
+    Block {
+        content: "- loose three\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Table in a list item\n",
+        indent: 0,
+    },
+    Block {
+        content: "- A table:\n\n  | Event | Runs on conflict |\n  |---|---|\n  | [`pull_request`](https://docs.github.com/en/actions) | no |\n  | `pull_request_target` | yes |\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Table in a blockquote\n",
+        indent: 0,
+    },
+    Block {
+        content: "> | a | b |\n> |---|---|\n> | c | d |\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Code block in a blockquote\n",
+        indent: 0,
+    },
+    Block {
+        content: "> ```sh\n> just test\n> ```\n\n",
+        indent: 0,
+    },
+    Block {
+        content: "## Code block in a tight list item\n",
+        indent: 0,
+    },
+    Block {
+        content: "- step one\n",
+        indent: 0,
+    },
+    FencedCodeStart {
+        language: "sh",
+        fence_type: Backtick,
+        fence_length: 3,
+        indent: 2,
+    },
+    FencedCodeLine {
+        content: "just test\n",
+        indent: 2,
+    },
+    FencedCodeEnd {
+        fence: "```",
+        indent: 2,
+    },
+    Flush {
+        content: "- step two\n",
+        indent: 0,
+    },
+]
