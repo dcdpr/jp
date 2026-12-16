@@ -7,7 +7,7 @@
 //! never reaches the network.
 
 use clap::{ArgMatches, Command};
-use jp_config::PartialAppConfig;
+use jp_config::{AppConfig, plugins::PluginsConfig};
 use jp_plugin::registry::{Registry, RegistryPlugin};
 use jp_printer::Printer;
 
@@ -16,7 +16,7 @@ use super::{
     discovery::{self, LocalPlugin, Location},
     install, registry,
 };
-use crate::{KeyValueOrPath, cli::CommandArgs, cmd, load_user_global_partial};
+use crate::{cli::CommandArgs, cmd};
 
 /// Refresh the plugin registry, and update the plugins JP installed.
 #[derive(Debug)]
@@ -34,7 +34,7 @@ impl CommandArgs for Update {
 
 impl Update {
     #[allow(clippy::unused_self)]
-    pub(crate) async fn run(&self, printer: &Printer, cfg: &[KeyValueOrPath]) -> cmd::Output {
+    pub(crate) async fn run(&self, printer: &Printer, config: &AppConfig) -> cmd::Output {
         printer.eprintln("  \u{2192} Refreshing plugin registry...");
         let client = registry::client();
         let reg = registry::fetch(&client).await?;
@@ -45,9 +45,6 @@ impl Update {
             if reg.plugins.len() == 1 { "" } else { "s" }
         ));
 
-        // Outside any workspace, a pin comes from the user-global configuration
-        // with `--cfg` on top.
-        let config = load_user_global_partial(cfg)?;
         let mut approvals = ApprovalStore::load();
         let mut current = true;
         let mut failed = Vec::new();
@@ -65,7 +62,7 @@ impl Update {
                 location: plugin.location,
                 sha256: &sha256,
                 release_sha256: &release.sha256,
-                pinned: is_pinned(&config, &plugin.name),
+                pinned: is_pinned(&config.plugins, &plugin.name),
                 approval: approvals.check(&plugin.name, &plugin.path, &sha256),
                 installed_by_jp: approvals.get(&plugin.name).is_some_and(|a| a.installed),
             });
@@ -125,11 +122,9 @@ fn published<'a>(
 }
 
 /// Whether configuration pins the plugin to a checksum.
-fn is_pinned(config: &PartialAppConfig, name: &str) -> bool {
-    config
-        .plugins
+fn is_pinned(plugins: &PluginsConfig, name: &str) -> bool {
+    plugins
         .command
-        .plugins
         .get(name)
         .is_some_and(|c| c.checksum.is_some())
 }

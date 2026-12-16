@@ -20,7 +20,7 @@
 //! [`Printer::status_region`]: crate::Printer::status_region
 
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::HashSet,
     fmt::{self, Write as _},
     io::{self, IsTerminal as _},
     sync::{
@@ -31,13 +31,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jp_term::{
-    sanitize::visible_sgr,
-    width::{display_width, prefix_end_for_width},
-};
 use parking_lot::Mutex;
+use text::truncate_row;
 
+pub use self::window::{LineSink, WindowBuffer};
 use crate::printer::{Command, OutputFormat};
+
+mod text;
+mod window;
 
 /// Identifies one claimed region.
 pub type RegionId = u64;
@@ -50,11 +51,24 @@ static NEXT_REGION_ID: AtomicU64 = AtomicU64::new(0);
 /// Anything shorter spins the worker without the terminal showing more.
 const MIN_INTERVAL: Duration = Duration::from_millis(10);
 
+/// Redraw interval while a window row is being revealed (roughly 60 Hz).
+const REVEAL_INTERVAL: Duration = Duration::from_millis(16);
+
 /// CSI erase-in-line: clear from the cursor to the end of the row.
 const ERASE_LINE: &str = "\x1b[K";
 
 /// CSI cursor-up one row.
 const CURSOR_UP: &str = "\x1b[1A";
+
+/// DECTCEM reset: hide the cursor.
+///
+/// A frame that walks the cursor across rows hides it for the walk, so a
+/// terminal that renders before the frame is fully parsed shows no cursor
+/// rather than one in the middle of the block.
+const HIDE_CURSOR: &str = "\x1b[?25l";
+
+/// DECTCEM set: show the cursor.
+const SHOW_CURSOR: &str = "\x1b[?25h";
 
 /// SGR background reset, closing a row background so it never leaks below the
 /// region.
@@ -73,17 +87,6 @@ const FOREGROUND_END: &str = "\x1b[39m";
 /// Red is left out because it reads as failure, and so are black, white, and
 /// the greys, which disappear against one background or another.
 const LABEL_COLOURS: [u8; 10] = [36, 35, 32, 33, 34, 96, 95, 92, 93, 94];
-
-/// SGR reset, appended to a filtered line that left an attribute open so child
-/// styling cannot bleed into the region's own rows.
-const SGR_RESET: &str = "\x1b[0m";
-
-/// Lines a region's window buffer holds before evicting its oldest.
-///
-/// An upper bound rather than the window's height: the height is re-resolved on
-/// every draw, and a buffer sized for the terminal as it was at claim time
-/// would come up short after the window grew.
-const WINDOW_CAPACITY: usize = 256;
 
 /// Rows of terminal that must stay free of the region: the status row itself,
 /// plus one row of context above it.
@@ -540,78 +543,6 @@ impl RowBackground {
     }
 }
 
-/// The rolling window a region's sources push into, shared with the worker.
-///
-/// Lines land here directly rather than travelling as commands.
-/// The printer's command channel is unbounded, so a queued line is memory that
-/// grows for as long as the worker is parked — inside a typewriter sleep, or
-/// suspended for a prompt or an external editor — and a child that floods
-/// during one of those pauses would queue every line it wrote.
-/// A shared buffer bounds that to its capacity whatever the worker is doing.
-#[derive(Debug, Default)]
-pub struct WindowBuffer {
-    /// The most recent lines, oldest first.
-    lines: VecDeque<WindowLine>,
-}
-
-impl WindowBuffer {
-    /// Add a line, evicting the oldest once the buffer is full.
-    fn push(&mut self, label: Arc<str>, line: &str) {
-        self.lines.push_back(WindowLine {
-            label,
-            text: filter_line(line),
-        });
-
-        while self.lines.len() > WINDOW_CAPACITY {
-            self.lines.pop_front();
-        }
-    }
-}
-
-/// Pushes one source's output into a region's rolling window.
-///
-/// Cloneable, so a producer can hand copies around; the source stays open until
-/// the last clone drops.
-#[derive(Debug, Clone)]
-pub struct LineSink {
-    /// The window shared with the worker; `None` when the region is inert.
-    buffer: Option<Arc<Mutex<WindowBuffer>>>,
-
-    /// Whether a refresh is already on its way to the worker.
-    refresh: Arc<AtomicBool>,
-
-    /// The channel a refresh is raised on, and the claim it refers to.
-    region: Option<RegionRef>,
-
-    /// The name this source's lines are labelled with.
-    label: Arc<str>,
-}
-
-impl LineSink {
-    /// Add a line to the region's window.
-    ///
-    /// The line is filtered down to styling, bounded to the terminal's width
-    /// when it is drawn, and evicted once newer lines push it out.
-    /// Pushing never blocks and never waits on the display: a source that
-    /// out-runs the terminal loses its oldest lines, which are the ones the
-    /// window would have dropped anyway.
-    ///
-    /// A burst raises at most one redraw between the worker's wakeups, so a
-    /// thousand lines cost one command rather than a thousand sitting in front
-    /// of the next persistent write.
-    pub fn push(&self, line: impl Into<String>) {
-        let (Some(buffer), Some(region)) = (&self.buffer, &self.region) else {
-            return;
-        };
-
-        buffer.lock().push(Arc::clone(&self.label), &line.into());
-
-        if !self.refresh.swap(true, Ordering::Release) {
-            region.send(RegionCommand::Refresh { id: region.id });
-        }
-    }
-}
-
 /// Suspends status-region rendering for as long as it is held.
 ///
 /// The rows are erased on acquisition and no redraw lands until the guard
@@ -722,16 +653,6 @@ pub enum RegionCommand {
     Resume,
 }
 
-/// One line held in a region's rolling window.
-#[derive(Debug)]
-struct WindowLine {
-    /// The source that pushed it.
-    label: Arc<str>,
-
-    /// The line, already filtered down to styling.
-    text: String,
-}
-
 /// One claimed region as the worker sees it.
 struct RegionEntry {
     /// The claim's identifier.
@@ -769,14 +690,16 @@ impl RegionEntry {
     /// The physical rows to paint: window rows above, then the status row when
     /// the region has one.
     ///
-    /// Every row is bounded to the terminal's current width, and the whole
-    /// block to its current height, so a resize can never leave the worker
-    /// walking up more rows than the viewport has.
-    fn rows(&self) -> Vec<String> {
-        let (columns, height) = self.terminal.live_size();
+    /// Every row is truncated to `size`'s width, and the block is capped at its
+    /// height, so a resize cannot leave the worker moving up more rows than the
+    /// viewport has.
+    /// The status row's elapsed time and the window's reveal are both measured
+    /// at `now`.
+    fn rows(&self, size: (Option<u16>, Option<u16>), now: Instant) -> Vec<String> {
+        let (columns, height) = size;
 
         let status = self.style.format.as_ref().map(|format| {
-            let secs = self.claimed_at.elapsed().as_secs_f64();
+            let secs = now.saturating_duration_since(self.claimed_at).as_secs_f64();
             format(secs, self.detail.as_deref())
         });
 
@@ -784,9 +707,11 @@ impl RegionEntry {
         // its tail. Labelling and alignment key on that tail, not the buffer:
         // a source whose lines have all scrolled out is not in the window and
         // must not widen the labels of the ones that are.
-        let buffer = self.buffer.lock();
-        let window = self.style.output.rows(height).min(buffer.lines.len());
-        let visible = || buffer.lines.iter().skip(buffer.lines.len() - window);
+        let mut buffer = self.buffer.lock();
+        let window_rows = self.style.output.rows(height);
+        let (count, partial_columns) = buffer.advance_reveal(now, window_rows);
+        let window = window_rows.min(count);
+        let visible = || buffer.lines.iter().take(count).skip(count - window);
 
         let labelled = visible()
             .map(|line| line.label.as_ref())
@@ -799,15 +724,21 @@ impl RegionEntry {
             .unwrap_or(0);
 
         let mut rows: Vec<String> = visible()
-            .map(|line| {
+            .enumerate()
+            .map(|(index, line)| {
+                let text = match partial_columns {
+                    Some(columns) if index + 1 == window => truncate_row(&line.text, columns),
+                    _ => line.text.clone(),
+                };
+
                 if labelled {
                     let colour = label_colour(&line.label);
                     format!(
-                        "\x1b[{colour}m[{:<pad$}]{FOREGROUND_END} {}",
-                        line.label, line.text
+                        "\x1b[{colour}m[{:<pad$}]{FOREGROUND_END} {text}",
+                        line.label
                     )
                 } else {
-                    line.text.clone()
+                    text
                 }
             })
             .collect();
@@ -837,6 +768,11 @@ pub struct RegionStack {
     /// Physical rows the worker last painted; `0` when nothing is on screen.
     drawn_rows: usize,
 
+    /// The last frame the worker painted, so a redraw can skip the rows that
+    /// have not changed.
+    /// `None` whenever `drawn_rows` is `0`.
+    last_frame: Option<PaintedFrame>,
+
     /// Nesting depth of active suspensions.
     suspensions: usize,
 
@@ -857,6 +793,7 @@ impl RegionStack {
         Self {
             entries: Vec::new(),
             drawn_rows: 0,
+            last_frame: None,
             suspensions: 0,
             content_open: false,
         }
@@ -894,12 +831,15 @@ impl RegionStack {
 
         let entry = self.entries.last()?;
         let remaining = entry.style.delay.saturating_sub(entry.claimed_at.elapsed());
+        if !remaining.is_zero() {
+            return Some(remaining);
+        }
 
-        Some(if remaining.is_zero() {
-            entry.style.interval
-        } else {
-            remaining
-        })
+        if entry.buffer.lock().is_revealing() {
+            return Some(entry.style.interval.min(REVEAL_INTERVAL));
+        }
+
+        Some(entry.style.interval)
     }
 
     /// Apply one region command, repainting the terminal as needed.
@@ -1064,15 +1004,23 @@ impl RegionStack {
             });
 
         let mut frame = String::new();
+        let moves_cursor = reachable > 1;
+        if moves_cursor {
+            frame.push_str(HIDE_CURSOR);
+        }
         for index in 0..reachable {
             if index > 0 {
                 frame.push_str(CURSOR_UP);
             }
             push_erase(&mut frame);
         }
+        if moves_cursor {
+            frame.push_str(SHOW_CURSOR);
+        }
 
         write_frame(writer, &frame);
         self.drawn_rows = 0;
+        self.last_frame = None;
     }
 
     /// Paint the top claim, or erase when nothing belongs on screen.
@@ -1092,7 +1040,10 @@ impl RegionStack {
             return;
         }
 
-        let rows = entry.rows();
+        // Measure once for row truncation, footprint calculation, and the
+        // saved frame so all three use the same terminal size.
+        let size = entry.terminal.live_size();
+        let rows = entry.rows(size, Instant::now());
 
         // A window-only region whose window is empty has nothing to show.
         if rows.is_empty() {
@@ -1102,18 +1053,33 @@ impl RegionStack {
 
         let background = entry.background.clone();
 
+        // If nothing changed, skip writing. If only the bottom row changed
+        // (such as a status-row timer tick), rewrite it in place without moving
+        // the cursor through the window rows above.
+        if let Some(frame) = self
+            .last_frame
+            .as_ref()
+            .and_then(|last_frame| last_frame.in_place_update(&rows, background.as_deref(), size))
+        {
+            if !frame.is_empty() {
+                write_frame(writer, &frame);
+            }
+            self.last_frame = Some(PaintedFrame {
+                rows,
+                background,
+                size,
+            });
+            return;
+        }
+
         // The rows the block still occupies on screen, which is not what it
         // occupied when it was drawn: a terminal that shrank has already lost
         // its top rows to scrollback, and a rewind counted from the old total
         // walks past the top of the viewport, clamps there, and leaves every
         // row after it one place low.
-        let footprint = entry
-            .terminal
-            .live_size()
-            .1
-            .map_or(self.drawn_rows, |height| {
-                self.drawn_rows.min(usize::from(height))
-            });
+        let footprint = size.1.map_or(self.drawn_rows, |height| {
+            self.drawn_rows.min(usize::from(height))
+        });
 
         let mut frame = String::new();
 
@@ -1126,13 +1092,20 @@ impl RegionStack {
         // the screen instead of one row short of it.
         let anchored = footprint.max(1);
         let grown = rows.len().saturating_sub(anchored);
+        let back = anchored - 1 + grown;
+        let surplus = footprint.saturating_sub(rows.len());
+
+        let moves_cursor = back > 0 || surplus > 0;
+        if moves_cursor {
+            frame.push_str(HIDE_CURSOR);
+        }
+
         for _ in 0..grown {
             frame.push('\n');
         }
 
         // No clearing on the way back up: every row the fill writes clears
         // itself.
-        let back = anchored - 1 + grown;
         if back > 0 {
             let _err = write!(frame, "\x1b[{back}A");
         }
@@ -1148,7 +1121,6 @@ impl RegionStack {
         // will overwrite, so they are cleared explicitly and the cursor walks
         // back to the last painted row. The region no longer owns them, so they
         // clear to the default background like any other erase.
-        let surplus = footprint.saturating_sub(rows.len());
         for _ in 0..surplus {
             frame.push('\n');
             push_erase(&mut frame);
@@ -1157,8 +1129,17 @@ impl RegionStack {
             let _err = write!(frame, "\x1b[{surplus}A");
         }
 
+        if moves_cursor {
+            frame.push_str(SHOW_CURSOR);
+        }
+
         write_frame(writer, &frame);
         self.drawn_rows = rows.len();
+        self.last_frame = Some(PaintedFrame {
+            rows,
+            background,
+            size,
+        });
     }
 
     /// Repaint only when `id` is the claim currently on screen.
@@ -1166,6 +1147,51 @@ impl RegionStack {
         if self.entries.last().is_some_and(|entry| entry.id == id) {
             self.redraw(writer);
         }
+    }
+}
+
+/// The last status-region frame painted to the terminal.
+struct PaintedFrame {
+    /// Physical rows from top to bottom, after width truncation.
+    rows: Vec<String>,
+
+    /// SGR background escape sequence active for this frame.
+    background: Option<String>,
+
+    /// Terminal `(columns, rows)` when this frame was painted.
+    size: (Option<u16>, Option<u16>),
+}
+
+impl PaintedFrame {
+    /// Build an in-place update frame for `rows` without moving the cursor off
+    /// the last row, or return `None` when a full repaint is required.
+    ///
+    /// Returns an empty string when nothing changed.
+    /// Only the last row may differ because the cursor rests on it.
+    /// A changed terminal size or background always requires a full repaint,
+    /// since a resize may have reflowed the existing rows.
+    fn in_place_update(
+        &self,
+        rows: &[String],
+        background: Option<&str>,
+        size: (Option<u16>, Option<u16>),
+    ) -> Option<String> {
+        if self.size != size || self.background.as_deref() != background {
+            return None;
+        }
+
+        let (last, above) = rows.split_last()?;
+        let (painted_last, painted_above) = self.rows.split_last()?;
+        if above != painted_above {
+            return None;
+        }
+
+        let mut frame = String::new();
+        if last != painted_last {
+            push_row(&mut frame, last, background);
+        }
+
+        Some(frame)
     }
 }
 
@@ -1190,48 +1216,6 @@ fn push_row(frame: &mut String, row: &str, background: Option<&str>) {
     if background.is_some() {
         frame.push_str(BACKGROUND_END);
     }
-}
-
-/// Reduce a pushed line to styling, dropping everything that could move the
-/// cursor or repaint the screen.
-///
-/// Region content comes from a child process JP did not write, so only SGR
-/// survives: colours, bold, italic, underline.
-/// Conceal (`SGR 8`) is dropped from the parameter list because text the reader
-/// cannot see has no place in a preview.
-/// Every other escape family — cursor movement, erasure, OSC, DCS — and every
-/// bare control byte goes, since a child emitting `\x1b[2J` would wipe the
-/// screen and one emitting cursor movement would corrupt the worker's own row
-/// accounting.
-///
-/// A line that leaves an attribute open is closed with a reset, so child
-/// styling cannot bleed into the rows below it.
-fn filter_line(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut styled = false;
-    let mut rest = line;
-
-    while !rest.is_empty() {
-        let text_end = rest.find('\x1b').unwrap_or(rest.len());
-        if text_end > 0 {
-            out.extend(rest[..text_end].chars().filter(|c| !c.is_control()));
-            rest = &rest[text_end..];
-            continue;
-        }
-
-        let end = escape_end(rest);
-        if let Some(sgr) = visible_sgr(&rest[..end]) {
-            out.push_str(&sgr);
-            styled = true;
-        }
-        rest = &rest[end..];
-    }
-
-    if styled {
-        out.push_str(SGR_RESET);
-    }
-
-    out
 }
 
 /// Write a region frame, discarding I/O errors.
@@ -1267,92 +1251,6 @@ fn label_hash(label: &str) -> u64 {
     label.bytes().fold(OFFSET, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(PRIME)
     })
-}
-
-/// Bound `row` to `columns` visible columns, keeping escape sequences whole.
-///
-/// Escapes cost no columns and are copied verbatim, so a styled row is cut on
-/// its text rather than in the middle of a sequence, and a trailing reset
-/// survives the cut.
-/// A row that already fits is returned unchanged.
-fn truncate_row(row: &str, columns: usize) -> String {
-    if display_width(row) <= columns {
-        return row.to_owned();
-    }
-
-    let mut out = String::with_capacity(row.len());
-    let mut budget = columns;
-    let mut rest = row;
-
-    while !rest.is_empty() {
-        let text_end = rest.find('\x1b').unwrap_or(rest.len());
-        if text_end == 0 {
-            let end = escape_end(rest);
-            out.push_str(&rest[..end]);
-            rest = &rest[end..];
-            continue;
-        }
-
-        budget -= push_bounded(&mut out, &rest[..text_end], budget);
-        rest = &rest[text_end..];
-    }
-
-    out
-}
-
-/// Append as much of `text` as fits in `budget` columns, returning the columns
-/// it consumed.
-fn push_bounded(out: &mut String, text: &str, budget: usize) -> usize {
-    if budget == 0 {
-        return 0;
-    }
-
-    let taken = &text[..prefix_end_for_width(text, budget)];
-    out.push_str(taken);
-    display_width(taken)
-}
-
-/// Byte offset just past the escape sequence at the start of `s`.
-///
-/// A CSI sequence ends at its final byte (`0x40`–`0x7e`) and an OSC string at
-/// BEL or ST; anything else is treated as a two-byte escape.
-/// A sequence that never terminates runs to the end of the row.
-fn escape_end(s: &str) -> usize {
-    let bytes = s.as_bytes();
-    let Some(&introducer) = bytes.get(1) else {
-        return s.len();
-    };
-
-    match introducer {
-        b'[' => bytes
-            .iter()
-            .enumerate()
-            .skip(2)
-            .find(|(_, byte)| (0x40..=0x7e).contains(*byte))
-            .map_or(s.len(), |(at, _)| at + 1),
-        b']' => osc_end(s),
-        // A malformed escape followed by non-ASCII: consume the escape byte
-        // alone rather than slicing into a multi-byte character.
-        _ if s.is_char_boundary(2) => 2,
-        _ => 1,
-    }
-}
-
-/// Byte offset just past the OSC string starting at `s`, or `s.len()` when it
-/// never terminates.
-fn osc_end(s: &str) -> usize {
-    let bytes = s.as_bytes();
-
-    for (at, &byte) in bytes.iter().enumerate().skip(2) {
-        if byte == 0x07 {
-            return at + 1;
-        }
-        if byte == 0x1b && bytes.get(at + 1) == Some(&b'\\') {
-            return at + 2;
-        }
-    }
-
-    s.len()
 }
 
 #[cfg(test)]

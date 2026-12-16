@@ -14,7 +14,7 @@ use jp_config::{
         CompactionConfig, CompactionRuleConfig, PartialCompactionRuleConfig, PartialSummaryConfig,
         ReasoningMode, RuleBound, ToolCallsMode as RuleToolCallsMode,
     },
-    model::id::{ModelIdOrAliasConfig, PartialModelIdOrAliasConfig},
+    model::id::PartialModelIdOrAliasConfig,
     types::{byte_size::ByteSize, policy_spec::PolicySpec},
 };
 use jp_conversation::{Compaction as StoredEvent, SummarySource as StoredSource, ToolCallPolicy};
@@ -142,7 +142,7 @@ fn rule(
     // Keep the conversation's model parameters and override only the model ID,
     // matching `jp conversation compact --model`.
     let mut summary_model = config.assistant.model.clone();
-    summary_model.id = ModelIdOrAliasConfig::Id(id);
+    summary_model.id = id.into();
     if let Some(summary) = rule.summary.as_mut() {
         summary.model = Some(summary_model);
     }

@@ -3,16 +3,15 @@ use std::fs;
 #[cfg(unix)]
 use camino_tempfile::Utf8TempDir;
 use camino_tempfile::tempdir;
-use jp_config::{
-    plugins::command::PartialCommandPluginConfig,
-    providers::mcp::{AlgorithmConfig, PartialChecksumConfig},
-};
 use jp_test::env_var::EnvVarGuard;
 use pretty_assertions::assert_eq;
 use serial_test::serial;
 
 use super::*;
-use crate::CfgKeyword;
+use crate::{
+    CfgKeyword, Cli, KeyValueOrPath, config_pipeline::ConfigPipeline, load_base_partial,
+    resolve_config,
+};
 
 fn denied_message() -> String {
     "plugin `titles` is denied by configuration (plugins.command.titles.run = \"deny\"), so it is \
@@ -20,9 +19,25 @@ fn denied_message() -> String {
         .to_owned()
 }
 
+/// The configuration `jp plugin approve` runs with outside every workspace,
+/// with `cfg` as its `--cfg` arguments.
+fn resolved(cfg: &[KeyValueOrPath]) -> AppConfig {
+    let cli = Cli::try_parse_from(["jp", "plugin", "approve", "jp-titles"]).unwrap();
+    let cwd = tempdir().unwrap();
+
+    resolve_config(
+        cli.command,
+        &ConfigPipeline::new(cfg, None, None, || load_base_partial(None, cwd.path())).unwrap(),
+        None,
+        None,
+        false,
+    )
+    .unwrap()
+    .config
+}
+
 fn check(cfg: &[KeyValueOrPath]) -> Result<(), String> {
-    let config = load_user_global_partial(cfg).unwrap();
-    check_not_denied(&config, "titles").map_err(|e| e.message.unwrap_or_default())
+    check_not_denied(&resolved(cfg).plugins, "titles").map_err(|e| e.message.unwrap_or_default())
 }
 
 /// `jp --cfg plugins.command.titles.run=deny plugin approve …` refuses, the
@@ -86,20 +101,19 @@ fn the_user_global_config_denies_and_no_cfg_resets_it() {
     );
 }
 
-fn pinned(value: &str) -> PartialAppConfig {
-    let mut config = PartialAppConfig::empty();
-    config
-        .plugins
-        .command
-        .plugins
-        .insert("titles".to_owned(), PartialCommandPluginConfig {
-            checksum: Some(PartialChecksumConfig {
-                value: Some(value.to_owned()),
-                ..PartialChecksumConfig::default()
-            }),
-            ..PartialCommandPluginConfig::default()
-        });
-    config
+/// The plugins configuration of `cfg` alone, with no configuration file read.
+fn plugins(cfg: &[&str]) -> PluginsConfig {
+    let cfg: Vec<KeyValueOrPath> = ["NONE"]
+        .iter()
+        .chain(cfg)
+        .map(|arg| arg.parse().unwrap())
+        .collect();
+
+    resolved(&cfg).plugins
+}
+
+fn pinned(value: &str) -> PluginsConfig {
+    plugins(&[&format!("plugins.command.titles.checksum.value={value}")])
 }
 
 #[test]
@@ -116,7 +130,7 @@ fn a_pin_the_binary_matches_lets_it_be_approved() {
     );
     assert_eq!(
         check_pin(
-            &PartialAppConfig::empty(),
+            &plugins(&[]),
             "titles",
             Utf8Path::new("/bin/jp-titles"),
             "aaa"
@@ -135,15 +149,10 @@ fn a_sha1_pin_is_compared_with_the_binarys_sha1() {
     fs::write(&path, "hello").unwrap();
     let sha256 = registry::sha256_file(&path).unwrap();
 
-    let mut config = pinned("aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d");
-    config
-        .plugins
-        .command
-        .plugins
-        .get_mut("titles")
-        .and_then(|c| c.checksum.as_mut())
-        .unwrap()
-        .algorithm = Some(AlgorithmConfig::Sha1);
+    let config = plugins(&[
+        "plugins.command.titles.checksum.value=aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d",
+        "plugins.command.titles.checksum.algorithm=sha1",
+    ]);
 
     assert_eq!(
         check_pin(&config, "titles", &path, &sha256).map_err(|e| e.message.unwrap_or_default()),
@@ -225,7 +234,7 @@ fn approve(tmp: &Utf8TempDir, path: &Utf8Path, cfg: &[&str]) -> Result<(), Strin
     Approve {
         path: path.to_owned(),
     }
-    .run(&printer, &cfg, &CancellationToken::new())
+    .run(&printer, &resolved(&cfg), &CancellationToken::new())
     .map_err(|e| e.message.unwrap_or_default())
 }
 

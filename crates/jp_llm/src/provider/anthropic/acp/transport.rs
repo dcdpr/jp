@@ -317,7 +317,7 @@ pub(super) fn launch(
     if let Some(shell) = &shell {
         environment.insert("CLAUDE_CODE_SHELL".into(), shell.to_string());
     }
-    let mut command = process::command(login_directory);
+    let mut command = process::command(login_directory)?;
     command.envs(&environment);
 
     Ok(Launch {
@@ -738,7 +738,7 @@ pub(super) async fn list_models(
         "jp-models",
         login_directory,
     );
-    let mut command = process::command(login_directory);
+    let mut command = process::command(login_directory)?;
     command.envs(&environment);
 
     let cwd = Utf8PathBuf::from_path_buf(env::temp_dir()).map_err(|_| Error::NativeDirectory)?;

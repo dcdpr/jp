@@ -128,11 +128,11 @@ pub enum Error {
         name: String,
         directory: Utf8PathBuf,
     },
+    /// The adapter executable is not on `PATH`.
+    #[error("required binary `claude-agent-acp` not found on PATH\n\n{InstallHint}")]
+    NotInstalled,
     /// The adapter could not be started or its output could not be read.
-    #[error(
-        "Claude ACP {check} failed; install @agentclientprotocol/claude-agent-acp@0.102.0 with \
-         Node.js 22+ and optional dependencies enabled"
-    )]
+    #[error("Claude ACP {check} failed: {source}")]
     Io {
         check: Check,
         #[source]
@@ -158,7 +158,7 @@ pub enum Error {
         source: Utf8Error,
     },
     /// The installed versions have not been qualified together.
-    #[error("unsupported Claude ACP {check}: {actual:?}; expected {expected}")]
+    #[error("unsupported Claude ACP {check}: {actual:?}; expected {expected}\n\n{InstallHint}")]
     UnsupportedVersion {
         check: Check,
         actual: String,
@@ -420,7 +420,7 @@ pub(super) async fn login(directory: &Utf8Path) -> Result<AccountIdentity, Error
         builder.mode(0o700);
     }
     builder.create(directory).map_err(Error::NativeIo)?;
-    let mut command = process::command(Some(directory));
+    let mut command = process::command(Some(directory))?;
     command
         .args(Check::Login.args())
         .stdin(Stdio::inherit())
@@ -428,10 +428,10 @@ pub(super) async fn login(directory: &Utf8Path) -> Result<AccountIdentity, Error
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
     // Interactive login must stay in the terminal's foreground process group.
-    let status = command.status().await.map_err(|source| Error::Io {
-        check: Check::Login,
-        source,
-    })?;
+    let status = command
+        .status()
+        .await
+        .map_err(|source| classify_io_error(Check::Login, source))?;
     if !status.success() {
         return Err(Error::CommandFailed {
             check: Check::Login,
@@ -462,6 +462,33 @@ pub(super) const ADAPTER_VERSION: &str = "0.102.0";
 
 /// The Claude Code release bundled with [`ADAPTER_VERSION`].
 pub(super) const CLAUDE_VERSION: &str = "2.1.321";
+
+/// Documentation URL for installing the ACP adapter.
+const SETUP_GUIDE_URL: &str = "https://jp.computer/help/claude-agent-acp";
+
+/// Formats [`SETUP_GUIDE_URL`] and the install command for [`ADAPTER_VERSION`]
+/// on two indented lines.
+struct InstallHint;
+
+impl fmt::Display for InstallHint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "  % {SETUP_GUIDE_URL}\n  $ npm install --global \
+             @agentclientprotocol/claude-agent-acp@{ADAPTER_VERSION}"
+        )
+    }
+}
+
+/// Classify a failure to start or read from the adapter.
+///
+/// `NotFound` from spawning means the executable is missing from `PATH`.
+fn classify_io_error(check: Check, source: io::Error) -> Error {
+    if source.kind() == io::ErrorKind::NotFound {
+        return Error::NotInstalled;
+    }
+    Error::Io { check, source }
+}
 
 fn qualify_versions(adapter: &[u8], claude: &[u8]) -> Result<(), Error> {
     for (check, output, expected) in [
@@ -773,7 +800,7 @@ fn removes_variable(name: &str) -> bool {
 }
 
 async fn run(check: Check, directory: Option<&Utf8Path>) -> Result<Vec<u8>, Error> {
-    let mut command = process::command(directory);
+    let mut command = process::command(directory)?;
     command.args(check.args());
     read_output(command, check).await
 }
@@ -784,7 +811,7 @@ async fn read_output(mut command: Command, check: Check) -> Result<Vec<u8>, Erro
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let mut child = process::spawn(command).map_err(|source| Error::Io { check, source })?;
+    let mut child = process::spawn(command).map_err(|source| classify_io_error(check, source))?;
     let result = timeout(Duration::from_secs(15), async {
         let mut bytes = Vec::new();
         child

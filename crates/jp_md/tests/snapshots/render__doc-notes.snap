@@ -1,0 +1,30 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: doc-notes, rendered at 60 columns"
+---
+\e[1m\e[38;5;5mMeeting Notes: 2024-03-14\e[22m\e[39m
+
+We covered three topics today. The highlights and action
+items are below, and the full recording is linked at the end
+for anyone who could not attend.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mDecisions\e[22m\e[39m
+
+1. Ship the new parser behind a feature flag for one
+   release.
+2. Keep the old code path until telemetry confirms parity.
+3. Revisit the rollout plan at the end of the month.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mOpen Questions\e[22m\e[39m
+
+\e[2m• \e[22mDo we need a migration for existing on-disk caches?
+\e[2m• \e[22mWho owns the follow-up benchmark run, and by when?\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[1mNote:\e[22m the benchmark numbers discussed in the call are\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mpreliminary and were collected on a single machine, so\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mtreat them as directional rather than precise figures we\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mcan quote externally.\e[39m
+
+See the \e[4m\e[38;5;4m\e]8;;https://example.com/rec\arecording\e[24m\e[39m\e]8;;\a \e[2m(https://example.com/rec)\e[22m for the full
+discussion, and reply on the thread if anything here
+misrepresents what was decided.

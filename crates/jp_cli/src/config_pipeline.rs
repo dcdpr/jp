@@ -630,52 +630,19 @@ fn apply_cfg_args(
     Ok(partial)
 }
 
-/// Build a [`PartialAppConfig`] from raw `--cfg` arguments, using the same
+/// Build a standalone [`PartialAppConfig`] from `args`, using the same
 /// search-path resolution as the config pipeline.
 ///
-/// Used by `config set` to persist `--cfg` values to a file or conversation.
+/// File paths in `args` are resolved against `base.config_load_paths`.
+/// Used by `config set` to persist its values to a file or conversation.
 pub(crate) fn build_partial_from_cfg_args(
     args: &[KeyValueOrPath],
     base: &PartialAppConfig,
     workspace: Option<&Workspace>,
     fs: Option<&FsStorageBackend>,
 ) -> Result<PartialAppConfig> {
-    if args.is_empty() {
-        return Err(Error::CliConfig(
-            "No configuration values to set. Use `--cfg` to specify values.".into(),
-        ));
-    }
-
-    // Reset keywords describe a state transition in a conversation's config
-    // stream; they have no meaning as a value to persist.
-    if args.iter().any(|a| matches!(a, KeyValueOrPath::Keyword(_))) {
-        return Err(Error::CliConfig(
-            "--cfg reset keywords (NONE, WORKSPACE) are not supported here.".into(),
-        ));
-    }
-
     let resolved = resolve_cfg_args(args, base, workspace, fs)?;
     apply_cfg_args(PartialAppConfig::empty(), &resolved)
-}
-
-/// Layer raw `--cfg` arguments over a partial, keeping what the base already
-/// says.
-///
-/// The same resolution [`build_partial_from_cfg_args`] does, applied onto
-/// `base` rather than onto nothing.
-/// That distinction is the whole difference between "what did these arguments
-/// ask for" and "what does this configuration look like once they are applied".
-///
-/// Unlike that function, no arguments is not an error: layering nothing over a
-/// configuration leaves the configuration.
-pub(crate) fn build_partial_over(
-    base: PartialAppConfig,
-    args: &[KeyValueOrPath],
-    workspace: Option<&Workspace>,
-    fs: Option<&FsStorageBackend>,
-) -> Result<PartialAppConfig> {
-    let resolved = resolve_cfg_args(args, &base, workspace, fs)?;
-    apply_cfg_args(base, &resolved)
 }
 
 #[cfg(test)]

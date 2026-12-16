@@ -26,7 +26,7 @@ fn model_id(name: &str) -> ModelIdConfig {
 
 fn model_config(name: &str) -> ModelConfig {
     ModelConfig {
-        id: ModelIdOrAliasConfig::Id(model_id(name)),
+        id: model_id(name).into(),
         parameters: ParametersConfig::default(),
     }
 }
@@ -224,7 +224,7 @@ async fn generate_applies_the_title_model_parameters() {
     let sent = requests.lock().unwrap();
     let config = sent[0].thread.events.config().expect("merged config");
     assert_eq!(config.assistant.model.parameters.max_tokens, Some(256));
-    assert_eq!(config.assistant.model.id.resolved(), &model_id("mock"));
+    assert_eq!(config.assistant.model.id.resolved(), Ok(&model_id("mock")));
 }
 
 #[tokio::test]
@@ -349,21 +349,21 @@ async fn generate_delivers_provider_notices() {
 #[test]
 fn resolve_model_falls_back_to_the_assistant_model() {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = ModelIdOrAliasConfig::Id(model_id("big-model"));
+    config.assistant.model.id = model_id("big-model").into();
     config.conversation.title.generate.model = None;
 
     let model = resolve_model(&config, None);
-    assert_eq!(model.id.resolved(), &model_id("big-model"));
+    assert_eq!(model.id.resolved(), Ok(&model_id("big-model")));
 }
 
 #[test]
 fn resolve_model_prefers_the_configured_title_model() {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = ModelIdOrAliasConfig::Id(model_id("big-model"));
+    config.assistant.model.id = model_id("big-model").into();
     config.conversation.title.generate.model = Some(model_config("cheap-model"));
 
     let model = resolve_model(&config, None);
-    assert_eq!(model.id.resolved(), &model_id("cheap-model"));
+    assert_eq!(model.id.resolved(), Ok(&model_id("cheap-model")));
 }
 
 #[test]
@@ -371,9 +371,9 @@ fn resolve_model_override_outranks_the_configured_title_model() {
     let mut config = AppConfig::new_test();
     config.conversation.title.generate.model = Some(model_config("cheap-model"));
 
-    let override_id = ModelIdOrAliasConfig::Id(model_id("chosen-model"));
+    let override_id = OptionalModelIdConfig::from(model_id("chosen-model"));
     let model = resolve_model(&config, Some(&override_id));
-    assert_eq!(model.id.resolved(), &model_id("chosen-model"));
+    assert_eq!(model.id.resolved(), Ok(&model_id("chosen-model")));
 }
 
 /// A title is a short factual summary; without an explicit setting it must not

@@ -203,7 +203,7 @@ short_aliases: None
 index: None
 action: Set
 num_args: Some(1)
-value_type: jp_cli::LogFormat
+value_type: jp_cli::logging::LogFormat
 possible_values: ["auto", "text", "json"]
 value_names: Some(["LOG_FORMAT"])
 value_delimiter: None
@@ -480,7 +480,7 @@ hidden_aliases: []
 hidden: false
 external_subcommands: None
 set: ["disable_help_subcommand"]
-usage: Usage: jp config set [OPTIONS]
+usage: Usage: jp config set [OPTIONS] [VALUE]...
 group FileTarget: ["user_workspace", "user_global", "cwd"] required=false multiple=false
 
 ### user_workspace
@@ -562,6 +562,26 @@ conflicts: []
 set: []
 help: Some("Conversation ID or keyword")
 long_help: Some("Conversation ID, Interactive Filter/Picker, Alias, or Multi-Target Keyword.\n\nInteractive Filter/Picker:\n  ?                             select from all\n  ?p, ?pinned                   select from pinned\n  ?a, ?archived                 select from archived\n\nConversation Aliases:\n  r, recent                     target most recently activated in workspace\n  n, newest                     target newest created\n  p, pinned                     target most recently pinned\n  a, archived                   target most recently archived\n\nMulti-Target Keywords:\n  +l, +live                     target all live conversations\n  +p, +pinned                   target all pinned\n  +a, +archived                 target all archived\n  -                             read IDs from stdin, one per line\n\nWhen multiple IDs are given, only literal conversation IDs are accepted.")
+
+### values
+short: None
+long: None
+visible_aliases: []
+hidden_aliases: []
+short_aliases: None
+index: Some(1)
+action: Append
+num_args: Some(1..)
+value_type: alloc::string::String
+possible_values: []
+value_names: Some(["VALUE"])
+value_delimiter: None
+default_values: []
+help_heading: None
+conflicts: []
+set: []
+help: Some("Configuration values to write")
+long_help: Some("Configuration values to write.\n\nAccepts the same formats as `--cfg`: a `KEY=VALUE` assignment, a JSON object, or a path to a config file. Values are applied left to right.")
 
 ### help
 short: Some('h')

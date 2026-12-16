@@ -66,9 +66,9 @@ pub async fn generate_summary(
         .unwrap_or_else(|| app_cfg.assistant.model.clone());
 
     // Aliases are resolved by `AppConfig::resolve_aliases` (including compaction
-    // summary models) before we get here, so `resolved()` is safe. The owned id
-    // is reused for provider lookup below.
-    let model_id = model.id.resolved().clone();
+    // summary models) before we get here, so `resolved()` only fails for a
+    // missing model. The owned id is reused for provider lookup below.
+    let model_id = model.id.resolved()?.clone();
 
     let mut stream = build_range_stream(events, range_from, range_to, policies);
 

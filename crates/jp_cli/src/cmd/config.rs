@@ -1,11 +1,16 @@
 use camino::Utf8Path;
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
-use jp_config::fs::{ConfigFile, ConfigLoader, ConfigLoaderError, user_global_config_dir};
+use jp_config::{
+    AppConfig,
+    fs::{ConfigFile, ConfigLoader, ConfigLoaderError, user_global_config_dir},
+};
+use jp_printer::Printer;
 use jp_workspace::ConversationHandle;
 
 use super::{ConversationLoadRequest, Output};
 use crate::{
-    cli::{CommandArgs, subcommand_of, unread_subcommand},
+    bootstrap::WorkspaceRequirement,
+    cli::{CommandArgs, Spelling, subcommand_of, unread_subcommand},
     ctx::Ctx,
 };
 
@@ -31,9 +36,16 @@ impl CommandArgs for Config {
     }
 
     fn from_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
+        Self::from_spelled_matches(matches, &Spelling::default())
+    }
+
+    fn from_spelled_matches(
+        matches: &ArgMatches,
+        spelling: &Spelling,
+    ) -> Result<Self, clap::Error> {
         let command = match subcommand_of(matches)? {
             ("show", sub) => Commands::Show(show::Show::from_matches(sub)?),
-            ("set", sub) => Commands::Set(set::Set::from_matches(sub)?),
+            ("set", sub) => Commands::Set(set::Set::from_spelled_matches(sub, spelling)?),
             ("fmt", sub) => Commands::Fmt(fmt::Fmt::from_matches(sub)?),
             (name, _) => return Err(unread_subcommand(name)),
         };
@@ -61,6 +73,29 @@ impl Config {
         match &self.command {
             Commands::Set(args) => args.conversation_load_request(),
             Commands::Show(_) | Commands::Fmt(_) => ConversationLoadRequest::none(),
+        }
+    }
+
+    /// Return the workspace requirement for this subcommand.
+    ///
+    /// `jp config set --user-global` can run without a workspace; all other
+    /// `config` subcommands require one.
+    pub(crate) fn workspace_requirement(&self) -> WorkspaceRequirement {
+        match &self.command {
+            Commands::Set(args) if args.targets_user_global() => WorkspaceRequirement::Optional,
+            Commands::Set(_) | Commands::Show(_) | Commands::Fmt(_) => WorkspaceRequirement::Load,
+        }
+    }
+
+    /// Run a subcommand with [`WorkspaceRequirement::Optional`] when no
+    /// workspace is available.
+    pub(crate) fn run_without_workspace(&self, printer: &Printer, config: &AppConfig) -> Output {
+        match &self.command {
+            Commands::Set(args) => args.run_user_global(printer, config),
+            // Declared `Load` by `workspace_requirement`, so never routed here.
+            Commands::Show(_) | Commands::Fmt(_) => {
+                Err("`jp config show` and `jp config fmt` need a workspace".into())
+            }
         }
     }
 }

@@ -363,8 +363,8 @@ fn a_server_removed_by_config_set_survives_the_next_invocation() {
     // The conversation knows both servers, as `config set` finds it.
     let current = pipeline.base.clone();
 
-    // `--cfg 'providers.mcp:={"value":{"kagi":…},"strategy":"replace"}'`, as
-    // `build_partial_from_cfg_args` produces it: applied to nothing, so it
+    // The value `'providers.mcp:={"value":{"kagi":…},"strategy":"replace"}'`,
+    // as `build_partial_from_cfg_args` produces it: applied to nothing, so it
     // carries only what the user typed.
     let mut overrides = PartialAppConfig::empty();
     overrides

@@ -1,16 +1,11 @@
-use std::{
-    env,
-    fmt::Write as _,
-    fs,
-    sync::{Arc, Mutex},
-};
+use std::{env, fmt::Write as _, fs, sync::Arc};
 
 use camino::Utf8PathBuf;
 use camino_tempfile::tempdir;
 use clap::{Arg, Command, builder::ValueParser};
 use jp_config::{
     AppConfig, PartialAppConfig,
-    model::id::{PartialModelIdConfig, ProviderId},
+    model::id::{MissingModelError, PartialModelIdConfig, ProviderId},
     util::build,
 };
 use jp_conversation::{Conversation, ConversationId};
@@ -25,12 +20,6 @@ use relative_path::RelativePathBuf;
 use serde_json::Value;
 use serial_test::serial;
 use test_log::test;
-use tracing::{Event as TracingEvent, Level, Subscriber, event, subscriber::with_default};
-use tracing_subscriber::{
-    EnvFilter, Layer,
-    layer::{Context as LayerContext, SubscriberExt as _},
-    registry,
-};
 
 use super::*;
 
@@ -38,43 +27,6 @@ use super::*;
 pub(crate) mod test_support;
 
 use test_support::make_id;
-
-/// Records the level of every event that reaches it.
-#[derive(Clone, Default)]
-struct Levels(Arc<Mutex<Vec<Level>>>);
-
-impl<S: Subscriber> Layer<S> for Levels {
-    fn on_event(&self, event: &TracingEvent<'_>, _: LayerContext<'_, S>) {
-        self.0.lock().unwrap().push(*event.metadata().level());
-    }
-}
-
-// The ACP protocol module traces full Claude Code SDK messages, which the
-// trace log omits; debug events (such as rate-limit reports) are kept.
-#[test]
-fn the_trace_log_keeps_acp_protocol_debug_events_but_not_its_message_dump() {
-    let levels = Levels::default();
-    let subscriber = registry().with(
-        levels
-            .clone()
-            .with_filter(EnvFilter::new(file_log_filter())),
-    );
-
-    with_default(subscriber, || {
-        event!(
-            target: "jp_llm::provider::anthropic::acp::protocol",
-            Level::DEBUG,
-            "a decision"
-        );
-        event!(
-            target: "jp_llm::provider::anthropic::acp::protocol",
-            Level::TRACE,
-            "an SDK message"
-        );
-    });
-
-    assert_eq!(*levels.0.lock().unwrap(), vec![Level::DEBUG]);
-}
 
 #[test]
 fn a_successful_run_keeps_its_trace_log_only_under_jp_debug() {
@@ -294,41 +246,6 @@ fn a_background_task_persist_failure_is_recorded_after_the_command_finished() {
     let error = cmd::fold_persist_failure(Ok(()), Some(recorded))
         .expect_err("an unsaved conversation must not exit zero");
     assert_eq!(error.message.as_deref(), Some("No space left on device"));
-}
-
-#[test]
-fn tracing_guard_exposes_temp_file_path_before_persisting() {
-    let file = NamedUtf8TempFile::new().unwrap();
-    let path = file.path().to_owned();
-    let guard = TracingGuard {
-        sink: Some(TraceSink::Temp(file)),
-    };
-
-    assert_eq!(guard.path(), Some(path.as_path()));
-}
-
-#[test]
-fn tracing_guard_persist_returns_explicit_log_file_path() {
-    // `--log-file <path>`: the file lives wherever the caller put it; persist
-    // just hands the path back.
-    let guard = TracingGuard {
-        sink: Some(TraceSink::Path(Utf8PathBuf::from("/tmp/x.jsonl"))),
-    };
-    assert_eq!(guard.persist(), Some(Utf8PathBuf::from("/tmp/x.jsonl")));
-}
-
-#[test]
-fn tracing_guard_persist_keeps_temp_file_on_disk() {
-    // Without `--log-file`, persist disarms the temp file's delete-on-drop
-    // and returns its path.
-    let file = NamedUtf8TempFile::new().unwrap();
-    let guard = TracingGuard {
-        sink: Some(TraceSink::Temp(file)),
-    };
-
-    let path = guard.persist().unwrap();
-    assert!(path.exists());
-    fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -1081,10 +998,8 @@ fn resolve_config_consumes_default_id() {
     let cli = Cli::try_parse_from(["jp", "conversation", "ls"]).unwrap();
     let Resolved { config, .. } = resolve_config(
         cli.command,
-        || Ok(base),
-        &cli.globals.config,
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || Ok(base)).unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )
@@ -1139,23 +1054,23 @@ fn resolve_config_applies_the_compact_model_flag() {
     .unwrap();
     let Resolved { config, .. } = resolve_config(
         cli.command,
-        || Ok(base),
-        &cli.globals.config,
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || Ok(base)).unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )
     .unwrap();
 
     assert_eq!(
-        config.assistant.model.id.resolved().to_string(),
+        config.assistant.model.id.resolved().unwrap().to_string(),
         "openai/gpt-5"
     );
 }
 
+/// Clearing the model resolves to a config without one; the query that needs a
+/// model is what fails (see `run_without_a_model_fails_before_the_turn_*`).
 #[test]
-fn resolve_config_rejects_a_cleared_model_without_changing_the_conversation() {
+fn resolve_config_leaves_a_cleared_model_unset_without_changing_the_conversation() {
     let tmp = tempdir().unwrap();
     let mut workspace = Workspace::in_memory(tmp.path());
     workspace.load_conversation_index();
@@ -1178,58 +1093,60 @@ fn resolve_config_rejects_a_cleared_model_without_changing_the_conversation() {
     ])
     .unwrap();
 
-    let error = resolve_config(
+    let Resolved { config, .. } = resolve_config(
         cli.command,
-        || Ok(base.to_partial()),
-        &cli.globals.config,
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+            Ok(base.to_partial())
+        })
+        .unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )
-    .unwrap_err();
+    .unwrap();
+
+    assert_eq!(config.assistant.model.id.resolved(), Err(MissingModelError));
 
     let handle = workspace.acquire_conversation(&conversation_id).unwrap();
     let events = workspace.events(&handle).unwrap();
     assert_eq!(events.config().unwrap(), *base);
     assert_eq!(events.config_deltas().count(), 0);
-    let (code, rendered) = parse_error(cmd::Error::from(error), OutputFormat::TextPretty);
-    assert_eq!(code, 1);
-    assert_eq!(
-        rendered,
-        "Config error\n\n    Missing required value for field assistant.model.id.provider."
-    );
 }
 
 fn kv(s: &str) -> KeyValueOrPath {
     KeyValueOrPath::KeyValue(s.parse().unwrap())
 }
 
-/// `--no-cfg` expands to a leading `NONE` keyword for config resolution only;
-/// the raw `--cfg` args stay as typed, so commands that re-consume them (e.g.
-/// `config set`, which rejects reset keywords) don't see a synthetic keyword
-/// ([RFD 038]).
+/// `--no-cfg` is shorthand for a leading `--cfg=NONE` ([RFD 038]), wherever it
+/// is written.
 #[test]
-fn no_cfg_shorthand_does_not_leak_into_raw_cfg_args() {
-    let cli = Cli::try_parse_from(["jp", "--no-cfg", "conversation", "ls"]).unwrap();
+fn no_cfg_reads_as_a_leading_none_keyword() {
+    let cli = Cli::try_parse_from([
+        "jp",
+        "--cfg",
+        "user.name=x",
+        "--no-cfg",
+        "conversation",
+        "ls",
+    ])
+    .unwrap();
 
-    let overrides = effective_cfg_overrides(&cli.globals);
     assert!(
-        matches!(overrides.as_slice(), [KeyValueOrPath::Keyword(
-            CfgKeyword::None
-        )]),
-        "expected a single synthetic NONE keyword, got: {overrides:?}",
+        matches!(cli.globals.config.as_slice(), [
+            KeyValueOrPath::Keyword(CfgKeyword::None),
+            KeyValueOrPath::KeyValue(_),
+        ]),
+        "{:?}",
+        cli.globals.config
     );
 
-    // The raw args are untouched — `config set` and friends never see the
-    // synthetic keyword.
-    assert!(cli.globals.config.is_empty(), "{:?}", cli.globals.config);
-
-    // Without `--no-cfg`, the list passes through unchanged.
+    // Without `--no-cfg`, the list is what was written.
     let cli = Cli::try_parse_from(["jp", "--cfg", "user.name=x", "conversation", "ls"]).unwrap();
-    let overrides = effective_cfg_overrides(&cli.globals);
-    assert_eq!(overrides.len(), 1);
-    assert!(matches!(&overrides[0], KeyValueOrPath::KeyValue(_)));
+    assert!(
+        matches!(cli.globals.config.as_slice(), [KeyValueOrPath::KeyValue(_)]),
+        "{:?}",
+        cli.globals.config
+    );
 }
 
 /// A `--cfg` reset point must not resolve the targeted conversation's config:
@@ -1252,16 +1169,23 @@ fn resolve_config_reset_skips_broken_conversation_config() {
         Arc::clone(&base_config),
     );
 
-    // Break the conversation's config resolution: a bare `Reset` with no
-    // restoring `Apply` leaves the stream at program defaults, which lack
-    // required fields, so `events.config()` fails.
+    // Break the conversation's config resolution: a `Reset` followed by half
+    // a model id leaves the stream with a provider and no model name, so
+    // `events.config()` fails.
     {
         let handle = workspace.acquire_conversation(&conversation_id).unwrap();
         let lock = workspace.test_lock(handle);
+        let mut half_model = PartialAppConfig::empty();
+        half_model.assistant.model.id = PartialModelIdConfig {
+            provider: Some(ProviderId::Anthropic),
+            name: None,
+        }
+        .into();
         lock.as_mut().update_events(|events| {
             events.add_config_delta(ResetDelta {
                 timestamp: chrono::DateTime::<chrono::Utc>::UNIX_EPOCH,
             });
+            events.add_config_delta(half_model);
         });
     }
 
@@ -1271,16 +1195,19 @@ fn resolve_config_reset_skips_broken_conversation_config() {
     // Without a reset point, the conversation layer is resolved and fails.
     let result = resolve_config(
         parse().command,
-        || Ok(base_config.to_partial()),
-        &[],
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(&[], Some(&workspace), None, || Ok(base_config.to_partial())).unwrap(),
+        Some(&mut workspace),
         None,
         false,
     );
-    assert!(result.is_err(), "broken conversation config must propagate");
+    let error = result.expect_err("broken conversation config must propagate");
+    assert_matches::assert_matches!(
+        error,
+        Error::CliConfig(message)
+            if message == "Missing required value for field assistant.model.id.name."
+    );
 
-    // With `--cfg=NONE` (+ the required fields), the conversation layer is
+    // With `--cfg=NONE` (+ a model), the conversation layer is
     // skipped and resolution succeeds — the escape hatch works.
     let Resolved {
         config,
@@ -1288,21 +1215,24 @@ fn resolve_config_reset_skips_broken_conversation_config() {
         ..
     } = resolve_config(
         parse().command,
-        || Ok(base_config.to_partial()),
-        &[
-            KeyValueOrPath::Keyword(CfgKeyword::None),
-            kv("assistant.model.id=openai/fresh-model"),
-            kv("conversation.tools.*.run=ask"),
-        ],
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(
+            &[
+                KeyValueOrPath::Keyword(CfgKeyword::None),
+                kv("assistant.model.id=openai/fresh-model"),
+            ],
+            Some(&workspace),
+            None,
+            || Ok(base_config.to_partial()),
+        )
+        .unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )
     .expect("--cfg=NONE must recover a broken conversation config");
 
     assert_eq!(
-        config.assistant.model.id.resolved().name.as_ref(),
+        config.assistant.model.id.resolved().unwrap().name.as_ref(),
         "fresh-model"
     );
     assert!(config_reset.is_some());
@@ -1333,10 +1263,14 @@ fn resolve_config_reset_workspace_layer_contains_resolved_model_ids() {
     let cli = Cli::try_parse_from(["jp", "conversation", "ls"]).unwrap();
     let Resolved { config_reset, .. } = resolve_config(
         cli.command,
-        || Ok(base),
-        &[KeyValueOrPath::Keyword(CfgKeyword::Workspace)],
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(
+            &[KeyValueOrPath::Keyword(CfgKeyword::Workspace)],
+            Some(&workspace),
+            None,
+            || Ok(base),
+        )
+        .unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )
@@ -1380,15 +1314,19 @@ fn resolve_config_reset_post_layer_contains_resolved_model_ids() {
     let cli = Cli::try_parse_from(["jp", "conversation", "ls"]).unwrap();
     let Resolved { config_reset, .. } = resolve_config(
         cli.command,
-        || unreachable!("NONE skips implicit loading"),
-        &[
-            KeyValueOrPath::Keyword(CfgKeyword::None),
-            kv("providers.llm.aliases.fast=openai/gpt-4"),
-            kv("assistant.model.id=fast"),
-            kv("conversation.tools.*.run=ask"),
-        ],
-        &mut workspace,
-        None,
+        &ConfigPipeline::new(
+            &[
+                KeyValueOrPath::Keyword(CfgKeyword::None),
+                kv("providers.llm.aliases.fast=openai/gpt-4"),
+                kv("assistant.model.id=fast"),
+                kv("conversation.tools.*.run=ask"),
+            ],
+            Some(&workspace),
+            None,
+            || unreachable!("NONE skips implicit loading"),
+        )
+        .unwrap(),
+        Some(&mut workspace),
         None,
         false,
     )

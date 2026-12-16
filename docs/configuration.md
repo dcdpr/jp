@@ -218,7 +218,7 @@ A conversation stores its configuration in two files, next to its event history:
 To change the configuration of an existing conversation:
 
 ```bash
-$ jp config set --id <conversation id> --cfg assistant.model.id=anthropic/claude-sonnet-5
+$ jp config set --id <conversation id> assistant.model.id=anthropic/claude-sonnet-5
 Set configuration in conversation <conversation id>
 ```
 
@@ -525,23 +525,27 @@ list the available syntax highlighting themes.
 ### Set
 
 ```
-jp config set --cfg <KEY=VALUE> [--user-global | --user-workspace | --cwd]
-jp config set --cfg <KEY=VALUE> --id <conversation id>
+jp config set [--user-global | --user-workspace | --cwd] <VALUE>...
+jp config set --id <conversation id> <VALUE>...
 ```
 
-Writes the values given with `--cfg` to a configuration file.
+Writes the values to a configuration file.
+Each value accepts the same formats as `--cfg`: a `KEY=VALUE` assignment, a JSON
+object, or a path to a config file.
 Only the keys you set are touched; comments, whitespace, and key order are
 preserved.
 The workspace configuration file is the default target:
 
 ```bash
-$ jp config set --cfg assistant.model.id=anthropic/claude-sonnet-5
+$ jp config set assistant.model.id=anthropic/claude-sonnet-5
 Set configuration in /home/you/project/.jp/config.toml
 ```
 
 Pick a different file with `--user-global`, `--user-workspace`, or `--cwd`.
+`--user-global` also works outside a workspace, and creates the file if it does
+not exist.
 
-The target file must already exist, and must be TOML.
+Otherwise the target file must already exist, and every target must be TOML.
 Writing to a JSON or YAML configuration file fails with `format-preserving merge
 is only supported for TOML files`.
 

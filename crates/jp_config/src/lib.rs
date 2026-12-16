@@ -684,7 +684,50 @@ impl Validator for AppConfig {
         self.assistant.validate()?;
         self.conversation.validate()?;
         self.providers.validate()?;
+        reject_model_blocks_without_id(self)?;
         reject_locked_off_tool_choice(self)
+    }
+}
+
+/// Reject any non-assistant model block that does not specify a model ID.
+///
+/// `assistant.model.id` may remain unset until a query needs it, but auxiliary
+/// model blocks (such as `conversation.title.generate.model`) must specify an
+/// `id` whenever they are configured.
+fn reject_model_blocks_without_id(config: &AppConfig) -> Result<(), ConfigError> {
+    let compaction = config
+        .conversation
+        .compaction
+        .rules
+        .iter()
+        .filter_map(|rule| rule.summary.as_ref()?.model.as_ref())
+        .map(|model| ("conversation.compaction.rules[].summary.model", model));
+
+    let blocks = [
+        (
+            "conversation.title.generate.model",
+            config.conversation.title.generate.model.as_ref(),
+        ),
+        (
+            "conversation.turn_summary.generate.model",
+            config.conversation.turn_summary.generate.model.as_ref(),
+        ),
+        (
+            "style.reasoning.summary_model",
+            config.style.reasoning.summary_model.as_ref(),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, model)| Some((key, model?)));
+
+    match blocks
+        .chain(compaction)
+        .find(|(_, model)| model.id.get().is_none())
+    {
+        Some((key, _)) => {
+            Err(HandlerError::new(format!("{key} has no model configured: set `{key}.id`")).into())
+        }
+        None => Ok(()),
     }
 }
 

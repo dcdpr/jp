@@ -15,9 +15,8 @@
 //! the value parses.
 //!
 //! Only a value that cannot be recovered at all falls back to an empty config.
-//! That is close to useless as a recovery: `assistant.model.id.provider` and
-//! `conversation.tools.'*'.run` are required and have no default, so an empty
-//! config cannot be finalized and the conversation still fails to load.
+//! That is close to useless as a recovery: the conversation loads, but without
+//! its model, its tools, or any other setting it was created with.
 //! Both passes exist to keep that last resort from being reached.
 
 use std::{collections::BTreeMap, sync::LazyLock};

@@ -1,6 +1,6 @@
 # Assert that an Anthropic request extends the previous one
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-08
 - **Label**: domain=llm
@@ -44,13 +44,13 @@ A comparison that lets either field grow at its end would pass both.
   to, which Anthropic excludes from its check.
   Until then `tools` has to be equal.
 
-- [ ] Add the helper
+- [x] Add the helper
 
-- [ ] Use it on two consecutive requests of an unchanged conversation
+- [x] Use it on two consecutive requests of an unchanged conversation
 
-- [ ] Test that it fails for a tool appended at the end of `tools`, for a block
+- [x] Test that it fails for a tool appended at the end of `tools`, for a block
       appended at the end of `system`, and for two tools that swap places
 
-- [ ] Pin today's exceptions in tests that expect the helper to fail, each
+- [x] Pin today's exceptions in tests that expect the helper to fail, each
       naming what removes it: a changed attachment (RFD 065 phase 3), a system
       prompt change (RFD D71 phase 3), a tool change (RFD D71 phase 4)

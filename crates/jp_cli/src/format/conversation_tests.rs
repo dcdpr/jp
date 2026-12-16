@@ -8,7 +8,7 @@ use crate::tests::test_support::make_id;
 fn details_show_the_model_beneath_the_title() {
     let details = DetailsFmt::new(make_id(1000))
         .with_title(Some("Rework the config pipeline"))
-        .with_model("anthropic/claude-sonnet-4-5")
+        .with_model(Some("anthropic/claude-sonnet-4-5"))
         .with_pretty_printing(false);
 
     assert_eq!(

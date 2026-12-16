@@ -55,7 +55,10 @@ use datetime_literal::datetime;
 use jp_config::{
     AppConfig,
     assistant::request::CachePolicy,
-    model::parameters::{CustomReasoningConfig, ReasoningConfig, ReasoningEffort},
+    model::{
+        id::ModelIdOrAliasConfig,
+        parameters::{CustomReasoningConfig, ReasoningConfig, ReasoningEffort},
+    },
 };
 use jp_conversation::{
     ConversationStream,
@@ -188,7 +191,10 @@ type Outline = Arc<Mutex<Vec<Value>>>;
 
 fn query(scenario: &Scenario) -> ChatQuery {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = "anthropic/claude-opus-5".parse().unwrap();
+    config.assistant.model.id = "anthropic/claude-opus-5"
+        .parse::<ModelIdOrAliasConfig>()
+        .unwrap()
+        .into();
     config.assistant.model.parameters.max_tokens = Some(scenario.max_tokens);
     config.assistant.model.parameters.reasoning = Some(scenario.reasoning);
     config.assistant.request.cache = CachePolicy::Off;

@@ -448,6 +448,29 @@ fn load_rejects_path_that_exists_but_is_not_a_directory() {
     assert_matches!(err, ConfigLoaderError::PathIsNotADirectory { .. });
 }
 
+// The temporary directory's path varies per run, so the expected messages are
+// built from it.
+#[test]
+fn loader_errors_name_the_path() {
+    let tmp = tempdir().unwrap();
+    let missing = tmp.path().join("missing");
+
+    let not_a_directory = ConfigLoader::default().load(&missing).unwrap_err();
+    assert_eq!(
+        not_a_directory.to_string(),
+        format!("{missing} is not a directory")
+    );
+
+    let not_found = ConfigLoader::default().load(tmp.path()).unwrap_err();
+    assert_eq!(
+        not_found.to_string(),
+        format!(
+            "no config.{{toml,json,json5,yaml,yml}} file in {}",
+            tmp.path()
+        )
+    );
+}
+
 #[test]
 fn load_rejects_missing_directory_without_create_if_missing() {
     let tmp = tempdir().unwrap();

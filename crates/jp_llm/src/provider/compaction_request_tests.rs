@@ -62,7 +62,8 @@ fn base_config(provider: ProviderId) -> AppConfig {
     config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
         provider,
         name: "test".parse().unwrap(),
-    });
+    })
+    .into();
     config
 }
 

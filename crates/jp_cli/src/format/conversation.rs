@@ -168,8 +168,8 @@ impl DetailsFmt {
     }
 
     #[must_use]
-    pub fn with_model(mut self, model: impl Into<String>) -> Self {
-        self.model = Some(model.into());
+    pub fn with_model(mut self, model: Option<impl Into<String>>) -> Self {
+        self.model = model.map(Into::into);
         self
     }
 

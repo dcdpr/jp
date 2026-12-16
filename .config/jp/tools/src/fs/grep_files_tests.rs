@@ -1,12 +1,37 @@
 use std::collections::HashMap;
 
+use camino::Utf8Path;
 use camino_tempfile::tempdir;
 use ignore::gitignore::Gitignore;
 
-use super::{super::utils::suppress_matcher, *};
+use super::{
+    super::{utils::suppress_matcher, worktree::Worktree},
+    *,
+};
 
-#[tokio::test]
-async fn grep_with_restricted_policy_skips_ungranted_files() {
+/// Search the working tree under `root`.
+fn grep_worktree(
+    root: &Utf8Path,
+    access: Option<&AccessPolicy>,
+    pattern: String,
+    context: Option<usize>,
+    paths: Option<OneOrMany<String>>,
+    extensions: Option<&OneOrMany<String>>,
+    suppress: &Gitignore,
+) -> std::result::Result<String, Error> {
+    fs_grep_files(
+        &Worktree::new(root, access),
+        access,
+        pattern,
+        context,
+        paths,
+        extensions,
+        suppress,
+    )
+}
+
+#[test]
+fn grep_with_restricted_policy_skips_ungranted_files() {
     use jp_tool::{AccessPolicy, FsRule};
 
     let ws = tempdir().unwrap();
@@ -20,7 +45,7 @@ async fn grep_with_restricted_policy_skips_ungranted_files() {
         fs: vec![FsRule::new("src").with_read(true)],
         ..AccessPolicy::default()
     };
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         ws.path(),
         Some(&policy),
         "needle".to_owned(),
@@ -29,7 +54,6 @@ async fn grep_with_restricted_policy_skips_ungranted_files() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap()
     .replace('\\', "/");
 
@@ -40,15 +64,15 @@ async fn grep_with_restricted_policy_skips_ungranted_files() {
     );
 }
 
-#[tokio::test]
-async fn grep_skips_binary_files() {
+#[test]
+fn grep_skips_binary_files() {
     let ws = tempdir().unwrap();
     std::fs::write(ws.path().join("lib.rs"), "needle in source").unwrap();
     // An archive or object file: NUL bytes early, and the pattern present in a
     // symbol name. Searching it would emit undecodable bytes.
     std::fs::write(ws.path().join("libjp.a"), b"!<arch>\x00\x01needle\xff\xfe").unwrap();
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         ws.path(),
         None,
         "needle".to_owned(),
@@ -57,7 +81,6 @@ async fn grep_skips_binary_files() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap();
 
     assert!(matches.contains("lib.rs"), "got: {matches}");
@@ -65,8 +88,8 @@ async fn grep_skips_binary_files() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn greps_files_under_approved_external_mount() {
+#[test]
+fn greps_files_under_approved_external_mount() {
     use std::os::unix::fs::symlink;
 
     use jp_tool::{AccessPolicy, FsRule};
@@ -86,7 +109,7 @@ async fn greps_files_under_approved_external_mount() {
         ],
         ..AccessPolicy::default()
     };
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         ws.path(),
         Some(&policy),
         "needle".to_owned(),
@@ -95,7 +118,6 @@ async fn greps_files_under_approved_external_mount() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap();
 
     assert!(matches.contains("needle"), "got: {matches}");
@@ -107,8 +129,8 @@ async fn greps_files_under_approved_external_mount() {
 /// The workspace's files are not the mount's to grant, so a denied one stays
 /// unread.
 #[cfg(unix)]
-#[tokio::test]
-async fn grep_through_a_mount_containing_the_workspace_skips_the_workspace() {
+#[test]
+fn grep_through_a_mount_containing_the_workspace_skips_the_workspace() {
     use std::os::unix::fs::symlink;
 
     use jp_tool::{AccessPolicy, FsRule};
@@ -137,7 +159,7 @@ async fn grep_through_a_mount_containing_the_workspace_skips_the_workspace() {
         ..AccessPolicy::default()
     };
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         &root,
         Some(&policy),
         "needle".to_owned(),
@@ -146,15 +168,14 @@ async fn grep_through_a_mount_containing_the_workspace_skips_the_workspace() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap()
     .replace('\\', "/");
 
     assert_eq!(matches, "a/c/lib.rs (1 matches)\n1:needle beside\n");
 }
 
-#[tokio::test]
-async fn dot_means_workspace_root() {
+#[test]
+fn dot_means_workspace_root() {
     // Regression: pre-PR, `paths: ["."]` resolved via `root.join(".")` and
     // walked the workspace. The new validator rejects bare `.` because
     // `clean-path` normalizes it to a `CurDir`-only path. Both grep_files
@@ -163,7 +184,7 @@ async fn dot_means_workspace_root() {
     let tmp = tempdir().unwrap();
     std::fs::write(tmp.path().join("hello.txt"), "world").unwrap();
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         tmp.path(),
         None,
         "world".to_owned(),
@@ -172,7 +193,6 @@ async fn dot_means_workspace_root() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap();
 
     assert!(
@@ -181,8 +201,8 @@ async fn dot_means_workspace_root() {
     );
 }
 
-#[tokio::test]
-async fn subdir_scope_respects_root_ignore() {
+#[test]
+fn subdir_scope_respects_root_ignore() {
     // Mirrors the real `docs/.vitepress/dist/` leak: scoping the search to
     // `docs` must not surface files from an `.ignore`-excluded build-output
     // dir nested below it.
@@ -200,7 +220,7 @@ async fn subdir_scope_respects_root_ignore() {
         std::fs::write(path, content).unwrap();
     }
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         root,
         None,
         "color profile".to_owned(),
@@ -209,7 +229,6 @@ async fn subdir_scope_respects_root_ignore() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap()
     .replace('\\', "/");
 
@@ -223,8 +242,8 @@ async fn subdir_scope_respects_root_ignore() {
     );
 }
 
-#[tokio::test]
-async fn restricts_to_extensions() {
+#[test]
+fn restricts_to_extensions() {
     // The extension filter is how `grep_user_docs` narrows to markdown prose,
     // dropping vitepress build config like `config.mts`.
     let tmp = tempdir().unwrap();
@@ -236,16 +255,15 @@ async fn restricts_to_extensions() {
         std::fs::write(path, "find me").unwrap();
     }
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         root,
         None,
         "find me".to_owned(),
         None,
         Some(vec!["docs".to_owned()].into()),
-        Some(vec!["md".to_owned()].into()),
+        Some(&vec!["md".to_owned()].into()),
         &Gitignore::empty(),
     )
-    .await
     .unwrap()
     .replace('\\', "/");
 
@@ -253,10 +271,10 @@ async fn restricts_to_extensions() {
     assert!(!matches.contains("config.mts"), "got: {matches}");
 }
 
-#[tokio::test]
-async fn rejects_workspace_escape() {
+#[test]
+fn rejects_workspace_escape() {
     let tmp = tempdir().unwrap();
-    let result = fs_grep_files(
+    let result = grep_worktree(
         tmp.path(),
         None,
         "anything".to_owned(),
@@ -264,8 +282,7 @@ async fn rejects_workspace_escape() {
         Some(vec!["../escape".to_owned()].into()),
         None,
         &Gitignore::empty(),
-    )
-    .await;
+    );
 
     let err = result.expect_err("escape attempt must be a hard error");
     assert!(
@@ -286,8 +303,8 @@ fn fixtures_workspace(root: &camino::Utf8Path) {
     .unwrap();
 }
 
-#[tokio::test]
-async fn ignored_directory_is_searched_when_named() {
+#[test]
+fn ignored_directory_is_searched_when_named() {
     // Regression: a sweep scoped to an `.ignore`d directory searched nothing and
     // returned the same "no matches" as a real miss, which reads as evidence
     // that the pattern is absent from files the tool never opened.
@@ -295,7 +312,7 @@ async fn ignored_directory_is_searched_when_named() {
     let root = tmp.path();
     fixtures_workspace(root);
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         root,
         None,
         "context_window: None".to_owned(),
@@ -304,7 +321,6 @@ async fn ignored_directory_is_searched_when_named() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap()
     .replace('\\', "/");
 
@@ -314,13 +330,13 @@ async fn ignored_directory_is_searched_when_named() {
     );
 }
 
-#[tokio::test]
-async fn explicitly_named_ignored_file_is_searched() {
+#[test]
+fn explicitly_named_ignored_file_is_searched() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     fixtures_workspace(root);
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         root,
         None,
         "context_window".to_owned(),
@@ -329,7 +345,6 @@ async fn explicitly_named_ignored_file_is_searched() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap()
     .replace('\\', "/");
 
@@ -339,8 +354,8 @@ async fn explicitly_named_ignored_file_is_searched() {
     );
 }
 
-#[tokio::test]
-async fn suppressed_path_is_reported_so_the_caller_can_ask_the_user() {
+#[test]
+fn suppressed_path_is_reported_so_the_caller_can_ask_the_user() {
     // The tool will not return this content however it is asked, so the note points
     // at the only route left rather than leaving the reader to conclude the text is
     // absent.
@@ -349,7 +364,7 @@ async fn suppressed_path_is_reported_so_the_caller_can_ask_the_user() {
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         root,
         None,
         "refs/heads".to_owned(),
@@ -358,7 +373,6 @@ async fn suppressed_path_is_reported_so_the_caller_can_ask_the_user() {
         None,
         &suppress_matcher(root, &[".git/".to_owned()]).unwrap(),
     )
-    .await
     .unwrap();
 
     // Normalized: a resolved path carries native separators, so the note reads
@@ -370,14 +384,14 @@ async fn suppressed_path_is_reported_so_the_caller_can_ask_the_user() {
     );
 }
 
-#[tokio::test]
-async fn matches_are_grouped_under_one_header_per_file() {
+#[test]
+fn matches_are_grouped_under_one_header_per_file() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     std::fs::write(root.join("a.txt"), "needle\nfiller\nneedle\n").unwrap();
     std::fs::write(root.join("b.txt"), "needle\n").unwrap();
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         root,
         None,
         "needle".to_owned(),
@@ -386,7 +400,6 @@ async fn matches_are_grouped_under_one_header_per_file() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap();
 
     assert_eq!(
@@ -395,8 +408,8 @@ async fn matches_are_grouped_under_one_header_per_file() {
     );
 }
 
-#[tokio::test]
-async fn context_lines_are_marked_and_separated_within_a_group() {
+#[test]
+fn context_lines_are_marked_and_separated_within_a_group() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     std::fs::write(
@@ -405,7 +418,7 @@ async fn context_lines_are_marked_and_separated_within_a_group() {
     )
     .unwrap();
 
-    let matches = fs_grep_files(
+    let matches = grep_worktree(
         root,
         None,
         "needle".to_owned(),
@@ -414,7 +427,6 @@ async fn context_lines_are_marked_and_separated_within_a_group() {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap();
 
     assert_eq!(
@@ -427,12 +439,12 @@ async fn context_lines_are_marked_and_separated_within_a_group() {
 ///
 /// The pattern semantics below are the contract the tool exposes to callers;
 /// they must hold for whichever regex engine backs the search.
-async fn grep_one_file(content: &[u8], pattern: &str) -> String {
+fn grep_one_file(content: &[u8], pattern: &str) -> String {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     std::fs::write(root.join("a.txt"), content).unwrap();
 
-    fs_grep_files(
+    grep_worktree(
         root,
         None,
         pattern.to_owned(),
@@ -441,20 +453,19 @@ async fn grep_one_file(content: &[u8], pattern: &str) -> String {
         None,
         &Gitignore::empty(),
     )
-    .await
     .unwrap()
 }
 
-#[tokio::test]
-async fn caret_and_dollar_anchor_per_line() {
-    let matches = grep_one_file(b"alpha\nbeta\nalphabet\n", "^alpha$").await;
+#[test]
+fn caret_and_dollar_anchor_per_line() {
+    let matches = grep_one_file(b"alpha\nbeta\nalphabet\n", "^alpha$");
 
     assert_eq!(matches, "a.txt (1 matches)\n1:alpha\n");
 }
 
-#[tokio::test]
-async fn dot_does_not_match_across_lines() {
-    let matches = grep_one_file(b"a\nb\n", "a.b").await;
+#[test]
+fn dot_does_not_match_across_lines() {
+    let matches = grep_one_file(b"a\nb\n", "a.b");
 
     assert_eq!(
         matches,
@@ -462,71 +473,70 @@ async fn dot_does_not_match_across_lines() {
     );
 }
 
-#[tokio::test]
-async fn word_boundaries_hold_and_matching_is_case_sensitive() {
-    let matches = grep_one_file(b"foo\nfoobar\nFOO\n", r"\bfoo\b").await;
+#[test]
+fn word_boundaries_hold_and_matching_is_case_sensitive() {
+    let matches = grep_one_file(b"foo\nfoobar\nFOO\n", r"\bfoo\b");
 
     assert_eq!(matches, "a.txt (1 matches)\n1:foo\n");
 }
 
-#[tokio::test]
-async fn repeated_match_on_one_line_prints_the_line_once() {
-    let matches = grep_one_file(b"foo bar foo\n", "foo").await;
+#[test]
+fn repeated_match_on_one_line_prints_the_line_once() {
+    let matches = grep_one_file(b"foo bar foo\n", "foo");
 
     assert_eq!(matches, "a.txt (1 matches)\n1:foo bar foo\n");
 }
 
-#[tokio::test]
-async fn a_zero_width_pattern_matches_an_empty_line() {
-    let matches = grep_one_file(b"alpha\n\nbeta\n", "^$").await;
+#[test]
+fn a_zero_width_pattern_matches_an_empty_line() {
+    let matches = grep_one_file(b"alpha\n\nbeta\n", "^$");
 
     assert_eq!(matches, "a.txt (1 matches)\n2:\n");
 }
 
-#[tokio::test]
-async fn a_line_that_is_not_utf8_does_not_abort_the_search() {
+#[test]
+fn a_line_that_is_not_utf8_does_not_abort_the_search() {
     // Latin-1 bytes in a text file are not binary (no NUL), so the search runs
     // on. Only the matched line reaches the output, which keeps the final
     // UTF-8 decode of the printer buffer intact.
-    let matches = grep_one_file(b"caf\xe9 latte\nneedle here\n", "needle").await;
+    let matches = grep_one_file(b"caf\xe9 latte\nneedle here\n", "needle");
 
     assert_eq!(matches, "a.txt (1 matches)\n2:needle here\n");
 }
 
-#[tokio::test]
-async fn negative_lookahead_excludes_a_match() {
-    let matches = grep_one_file(b"foo bar\nfoo baz\n", "foo (?!bar)").await;
+#[test]
+fn negative_lookahead_excludes_a_match() {
+    let matches = grep_one_file(b"foo bar\nfoo baz\n", "foo (?!bar)");
 
     assert_eq!(matches, "a.txt (1 matches)\n2:foo baz\n");
 }
 
-#[tokio::test]
-async fn lookbehind_sees_text_before_the_match() {
-    let matches = grep_one_file(b"let needle\nfn needle\n", "(?<=let )needle").await;
+#[test]
+fn lookbehind_sees_text_before_the_match() {
+    let matches = grep_one_file(b"let needle\nfn needle\n", "(?<=let )needle");
 
     assert_eq!(matches, "a.txt (1 matches)\n1:let needle\n");
 }
 
-#[tokio::test]
-async fn backreference_matches_a_repeated_group() {
-    let matches = grep_one_file(b"hello hello\nhello world\n", r"(\w+) \1").await;
+#[test]
+fn backreference_matches_a_repeated_group() {
+    let matches = grep_one_file(b"hello hello\nhello world\n", r"(\w+) \1");
 
     assert_eq!(matches, "a.txt (1 matches)\n1:hello hello\n");
 }
 
-#[tokio::test]
-async fn a_backreference_survives_the_trailing_quote_recovery() {
+#[test]
+fn a_backreference_survives_the_trailing_quote_recovery() {
     // The stray trailing quote is a typo the tool recovers from. The recovery
     // must not renumber the pattern's capture groups, or the backreference ends
     // up pointing at a group that never participates and nothing matches.
-    let matches = grep_one_file(b"hello hello\nhello world\n", r#"(\w+) \1""#).await;
+    let matches = grep_one_file(b"hello hello\nhello world\n", r#"(\w+) \1""#);
 
     assert_eq!(matches, "a.txt (1 matches)\n1:hello hello\n");
 }
 
-#[tokio::test]
 #[test_log::test]
-async fn test_grep_files() {
+fn test_grep_files() {
     struct TestCase {
         pattern: &'static str,
         paths: Vec<&'static str>,
@@ -642,7 +652,7 @@ async fn test_grep_files() {
 
         let paths = (!paths.is_empty()).then_some(paths.into_iter().map(str::to_owned).collect());
 
-        let matches = fs_grep_files(
+        let matches = grep_worktree(
             root,
             None,
             pattern.to_owned(),
@@ -651,7 +661,6 @@ async fn test_grep_files() {
             None,
             &Gitignore::empty(),
         )
-        .await
         .unwrap()
         .replace('\\', "/");
 

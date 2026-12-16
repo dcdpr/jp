@@ -3,7 +3,7 @@
 //! This module handles:
 //!
 //! - `jp plugin list|install|uninstall|update|approve|revoke` management
-//!   subcommands, which need no workspace
+//!   subcommands, which run with or without a workspace
 //! - External plugin dispatch: routing an unknown subcommand to the plugin
 //!   whose manifest claims it, and spawning it
 //! - Tool calls served by plugins (`source = "plugin.command.<name>"`)
@@ -29,12 +29,12 @@ mod uninstall;
 mod update;
 
 use clap::{Arg, ArgMatches, Command};
+use jp_config::AppConfig;
 use jp_printer::Printer;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 use crate::{
-    KeyValueOrPath,
     cli::{CommandArgs, subcommand_of, unread_subcommand},
     cmd,
 };
@@ -113,22 +113,21 @@ fn plugin_name_arg(help: &'static str) -> Arg {
 impl PluginManagement {
     /// Run a management command.
     ///
-    /// Plugin binaries and the registry cache are user-global, so none of these
-    /// needs a workspace, and they work from any directory.
-    /// `cfg` is the invocation's `--cfg` arguments, layered over the
-    /// user-global configuration where a command reads configuration.
+    /// Plugin binaries and the registry cache are user-global, so these work
+    /// from any directory.
+    /// `config` is the run's configuration, which pins and denies plugins.
     pub(crate) async fn run(
         &self,
         printer: &Printer,
         interactive: bool,
-        cfg: &[KeyValueOrPath],
+        config: &AppConfig,
     ) -> cmd::Output {
         match &self.command {
             PluginCmd::List(cmd) => cmd.run(printer).await,
             PluginCmd::Install(cmd) => cmd.run(printer, interactive).await,
             PluginCmd::Uninstall(cmd) => cmd.run(printer),
-            PluginCmd::Update(cmd) => cmd.run(printer, cfg).await,
-            PluginCmd::Approve(cmd) => cmd.run(printer, cfg, &cancel_on_shutdown_signal()),
+            PluginCmd::Update(cmd) => cmd.run(printer, config).await,
+            PluginCmd::Approve(cmd) => cmd.run(printer, config, &cancel_on_shutdown_signal()),
             PluginCmd::Revoke(cmd) => cmd.run(printer),
         }
     }

@@ -3,7 +3,7 @@
 use camino::{Utf8Path, Utf8PathBuf, absolute_utf8};
 use chrono::Utc;
 use clap::{Arg, ArgMatches, Command, value_parser};
-use jp_config::PartialAppConfig;
+use jp_config::{AppConfig, plugins::PluginsConfig};
 use jp_plugin::{PROTOCOL_VERSION, registry::ApprovedPlugin};
 use jp_printer::Printer;
 use tokio_util::sync::CancellationToken;
@@ -15,9 +15,8 @@ use super::{
     dispatch, registry,
 };
 use crate::{
-    KeyValueOrPath,
     cli::{CommandArgs, required},
-    cmd, load_user_global_partial,
+    cmd,
 };
 
 /// Approve a plugin binary, so it runs without asking.
@@ -57,7 +56,7 @@ impl Approve {
     pub(crate) fn run(
         &self,
         printer: &Printer,
-        cfg: &[KeyValueOrPath],
+        config: &AppConfig,
         cancel: &CancellationToken,
     ) -> cmd::Output {
         // Named by the file given, the way discovery names it: a link on
@@ -83,16 +82,15 @@ impl Approve {
             .map_err(|e| format!("cannot resolve the path {}: {e}", self.path))?;
 
         // Approving runs the plugin, so what configuration refuses holds here
-        // too. Outside any workspace, the configuration is the user-global one
-        // with `--cfg` on top.
-        let config = load_user_global_partial(cfg)?;
-        check_not_denied(&config, &name)?;
+        // too.
+        let plugins = &config.plugins;
+        check_not_denied(plugins, &name)?;
 
         // Hashed before the plugin runs, so the approval is for the contents
         // that were checked: a binary that changes itself while answering is
         // asked about again on its next run.
         let sha256 = registry::sha256_file(&canonical)?;
-        check_pin(&config, &name, &path, &sha256)?;
+        check_pin(plugins, &name, &path, &sha256)?;
 
         let location = if registry::bin_dir()
             .and_then(|dir| dir.canonicalize_utf8().ok())
@@ -141,39 +139,30 @@ impl Approve {
     }
 }
 
-/// Refuse to run a plugin to approve it when `config` denies it.
-fn check_not_denied(config: &PartialAppConfig, name: &str) -> cmd::Output {
-    let command = &config.plugins.command;
-    let own = command.plugins.get(name).and_then(|c| c.run);
+/// Refuse to run a plugin to approve it when `plugins` denies it.
+fn check_not_denied(plugins: &PluginsConfig, name: &str) -> cmd::Output {
+    let command = &plugins.command;
+    let own = command.get(name).and_then(|c| c.run);
 
-    if let Some(refusal) = denial(name, own, command.defaults.run) {
+    if let Some(refusal) = denial(name, own, Some(command.defaults.run)) {
         return Err(format!("{refusal}, so it is not run to approve it").into());
     }
 
     Ok(())
 }
 
-/// Refuse to run a plugin to approve it when `config` pins its checksum to
+/// Refuse to run a plugin to approve it when `plugins` pins its checksum to
 /// other contents than the binary at `path`, whose SHA-256 is `sha256`.
 ///
 /// The approval would be useless as well: admission checks the pin before it
 /// looks at approvals.
-fn check_pin(config: &PartialAppConfig, name: &str, path: &Utf8Path, sha256: &str) -> cmd::Output {
-    let Some(pin) = config
-        .plugins
-        .command
-        .plugins
-        .get(name)
-        .and_then(|c| c.checksum.as_ref())
-    else {
-        return Ok(());
-    };
-    let Some(pinned) = pin.value.as_deref() else {
+fn check_pin(plugins: &PluginsConfig, name: &str, path: &Utf8Path, sha256: &str) -> cmd::Output {
+    let Some(pin) = plugins.command.get(name).and_then(|c| c.checksum.as_ref()) else {
         return Ok(());
     };
 
-    let actual = pin_digest(path, sha256, pin.algorithm.unwrap_or_default())?;
-    match pin_mismatch(name, path, pinned, &actual) {
+    let actual = pin_digest(path, sha256, pin.algorithm)?;
+    match pin_mismatch(name, path, &pin.value, &actual) {
         Some(refusal) => Err(refusal.into()),
         None => Ok(()),
     }

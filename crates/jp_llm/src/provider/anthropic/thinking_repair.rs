@@ -205,7 +205,7 @@ fn resolve_turn_position(
 }
 
 /// Returns `true` if every content block in the message is a `ToolResult`.
-fn is_tool_result_message(msg: &types::Message) -> bool {
+pub(super) fn is_tool_result_message(msg: &types::Message) -> bool {
     !msg.content.0.is_empty()
         && msg
             .content

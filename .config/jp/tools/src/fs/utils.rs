@@ -245,7 +245,7 @@ pub fn resolve_workspace_entry(
 /// Counted on the lexically normalized form, so `a/b/../c` is two components.
 /// A path that does not normalize (absolute, or escaping through `..`) is left
 /// to the resolver, which names what is wrong with it.
-fn check_input_limits(path: &str) -> Result<(), String> {
+pub(super) fn check_input_limits(path: &str) -> Result<(), String> {
     let Some(cleaned) = lexical_workspace_relative(Utf8Path::new(path)) else {
         return Ok(());
     };

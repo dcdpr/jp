@@ -50,7 +50,8 @@ fn model(provider: ProviderId, name: &str) -> ModelConfig {
         id: ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider,
             name: name.parse().expect("valid model name"),
-        }),
+        })
+        .into(),
         parameters: ParametersConfig::default(),
     }
 }

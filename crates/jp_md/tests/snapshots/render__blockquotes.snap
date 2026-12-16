@@ -1,0 +1,24 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: blockquotes, rendered at 60 columns"
+---
+Here is a Markdown document with the requested blockquote
+structures.\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mThis blockquote contains \e[1mbold text\e[22m to emphasize a point\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mand \e[3mitalicized text\e[23m for subtle distinction. It\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mdemonstrates basic inline formatting within a single\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mlevel.\e[39m\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mYou can include \e[4m\e[38;5;4m\e]8;;https://github.com\ahyperlinks\e[24m\e[38;2;146;131;116m\e]8;;\a \e[2m(https://github.com)\e[22m and\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[38;2;250;189;47m\e[48;2;60;58;54m inline code \e[38;2;146;131;116m\e[49m snippets like \e[38;2;250;189;47m\e[48;2;60;58;54m struct JP; \e[38;2;146;131;116m\e[49m inside a\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mblockquote. This is useful for referencing technical\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mdocumentation or specific implementation details.\e[39m\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mThis level contains a \e[9mstrikethrough\e[29m element.\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mThis is a nested blockquote.\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mThis is a triple-nested blockquote, showing \e[1mdeep\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mhierarchy. Nested structures help in representing\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mthreaded conversations or hierarchical data.\e[39m

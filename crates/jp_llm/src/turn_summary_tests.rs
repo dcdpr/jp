@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use jp_config::{
     PartialAppConfig,
     model::{
-        id::{ModelIdConfig, ModelIdOrAliasConfig, ProviderId},
+        id::{ModelIdConfig, ProviderId},
         parameters::ReasoningConfig,
     },
 };
@@ -98,7 +98,7 @@ fn model_id(name: &str) -> ModelIdConfig {
 
 fn model_config(name: &str) -> ModelConfig {
     ModelConfig {
-        id: ModelIdOrAliasConfig::Id(model_id(name)),
+        id: model_id(name).into(),
         parameters: ParametersConfig::default(),
     }
 }
@@ -164,7 +164,7 @@ fn resolve_model_prefers_the_turn_summary_model() {
 
     assert_eq!(
         resolve_model(&config).id.resolved(),
-        &model_id("summary-model")
+        Ok(&model_id("summary-model"))
     );
 }
 
@@ -176,21 +176,21 @@ fn resolve_model_falls_back_to_the_title_model() {
 
     assert_eq!(
         resolve_model(&config).id.resolved(),
-        &model_id("title-model")
+        Ok(&model_id("title-model"))
     );
 }
 
 #[test]
 fn resolve_model_falls_back_to_the_assistant_model_without_its_parameters() {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = ModelIdOrAliasConfig::Id(model_id("big-model"));
+    config.assistant.model.id = model_id("big-model").into();
     config.assistant.model.parameters.max_tokens = Some(ASSISTANT_MAX_TOKENS);
     config.conversation.title.generate.model = None;
     config.conversation.turn_summary.generate.model = None;
 
     let model = resolve_model(&config);
 
-    assert_eq!(model.id.resolved(), &model_id("big-model"));
+    assert_eq!(model.id.resolved(), Ok(&model_id("big-model")));
     assert_eq!(model.parameters.max_tokens, None);
 }
 

@@ -8,8 +8,8 @@
 - **Label**: package=jp_cli
 - **Label**: type=bug
 
-`jp config set --id <id> --cfg assistant.name:=null` prints `Set configuration
-in conversation <id>` and records nothing.
+`jp config set --id <id> assistant.name:=null` prints `Set configuration in
+conversation <id>` and records nothing.
 The same argument through `jp query` records a delta whose `unsets` holds
 `assistant.name`, and the option stays cleared for the rest of the conversation.
 
@@ -50,10 +50,9 @@ working alternative, rather than reporting a change it did not make.
 
 ## Verifying
 
-A test asserting that `jp config set --id <id> --cfg assistant.name:=null`
-leaves the conversation resolving `assistant.name` to `None` on the next
-invocation, mirroring
-`resolve_config_keeps_a_cleared_conversation_field_across_invocations` in
-`crates/jp_cli/src/cmd/query_tests.rs`.
+A test asserting that `jp config set --id <id> assistant.name:=null` leaves the
+conversation resolving `assistant.name` to `None` on the next invocation,
+mirroring `resolve_config_keeps_a_cleared_conversation_field_across_invocations`
+in `crates/jp_cli/src/cmd/query_tests.rs`.
 
 [RFD 070]: https://jp.computer/rfd/070

@@ -20,15 +20,16 @@ use std::{fmt, iter, num::NonZeroU8};
 use camino::Utf8Path;
 use clap::{ArgMatches, Command, error::ErrorKind, value_parser};
 use crossterm::style::Stylize as _;
-use jp_config::PartialAppConfig;
+use jp_config::{AppConfig, PartialAppConfig, model::id::MissingModelError};
 use jp_conversation::ConversationId;
+use jp_printer::Printer;
 use jp_workspace::Workspace;
 use serde_json::Value;
 pub(crate) use target::ConversationLoadRequest;
 
 use super::cmd::conversation_id::format_target_help;
 use crate::{
-    Ctx, Spelling,
+    Ctx, Globals, Spelling,
     bootstrap::WorkspaceRequirement,
     cli::{
         CommandArgs,
@@ -133,7 +134,7 @@ impl Commands<Parsed> {
 
         Ok(match name {
             "init" => Self::Init(init::Init::from_matches(sub)?),
-            "config" => Self::Config(config::Config::from_matches(sub)?),
+            "config" => Self::Config(config::Config::from_spelled_matches(sub, spelling)?),
             "query" => Self::Query(query::Query::from_matches(sub, spelling)?),
             "attachment" => Self::Attachment(attachment::Attachment::from_matches(sub)?),
             "aa" => Self::AttachmentAdd(attachment::add::Add::from_matches(sub)?),
@@ -213,12 +214,44 @@ impl Commands {
             Commands::Attachment(args) => args.run(ctx, handles).await,
             Commands::AttachmentAdd(args) => args.run(ctx, handles).await,
             Commands::External(args) => plugin::dispatch::run_external(&args, ctx).await,
-            Commands::Init(_)
-            | Commands::Plugin(_)
-            | Commands::Provider(_)
-            | Commands::Workspace(_)
-            | Commands::Doctor(_) => {
+            Commands::Plugin(args) => {
+                let interactive = crate::stdin_interactive(ctx.term.args.no_interactive);
+                args.run(&ctx.printer, interactive, &ctx.config()).await
+            }
+            Commands::Provider(args) => {
+                args.run(&ctx.printer, &ctx.config(), ctx.term.args.no_interactive)
+                    .await
+            }
+            Commands::Init(_) | Commands::Workspace(_) | Commands::Doctor(_) => {
                 unreachable!("handled before workspace initialization")
+            }
+        }
+    }
+
+    /// Run a command that declared [`WorkspaceRequirement::Optional`] when no
+    /// workspace was found, with the configuration resolved without one.
+    pub(crate) async fn run_without_workspace(
+        self,
+        printer: &Printer,
+        config: &AppConfig,
+        globals: &Globals,
+    ) -> Output {
+        match self {
+            Commands::Config(args) => args.run_without_workspace(printer, config),
+            Commands::Plugin(args) => {
+                let interactive = crate::stdin_interactive(globals.no_interactive);
+                args.run(printer, interactive, config).await
+            }
+            Commands::Provider(args) => args.run(printer, config, globals.no_interactive).await,
+            Commands::Query(_)
+            | Commands::Init(_)
+            | Commands::Attachment(_)
+            | Commands::AttachmentAdd(_)
+            | Commands::Conversation(_)
+            | Commands::Workspace(_)
+            | Commands::Doctor(_)
+            | Commands::External(_) => {
+                Err(format!("`jp {}` needs a workspace", self.name()).into())
             }
         }
     }
@@ -250,15 +283,15 @@ impl<S: Stage> Commands<S> {
     /// the pre-workspace work it asked for.
     pub(crate) fn workspace_requirement(&self) -> WorkspaceRequirement {
         match self {
-            // Credentials, plugin binaries, and the plugin registry are
-            // user-global, so these commands need no workspace at all.
-            Commands::Init(_) | Commands::Plugin(_) | Commands::Provider(_) => {
-                WorkspaceRequirement::None
-            }
+            Commands::Init(_) => WorkspaceRequirement::None,
+            // The credential store, plugin binaries, and the plugin registry
+            // are user-global, so these run from anywhere; inside a workspace
+            // they read its configuration, as every command does.
+            Commands::Plugin(_) | Commands::Provider(_) => WorkspaceRequirement::Optional,
+            Commands::Config(args) => args.workspace_requirement(),
             Commands::Workspace(_) => WorkspaceRequirement::Subject,
             Commands::Doctor(_) => WorkspaceRequirement::Diagnose,
             Commands::Query(_)
-            | Commands::Config(_)
             | Commands::Conversation(_)
             | Commands::Attachment(_)
             | Commands::AttachmentAdd(_)
@@ -568,6 +601,12 @@ impl From<(u8, Vec<(String, Value)>)> for Error {
     }
 }
 
+impl From<MissingModelError> for Error {
+    fn from(error: MissingModelError) -> Self {
+        crate::error::Error::from(error).into()
+    }
+}
+
 impl From<crate::error::Error> for Error {
     #[expect(clippy::too_many_lines)]
     fn from(error: crate::error::Error) -> Self {
@@ -792,6 +831,16 @@ impl From<crate::error::Error> for Error {
             CliConfig(error) => {
                 [("message", "CLI Config error".to_owned()), ("error", error)].into()
             }
+            MissingModel(_) => [
+                ("message", "No model configured".to_owned()),
+                (
+                    "suggestion",
+                    "Set `assistant.model.id` in a config file, e.g. `jp config set --user-global \
+                     assistant.model.id=anthropic/claude-sonnet-5`, or pass `--model`."
+                        .to_owned(),
+                ),
+            ]
+            .into(),
             UnknownModel { model, available } => [
                 ("message", "Unknown model".into()),
                 ("model", model),

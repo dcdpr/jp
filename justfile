@@ -3082,10 +3082,40 @@ _install-comfort *args:
     fi
     cargo install {{quiet_flag}} --locked --path crates/contrib/comfort {{args}}
 
+[unix]
 @_install-binstall:
     command -v cargo-binstall >/dev/null 2>&1 || { \
         curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | BINSTALL_VERSION={{binstall_version}} sh; \
     }
+
+# Windows unpacks the release archive with Windows' own `tar.exe`, so neither
+# of cargo-binstall's installers runs. The shell installer needs `unzip`, which
+# Git for Windows 2.56.1(2) and later do not ship. The PowerShell installer
+# fails when `powershell.exe` is started from PowerShell 7 through another
+# process, as CI starts it: it inherits PowerShell 7's module path and cannot
+# find `New-TemporaryFile`.
+[windows]
+[script("bash")]
+_install-binstall:
+    set -euo pipefail
+
+    if command -v cargo-binstall >/dev/null 2>&1; then
+        exit 0
+    fi
+
+    dir=$(mktemp -d)
+    trap 'cd / && rm -rf "$dir"' EXIT
+    cd "$dir"
+
+    asset="cargo-binstall-$(uname -m)-pc-windows-msvc.zip"
+    curl -L --proto '=https' --tlsv1.2 -sSf --retry 10 -o "$asset" \
+        "https://github.com/cargo-bins/cargo-binstall/releases/download/v{{binstall_version}}/$asset"
+
+    # Git Bash's own `tar` is GNU tar, which cannot read a zip archive.
+    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$asset"
+
+    ./cargo-binstall.exe --self-install \
+        || ./cargo-binstall.exe -y --force "cargo-binstall@{{binstall_version}}"
 
 [working-directory: 'docs']
 @_docs-install:

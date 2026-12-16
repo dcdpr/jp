@@ -149,6 +149,12 @@ items = [
     **5. Rectify code and doc comments (`//`, `///`, `//!`).** Apply the rules in \
     `Code Comments: Audience`, `Code Comments: Why Over What`, `Code Comments: Anti-Patterns`, and \
     `JP Config: Doc Comments Are User Documentation`:\n\
+    - Delete comments that do not earn their keep before trying to polish them: noisy doc \
+      comments on self-explanatory struct fields (`/// The ID of the turn.` on `turn_id: \
+      EventId`) and trivial test helpers (`/// A stream of turns, in order.`), inline comments \
+      that restate values in data tables or struct literals, and comments that state negatives \
+      already expressed by omission (`// No FOO: not supported`) unless the omission is a \
+      surprising exception.\n\
     - Replace pronoun riddles ("what it wrote", "the one that came back", "some other way", \
       "what was taken") with concrete technical nouns (`summary`, `turn_id`, `lock`, \
       `transcript`).\n\
@@ -160,8 +166,6 @@ items = [
       *collapse whitespace* (not "fold"), *maximum* (not "the most X a Y holds"), *release the \
       lock* (not "let go of"), *concurrently with* (not "beside"), and *omit* / *skip* (not \
       "leave out" / "pass over").\n\
-    - Delete noisy doc comments on self-explanatory struct fields (`/// The ID of the turn.` on \
-      `turn_id: EventId`) and trivial test helpers (`/// A stream of turns, in order.`).\n\
     - Remove history references ("now", "previously", "used to"), caller-context leaks in `///` \
       doc comments, sibling-comparison definitions, and unfalsifiable claims.\n\
     - In `jp_config`, ensure `///` and `//!` comments address the user editing `config.toml`: \

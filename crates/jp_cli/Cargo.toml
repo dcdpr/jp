@@ -77,7 +77,7 @@ quick-xml = { workspace = true, features = ["serialize"] }
 rand = { workspace = true, features = ["thread_rng"] }
 rayon = { workspace = true }
 regex = { workspace = true, features = ["perf", "std", "unicode"] }
-relative-path = { workspace = true }
+relative-path = { workspace = true, features = ["alloc", "std"] }
 reqwest = { workspace = true }
 rmcp = { workspace = true, features = ["client"] }
 schemars = { workspace = true }

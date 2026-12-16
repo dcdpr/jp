@@ -1,8 +1,14 @@
+use ignore::gitignore::Gitignore;
+use jp_process::SystemProcessRunner;
+use revision::Revision;
+use source::Source;
 use utils::suppress_matcher;
+use worktree::Worktree;
 
 use crate::{
     Context, Tool,
-    util::{OneOrMany, ToolResult},
+    git::env_from_options,
+    util::{OneOrMany, ToolResult, error},
 };
 
 mod create_file;
@@ -12,7 +18,10 @@ mod list_files;
 mod modify_file;
 mod move_file;
 mod read_file;
+mod revision;
+mod source;
 pub(crate) mod utils;
+mod worktree;
 
 use create_file::fs_create_file;
 use delete_file::fs_delete_file;
@@ -22,6 +31,15 @@ use modify_file::fs_modify_file;
 pub(crate) use modify_file::{Change, write_changes};
 use move_file::fs_move_file;
 use read_file::fs_read_file;
+
+/// Error message returned when `revision` is passed while
+/// `options.allow_revision` is disabled.
+///
+/// The `revision` parameter stays in the tool's declared schema regardless of
+/// configuration, so callers may still pass it.
+const REVISION_DISABLED: &str = "Reading at a revision is disabled for this tool. Retry without \
+                                 `revision`, or ask the user to set `options.allow_revision = \
+                                 true` in the tool's configuration.";
 
 pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     // Paths these tools may read but never return. Honored by the tools that exist
@@ -40,57 +58,9 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     let suppress = suppress_matcher(&ctx.root, &patterns)?;
 
     match t.name.trim_start_matches("fs_") {
-        "list_files" => fs_list_files(
-            &ctx.root,
-            ctx.access.as_ref(),
-            t.opt("prefixes")?,
-            t.opt("extensions")?,
-            &suppress,
-        )
-        .await
-        .map(|files| files.render())
-        .map(Into::into),
-
-        "read_file" => {
-            fs_read_file(
-                &ctx,
-                &suppress,
-                t.req("path")?,
-                t.opt("start_line")?,
-                t.opt("end_line")?,
-                t.opt("ranges")?,
-            )
-            .await
+        "list_files" | "read_file" | "grep_files" | "grep_user_docs" => {
+            run_read(&ctx, &t, &suppress)
         }
-
-        "grep_files" => fs_grep_files(
-            &ctx.root,
-            ctx.access.as_ref(),
-            t.req("pattern")?,
-            t.opt("context")?,
-            t.opt("paths")?,
-            None,
-            &suppress,
-        )
-        .await
-        .map(Into::into),
-
-        // Scope to the docs tree and restrict to markdown sources. The
-        // `.ignore` whitelist already prunes the rendered `.vitepress/dist`
-        // and `cache` output; the extension filter additionally drops the
-        // vitepress build config and theme (`.mts`, `.vue`, `.css`, ...),
-        // leaving only the documentation prose.
-        "grep_user_docs" => fs_grep_files(
-            &ctx.root,
-            ctx.access.as_ref(),
-            t.req("pattern")?,
-            t.opt("context")?,
-            Some(vec!["docs".to_owned()].into()),
-            Some(vec!["md".to_owned()].into()),
-            &suppress,
-        )
-        .await
-        .map(Into::into),
 
         "create_file" => fs_create_file(ctx, &t.answers, t.req("path")?, t.opt("content")?).await,
 
@@ -122,6 +92,84 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             )
             .await
         }
+
+        _ => Err(format!("Unknown tool '{}'", t.name).into()),
+    }
+}
+
+/// Run a read tool against the working tree, or against the commit its
+/// `revision` argument names.
+fn run_read(ctx: &Context, t: &Tool, suppress: &Gitignore) -> ToolResult {
+    let access = ctx.access.as_ref();
+    let env = env_from_options(&t.options);
+
+    // Treat an empty or whitespace-only `revision` as omitted, reading the
+    // working tree instead. Models occasionally pass `""` for unused optional
+    // parameters.
+    let revision = t
+        .opt::<String>("revision")?
+        .filter(|revision| !revision.trim().is_empty());
+    let revision = match revision {
+        None => None,
+        Some(_) if !t.option_or("allow_revision", false) => return error(REVISION_DISABLED),
+        Some(name) => match Revision::resolve(&ctx.root, &name, &SystemProcessRunner, &env)? {
+            Ok(revision) => Some(revision),
+            Err(message) => return error(message),
+        },
+    };
+
+    let worktree = Worktree::new(&ctx.root, access);
+    let source: &dyn Source = match &revision {
+        Some(revision) => revision,
+        None => &worktree,
+    };
+
+    match t.name.trim_start_matches("fs_") {
+        "list_files" => fs_list_files(
+            source,
+            access,
+            t.opt("prefixes")?,
+            t.opt::<OneOrMany<String>>("extensions")?.as_ref(),
+            suppress,
+        )
+        .map(|files| files.render().into()),
+
+        "read_file" => fs_read_file(
+            source,
+            access,
+            suppress,
+            &t.req::<String>("path")?,
+            t.opt("start_line")?,
+            t.opt("end_line")?,
+            t.opt("ranges")?,
+        ),
+
+        "grep_files" => fs_grep_files(
+            source,
+            access,
+            t.req("pattern")?,
+            t.opt("context")?,
+            t.opt("paths")?,
+            None,
+            suppress,
+        )
+        .map(Into::into),
+
+        // Scope to the docs tree and restrict to markdown sources. The
+        // `.ignore` whitelist already prunes the rendered `.vitepress/dist`
+        // and `cache` output; the extension filter additionally drops the
+        // vitepress build config and theme (`.mts`, `.vue`, `.css`, ...),
+        // leaving only the documentation prose.
+        "grep_user_docs" => fs_grep_files(
+            source,
+            access,
+            t.req("pattern")?,
+            t.opt("context")?,
+            Some(vec!["docs".to_owned()].into()),
+            Some(&vec!["md".to_owned()].into()),
+            suppress,
+        )
+        .map(Into::into),
 
         _ => Err(format!("Unknown tool '{}'", t.name).into()),
     }
