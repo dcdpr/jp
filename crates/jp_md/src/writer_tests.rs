@@ -1,26 +1,24 @@
 use super::*;
 use crate::style::{Color, ElementColor, Intensity};
 
-/// Regression test: a 1-byte prefix used to underflow in `write_prefix` because
-/// `prefix.len() - 2` wraps to `usize::MAX`.
+/// Opening a line keeps the last two bytes of the prefix, which underflows a
+/// 1-byte prefix if computed as `prefix.len() - 2`.
 #[test]
-fn write_prefix_single_byte_no_panic() {
+fn a_single_byte_prefix_does_not_panic() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 80, None, 0);
 
-    w.prefix.push(">", &Style::default(), None);
+    w.prefix.push(">", &Style::default(), AnsiState::default());
 
-    // Force a newline so the next output triggers write_prefix.
+    // Force a newline so the next output opens a line behind the prefix.
     w.output("a\nb", true).unwrap();
     w.finish().unwrap();
 
     assert!(buf.contains('>'), "prefix byte should appear in output");
 }
 
-/// Sanity check: empty prefix still works (was already guarded by early
-/// return).
 #[test]
-fn write_prefix_empty() {
+fn an_empty_prefix_writes_nothing() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 80, None, 0);
 
@@ -231,7 +229,7 @@ fn a_styled_marker_after_a_line_break_is_styled_on_its_own_line() {
     let mut w = TerminalWriter::new(&mut buf, 80, None, 0);
 
     w.output("a", false).unwrap();
-    w.cr();
+    w.breaks.cr();
     w.write_marker("> ", &dim()).unwrap();
     w.output("b", false).unwrap();
     w.finish().unwrap();
@@ -244,7 +242,7 @@ fn a_styled_prefix_run_is_drawn_on_every_line() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 0, None, 0);
 
-    w.prefix.push("| ", &dim(), None);
+    w.prefix.push("| ", &dim(), AnsiState::default());
     w.output("a\nb", false).unwrap();
     w.finish().unwrap();
 
@@ -257,7 +255,7 @@ fn a_styled_prefix_run_is_drawn_on_a_wrapped_line() {
     // Nine columns hold the prefix and two of the three words.
     let mut w = TerminalWriter::new(&mut buf, 9, None, 0);
 
-    w.prefix.push("| ", &dim(), None);
+    w.prefix.push("| ", &dim(), AnsiState::default());
     w.output("aaa bbb ccc", true).unwrap();
     w.finish().unwrap();
 
@@ -269,11 +267,159 @@ fn popping_a_prefix_drops_its_styled_run() {
     let mut buf = String::new();
     let mut w = TerminalWriter::new(&mut buf, 0, None, 0);
 
-    w.prefix.push("  ", &Style::default(), None);
-    w.prefix.push("| ", &dim(), None);
+    w.prefix.push("  ", &Style::default(), AnsiState::default());
+    w.prefix.push("| ", &dim(), AnsiState::default());
     w.prefix.pop(2);
     w.output("a", false).unwrap();
     w.finish().unwrap();
 
     assert_eq!(buf, "  a\n");
+}
+
+fn underline() -> Style {
+    Style {
+        underline: Some(true),
+        ..Style::default()
+    }
+}
+
+#[test]
+fn an_escape_after_the_last_space_moves_to_the_wrapped_line() {
+    let mut buf = String::new();
+    let mut w = TerminalWriter::new(&mut buf, 10, None, 0);
+
+    w.output("abcdef ghi", true).unwrap();
+    w.push_style(&bold()).unwrap();
+    w.output("bold", true).unwrap();
+    w.pop_style().unwrap();
+    w.finish().unwrap();
+
+    // Bold opens after the breakable space, so it moves with `ghi` and never
+    // reaches the first line.
+    assert_eq!(buf, "abcdef\nghi\x1b[1mbold\x1b[22m\n");
+}
+
+#[test]
+fn an_escape_at_the_break_stays_on_the_first_line() {
+    let mut buf = String::new();
+    let mut w = TerminalWriter::new(&mut buf, 8, None, 0);
+
+    w.push_style(&bold()).unwrap();
+    w.output("aaa", true).unwrap();
+    w.pop_style().unwrap();
+    w.output(" bbbbbb", true).unwrap();
+    w.finish().unwrap();
+
+    // Bold closes exactly where the line breaks, so the first line closes it
+    // and the second line opens with nothing to restore.
+    assert_eq!(buf, "\x1b[1maaa\x1b[22m\nbbbbbb\n");
+}
+
+#[test]
+fn styles_open_across_two_wraps_are_restored_on_each_line() {
+    let mut buf = String::new();
+    let mut w = TerminalWriter::new(&mut buf, 5, None, 0);
+
+    w.push_style(&bold()).unwrap();
+    w.push_style(&underline()).unwrap();
+    w.output("aaaa bbbb cccc", true).unwrap();
+    w.pop_style().unwrap();
+    w.pop_style().unwrap();
+    w.finish().unwrap();
+
+    // The second wrap must reconstruct both attributes from the compound
+    // restore sequence emitted by the first wrap.
+    assert_eq!(
+        buf,
+        concat!(
+            "\x1b[1m\x1b[4maaaa\x1b[0m\n",
+            "\x1b[1m\x1b[4mbbbb\x1b[0m\n",
+            "\x1b[1m\x1b[4mcccc\x1b[24m\x1b[22m\n",
+        )
+    );
+}
+
+#[test]
+fn a_hyperlink_open_across_two_wraps_is_linked_on_each_line() {
+    let mut buf = String::new();
+    let mut w = TerminalWriter::new(&mut buf, 5, None, 0);
+
+    let end = w.link.set(Some("https://e.example"));
+    w.write_escape(end).unwrap();
+    w.output("aaaa bbbb cccc", true).unwrap();
+    let end = w.link.set(None);
+    w.write_escape(end).unwrap();
+    w.finish().unwrap();
+
+    assert_eq!(
+        buf,
+        "\x1b]8;;https://e.example\x07aaaa\x1b]8;;\x07\n\
+         \x1b]8;;https://e.example\x07bbbb\x1b]8;;\x07\n\
+         \x1b]8;;https://e.example\x07cccc\x1b]8;;\x07\n"
+    );
+}
+
+#[test]
+fn a_blank_line_holds_no_inline_style_open_for_the_next_line() {
+    let mut buf = String::new();
+    let bg = DefaultBackground {
+        color: Color::Ansi256(236),
+        fill: BackgroundFill::Column(6),
+    };
+    let mut w = TerminalWriter::new(&mut buf, 20, Some(&bg), 0);
+
+    w.write_escape("\x1b[48;5;236m").unwrap();
+    w.output("a\n", true).unwrap();
+    w.breaks.blankline();
+    w.push_style(&underline()).unwrap();
+    w.output("b", true).unwrap();
+    w.pop_style().unwrap();
+    w.finish().unwrap();
+
+    // The underline opens on the line it styles. The blank line before it is
+    // padded on the background alone, so its padding is not underlined.
+    assert_eq!(
+        buf,
+        concat!(
+            "\x1b[48;5;236ma\x1b[48;5;236m     \x1b[0m\n",
+            "\x1b[48;5;236m\x1b[48;5;236m      \x1b[0m\n",
+            "\x1b[4m\x1b[48;5;236mb\x1b[24m\x1b[48;5;236m     \x1b[0m\n",
+        )
+    );
+}
+
+#[test]
+fn a_column_fill_pads_every_wrapped_line() {
+    let mut buf = String::new();
+    let bg = DefaultBackground {
+        color: Color::Ansi256(236),
+        fill: BackgroundFill::Column(8),
+    };
+    let mut w = TerminalWriter::new(&mut buf, 5, Some(&bg), 0);
+
+    w.write_escape("\x1b[48;5;236m").unwrap();
+    w.output("aaaa bbbb cccc", true).unwrap();
+    w.finish().unwrap();
+
+    assert_eq!(
+        buf,
+        "\x1b[48;5;236maaaa\x1b[48;5;236m    \x1b[0m\n\x1b[48;5;236mbbbb\x1b[48;5;236m    \
+         \x1b[0m\n\x1b[48;5;236mcccc\x1b[48;5;236m    \x1b[0m\n"
+    );
+}
+
+#[test]
+fn raw_output_flushes_the_pending_line_first() {
+    let mut buf = String::new();
+    let mut w = TerminalWriter::new(&mut buf, 20, None, 0);
+
+    w.push_style(&bold()).unwrap();
+    w.output("aaa bbb", true).unwrap();
+    w.pop_style().unwrap();
+    w.breaks.cr();
+    w.write_raw("code\n", None).unwrap();
+    w.output("ccc", true).unwrap();
+    w.finish().unwrap();
+
+    assert_eq!(buf, "\x1b[1maaa bbb\x1b[22m\ncode\nccc\n");
 }
