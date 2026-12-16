@@ -166,10 +166,7 @@ fn endorsing_a_comment_that_is_no_proposal_endorses_none() {
 
     assert_eq!(
         (refused.code, refused.reason),
-        (
-            1,
-            Some(format!("{id}#1 is no proposal waiting for an answer."))
-        )
+        (1, Some(format!("{id}#1 is not a pending proposal.")))
     );
     assert_eq!(
         run_json(root.path(), &["show", &id])["comments"][1]["status"],
@@ -209,11 +206,11 @@ fn a_later_run_hears_what_the_reviewer_did_with_its_proposals() {
         query.content,
         format!(
             "# Review {id}, delegated review 2 (rfd)\n\n## Your earlier proposals\n\nThe reviewer \
-             answered your earlier proposals; their notes are in the threads below. Don't propose \
-             a dismissed one again unless the text changed in a way that makes it right.\n\n- \
-             {id}#1: endorsed by the reviewer, for the next pass\n- {id}#2: dismissed by the \
-             reviewer\n\n## Comments\n\nWhat the review holds now, your own earlier proposals \
-             included. Don't propose what one of these says already.\n\n### {id}#1 at \
+             answered your earlier proposals; their notes are in the threads below. Don't \
+             re-propose a dismissed finding unless the text changed in a way that makes it \
+             valid.\n\n- {id}#1: endorsed by the reviewer, for the next pass\n- {id}#2: dismissed \
+             by the reviewer\n\n## Comments\n\nExisting comments in the review, including your \
+             earlier proposals. Don't duplicate an existing comment.\n\n### {id}#1 at \
              docs/a.md:3:1-3:6, draft, by rfd's delegated review, endorsed by the reviewer\n\n> \
              First\n\nName it.\n\n#### Reply from the reviewer\n\nAnd say why.\n\n### {id}#2 on \
              the review, dismissed, by rfd's delegated review, dismissed by the reviewer\n\nToo \

@@ -129,17 +129,17 @@ enum Commands {
     /// Each reply and comment the assistant writes is printed as it is stored;
     /// Ctrl-C stops the turn, and what it left unanswered goes in the next
     /// pass.
-    /// Refused while proposals wait to be endorsed or dismissed.
+    /// Refused while pending proposals await endorsement or dismissal.
     Submit(SubmitArgs),
 
     /// Run a delegated review: a model reviews the files on your behalf and
-    /// proposes comments, which you endorse or dismiss before the next pass.
+    /// proposes comments to endorse or dismiss before the next pass.
     ///
-    /// It runs under a profile from
-    /// `plugins.command.review.options.delegate.profiles`, in a conversation of
-    /// the profile's own that later runs reuse.
-    /// Each proposal is printed as it is stored; Ctrl-C stops the turn, and the
-    /// proposals made so far stay.
+    /// Runs under a profile from
+    /// `plugins.command.review.options.delegate.profiles`, in a dedicated
+    /// conversation reused by later runs of that profile.
+    /// Each proposal is printed as it is stored; Ctrl-C stops the turn while
+    /// keeping proposals already recorded.
     Delegate(DelegateArgs),
 
     /// Serve the reviews over a JSON HTTP API, for a browser to review files
@@ -172,11 +172,10 @@ enum Command {
     /// With `jp -F json`, the reviews are printed as JSON.
     Ls,
 
-    /// List the profiles a delegated review runs under, and which one runs when
-    /// `jp review delegate` names none.
+    /// List configured delegated review profiles and the default profile.
     ///
-    /// They come from `plugins.command.review.options.delegate.profiles`.
-    /// With `jp -F json`, the profiles are printed as JSON.
+    /// Reads profiles from `plugins.command.review.options.delegate.profiles`.
+    /// With `jp -F json`, prints the profiles as JSON.
     Profiles,
 
     /// Show a review and its comments, each placed in one version of its files.
@@ -280,26 +279,26 @@ enum Command {
         comment: CommentRef,
     },
 
-    /// Endorse proposals a delegated review made: the next pass sends them to
-    /// the assistant, as the delegate's, with your endorsement.
+    /// Endorse proposals from a delegated review so the next pass sends them to
+    /// the assistant.
     ///
-    /// When one of the proposals named can't be endorsed, none of that review's
-    /// is.
+    /// If any named proposal cannot be endorsed, no proposals in that review
+    /// are changed.
     Endorse(AnswerArgs),
 
-    /// Dismiss proposals a delegated review made.
+    /// Dismiss proposals from a delegated review.
     ///
-    /// A dismissed proposal stays in the review, closed, and the delegate's
-    /// next run reads why.
-    /// The assistant doesn't, unless `--share` sends it the proposal and your
-    /// note for its view.
-    /// `jp review reopen` proposes it again.
+    /// Dismissed proposals stay closed in the review, and the delegate's next
+    /// run sees your note.
+    /// They are excluded from passes unless `--share` sends the proposal and
+    /// note to the assistant for its opinion.
+    /// Use `jp review reopen` to return a dismissed proposal to pending status.
     Dismiss {
         #[command(flatten)]
         answer: AnswerArgs,
 
-        /// Send the proposal and your note with the next pass, for the
-        /// assistant's view on the dismissal.
+        /// Send the dismissed proposal and your note with the next pass for the
+        /// assistant's opinion.
         #[arg(long)]
         share: bool,
     },
@@ -370,8 +369,7 @@ enum Command {
         id: ReviewId,
     },
 
-    /// Open a closed review again, or a resolved comment, or propose a
-    /// dismissed proposal again.
+    /// Reopen a closed review, a resolved comment, or a dismissed proposal.
     ///
     /// A comment opened again waits on the assistant when the reviewer wrote in
     /// it last, and the next pass sends it.
@@ -515,21 +513,20 @@ impl FromStr for StoreDir {
     }
 }
 
-/// Which proposals `jp review endorse` and `dismiss` answer, and the note they
-/// answer them with.
+/// Arguments for `jp review endorse` and `jp review dismiss`.
 #[derive(Debug, clap::Args)]
 #[group(skip)]
 #[command(group(ArgGroup::new("which").required(true)))]
 struct AnswerArgs {
-    /// The proposals: `R-1h4k2m9#4`.
+    /// Proposal comment IDs (e.g. `R-1h4k2m9#4`).
     #[arg(group = "which", value_name = "COMMENT")]
     comments: Vec<CommentRef>,
 
-    /// Every proposal waiting in this review.
+    /// Endorse or dismiss all pending proposals in this review.
     #[arg(long, group = "which", value_name = "ID")]
     all: Option<ReviewId>,
 
-    /// A note of your own, which becomes your reply under each proposal.
+    /// Optional note recorded as your reply under each proposal.
     #[arg(short = 'm', long = "message", value_name = "NOTE")]
     note: Option<String>,
 }
@@ -568,16 +565,15 @@ struct SubmitArgs {
 
 #[derive(Debug, clap::Args)]
 struct DelegateArgs {
-    /// The review: `R-1h4k2m9`.
+    /// Review ID (e.g. `R-1h4k2m9`).
     id: ReviewId,
 
-    /// The profile to run under, as
-    /// `plugins.command.review.options.delegate.profiles` names it; the default
-    /// one when not given.
+    /// Profile name from `plugins.command.review.options.delegate.profiles`;
+    /// uses the default profile when omitted.
     #[arg(long, value_name = "NAME")]
     profile: Option<String>,
 
-    /// A message to the delegate, such as what to focus on.
+    /// Optional message to the delegate, such as what to focus on.
     #[arg(short = 'm', long = "message", value_name = "BODY")]
     message: Option<String>,
 }

@@ -448,8 +448,8 @@ fn fates(prompt: &DelegationPrompt<'_>) -> String {
 
     format!(
         "\n## Your earlier proposals\n\nThe reviewer answered your earlier proposals; their notes \
-         are in the threads below. Don't propose a dismissed one again unless the text changed in \
-         a way that makes it right.\n\n{lines}"
+         are in the threads below. Don't re-propose a dismissed finding unless the text changed \
+         in a way that makes it valid.\n\n{lines}"
     )
 }
 
@@ -472,8 +472,8 @@ fn threads(prompt: &DelegationPrompt<'_>) -> String {
     }
 
     format!(
-        "\n## Comments\n\nWhat the review holds now, your own earlier proposals included. Don't \
-         propose what one of these says already.\n{out}"
+        "\n## Comments\n\nExisting comments in the review, including your earlier proposals. \
+         Don't duplicate an existing comment.\n{out}"
     )
 }
 

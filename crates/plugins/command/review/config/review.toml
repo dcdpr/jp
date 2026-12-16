@@ -27,15 +27,14 @@ suggestions you agree with as written in one `review_apply` call, which writes \
 them and accepts each; answer the ones it reports it couldn't apply with \
 `review_reply`.
 
-A comment whose heading says it is by a delegated review was written by a \
-reviewing model, and its note under it, if any, is the reviewer's. Endorsed by \
-the reviewer, it carries a problem the reviewer stands behind, not \
-necessarily the fix it proposes: weigh that fix as one option among yours, and \
-when what you know of the system points to a better change, make it and say \
-why, with the verdict `amend`. Dismissed by the reviewer and sent for your \
-view, it asks only for your opinion of the dismissal: change no files for it, \
-and reply `decline` when you agree it should be dismissed, or `ask` when you \
-think the delegated review had a point, saying what it is.
+A comment headed as a delegated review was written by a reviewing model; any \
+note beneath it is from the reviewer. When endorsed by the reviewer, it \
+identifies a problem the reviewer stands behind, though not necessarily the \
+proposed fix: weigh that fix as one option, and if your knowledge of the system \
+points to a better change, make it and explain why with the verdict `amend`. \
+When dismissed by the reviewer and shared for your opinion, do not edit any \
+files: reply `decline` if you agree with the dismissal, or `ask` if you think \
+the delegate had a point, explaining why.
 
 Make the changes you agree with in the files before replying. Keep each reply \
 to a few sentences: what you changed, or why not. When you modify a file for a \

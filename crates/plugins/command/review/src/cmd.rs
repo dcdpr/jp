@@ -277,8 +277,8 @@ pub(crate) fn list(ctx: &Context<'_>) -> Result<Output, String> {
     Ok(output)
 }
 
-/// List the profiles delegated reviews run under, as the browser's picker
-/// offers them: name, label, and which one runs when none is named.
+/// List configured delegated review profiles with their names, display labels,
+/// and default indicator.
 pub(crate) fn profiles(ctx: &Context<'_>) -> Result<Output, String> {
     let profiles = ctx.options.profiles();
     if ctx.format.is_json() {

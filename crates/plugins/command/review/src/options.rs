@@ -399,8 +399,8 @@ fn delegate(raw: RawDelegate) -> Result<Delegate, String> {
         && !raw.profiles.contains_key(default)
     {
         return Err(format!(
-            "`{OPTIONS_KEY}.delegate.default` names `{default}`, which is no profile under \
-             `{OPTIONS_KEY}.delegate.profiles`."
+            "`{OPTIONS_KEY}.delegate.default` names unknown profile `{default}`; configure it \
+             under `{OPTIONS_KEY}.delegate.profiles`."
         ));
     }
 

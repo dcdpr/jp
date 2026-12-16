@@ -4,12 +4,12 @@ source = "plugin.command.review.show"
 enable = false
 summary = "Read a review: its comments and threads, passes, and versions."
 description = """
-Read a review as `jp review show` prints it: its versions, its passes and
-delegated reviews with their closing messages, and every comment with its
-thread, placed in the latest version. Pass `comment` to read one thread alone.
+Read a review as `jp review show` prints it: its versions, passes, delegated
+reviews with their closing messages, and every comment with its thread anchored
+in the latest version. Pass `comment` to read a single thread.
 
-Accepted from the conversation the review's passes run in, and from those its
-delegated reviews run in.
+Available to the review's pass conversation and its delegated review
+conversations.
 """
 
 examples = """

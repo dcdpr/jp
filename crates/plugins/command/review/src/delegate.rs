@@ -335,7 +335,7 @@ pub(crate) fn answer(
     }
     let mut output = Output::from(text);
     if settled.is_empty() {
-        output.notes.push("No proposal waits.".to_owned());
+        output.notes.push("No pending proposals.".to_owned());
     }
 
     Ok(output)

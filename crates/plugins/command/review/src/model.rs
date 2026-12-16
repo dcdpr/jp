@@ -315,15 +315,15 @@ impl Refusal {
                 "{id} runs its passes in {conversation}; leave out `--id` to continue there."
             ),
             Self::Delegate(conversation) => format!(
-                "{conversation} runs {id}'s delegated reviews; name another conversation, or \
-                 leave out `--id`."
+                "{conversation} runs {id}'s delegated reviews; specify another conversation, or \
+                 omit `--id`."
             ),
             Self::PassRunning(number) => format!("Pass {number} of {id} has not ended."),
             Self::DelegationRunning(number) => {
                 format!("Delegated review {number} of {id} has not ended.")
             }
             Self::NotDelegating(number) => {
-                format!("Delegated review {number} of {id} isn't running, so it proposes nothing.")
+                format!("Delegated review {number} of {id} is not running.")
             }
             Self::Proposals(count) => {
                 let them = if *count == 1 {
@@ -395,7 +395,7 @@ impl Why {
                 format!("{comment} was opened by the assistant, so a reply to it takes no verdict.")
             }
             Self::Proposed => format!("{comment} is a proposal; endorse or dismiss it first."),
-            Self::NotProposed => format!("{comment} is no proposal waiting for an answer."),
+            Self::NotProposed => format!("{comment} is not a pending proposal."),
             Self::Delegated => format!(
                 "{comment} is a delegated review's, and its text stays as written; reply to it, \
                  or write a comment of your own."

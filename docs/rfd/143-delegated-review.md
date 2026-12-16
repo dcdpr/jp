@@ -12,9 +12,9 @@
 
 A reviewer can hand a review to a model before writing comments of their own.
 The model reads the files, earlier passes, and existing comments, and
-**proposes** comments; the reviewer answers each, endorsing it or dismissing
-it, with a note of their own when they have one, and only then sends a pass to
-the assistant.
+**proposes** comments; the reviewer answers each, endorsing it or dismissing it,
+with a note of their own when they have one, and only then sends a pass to the
+assistant.
 The assistant reads an endorsed comment as the delegate's, endorsed by the
 reviewer, and a dismissed one only when the reviewer asks for its view.
 
@@ -57,8 +57,8 @@ versions they sit in.
 A delegated review puts the model's findings where the reviewer works: on the
 passages they concern, as comments the reviewer answers the way the assistant
 answers the reviewer's own.
-Nothing a delegate writes reaches a pass until the reviewer has answered it,
-and what reaches the assistant says who wrote it and who stood behind it.
+Nothing a delegate writes reaches a pass until the reviewer has answered it, and
+what reaches the assistant says who wrote it and who stood behind it.
 
 ## Design
 
@@ -84,8 +84,8 @@ opening the composer for an optional note:
 - **Endorse**: the next pass sends the proposal, with the note under it.
 - **Dismiss**: the proposal stays in the review, closed, with the note as the
   reason the delegate's next run reads.
-  A **Show the assistant** checkbox sends it with the next pass all the same,
-  for the assistant's view on the dismissal.
+  A **Share with the assistant** checkbox sends it with the next pass for the
+  assistant's opinion on the dismissal.
 
 The delegate's text is never edited: a reviewer who would put the point
 differently says so in the note, or writes a comment of their own.
@@ -183,12 +183,12 @@ wrote it and the reviewer's answer:
 
 Its status follows the answer:
 
-| Answer                 | Status      | The next pass                                  |
-| ---------------------- | ----------- | ---------------------------------------------- |
-| none yet               | `proposed`  | is refused                                     |
-| endorsed               | `draft`     | sends it, with the note                        |
-| dismissed, shared      | `draft`     | sends it, with the note, asking for a view     |
-| dismissed              | `dismissed` | leaves it out                                  |
+| Answer            | Status      | The next pass                                  |
+| ----------------- | ----------- | ---------------------------------------------- |
+| none yet          | `proposed`  | is refused                                     |
+| endorsed          | `draft`     | sends it, with the note                        |
+| dismissed, shared | `draft`     | sends it, with the note, asking for an opinion |
+| dismissed         | `dismissed` | omits it                                       |
 
 `proposed` and `dismissed` are two statuses beside `draft`, `open`, and
 `resolved`.
@@ -203,8 +203,7 @@ The delegate's text can't be edited or withdrawn before a pass sends it, and a
 proposal takes no other reply and can't be resolved while it waits.
 
 A proposal can reply in an open thread instead of opening one: the delegate
-answers the assistant's reply to an earlier finding where the assistant gave
-it.
+answers the assistant's reply to an earlier finding where the assistant gave it.
 It carries `reply_to`, the thread's comment, sits on that comment's anchor, and
 is answered as any proposal is.
 The pass that sends it moves it into that thread as a reply by the delegate,
@@ -308,15 +307,15 @@ A profile names it in its `cfg` beside a persona.
 
 **`review_propose`** writes a proposal:
 
-| Parameter    | Type             | Meaning                                                                |
-| ------------ | ---------------- | ---------------------------------------------------------------------- |
-| `review`     | string           | The review, `R-1h4k2m9`.                                               |
-| `path`       | string, optional | Tracked file; the review as a whole when left out.                     |
-| `lines`      | string, optional | Line or lines, `42` or `42-45`, in the version the run started with.   |
-| `quote`      | string, optional | Text occurring once in `lines`, to narrow the proposal to it.          |
-| `body`       | string           | Markdown.                                                              |
-| `suggestion` | string, optional | Replacement text for the range, which makes the proposal a suggestion. |
-| `comment`    | string, optional | A comment, `R-1h4k2m9#4`, to reply in; then no place or suggestion.    |
+| Parameter    | Type             | Meaning                                                                                   |
+| ------------ | ---------------- | ----------------------------------------------------------------------------------------- |
+| `review`     | string           | The review, `R-1h4k2m9`.                                                                  |
+| `path`       | string, optional | Tracked file; targets the whole review when omitted.                                      |
+| `lines`      | string, optional | Line or lines, `42` or `42-45`, in the version the run started with.                      |
+| `quote`      | string, optional | Text occurring once in `lines`, to narrow the proposal to it.                             |
+| `body`       | string           | Markdown.                                                                                 |
+| `suggestion` | string, optional | Replacement text for the range, which makes the proposal a suggestion.                    |
+| `comment`    | string, optional | Comment ID (`R-1h4k2m9#4`) to reply in; cannot be combined with a location or suggestion. |
 
 It is accepted only from the conversation of the delegated review running on the
 review, and holds bodies to `delegate.max_chars` (2000 by default), since a
@@ -378,13 +377,13 @@ delegate` says how to add one.
 
 ### HTTP API
 
-| Endpoint                                                | Description                                                                         |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `POST /api/reviews/{id}/delegations`                    | Start a delegated review: `{ "profile": "rfd", "message": "…" }`, both optional.    |
-| `POST /api/reviews/{id}/stop`                           | Gains `delegation`, beside `pass`, naming what to stop; answers with its `kind`.    |
-| `POST /api/reviews/{id}/comments/{n}/endorse`           | Endorse a proposal: `{ "note": "…" }`, optional.                                    |
-| `POST /api/reviews/{id}/comments/{n}/dismiss`           | Dismiss a proposal: `{ "note": "…", "share": true }`, both optional.                |
-| `POST /api/reviews/{id}/proposals/endorse`, `/dismiss`  | Endorse, or dismiss without sharing, the proposals the body lists, or every one.    |
+| Endpoint                                               | Description                                                                      |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `POST /api/reviews/{id}/delegations`                   | Start a delegated review: `{ "profile": "rfd", "message": "…" }`, both optional. |
+| `POST /api/reviews/{id}/stop`                          | Gains `delegation`, beside `pass`, naming what to stop; answers with its `kind`. |
+| `POST /api/reviews/{id}/comments/{n}/endorse`          | Endorse a proposal: `{ "note": "…" }`, optional.                                 |
+| `POST /api/reviews/{id}/comments/{n}/dismiss`          | Dismiss a proposal: `{ "note": "…", "share": true }`, both optional.             |
+| `POST /api/reviews/{id}/proposals/endorse`, `/dismiss` | Endorse, or dismiss without sharing, the proposals the body lists, or every one. |
 
 `GET /api/reviews/{id}` reports a running delegated review the way it reports a
 running pass (`running` gains `kind`), lists delegated reviews beside passes,
@@ -426,13 +425,13 @@ its reviewer found would answer its own review.
   first has to answer every proposal.
   This is deliberate: a pass must not send text the reviewer hasn't read.
 - **The delegate's wording stands.** A reviewer who would phrase a finding
-  differently can't fix it in place; they add a note or write their own
-  comment, and the assistant reads both.
+  differently can't fix it in place; they add a note or write their own comment,
+  and the assistant reads both.
 - **The delegate's own reading tools see the working tree.** Its prompt and
   `review_propose` use the run's starting version, but a file tool reading a
   file the reviewer saved during the run sees the newer text.
-- **`review.json` grows** by a record per run and the history of every kept
-  proposal.
+- **`review.json` grows** by one record per delegated review and the history of
+  every proposal.
 
 ## Alternatives
 
@@ -496,10 +495,9 @@ its reviewer found would answer its own review.
 ### Phase 1: Engine and CLI
 
 Add delegated reviews and proposals to the model and store, the `proposed` and
-`dismissed` statuses, and the pass refusal; `jp review delegate`, `endorse`,
-and `dismiss`;
-`review_propose`, `review_show`, and `review_diff`; and `delegate.toml` in `jp
-review init`.
+`dismissed` statuses, and the pass refusal; `jp review delegate`, `endorse`, and
+`dismiss`; `review_propose`, `review_show`, and `review_diff`; and
+`delegate.toml` in `jp review init`.
 After this phase the whole loop works from the terminal.
 Mergeable on its own.
 
@@ -531,8 +529,8 @@ Depends on Phase 1.
 - [RFD 141: Conversations Resolve from Their Stored Config][RFD 141]
 - [T-1r5ydxf: Run `just rfd-review` through the review engine][T-1r5ydxf]
 
+[RFD 070]: 070-negative-config-deltas.md
 [RFD 136]: 136-review-engine-for-workspace-files.md
 [RFD 140]: 140-browser-frontend-for-the-review-engine.md
-[RFD 070]: 070-negative-config-deltas.md
 [RFD 141]: 141-conversations-resolve-from-their-stored-config.md
 [T-1r5ydxf]: ../ticket/1r5ydxf-run-just-rfd-review-through-the-review-engine.md

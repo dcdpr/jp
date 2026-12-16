@@ -122,71 +122,74 @@ pub struct PassRequest {
     pub conversation: Option<String>,
 }
 
-/// The body of `POST /api/reviews/{id}/delegations`, which may be left out.
+/// Request body for `POST /api/reviews/{id}/delegations` (optional).
 ///
-/// A delegated review runs under a profile
-/// `plugins.command.review.options.delegate.profiles` configures, and a request
-/// can't name configurations of its own.
+/// Runs under a profile configured in
+/// `plugins.command.review.options.delegate.profiles`; requests cannot specify
+/// arbitrary config files.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DelegationRequest {
-    /// The profile to run under, by name; the default one when absent.
+    /// Profile name to run under; uses the default profile when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
 
-    /// A message to the delegate beside the files.
+    /// Optional message to send to the delegate alongside the files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
 
-/// The body of `POST /api/reviews/{id}/proposals/endorse` and `/dismiss`, which
-/// may be left out.
+/// Request body for `POST /api/reviews/{id}/proposals/endorse` and `/dismiss`
+/// (optional).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettleRequest {
-    /// The proposals, by number; every proposal waiting when empty.
+    /// Proposal comment numbers to settle; settles all pending proposals when
+    /// empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<u32>,
 
-    /// The reviewer's note, in Markdown, which becomes their reply in each
-    /// proposal's thread.
+    /// Reviewer's note in Markdown, recorded as their reply in each proposal's
+    /// thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 
-    /// For a dismissal: send the proposals, with the note, to the assistant all
-    /// the same, for its view.
+    /// For dismissals, still send the proposals and note to the assistant for
+    /// its opinion.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub share: bool,
 }
 
-/// The body of `POST /api/reviews/{id}/comments/{n}/endorse` and `/dismiss`,
-/// which may be left out.
+/// Request body for `POST /api/reviews/{id}/comments/{n}/endorse` and
+/// `/dismiss` (optional).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnswerRequest {
-    /// The reviewer's note, in Markdown, which becomes their reply in the
-    /// proposal's thread.
+    /// Reviewer's note in Markdown, recorded as their reply in the proposal's
+    /// thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 
-    /// For a dismissal: send the proposal, with the note, to the assistant all
-    /// the same, for its view.
+    /// For dismissals, still send the proposal and note to the assistant for
+    /// its opinion.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub share: bool,
 }
 
-/// The body of `POST /api/reviews/{id}/stop`, which may be left out.
+/// Request body for `POST /api/reviews/{id}/stop` (optional).
 ///
-/// Naming neither stops whichever pass or delegated review this server runs.
+/// When both fields are omitted, stops whichever pass or delegated review the
+/// server is currently running.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StopRequest {
-    /// The pass to stop; nothing is stopped when something else is running.
+    /// Pass number to stop; no-op if a different pass or delegated review is
+    /// running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<u32>,
 
-    /// The delegated review to stop; nothing is stopped when something else is
-    /// running.
+    /// Delegated review number to stop; no-op if a different pass or delegated
+    /// review is running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation: Option<u32>,
 }

@@ -16,10 +16,11 @@ numbered files in the delegated review's message; pass `quote` to anchor the
 proposal to an exact substring within those lines. Pass `suggestion` to propose
 replacement text for the anchored range, which needs `lines`.
 
-Pass `comment` instead of a place to reply in that comment's thread, such as to
-answer the assistant's reply to a finding of yours. A reply is answered as any
-proposal is, and once sent it stands in the thread; it takes no `path`,
-`lines`, `quote`, or `suggestion`, and the comment has to be open.
+Pass `comment` instead of a location (`path`/`lines`) to reply in that
+comment's thread, such as to answer the assistant's reply to one of your
+findings. A proposed reply is endorsed or dismissed like any other proposal,
+and once sent it joins the thread; it takes no `path`, `lines`, `quote`, or
+`suggestion`, and the target comment must be open.
 
 A proposal is stored as soon as the call returns, so the reviewer reads it while
 you work through the rest.
@@ -74,7 +75,7 @@ summary = "Exact substring occurring once in `lines` to narrow the anchor to col
 [conversation.tools.review_propose.parameters.body]
 type = "string"
 required = false
-summary = "Markdown body: the finding and why; may be left out of a suggestion."
+summary = "Markdown body explaining the finding; optional when `suggestion` is set."
 
 [conversation.tools.review_propose.parameters.suggestion]
 type = "string"
@@ -84,4 +85,4 @@ summary = "Replacement text for the anchored range; empty to propose deleting it
 [conversation.tools.review_propose.parameters.comment]
 type = "string"
 required = false
-summary = "Comment ID (`R-1h4k2m9#4`) whose thread to reply in, in place of a place."
+summary = "Comment ID (`R-1h4k2m9#4`) whose thread to reply in, instead of a file location."

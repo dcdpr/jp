@@ -5,12 +5,12 @@ enable = false
 summary = "Read what changed in a review's files between versions."
 description = """
 Read the unified diff of a review's files between two versions, or across one
-pass: from the version the pass was sent against to the one recorded when it
-ended. Leave out `to` for the latest version, and `from` for the one before
-`to`. Pass `path` for one file.
+pass (from the version the pass was sent against to the version recorded when
+it ended). Omit `to` for the latest version, and omit `from` for the version
+before `to`. Pass `path` to diff a single file.
 
-Accepted from the conversation the review's passes run in, and from those its
-delegated reviews run in.
+Available to the review's pass conversation and its delegated review
+conversations.
 """
 
 examples = """
@@ -38,19 +38,19 @@ summary = "Review ID (e.g. `R-1h4k2m9`)."
 [conversation.tools.review_diff.parameters.from]
 type = "integer"
 required = false
-summary = "Version to compare from; the one before `to` when left out."
+summary = "Version to compare from; defaults to the version before `to`."
 
 [conversation.tools.review_diff.parameters.to]
 type = "integer"
 required = false
-summary = "Version to compare to; the latest when left out."
+summary = "Version to compare to; defaults to the latest version."
 
 [conversation.tools.review_diff.parameters.pass]
 type = "integer"
 required = false
-summary = "A pass whose changes to read, in place of `from` and `to`."
+summary = "Pass number whose changes to diff, instead of `from` and `to`."
 
 [conversation.tools.review_diff.parameters.path]
 type = "string"
 required = false
-summary = "One tracked file; every file when left out."
+summary = "Single tracked file path; defaults to all tracked files."

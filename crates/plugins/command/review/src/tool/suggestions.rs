@@ -73,7 +73,7 @@ impl Writer<'_> {
             }
         }
         let Some(id) = named.first().map(|comment| comment.review) else {
-            return Err("`comments` names no suggestion to apply.".to_owned());
+            return Err("`comments` must list at least one suggestion to apply.".to_owned());
         };
         if let Some(other) = named.iter().find(|comment| comment.review != id) {
             return Err(format!(
@@ -387,7 +387,7 @@ fn standing(
         .blob(now, path)
         .map(|name| blobs.get(name))
         .transpose()?
-        .ok_or_else(|| format!("{path} is gone from the working tree."))?;
+        .ok_or_else(|| format!("{path} is missing from the working tree."))?;
     let (old, new) = (Text::new(&old), Text::new(&new));
     let projected = LineMap::new(&old, &new)
         .project(range)

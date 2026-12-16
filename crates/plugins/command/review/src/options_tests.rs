@@ -135,8 +135,8 @@ fn a_default_naming_no_profile_is_refused() {
 
     assert_eq!(
         refused,
-        "`plugins.command.review.options.delegate.default` names `rfd`, which is no profile under \
-         `plugins.command.review.options.delegate.profiles`."
+        "`plugins.command.review.options.delegate.default` names unknown profile `rfd`; configure \
+         it under `plugins.command.review.options.delegate.profiles`."
     );
 }
 

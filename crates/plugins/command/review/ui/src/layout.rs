@@ -37,7 +37,7 @@ use crate::{
     composer::{Kind, Target},
 };
 
-/// The highlight drawn over the text of proposals waiting to be kept.
+/// Highlight drawn over the text of pending proposals.
 pub const PROPOSED: &str = "jp-proposed";
 
 /// The highlight drawn over the text of draft comments.

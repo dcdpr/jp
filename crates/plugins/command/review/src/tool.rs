@@ -553,7 +553,7 @@ impl Writer<'_> {
             || args.suggestion.is_some()
         {
             return Err(
-                "A reply in a thread is on what its comment is on; leave out `path`, `lines`, \
+                "A reply in a thread inherits its comment's anchor; omit `path`, `lines`, \
                  `quote`, and `suggestion`."
                     .to_owned(),
             );

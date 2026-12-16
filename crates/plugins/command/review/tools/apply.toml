@@ -5,15 +5,15 @@ enable = false
 summary = "Apply suggestions from a review as written, and accept them."
 description = """
 Apply the replacement text of one or more suggestions in a review pass to the
-files, in one call, and reply `accept` to each, pointing at the new text. Use it
-for suggestions you agree with as written; change the files yourself and reply
-with `review_reply` for the ones you would word differently.
+files in a single call, and reply `accept` to each, pointing at the new text.
+Use this for suggestions you agree with as written; edit the files yourself and
+reply with `review_reply` for suggestions you want to word differently.
 
-Each suggestion applies only where the text it replaces still stands exactly as
-it was when the reviewer wrote it. One that can't be applied is reported with
-the reason, and the others still apply: its text changed since, it overlaps
-another suggestion applied before it, or it isn't waiting on you. Answer those
-with `review_reply`.
+Each suggestion applies only if its target text is unchanged since the reviewer
+wrote it. If a suggestion cannot be applied (its target text changed, it
+overlaps an earlier suggestion, or it is not waiting for your reply), it is
+reported with the reason while the remaining suggestions still apply. Answer
+unapplied suggestions with `review_reply`.
 """
 
 examples = """

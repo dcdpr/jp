@@ -590,15 +590,21 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
         Kind::Comment { .. } | Kind::Edit { .. } => "Comment, in Markdown",
         Kind::Reply { .. } => "Reply, in Markdown",
         Kind::Answer { endorse: true, .. } => {
-            "A note of your own, which the assistant reads under it (optional)"
+            "Optional note for the assistant (shown under the proposal)"
         }
-        Kind::Answer { endorse: false, .. } => "Why, which the delegate reads (optional)",
+        Kind::Answer { endorse: false, .. } => {
+            "Optional reason for dismissing (read by the delegate)"
+        }
         Kind::Settle { endorse: true, .. } => {
-            "A note of your own, which the assistant reads under each (optional)"
+            "Optional note for the assistant (shown under each proposal)"
         }
-        Kind::Settle { endorse: false, .. } => "Why, which the delegate reads on each (optional)",
+        Kind::Settle { endorse: false, .. } => {
+            "Optional reason for dismissing each (read by the delegate)"
+        }
         Kind::Pass => "A message to the assistant beside the comments (optional)",
-        Kind::Delegate { .. } => "What to look for, such as a section or a concern (optional)",
+        Kind::Delegate { .. } => {
+            "Optional instructions for the delegate (e.g. a section or concern to focus on)"
+        }
     };
     // A note on a proposal is a line or two; a comment can run long.
     let rows = match kind {
@@ -652,7 +658,7 @@ fn share(compose: Compose) -> impl RenderHtml {
                     }
                 });
             }),
-        span().child("Show the assistant, for its view on the dismissal"),
+        span().child("Share with the assistant for its opinion on the dismissal"),
     ))
 }
 

@@ -260,8 +260,8 @@ pub(super) fn controls(page: Page) -> impl RenderHtml {
     }
 }
 
-/// The button that opens the composer of a pass message; disabled, saying why,
-/// while proposals wait to be kept or discarded.
+/// The button that opens the composer for a pass message; disabled while
+/// proposals await endorsement or dismissal.
 fn send(page: Page) -> AnyView {
     let (pending, proposals) = page.review.with(|review| {
         review.as_ref().map_or((0, 0), |review| {
@@ -279,7 +279,7 @@ fn send(page: Page) -> AnyView {
             .attr("disabled", true)
             .attr(
                 "title",
-                "Keep or discard the proposals before sending a pass.",
+                "Endorse or dismiss all proposals before sending a pass.",
             )
             .child(widget::wide_or_narrow(wide, narrow))
             .into_any();

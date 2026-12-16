@@ -57,7 +57,7 @@ pub struct Delegation {
     /// The profile it runs under.
     pub profile: String,
 
-    /// The reviewer who started it, whom its proposals are written as.
+    /// Reviewer who started the delegated review.
     pub author: String,
     pub created_at: DateTime<Utc>,
 
@@ -102,7 +102,7 @@ pub struct Proposal {
     pub notes_from: usize,
 }
 
-/// Whether `count` is zero, for leaving a count out of `review.json`.
+/// Predicate for skipping zero counts during serialization.
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde passes a reference"
