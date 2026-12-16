@@ -27,7 +27,7 @@ mod progress;
 mod thread;
 mod write;
 
-use jp_review_api::{Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Running};
+use jp_review_api::{Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Profile, Running};
 use leptos_dom::helpers::request_animation_frame;
 use reactive_graph::{
     computed::Memo,
@@ -70,6 +70,10 @@ enum Reveal {
 struct Status {
     running: Option<Running>,
     working_tree_changed: bool,
+
+    /// The profiles a delegated review can run under, as the server is
+    /// configured now.
+    profiles: Vec<Profile>,
 }
 
 /// What the review page holds, every part of it a reactive handle.
@@ -331,9 +335,12 @@ async fn read(
         status
             .as_ref()
             .and_then(|status| status.running.as_ref())
-            .map(|running| running.number)
+            .map(|running| (running.kind, running.number))
     });
-    let now = reply.running.as_ref().map(|running| running.number);
+    let now = reply
+        .running
+        .as_ref()
+        .map(|running| (running.kind, running.number));
     if let Some(review) = reply.review.filter(|review| !held_back(page, review)) {
         cursor.set(Some((asked, reply.revision)));
         page.review.set(Some(review));
@@ -341,6 +348,7 @@ async fn read(
     page.status.set(Some(Status {
         running: reply.running,
         working_tree_changed: reply.working_tree_changed,
+        profiles: reply.profiles,
     }));
     page.error.set(None);
 

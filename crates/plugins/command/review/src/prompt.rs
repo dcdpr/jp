@@ -22,19 +22,39 @@
 //! the quoted excerpt or suggestion diff from its anchored version, and any
 //! comment body or replies added by the reviewer since the assistant last
 //! replied.
+//!
+//! A comment a delegated review proposed says so in its heading, in a pass's
+//! message and a delegated review's alike, with the reviewer's answer: `, by
+//! rfd's delegated review, endorsed by the reviewer`.
+//!
+//! A delegated review's message ([`delegation_message`]) opens with `# Review
+//! R-1h4k2m9, delegated review 1 (rfd)`.
+//! The first run in a delegate's conversation carries the files whole; a later
+//! run carries what changed since that conversation's last run, and what became
+//! of its earlier proposals.
+//! Every run carries every comment with its whole thread, as it reads now.
 
 use std::collections::BTreeSet;
 
-use jp_review_api::{Comment as CommentView, DiffView};
+use jp_review_api::{Comment as CommentView, DiffView, Proposal as ProposalView};
 
 use crate::{
+    delegation::Delegation,
     id::ReviewId,
-    model::{Comment, Review, Role},
+    model::{Comment, Review, Role, Status},
     pass::{Carry, Pass},
     render,
     text::Text,
     view::{self, Texts},
 };
+
+/// The review a message is about, and the version it shows the files in.
+struct Scope<'a> {
+    id: ReviewId,
+    review: &'a Review,
+    version: u32,
+    texts: &'a Texts,
+}
 
 /// What a pass message is made of.
 pub(crate) struct Prompt<'a> {
@@ -76,17 +96,23 @@ pub(crate) fn blobs<'a>(review: &'a Review, pass: &Pass, carry: Carry) -> BTreeS
 
 /// The message `prompt` describes.
 pub(crate) fn message(prompt: &Prompt<'_>) -> String {
+    let scope = prompt.scope();
     let mut out = format!("# Review {}, pass {}\n", prompt.id, prompt.pass.number);
     if let Some(message) = &prompt.pass.message {
         out.push_str(&format!("\n{message}\n"));
     }
 
     match prompt.carry {
-        Carry::Files => out.push_str(&files(prompt)),
-        Carry::Changes { pass, version } => out.push_str(&changes(prompt, pass, version)),
+        Carry::Files => out.push_str(&files(&scope)),
+        Carry::Changes { pass, version } => out.push_str(&changes(
+            &scope,
+            version,
+            &format!("Changes since pass {pass} was sent"),
+            "This includes your own edits from that pass.",
+        )),
     }
-    out.push_str(&read_so_far(prompt));
-    out.push_str(&approved(prompt));
+    out.push_str(&read_so_far(&scope));
+    out.push_str(&approved(&scope));
 
     let comments: Vec<&Comment> = prompt
         .pass
@@ -104,12 +130,23 @@ pub(crate) fn message(prompt: &Prompt<'_>) -> String {
     out
 }
 
-/// Each of the review's files whole, as the pass's version holds it.
-fn files(prompt: &Prompt<'_>) -> String {
-    let version = prompt.pass.version;
+impl Prompt<'_> {
+    fn scope(&self) -> Scope<'_> {
+        Scope {
+            id: self.id,
+            review: self.review,
+            version: self.pass.version,
+            texts: self.texts,
+        }
+    }
+}
+
+/// Each of the review's files whole, as the scope's version holds it.
+fn files(scope: &Scope<'_>) -> String {
+    let version = scope.version;
     let mut out = String::new();
-    for path in &prompt.review.paths {
-        match view::text_at(prompt.review, version, path, prompt.texts) {
+    for path in &scope.review.paths {
+        match view::text_at(scope.review, version, path, scope.texts) {
             Some(text) => out.push_str(&format!(
                 "\n## {path} (version {version})\n\n```\n{}```\n",
                 numbered(text)
@@ -142,10 +179,10 @@ fn numbered(text: &str) -> String {
         .collect()
 }
 
-/// What changed in the files from `from`, the version pass `since` was sent
-/// with, to the pass's version; nothing when nothing did.
-fn changes(prompt: &Prompt<'_>, since: u32, from: u32) -> String {
-    let (review, texts, to) = (prompt.review, prompt.texts, prompt.pass.version);
+/// What changed in the files from version `from` to the scope's, under
+/// `heading` and `note`; nothing when nothing did.
+fn changes(scope: &Scope<'_>, from: u32, heading: &str, note: &str) -> String {
+    let (review, texts, to) = (scope.review, scope.texts, scope.version);
     let files: Vec<_> = review
         .paths
         .iter()
@@ -159,28 +196,25 @@ fn changes(prompt: &Prompt<'_>, since: u32, from: u32) -> String {
     }
 
     let diff = render::diff(&DiffView {
-        review: prompt.id.to_string(),
+        review: scope.id.to_string(),
         from,
         to,
         files,
     });
 
-    format!(
-        "\n## Changes since pass {since} was sent\n\nThis includes your own edits from that \
-         pass.\n\n```diff\n{diff}```\n"
-    )
+    format!("\n## {heading}\n\n{note}\n\n```diff\n{diff}```\n")
 }
 
-/// How far the reviewer has read each file they said so of, as the pass's
+/// How far the reviewer has read each file they said so of, as the scope's
 /// version holds it; nothing when they said so of none.
-fn read_so_far(prompt: &Prompt<'_>) -> String {
-    let (review, shown) = (prompt.review, prompt.pass.version);
+fn read_so_far(scope: &Scope<'_>) -> String {
+    let (review, shown) = (scope.review, scope.version);
     let files: String = review
         .progress
         .read_until
         .iter()
         .filter_map(|(path, found)| {
-            let line = view::read_until(review, path, found, shown, prompt.texts)
+            let line = view::read_until(review, path, found, shown, scope.texts)
                 .projected?
                 .range?;
 
@@ -198,16 +232,16 @@ fn read_so_far(prompt: &Prompt<'_>) -> String {
     )
 }
 
-/// The passages the reviewer approved that stand unchanged in the pass's
+/// The passages the reviewer approved that stand unchanged in the scope's
 /// version; nothing when there are none.
-fn approved(prompt: &Prompt<'_>) -> String {
-    let (review, shown) = (prompt.review, prompt.pass.version);
+fn approved(scope: &Scope<'_>) -> String {
+    let (review, shown) = (scope.review, scope.version);
     let passages: String = review
         .progress
         .approvals
         .iter()
         .filter_map(|found| {
-            let view = view::approval(review, found, shown, prompt.texts);
+            let view = view::approval(review, found, shown, scope.texts);
             view.anchor.projected.as_ref()?;
             let opening = render::opening(view.excerpt.as_deref().unwrap_or_default());
 
@@ -234,36 +268,288 @@ fn comment(prompt: &Prompt<'_>, found: &Comment) -> String {
     let shown = prompt.pass.version;
     let view = view::comment(prompt.id, prompt.review, found, shown, prompt.texts);
 
-    let mut out = format!("\n### {}\n", heading(&view, shown));
+    let mut out = format!("\n### {}\n", heading(&view, shown, false));
     out.push_str(&render::excerpt(&view));
 
-    let (body, replies) = found.unanswered();
+    let (body, unanswered) = found.unanswered();
     if body && !view.body.is_empty() {
         out.push_str(&format!("\n{}\n", view.body));
     }
+    // The reviewer's reply after a delegate's comment or reply is their note on
+    // it.
+    let mut noting = found.proposal.is_some();
+    // The same replies as `view` carries them, which name a delegate's profile,
+    // without a note on an answer reopening set aside.
+    let since = found.replies.len().saturating_sub(unanswered.len());
+    let replies = view
+        .replies
+        .iter()
+        .enumerate()
+        .skip(since)
+        .filter(|(index, _)| !found.set_aside(*index))
+        .map(|(_, reply)| reply);
     for reply in replies {
-        out.push_str(&format!("\n#### Reply\n\n{}\n", reply.body));
+        let label = match &reply.proposal {
+            Some(proposal) => {
+                noting = true;
+                format!("Reply {}", by_delegate(proposal))
+            }
+            None if noting && reply.role == Role::Reviewer => "The reviewer's note".to_owned(),
+            None => {
+                noting = false;
+                "Reply".to_owned()
+            }
+        };
+        out.push_str(&format!("\n#### {label}\n\n{}\n", reply.body));
     }
 
     out
 }
 
-/// A comment's heading: `R-1h4k2m9#2 at docs/a.md:60-64, suggestion`.
-fn heading(view: &CommentView, shown: u32) -> String {
+/// What a delegated review's message is made of.
+pub(crate) struct DelegationPrompt<'a> {
+    pub id: ReviewId,
+    pub review: &'a Review,
+    pub delegation: &'a Delegation,
+
+    /// The latest earlier run in the same conversation, which a later run's
+    /// message reports on; `None` for the conversation's first run.
+    pub previous: Option<&'a Delegation>,
+
+    /// Every blob [`delegation_blobs`] names.
+    pub texts: &'a Texts,
+}
+
+impl DelegationPrompt<'_> {
+    fn scope(&self) -> Scope<'_> {
+        Scope {
+            id: self.id,
+            review: self.review,
+            version: self.delegation.version,
+            texts: self.texts,
+        }
+    }
+}
+
+/// The blobs [`delegation_message`] reads for `delegation` of `review`,
+/// reporting on `previous`.
+pub(crate) fn delegation_blobs<'a>(
+    review: &'a Review,
+    delegation: &Delegation,
+    previous: Option<&Delegation>,
+) -> BTreeSet<&'a str> {
+    let shown = delegation.version;
+    let versions = [Some(shown), previous.map(|found| found.version)];
+    let files = versions.into_iter().flatten().flat_map(|version| {
+        review
+            .paths
+            .iter()
+            .filter_map(move |path| review.blob(version, path))
+    });
+    let comments = review
+        .comments
+        .iter()
+        .flat_map(|comment| view::blobs_of(review, comment, shown));
+
+    files
+        .chain(comments)
+        .chain(view::progress_blobs(review, shown))
+        .collect()
+}
+
+/// The message `prompt` describes.
+pub(crate) fn delegation_message(prompt: &DelegationPrompt<'_>) -> String {
+    let scope = prompt.scope();
+    let delegation = prompt.delegation;
+    let mut out = format!(
+        "# Review {}, delegated review {} ({})\n",
+        prompt.id, delegation.number, delegation.profile
+    );
+    if let Some(message) = &delegation.message {
+        out.push_str(&format!("\n{message}\n"));
+    }
+
+    match prompt.previous {
+        None => out.push_str(&files(&scope)),
+        Some(previous) => {
+            out.push_str(&changes(
+                &scope,
+                previous.version,
+                &format!("Changes since delegated review {}", previous.number),
+                "The reviewer or the assistant changed the files since you last read them.",
+            ));
+            out.push_str(&fates(prompt));
+        }
+    }
+    out.push_str(&read_so_far(&scope));
+    out.push_str(&approved(&scope));
+    out.push_str(&threads(prompt));
+
+    out
+}
+
+/// What became of the proposals of the earlier runs in the delegate's
+/// conversation: waiting, endorsed, dismissed (shared or not), sent, or
+/// resolved, and the replies sent into a thread; the reviewer's notes are in
+/// the threads after.
+fn fates(prompt: &DelegationPrompt<'_>) -> String {
+    let review = prompt.review;
+    let conversation = prompt.delegation.conversation.as_deref();
+    let mut lines = String::new();
+    for earlier in review
+        .delegations
+        .list
+        .iter()
+        .filter(|found| found.number < prompt.delegation.number)
+        .filter(|found| found.conversation.as_deref() == conversation)
+    {
+        for comment in &review.comments {
+            let Some(proposal) = &comment.proposal else {
+                continue;
+            };
+            if proposal.delegation != earlier.number {
+                continue;
+            }
+            let dismissed = proposal.dismissed_at.is_some();
+            let fate = match comment.status() {
+                Status::Proposed => "still waiting for the reviewer",
+                Status::Dismissed => "dismissed by the reviewer",
+                Status::Draft if dismissed => {
+                    "dismissed by the reviewer, who asks the assistant's view on it"
+                }
+                Status::Draft => "endorsed by the reviewer, for the next pass",
+                Status::Open if dismissed => {
+                    "dismissed by the reviewer, and sent to the assistant for its view"
+                }
+                Status::Open => "endorsed by the reviewer, and sent to the assistant",
+                Status::Resolved => "sent to the assistant, and resolved",
+            };
+            lines.push_str(&format!("- {}#{}: {fate}\n", prompt.id, comment.number));
+        }
+        for comment in &review.comments {
+            for proposed in comment
+                .replies
+                .iter()
+                .filter_map(|reply| reply.proposed.as_ref())
+                .filter(|proposed| proposed.proposal.delegation == earlier.number)
+            {
+                lines.push_str(&format!(
+                    "- {id}#{}: sent to the assistant as a reply in {id}#{}\n",
+                    proposed.number,
+                    comment.number,
+                    id = prompt.id
+                ));
+            }
+        }
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+
+    format!(
+        "\n## Your earlier proposals\n\nThe reviewer answered your earlier proposals; their notes \
+         are in the threads below. Don't re-propose a dismissed finding unless the text changed \
+         in a way that makes it valid.\n\n{lines}"
+    )
+}
+
+/// Every comment the review holds and its whole thread, as they read now in the
+/// delegated review's version: the delegate's own earlier proposals too, with
+/// the reviewer's edits and the assistant's replies to them.
+///
+/// Sent whole on every run, while the files are sent as what changed: a thread
+/// changes in place, as an edit to a draft or a reply does, which a list of
+/// what is new since the last run would miss.
+fn threads(prompt: &DelegationPrompt<'_>) -> String {
+    let out: String = prompt
+        .review
+        .comments
+        .iter()
+        .map(|comment| thread(prompt, comment))
+        .collect();
+    if out.is_empty() {
+        return String::new();
+    }
+
+    format!(
+        "\n## Comments\n\nExisting comments in the review, including your earlier proposals. \
+         Don't duplicate an existing comment.\n{out}"
+    )
+}
+
+/// One comment and its whole thread, as the delegated review's version holds
+/// it.
+fn thread(prompt: &DelegationPrompt<'_>, comment: &Comment) -> String {
+    let shown = prompt.delegation.version;
+    let view = view::comment(prompt.id, prompt.review, comment, shown, prompt.texts);
+
+    let mut out = format!("\n### {}\n", heading(&view, shown, true));
+    out.push_str(&render::excerpt(&view));
+    if !view.body.is_empty() {
+        out.push_str(&format!("\n{}\n", view.body));
+    }
+    for reply in view.replies.iter().chain(&view.draft_reply) {
+        let verdict = reply
+            .verdict
+            .map_or_else(String::new, |verdict| format!(", {verdict}"));
+        let from = match (&reply.proposal, reply.role) {
+            (Some(proposal), _) => by_delegate(proposal),
+            (None, Role::Reviewer) => "from the reviewer".to_owned(),
+            (None, Role::Assistant) => "from the assistant".to_owned(),
+        };
+        out.push_str(&format!("\n#### Reply {from}{verdict}\n\n{}\n", reply.body));
+    }
+
+    out
+}
+
+/// A comment's heading: `R-1h4k2m9#2 at docs/a.md:60-64, suggestion`, with its
+/// status after the place when `status` says so: `R-1h4k2m9#2 at
+/// docs/a.md:60-64, draft, suggestion`.
+fn heading(view: &CommentView, shown: u32, status: bool) -> String {
     let on = if view.anchor.range.is_some() {
         "at"
     } else {
         "on"
     };
     let mut heading = format!("{} {on} {}", view.id, render::place(&view.anchor, shown));
+    if status {
+        heading.push_str(&format!(", {}", view.status));
+    }
     if view.suggestion.is_some() {
         heading.push_str(", suggestion");
     }
     if view.role == Role::Assistant {
         heading.push_str(", opened by the assistant");
     }
+    if let Some(proposal) = &view.proposal {
+        heading.push_str(&format!(", {}", by_delegate(proposal)));
+    }
+    if let Some(thread) = view.reply_to {
+        // `view.id` is `R-1h4k2m9#9`, and the thread is in the same review.
+        let review = view
+            .id
+            .rsplit_once('#')
+            .map_or(view.id.as_str(), |(review, _)| review);
+        heading.push_str(&format!(", a reply in {review}#{thread}"));
+    }
 
     heading
+}
+
+/// Who wrote a delegate's comment or reply, and how the reviewer answered it:
+/// `by rfd's delegated review, endorsed by the reviewer`.
+fn by_delegate(proposal: &ProposalView) -> String {
+    let answer = match (proposal.endorsed_at, proposal.dismissed_at, proposal.shared) {
+        (Some(_), _, _) => "endorsed by the reviewer",
+        (None, Some(_), true) => {
+            "dismissed by the reviewer, who asks for your view on the dismissal"
+        }
+        (None, Some(_), false) => "dismissed by the reviewer",
+        (None, None, _) => "waiting for the reviewer",
+    };
+
+    format!("by {}'s delegated review, {answer}", proposal.profile)
 }
 
 #[cfg(test)]

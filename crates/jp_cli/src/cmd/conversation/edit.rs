@@ -7,6 +7,10 @@ use clap::{
     builder::{BoolValueParser, NonEmptyStringValueParser, TypedValueParser},
 };
 use crossterm::style::Stylize as _;
+#[expect(
+    clippy::disallowed_types,
+    reason = "T-21aem2e: not yet opened through jp_inquire"
+)]
 use inquire::Confirm;
 use jp_config::PartialAppConfig;
 use jp_conversation::ConversationId;
@@ -384,12 +388,16 @@ impl Edit {
                 format!("The edited file could not be loaded back:\n\n{error}\n").red()
             );
 
-            if ctx.term.interactive
+            #[expect(
+                clippy::disallowed_types,
+                reason = "T-21aem2e: not yet opened through jp_inquire"
+            )]
+            let reopen = ctx.term.interactive
                 && Confirm::new("Re-open the editor to fix it?")
                     .with_default(true)
                     .prompt()
-                    .unwrap_or(false)
-            {
+                    .unwrap_or(false);
+            if reopen {
                 continue;
             }
 

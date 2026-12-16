@@ -141,7 +141,44 @@ fn a_withdrawal_may_name_its_draft() {
 #[test]
 fn a_stop_may_name_its_pass() {
     pinned(&StopRequest::default(), "{}");
-    pinned(&StopRequest { pass: Some(2) }, r#"{"pass":2}"#);
+    pinned(
+        &StopRequest {
+            pass: Some(2),
+            delegation: None,
+        },
+        r#"{"pass":2}"#,
+    );
+    pinned(
+        &StopRequest {
+            pass: None,
+            delegation: Some(1),
+        },
+        r#"{"delegation":1}"#,
+    );
+    pinned(
+        &DelegationRequest {
+            profile: Some("rfd".to_owned()),
+            message: None,
+        },
+        r#"{"profile":"rfd"}"#,
+    );
+    pinned(
+        &SettleRequest {
+            comments: vec![4, 5],
+            note: Some("Not now.".to_owned()),
+            share: true,
+        },
+        r#"{"comments":[4,5],"note":"Not now.","share":true}"#,
+    );
+    pinned(&SettleRequest::default(), "{}");
+    pinned(
+        &AnswerRequest {
+            note: Some("Out of scope.".to_owned()),
+            share: true,
+        },
+        r#"{"note":"Out of scope.","share":true}"#,
+    );
+    pinned(&AnswerRequest::default(), "{}");
 }
 
 #[test]

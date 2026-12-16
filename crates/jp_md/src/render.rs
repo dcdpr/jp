@@ -47,8 +47,8 @@ use syntect::highlighting::Theme;
 use crate::{
     display::{DisplayMode, Hyperlinks, Markup, spaced},
     format::HrStyle,
-    style::{MarkdownStyleSheet, Style},
-    table,
+    style::{Color, MarkdownStyleSheet, Style},
+    table::{self, TableLine},
     writer::TerminalWriter,
 };
 
@@ -88,6 +88,12 @@ pub struct RenderOptions<'a> {
 
     /// Default background color applied to all content.
     pub default_background: Option<&'a DefaultBackground>,
+
+    /// The terminal's own background color, when known.
+    ///
+    /// Content without a `default_background` is drawn on it, so this is the
+    /// color a table stripe outside a shaded region is a shade of.
+    pub terminal_background: Option<Color>,
 
     /// The characters every element is written with.
     pub markup: &'a Markup,
@@ -882,17 +888,37 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             .terminal_width
             .map(|width| width.saturating_sub(self.writer.prefix.width()));
 
-        let Some(rendered) = table::format_table(node, self.options, budget) else {
+        let Some(lines) = table::format_table(node, self.options, budget) else {
             return Ok(false);
         };
+
+        for line in &lines {
+            self.write_table_line(line)?;
+        }
+        self.writer.breaks.blankline();
+
+        Ok(false)
+    }
+
+    /// Write one line of a formatted table, followed by a line break.
+    fn write_table_line(&mut self, line: &TableLine) -> fmt::Result {
+        // A striped row's background goes on the writer's style stack, so the
+        // line opens on the stripe after its prefix (list indent, quote
+        // marker), and the attributes the writer tracks match the ones the row
+        // is drawn in.
+        if let Some(style) = &line.row_style {
+            self.writer.push_style(style)?;
+        }
 
         // The table carries its own escapes, which take no columns: they go
         // through the escape path so a fill to a fixed column counts only the
         // characters a row shows.
-        self.writer.write_with_escapes(&rendered)?;
-        self.writer.breaks.blankline();
+        self.writer.write_with_escapes(&line.text)?;
 
-        Ok(false)
+        if line.row_style.is_some() {
+            self.writer.pop_style()?;
+        }
+        self.writer.output("\n", false)
     }
 
     /// Format a table cell: a cell of the header row takes the header style.

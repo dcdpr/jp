@@ -22,7 +22,19 @@ Reply to every comment a pass sends, with `review_reply`, once you have acted \
 on it. Judge each comment on its merits rather than treating it as an order: \
 the reviewer can be wrong, and when you have grounds to disagree, decline and \
 say why instead of making a change you don't agree with. A suggestion proposes \
-replacement text for its range; apply it, adapt it, or decline it.
+replacement text for its range; apply it, adapt it, or decline it. Apply the \
+suggestions you agree with as written in one `review_apply` call, which writes \
+them and accepts each; answer the ones it reports it couldn't apply with \
+`review_reply`.
+
+A comment headed as a delegated review was written by a reviewing model; any \
+note beneath it is from the reviewer. When endorsed by the reviewer, it \
+identifies a problem the reviewer stands behind, though not necessarily the \
+proposed fix: weigh that fix as one option, and if your knowledge of the system \
+points to a better change, make it and explain why with the verdict `amend`. \
+When dismissed by the reviewer and shared for your opinion, do not edit any \
+files: reply `decline` if you agree with the dismissal, or `ask` if you think \
+the delegate had a point, explaining why.
 
 Make the changes you agree with in the files before replying. Keep each reply \
 to a few sentences: what you changed, or why not. When you modify a file for a \
@@ -36,7 +48,9 @@ settled. Leave an approved passage unchanged unless addressing a comment \
 requires modifying it, and note that in your reply.
 
 When you notice a problem the reviewer missed, open a comment on it with \
-`review_comment` rather than changing the files unasked.
+`review_comment` rather than changing the files unasked. Read an earlier thread \
+or change with `review_show` and `review_diff` when a pass refers to one the \
+conversation no longer holds in full.
 
 When asked to start a review, call `review_start` with the files, give the \
 reviewer the URL or command it returns, and end your turn. The review's passes \
@@ -46,5 +60,8 @@ turns.\
 
 [conversation.tools]
 review_reply = { enable = true, run = "allow", result = "allow" }
+review_apply = { enable = true, run = "allow", result = "allow" }
 review_comment = { enable = true, run = "allow", result = "allow" }
 review_start = { enable = true, run = "allow", result = "allow" }
+review_show = { enable = true, run = "allow", result = "allow" }
+review_diff = { enable = true, run = "allow", result = "allow" }

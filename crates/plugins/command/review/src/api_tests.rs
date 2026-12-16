@@ -307,7 +307,8 @@ fn the_working_tree_is_not_recorded_while_a_pass_runs() {
     assert_eq!(
         record(&workspace.context(), id),
         Err(ApiError::conflict(format!(
-            "A pass of {id} is running; wait for it to end, or stop it where it runs."
+            "A pass or delegated review of {id} is running; wait for it to end, or stop it where \
+             it runs."
         )))
     );
     drop(pass);
@@ -319,13 +320,16 @@ fn the_running_pass_says_whether_this_server_runs_it() {
     let id = started(&workspace);
     let _pass = send(&workspace, id);
 
-    let here = body(&detail(&workspace, id, &DetailQuery::default(), Some(1)).unwrap());
+    let here = body(&detail(&workspace, id, &DetailQuery::default(), Some(Run::Pass(1))).unwrap());
     let elsewhere = body(&detail(&workspace, id, &DetailQuery::default(), None).unwrap());
 
-    assert_eq!(here["running"], json!({ "number": 1, "stoppable": true }));
+    assert_eq!(
+        here["running"],
+        json!({ "kind": "pass", "number": 1, "stoppable": true })
+    );
     assert_eq!(
         elsewhere["running"],
-        json!({ "number": 1, "stoppable": false })
+        json!({ "kind": "pass", "number": 1, "stoppable": false })
     );
 }
 
@@ -1031,6 +1035,7 @@ fn a_reply_carries_where_its_change_was_made() {
                         version: 2,
                         target: Target::Range("docs/a.md".to_owned(), "5:5-5:11".parse().unwrap()),
                     }),
+                    proposed: None,
                 })
                 .map_err(|refusal| refusal.message(id))
         })

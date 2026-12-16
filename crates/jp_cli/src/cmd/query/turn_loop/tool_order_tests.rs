@@ -691,6 +691,7 @@ impl<'a> Scenario<'a> {
             PendingStreamTrim::default(),
             self.router.turn_interrupt(),
             TurnInterrupts::none(),
+            ReplyDraft::none(),
         )
         .await;
 

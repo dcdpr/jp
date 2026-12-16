@@ -153,6 +153,38 @@ fn display_is_assigned_per_element_from_the_command_line() {
 }
 
 #[test]
+fn table_stripes_are_assigned_from_the_command_line_and_read_from_toml() {
+    let elements = assigned(&[
+        ("table.stripe", "always"),
+        ("table.stripe_bg", "inherit"),
+        ("table.stripe_border.fg", "cyan"),
+    ]);
+
+    assert_eq!(elements.table.stripe, Some(TableStripe::Always));
+    assert_eq!(elements.table.stripe_bg, Some(ElementColor::Inherit));
+    assert_eq!(
+        elements.table.stripe_border.fg,
+        Some(Color::Ansi256(6).into())
+    );
+    assert!(!accepts("table.stripe", "sometimes"));
+
+    let parsed: PartialAppConfig = toml::from_str(
+        r#"
+        [style.markdown.elements.table]
+        stripe = "off"
+        stripe_bg = 236
+        stripe_border = { intensity = "normal" }
+        "#,
+    )
+    .unwrap();
+    let table = &parsed.style.markdown.elements.table;
+
+    assert_eq!(table.stripe, Some(TableStripe::Off));
+    assert_eq!(table.stripe_bg, Some(Color::Ansi256(236).into()));
+    assert_eq!(table.stripe_border.intensity, Some(Intensity::Normal));
+}
+
+#[test]
 fn link_hyperlinks_are_assigned_from_the_command_line_and_read_from_toml() {
     assert_eq!(
         assigned(&[("link.hyperlink", "osc8-safe")]).link.hyperlink,

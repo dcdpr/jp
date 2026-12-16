@@ -1,0 +1,47 @@
+# Disabled outside a review pass; enabled by `review.toml`.
+[conversation.tools.review_apply]
+source = "plugin.command.review.apply"
+enable = false
+summary = "Apply suggestions from a review as written, and accept them."
+description = """
+Apply the replacement text of one or more suggestions in a review pass to the
+files in a single call, and reply `accept` to each, pointing at the new text.
+Use this for suggestions you agree with as written; edit the files yourself and
+reply with `review_reply` for suggestions you want to word differently.
+
+Each suggestion applies only if its target text is unchanged since the reviewer
+wrote it. If a suggestion cannot be applied (its target text changed, it
+overlaps an earlier suggestion, or it is not waiting for your reply), it is
+reported with the reason while the remaining suggestions still apply. Answer
+unapplied suggestions with `review_reply`.
+"""
+
+examples = """
+Apply three suggestions as written:
+```json
+{"comments": ["R-1h4k2m9#2", "R-1h4k2m9#5", "R-1h4k2m9#6"]}
+```
+
+Apply one, with a reply of your own:
+```json
+{"comments": ["R-1h4k2m9#2"], "body": "Applied; the old name is gone everywhere."}
+```
+"""
+
+[conversation.tools.review_apply.style]
+parameters = "function_call"
+inline_results = "full"
+results_file_link = "off"
+
+[conversation.tools.review_apply.parameters.comments]
+type = "array"
+required = true
+summary = "The suggestions to apply, as the pass message names them (`R-1h4k2m9#2`)."
+
+[conversation.tools.review_apply.parameters.comments.items]
+type = "string"
+
+[conversation.tools.review_apply.parameters.body]
+type = "string"
+required = false
+summary = "The reply each applied suggestion gets; `Applied as suggested.` when omitted."
