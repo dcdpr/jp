@@ -152,16 +152,17 @@ fn key_summary(key: &str, facet: &Facet, item: &str, filter: bool) -> Option<Str
 /// What `key` takes: no value, its `values_hint`, its [`ValueType`], any value,
 /// or its values listed, with retired ones for a `filter`.
 ///
-/// `None` for a key listing no value to offer.
+/// `None` for a key listing no value to offer, even when it has a
+/// `values_hint`.
 fn values_in_words(key: &str, facet: &Facet, filter: bool) -> Option<String> {
     if facet.is_bare() {
         return Some(format!("no value, written as `{key}`"));
     }
-    if let Some(hint) = facet.values_hint() {
-        return Some(hint.to_owned());
-    }
     if facet.is_open() {
-        let kind = facet.value_type().map_or("any value", ValueType::describe);
+        let kind = facet
+            .values_hint()
+            .or_else(|| facet.value_type().map(ValueType::describe))
+            .unwrap_or("any value");
         return Some(kind.to_owned());
     }
 
@@ -170,8 +171,15 @@ fn values_in_words(key: &str, facet: &Facet, filter: bool) -> Option<String> {
         values.extend(facet.retired());
         values.sort_unstable();
     }
+    if values.is_empty() {
+        return None;
+    }
 
-    (!values.is_empty()).then(|| values.join(", "))
+    Some(
+        facet
+            .values_hint()
+            .map_or_else(|| values.join(", "), ToOwned::to_owned),
+    )
 }
 
 /// What one key asks of an `item`: how many of its values the item carries, and

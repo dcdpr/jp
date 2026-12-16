@@ -2225,6 +2225,36 @@ fn list_narrows_to_tickets_carrying_every_label() {
     );
 }
 
+/// A filter naming a label the board doesn't define finds nothing, and the
+/// empty listing says which label it was and what the key takes, so the
+/// assistant doesn't read the silence as there being no such tickets.
+/// A known label that matches nothing, retired or not, is no mistake and gets
+/// no note.
+#[test]
+fn an_empty_listing_names_the_labels_the_board_doesnt_define() {
+    let dir = Utf8TempDir::new().unwrap();
+    write_labelled(&dir, "T-02wt0k1", "Labelled", DATE, &["client=cli"]);
+
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(
+            &dir,
+            "list",
+            json!({ "labels": ["package=jp_nope", "CLIENT=CLI", "team"] }),
+        )),
+        "No tickets match.\n`package=jp_nope` is not a label on this board: `package` takes \
+         jp_cli, jp_config, jp_legacy.\n`team` is not a label key on this board, which has \
+         client, package.\n"
+    );
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(
+            &dir,
+            "list",
+            json!({ "labels": ["package=jp_legacy"] }),
+        )),
+        "No tickets match.\n"
+    );
+}
+
 /// Adding what a ticket carries changes nothing, so a retried call lands the
 /// same way twice; a bare key in `remove_labels` takes every label under it.
 #[test]
