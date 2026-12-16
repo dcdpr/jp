@@ -80,6 +80,7 @@ fn reply(role: Role, verdict: Option<Verdict>, body: &str) -> Reply {
         verdict,
         pass: None,
         change: None,
+        proposed: None,
     }
 }
 

@@ -1,0 +1,56 @@
+# Disabled by default; enabled by `review.toml` and `delegate.toml`.
+[conversation.tools.review_diff]
+source = "plugin.command.review.diff"
+enable = false
+summary = "Read what changed in a review's files between versions."
+description = """
+Read the unified diff of a review's files between two versions, or across one
+pass (from the version the pass was sent against to the version recorded when
+it ended). Omit `to` for the latest version, and omit `from` for the version
+before `to`. Pass `path` to diff a single file.
+
+Available to the review's pass conversation and its delegated review
+conversations.
+"""
+
+examples = """
+What the last version changed:
+```json
+{"review": "R-1h4k2m9"}
+```
+
+What pass 2 changed in one file:
+```json
+{"review": "R-1h4k2m9", "pass": 2, "path": "docs/a.md"}
+```
+"""
+
+[conversation.tools.review_diff.style]
+parameters = "function_call"
+inline_results = "off"
+results_file_link = "off"
+
+[conversation.tools.review_diff.parameters.review]
+type = "string"
+required = true
+summary = "Review ID (e.g. `R-1h4k2m9`)."
+
+[conversation.tools.review_diff.parameters.from]
+type = "integer"
+required = false
+summary = "Version to compare from; defaults to the version before `to`."
+
+[conversation.tools.review_diff.parameters.to]
+type = "integer"
+required = false
+summary = "Version to compare to; defaults to the latest version."
+
+[conversation.tools.review_diff.parameters.pass]
+type = "integer"
+required = false
+summary = "Pass number whose changes to diff, instead of `from` and `to`."
+
+[conversation.tools.review_diff.parameters.path]
+type = "string"
+required = false
+summary = "Single tracked file path; defaults to all tracked files."

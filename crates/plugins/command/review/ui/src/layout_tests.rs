@@ -41,7 +41,53 @@ fn comment_with(
         replies: vec![],
         draft_reply: None,
         resolved_at: None,
+        proposal: None,
+        reply_to: None,
     }
+}
+
+/// A proposal is drawn in a highlight of its own, and a delegated review's
+/// composer sits under the top bar's buttons, as a pass's does.
+#[test]
+fn a_proposal_has_its_own_highlight() {
+    let comments = [comment_with(
+        Status::Proposed,
+        Some("a.md"),
+        Some("1"),
+        Some([0, 3]),
+    )];
+    let delegate = Kind::Delegate {
+        profile: "rfd".to_owned(),
+        label: "RFD review".to_owned(),
+    };
+
+    assert_eq!(highlights(&comments, "a.md", false), [(PROPOSED, [0, 3])]);
+    assert_eq!(site(&delegate, false, true), Site::Send);
+    assert_eq!(site(&delegate, false, false), Site::Sheet);
+}
+
+/// Keeping or discarding them all acts on the proposals the page lists: those
+/// on the file shown or the review, and no other file's.
+#[test]
+fn settling_them_all_names_the_proposals_listed() {
+    let comments = [
+        numbered(
+            1,
+            comment_with(Status::Proposed, Some("a.md"), Some("2"), Some([4, 6])),
+        ),
+        numbered(
+            2,
+            comment_with(Status::Draft, Some("a.md"), Some("1"), Some([0, 3])),
+        ),
+        numbered(3, comment_with(Status::Proposed, None, None, None)),
+        numbered(
+            4,
+            comment_with(Status::Proposed, Some("b.md"), Some("1"), Some([0, 1])),
+        ),
+    ];
+
+    assert_eq!(proposals(&comments, "a.md"), [3, 1]);
+    assert_eq!(proposals(&comments, "b.md"), [3, 4]);
 }
 
 /// `comment`, numbered `number` in its review.
@@ -196,6 +242,7 @@ fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
             },
             excerpt: Some("word".to_owned()),
         }),
+        proposal: None,
     });
 
     comment

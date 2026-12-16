@@ -1,10 +1,9 @@
-use std::{io, sync::Arc};
+use std::sync::Arc;
 
 use assert_matches::assert_matches;
 use camino::{Utf8Path, Utf8PathBuf};
 use camino_tempfile::Utf8TempDir;
 use indexmap::IndexMap;
-use inquire::InquireError;
 use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
@@ -18,7 +17,7 @@ use jp_conversation::{
     Conversation, ConversationEvent, ConversationId,
     event::{ChatRequest, ChatResponse},
 };
-use jp_inquire::{InlineOption, ReplyEditMode, ReplyOutcome, prompt::MockPromptBackend};
+use jp_inquire::prompt::MockPromptBackend;
 use jp_printer::{OutputFormat, Printer, SharedBuffer};
 use jp_storage::{
     backend::{ConversationFilter, FsStorageBackend, LoadBackend},
@@ -50,7 +49,7 @@ use crate::{
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
-use test_support::{parse_query, parsed_query, query_from};
+use test_support::{InterruptedPrompts, parse_query, parsed_query, query_from};
 
 fn make_partial_with_tools() -> PartialAppConfig {
     let mut partial = PartialAppConfig::default();
@@ -1499,51 +1498,6 @@ fn resolve_config_reads_an_unknown_no_tool_word_as_query_text() {
         panic!("parsed as a query");
     };
     assert_eq!(query.query, words(&["try", "again"]));
-}
-
-/// A prompt the user ends with Ctrl-C.
-struct InterruptedPrompts;
-
-impl PromptBackend for InterruptedPrompts {
-    fn inline_select(
-        &self,
-        _message: &str,
-        _options: Vec<InlineOption>,
-        _default: Option<char>,
-        _writer: &mut dyn io::Write,
-    ) -> std::result::Result<char, InquireError> {
-        Err(InquireError::OperationInterrupted)
-    }
-
-    fn inline_reply(
-        &self,
-        _message: &str,
-        _initial_text: &str,
-        _edit_mode: ReplyEditMode,
-        _editor_escape: bool,
-        _help: Option<&str>,
-        _output: Box<dyn io::Write + Send>,
-    ) -> std::result::Result<ReplyOutcome, InquireError> {
-        Err(InquireError::OperationInterrupted)
-    }
-
-    fn select(
-        &self,
-        _message: &str,
-        _options: Vec<String>,
-        _default: Option<usize>,
-        _writer: &mut dyn io::Write,
-    ) -> std::result::Result<usize, InquireError> {
-        Err(InquireError::OperationInterrupted)
-    }
-
-    fn password(
-        &self,
-        _message: &str,
-        _writer: &mut dyn io::Write,
-    ) -> std::result::Result<String, InquireError> {
-        Err(InquireError::OperationInterrupted)
-    }
 }
 
 // Ctrl-C at the question ends the run the way the shell would have, rather

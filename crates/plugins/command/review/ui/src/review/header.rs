@@ -1,6 +1,7 @@
 //! The review page's top bar: the review's title and the conversation its
-//! passes run in, the file and the version or changes shown, the pass running,
-//! and sending to the assistant.
+//! passes run in, the file and the version or changes shown, the pass or
+//! delegated review running, starting a delegated review, and sending to the
+//! assistant.
 //!
 //! Everything here is one row, on a phone too, where the title gives way and
 //! the labels shorten.
@@ -44,11 +45,13 @@ pub(super) fn top(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
         move || showing(page),
         move || running(page),
         move || comments(page),
-        // What the composer under the button is placed in.
-        div().class("relative shrink-0").child((
-            write::controls(page),
-            compose::at(page.compose(), site, Site::Send),
-        )),
+        // What the composer under the buttons is placed in.
+        div()
+            .class("relative flex shrink-0 items-center gap-2")
+            .child((
+                write::controls(page),
+                compose::at(page.compose(), site, Site::Send),
+            )),
     ))
 }
 
@@ -184,7 +187,7 @@ fn offered(review: &Detail, latest: u32) -> Vec<Choice> {
     versions.chain(passes).chain(compare).collect()
 }
 
-/// That a pass runs, and where.
+/// That a pass or a delegated review runs, and where.
 fn running(page: Page) -> Option<impl RenderHtml> {
     let running = page
         .status

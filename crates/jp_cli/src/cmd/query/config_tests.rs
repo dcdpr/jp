@@ -30,6 +30,7 @@ use crate::{
     Cli, KeyValueOrPath, Resolved,
     cmd::query::{
         PendingStreamTrim,
+        draft::ReplyDraft,
         interrupt::TurnInterrupts,
         tool::executor::{ExecutorSource, tests::test_support::TestExecutorSource},
         turn_loop,
@@ -173,6 +174,7 @@ async fn run_mock_turn(
         PendingStreamTrim::default(),
         router.turn_interrupt(),
         TurnInterrupts::none(),
+        ReplyDraft::none(),
     )
     .await
     .unwrap();

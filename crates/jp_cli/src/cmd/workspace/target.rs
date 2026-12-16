@@ -30,6 +30,10 @@ use std::{
 
 use camino::{Utf8Path, Utf8PathBuf, absolute_utf8};
 use crossterm::style::Stylize as _;
+#[expect(
+    clippy::disallowed_types,
+    reason = "T-21aem2e: not yet opened through jp_inquire"
+)]
 use inquire::Select;
 use jp_workspace::{
     Id, Workspace,
@@ -459,6 +463,10 @@ pub(crate) fn select_root(
             let message = format!("Select a checkout of workspace '{id}'");
             let labels: Vec<String> = roots.iter().map(|entry| entry.path.to_string()).collect();
             let mut writer = io::stderr();
+            #[expect(
+                clippy::disallowed_types,
+                reason = "T-21aem2e: not yet opened through jp_inquire"
+            )]
             let selected = Select::new(&message, labels).prompt_with_writer(&mut writer)?;
 
             Ok(SelectedRoot {
@@ -479,6 +487,10 @@ fn pick(message: &str, rows: Vec<WorkspaceRow>) -> Result<SelectedRoot> {
         .collect();
 
     let mut writer = io::stderr();
+    #[expect(
+        clippy::disallowed_types,
+        reason = "T-21aem2e: not yet opened through jp_inquire"
+    )]
     let selected = Select::new(message, labels.clone()).prompt_with_writer(&mut writer)?;
     let index = labels
         .iter()

@@ -152,4 +152,24 @@ And its `is_cfg_test` matches only a bare `test`, so a module declared
 `.config/jp/tools` carry `#[cfg(test)]` and `#[cfg(unix)]` as two attributes
 instead.
 
+-----
+
+- **From**: jp
+- **Date**: 2026-12-11T21:22:22Z
+
+Step 1 has its first entries: `.clippy.toml`'s `disallowed-types` lists
+`inquire`'s six prompt widgets (`Confirm`, `CustomType`, `MultiSelect`,
+`Password`, `Select`, `Text`), so a prompt is opened through `jp_inquire`.
+
+It follows the shape described above.
+`jp_inquire` opts back in with an inner `#![expect(clippy::disallowed_types)]`
+in `lib.rs`.
+The 19 uses in `jp_cli` that predate the list each carry an `#[expect]` naming
+T-21aem2e, on the statement that constructs the widget and on the four `use`
+items, so an expectation left behind once a site is moved fails the lint too.
+
+One thing the list cannot do: it names types, so it would not see `inquire`'s
+`prompt_*` one-liner functions.
+Those sit behind the `one-liners` feature, which the workspace does not enable.
+
 [rust-clippy#11024]: https://github.com/rust-lang/rust-clippy/issues/11024

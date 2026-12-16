@@ -9,16 +9,23 @@
 //!
 //! Both are sticky: a prompt opened after a close request returns immediately
 //! without rendering.
+//! [`InlineReply`] returns [`ReplyOutcome::Cancelled`], and prompts rendered by
+//! `inquire` ([`InlineSelect`], [`PromptBackend::select`], and
+//! [`PromptBackend::password`]) return [`InquireError::OperationInterrupted`].
 //!
-//! [`InlineReply`] supports programmatic closing.
-//! Prompts rendered by the `inquire` crate ([`InlineSelect`],
-//! [`PromptBackend::select`], and [`PromptBackend::password`]) block in a
-//! synchronous key read and cannot be closed until the user presses a key.
+//! A prompt that is open when the request arrives returns the same value.
+//! [`InlineReply`] keeps the rows it drew and moves the cursor below them.
+//! An `inquire`-backed prompt erases its rows; its key reader polls
+//! [`close_requested`] between key reads, so it returns within `inquire`'s poll
+//! interval.
+//! `inquire` registers that check process-wide, so it also applies to prompts
+//! constructed outside this crate.
 //!
 //! [`InlineReply`]: crate::InlineReply
 //! [`InlineSelect`]: crate::InlineSelect
 //! [`PromptBackend::password`]: crate::prompt::PromptBackend::password
 //! [`PromptBackend::select`]: crate::prompt::PromptBackend::select
+//! [`ReplyOutcome::Cancelled`]: crate::ReplyOutcome::Cancelled
 
 use std::{
     cell::RefCell,
@@ -28,6 +35,8 @@ use std::{
     },
     time::Duration,
 };
+
+use inquire::InquireError;
 
 /// Polling interval for checking whether a prompt has been asked to close.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -57,6 +66,7 @@ impl PromptCloser {
     /// closer.
     pub fn close(&self) {
         self.0.store(true, Ordering::Release);
+        watch_open_prompts();
     }
 
     /// Return `true` if [`Self::close`] has been called.
@@ -77,18 +87,42 @@ pub fn closing_on<T>(closer: &PromptCloser, prompts: impl FnOnce() -> T) -> T {
 /// Close all open and future prompts in the process.
 pub fn close_all() {
     ALL_CLOSED.store(true, Ordering::Release);
+    watch_open_prompts();
+}
+
+/// Register [`close_requested`] as `inquire`'s process-wide interrupt check.
+///
+/// `inquire` invokes the check on the prompt's own thread while polling for
+/// keys, so [`close_requested`] reads that thread's [`PromptCloser`].
+/// Subsequent calls are no-ops.
+fn watch_open_prompts() {
+    inquire::set_interrupt_check(close_requested);
 }
 
 /// Return `true` if the current thread's prompt scope or [`close_all`] has
 /// requested a close.
 ///
-/// Polled by [`InlineReply`] and custom [`PromptBackend`] implementations.
+/// Polled by [`InlineReply`], by `inquire`'s key reader, and by custom
+/// [`PromptBackend`] implementations.
 ///
 /// [`InlineReply`]: crate::InlineReply
 /// [`PromptBackend`]: crate::prompt::PromptBackend
 #[must_use]
 pub fn close_requested() -> bool {
     CloseWatch::current().requested()
+}
+
+/// Fail with [`InquireError::OperationInterrupted`] if a close has been
+/// requested for prompts on the current thread.
+///
+/// Call before rendering an `inquire`-backed prompt so a prompt opened after a
+/// close request writes nothing to the terminal.
+pub(crate) fn ensure_open() -> Result<(), InquireError> {
+    if close_requested() {
+        return Err(InquireError::OperationInterrupted);
+    }
+
+    Ok(())
 }
 
 /// Snapshot of the current thread's [`PromptCloser`] that can be polled from

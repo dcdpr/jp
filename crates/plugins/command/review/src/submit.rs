@@ -106,15 +106,62 @@ pub(crate) fn submit(
     let (number, review) = start(ctx, request)?;
 
     let out = Out(Mutex::new(stdout));
-    let ending = converse(ctx, request, &review, number, stdin, &out);
+    let ending = match message(ctx, request.id, &review, number) {
+        Ok(content) => {
+            let conversation = review
+                .passes
+                .get(number)
+                .and_then(|pass| pass.conversation.clone());
+            let query = query(
+                ctx,
+                request,
+                &review,
+                conversation.as_deref(),
+                QUERY_ID.to_owned(),
+                content,
+            );
+            converse(ctx, request.id, Run::Pass(number), &query, stdin, &out)
+        }
+        Err(error) => Ending::failed(error),
+    };
     let review = finish(ctx, request.id, number, ending)?;
 
     report(ctx, request.id, &review, number)
 }
 
-/// Why a pass of the review `id` can't run: another process is running one.
+/// Why a pass or delegated review of the review `id` can't run: another process
+/// is running one.
 pub(crate) fn held(id: ReviewId) -> String {
-    format!("A pass of {id} is running; wait for it to end, or stop it where it runs.")
+    format!(
+        "A pass or delegated review of {id} is running; wait for it to end, or stop it where it \
+         runs."
+    )
+}
+
+/// A turn a review runs, by its number: a pass, or a delegated review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Run {
+    Pass(u32),
+    Delegation(u32),
+}
+
+impl Run {
+    /// What the run is called: `Pass 2`, or `Delegated review 1`.
+    pub(crate) fn name(self) -> String {
+        match self {
+            Self::Pass(number) => format!("Pass {number}"),
+            Self::Delegation(number) => format!("Delegated review {number}"),
+        }
+    }
+
+    /// Record that the run's turn runs in `conversation`, which the host
+    /// created for it.
+    pub(crate) fn created(self, review: &mut Review, conversation: &str) {
+        match self {
+            Self::Pass(number) => review.passes.created(number, conversation),
+            Self::Delegation(number) => review.delegations.created(number, conversation),
+        }
+    }
 }
 
 /// Record the working tree as a new version when it changed since the latest
@@ -133,6 +180,7 @@ pub(crate) fn start(ctx: &Context<'_>, request: &Request) -> Result<(u32, Review
             .writable()
             .map_err(|refusal| Failure::Refused(id, refusal))?;
         review.passes.interrupt(at);
+        review.delegations.interrupt(at);
         let version = snapshot::record(&ctx.root, review, blobs, at)?;
         let number = review
             .submit(NewPass {
@@ -149,44 +197,29 @@ pub(crate) fn start(ctx: &Context<'_>, request: &Request) -> Result<(u32, Review
     })
 }
 
-/// Ask the host to run the turn of pass `number`, and wait for it to end,
-/// printing what the assistant writes to the store meanwhile.
-fn converse<W: Write + Send>(
+/// Ask the host to run `query`, the turn of `run`, and wait for it to end,
+/// printing what the turn writes to the store meanwhile.
+pub(crate) fn converse<W: Write + Send>(
     ctx: &Context<'_>,
-    request: &Request,
-    review: &Review,
-    number: u32,
+    id: ReviewId,
+    run: Run,
+    query: &QueryRequest,
     stdin: &mut impl BufRead,
     out: &Out<'_, W>,
 ) -> Ending {
-    let content = match message(ctx, request.id, review, number) {
-        Ok(content) => content,
-        Err(error) => return Ending::failed(error),
-    };
-    let conversation = review
-        .passes
-        .get(number)
-        .and_then(|pass| pass.conversation.clone());
-    let query = query(
-        ctx,
-        request,
-        review,
-        conversation.as_deref(),
-        QUERY_ID.to_owned(),
-        content,
-    );
-    if let Err(error) = out.send(&PluginToHost::Query(query)) {
+    if let Err(error) = out.send(&PluginToHost::Query(query.clone())) {
         return Ending::lost(error);
     }
 
+    let conversation = (!query.new).then(|| query.conversation.clone());
     let text = !ctx.format.is_json();
     if let (true, Some(conversation)) = (text, &conversation) {
-        out.say(&format!("Pass {number} on {conversation}.\n"));
+        out.say(&format!("{} on {conversation}.\n", run.name()));
     }
     let turn = Turn {
         store: &ctx.store,
-        id: request.id,
-        number,
+        id,
+        run,
         conversation,
         text,
     };
@@ -196,13 +229,13 @@ fn converse<W: Write + Send>(
 
     let done = AtomicBool::new(false);
     thread::scope(|scope| {
-        let watcher = scope.spawn(|| watch(&ctx.store, request.id, number, out, &done));
+        let watcher = scope.spawn(|| watch(&ctx.store, id, run, out, &done));
         let ending = turn.wait(stdin, out);
 
         done.store(true, Ordering::Release);
         watcher.thread().unpark();
         let mut printed = watcher.join().unwrap_or_default();
-        printed.print_new(&ctx.store, request.id, number, out);
+        printed.print_new(&ctx.store, id, run, out);
 
         ending
     })
@@ -382,11 +415,11 @@ impl Ending {
     }
 }
 
-/// A pass's turn, as the main thread waits on the host for it to end.
+/// A run's turn, as the main thread waits on the host for it to end.
 struct Turn<'a> {
     store: &'a Store,
     id: ReviewId,
-    number: u32,
+    run: Run,
 
     /// The conversation the turn runs in, once it is known.
     conversation: Option<String>,
@@ -414,24 +447,24 @@ impl Turn<'_> {
         }
     }
 
-    /// Record the conversation the host created for the pass, which the
-    /// assistant's tool calls come from.
+    /// Record the conversation the host created for the run, which the model's
+    /// tool calls come from.
     fn created<W: Write>(&mut self, conversation: &str, out: &Out<'_, W>) {
         self.conversation = Some(conversation.to_owned());
-        let number = self.number;
+        let run = self.run;
         let recorded = self.store.update(self.id, |review, _| {
-            review.passes.created(number, conversation);
+            run.created(review, conversation);
             Ok::<_, String>(())
         });
 
         match recorded {
             Ok(()) if self.text => out.say(&format!(
-                "Pass {number} on a new conversation, {conversation}.\n"
+                "{} on a new conversation, {conversation}.\n",
+                run.name()
             )),
             Ok(()) => {}
             Err(error) => out.warn(&format!(
-                "{} couldn't record {conversation}, so the assistant's replies from it are \
-                 refused: {error}",
+                "{} couldn't record {conversation}, so the tool calls from it are refused: {error}",
                 self.id
             )),
         }
@@ -453,9 +486,12 @@ impl Turn<'_> {
 
 /// Where this plugin's messages go out to the host, shared by the thread
 /// waiting on the turn and the one watching the store.
-struct Out<'a, W>(Mutex<&'a mut W>);
+pub(crate) struct Out<'a, W>(Mutex<&'a mut W>);
 
-impl<W: Write> Out<'_, W> {
+impl<'a, W: Write> Out<'a, W> {
+    pub(crate) fn new(stdout: &'a mut W) -> Self {
+        Self(Mutex::new(stdout))
+    }
     fn send(&self, message: &PluginToHost) -> Result<(), String> {
         let mut stdout = self
             .0
@@ -484,46 +520,65 @@ impl<W: Write> Out<'_, W> {
     }
 }
 
-/// Print what the assistant writes during pass `number` as it lands in the
-/// store, until `done`.
+/// Print what the turn of `run` writes as it lands in the store, until `done`.
 fn watch<W: Write>(
     store: &Store,
     id: ReviewId,
-    number: u32,
+    run: Run,
     out: &Out<'_, W>,
     done: &AtomicBool,
 ) -> Printed {
     let mut printed = Printed::default();
     while !done.load(Ordering::Acquire) {
-        printed.print_new(store, id, number, out);
+        printed.print_new(store, id, run, out);
         thread::park_timeout(POLL);
     }
 
     printed
 }
 
-/// What `jp review submit` has printed of what the assistant wrote during its
-/// pass.
+/// What the command has printed of what its run's turn wrote.
 #[derive(Debug, Default)]
 struct Printed {
     /// Replies, by the comment they answer and their place among its replies.
     replies: HashSet<(u32, usize)>,
 
-    /// Comments the assistant opened, by number.
+    /// Comments the turn opened or proposed, by number.
     opened: HashSet<u32>,
 }
 
 impl Printed {
-    /// Print what the store holds of pass `number` that isn't printed yet.
-    fn print_new<W: Write>(&mut self, store: &Store, id: ReviewId, number: u32, out: &Out<'_, W>) {
+    /// Print what the store holds of `run` that isn't printed yet.
+    fn print_new<W: Write>(&mut self, store: &Store, id: ReviewId, run: Run, out: &Out<'_, W>) {
         // A read that fails leaves the lines to the next one.
         let Ok(review) = store.peek(id) else {
             return;
         };
 
-        for line in self.new_lines(&review, number) {
+        let lines = match run {
+            Run::Pass(number) => self.new_lines(&review, number),
+            Run::Delegation(number) => self.new_proposals(&review, number),
+        };
+        for line in lines {
             out.say(&line);
         }
+    }
+
+    /// The lines for the proposals delegated review `number` wrote that aren't
+    /// printed yet, which are then taken as printed.
+    fn new_proposals(&mut self, review: &Review, number: u32) -> Vec<String> {
+        review
+            .comments
+            .iter()
+            .filter(|comment| {
+                comment
+                    .proposal
+                    .as_ref()
+                    .is_some_and(|proposal| proposal.delegation == number)
+            })
+            .filter(|comment| self.opened.insert(comment.number))
+            .map(render::proposed_line)
+            .collect()
     }
 
     /// The lines for what the assistant wrote during pass `number` that aren't

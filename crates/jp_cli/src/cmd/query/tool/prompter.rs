@@ -55,8 +55,45 @@ enum EditResult {
     /// User emptied the content (signals fallback to Ask).
     Emptied,
 
-    /// User cancelled the edit (`Ctrl+C`).
+    /// User cancelled the edit (`Esc` or `Ctrl+C`).
     Cancelled,
+}
+
+/// Outcome of editing a tool result before delivery.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ResultEdit {
+    /// The user submitted non-empty text.
+    Edited(String),
+
+    /// The user submitted an empty buffer; the tool's own result stands.
+    Emptied,
+
+    /// The user cancelled the edit (`Esc` or `Ctrl+C`).
+    Cancelled,
+}
+
+/// User selection from the tool result delivery prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultChoice {
+    /// Deliver the tool's result.
+    Deliver,
+
+    /// Do not deliver the result.
+    Skip,
+
+    /// Edit the result before delivering it.
+    Edit,
+}
+
+impl ResultChoice {
+    /// Key binding for this choice in the delivery prompt.
+    const fn key(self) -> char {
+        match self {
+            Self::Deliver => 'y',
+            Self::Skip => 'n',
+            Self::Edit => 'e',
+        }
+    }
 }
 
 /// Outcome of an inline edit (the reply widget plus the `Ctrl+X` editor
@@ -65,9 +102,12 @@ enum InlineEditResult {
     /// User pressed Enter; carries the buffer (possibly empty).
     Submitted(String),
 
-    /// User cancelled with `Ctrl+C`.
+    /// User cancelled with `Esc` or `Ctrl+C`.
     Cancelled,
 }
+
+/// Placeholder text pre-filled in the skip-reason prompt.
+const SKIP_REASON_PLACEHOLDER: &str = "_Provide reasoning for skipping tool execution_";
 
 /// Handles interactive prompts for tool execution.
 ///
@@ -207,12 +247,21 @@ impl ToolPrompter {
                     });
                 }
                 Ok('r') => {
-                    let reason =
-                        self.edit_text("_Provide reasoning for skipping tool execution_")?;
-                    return Ok(PermissionResult::Skip {
-                        reason,
-                        persist: false,
-                    });
+                    match self
+                        .inline_edit("Reason for skipping (optional)", SKIP_REASON_PLACEHOLDER)?
+                    {
+                        InlineEditResult::Submitted(content) => {
+                            return Ok(PermissionResult::Skip {
+                                reason: skip_reason(content, SKIP_REASON_PLACEHOLDER),
+                                persist: false,
+                            });
+                        }
+                        // Cancelling the skip-reason prompt returns to this
+                        // menu. If closed by `PromptCloser` or shutdown, the
+                        // next menu iteration fails without rendering and skips
+                        // the tool.
+                        InlineEditResult::Cancelled => {}
+                    }
                 }
                 Ok('p') => {
                     // Print raw JSON arguments
@@ -229,15 +278,9 @@ impl ToolPrompter {
                                 persist: false,
                             });
                         }
-                        EditResult::Emptied => {
-                            // Loop back to ask
-                        }
-                        EditResult::Cancelled => {
-                            return Ok(PermissionResult::Skip {
-                                reason: Some("Edit cancelled".to_string()),
-                                persist: false,
-                            });
-                        }
+                        // Emptying or cancelling the edit returns to this
+                        // menu, with the arguments as they were.
+                        EditResult::Emptied | EditResult::Cancelled => {}
                     }
                 }
                 Ok(_) | Err(_) => {
@@ -310,43 +353,19 @@ impl ToolPrompter {
         }
     }
 
-    /// Collect a free-text reason for skipping a tool.
-    ///
-    /// The buffer is seeded with `placeholder`.
-    /// Submitting it unchanged, an empty buffer, or a cancel all yield `None`
-    /// (skip with no reason).
-    fn edit_text(&self, placeholder: &str) -> Result<Option<String>, Error> {
-        match self.inline_edit("Reason for skipping (optional)", placeholder)? {
-            InlineEditResult::Cancelled => Ok(None),
-            InlineEditResult::Submitted(content) => {
-                let trimmed = content.trim();
-                if trimmed.is_empty() || trimmed == placeholder {
-                    Ok(None)
-                } else {
-                    Ok(Some(content))
-                }
-            }
-        }
-    }
-
     /// Edit a tool result inline before delivery to the LLM.
     ///
-    /// # Returns
-    ///
-    /// - `Some(edited_result)` if the user submitted non-empty text.
-    /// - `None` if the user emptied the content or cancelled (caller falls back
-    ///   to Ask).
-    pub fn edit_result(&self, result: &str) -> Result<Option<String>, Error> {
-        match self.inline_edit("Edit result before delivery", result)? {
-            InlineEditResult::Cancelled => Ok(None),
-            InlineEditResult::Submitted(content) => {
-                if content.trim().is_empty() {
-                    Ok(None)
-                } else {
-                    Ok(Some(content))
+    /// The buffer is seeded with `result`.
+    pub fn edit_result(&self, result: &str) -> Result<ResultEdit, Error> {
+        Ok(
+            match self.inline_edit("Edit result before delivery", result)? {
+                InlineEditResult::Cancelled => ResultEdit::Cancelled,
+                InlineEditResult::Submitted(content) if content.trim().is_empty() => {
+                    ResultEdit::Emptied
                 }
-            }
-        }
+                InlineEditResult::Submitted(content) => ResultEdit::Edited(content),
+            },
+        )
     }
 
     /// Run the inline reply widget seeded with `seed`, handling the `Ctrl+X`
@@ -366,7 +385,12 @@ impl ToolPrompter {
                 .map_err(|error| Error::Editor(error.to_string()))?
             {
                 ReplyOutcome::Submit(content) => return Ok(InlineEditResult::Submitted(content)),
-                ReplyOutcome::Cancelled => return Ok(InlineEditResult::Cancelled),
+                // `Esc` backs out the same way `Ctrl+C` does. The typed text is
+                // not kept: it is an argument, a result, or an answer for one
+                // tool call, which the query draft has no use for.
+                ReplyOutcome::Cancelled | ReplyOutcome::Back { .. } => {
+                    return Ok(InlineEditResult::Cancelled);
+                }
                 ReplyOutcome::OpenEditor { current_text } => {
                     text = current_text;
                     if let Some(editor) = &self.editor {
@@ -387,13 +411,22 @@ impl ToolPrompter {
         }
     }
 
-    /// Prompts the user for confirmation before delivering tool result to LLM.
+    /// Ask whether to deliver `tool_name`'s result to the assistant.
     ///
-    /// # Returns
+    /// When `default` is `Some`, pressing `Enter` on an empty input selects
+    /// that choice; when `None`, `Enter` is ignored until the user picks an
+    /// option.
     ///
-    /// - `Ok(true)` if user confirms delivery
-    /// - `Ok(false)` if user skips delivery
-    pub fn prompt_result_confirmation(&self, tool_name: &str) -> Result<bool, Error> {
+    /// # Errors
+    ///
+    /// Returns [`Error::Inquire`] if the prompt is dismissed with `Esc`,
+    /// interrupted with `Ctrl+C`, closed programmatically, or cannot be
+    /// rendered.
+    pub fn prompt_result_confirmation(
+        &self,
+        tool_name: &str,
+        default: Option<ResultChoice>,
+    ) -> Result<ResultChoice, Error> {
         let mut writer = self.printer.prompt_writer();
 
         let question = format!("Deliver {} result to assistant?", tool_name.yellow().bold());
@@ -401,23 +434,28 @@ impl ToolPrompter {
         // "Edit result first" uses the inline widget (any tty); it no longer
         // requires a configured editor.
         let options = vec![
-            InlineOption::new('y', "Deliver result"),
-            InlineOption::new('n', "Skip delivery"),
-            InlineOption::new('e', "Edit result first"),
+            InlineOption::new(ResultChoice::Deliver.key(), "Deliver result"),
+            InlineOption::new(ResultChoice::Skip.key(), "Skip delivery"),
+            InlineOption::new(ResultChoice::Edit.key(), "Edit result first"),
         ];
 
-        match self
-            .prompt_backend
-            .inline_select(&question, options, Some('y'), &mut writer)
-        {
-            Ok('y') => Ok(true),
-            Ok('e') => {
-                // Signal that user wants to edit - caller should handle
-                Err(Error::Editor("edit_requested".to_string()))
-            }
-            Ok(_) | Err(_) => {
+        let selected = self.prompt_backend.inline_select(
+            &question,
+            options,
+            default.map(ResultChoice::key),
+            &mut writer,
+        );
+
+        match selected {
+            Ok('y') => Ok(ResultChoice::Deliver),
+            Ok('e') => Ok(ResultChoice::Edit),
+            Ok(_) => {
                 drop(write!(writer, "\r\x1b[K"));
-                Ok(false)
+                Ok(ResultChoice::Skip)
+            }
+            Err(error) => {
+                drop(write!(writer, "\r\x1b[K"));
+                Err(Error::Inquire(error))
             }
         }
     }
@@ -624,6 +662,17 @@ fn select_options_to_inline(options: &[SelectOption]) -> Vec<InlineOption> {
             Some(InlineOption::new(ch, desc))
         })
         .collect()
+}
+
+/// Extract the skip reason from a submitted buffer, returning `None` if the
+/// buffer is empty or still equals `placeholder`.
+fn skip_reason(content: String, placeholder: &str) -> Option<String> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() || trimmed == placeholder {
+        return None;
+    }
+
+    Some(content)
 }
 
 /// Returns the char if the string is exactly one character.
