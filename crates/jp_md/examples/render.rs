@@ -6,8 +6,10 @@
 //!
 //! - `width`: the column text wraps at, and the width tables are fitted to.
 //!   `0` turns wrapping off, so only the line breaks in the markdown break
-//!   lines, and leaves tables at their natural width.
-//!   Defaults to `80`.
+//!   lines, and stops fitting tables to a width; table columns are still capped
+//!   at 40 characters.
+//!   Defaults to `80` when omitted; anything else that is not a number is an
+//!   error.
 //! - `--hide-url`: hyperlink labels without printing their URL after them, as
 //!   `style.markdown.elements.link.hyperlink = "osc8"` does.
 //!   Labels are hyperlinks followed by their URL otherwise, as with
@@ -16,6 +18,8 @@
 //!
 //! Code blocks are shaded to the edge of the terminal, as `jp` shades them in a
 //! terminal.
+//! The file is filtered as model output under `jp`'s default `strip` policy, so
+//! terminal controls in it are removed rather than sent to the terminal.
 
 use std::{
     env, fs,
@@ -30,6 +34,7 @@ use jp_md::{
 use jp_term::{
     background::{BackgroundFill, DefaultBackground},
     color::Color,
+    sanitize::{ContentClass, SanitizeMode, sanitize_str},
 };
 
 /// The column text wraps at when no width is given.
@@ -55,10 +60,12 @@ fn run() -> Result<(), String> {
         .first()
         .ok_or("usage: render <file> [width] [--hide-url] [--shaded]")?;
 
-    let width = args
-        .get(1)
-        .and_then(|width| width.parse().ok())
-        .unwrap_or(DEFAULT_WIDTH);
+    let width = match args.get(1).filter(|arg| !arg.starts_with("--")) {
+        None => DEFAULT_WIDTH,
+        Some(width) => width
+            .parse()
+            .map_err(|_| format!("invalid width {width:?}: expected a number of columns"))?,
+    };
     let hyperlinks = if args.iter().any(|arg| arg == "--hide-url") {
         Hyperlinks::HideUrl
     } else {
@@ -72,11 +79,15 @@ fn run() -> Result<(), String> {
                 color: Color::Ansi256(SHADE),
                 fill: BackgroundFill::Terminal,
             }),
+        content: Some((ContentClass::ModelOutput, SanitizeMode::Strip)),
         ..TerminalOptions::default()
     };
 
     let markdown =
         fs::read_to_string(path).map_err(|error| format!("cannot read {path}: {error}"))?;
+    // The source is filtered as `jp` filters a reply; `content` above filters
+    // what character references decode to while rendering.
+    let markdown = sanitize_str(&markdown, ContentClass::ModelOutput, SanitizeMode::Strip);
     let rendered = Formatter::with_width(width)
         .terminal_width(width)
         .code_fill(BackgroundFill::Terminal)

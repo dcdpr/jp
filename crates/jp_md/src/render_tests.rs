@@ -1205,6 +1205,28 @@ fn a_wrapped_table_cell_keeps_the_pad_that_opens_it() {
 }
 
 #[test]
+fn inline_code_that_fills_its_cell_adds_no_blank_row() {
+    // The opening pad and `abc` fill the four columns, so the closing pad
+    // breaks the line with nothing visible after it.
+    let rendered = Formatter::new()
+        .display_mode(DisplayMode::Rendered)
+        .table_max_column_width(4)
+        .format_terminal("| h |\n|---|\n| `abc` |\n")
+        .unwrap();
+
+    assert_eq!(
+        visible_text(&rendered),
+        concat!(
+            "┌──────┐\n",
+            "│ h    │\n",
+            "├──────┤\n",
+            "│  abc │\n",
+            "└──────┘\n",
+        )
+    );
+}
+
+#[test]
 fn a_table_opening_a_blockquote_starts_on_the_marker_line() {
     let bar = format!("{QUOTE_FG}{DIM}\x1b[39m│ {UNDIM}{QUOTE_FG}");
 

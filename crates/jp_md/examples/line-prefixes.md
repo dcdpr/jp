@@ -1,7 +1,8 @@
 # Inline styles and line prefixes
 
 In every case below, the indent or quote bar that opens a continuation line
-is plain: no underline, strikethrough, bold, or dim reaches it.
+keeps its own style (a plain indent, a dim bar) and picks up none of the
+underline, strikethrough, or bold of the text it precedes.
 
 ## Link label across a line break in a list item
 

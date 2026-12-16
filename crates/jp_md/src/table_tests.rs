@@ -79,6 +79,14 @@ fn test_wrap_keeps_a_space_that_opens_the_content() {
 }
 
 #[test]
+fn test_wrap_adds_no_line_for_escapes_after_the_last_visible_text() {
+    // The closing pad breaks the line, and only the escapes closing the span
+    // follow it: they are already closed at the break, so no line is added.
+    let lines = wrap_to_visual_width("\x1b[48;5;1m ab \x1b[49m", 3);
+    assert_eq!(lines, vec!["\x1b[48;5;1m ab\x1b[0m"]);
+}
+
+#[test]
 fn test_wrap_drops_an_opening_space_the_first_word_does_not_fit_beside() {
     let lines = wrap_to_visual_width(" abcd ef", 4);
     assert_eq!(lines, vec!["abcd", "ef"]);

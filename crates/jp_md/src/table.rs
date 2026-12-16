@@ -787,7 +787,10 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
         flush_word(&mut lines, &mut current, &mut state, &word, max_width);
     }
 
-    if !current.is_empty() {
+    // A last line holding only escapes, such as those closing a span whose
+    // closing pad broke the line, is dropped rather than shown as a blank row:
+    // the line break already closed what they close.
+    if ansi::visual_width(&current) > 0 || (lines.is_empty() && !current.is_empty()) {
         lines.push(current);
     }
 
