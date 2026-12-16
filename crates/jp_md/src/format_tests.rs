@@ -977,11 +977,11 @@ fn test_inline_code_wrap_prefix_uses_reasoning_bg() {
         "Continuation line prefix should NOT have inline code bg.\nLine: {cont:?}\nFull output: \
          {actual:?}"
     );
-    // The indent is on the reasoning background, and the code after it back on
-    // its own.
+    // The indent is on the reasoning background, and the code after it back in
+    // its own colors.
     assert!(
         cont.starts_with(&format!(
-            "\x1b[38;2;250;189;47m{reasoning_esc}   \x1b[48;2;60;58;54mcrosses"
+            "{reasoning_esc}   \x1b[38;2;250;189;47m\x1b[48;2;60;58;54mcrosses"
         )),
         "Continuation line prefix should be on the reasoning bg.\nLine: {cont:?}\nFull output: \
          {actual:?}"

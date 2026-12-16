@@ -2959,11 +2959,34 @@ fn a_user_message_closes_its_span_under_off() {
 
 /// Reasoning rendered in full into a window of `rows` rows above its status
 /// row.
+///
+/// Sets `text_delay` to instant so tests see a complete frame as soon as the
+/// printer flushes.
 fn window_config(rows: u16) -> AppConfig {
     let mut config = AppConfig::new_test();
     config.style.reasoning.display = ReasoningDisplayConfig::Full;
     config.style.reasoning.window.rows = WindowRows::Fixed(RowCount { rows });
+    config.style.typewriter.text_delay = DelayDuration::instant();
     config
+}
+
+/// With a 1-minute `text_delay`, no columns are revealed yet when the status
+/// row is drawn.
+#[test]
+fn the_window_types_reasoning_at_the_text_delay() {
+    let mut config = window_config(4);
+    config.style.typewriter.text_delay = "1m".parse().unwrap();
+    let (mut renderer, _out, err) = create_window_renderer(config, 24);
+
+    renderer.render_response(&ChatResponse::reasoning("Checking the README.\n\n"));
+    renderer.printer.flush();
+
+    // Match the timer prefix only: the worker keeps redrawing while the row is
+    // being revealed, so slow runners may advance past `0.0s`.
+    let screen = chrome_screen(&err);
+    assert_eq!(screen.row(0), "", "{screen}");
+    assert!(screen.row(1).starts_with("⏱ Reasoning… "), "{screen}");
+    assert_eq!(screen.used().len(), 2, "{screen}");
 }
 
 /// A live renderer whose printer draws status regions on a terminal 80 columns
