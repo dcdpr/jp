@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     display::{DisplayMode, DisplayOverrides, Hyperlinks, Markup},
     format::{Formatter, HrStyle},
-    style::{Color, MarkdownStyleSheet, Style, TableStyles},
+    style::{Color, ElementColor, MarkdownStyleSheet, Stripe, Style, TableStyles},
 };
 
 /// The characters of markdown shown as source.
@@ -19,17 +19,111 @@ const TIFINAGH_LIGATURE: &str = "\u{2D4F}\u{2D7F}\u{2D3E}";
 const LAM_ALEF: &str = "\u{0644}\u{0627}";
 
 /// Character positions of the column edges on a rendered line.
-///
-/// A continuation line opens with [`CONTINUATION_EDGE`] instead of `|`, and
-/// that glyph is three bytes wide, so edges are counted in characters rather
-/// than byte offsets.
 fn column_edges(line: &str) -> Vec<usize> {
     line.chars()
         .enumerate()
-        .filter(|(_, c)| *c == '|' || *c == CONTINUATION_EDGE)
+        .filter(|(_, c)| *c == '|')
         .map(|(i, _)| i)
         .collect()
 }
+
+/// Format the first table in `input` with columns of at most `max_column_width`
+/// on `markup`, styled by `sheet`, on `default_background`.
+fn format_styled_table(
+    input: &str,
+    max_column_width: usize,
+    markup: &Markup,
+    sheet: &MarkdownStyleSheet,
+    default_background: Option<&DefaultBackground>,
+) -> Vec<TableLine> {
+    let arena = comrak::Arena::new();
+    let options = comrak::Options {
+        extension: comrak::options::Extension {
+            table: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let root = comrak::parse_document(&arena, input, &options);
+    let table_node = root.first_child().expect("should have table");
+    let theme = crate::theme::resolve(Some("gruvbox-dark"));
+    let opts = TableOptions::new(max_column_width);
+    let hr_opts = crate::render::HrOptions {
+        style: HrStyle::Markdown,
+    };
+
+    format_table(
+        table_node,
+        RenderOptions {
+            width: 0,
+            terminal_width: None,
+            table_options: &opts,
+            hr_options: &hr_opts,
+            theme: &theme,
+            default_background,
+            markup,
+            hyperlinks: Hyperlinks::Off,
+            code_background: None,
+            style_sheet: sheet,
+            indent: 0,
+            content: None,
+        },
+        None,
+    )
+    .expect("should format")
+}
+
+/// The text of a table without striped rows, a line break after each line.
+fn unstriped_text(lines: Vec<TableLine>) -> String {
+    lines
+        .into_iter()
+        .map(|line| {
+            assert_eq!(line.row_style, None, "{:?}", line.text);
+            line.text + "\n"
+        })
+        .collect()
+}
+
+/// A line drawn on the background under the table.
+fn plain(text: &str) -> TableLine {
+    TableLine {
+        text: text.to_owned(),
+        row_style: None,
+    }
+}
+
+/// A line of a striped row on `background`.
+fn striped(text: &str, background: ElementColor) -> TableLine {
+    TableLine {
+        text: text.to_owned(),
+        row_style: Some(Style {
+            bg: Some(background),
+            ..Style::default()
+        }),
+    }
+}
+
+/// Palette entry `236`, the stripe of [`striped_sheet`].
+const STRIPE: ElementColor = ElementColor::Color(Color::Ansi256(236));
+
+/// A sheet that stripes tables as `stripe` says, on palette entry `236`.
+fn striped_sheet(stripe: Stripe) -> MarkdownStyleSheet {
+    MarkdownStyleSheet {
+        table: TableStyles {
+            stripe: Some(stripe),
+            stripe_background: Some(Color::Ansi256(236).into()),
+            ..TableStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    }
+}
+
+/// Three body rows, the first of which wraps at a column width of 9.
+const WRAPPING_TABLE: &str =
+    "| Name | Desc |\n| --- | --- |\n| a | one two three |\n| b | x |\n| c | y |\n";
+
+/// Three body rows that each fit a column width of 9.
+const FITTING_TABLE: &str = "| Name | Desc |\n| --- | --- |\n| a | one |\n| b | x |\n| c | y |\n";
 
 #[test]
 fn test_pad_cell_left() {
@@ -391,7 +485,7 @@ fn test_a_cell_wraps_at_the_same_place_in_a_box_and_a_markdown_table() {
             "| a   | b          |\n",
             "|-----|------------|\n",
             "| x   | one two    |\n",
-            "┆     | three four |\n",
+            "|     | three four |\n",
         )
     );
     assert_eq!(
@@ -495,6 +589,7 @@ fn test_border_and_header_styles_apply_to_a_markdown_table() {
         table: TableStyles {
             border: colored(8),
             header: colored(3),
+            ..TableStyles::default()
         },
         ..MarkdownStyleSheet::default()
     });
@@ -554,6 +649,7 @@ fn test_format_table_fits_the_budget() {
         },
         Some(40),
     )
+    .map(unstriped_text)
     .expect("should format");
 
     // Three columns of 10 plus chrome is exactly the budget, so every line
@@ -605,6 +701,7 @@ fn test_format_simple_table() {
         },
         None,
     )
+    .map(unstriped_text)
     .expect("should format");
 
     // Verify alignment: all columns should have consistent pipe positions.
@@ -666,6 +763,7 @@ fn test_format_table_with_wrapping() {
         },
         None,
     )
+    .map(unstriped_text)
     .expect("should format");
 
     // Every line must respect the width cap.
@@ -688,7 +786,7 @@ fn test_format_table_with_wrapping() {
     let plain: String = result
         .lines()
         .flat_map(|l| l.chars())
-        .filter(|c| !c.is_control() && *c != '|' && *c != CONTINUATION_EDGE)
+        .filter(|c| !c.is_control() && *c != '|')
         .collect();
     let normalized: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
@@ -734,6 +832,7 @@ fn test_format_table_wrapping_respects_alignment() {
         },
         None,
     )
+    .map(unstriped_text)
     .expect("should format");
 
     // All data lines should have consistent column edge positions.
@@ -768,98 +867,246 @@ fn test_format_table_wrapping_respects_alignment() {
     );
 }
 
-/// A line that continues the row above opens with the continuation edge instead
-/// of `|`, so a reader can tell a wrapped row from the next one.
-/// Only the opening delimiter changes: GFM makes a row's leading `|` optional,
-/// so a continuation line pasted into a markdown document still splits into the
-/// right columns on the pipes that remain.
+/// A wrapped row reads as one row because the row after it is on another
+/// background, and every line keeps its `|` so the table copies out as
+/// markdown.
 #[test]
-fn test_wrapped_rows_open_with_the_continuation_edge() {
-    let arena = comrak::Arena::new();
-    let options = comrak::Options {
-        extension: comrak::options::Extension {
-            table: true,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let input = "| Name | Desc |\n| --- | --- |\n| a | one two three |\n";
-    let root = comrak::parse_document(&arena, input, &options);
-    let table_node = root.first_child().expect("should have table");
-    let theme = crate::theme::resolve(None);
-    let opts = TableOptions::new(9);
-    let hr_opts = crate::render::HrOptions {
-        style: HrStyle::Markdown,
-    };
-    let result = format_table(
-        table_node,
-        RenderOptions {
-            width: 0,
-            terminal_width: None,
-            table_options: &opts,
-            hr_options: &hr_opts,
-            theme: &theme,
-            default_background: None,
-            markup: &source_markup(),
-            hyperlinks: Hyperlinks::Off,
-            code_background: None,
-            style_sheet: &MarkdownStyleSheet::default(),
-            indent: 0,
-            content: None,
-        },
+fn auto_stripes_every_second_body_row_of_a_wrapped_markdown_table() {
+    let lines = format_styled_table(
+        WRAPPING_TABLE,
+        9,
+        &source_markup(),
+        &striped_sheet(Stripe::Auto),
         None,
-    )
-    .expect("should format");
+    );
+
+    assert_eq!(lines, vec![
+        plain("| Name | Desc      |"),
+        plain("|------|-----------|"),
+        plain("| a    | one two   |"),
+        plain("|      | three     |"),
+        striped("| b    | x         |", STRIPE),
+        plain("| c    | y         |"),
+    ]);
+}
+
+#[test]
+fn auto_leaves_a_markdown_table_whose_rows_fit_unstriped() {
+    let lines = format_styled_table(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &striped_sheet(Stripe::Auto),
+        None,
+    );
 
     assert_eq!(
-        result,
-        "| Name | Desc      |\n|------|-----------|\n| a    | one two   |\n┆      | three     |\n"
+        unstriped_text(lines),
+        concat!(
+            "| Name | Desc |\n",
+            "|------|------|\n",
+            "| a    | one  |\n",
+            "| b    | x    |\n",
+            "| c    | y    |\n",
+        )
     );
 }
 
-/// Opting out returns every line to `|`, for output that has to stay a valid
-/// markdown table row by row.
+/// A box already draws a line between its rows.
 #[test]
-fn test_continuation_edge_can_be_disabled() {
-    let arena = comrak::Arena::new();
-    let options = comrak::Options {
-        extension: comrak::options::Extension {
-            table: true,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let input = "| Name | Desc |\n| --- | --- |\n| a | one two three |\n";
-    let root = comrak::parse_document(&arena, input, &options);
-    let table_node = root.first_child().expect("should have table");
-    let theme = crate::theme::resolve(None);
-    let opts = TableOptions::new(9).continuation_edge(false);
-    let hr_opts = crate::render::HrOptions {
-        style: HrStyle::Markdown,
-    };
-    let result = format_table(
-        table_node,
-        RenderOptions {
-            width: 0,
-            terminal_width: None,
-            table_options: &opts,
-            hr_options: &hr_opts,
-            theme: &theme,
-            default_background: None,
-            markup: &source_markup(),
-            hyperlinks: Hyperlinks::Off,
-            code_background: None,
-            style_sheet: &MarkdownStyleSheet::default(),
-            indent: 0,
-            content: None,
-        },
+fn auto_leaves_a_wrapped_box_unstriped() {
+    let rendered = Markup::resolve(DisplayMode::Rendered, &DisplayOverrides::default());
+    let lines = format_styled_table(
+        WRAPPING_TABLE,
+        9,
+        &rendered,
+        &striped_sheet(Stripe::Auto),
         None,
-    )
-    .expect("should format");
+    );
+
+    assert!(
+        lines.iter().all(|line| line.row_style.is_none()),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn always_stripes_a_markdown_table_whose_rows_fit() {
+    let lines = format_styled_table(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &striped_sheet(Stripe::Always),
+        None,
+    );
+
+    assert_eq!(lines, vec![
+        plain("| Name | Desc |"),
+        plain("|------|------|"),
+        plain("| a    | one  |"),
+        striped("| b    | x    |", STRIPE),
+        plain("| c    | y    |"),
+    ]);
+}
+
+/// Only the line of a striped row is striped, not the edges above and below it.
+#[test]
+fn always_stripes_a_box() {
+    let rendered = Markup::resolve(DisplayMode::Rendered, &DisplayOverrides::default());
+    let lines = format_styled_table(
+        FITTING_TABLE,
+        9,
+        &rendered,
+        &striped_sheet(Stripe::Always),
+        None,
+    );
+
+    assert_eq!(lines, vec![
+        plain("┌──────┬──────┐"),
+        plain("│ Name │ Desc │"),
+        plain("├──────┼──────┤"),
+        plain("│ a    │ one  │"),
+        plain("├──────┼──────┤"),
+        striped("│ b    │ x    │", STRIPE),
+        plain("├──────┼──────┤"),
+        plain("│ c    │ y    │"),
+        plain("└──────┴──────┘"),
+    ]);
+}
+
+#[test]
+fn off_leaves_a_wrapped_markdown_table_unstriped() {
+    let lines = format_styled_table(
+        WRAPPING_TABLE,
+        9,
+        &source_markup(),
+        &striped_sheet(Stripe::Off),
+        None,
+    );
+
+    assert!(
+        lines.iter().all(|line| line.row_style.is_none()),
+        "{lines:?}"
+    );
+}
+
+/// With the stripe background inherited, the border alone tells the rows apart.
+#[test]
+fn a_striped_row_draws_its_border_in_the_stripe_border_style() {
+    let colored = |index| Style {
+        fg: Some(Color::Ansi256(index).into()),
+        ..Style::default()
+    };
+    let sheet = MarkdownStyleSheet {
+        table: TableStyles {
+            border: colored(4),
+            stripe: Some(Stripe::Always),
+            stripe_background: Some(ElementColor::Inherit),
+            stripe_border: colored(6),
+            ..TableStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    };
+
+    let lines = format_styled_table(FITTING_TABLE, 9, &source_markup(), &sheet, None);
+
+    assert_eq!(lines, vec![
+        plain("\x1b[38;5;4m|\x1b[39m Name \x1b[38;5;4m|\x1b[39m Desc \x1b[38;5;4m|\x1b[39m"),
+        plain("\x1b[38;5;4m|------|------|\x1b[39m"),
+        plain("\x1b[38;5;4m|\x1b[39m a    \x1b[38;5;4m|\x1b[39m one  \x1b[38;5;4m|\x1b[39m"),
+        striped(
+            "\x1b[38;5;6m|\x1b[39m b    \x1b[38;5;6m|\x1b[39m x    \x1b[38;5;6m|\x1b[39m",
+            ElementColor::Default,
+        ),
+        plain("\x1b[38;5;4m|\x1b[39m c    \x1b[38;5;4m|\x1b[39m y    \x1b[38;5;4m|\x1b[39m"),
+    ]);
+}
+
+/// The background is the one under the table, moved 5% toward the theme's
+/// foreground: `#282828` toward gruvbox-dark's `#ebdbb2` is `#32312f`.
+#[test]
+fn a_stripe_without_a_color_shades_the_background_under_the_table() {
+    let sheet = MarkdownStyleSheet {
+        table: TableStyles {
+            stripe: Some(Stripe::Always),
+            ..TableStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    };
+    let under = DefaultBackground {
+        color: Color::Rgb {
+            r: 0x28,
+            g: 0x28,
+            b: 0x28,
+        },
+        fill: BackgroundFill::Content,
+    };
+
+    let lines = format_styled_table(FITTING_TABLE, 9, &source_markup(), &sheet, Some(&under));
 
     assert_eq!(
-        result,
-        "| Name | Desc      |\n|------|-----------|\n| a    | one two   |\n|      | three     |\n"
+        lines[3],
+        striped(
+            "| b    | x    |",
+            ElementColor::Color(Color::Rgb {
+                r: 0x32,
+                g: 0x31,
+                b: 0x2f,
+            }),
+        )
+    );
+}
+
+/// A palette entry has no RGB value to shade, so the row keeps the background
+/// under the table.
+#[test]
+fn a_stripe_without_a_color_on_a_palette_background_keeps_that_background() {
+    let sheet = MarkdownStyleSheet {
+        table: TableStyles {
+            stripe: Some(Stripe::Always),
+            ..TableStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    };
+    let under = DefaultBackground {
+        color: Color::Ansi256(235),
+        fill: BackgroundFill::Content,
+    };
+
+    let lines = format_styled_table(FITTING_TABLE, 9, &source_markup(), &sheet, Some(&under));
+
+    assert_eq!(
+        lines[3],
+        striped("| b    | x    |", ElementColor::Color(Color::Ansi256(235)))
+    );
+}
+
+/// Inline code in a striped row returns to the stripe when it ends, rather than
+/// to the background under the table, which would leave a gap in the stripe.
+#[test]
+fn inline_code_in_a_striped_row_returns_to_the_stripe() {
+    let sheet = MarkdownStyleSheet {
+        inline_code: Style {
+            bg: Some(Color::Ansi256(100).into()),
+            ..Style::default()
+        },
+        ..striped_sheet(Stripe::Always)
+    };
+    let under = DefaultBackground {
+        color: Color::Ansi256(235),
+        fill: BackgroundFill::Content,
+    };
+    let input = "| Name | Desc |\n| --- | --- |\n| a | `k` x |\n| b | `k` x |\n";
+
+    let lines = format_styled_table(input, 9, &source_markup(), &sheet, Some(&under));
+
+    assert_eq!(
+        lines[2],
+        plain("| a    | \x1b[48;5;100m`k`\x1b[48;5;235m x |")
+    );
+    assert_eq!(
+        lines[3],
+        striped("| b    | \x1b[48;5;100m`k`\x1b[48;5;236m x |", STRIPE)
     );
 }
 
@@ -903,6 +1150,7 @@ fn test_wide_header_is_truncated_not_wrapped() {
         },
         None,
     )
+    .map(unstriped_text)
     .expect("should format");
 
     assert_eq!(
@@ -948,6 +1196,7 @@ fn test_format_aligned_table() {
         },
         None,
     )
+    .map(unstriped_text)
     .expect("should format");
 
     // Separator should contain alignment markers.

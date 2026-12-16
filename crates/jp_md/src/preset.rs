@@ -14,7 +14,7 @@ use crate::{
     display::{DisplayMode, Markup},
     style::{
         BlockquoteStyles, CodeBlockStyles, Color, ElementColor, HeadingStyles, Intensity,
-        LinkStyles, MarkdownStyleSheet, Style, TableStyles,
+        LinkStyles, MarkdownStyleSheet, Stripe, Style, TableStyles,
     },
     theme::terminal_color,
 };
@@ -40,10 +40,14 @@ const CYAN: Color = Color::Ansi256(6);
 ///
 /// Under `gruvbox-dark` this is `#3c3a36` on `#282828`, close to the theme's
 /// own raised surface color `#3c3836`.
-const CODE_BG_SHIFT: u16 = 10;
+const CODE_BG_SHIFT: u8 = 10;
 
-/// The whole that [`CODE_BG_SHIFT`] is a percentage of.
-const PERCENT: u16 = 100;
+/// Percentage to blend the background under a table toward the theme's
+/// foreground color for the background of a striped row.
+///
+/// Half of [`CODE_BG_SHIFT`], so inline code in a striped row still stands out
+/// from the row.
+const STRIPE_BG_SHIFT: u8 = 5;
 
 /// Syntect scope paths queried (in priority order) for inline code foreground
 /// color.
@@ -131,6 +135,8 @@ fn source_sheet(theme: &Theme) -> MarkdownStyleSheet {
         table: TableStyles {
             border: dim,
             header: bold,
+            stripe: Some(Stripe::Auto),
+            ..TableStyles::default()
         },
         ..MarkdownStyleSheet::default()
     }
@@ -189,31 +195,29 @@ fn with_intensity(intensity: Intensity) -> Style {
 /// gutter color.
 fn code_bg(theme: &Theme) -> Option<Color> {
     let settings = &theme.settings;
-    let rgb = |color: Option<ThemeColor>| match color.and_then(terminal_color) {
-        Some(Color::Rgb { r, g, b }) => Some((r, g, b)),
-        _ => None,
-    };
+    let color = |color: Option<ThemeColor>| color.and_then(terminal_color);
 
-    if let (Some(bg), Some(fg)) = (rgb(settings.background), rgb(settings.foreground)) {
-        return Some(Color::Rgb {
-            r: blend_channel(bg.0, fg.0),
-            g: blend_channel(bg.1, fg.1),
-            b: blend_channel(bg.2, fg.2),
-        });
-    }
-
-    settings.gutter.and_then(terminal_color)
+    color(settings.background)
+        .zip(color(settings.foreground))
+        .and_then(|(bg, fg)| bg.blend(fg, CODE_BG_SHIFT))
+        .or_else(|| color(settings.gutter))
 }
 
-/// Blend a single RGB channel [`CODE_BG_SHIFT`]% from `from` toward `to`.
-fn blend_channel(from: u8, to: u8) -> u8 {
-    // Half of the divisor is added so the division rounds to nearest.
-    let mixed =
-        (u16::from(from) * (PERCENT - CODE_BG_SHIFT) + u16::from(to) * CODE_BG_SHIFT + PERCENT / 2)
-            / PERCENT;
+/// Compute the background of a striped table row, or `None` when no shade of
+/// the background can be computed.
+///
+/// Blends `under`, the background the table sits on, [`STRIPE_BG_SHIFT`]%
+/// toward the theme's foreground.
+/// Without a background under the table, the table sits on the terminal's own,
+/// and the theme's background stands in for it.
+/// Only RGB colors blend, so a palette-indexed `under` or theme has no stripe
+/// background.
+pub fn stripe_bg(theme: &Theme, under: Option<Color>) -> Option<Color> {
+    let settings = &theme.settings;
+    let under = under.or_else(|| settings.background.and_then(terminal_color))?;
+    let fg = settings.foreground.and_then(terminal_color)?;
 
-    // A weighted average of two `u8` values is itself within `u8`.
-    u8::try_from(mixed).unwrap_or(u8::MAX)
+    under.blend(fg, STRIPE_BG_SHIFT)
 }
 
 /// The foreground of code quoted in prose: the first color the theme gives one

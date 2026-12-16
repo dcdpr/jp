@@ -738,7 +738,30 @@ element_config!(
     nested: [label, url],
 );
 
+/// Which tables have every second body row striped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ConfigEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum TableStripe {
+    /// Every table.
+    Always,
+
+    /// A `source` table with a row wrapped over several lines.
+    Auto,
+
+    /// No table.
+    Off,
+}
+
 /// Styling for tables.
+///
+/// ```toml
+/// # Tell rows apart by the color of their borders instead of a background.
+/// [style.markdown.elements.table]
+/// stripe = "always"
+/// stripe_bg = "inherit"
+/// border = { fg = "blue" }
+/// stripe_border = { fg = "cyan" }
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct TableStyleConfig {
@@ -759,12 +782,53 @@ pub struct TableStyleConfig {
     /// Table header text, bold by default.
     #[setting(nested)]
     pub header: ElementStyleConfig,
+
+    /// Which tables draw every second row with `stripe_bg` and `stripe_border`,
+    /// so a row wrapped over several lines reads as one row.
+    ///
+    /// Defaults to `auto`.
+    ///
+    /// - `always`: Every table.
+    /// - `auto`: A `source` table with at least one row wrapped over several
+    ///   lines.
+    ///   A `rendered` table draws a line between its rows instead.
+    /// - `off`: No table.
+    ///
+    /// Stripes change only colors and text attributes, so a table copied out of
+    /// the terminal is the same markdown either way.
+    pub stripe: Option<TableStripe>,
+
+    /// Background color of a striped row, from its first border to its last.
+    ///
+    /// Defaults to the background the table sits on, shifted slightly toward
+    /// the `style.markdown.theme` text color.
+    /// The shift is computed from RGB colors only: where the background under
+    /// the table is a palette color (such as reasoning on a terminal without
+    /// 24-bit color), or the theme has no RGB colors, striped rows keep that
+    /// background unless a color is set here.
+    ///
+    /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
+    /// `"black"`), or a hex RGB string (e.g. `"#32302f"`).
+    /// `"default"` uses the terminal's default background, and `"inherit"`
+    /// keeps the background the table sits on, leaving `stripe_border` to tell
+    /// the rows apart.
+    pub stripe_bg: Option<ElementColor>,
+
+    /// Border characters of a striped row, laid over `border`.
+    ///
+    /// Unset keys keep the value from `border`.
+    #[setting(nested)]
+    pub stripe_border: ElementStyleConfig,
 }
 
 element_config!(
     TableStyleConfig, PartialTableStyleConfig,
-    leaves: [display => try_some_from_str],
-    nested: [border, header],
+    leaves: [
+        display => try_some_from_str,
+        stripe => try_some_from_str,
+        stripe_bg => try_some_number_or_from_str,
+    ],
+    nested: [border, header, stripe_border],
 );
 
 #[cfg(test)]

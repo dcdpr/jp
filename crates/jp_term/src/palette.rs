@@ -71,21 +71,12 @@ impl TerminalPalette {
     /// Values above `100` are clamped to `100`.
     #[must_use]
     pub fn tint(self, percent: u8) -> Color {
-        let percent = u16::from(percent.min(100));
-        let mix = |from: u8, to: u8| {
-            // Half of the divisor is added so the division rounds to nearest.
-            let mixed = (u16::from(from) * (100 - percent) + u16::from(to) * percent + 50) / 100;
+        let background = Color::from(self.background);
 
-            // A weighted average of two `u8` values is itself within `u8`.
-            u8::try_from(mixed).unwrap_or(u8::MAX)
-        };
-
-        let (bg, fg) = (self.background, self.foreground);
-        Color::Rgb {
-            r: mix(bg.r, fg.r),
-            g: mix(bg.g, fg.g),
-            b: mix(bg.b, fg.b),
-        }
+        // Both colors are RGB, so the blend always has a result.
+        background
+            .blend(self.foreground.into(), percent)
+            .unwrap_or(background)
     }
 }
 

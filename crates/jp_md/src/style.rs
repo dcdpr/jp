@@ -311,6 +311,21 @@ impl LinkStyles {
     }
 }
 
+/// Which tables have every second body row striped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stripe {
+    /// Every table.
+    Always,
+
+    /// A markdown table with a body row wrapped over several lines.
+    ///
+    /// A box draws a line between its rows, so it is never striped.
+    Auto,
+
+    /// No table.
+    Off,
+}
+
 /// Styles for a table.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TableStyles {
@@ -318,6 +333,18 @@ pub struct TableStyles {
     pub border: Style,
     /// The text of the header row.
     pub header: Style,
+    /// Which tables are striped.
+    ///
+    /// `None` stripes no table.
+    pub stripe: Option<Stripe>,
+    /// The background of a striped row: its cells, their padding, and its
+    /// border.
+    ///
+    /// `None` blends the background the table sits on slightly toward the
+    /// theme's foreground.
+    pub stripe_background: Option<ElementColor>,
+    /// The border of a striped row, laid over `border`.
+    pub stripe_border: Style,
 }
 
 impl TableStyles {
@@ -327,6 +354,9 @@ impl TableStyles {
         Self {
             border: self.border.overlay(over.border),
             header: self.header.overlay(over.header),
+            stripe: over.stripe.or(self.stripe),
+            stripe_background: over.stripe_background.or(self.stripe_background),
+            stripe_border: self.stripe_border.overlay(over.stripe_border),
         }
     }
 }

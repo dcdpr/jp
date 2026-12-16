@@ -35,6 +35,42 @@ const GRAY_BASE: u8 = 8;
 const GRAY_STEP: u8 = 10;
 
 impl Color {
+    /// Blend this color `percent`% toward `toward`, rounding each channel to
+    /// the nearest value.
+    ///
+    /// Returns `None` unless both colors are RGB: a palette entry has no fixed
+    /// RGB value, since the terminal decides what it looks like.
+    /// Values of `percent` above `100` are clamped to `100`.
+    #[must_use]
+    pub fn blend(self, toward: Self, percent: u8) -> Option<Self> {
+        let (
+            Self::Rgb { r, g, b },
+            Self::Rgb {
+                r: tr,
+                g: tg,
+                b: tb,
+            },
+        ) = (self, toward)
+        else {
+            return None;
+        };
+
+        let percent = u16::from(percent.min(100));
+        let mix = |from: u8, to: u8| {
+            // Half of the divisor is added so the division rounds to nearest.
+            let mixed = (u16::from(from) * (100 - percent) + u16::from(to) * percent + 50) / 100;
+
+            // A weighted average of two `u8` values is itself within `u8`.
+            u8::try_from(mixed).unwrap_or(u8::MAX)
+        };
+
+        Some(Self::Rgb {
+            r: mix(r, tr),
+            g: mix(g, tg),
+            b: mix(b, tb),
+        })
+    }
+
     /// Map an RGB color to the nearest entry in the 256-color palette.
     ///
     /// Selects between the nearest entry in the 6x6x6 color cube and the

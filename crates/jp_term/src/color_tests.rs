@@ -73,6 +73,53 @@ fn a_saturated_color_maps_to_the_color_cube() {
 }
 
 #[test]
+fn a_blend_moves_each_channel_toward_the_target() {
+    let background = Color::Rgb {
+        r: 0x28,
+        g: 0x28,
+        b: 0x28,
+    };
+    let foreground = Color::Rgb {
+        r: 0xeb,
+        g: 0xdb,
+        b: 0xb2,
+    };
+
+    assert_eq!(
+        background.blend(foreground, 10),
+        Some(Color::Rgb {
+            r: 0x3c,
+            g: 0x3a,
+            b: 0x36,
+        })
+    );
+}
+
+#[test]
+fn a_blend_past_one_hundred_stops_at_the_target() {
+    let target = Color::Rgb {
+        r: 0xeb,
+        g: 0xdb,
+        b: 0xb2,
+    };
+
+    assert_eq!(
+        Color::Rgb { r: 0, g: 0, b: 0 }.blend(target, 250),
+        Some(target)
+    );
+}
+
+/// A palette entry is whatever color the terminal assigns it, so there is no
+/// value to blend from or toward.
+#[test]
+fn a_blend_with_a_palette_color_has_no_result() {
+    let rgb = Color::Rgb { r: 0, g: 0, b: 0 };
+
+    assert_eq!(Color::Ansi256(236).blend(rgb, 10), None);
+    assert_eq!(rgb.blend(Color::Ansi256(236), 10), None);
+}
+
+#[test]
 fn a_palette_color_is_left_alone() {
     assert_eq!(Color::Ansi256(42).to_ansi256(), Color::Ansi256(42));
 }
