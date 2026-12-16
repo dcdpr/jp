@@ -693,7 +693,6 @@ fn retiring_values_of_a_key_taking_any_value_is_an_error() {
     assert_eq!(retired.tokens(), [] as [String; 0]);
 }
 
-/// A key with a `values_hint` reads it back; one without has none.
 #[test]
 fn reads_a_values_hint() {
     let vocabulary = Vocabulary::parse(
@@ -731,8 +730,8 @@ fn a_values_hint_on_a_bare_key_is_an_error() {
     );
 }
 
-/// The hint stands in for the values in a tool's schema, not in a refusal: a
-/// wrong value is still answered with every value the key accepts.
+/// `values_hint` only replaces the value list in schemas; a rejected value
+/// still lists every value the key accepts.
 #[test]
 fn a_refusal_lists_the_values_of_a_hinted_key() {
     let vocabulary = Vocabulary::parse(

@@ -77,9 +77,9 @@
 //!
 //! [`Vocabulary::sort_key`] returns a [`SortKey`] for comparing two items.
 //!
-//! A key taking values can describe them in words with `values_hint`, for a
-//! consumer that would rather not list every value up front, such as a tool
-//! schema:
+//! A key taking values can set `values_hint` to describe them in prose for
+//! consumers that prefer not to enumerate every value up front, such as tool
+//! schemas:
 //!
 //! ```json
 //! {
@@ -91,8 +91,8 @@
 //! }
 //! ```
 //!
-//! The hint changes nothing a write accepts, and a refusal still names every
-//! value.
+//! The hint does not affect validation; a rejected label still lists every
+//! accepted value.
 //!
 //! A key can also be held to one item across a collection, with `unique`:
 //! `"key"` lets one item carry the key at all, and `"key-value"` lets one item
@@ -277,8 +277,8 @@ impl Facet {
         bound(self.min, self.max)
     }
 
-    /// The values this key takes, described in words in place of listing them,
-    /// or `None` when the key declares no `values_hint`.
+    /// Prose description of this key's accepted values, used instead of
+    /// enumerating them, or `None` if `values_hint` is not set.
     #[must_use]
     pub fn values_hint(&self) -> Option<&str> {
         self.values_hint.as_deref()
