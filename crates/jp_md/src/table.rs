@@ -344,6 +344,7 @@ pub fn format_table(
     let under = options.default_background.map(|bg| bg.color);
     let striped = is_striped(options.style_sheet.table.stripe, grid, &rows, &col_widths)
         .then(|| StripedRow::new(options, &on_default, under));
+    let lone_body_row = rows.len() == 2;
 
     // Render the table.
     let mut out = Vec::new();
@@ -356,10 +357,11 @@ pub fn format_table(
         let is_header = row_idx == 0;
 
         // The second, fourth, and every other even body row. The header is row
-        // zero, so those are the even rows past it.
+        // zero, so those are the even rows past it. A lone body row has no
+        // second row to stand apart from, so it takes the stripe itself.
         let stripe = striped
             .as_ref()
-            .filter(|_| !is_header && row_idx.is_multiple_of(2));
+            .filter(|_| !is_header && (lone_body_row || row_idx.is_multiple_of(2)));
         let (base, row_border, row_style) = stripe.map_or((&on_default, &border, None), |s| {
             (&s.base, &s.border, Some(s.style))
         });

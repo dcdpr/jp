@@ -806,7 +806,9 @@ pub struct TableStyleConfig {
     /// terminal's own background elsewhere.
     ///
     /// When that background is unknown (the terminal did not report its colors)
-    /// or is one of the terminal's 16 basic colors, there is no color to shade.
+    /// or is one of the terminal's 16 basic colors, there is no color to shade,
+    /// and on a terminal without 24-bit color the nearest 256-color entry to
+    /// the shade can be the background itself.
     /// Striped rows then keep the background they sit on, and their border is
     /// drawn at normal intensity, against the dim border of the other rows,
     /// unless `stripe_border` is set.

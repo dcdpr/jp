@@ -221,16 +221,18 @@ fn code_bg(theme: &Theme) -> Option<Color> {
 /// A palette `base`, such as reasoning has on a terminal without 24-bit color,
 /// is shaded through its RGB value and mapped back to the palette, so the
 /// stripe can be drawn wherever its background can.
-/// The terminal's own 16 colors have no known RGB value to shade.
+/// The terminal's own 16 colors have no known RGB value to shade, and a shade
+/// that maps back to `base` itself would not tell the rows apart.
 pub fn stripe_bg(base: Color) -> Option<Color> {
     let toward = if base.is_light()? { BLACK } else { WHITE };
     let shade = base.to_rgb()?.blend(toward, STRIPE_BG_SHIFT)?;
-
-    Some(if matches!(base, Color::Ansi256(_)) {
+    let shade = if matches!(base, Color::Ansi256(_)) {
         shade.to_ansi256()
     } else {
         shade
-    })
+    };
+
+    (shade != base).then_some(shade)
 }
 
 /// The border of a striped row when its background cannot be shaded.

@@ -340,8 +340,11 @@ pub struct TableStyles {
     /// The background of a striped row: its cells, their padding, and its
     /// border.
     ///
-    /// `None` blends the background the table sits on slightly toward the
-    /// theme's foreground.
+    /// `None` shades the background the table sits on, or else the terminal's
+    /// own background, 5% lighter on a dark background and 5% darker on a light
+    /// one.
+    /// When no shade can be computed, the row keeps that background and its
+    /// border is drawn at normal intensity, unless `stripe_border` is set.
     pub stripe_background: Option<ElementColor>,
     /// The border of a striped row, laid over `border`.
     pub stripe_border: Style,

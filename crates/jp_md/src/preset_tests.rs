@@ -47,6 +47,14 @@ fn a_stripe_on_a_palette_background_is_a_palette_entry() {
     assert_eq!(stripe_bg(Color::Ansi256(235)), Some(Color::Ansi256(236)));
 }
 
+/// A shade that maps back to the palette entry it was taken from would draw the
+/// stripe on the same color as the other rows: entry 24, `#005f87`, moved 5%
+/// toward white is `#0d678d`, nearest entry 24.
+#[test]
+fn a_shade_that_collapses_to_its_palette_entry_has_no_stripe() {
+    assert_eq!(stripe_bg(Color::Ansi256(24)), None);
+}
+
 /// The terminal decides what its 16 colors look like, so there is no value to
 /// shade.
 #[test]

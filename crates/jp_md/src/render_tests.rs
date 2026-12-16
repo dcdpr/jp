@@ -1290,8 +1290,8 @@ fn a_table_in_a_list_item_styles_its_rows_after_the_indent() {
 }
 
 /// A cell that closes its styling with a full reset, as a truncated header and
-/// a wrapped styled cell do, leaves the rest of the row on the region's
-/// background.
+/// a wrapped styled cell do, leaves the rest of the row on its background: the
+/// region's for the header, and the stripe the lone body row takes.
 #[test]
 fn a_table_cell_cut_or_wrapped_keeps_the_row_shaded() {
     let options = TerminalOptions {
@@ -1317,12 +1317,13 @@ fn a_table_cell_cut_or_wrapped_keeps_the_row_shaded() {
                 "\x1b[48;5;236m{DIM}|{UNDIM} \x1b[1mabcd…\x1b[0m\x1b[48;5;236m {DIM}|{UNDIM} ",
                 "\x1b[1mb\x1b[22m   {DIM}|{UNDIM}\x1b[0m\n",
                 "\x1b[48;5;236m{DIM}|-------|-----|{UNDIM}\x1b[0m\n",
-                "\x1b[48;5;236m{DIM}|{UNDIM} {DIM}**{UNDIM}\x1b[1mone\x1b[0m",
-                "\x1b[48;5;236m {DIM}|{UNDIM} c   {DIM}|{UNDIM}\x1b[0m\n",
-                "\x1b[48;5;236m{DIM}|{UNDIM} \x1b[1mtwo\x1b[22m{DIM}**{UNDIM} ",
-                "{DIM}|{UNDIM}     {DIM}|{UNDIM}\x1b[0m\n",
+                "{STRIPE}{DIM}|{UNDIM} {DIM}**{UNDIM}\x1b[1mone\x1b[0m",
+                "{STRIPE} {DIM}|{UNDIM} c   {DIM}|{UNDIM}\x1b[48;5;236m\x1b[0m\n",
+                "{STRIPE}{DIM}|{UNDIM} \x1b[1mtwo\x1b[22m{DIM}**{UNDIM} ",
+                "{DIM}|{UNDIM}     {DIM}|{UNDIM}\x1b[48;5;236m\x1b[0m\n",
                 "\x1b[0m",
             ),
+            STRIPE = "\x1b[48;5;237m",
             DIM = DIM,
             UNDIM = UNDIM,
         )

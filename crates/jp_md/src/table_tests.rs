@@ -916,6 +916,26 @@ fn auto_stripes_every_second_body_row_of_a_wrapped_markdown_table() {
     ]);
 }
 
+/// With one body row there is no second row to stripe, so the lone row takes
+/// the stripe: its wrapped lines otherwise read as several rows.
+#[test]
+fn auto_stripes_the_lone_body_row_of_a_wrapped_markdown_table() {
+    let lines = format_styled_table(
+        "| Name | Desc |\n| --- | --- |\n| a | one two three |\n",
+        9,
+        &source_markup(),
+        &striped_sheet(Stripe::Auto),
+        None,
+    );
+
+    assert_eq!(lines, vec![
+        plain("| Name | Desc      |"),
+        plain("|------|-----------|"),
+        striped("| a    | one two   |", STRIPE),
+        striped("|      | three     |", STRIPE),
+    ]);
+}
+
 #[test]
 fn auto_leaves_a_markdown_table_whose_rows_fit_unstriped() {
     let lines = format_styled_table(
@@ -1237,6 +1257,29 @@ fn a_stripe_on_a_terminal_color_keeps_that_background_with_a_normal_border() {
     assert_eq!(
         lines[4].text,
         "\x1b[2m|\x1b[22m c    \x1b[2m|\x1b[22m y    \x1b[2m|\x1b[22m"
+    );
+}
+
+/// A palette background whose shade maps back to itself cannot be told apart
+/// from its stripe, so the row takes the normal intensity border instead.
+#[test]
+fn a_stripe_whose_palette_shade_collapses_takes_the_normal_border() {
+    let under = DefaultBackground {
+        color: Color::Ansi256(24),
+        fill: BackgroundFill::Content,
+    };
+
+    let lines = format_styled_table(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &dim_bordered_sheet(),
+        Some(&under),
+    );
+
+    assert_eq!(
+        lines[3],
+        striped("| b    | x    |", ElementColor::Color(Color::Ansi256(24)))
     );
 }
 
