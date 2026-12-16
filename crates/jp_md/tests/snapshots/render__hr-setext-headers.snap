@@ -1,0 +1,28 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: hr-setext-headers, rendered at 60 columns"
+---
+\e[1m\e[38;5;5mATX Level 1 Header\e[22m\e[39m
+
+This paragraph demonstrates \e[1mstrong emphasis\e[22m, \e[3memphasis\e[23m, and
+\e[38;2;250;189;47m\e[48;2;60;58;54m inline code \e[39m\e[49m. Markdown supports various inline styles for
+text decoration.
+
+\e[2m────────────────────────────────────────────────────────────\e[22m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mATX Level 2 Header\e[22m\e[39m
+
+The horizontal rule above separates sections. Below is a
+Setext-style header.\e[0m
+\e[0m
+\e[1m\e[38;5;5mLevel 1 Setext Header\e[22m\e[39m
+
+\e[2m## \e[22m\e[1m\e[38;5;6mLevel 2 Setext Header\e[22m\e[39m
+
+\e[2m────────────────────────────────────────────────────────────\e[22m
+
+\e[2m### \e[22m\e[1m\e[38;5;2mATX Level 3 Header\e[22m\e[39m
+
+You can also use \e[9mstrikethrough\e[29m or \e[4m\e[38;5;4m\e]8;;https://rust-lang.org\ahyperlinks\e[24m\e[39m\e]8;;\a
+\e[2m(https://rust-lang.org)\e[22m within paragraphs. Multiple hashes
+determine the header depth in ATX style.

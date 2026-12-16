@@ -389,6 +389,51 @@ fn a_blank_line_holds_no_inline_style_open_for_the_next_line() {
 }
 
 #[test]
+fn a_style_opened_before_a_pending_line_break_opens_on_the_next_line() {
+    let mut buf = String::new();
+    let bg = DefaultBackground {
+        color: Color::Ansi256(236),
+        fill: BackgroundFill::Column(6),
+    };
+    let mut w = TerminalWriter::new(&mut buf, 20, Some(&bg), 0);
+
+    w.write_escape("\x1b[48;5;236m").unwrap();
+    w.output("a", true).unwrap();
+    w.breaks.cr();
+    w.push_style(&underline()).unwrap();
+    w.output("b", true).unwrap();
+    w.pop_style().unwrap();
+    w.finish().unwrap();
+
+    // The underline belongs to `b`. Opened at the end of `a`'s line, it would
+    // underline the padding the fill writes there.
+    assert_eq!(
+        buf,
+        concat!(
+            "\x1b[48;5;236ma\x1b[48;5;236m     \x1b[0m\n",
+            "\x1b[4m\x1b[48;5;236mb\x1b[24m\x1b[48;5;236m     \x1b[0m\n",
+        )
+    );
+}
+
+#[test]
+fn a_style_closed_before_a_pending_line_break_closes_on_its_own_line() {
+    let mut buf = String::new();
+    let mut w = TerminalWriter::new(&mut buf, 20, None, 0);
+
+    w.push_style(&underline()).unwrap();
+    w.output("a", true).unwrap();
+    w.breaks.cr();
+    w.pop_style().unwrap();
+    w.output("b", true).unwrap();
+    w.finish().unwrap();
+
+    // The line break resets only what `attrs` says is active, so the underline
+    // has to be closed where it was closed, not held for the next line.
+    assert_eq!(buf, "\x1b[4ma\x1b[24m\nb\n");
+}
+
+#[test]
 fn a_column_fill_pads_every_wrapped_line() {
     let mut buf = String::new();
     let bg = DefaultBackground {

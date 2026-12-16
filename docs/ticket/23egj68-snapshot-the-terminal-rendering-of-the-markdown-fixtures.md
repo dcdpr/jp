@@ -1,6 +1,6 @@
 # Snapshot the terminal rendering of the markdown fixtures
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-15
 - **Label**: package=jp_md
@@ -24,9 +24,9 @@ in lists, blockquotes, and tables; move it into the fixtures so it is checked on
 every run.
 The other fixture tests will pick it up too, which adds its buffer snapshot.
 
-- [ ] Render each fixture at a fixed width and terminal width, with hyperlinks
+- [x] Render each fixture at a fixed width and terminal width, with hyperlinks
       on
-- [ ] Snapshot the output with escapes written visibly
-- [ ] Move `line-prefixes.md` into `tests/fixtures/` and accept its new
+- [x] Snapshot the output with escapes written visibly
+- [x] Move `line-prefixes.md` into `tests/fixtures/` and accept its new
       snapshots
-- [ ] Point the `render` example's documentation at the fixture's new path
+- [x] Point the `render` example's documentation at the fixture's new path

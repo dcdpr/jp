@@ -4,6 +4,10 @@
 //! cargo run -p jp_md --example render -- <file> [width] [--hide-url] [--shaded]
 //! ```
 //!
+//! `crates/jp_md/tests/fixtures/line-prefixes.md` exercises inline styles
+//! against list indents, quote bars, and tables; its rendering at 60 columns is
+//! also snapshotted by `tests/render.rs`.
+//!
 //! - `width`: Maximum column width for text wrapping and table layout.
 //!   `0` disables text wrapping and table width fitting (table columns remain
 //!   capped at 40 characters).

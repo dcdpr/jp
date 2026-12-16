@@ -1,0 +1,35 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: doc-nested, rendered at 60 columns"
+---
+\e[1m\e[38;5;5mConfiguration Guide\e[22m\e[39m
+
+The settings below are applied in order, with later layers
+overriding earlier ones. Most projects only need the first
+two.
+
+1. \e[1mDefaults.\e[22m The built-in values, used when nothing else is
+   set.
+
+2. \e[1mWorkspace config.\e[22m Read from the workspace root:
+   
+   \e[48;2;60;58;54m\e[2m\e[38;2;250;189;47mtoml\e[22m\e[39m\e[K\e[0m
+   \e[48;2;60;58;54m\e[38;2;251;241;199m[\e[38;2;250;189;47mmodel\e[38;2;251;241;199m]\e[38;2;251;241;199m\e[K\e[0m
+   \e[48;2;60;58;54m\e[38;2;131;165;152mprovider\e[38;2;251;241;199m \e[38;2;251;241;199m=\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38manthropic\e[38;2;251;241;199m"\e[38;2;251;241;199m\e[K\e[0m
+   \e[48;2;60;58;54m\e[38;2;131;165;152malias\e[38;2;251;241;199m \e[38;2;251;241;199m=\e[38;2;251;241;199m \e[38;2;251;241;199m"\e[38;2;184;187;38msonnet\e[38;2;251;241;199m"\e[38;2;251;241;199m\e[K\e[0m
+   \e[48;2;60;58;54m\e[0m\e[48;2;60;58;54m\e[K\e[0m
+
+3. \e[1mEnvironment.\e[22m Any \e[38;2;250;189;47m\e[48;2;60;58;54m JP_CFG_* \e[39m\e[49m variable wins over the file.
+
+A few notes on precedence and nesting:
+
+\e[2m• \e[22mLists nest by indentation.
+  \e[2m• \e[22mTwo spaces per level is the convention used throughout
+    this guide.
+  \e[2m• \e[22mDeeper items continue to render at their own visual
+    column.
+\e[2m• \e[22mA blank line between items makes the surrounding list
+  loose.
+
+That is the whole model; everything else is a special case
+of it.

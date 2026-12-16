@@ -31,6 +31,11 @@ impl LineBreaks {
         self.count = max(self.count, 2);
     }
 
+    /// Whether a line break is requested and not yet written.
+    pub(super) const fn is_pending(&self) -> bool {
+        self.count > 0
+    }
+
     /// Return the number of line breaks to write and clear the pending count.
     ///
     /// In a tight list item, a requested blank line is clamped to `1`.

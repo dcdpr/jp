@@ -1,0 +1,23 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: doc-inline, rendered at 60 columns"
+---
+\e[1m\e[38;5;5mInline Formatting\e[22m\e[39m
+
+This paragraph mixes \e[1mstrong emphasis\e[22m, \e[3mlight emphasis\e[23m,
+\e[38;2;250;189;47m\e[48;2;60;58;54m inline code \e[39m\e[49m, and a \e[4m\e[38;5;4m\e]8;;https://example.com/path\alabelled link\e[24m\e[39m\e]8;;\a
+\e[2m(https://example.com/path)\e[22m all in one flowing sentence to
+make sure the renderer handles them together rather than
+only in isolation.
+
+You can also use \e[9mstrikethrough\e[29m and autolinks like
+\e[4m\e[38;5;4m\e]8;;https://example.com\ahttps://example.com\e[24m\e[39m\e]8;;\a, and reference-style links such as \e[4m\e[38;5;4m\e]8;;https://github.github.com/gfm/\athe\e]8;;\a\e[0m
+\e[4m\e[38;5;4m\e]8;;https://github.github.com/gfm/\aspec\e[24m\e[39m\e]8;;\a \e[2m(https://github.github.com/gfm/)\e[22m when the definition
+appears later in the same document instead of inline at the
+point of use.
+
+Subscripts such as H2O and superscripts such as x2 round out
+the inline set that this renderer has enabled, and they
+should survive word-wrapping intact.
+
+[gfm]: https://github.github.com/gfm/
