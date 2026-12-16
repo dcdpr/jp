@@ -44,8 +44,6 @@ fn details_list_the_tools_after_the_attachments() {
     );
 }
 
-/// A conversation with no enabled tools reads `tools: []` in JSON, and shows no
-/// row in the terminal.
 #[test]
 fn details_without_tools_omit_the_row_but_keep_the_json_key() {
     let details = DetailsFmt::new(make_id(1000)).with_pretty_printing(false);

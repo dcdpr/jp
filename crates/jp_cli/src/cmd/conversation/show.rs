@@ -44,7 +44,7 @@ impl Show {
             .and_then(|s| ctx.workspace.session_active_conversation(s));
 
         for handle in handles {
-            let details = details(ctx, &handle, active_id)?;
+            let details = build_details(ctx, &handle, active_id)?;
 
             // The two views carry different things: the payload is a stable
             // snake_case contract, the rows are Title Case prose.
@@ -62,11 +62,11 @@ impl Show {
     }
 }
 
-/// Collect the details of the conversation behind `handle`.
+/// Build display details for a conversation.
 ///
 /// Model, attachments, and tools come from the conversation's stored config.
 /// `active_id` is the session's active conversation, if any.
-fn details(
+fn build_details(
     ctx: &Ctx,
     handle: &ConversationHandle,
     active_id: Option<ConversationId>,

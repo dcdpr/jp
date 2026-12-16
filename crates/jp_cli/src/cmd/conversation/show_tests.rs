@@ -23,7 +23,6 @@ fn setup(title: &str, format: OutputFormat) -> (Ctx, SharedBuffer, ConversationH
     setup_with_config(title, format, AppConfig::new_test())
 }
 
-/// [`setup`], with the conversation created under `config`.
 fn setup_with_config(
     title: &str,
     format: OutputFormat,
@@ -150,8 +149,8 @@ fn json_lists_the_enabled_tools_of_the_stored_config_by_name() {
     );
     let (mut ctx, out, handle) = setup_with_config("Tools", OutputFormat::Json, config);
 
-    // The invocation's config disagrees with the stored one, so only a list
-    // read from the conversation passes.
+    // Replace the invocation config with a different tool set to verify that
+    // `show` reads tools from the conversation's stored config.
     let mut invocation = AppConfig::new_test();
     invocation
         .conversation
@@ -166,8 +165,6 @@ fn json_lists_the_enabled_tools_of_the_stored_config_by_name() {
     assert_eq!(details["tools"], json!(["cargo_check", "fs_read_file"]));
 }
 
-/// A tool without its own `enable` takes the `*` default, so a workspace that
-/// disables tools by default lists only the ones it turns back on.
 #[test]
 fn json_applies_the_default_enable_state_to_tools_that_set_none() {
     let mut config = AppConfig::new_test();
