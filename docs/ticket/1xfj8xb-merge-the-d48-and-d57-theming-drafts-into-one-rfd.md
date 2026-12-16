@@ -140,4 +140,39 @@ Syntax highlighting, code backgrounds, and element colors still write 24-bit
 escapes; the sink-level adapter D57 describes is still needed for those, and can
 reuse `to_ansi256` and the `true_color` flag.
 
+-----
+
+- **From**: jp
+- **Date**: 2026-12-16T14:45:06Z
+
+A user expectation to weigh in the merged draft: choosing a theme should color
+the output by that theme's palette as far as possible, not only code.
+
+Today `style.markdown.theme` colors inline code, code blocks, code block labels,
+and quoted text.
+Prose stays in the terminal's default foreground, and headings and links use the
+terminal's 16 palette colors.
+Rendering the same document with `gruvbox-light` on a dark terminal changes
+little beyond inline code, which reads as the theme barely applying.
+
+D57 rejects setting text colors from the theme on readability grounds: theme
+foregrounds on a background they were not chosen for can be unreadable.
+That argument holds less than it seems:
+
+- Other terminal tools (`bat`, `delta`, vim colorschemes in a terminal) apply a
+  theme's foreground colors, and some backgrounds such as code or selection,
+  without repainting the terminal's whole background.
+- A clash is the result of an explicit choice.
+  With the default `auto`, the theme is picked to match the terminal's light or
+  dark scheme.
+  A user who names a theme that does not suit their background can pick another
+  theme or another background.
+- Painting the theme's background behind all output can be an opt-in setting for
+  users who want the theme as a whole, rather than a precondition for
+  theme-colored text.
+
+One case to keep working: anything JP draws without a color of its own, such as
+table stripes (#1474), takes its shade from the terminal's detected background,
+not from the theme, so it stays readable whichever theme is picked.
+
 [RFD 084]: https://jp.computer/rfd/084
