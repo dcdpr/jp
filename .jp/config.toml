@@ -83,8 +83,12 @@ type = "date"
 description = "An RFD this ticket's work belongs to."
 values = []
 
+# The `ticket_*` tools are told the `values_hint` instead of every crate name,
+# which keeps their schemas short; a label naming another crate is refused with
+# the full list.
 [plugins.command.ticket.options.labels.package]
 description = "Any relevant packages"
+values_hint = "a crate name, such as `jp_llm` or `schematic`"
 values = [
     "bookworm",
     "comfort",

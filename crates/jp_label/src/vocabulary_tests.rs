@@ -693,6 +693,69 @@ fn retiring_values_of_a_key_taking_any_value_is_an_error() {
     assert_eq!(retired.tokens(), [] as [String; 0]);
 }
 
+/// A key with a `values_hint` reads it back; one without has none.
+#[test]
+fn reads_a_values_hint() {
+    let vocabulary = Vocabulary::parse(
+        r#"{
+            "package": {"values": ["jp_cli"], "values_hint": "a crate name, such as `jp_cli`"},
+            "rfd": {"values": [], "values_hint": "an RFD number"},
+            "client": {"values": ["cli"]}
+        }"#,
+    )
+    .unwrap();
+
+    assert_eq!(
+        vocabulary.facet("package").unwrap().values_hint(),
+        Some("a crate name, such as `jp_cli`")
+    );
+    assert_eq!(
+        vocabulary.facet("rfd").unwrap().values_hint(),
+        Some("an RFD number")
+    );
+    assert_eq!(vocabulary.facet("client").unwrap().values_hint(), None);
+}
+
+/// A key taking no value has no values to describe.
+#[test]
+fn a_values_hint_on_a_bare_key_is_an_error() {
+    let error = Vocabulary::parse(r#"{"draft": {"values_hint": "anything"}}"#).unwrap_err();
+
+    assert_eq!(error, Error::Unmeetable {
+        key: "draft".to_owned(),
+        problem: Unmeetable::HintOnBareKey,
+    });
+    assert_eq!(
+        error.to_string(),
+        "`draft` in the label vocabulary takes no value, so it has no `values_hint`."
+    );
+}
+
+/// The hint stands in for the values in a tool's schema, not in a refusal: a
+/// wrong value is still answered with every value the key accepts.
+#[test]
+fn a_refusal_lists_the_values_of_a_hinted_key() {
+    let vocabulary = Vocabulary::parse(
+        r#"{
+            "package": {
+                "values": ["jp_cli", "jp_config", "jp_llm"],
+                "values_hint": "a crate name, such as `jp_cli`"
+            }
+        }"#,
+    )
+    .unwrap();
+
+    let error = vocabulary
+        .resolve(&owned(&["package=jp_nope"]))
+        .unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "`package=jp_nope` is not a known label. Labels you can add: package=jp_cli, \
+         package=jp_config, package=jp_llm."
+    );
+}
+
 /// A board where each `rfd` value sits on one item, one item carries `focus`,
 /// and one item carries `owner`, whatever its value.
 fn unique() -> Vocabulary {
