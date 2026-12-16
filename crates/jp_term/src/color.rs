@@ -34,6 +34,13 @@ const GRAY_BASE: u8 = 8;
 /// The difference in channel value between two neighboring grays.
 const GRAY_STEP: u8 = 10;
 
+/// The Rec. 709 luma weights of the red, green, and blue channels, scaled to
+/// integers that sum to 10000.
+const LUMA_WEIGHTS: [u32; 3] = [2126, 7152, 722];
+
+/// Half the luminance of white, the line between a light and a dark color.
+const MID_LUMINANCE: u32 = 10_000 * 255 / 2;
+
 impl Color {
     /// Blend this color `percent`% toward `toward`, rounding each channel to
     /// the nearest value.
@@ -69,6 +76,62 @@ impl Color {
             g: mix(g, tg),
             b: mix(b, tb),
         })
+    }
+
+    /// The RGB value of this color, or `None` for palette entries `0..=15`.
+    ///
+    /// Entries `16..=255` are the 6x6x6 color cube and the gray ramp, which
+    /// xterm-compatible terminals draw with fixed RGB values.
+    /// Entries `0..=15` are the terminal's own colors, which it defines itself.
+    /// An RGB color is returned unchanged.
+    #[must_use]
+    pub fn to_rgb(self) -> Option<Self> {
+        let Self::Ansi256(index) = self else {
+            return Some(self);
+        };
+
+        if index >= GRAY_START {
+            let gray = GRAY_BASE + GRAY_STEP * (index - GRAY_START);
+            return Some(Self::Rgb {
+                r: gray,
+                g: gray,
+                b: gray,
+            });
+        }
+
+        let cube = usize::from(index.checked_sub(CUBE_START)?);
+        let side = CUBE_LEVELS.len();
+        Some(Self::Rgb {
+            r: CUBE_LEVELS[cube / (side * side)],
+            g: CUBE_LEVELS[cube / side % side],
+            b: CUBE_LEVELS[cube % side],
+        })
+    }
+
+    /// Relative luminance as the Rec. 709 weighted sum of the RGB channels, or
+    /// `None` for a color without a known RGB value (see [`to_rgb`]).
+    ///
+    /// Sufficient for comparing brightness between two colors; not a perceptual
+    /// lightness scale.
+    ///
+    /// [`to_rgb`]: Self::to_rgb
+    #[must_use]
+    pub fn luminance(self) -> Option<u32> {
+        let Self::Rgb { r, g, b } = self.to_rgb()? else {
+            return None;
+        };
+
+        let [wr, wg, wb] = LUMA_WEIGHTS;
+        Some(wr * u32::from(r) + wg * u32::from(g) + wb * u32::from(b))
+    }
+
+    /// Whether this color is lighter than mid-gray, or `None` for a color
+    /// without a known RGB value (see [`to_rgb`]).
+    ///
+    /// [`to_rgb`]: Self::to_rgb
+    #[must_use]
+    pub fn is_light(self) -> Option<bool> {
+        self.luminance().map(|luminance| luminance > MID_LUMINANCE)
     }
 
     /// Map an RGB color to the nearest entry in the 256-color palette.

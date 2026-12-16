@@ -126,6 +126,9 @@ pub struct Formatter {
     /// which is what piped and redirected output wants.
     terminal_width: Option<usize>,
 
+    /// The terminal's own background color, if known.
+    terminal_background: Option<Color>,
+
     /// Display mode for terminal output.
     display_mode: DisplayMode,
 
@@ -156,6 +159,7 @@ impl fmt::Debug for Formatter {
             .field("theme", &"<syntect::Theme>")
             .field("hr_style", &self.hr_style)
             .field("terminal_width", &self.terminal_width)
+            .field("terminal_background", &self.terminal_background)
             .field("display_mode", &self.display_mode)
             .field("display_overrides", &self.display_overrides)
             .field("hyperlinks", &self.hyperlinks)
@@ -196,6 +200,7 @@ impl Formatter {
             theme,
             hr_style: HrStyle::default(),
             terminal_width: None,
+            terminal_background: None,
             display_mode,
             display_overrides,
             hyperlinks: Hyperlinks::Off,
@@ -218,6 +223,17 @@ impl Formatter {
     #[must_use]
     pub const fn table_max_column_width(mut self, width: usize) -> Self {
         self.table_max_column_width = width;
+        self
+    }
+
+    /// Set the terminal's own background color, when known.
+    ///
+    /// Every second body row of a striped table outside a shaded region is
+    /// drawn on a shade of it.
+    /// Without it, those rows are marked by their border color instead.
+    #[must_use]
+    pub const fn terminal_background(mut self, color: Option<Color>) -> Self {
+        self.terminal_background = color;
         self
     }
 
@@ -368,6 +384,7 @@ impl Formatter {
             hr_options: &hr_options,
             theme: &self.theme,
             default_background: options.default_background.as_ref(),
+            terminal_background: self.terminal_background,
             markup: &self.markup,
             hyperlinks: self.hyperlinks,
             code_background: code_background.as_ref(),

@@ -800,12 +800,16 @@ pub struct TableStyleConfig {
 
     /// Background color of a striped row, from its first border to its last.
     ///
-    /// Defaults to the background the table sits on, shifted slightly toward
-    /// the `style.markdown.theme` text color.
-    /// The shift is computed from RGB colors only: where the background under
-    /// the table is a palette color (such as reasoning on a terminal without
-    /// 24-bit color), or the theme has no RGB colors, striped rows keep that
-    /// background unless a color is set here.
+    /// Defaults to a slightly lighter shade of the background the table sits
+    /// on, or a slightly darker one on a light background.
+    /// That background is the reasoning background inside reasoning, and the
+    /// terminal's own background elsewhere.
+    ///
+    /// When that background is unknown (the terminal did not report its colors)
+    /// or is one of the terminal's 16 basic colors, there is no color to shade.
+    /// Striped rows then keep the background they sit on, and their border is
+    /// drawn at normal intensity, against the dim border of the other rows,
+    /// unless `stripe_border` is set.
     ///
     /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
     /// `"black"`), or a hex RGB string (e.g. `"#32302f"`).
@@ -817,6 +821,8 @@ pub struct TableStyleConfig {
     /// Border characters of a striped row, laid over `border`.
     ///
     /// Unset keys keep the value from `border`.
+    /// When `stripe_bg` is unset and its default cannot be computed, a striped
+    /// row's border is drawn at normal intensity unless a key is set here.
     #[setting(nested)]
     pub stripe_border: ElementStyleConfig,
 }

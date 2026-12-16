@@ -67,6 +67,7 @@ use jp_printer::{
 use jp_term::{
     ansi::RESET,
     background::{BackgroundFill, DefaultBackground},
+    color::Color,
     sanitize::{ContentClass, ContentWriter, SanitizeMode, sanitize_str},
 };
 
@@ -1605,8 +1606,21 @@ fn formatter_from_config(
         (DisplayMode::Source, DisplayOverrides::default())
     };
 
+    // A table stripe is a shade of the terminal's background, and is drawn in
+    // the palette when the terminal cannot draw RGB, as the reasoning
+    // background is.
+    let terminal_background = printer.terminal_palette().map(|palette| {
+        let color = Color::from(palette.background);
+        if printer.true_color() {
+            color
+        } else {
+            color.to_ansi256()
+        }
+    });
+
     let formatter = Formatter::with_width(wrap_width(config, terminal_width))
         .terminal_width(terminal_width.map_or(0, usize::from))
+        .terminal_background(terminal_background)
         .table_max_column_width(config.markdown.table_max_column_width)
         .theme(theme_name)
         .pretty_hr(pretty && config.markdown.hr_style.is_line())

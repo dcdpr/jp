@@ -476,6 +476,61 @@ fn test_table_stripes_follow_the_config() {
     ]);
 }
 
+/// Render a table whose second body row is striped, with a printer that has
+/// `palette` and draws RGB when `true_color` is set, and return that row.
+fn striped_table_row(palette: Option<TerminalPalette>, true_color: bool) -> String {
+    let mut config = AppConfig::new_test();
+    config.style.markdown.elements.table.stripe = Some(TableStripe::Always);
+
+    let (printer, out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = printer.with_true_color(true_color);
+    if let Some(palette) = palette {
+        printer.set_terminal_palette(palette);
+    }
+    let mut renderer = ChatRenderer::new(Arc::new(printer), config.style, RenderFlow::Replay);
+
+    renderer.render_response(&ChatResponse::Message {
+        message: "| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n\n".into(),
+    });
+    renderer.flush();
+    renderer.printer.flush();
+
+    let rendered = out.lock().clone();
+    rendered
+        .lines()
+        .find(|line| line.contains(" e "))
+        .expect("the second body row")
+        .to_owned()
+}
+
+/// The stripe is a shade of the terminal's detected background, `#282828`,
+/// moved 5% toward white.
+#[test]
+fn test_table_stripes_shade_the_detected_terminal_background() {
+    assert_eq!(
+        striped_table_row(Some(DARK_TERMINAL), true),
+        "\x1b[48;2;51;51;51m\x1b[2m|\x1b[22m e   \x1b[2m|\x1b[22m f   \x1b[2m|\x1b[22m\x1b[49m"
+    );
+}
+
+/// Without 24-bit color the terminal's background is the nearest palette entry,
+/// 235, and the stripe is the palette entry above it.
+#[test]
+fn test_table_stripes_are_a_palette_color_without_true_color() {
+    assert_eq!(
+        striped_table_row(Some(DARK_TERMINAL), false),
+        "\x1b[48;5;236m\x1b[2m|\x1b[22m e   \x1b[2m|\x1b[22m f   \x1b[2m|\x1b[22m\x1b[49m"
+    );
+}
+
+/// A terminal that did not report its colors gets a border at normal intensity
+/// on striped rows, against the dim border of the other rows, instead of a
+/// background.
+#[test]
+fn test_table_stripes_are_a_normal_border_without_terminal_colors() {
+    assert_eq!(striped_table_row(None, true), "| e   | f   |");
+}
+
 #[test]
 fn test_renders_message() {
     let (mut renderer, out, _err) = create_renderer();

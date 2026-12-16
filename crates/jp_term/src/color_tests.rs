@@ -120,6 +120,85 @@ fn a_blend_with_a_palette_color_has_no_result() {
 }
 
 #[test]
+fn a_gray_ramp_entry_has_its_rgb_value() {
+    assert_eq!(
+        Color::Ansi256(236).to_rgb(),
+        Some(Color::Rgb {
+            r: 0x30,
+            g: 0x30,
+            b: 0x30,
+        })
+    );
+}
+
+/// Entry 214 is the cube's `#ffaf00`: red level 5, green level 2, blue level 0.
+#[test]
+fn a_color_cube_entry_has_its_rgb_value() {
+    assert_eq!(
+        Color::Ansi256(214).to_rgb(),
+        Some(Color::Rgb {
+            r: 0xff,
+            g: 0xaf,
+            b: 0x00,
+        })
+    );
+}
+
+/// Every entry of the cube and the gray ramp maps back to itself.
+#[test]
+fn a_palette_entry_survives_the_round_trip_through_rgb() {
+    for index in 16..=255 {
+        let rgb = Color::Ansi256(index)
+            .to_rgb()
+            .expect("a fixed palette entry");
+        assert_eq!(rgb.to_ansi256(), Color::Ansi256(index), "{index}");
+    }
+}
+
+/// The terminal decides what its 16 colors look like.
+#[test]
+fn a_terminal_color_has_no_rgb_value() {
+    assert_eq!(Color::Ansi256(0).to_rgb(), None);
+    assert_eq!(Color::Ansi256(15).to_rgb(), None);
+}
+
+#[test]
+fn an_rgb_color_is_its_own_rgb_value() {
+    let color = Color::Rgb { r: 1, g: 2, b: 3 };
+
+    assert_eq!(color.to_rgb(), Some(color));
+}
+
+#[test]
+fn a_dark_background_is_not_light() {
+    let gruvbox_dark = Color::Rgb {
+        r: 0x28,
+        g: 0x28,
+        b: 0x28,
+    };
+
+    assert_eq!(gruvbox_dark.is_light(), Some(false));
+    assert_eq!(Color::Ansi256(236).is_light(), Some(false));
+}
+
+#[test]
+fn a_light_background_is_light() {
+    let gruvbox_light = Color::Rgb {
+        r: 0xfb,
+        g: 0xf1,
+        b: 0xc7,
+    };
+
+    assert_eq!(gruvbox_light.is_light(), Some(true));
+    assert_eq!(Color::Ansi256(255).is_light(), Some(true));
+}
+
+#[test]
+fn a_terminal_color_has_no_known_brightness() {
+    assert_eq!(Color::Ansi256(0).is_light(), None);
+}
+
+#[test]
 fn a_palette_color_is_left_alone() {
     assert_eq!(Color::Ansi256(42).to_ansi256(), Color::Ansi256(42));
 }

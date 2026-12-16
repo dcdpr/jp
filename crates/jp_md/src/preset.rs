@@ -42,12 +42,19 @@ const CYAN: Color = Color::Ansi256(6);
 /// own raised surface color `#3c3836`.
 const CODE_BG_SHIFT: u8 = 10;
 
-/// Percentage to blend the background under a table toward the theme's
-/// foreground color for the background of a striped row.
-///
-/// Half of [`CODE_BG_SHIFT`], so inline code in a striped row still stands out
-/// from the row.
+/// Percentage to move the background under a table toward white, or toward
+/// black on a light background, for the background of a striped row.
 const STRIPE_BG_SHIFT: u8 = 5;
+
+/// White, which a stripe on a dark background moves toward.
+const WHITE: Color = Color::Rgb {
+    r: 0xff,
+    g: 0xff,
+    b: 0xff,
+};
+
+/// Black, which a stripe on a light background moves toward.
+const BLACK: Color = Color::Rgb { r: 0, g: 0, b: 0 };
 
 /// Syntect scope paths queried (in priority order) for inline code foreground
 /// color.
@@ -203,21 +210,35 @@ fn code_bg(theme: &Theme) -> Option<Color> {
         .or_else(|| color(settings.gutter))
 }
 
-/// Compute the background of a striped table row, or `None` when no shade of
-/// the background can be computed.
+/// Compute the background of a striped table row drawn on `base`, or `None`
+/// when `base` cannot be shaded.
 ///
-/// Blends `under`, the background the table sits on, [`STRIPE_BG_SHIFT`]%
-/// toward the theme's foreground.
-/// Without a background under the table, the table sits on the terminal's own,
-/// and the theme's background stands in for it.
-/// Only RGB colors blend, so a palette-indexed `under` or theme has no stripe
-/// background.
-pub fn stripe_bg(theme: &Theme, under: Option<Color>) -> Option<Color> {
-    let settings = &theme.settings;
-    let under = under.or_else(|| settings.background.and_then(terminal_color))?;
-    let fg = settings.foreground.and_then(terminal_color)?;
+/// Moves `base` [`STRIPE_BG_SHIFT`]% toward white, or toward black when `base`
+/// is light.
+/// The text on a stripe is in the terminal's own color, which reads well on
+/// `base`, so a small shift in either direction keeps it readable.
+///
+/// A palette `base`, such as reasoning has on a terminal without 24-bit color,
+/// is shaded through its RGB value and mapped back to the palette, so the
+/// stripe can be drawn wherever its background can.
+/// The terminal's own 16 colors have no known RGB value to shade.
+pub fn stripe_bg(base: Color) -> Option<Color> {
+    let toward = if base.is_light()? { BLACK } else { WHITE };
+    let shade = base.to_rgb()?.blend(toward, STRIPE_BG_SHIFT)?;
 
-    under.blend(fg, STRIPE_BG_SHIFT)
+    Some(if matches!(base, Color::Ansi256(_)) {
+        shade.to_ansi256()
+    } else {
+        shade
+    })
+}
+
+/// The border of a striped row when its background cannot be shaded.
+///
+/// Normal intensity in the terminal's own text color, against the dim border of
+/// the other rows, so it reads on a terminal whose colors are unknown.
+pub fn stripe_fallback_border() -> Style {
+    with_intensity(Intensity::Normal)
 }
 
 /// The foreground of code quoted in prose: the first color the theme gives one
@@ -246,3 +267,7 @@ fn theme_blockquote_fg(theme: &Theme) -> Option<Color> {
         .gutter_foreground
         .map_or(Some(FALLBACK_GRAY), terminal_color)
 }
+
+#[cfg(test)]
+#[path = "preset_tests.rs"]
+mod tests;

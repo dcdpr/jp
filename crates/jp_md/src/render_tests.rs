@@ -1368,7 +1368,7 @@ fn a_striped_row_in_a_shaded_region_returns_to_the_region_past_the_table() {
                 "{BG}                    \x1b[0m",
             ),
             BG = "\x1b[48;2;40;40;40m",
-            STRIPE = "\x1b[48;2;50;49;47m",
+            STRIPE = "\x1b[48;2;51;51;51m",
             DIM = DIM,
             UNDIM = UNDIM,
         )

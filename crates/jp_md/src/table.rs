@@ -225,13 +225,27 @@ struct StripedRow {
 impl StripedRow {
     /// Resolve the striped row style of `options` for a table that sits on
     /// `on_default`, whose background is `under`.
+    ///
+    /// Without a configured stripe color, the row is drawn on a shade of the
+    /// background the table sits on: `under`, or else the terminal's own.
+    /// When that background is unknown or cannot be shaded, the row keeps it,
+    /// and its border takes the fallback color instead, unless a stripe border
+    /// is configured.
     fn new(options: RenderOptions<'_>, on_default: &AnsiState, under: Option<Color>) -> Self {
         let table = &options.style_sheet.table;
-        let background = match table.stripe_background {
-            Some(ElementColor::Color(color)) => Some(color),
-            Some(ElementColor::Default) => None,
-            Some(ElementColor::Inherit) => under,
-            None => preset::stripe_bg(options.theme, under).or(under),
+        let (background, unshaded) = match table.stripe_background {
+            Some(ElementColor::Color(color)) => (Some(color), false),
+            Some(ElementColor::Default) => (None, false),
+            Some(ElementColor::Inherit) => (under, false),
+            None => under
+                .or(options.terminal_background)
+                .and_then(preset::stripe_bg)
+                .map_or((under, true), |shade| (Some(shade), false)),
+        };
+        let stripe_border = if unshaded && table.stripe_border == Style::default() {
+            preset::stripe_fallback_border()
+        } else {
+            table.stripe_border
         };
         let style = Style {
             bg: Some(background.map_or(ElementColor::Default, ElementColor::Color)),
@@ -239,10 +253,7 @@ impl StripedRow {
         };
         let mut base = on_default.clone();
         style.apply(&mut base);
-        let border = table
-            .border
-            .overlay(table.stripe_border)
-            .escapes_from(&base);
+        let border = table.border.overlay(stripe_border).escapes_from(&base);
 
         Self {
             background,

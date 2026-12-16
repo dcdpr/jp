@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     display::{DisplayMode, DisplayOverrides, Hyperlinks, Markup},
     format::{Formatter, HrStyle},
-    style::{Color, ElementColor, MarkdownStyleSheet, Stripe, Style, TableStyles},
+    style::{Color, ElementColor, Intensity, MarkdownStyleSheet, Stripe, Style, TableStyles},
 };
 
 /// The characters of markdown shown as source.
@@ -28,13 +28,34 @@ fn column_edges(line: &str) -> Vec<usize> {
 }
 
 /// Format the first table in `input` with columns of at most `max_column_width`
-/// on `markup`, styled by `sheet`, on `default_background`.
+/// on `markup`, styled by `sheet`, on `default_background`, in a terminal whose
+/// own background is unknown.
 fn format_styled_table(
     input: &str,
     max_column_width: usize,
     markup: &Markup,
     sheet: &MarkdownStyleSheet,
     default_background: Option<&DefaultBackground>,
+) -> Vec<TableLine> {
+    format_table_in_terminal(
+        input,
+        max_column_width,
+        markup,
+        sheet,
+        default_background,
+        None,
+    )
+}
+
+/// [`format_styled_table`] in a terminal whose own background is
+/// `terminal_background`.
+fn format_table_in_terminal(
+    input: &str,
+    max_column_width: usize,
+    markup: &Markup,
+    sheet: &MarkdownStyleSheet,
+    default_background: Option<&DefaultBackground>,
+    terminal_background: Option<Color>,
 ) -> Vec<TableLine> {
     let arena = comrak::Arena::new();
     let options = comrak::Options {
@@ -61,6 +82,7 @@ fn format_styled_table(
             hr_options: &hr_opts,
             theme: &theme,
             default_background,
+            terminal_background,
             markup,
             hyperlinks: Hyperlinks::Off,
             code_background: None,
@@ -640,6 +662,7 @@ fn test_format_table_fits_the_budget() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
+            terminal_background: None,
             markup: &source_markup(),
             hyperlinks: Hyperlinks::Off,
             code_background: None,
@@ -692,6 +715,7 @@ fn test_format_simple_table() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
+            terminal_background: None,
             markup: &source_markup(),
             hyperlinks: Hyperlinks::Off,
             code_background: None,
@@ -754,6 +778,7 @@ fn test_format_table_with_wrapping() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
+            terminal_background: None,
             markup: &source_markup(),
             hyperlinks: Hyperlinks::Off,
             code_background: None,
@@ -823,6 +848,7 @@ fn test_format_table_wrapping_respects_alignment() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
+            terminal_background: None,
             markup: &source_markup(),
             hyperlinks: Hyperlinks::Off,
             code_background: None,
@@ -1022,63 +1048,233 @@ fn a_striped_row_draws_its_border_in_the_stripe_border_style() {
     ]);
 }
 
-/// The background is the one under the table, moved 5% toward the theme's
-/// foreground: `#282828` toward gruvbox-dark's `#ebdbb2` is `#32312f`.
-#[test]
-fn a_stripe_without_a_color_shades_the_background_under_the_table() {
-    let sheet = MarkdownStyleSheet {
+/// A sheet that stripes every table, with no stripe color or border of its own.
+fn auto_colored_sheet() -> MarkdownStyleSheet {
+    MarkdownStyleSheet {
         table: TableStyles {
             stripe: Some(Stripe::Always),
             ..TableStyles::default()
         },
         ..MarkdownStyleSheet::default()
-    };
-    let under = DefaultBackground {
-        color: Color::Rgb {
-            r: 0x28,
-            g: 0x28,
-            b: 0x28,
-        },
-        fill: BackgroundFill::Content,
-    };
+    }
+}
 
-    let lines = format_styled_table(FITTING_TABLE, 9, &source_markup(), &sheet, Some(&under));
+/// A dark shaded region, such as reasoning.
+const DARK_REGION: DefaultBackground = DefaultBackground {
+    color: Color::Rgb {
+        r: 0x28,
+        g: 0x28,
+        b: 0x28,
+    },
+    fill: BackgroundFill::Content,
+};
+
+/// gruvbox-light's background, as a light terminal's own.
+const LIGHT_TERMINAL: Color = Color::Rgb {
+    r: 0xfb,
+    g: 0xf1,
+    b: 0xc7,
+};
+
+/// The stripe is the background under the table, moved 5% toward white:
+/// `#282828` becomes `#333333`.
+#[test]
+fn a_stripe_without_a_color_shades_the_background_under_the_table() {
+    let lines = format_styled_table(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &auto_colored_sheet(),
+        Some(&DARK_REGION),
+    );
 
     assert_eq!(
         lines[3],
         striped(
             "| b    | x    |",
             ElementColor::Color(Color::Rgb {
-                r: 0x32,
-                g: 0x31,
-                b: 0x2f,
+                r: 0x33,
+                g: 0x33,
+                b: 0x33,
             }),
         )
     );
 }
 
-/// A palette entry has no RGB value to shade, so the row keeps the background
-/// under the table.
+/// Outside a shaded region the table sits on the terminal's own background, so
+/// the stripe is a shade of that, moved toward black because it is light:
+/// `#fbf1c7` becomes `#eee5bd`.
 #[test]
-fn a_stripe_without_a_color_on_a_palette_background_keeps_that_background() {
-    let sheet = MarkdownStyleSheet {
-        table: TableStyles {
-            stripe: Some(Stripe::Always),
-            ..TableStyles::default()
-        },
-        ..MarkdownStyleSheet::default()
-    };
+fn a_stripe_outside_a_region_shades_the_terminal_background() {
+    let lines = format_table_in_terminal(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &auto_colored_sheet(),
+        None,
+        Some(LIGHT_TERMINAL),
+    );
+
+    assert_eq!(
+        lines[3],
+        striped(
+            "| b    | x    |",
+            ElementColor::Color(Color::Rgb {
+                r: 0xee,
+                g: 0xe5,
+                b: 0xbd,
+            }),
+        )
+    );
+}
+
+/// A shaded region covers the terminal's background, so the stripe is a shade
+/// of the region.
+#[test]
+fn a_stripe_in_a_region_shades_the_region_not_the_terminal() {
+    let lines = format_table_in_terminal(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &auto_colored_sheet(),
+        Some(&DARK_REGION),
+        Some(LIGHT_TERMINAL),
+    );
+
+    assert_eq!(
+        lines[3].row_style.and_then(|style| style.bg),
+        Some(ElementColor::Color(Color::Rgb {
+            r: 0x33,
+            g: 0x33,
+            b: 0x33,
+        }))
+    );
+}
+
+/// A palette background, as reasoning has on a terminal without 24-bit color,
+/// is shaded within the palette: entry 235, `#262626`, moved 5% toward white is
+/// `#313131`, nearest entry 236.
+#[test]
+fn a_stripe_without_a_color_on_a_palette_background_is_a_palette_shade() {
     let under = DefaultBackground {
         color: Color::Ansi256(235),
         fill: BackgroundFill::Content,
     };
 
-    let lines = format_styled_table(FITTING_TABLE, 9, &source_markup(), &sheet, Some(&under));
+    let lines = format_styled_table(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &auto_colored_sheet(),
+        Some(&under),
+    );
 
     assert_eq!(
         lines[3],
-        striped("| b    | x    |", ElementColor::Color(Color::Ansi256(235)))
+        striped("| b    | x    |", ElementColor::Color(Color::Ansi256(236)))
     );
+}
+
+/// A sheet that stripes every table with a dim border, as the default sheet
+/// draws it, and no stripe color or border of its own.
+fn dim_bordered_sheet() -> MarkdownStyleSheet {
+    MarkdownStyleSheet {
+        table: TableStyles {
+            border: Style {
+                intensity: Some(Intensity::Dim),
+                ..Style::default()
+            },
+            stripe: Some(Stripe::Always),
+            ..TableStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    }
+}
+
+/// With no known background to shade, a striped row keeps the terminal's own
+/// background, and its border is drawn at normal intensity against the dim
+/// border of the other rows.
+#[test]
+fn a_stripe_on_an_unknown_background_is_a_normal_intensity_border() {
+    let lines = format_styled_table(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &dim_bordered_sheet(),
+        None,
+    );
+
+    assert_eq!(lines, vec![
+        plain("\x1b[2m|\x1b[22m Name \x1b[2m|\x1b[22m Desc \x1b[2m|\x1b[22m"),
+        plain("\x1b[2m|------|------|\x1b[22m"),
+        plain("\x1b[2m|\x1b[22m a    \x1b[2m|\x1b[22m one  \x1b[2m|\x1b[22m"),
+        striped("| b    | x    |", ElementColor::Default),
+        plain("\x1b[2m|\x1b[22m c    \x1b[2m|\x1b[22m y    \x1b[2m|\x1b[22m"),
+    ]);
+}
+
+/// The terminal's own 16 colors have no known RGB value to shade, so the row
+/// keeps the background under the table and takes the normal intensity border.
+#[test]
+fn a_stripe_on_a_terminal_color_keeps_that_background_with_a_normal_border() {
+    let under = DefaultBackground {
+        color: Color::Ansi256(0),
+        fill: BackgroundFill::Content,
+    };
+
+    let lines = format_styled_table(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &dim_bordered_sheet(),
+        Some(&under),
+    );
+
+    assert_eq!(
+        lines[3],
+        striped("| b    | x    |", ElementColor::Color(Color::Ansi256(0)))
+    );
+    assert_eq!(
+        lines[4].text,
+        "\x1b[2m|\x1b[22m c    \x1b[2m|\x1b[22m y    \x1b[2m|\x1b[22m"
+    );
+}
+
+/// A configured stripe border replaces the fallback one.
+#[test]
+fn a_configured_stripe_border_replaces_the_fallback() {
+    let sheet = MarkdownStyleSheet {
+        table: TableStyles {
+            stripe: Some(Stripe::Always),
+            stripe_border: Style {
+                fg: Some(Color::Ansi256(5).into()),
+                ..Style::default()
+            },
+            ..TableStyles::default()
+        },
+        ..MarkdownStyleSheet::default()
+    };
+
+    let lines = format_styled_table(FITTING_TABLE, 9, &source_markup(), &sheet, None);
+
+    assert_eq!(
+        lines[3].text,
+        "\x1b[38;5;5m|\x1b[39m b    \x1b[38;5;5m|\x1b[39m x    \x1b[38;5;5m|\x1b[39m"
+    );
+}
+
+/// A configured stripe color never falls back to the border.
+#[test]
+fn a_configured_stripe_color_keeps_the_border_plain() {
+    let lines = format_styled_table(
+        FITTING_TABLE,
+        9,
+        &source_markup(),
+        &striped_sheet(Stripe::Always),
+        None,
+    );
+
+    assert_eq!(lines[3], striped("| b    | x    |", STRIPE));
 }
 
 /// Inline code in a striped row returns to the stripe when it ends, rather than
@@ -1141,6 +1337,7 @@ fn test_wide_header_is_truncated_not_wrapped() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
+            terminal_background: None,
             markup: &source_markup(),
             hyperlinks: Hyperlinks::Off,
             code_background: None,
@@ -1187,6 +1384,7 @@ fn test_format_aligned_table() {
             hr_options: &hr_opts,
             theme: &theme,
             default_background: None,
+            terminal_background: None,
             markup: &source_markup(),
             hyperlinks: Hyperlinks::Off,
             code_background: None,

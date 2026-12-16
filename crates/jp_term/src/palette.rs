@@ -24,21 +24,6 @@ pub struct Rgb {
     pub b: u8,
 }
 
-/// The Rec. 709 luma weights of the red, green, and blue channels, scaled to
-/// integers that sum to 10000.
-const LUMA_WEIGHTS: [u32; 3] = [2126, 7152, 722];
-
-impl Rgb {
-    /// Relative luminance as the Rec. 709 weighted sum of the RGB channels.
-    ///
-    /// Sufficient for comparing brightness between two colors; not a perceptual
-    /// lightness scale.
-    fn luminance(self) -> u32 {
-        let [r, g, b] = LUMA_WEIGHTS;
-        r * u32::from(self.r) + g * u32::from(self.g) + b * u32::from(self.b)
-    }
-}
-
 impl From<Rgb> for Color {
     fn from(Rgb { r, g, b }: Rgb) -> Self {
         Self::Rgb { r, g, b }
@@ -61,7 +46,8 @@ impl TerminalPalette {
     /// even when both colors are muted (such as Solarized Light).
     #[must_use]
     pub fn is_light(self) -> bool {
-        self.background.luminance() > self.foreground.luminance()
+        // Both colors are RGB, so both have a luminance.
+        Color::from(self.background).luminance() > Color::from(self.foreground).luminance()
     }
 
     /// Blend the background `percent`% toward the foreground.

@@ -47,7 +47,7 @@ use syntect::highlighting::Theme;
 use crate::{
     display::{DisplayMode, Hyperlinks, Markup, spaced},
     format::HrStyle,
-    style::{MarkdownStyleSheet, Style},
+    style::{Color, MarkdownStyleSheet, Style},
     table::{self, TableLine},
     writer::TerminalWriter,
 };
@@ -88,6 +88,12 @@ pub struct RenderOptions<'a> {
 
     /// Default background color applied to all content.
     pub default_background: Option<&'a DefaultBackground>,
+
+    /// The terminal's own background color, when known.
+    ///
+    /// Content without a `default_background` is drawn on it, so this is the
+    /// color a table stripe outside a shaded region is a shade of.
+    pub terminal_background: Option<Color>,
 
     /// The characters every element is written with.
     pub markup: &'a Markup,
