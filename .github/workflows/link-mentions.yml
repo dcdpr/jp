@@ -7,10 +7,10 @@ name: link mentions
 # an infinite loop.
 #
 # Issue events start this workflow directly. Pull request events start it
-# through `link-mentions-trigger.yml` and `workflow_run`, which gets a write token
-# even for fork PRs; see that file for why. GitHub runs `workflow_run` workflows
-# from the default branch, so changes to the PR path take effect only after they
-# merge.
+# through `link-mentions-trigger.yml` and `workflow_run`, which receives a write
+# token even for fork PRs (see `link-mentions-trigger.yml` for details). GitHub
+# runs `workflow_run` workflows from the default branch, so changes to the PR
+# path take effect only after they merge.
 #
 # GitHub skips `pull_request` runs while a PR has a merge conflict, so the relay
 # misses description edits on conflicting PRs. The scheduled `sweep` job links
@@ -35,15 +35,16 @@ concurrency:
 jobs:
   link:
     # Only rewrite descriptions authored by repository owners, members, or
-    # collaborators. A `workflow_run` event does not carry the PR author, so the
-    # `target` step checks it for pull requests.
+    # collaborators. A `workflow_run` event does not carry the PR author's
+    # association, so the `target` step checks `author_association` for pull
+    # requests.
     if: >-
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
       || (github.event_name == 'issues' && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Find the description
+      - name: Resolve target endpoint
         id: target
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,11 +60,12 @@ jobs:
             exit 0
           fi
 
-          # `workflow_run.pull_requests` is empty for fork PRs, so find the PR by
-          # its head. GitHub sets the head fields; the PR's own copy of
-          # `link-mentions-trigger.yml` cannot change them. Each PR in a stack has
-          # its own head branch, so this matches one PR; the `select` skips the
-          # run rather than guessing if it matches none or several.
+          # `workflow_run.pull_requests` is empty for fork PRs, so look up the PR
+          # by head repository and branch. GitHub populates these fields, so the
+          # PR's copy of `link-mentions-trigger.yml` cannot spoof them. Filter on
+          # exact repository and branch because the API `head` parameter matches
+          # only `owner:branch`, and skip the run if zero or multiple open PRs
+          # match.
           pr=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" \
             -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
             --jq '[.[] | select(.head.repo.full_name == env.HEAD_REPO and .head.ref == env.HEAD_BRANCH)]
@@ -123,9 +125,9 @@ jobs:
       - name: Link mentions in open pull requests
         env:
           GH_TOKEN: ${{ github.token }}
-        # `link-mentions.sh` leaves linked text unchanged, so the sweep needs no
-        # record of what it already linked: it reads every open PR from the list,
-        # and only writes the descriptions that still have unlinked mentions.
+        # `link-mentions.sh` is idempotent, so the sweep needs no state: it
+        # checks every open PR and updates only descriptions with unlinked
+        # mentions.
         run: |
           set -euo pipefail
 
@@ -136,7 +138,7 @@ jobs:
           while read -r number; do
             if ! jq -j --argjson n "$number" '.[] | select(.number == $n) | .body // ""' pulls.json |
               bash .github/link-mentions-apply.sh "repos/$GITHUB_REPOSITORY/pulls/$number"; then
-              echo "::error::Could not link the mentions in PR #$number."
+              echo "::error::Failed to link mentions in PR #$number."
               failed=1
             fi
           done < <(jq -r '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | .number' pulls.json)

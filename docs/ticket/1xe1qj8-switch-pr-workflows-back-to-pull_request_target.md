@@ -29,8 +29,8 @@ As a stopgap, both workflows reach PRs through `workflow_run` instead:
   PR description.
   Issue events still start `link-mentions.yml` directly.
 
-A `workflow_run` run gets a write token even for fork PRs, and GitHub runs its
-workflow file from the default branch.
+A `workflow_run` workflow receives a write token even for fork PRs, and GitHub
+runs it from the default branch.
 The relay has these drawbacks:
 
 - GitHub holds `pull_request` runs on a first-time contributor's fork PR until a
@@ -40,8 +40,8 @@ The relay has these drawbacks:
 - GitHub skips `pull_request` runs while a PR has a merge conflict.
   A label change made during the conflict takes effect on the next push to the
   PR head.
-  If the conflict goes away without one, for example because the base branch
-  reverted the conflicting change, remove and re-add the label to refresh
+  If the conflict is resolved without a push, for example because the base
+  branch reverted the conflicting change, remove and re-add the label to refresh
   `merge-when-green`.
   For `link mentions`, a `schedule` trigger runs a `sweep` job every ten minutes
   that links the descriptions of all open PRs, so a conflicting PR is linked
@@ -174,8 +174,8 @@ the policy's effect on that event can only be checked afterwards.
       the `merge-when-green` status (GitHub reads `pull_request_target`
       workflows from the base branch, so this cannot be verified before merge).
 - [ ] On an open PR by an owner, member, or collaborator, add an unlinked
-      mention to the description, and confirm a `link mentions` run triggered
-      by `pull_request_target` links it.
+      mention to the description, and confirm a `link mentions` run triggered by
+      `pull_request_target` links it.
 
 [Default policy for `pull_request_target`]: https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target
 [Governing execution of GitHub Actions workflows]: https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution

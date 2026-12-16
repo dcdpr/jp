@@ -13,7 +13,7 @@ permissions:
   statuses: write
   pull-requests: read
 # Two label changes on the same commit in quick succession start two runs.
-# Cancelling the older one leaves the newest run, which reads the current labels,
+# Canceling the older one leaves the newest run, which reads the current labels,
 # to post last. Runs for different commits must not cancel each other: the
 # `merge-label` runs for two quick pushes can finish in either order, and a run
 # for the older commit posts nothing.
@@ -40,11 +40,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          # `workflow_run.pull_requests` is empty for fork PRs, so find the PR by
-          # its head. GitHub sets the head fields; the PR's own copy of
-          # `merge-label.yml` cannot change them. Each PR in a stack has its own
-          # head branch, so this matches one PR. The `select` keeps only PRs
-          # whose head is exactly the one GitHub reported.
+          # `workflow_run.pull_requests` is empty for fork PRs, so look up the PR
+          # by head repository and branch. GitHub populates these fields, so the
+          # PR's copy of `merge-label.yml` cannot spoof them. Filter on exact
+          # repository and branch because the API `head` parameter matches only
+          # `owner:branch`.
           matches=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" \
             -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
             --jq '[.[] | select(.head.repo.full_name == env.HEAD_REPO and .head.ref == env.HEAD_BRANCH)]')
@@ -57,16 +57,16 @@ jobs:
           # PRs with the same head branch have the same head commit.
           sha=$(jq -r '.[0].head.sha' <<<"$matches")
           if [ "$sha" != "$HEAD_SHA" ]; then
-            echo "The PR head moved to $sha; the run for that commit reports."
+            echo "PR head moved to $sha; skipping status for stale commit $HEAD_SHA."
             exit 0
           fi
 
-          # Several PRs from one head branch share the commit, and so the status,
-          # but may carry different labels. Post a non-green status rather than
-          # pick one PR's labels or leave an earlier success in place.
+          # Multiple open PRs from the same head branch share a commit status
+          # but may carry different labels. Post `pending` rather than picking
+          # one PR's labels or leaving a stale `success` status.
           if [ "$count" -gt 1 ]; then
             state=pending
-            description="Several open PRs share this head branch"
+            description="Multiple open PRs share this head branch"
           else
             labels=$(jq -r '.[0].labels[].name' <<<"$matches")
 

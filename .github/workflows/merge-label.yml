@@ -2,12 +2,12 @@ name: merge-label
 # Starts `merge-label-report.yml`, which posts the `merge-when-green` status.
 #
 # GitHub blocks `pull_request_target` on public repositories without an Actions
-# event policy allowing it, and a `pull_request` run gets a read-only token for
-# fork PRs, so this run cannot post the status itself. The `workflow_run` run it
-# triggers gets a write token for every PR.
+# event policy allowing it, and `pull_request` workflows receive a read-only
+# token for fork PRs. Completing this workflow triggers `merge-label-report.yml`
+# via `workflow_run`, which receives a write token for every PR.
 #
-# The job keeps the `merge-label-gate` name so a check required under that name
-# still reports.
+# Keep the `merge-label-gate` job name so branch protection checks requiring it
+# still match.
 on:
   pull_request:
     types: [opened, reopened, synchronize, labeled, unlabeled]
@@ -17,4 +17,4 @@ jobs:
     name: merge-label-gate
     runs-on: ubuntu-latest
     steps:
-      - run: echo "merge-label-report posts the merge-when-green status."
+      - run: echo "Triggering merge-label-report.yml via workflow_run."
