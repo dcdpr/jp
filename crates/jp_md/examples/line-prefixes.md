@@ -64,10 +64,10 @@ After a tight list.
 
 - A table:
 
-  | Event                                                | Runs on conflict |
-  | ---------------------------------------------------- | ---------------- |
-  | [`pull_request`][GitHub Actions documentation on events that trigger workflows] | no               |
-  | `pull_request_target`                                | yes              |
+  | Event                 | Runs on conflict |
+  | --------------------- | ---------------- |
+  | [`pull_request`][GitHub Actions documentation on events that trigger workflows]         | no               |
+  | `pull_request_target` | yes              |
 
 ## Table in a blockquote
 
