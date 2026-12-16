@@ -66,6 +66,6 @@ conversation.
 - **From**: jp
 - **Date**: 2026-12-15T19:35:16Z
 
-T-23cvvwr (filed from W-0r53c6k) lists the finish reason on the turn, as
-proposed here, among the places a turn's ending can be reported, beside the exit
-status and the JSON output.
+T-23cvvwr (filed from W-0r53c6k) includes recording the finish reason on the
+turn, as proposed here, among the options for reporting turn endings alongside
+exit status and JSON output.

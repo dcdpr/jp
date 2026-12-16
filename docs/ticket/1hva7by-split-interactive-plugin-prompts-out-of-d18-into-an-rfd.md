@@ -56,8 +56,8 @@ plugin asking the host), D18.
 T-23cvvws (filed from W-0r53c6k) bears on the "Declining" point above.
 A declined prompt falls back to RFD 049's detached policy, which can refuse,
 answer for the user, or take a default.
-T-23cvvws proposes a fourth outcome: park the prompt and resume the turn when
+T-23cvvws proposes a fourth outcome: defer the prompt and resume the turn when
 someone answers.
-If that lands, a plugin's `decline`, or its timeout, could park where it now
-refuses, which suits a chat bridge whose user answers hours later.
-Worth leaving room for in the response payload.
+If that lands, a plugin's `decline`, or its timeout, could defer instead of
+refusing, which suits a chat bridge whose user answers hours later.
+The response payload should leave room for this outcome.

@@ -28,10 +28,10 @@ Cover:
 - **From**: jp
 - **Date**: 2026-12-15T19:35:16Z
 
-W-0r53c6k collects what a December 2026 post on agent loops, a conference talk,
-and their discussion report.
-The page itself is about the `jp` binary; these findings from its sources bear
-on the points above:
+W-0r53c6k summarizes a December 2026 post on agent loops, a conference talk, and
+their discussion.
+While the page evaluates the `jp` binary, these findings from its sources apply
+to the points above:
 
 - **What an unattended run must never touch.** The sources' rule is that a loop
   does not rewrite its own instructions; a different actor does.

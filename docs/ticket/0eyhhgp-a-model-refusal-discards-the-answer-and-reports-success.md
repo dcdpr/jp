@@ -71,6 +71,6 @@ neither shape says why.
 - **From**: jp
 - **Date**: 2026-12-15T19:35:16Z
 
-T-23cvvwr (filed from W-0r53c6k) takes up "is a refusal a failed run?" together
-with the other endings a run that exits 0 doesn't report: a turn the user
-stopped or aborted, and a truncated answer (T-0ez6tx1).
+T-23cvvwr (filed from W-0r53c6k) addresses whether a refusal counts as a failed
+run alongside the other unreported exit-0 endings: user-stopped turns, aborted
+turns, and truncated responses (T-0ez6tx1).

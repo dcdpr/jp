@@ -12,22 +12,22 @@
 
 RFD 085's `--explain` prints the system prompt sections, tool schemas, and
 attachments a request carries.
-It doesn't say what each costs.
+It does not report the token cost of each part.
 
-Every instruction and tool a user adds to their config is sent with every later
-request.
-With no cost per part, nothing prompts removing one (W-0r53c6k).
+Every instruction and tool in the config is sent with every request.
+Without per-section token counts, users have no visibility into what to trim
+(W-0r53c6k).
 
-Add a token count to each entry of `system.sections`, `tools`, and `attachments`
-in the explain output, and a total.
+Add a token count to each entry in `system.sections`, `tools`, and `attachments`
+in the `--explain` output, along with a total.
 
 To decide while implementing:
 
-- **The counter.** A provider's own count is exact and costs a request (D70
+- **The counter.** A provider's own count is exact and costs a request (RFD D70
   proposes `Provider::count_input_tokens`).
   A local estimate is free and off by a margin that depends on the model.
   `--explain` makes no provider call.
-- **The schema.** Whether the counts are fields of the v1 output or wait for a
-  v2.
+- **The schema.** Whether the token counts are added to the v1 schema or
+  deferred to v2.
 
-Waits on RFD 085.
+Blocked on RFD 085.

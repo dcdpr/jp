@@ -8,13 +8,14 @@
 - **Label**: type=tracking
 
 W-0r53c6k compares "Principles of Loop Engineering" and its Hacker News
-discussion with the `jp` binary: which of the post's principles hold inside one
-`jp query`, and what `jp` gives a program that runs it repeatedly.
+discussion with the `jp` binary: which of the post's principles hold inside a
+single `jp query`, and what `jp` reports to a program that invokes it
+repeatedly.
 
-The tickets under this one are the gaps that comparison found that had no
-ticket.
-The page holds the sources and the evidence, so each child's description holds
-only what is its own.
+The child tickets cover the gaps from that comparison that did not already have
+tickets.
+W-0r53c6k holds the sources and evidence, so each child ticket describes only
+its own scope.
 
 Two older tickets carry the largest gaps and stay where they are: T-0n0pgw6
 (nothing records usage or cost) and T-0n0pmyh (nothing bounds a turn).

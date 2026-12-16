@@ -20,23 +20,23 @@
   others): a row in text output, a field of the error record on stderr under `-F
   json`.
   The value is the `Debug` name of `StreamErrorKind` (`cmd.rs`, `impl
-  From<jp_llm::Error>`), which no document promises.
+  From<jp_llm::Error>`), which is not part of a documented stability contract.
 - **A run that exits 0 says nothing.** A turn that finished, one the user
-  stopped or aborted, one the model refused (T-0eyhhgp), and one cut off at the
-  output-token limit (T-0ez6tx1) all exit 0.
+  stopped or aborted, one the model refused (T-0eyhhgp), and one truncated at
+  the output-token limit (T-0ez6tx1) all exit 0.
   `Query::run` maps every `TurnEnding` to `()`.
 
-A command plugin is told more than a shell caller: `outcome` on `query_complete`
-is `finished`, `stopped`, or `aborted` (T-1kyv4ex).
+A command plugin receives more detail than a shell caller: `query_complete`
+reports `outcome` as `finished`, `stopped`, or `aborted` (T-1kyv4ex).
 
 ## Who needs the difference
 
-A program that runs `jp query` repeatedly answers each ending differently: wait
-out a rate limit, retry a dropped stream, stop on a refusal, hand a person the
-prompt nobody answered.
+A program that invokes `jp query` repeatedly handles each ending differently:
+wait out a rate limit, retry a dropped stream, stop on a refusal, or surface an
+unanswered prompt to a user.
 W-0r53c6k has the sources that describe such programs.
 
-T-0eyhhgp, T-0ez6tx1, and T-0eyhkvs each ask one piece of this question.
+T-0eyhhgp, T-0ez6tx1, and T-0eyhkvs each address one part of this problem.
 
 ## What to decide
 
@@ -47,9 +47,10 @@ T-0eyhhgp, T-0ez6tx1, and T-0eyhkvs each ask one piece of this question.
 - **Where an ending is reported:** the exit status, the `error` record or a
   closing record under `-F json`, the conversation (T-0eyhkvs proposes the
   finish reason on the turn), or more than one.
-- **Which statuses.** D34 reserves 20 and 21, clap uses 2, and T-1fm7vp1
-  proposes 3 for a run that worked and found nothing.
-- **Whether `kind` becomes a contract**, with names chosen for callers.
+- **Which exit statuses.** RFD D34 reserves 20 and 21, `clap` uses 2, and
+  T-1fm7vp1 proposes 3 for a successful run that found no matches.
+- **Whether `kind` becomes a stable contract**, with explicit names defined for
+  callers.
 
 Changing `jp query`'s exit status changes a contract scripts depend on, so this
-wants an RFD.
+requires an RFD.

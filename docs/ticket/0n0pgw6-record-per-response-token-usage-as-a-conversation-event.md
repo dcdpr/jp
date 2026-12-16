@@ -90,9 +90,9 @@ required to receive usage data.
 - **From**: jp
 - **Date**: 2026-12-15T19:35:16Z
 
-W-0r53c6k (loop-engineering sources, measured against the `jp` binary) adds a
-reader for this event: a program that runs `jp query` repeatedly.
+W-0r53c6k (loop-engineering sources, measured against the `jp` binary) adds
+another consumer for this event: a program that invokes `jp query` repeatedly.
 `jp` reports nothing about what a run spent, so such a program can budget only
 by wall-clock time or by counting runs.
-T-0n0pmyh gains a spend ceiling from the same page, which needs this event
-first.
+T-0n0pmyh also adds a per-turn spend ceiling based on the same snapshot, which
+depends on this event.

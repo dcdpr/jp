@@ -553,9 +553,9 @@ tool_call.show = false
 ```
 
 > [!TIP]
-> W-0r53c6k finds the best-supported multi-agent arrangement is this guide's:
-> one agent writes and the others read.
-> It suggests a third profile: a reviewer that is given the diff and none of
+> W-0r53c6k finds that the best-supported multi-agent arrangement matches this
+> guide: one agent writes and the others read.
+> It suggests adding a third profile: a reviewer given only the diff, without
 > the writer's conversation.
 
 ### The `NONE` boundary

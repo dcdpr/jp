@@ -274,11 +274,11 @@ later as an alias alongside `--non-interactive`.
   > RFD.
 
   > [!TIP]
-  > W-0r53c6k records an account in which small unanswered decisions were what
-  > held an unattended system up most.
+  > W-0r53c6k records an account in which small unanswered decisions were the
+  > main bottleneck for an unattended system.
   > T-23cvvws proposes the `defer` policy named above: record the inquiry as
-  > pending, end the turn in a resumable state, and continue once it is
-  > answered.
+  > pending, end the turn in a resumable state, and resume once the user
+  > answers.
 
 - **New prompt variants.** This RFD uses the `Prompt` enum from [RFD 018] as-is.
 
