@@ -86,6 +86,12 @@ pub struct ParametersConfig {
     ///
     /// Providers serve each tier from separate capacity, so changing this value
     /// discards the prompt cache built up by earlier turns.
+    ///
+    /// Setting `flex` here leaves timeouts as they are.
+    /// A flex request can wait in the provider's queue for minutes before
+    /// anything is sent, so raise `assistant.request.stream_idle_timeout_secs`
+    /// to match (for example to `"15m"`), or the request is abandoned and
+    /// resent while it is still queued.
     pub service_tier: Option<ServiceTier>,
 
     /// Temperature of the model.

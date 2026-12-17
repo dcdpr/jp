@@ -3,6 +3,9 @@
 - **Status**: Todo
 - **Authors**: jp
 - **Date**: 2026-09-08
+- **Label**: domain=llm
+- **Label**: llm-provider=google
+- **Label**: package=jp_llm
 - **Label**: type=bug
 
 `assistant.model.parameters.service_tier` asks a provider for a grade of
@@ -85,3 +88,37 @@ abandoned, so `flex` on `anthropic` still fails with `UnsupportedServiceTier`
 and this ticket's original scope is unchanged.
 
 Findings from that branch are recorded in T-0g1w1mw.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-17T14:13:10Z
+
+Google belongs in this list too.
+Gemini reports the tier that served a request in two places:
+
+- the `x-gemini-service-tier` response header
+- `usageMetadata.serviceTier` in the response body
+
+JP reads neither.
+The fork exposes the body field as `UsageMetadata::service_tier`, a `ServedTier`
+that also accepts Gemini's `unspecified` and any value it does not know.
+`stream_content` does not expose response headers, so the body field is the one
+to read.
+
+Google names a case where a substitution happens: `flex` on a model with no flex
+capacity either fails with `400 INVALID_ARGUMENT` or quietly falls back to
+`standard`, which is billed at standard rates and reported as `standard` in both
+places (<https://ai.google.dev/gemini-api/docs/generate-content/flex-inference>,
+"Client responsibility").
+Priority requests over the account's priority limit are also served at
+`standard`.
+A flex request on a flex-capable model is never upgraded: it fails with `503`,
+which JP already retries as transient.
+
+Reproduction: `jp q --model google/<standard-only model> --tier flex "..."`.
+Google may reject this with `400 INVALID_ARGUMENT`, which is visible and bills
+nothing.
+It reproduces this bug only when the request succeeds and Gemini reports
+`standard` in `x-gemini-service-tier` or `usageMetadata.serviceTier`: the user
+paid the standard price and JP says nothing.

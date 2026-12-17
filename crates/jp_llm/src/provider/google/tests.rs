@@ -1945,7 +1945,7 @@ mod transform_schema {
 mod stream_error_classification {
     use std::time::Duration;
 
-    use gemini_client_rs::GeminiError;
+    use gemini_client_rs::{GeminiError, types};
     use serde_json::{Value, json};
 
     use crate::error::{StreamError, StreamErrorKind};
@@ -2045,6 +2045,22 @@ mod stream_error_classification {
         assert_eq!(error.kind, StreamErrorKind::Transient);
         assert!(error.is_retryable());
         assert_eq!(error.retry_after, Some(Duration::from_secs(25)));
+    }
+
+    /// A chunk the client cannot read is not something a retry can fix.
+    #[test]
+    fn a_malformed_chunk_stays_fatal() {
+        let data = r#"{"candidates": []}"#;
+        let error = serde_json::from_str::<types::GenerateContentResponse>(data)
+            .expect_err("a chunk without usage metadata is malformed");
+
+        let error = StreamError::from(GeminiError::Json {
+            data: data.to_owned(),
+            error,
+        });
+
+        assert_eq!(error.kind, StreamErrorKind::Other);
+        assert!(!error.is_retryable());
     }
 
     #[test]
@@ -2353,5 +2369,111 @@ mod silence_allowance {
         let item = first_item_from_silent_server(0, Duration::from_secs(7)).await;
 
         assert!(item.is_none(), "{item:?}");
+    }
+}
+
+mod streamed_response {
+    use futures::StreamExt as _;
+    use jp_config::providers::llm::{AuthEntry, google::GoogleConfig};
+    use jp_conversation::{ConversationStream, thread::Thread};
+    use jp_test::mock::{MockServer, POST};
+
+    use crate::{
+        error::{StreamError, StreamErrorKind},
+        event::{Event, FinishReason},
+        model::ModelDetails,
+        provider::{DynProvider as _, Google, ProviderId},
+        query::{ChatQuery, Truncation},
+    };
+
+    /// Stream a query against a server that answers `200` with `sse_body`, and
+    /// return every item the provider yields.
+    async fn stream_items(sse_body: &str) -> Vec<Result<Event, StreamError>> {
+        let server = MockServer::start_async().await;
+        server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/v1beta/models/gemini-4-argon:streamGenerateContent");
+                then.status(200)
+                    .header("content-type", "text/event-stream")
+                    .body(sse_body);
+            })
+            .await;
+
+        let google = Google::try_from(&GoogleConfig {
+            auth: vec![AuthEntry::ApiKey(None)],
+            api_key_env: if cfg!(windows) { "USERNAME" } else { "USER" }.into(),
+            base_url: format!("{}/v1beta", server.base_url()),
+            silence_allowance_secs: 0,
+        })
+        .unwrap();
+        let model = ModelDetails::empty((ProviderId::Google, "gemini-4-argon").try_into().unwrap());
+        let query = ChatQuery {
+            thread: Thread {
+                system_prompt: None,
+                sections: vec![],
+                attachments: vec![],
+                events: ConversationStream::new_test().with_turn("test"),
+            },
+            tools: vec![],
+            tool_choice: jp_config::assistant::tool_choice::ToolChoice::Auto,
+            truncation: Truncation::default(),
+        };
+
+        google
+            .chat_completion_stream(&model, query)
+            .await
+            .unwrap()
+            .collect()
+            .await
+    }
+
+    /// A response chunk whose usage metadata reports `tier` as the tier that
+    /// served it.
+    fn chunk_served_from(tier: &str) -> String {
+        format!(
+            "data: {{\"candidates\": [{{\"content\": {{\"parts\": [{{\"text\": \"Hi\"}}], \
+             \"role\": \"model\"}}, \"finishReason\": \"STOP\", \"index\": 0}}], \
+             \"usageMetadata\": {{\"promptTokenCount\": 1, \"candidatesTokenCount\": 1, \
+             \"totalTokenCount\": 2, \"serviceTier\": \"{tier}\"}}}}\n\n"
+        )
+    }
+
+    /// Google can fail a request it already answered with `200` by sending the
+    /// error as an event of the stream.
+    #[tokio::test]
+    async fn a_503_sent_in_an_open_stream_is_retryable() {
+        let items = stream_items(
+            "data: {\"error\": {\"code\": 503,\"message\": \"This model is currently experiencing \
+             high demand. Spikes in demand are usually temporary. Please try again \
+             later.\",\"status\": \"UNAVAILABLE\"}}\n\n",
+        )
+        .await;
+
+        let error = items
+            .into_iter()
+            .find_map(Result::err)
+            .expect("the error event must surface as an error");
+        assert_eq!(error.kind, StreamErrorKind::Transient);
+        assert!(error.is_retryable());
+    }
+
+    /// Gemini documents `unspecified` as a served tier, and may add tiers the
+    /// client does not know; neither may fail the response.
+    #[tokio::test]
+    async fn any_reported_served_tier_reads_as_a_response() {
+        for tier in ["unspecified", "standard", "flex", "priority", "ultrafast"] {
+            let items = stream_items(&chunk_served_from(tier)).await;
+
+            let events = items
+                .into_iter()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap_or_else(|error| panic!("served tier `{tier}`: {error}"));
+            assert_eq!(
+                events.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "served tier `{tier}`"
+            );
+        }
     }
 }
