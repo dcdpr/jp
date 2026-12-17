@@ -428,6 +428,12 @@ async fn drive_turn(
                 let mut waiting = claim_waiting_region(&printer, &cfg.style.streaming);
                 waiting.set_detail("sending request");
 
+                // Waiting-indicator detail shown on non-rendering events (such as
+                // keep-alive pings). Before the first text chunk, a ping means
+                // response data is arriving; after the first text chunk, it means
+                // only that the connection is alive while waiting for more tokens.
+                let mut idle_detail = "receiving response data";
+
                 // Build the three event sources for the streaming loop.
                 //
                 // The interrupt handler registers before the provider request
@@ -562,7 +568,7 @@ async fn drive_turn(
                     // terminal. The printer erases the row before that write
                     // lands, so no ordering is owed here.
                     if event_keeps_waiting_indicator(&event) {
-                        waiting.set_detail("receiving response data");
+                        waiting.set_detail(idle_detail);
                     } else {
                         waiting.release();
                     }
@@ -997,7 +1003,8 @@ async fn drive_turn(
                                 ))
                             {
                                 waiting = claim_waiting_region(&printer, &cfg.style.streaming);
-                                waiting.set_detail("waiting for more tokens");
+                                idle_detail = "waiting for more tokens";
+                                waiting.set_detail(idle_detail);
                             }
 
                             match action {

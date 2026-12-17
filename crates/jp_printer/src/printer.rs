@@ -1909,6 +1909,7 @@ const SLEEP_GRANULARITY: Duration = Duration::from_millis(1);
 /// by subsequent delays.
 /// Characters due within [`SLEEP_GRANULARITY`] are written in a single batch.
 /// Writes the remainder immediately if [`Printer::flush_instant`] sets `skip`.
+/// If a character's deadline overflows [`Instant`], waits for `flush_instant`.
 fn type_out(writer: &mut dyn io::Write, content: &str, delay: Duration, control: &DelayControl) {
     let start = Instant::now();
     let mut head = control
@@ -1928,7 +1929,18 @@ fn type_out(writer: &mut dyn io::Write, content: &str, delay: Duration, control:
         let now = Instant::now();
         let speed = control.pacing.lock().speed(now, &head);
         head.advance(delay);
-        due += scaled(delay, speed);
+        let Some(next) = due.checked_add(scaled(delay, speed)) else {
+            // An overflowing deadline is unreachable; flush the buffered batch
+            // and wait for `flush_instant`.
+            write_batch(writer, &mut batch);
+            let mut skip = control.skip.lock();
+            while !*skip {
+                control.wake.wait(&mut skip);
+            }
+            skipped = true;
+            continue;
+        };
+        due = next;
 
         if due.saturating_duration_since(now) < SLEEP_GRANULARITY {
             continue;
