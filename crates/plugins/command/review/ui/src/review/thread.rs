@@ -51,9 +51,9 @@ pub(super) fn inline(page: Page) -> Memo<Option<Inline>> {
     })
 }
 
-/// Whether picking the comment numbered `number` shows its thread in the file's
-/// text, as [`inline`] decides, rather than leaving the composer there.
-pub(super) fn shows(page: Page, number: u32) -> bool {
+/// Return whether selecting comment `number` renders its inline thread in the
+/// file pane (rather than keeping an open composer in place).
+pub(super) fn would_show(page: Page, number: u32) -> bool {
     let Some(file) = page.shown.get_untracked() else {
         return false;
     };

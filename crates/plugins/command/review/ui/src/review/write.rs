@@ -532,10 +532,10 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
     };
     let hits = passages_at(page, &pane, &file, at);
 
-    // A link in a passage whose thread can't take the composer's place, as
-    // while a reply to another comment is written, is followed.
+    // Follow the link directly if selecting this comment would not open its
+    // inline thread (e.g. while replying to another comment).
     let number = layout::next(&hits, page.picked.get_untracked())
-        .filter(|number| link.is_none() || thread::shows(page, *number));
+        .filter(|number| link.is_none() || thread::would_show(page, *number));
     let Some(number) = number else {
         if let Some(link) = &link {
             return follow(page, event, link);

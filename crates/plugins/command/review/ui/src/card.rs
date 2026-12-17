@@ -160,8 +160,8 @@ where
         let rows = links
             .into_iter()
             .map(|(href, follow)| {
-                // The address beside the button is no part of its name, which
-                // a screen reader announces alone when moving between buttons.
+                // Include the href in the accessible name so screen readers
+                // distinguish multiple link buttons.
                 let follow = button()
                     .attr("type", "button")
                     .class(widget::small_button_class(Tone::Plain))

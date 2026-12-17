@@ -383,10 +383,8 @@ fn a_reply_is_written_under_the_thread_it_joins() {
     );
 }
 
-/// Picking another comment while a reply is written leaves the reply's thread
-/// where it is, so the comment picked has no thread in the file's text.
 #[test]
-fn a_reply_keeps_its_thread_when_another_comment_is_picked() {
+fn reply_keeps_inline_thread_when_another_comment_is_selected() {
     let comments = [
         numbered(1, comment(Some("a.md"), Some("2"), Some([10, 20]))),
         numbered(4, comment(Some("a.md"), Some("5"), Some([30, 40]))),
