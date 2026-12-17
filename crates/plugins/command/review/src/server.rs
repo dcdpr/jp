@@ -48,8 +48,9 @@ use jp_plugin::{
     stdio::{print_to, send_exit},
 };
 use jp_review_api::{
-    AnchorRequest, DetailQuery, DiffQuery, EditRequest, FileQuery, NewCommentRequest, NewReview,
-    PassRequest, ReadQuery, ReplyRequest, StopRequest, Stopping, WithdrawQuery,
+    AnchorRequest, AnswerRequest, DelegationRequest, DetailQuery, DiffQuery, EditRequest,
+    FileQuery, NewCommentRequest, NewReview, PassRequest, ReadQuery, ReplyRequest, SettleRequest,
+    StopRequest, Stopping, WithdrawQuery,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -69,8 +70,8 @@ use crate::{
 const SERVING: &str = "reviews";
 
 /// What anyone who reaches a server listening beyond loopback can do.
-const REACH: &str =
-    "read and change every review in this workspace, and start passes that edit workspace files";
+const REACH: &str = "read and change every review in this workspace, and start passes that edit \
+                     workspace files and delegated reviews that run their profiles' tools";
 
 /// How often the server reads the configuration again.
 const RELOAD_EVERY: Duration = Duration::from_secs(2);
@@ -314,6 +315,11 @@ fn router(server: Arc<Server>) -> Router {
         )
         .route("/api/reviews/{id}/comments/{number}/replies", post(reply))
         .route("/api/reviews/{id}/comments/{number}/resolve", post(resolve))
+        .route("/api/reviews/{id}/comments/{number}/endorse", post(endorse))
+        .route("/api/reviews/{id}/comments/{number}/dismiss", post(dismiss))
+        .route("/api/reviews/{id}/proposals/endorse", post(endorse_all))
+        .route("/api/reviews/{id}/proposals/dismiss", post(dismiss_all))
+        .route("/api/reviews/{id}/delegations", post(delegate))
         .route(
             "/api/reviews/{id}/comments/{number}/reopen",
             post(reopen_comment),
@@ -813,18 +819,101 @@ async fn submit(
     server.respond(answer.await)
 }
 
+async fn delegate(
+    State(server): State<Arc<Server>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let answer = async {
+        let id = api::review_id(&id)?;
+        let request: DelegationRequest = optional_body(&body)?;
+        server
+            .passes
+            .delegate(server.workspace(), id, api::delegation_request(request))
+            .await
+    };
+
+    server.respond(answer.await)
+}
+
+async fn endorse(
+    State(server): State<Arc<Server>>,
+    Path((id, number)): Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    answer(&server, &id, &number, &body, true).await
+}
+
+async fn dismiss(
+    State(server): State<Arc<Server>>,
+    Path((id, number)): Path<(String, String)>,
+    body: Bytes,
+) -> Response {
+    answer(&server, &id, &number, &body, false).await
+}
+
+/// Endorse the proposal a request's path names, or dismiss it when `endorse` is
+/// `false`, with the note `body` holds.
+async fn answer(server: &Server, id: &str, number: &str, body: &[u8], endorse: bool) -> Response {
+    let answer = async {
+        let comment = comment_in(id, number)?;
+        let request: AnswerRequest = optional_body(body)?;
+        server
+            .work(move |workspace| api::answer(&workspace.context(), comment, endorse, &request))
+            .await
+    };
+
+    server.respond(answer.await)
+}
+
+async fn endorse_all(
+    State(server): State<Arc<Server>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    settle(&server, &id, &body, true).await
+}
+
+async fn dismiss_all(
+    State(server): State<Arc<Server>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    settle(&server, &id, &body, false).await
+}
+
+/// Endorse the proposals a request's `body` names, or every one waiting, or
+/// dismiss them when `endorse` is `false`, with the note `body` holds.
+async fn settle(server: &Server, id: &str, body: &[u8], endorse: bool) -> Response {
+    let answer = async {
+        let id = api::review_id(id)?;
+        let request: SettleRequest = optional_body(body)?;
+        server
+            .work(move |workspace| api::settle(&workspace.context(), id, &request, endorse))
+            .await
+    };
+
+    server.respond(answer.await)
+}
+
 async fn stop(State(server): State<Arc<Server>>, Path(id): Path<String>, body: Bytes) -> Response {
     let answer = async {
         let id = api::review_id(&id)?;
         let request: StopRequest = optional_body(&body)?;
-        match server.passes.stop(id, request.pass)? {
-            Stop::Stopping(number) => Reply::new(StatusCode::ACCEPTED, &Stopping {
-                review: id.to_string(),
-                number,
-                stopping: true,
-            }),
+        match server.passes.stop(id, api::stop_target(&request)?)? {
+            Stop::Stopping(run) => {
+                let (kind, number) = api::kind(run);
+                Reply::new(StatusCode::ACCEPTED, &Stopping {
+                    review: id.to_string(),
+                    kind,
+                    number,
+                    stopping: true,
+                })
+            }
             Stop::Other { running, asked } => Err(ApiError::conflict(format!(
-                "Pass {running} of {id} is running, not pass {asked}; nothing was stopped."
+                "{} of {id} is running, not {}; nothing was stopped.",
+                running.name(),
+                asked.name().to_lowercase()
             ))),
             Stop::None => {
                 server

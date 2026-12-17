@@ -4,7 +4,7 @@ use std::{
 };
 
 use jp_editor::MockEditorBackend;
-use jp_inquire::{ReplyOutcome, prompt::MockPromptBackend};
+use jp_inquire::{PromptCloser, ReplyOutcome, closing_on, prompt::MockPromptBackend};
 use jp_printer::{OutputFormat, SharedBuffer};
 use jp_term::{
     background::{BackgroundFill, DefaultBackground},
@@ -13,6 +13,7 @@ use jp_term::{
 use serde_json::json;
 
 use super::*;
+use crate::cmd::query::tests::test_support::ClosedDuringReply;
 
 fn printer() -> Arc<Printer> {
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
@@ -273,22 +274,22 @@ fn edit_result_returns_modified_content() {
     let prompt = MockPromptBackend::new()
         .with_reply_outcomes([ReplyOutcome::Submit("edited result".into())]);
     let result = prompter(prompt).edit_result("original").unwrap();
-    assert_eq!(result, Some("edited result".to_string()));
+    assert_eq!(result, ResultEdit::Edited("edited result".to_string()));
 }
 
 #[test]
-fn edit_result_empty_returns_none() {
+fn edit_result_empty_returns_emptied() {
     let prompt =
         MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Submit(String::new())]);
     let result = prompter(prompt).edit_result("original").unwrap();
-    assert_eq!(result, None);
+    assert_eq!(result, ResultEdit::Emptied);
 }
 
 #[test]
-fn edit_result_cancel_returns_none() {
+fn edit_result_cancel_returns_cancelled() {
     let prompt = MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Cancelled]);
     let result = prompter(prompt).edit_result("original").unwrap();
-    assert_eq!(result, None);
+    assert_eq!(result, ResultEdit::Cancelled);
 }
 
 #[test]
@@ -297,7 +298,7 @@ fn edit_result_preserves_multiline_content() {
     let prompt =
         MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Submit(multiline.into())]);
     let result = prompter(prompt).edit_result("original").unwrap();
-    assert_eq!(result, Some(multiline.to_string()));
+    assert_eq!(result, ResultEdit::Edited(multiline.to_string()));
 }
 
 #[test]
@@ -323,7 +324,7 @@ fn edit_result_editor_escape_failure_keeps_buffer_and_notifies_chrome() {
     );
 
     let result = prompter.edit_result("seed").unwrap();
-    assert_eq!(result, Some("draft, then more".to_string()));
+    assert_eq!(result, ResultEdit::Edited("draft, then more".to_string()));
 
     printer.flush();
     assert_eq!(
@@ -332,38 +333,24 @@ fn edit_result_editor_escape_failure_keeps_buffer_and_notifies_chrome() {
     );
 }
 
-// --- Skip reasoning (`edit_text`) ----------------------------------------
+// --- Skip reasoning (`skip_reason`) --------------------------------------
 
 #[test]
 fn skip_reasoning_returns_text() {
-    let prompt = MockPromptBackend::new()
-        .with_reply_outcomes([ReplyOutcome::Submit("not needed here".into())]);
-    let result = prompter(prompt).edit_text("placeholder").unwrap();
-    assert_eq!(result, Some("not needed here".to_string()));
+    assert_eq!(
+        skip_reason("not needed here".into(), "placeholder"),
+        Some("not needed here".to_string())
+    );
 }
 
 #[test]
 fn skip_reasoning_empty_returns_none() {
-    let prompt =
-        MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Submit(String::new())]);
-    let result = prompter(prompt).edit_text("placeholder").unwrap();
-    assert_eq!(result, None);
+    assert_eq!(skip_reason("  \n".into(), "placeholder"), None);
 }
 
 #[test]
 fn skip_reasoning_unchanged_placeholder_returns_none() {
-    let placeholder = "_Provide reasoning_";
-    let prompt =
-        MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Submit(placeholder.into())]);
-    let result = prompter(prompt).edit_text(placeholder).unwrap();
-    assert_eq!(result, None);
-}
-
-#[test]
-fn skip_reasoning_cancel_returns_none() {
-    let prompt = MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Cancelled]);
-    let result = prompter(prompt).edit_text("placeholder").unwrap();
-    assert_eq!(result, None);
+    assert_eq!(skip_reason("placeholder".into(), "placeholder"), None);
 }
 
 // --- Permission prompts (`prompt_permission`) ----------------------------
@@ -484,6 +471,102 @@ fn ask_skip_with_reasoning() {
 }
 
 #[test]
+fn ask_skip_reason_cancelled_returns_to_the_menu() {
+    // Ask -> 'r' -> Esc -> back to Ask -> 'y' -> Run.
+    let original = json!({"key": "original"});
+    let prompt = MockPromptBackend::new()
+        .with_inline_responses(['r', 'y'])
+        .with_reply_outcomes([ReplyOutcome::Cancelled]);
+    let info = make_permission_info(RunMode::Ask, original.clone());
+
+    let result = prompter(prompt).prompt_permission(&info).unwrap();
+    match result {
+        PermissionResult::Run { arguments, .. } => assert_eq!(arguments, original),
+        other @ PermissionResult::Skip { .. } => panic!("expected Run, got {other:?}"),
+    }
+}
+
+#[test]
+fn ask_edit_cancelled_returns_to_the_menu_with_the_original_arguments() {
+    // Ask -> 'e' -> Esc -> back to Ask -> 'y' -> Run with the original args.
+    let original = json!({"key": "original"});
+    let prompt = MockPromptBackend::new()
+        .with_inline_responses(['e', 'y'])
+        .with_reply_outcomes([ReplyOutcome::Cancelled]);
+    let info = make_permission_info(RunMode::Ask, original.clone());
+
+    let result = prompter(prompt).prompt_permission(&info).unwrap();
+    match result {
+        PermissionResult::Run { arguments, .. } => assert_eq!(arguments, original),
+        other @ PermissionResult::Skip { .. } => panic!("expected Run, got {other:?}"),
+    }
+}
+
+/// A prompter whose reply widget is closed while it is open, after the
+/// permission menu was answered with the first of `keys`.
+fn prompter_closed_during_reply(keys: [char; 2], closer: &PromptCloser) -> ToolPrompter {
+    ToolPrompter::with_prompt_backend(
+        printer(),
+        None,
+        Arc::new(ClosedDuringReply::after(keys, closer)),
+        ReplyEditMode::Emacs,
+    )
+}
+
+#[test]
+fn a_skip_reason_closed_while_open_skips_the_tool() {
+    // A closed reply reports a cancel, the same as Esc, so the prompter goes
+    // back to the menu. The menu is not shown again: `y`, which would run the
+    // tool, is never read.
+    let closer = PromptCloser::new();
+    let prompter = prompter_closed_during_reply(['r', 'y'], &closer);
+    let info = make_permission_info(RunMode::Ask, json!({}));
+
+    let result = closing_on(&closer, || prompter.prompt_permission(&info)).unwrap();
+
+    assert!(
+        matches!(result, PermissionResult::Skip {
+            reason: None,
+            persist: false
+        }),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn an_argument_edit_closed_while_open_skips_the_tool() {
+    let closer = PromptCloser::new();
+    let prompter = prompter_closed_during_reply(['e', 'y'], &closer);
+    let info = make_permission_info(RunMode::Ask, json!({}));
+
+    let result = closing_on(&closer, || prompter.prompt_permission(&info)).unwrap();
+
+    assert!(
+        matches!(result, PermissionResult::Skip {
+            reason: None,
+            persist: false
+        }),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn permission_edit_cancelled_skips_the_tool() {
+    // `RunMode::Edit` opens the editor with no menu above it, so cancelling
+    // has nothing to return to.
+    let prompt = MockPromptBackend::new().with_reply_outcomes([ReplyOutcome::Cancelled]);
+    let info = make_permission_info(RunMode::Edit, json!({}));
+
+    let result = prompter(prompt).prompt_permission(&info).unwrap();
+    match result {
+        PermissionResult::Skip { reason, .. } => {
+            assert_eq!(reason, Some("Edit cancelled".to_string()));
+        }
+        other @ PermissionResult::Run { .. } => panic!("expected Skip, got {other:?}"),
+    }
+}
+
+#[test]
 fn ask_skip_with_empty_reasoning() {
     // Ask -> 'r' -> empty -> Skip with no reason.
     let prompt = MockPromptBackend::new()
@@ -501,41 +584,42 @@ fn ask_skip_with_empty_reasoning() {
 // --- Result delivery confirmation (`prompt_result_confirmation`) ----------
 
 #[test]
-fn result_confirmation_approves() {
+fn result_confirmation_delivers() {
     let prompt = MockPromptBackend::new().with_inline_responses(['y']);
-    assert!(
-        prompter(prompt)
-            .prompt_result_confirmation("test_tool")
-            .unwrap()
-    );
+    let choice = prompter(prompt)
+        .prompt_result_confirmation("test_tool", Some(ResultChoice::Deliver))
+        .unwrap();
+    assert_eq!(choice, ResultChoice::Deliver);
 }
 
 #[test]
 fn result_confirmation_skips() {
     let prompt = MockPromptBackend::new().with_inline_responses(['n']);
-    assert!(
-        !prompter(prompt)
-            .prompt_result_confirmation("test_tool")
-            .unwrap()
-    );
+    let choice = prompter(prompt)
+        .prompt_result_confirmation("test_tool", Some(ResultChoice::Deliver))
+        .unwrap();
+    assert_eq!(choice, ResultChoice::Skip);
 }
 
 #[test]
-fn result_confirmation_edit_requested() {
-    // 'e' is always offered now (un-gated); it signals edit via an error.
+fn result_confirmation_asks_for_an_edit() {
     let prompt = MockPromptBackend::new().with_inline_responses(['e']);
-    let result = prompter(prompt).prompt_result_confirmation("test_tool");
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("edit_requested"));
+    let choice = prompter(prompt)
+        .prompt_result_confirmation("test_tool", Some(ResultChoice::Deliver))
+        .unwrap();
+    assert_eq!(choice, ResultChoice::Edit);
 }
 
 #[test]
-fn result_confirmation_cancelled_returns_false() {
+fn result_confirmation_unanswered_returns_the_prompt_error() {
+    // An empty mock queue reports `OperationCanceled`, which is `Esc`.
     let prompt = MockPromptBackend::new();
+    let error = prompter(prompt)
+        .prompt_result_confirmation("test_tool", Some(ResultChoice::Deliver))
+        .unwrap_err();
     assert!(
-        !prompter(prompt)
-            .prompt_result_confirmation("test_tool")
-            .unwrap()
+        matches!(error, Error::Inquire(InquireError::OperationCanceled)),
+        "{error:?}"
     );
 }
 

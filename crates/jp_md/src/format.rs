@@ -112,9 +112,6 @@ pub struct Formatter {
     /// `0` = unlimited.
     table_max_column_width: usize,
 
-    /// Whether the continuation lines of a wrapped table row are marked.
-    table_continuation_edge: bool,
-
     /// Resolved syntax highlighting theme.
     theme: Theme,
 
@@ -128,6 +125,9 @@ pub struct Formatter {
     /// Tables are fitted to it; when `None` they keep their natural widths,
     /// which is what piped and redirected output wants.
     terminal_width: Option<usize>,
+
+    /// The terminal's own background color, if known.
+    terminal_background: Option<Color>,
 
     /// Display mode for terminal output.
     display_mode: DisplayMode,
@@ -156,10 +156,10 @@ impl fmt::Debug for Formatter {
         f.debug_struct("Formatter")
             .field("width", &self.width)
             .field("table_max_column_width", &self.table_max_column_width)
-            .field("table_continuation_edge", &self.table_continuation_edge)
             .field("theme", &"<syntect::Theme>")
             .field("hr_style", &self.hr_style)
             .field("terminal_width", &self.terminal_width)
+            .field("terminal_background", &self.terminal_background)
             .field("display_mode", &self.display_mode)
             .field("display_overrides", &self.display_overrides)
             .field("hyperlinks", &self.hyperlinks)
@@ -197,10 +197,10 @@ impl Formatter {
         Self {
             width,
             table_max_column_width: DEFAULT_TABLE_MAX_COL_WIDTH,
-            table_continuation_edge: true,
             theme,
             hr_style: HrStyle::default(),
             terminal_width: None,
+            terminal_background: None,
             display_mode,
             display_overrides,
             hyperlinks: Hyperlinks::Off,
@@ -226,10 +226,14 @@ impl Formatter {
         self
     }
 
-    /// Set whether the continuation lines of a wrapped table row are marked.
+    /// Set the terminal's own background color, when known.
+    ///
+    /// Every second body row of a striped table outside a shaded region is
+    /// drawn on a shade of it.
+    /// Without it, those rows are marked by their border color instead.
     #[must_use]
-    pub const fn table_continuation_edge(mut self, enabled: bool) -> Self {
-        self.table_continuation_edge = enabled;
+    pub const fn terminal_background(mut self, color: Option<Color>) -> Self {
+        self.terminal_background = color;
         self
     }
 
@@ -368,8 +372,7 @@ impl Formatter {
         let arena = Arena::new();
         let ast = comrak::parse_document(&arena, text, &comrak_options);
         references::restore(&arena, ast, text, &comrak_options);
-        let table_options = TableOptions::new(self.table_max_column_width)
-            .continuation_edge(self.table_continuation_edge);
+        let table_options = TableOptions::new(self.table_max_column_width);
         let hr_options = HrOptions {
             style: self.hr_style,
         };
@@ -381,6 +384,7 @@ impl Formatter {
             hr_options: &hr_options,
             theme: &self.theme,
             default_background: options.default_background.as_ref(),
+            terminal_background: self.terminal_background,
             markup: &self.markup,
             hyperlinks: self.hyperlinks,
             code_background: code_background.as_ref(),

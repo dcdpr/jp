@@ -2146,7 +2146,7 @@ dependencies = [
 [[package]]
 name = "inquire"
 version = "0.9.1"
-source = "git+https://github.com/JeanMertz/inquire?branch=merged#0b680682388aabd4deeba3f2e0d2f5672037a891"
+source = "git+https://github.com/JeanMertz/inquire?branch=merged#9ffb7a2af296a88d81fe95a6995e42b8b427ec20"
 dependencies = [
  "bitflags 2.11.1",
  "crossterm",
@@ -2871,6 +2871,7 @@ dependencies = [
  "crossterm",
  "inquire",
  "jp_pty",
+ "jp_term",
  "nu-ansi-term",
  "parking_lot",
  "reedline",

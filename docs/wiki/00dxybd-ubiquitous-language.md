@@ -115,8 +115,10 @@ either by its caller when the answer is no longer needed (`PromptCloser` in
 **Not the same as** a cancelled or interrupted prompt, which the user ends at
 the keyboard with `Esc` or `Ctrl+C`.
 
-**Scope**: Only `InlineReply` supports programmatic closing; prompts rendered by
-the `inquire` crate (including `InlineSelect`) block until a key is pressed.
+**Scope**: Covers `InlineReply` and every prompt rendered by the `inquire` crate
+(including `InlineSelect`), whether the prompt is open when the close is
+requested or opened afterwards.
+Does not cover an external editor opened from a prompt.
 
 ### CommandConfig
 
@@ -325,7 +327,7 @@ edits.
 It renders on the `/dev/tty` prompt writer and accepts inline typing, with a
 `Ctrl+X` escape to the configured editor (the `EditorBackend`) for longer edits.
 Submitting produces a `ReplyOutcome`; the call site decides what an empty
-submission or a `Ctrl+C` cancel means.
+submission, a cancel, or backing out with the typed text means.
 Built on a patched fork of reedline; the inline buffer's editing style is set by
 `editor.inline.edit_mode`.
 

@@ -263,8 +263,22 @@ The renderer requires seven changes:
      Blank lines between reasoning blocks become empty rows inside the window,
      and the trailing separator at the end of a reasoning block is dropped.
 
-7. **No typewriter delay.** `LineSink::push` bypasses the typewriter effect,
-   which paces persistent transcript writes rather than status previews.
+7. **Typewriter pace.** The renderer pushes each row with
+   `LineSink::push_typed`, using the same per-character delay as inline
+   reasoning (`style.typewriter.text_delay` for prose and
+   `style.typewriter.code_delay` for code blocks).
+   The worker reveals each row one column at a time after earlier pending rows
+   complete, redrawing about every 16ms while a reveal is active.
+   Progress tracks elapsed wall-clock time rather than redraw count, so a late
+   redraw catches up instead of slowing the reveal.
+   At most one window height of rows remain pending at once; excess older rows
+   are shown in full so fast-streaming reasoning stays current.
+   Releasing the window drops any unrevealed rows.
+   Tool and MCP startup windows continue to use `LineSink::push` and render rows
+   in full.
+   Reasoning prose renders in full when `style.typewriter.text_delay = "0s"`,
+   and code blocks in reasoning render in full when `style.typewriter.code_delay
+   = "0s"`.
 
 ### Configuration types
 

@@ -1,0 +1,37 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: doc-tables, rendered at 60 columns"
+---
+\e[1m\e[38;5;5mRelease Notes\e[22m\e[39m
+
+This release focuses on performance and a few long-requested
+features. The sections below summarize what changed and how
+to migrate, with a couple of tables to make the numbers easy
+to scan at a glance.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mBenchmarks\e[22m\e[39m
+
+The table below compares the previous release to the current
+one across a few representative workloads. Numbers are
+median wall-clock times over ten runs.
+
+\e[2m┌──────────────────┬─────────────┬────────────┬────────┐\e[22m
+\e[2m│\e[22m \e[1mWorkload\e[22m         \e[2m│\e[22m \e[1mBefore (ms)\e[22m \e[2m│\e[22m \e[1mAfter (ms)\e[22m \e[2m│\e[22m \e[1mChange\e[22m \e[2m│\e[22m
+\e[2m├──────────────────┼─────────────┼────────────┼────────┤\e[22m
+\e[2m│\e[22m cold start       \e[2m│\e[22m         420 \e[2m│\e[22m        180 \e[2m│\e[22m  -57%  \e[2m│\e[22m
+\e[2m├──────────────────┼─────────────┼────────────┼────────┤\e[22m
+\e[2m│\e[22m warm query       \e[2m│\e[22m          95 \e[2m│\e[22m         88 \e[2m│\e[22m  -7%   \e[2m│\e[22m
+\e[2m├──────────────────┼─────────────┼────────────┼────────┤\e[22m
+\e[2m│\e[22m large attachment \e[2m│\e[22m        1200 \e[2m│\e[22m        640 \e[2m│\e[22m  -47%  \e[2m│\e[22m
+\e[2m└──────────────────┴─────────────┴────────────┴────────┘\e[22m
+
+As the numbers show, cold start improved the most. Warm
+queries were already fast, so the change there is
+comfortably within the run-to-run noise.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mAlignment\e[22m\e[39m
+
+Markdown tables support per-column alignment, which we use
+above: the change column is centered while the two timing
+columns are right-aligned so the digits line up and
+longer-running workloads are easy to pick out.

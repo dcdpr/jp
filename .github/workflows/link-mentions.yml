@@ -1,66 +1,145 @@
 name: link mentions
 # Turn unlinked RFD, ticket, and wiki mentions (`RFD 018`, `T-005zd00`, `W-0a1b2c3`)
 # in issue and pull request descriptions into links to jp.computer.
-# See `.github/link-mentions.sh`.
+# See `.github/link-mentions.sh` and `.github/link-mentions-apply.sh`.
 #
 # Edits made with `GITHUB_TOKEN` do not trigger new workflow runs, avoiding
 # an infinite loop.
+#
+# Issue events start this workflow directly. Pull request events start it
+# through `link-mentions-trigger.yml` and `workflow_run`, which receives a write
+# token even for fork PRs (see `link-mentions-trigger.yml` for details). GitHub
+# runs `workflow_run` workflows from the default branch, so changes to the PR
+# path take effect only after they merge.
+#
+# GitHub skips `pull_request` runs while a PR has a merge conflict, so the relay
+# misses description edits on conflicting PRs. The scheduled `sweep` job links
+# every open PR's description to catch them.
 on:
   issues:
     types: [opened, edited]
-  # Use `pull_request_target` so the job gets a write token even for fork PRs.
-  # This is safe because the job never checks out or executes code from the PR.
-  pull_request_target:
-    types: [opened, edited]
+  workflow_run:
+    workflows: [link mentions trigger]
+    types: [completed]
+  schedule:
+    - cron: "*/10 * * * *"
 permissions:
   contents: read
   issues: write
   pull-requests: write
-# Cancel any in-flight run when the same issue or PR is edited again.
+# Cancel any in-flight run when the same issue or PR is edited again, and any
+# in-flight sweep when the next one starts.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.issue.number || github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'schedule' && 'sweep') || github.event.issue.number || format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
   cancel-in-progress: true
 jobs:
   link:
-    # Only rewrite descriptions authored by repository owners, members, or collaborators.
+    # Only rewrite descriptions authored by repository owners, members, or
+    # collaborators. A `workflow_run` event does not carry the PR author's
+    # association, so the `target` step checks `author_association` for pull
+    # requests.
     if: >-
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'),
-      github.event.issue.author_association || github.event.pull_request.author_association)
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
+      || (github.event_name == 'issues' && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - name: Resolve target endpoint
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$ISSUE" ]; then
+            echo "endpoint=repos/$GITHUB_REPOSITORY/issues/$ISSUE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # `workflow_run.pull_requests` is empty for fork PRs, so look up the PR
+          # by head repository and branch. GitHub populates these fields, so the
+          # PR's copy of `link-mentions-trigger.yml` cannot spoof them. Filter on
+          # exact repository and branch because the API `head` parameter matches
+          # only `owner:branch`, and skip the run if zero or multiple open PRs
+          # match.
+          pr=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
+            --jq '[.[] | select(.head.repo.full_name == env.HEAD_REPO and .head.ref == env.HEAD_BRANCH)]
+              | if length == 1 then .[0] else empty end')
+          if [ -z "$pr" ]; then
+            echo "No single open PR has head $HEAD_REPO:$HEAD_BRANCH."
+            exit 0
+          fi
+
+          case "$(jq -r '.author_association' <<<"$pr")" in
+            OWNER | MEMBER | COLLABORATOR) ;;
+            *)
+              echo "The PR author is not an owner, member, or collaborator."
+              exit 0
+              ;;
+          esac
+
+          echo "endpoint=repos/$GITHUB_REPOSITORY/pulls/$(jq -r '.number' <<<"$pr")" >> "$GITHUB_OUTPUT"
       # Always check out the scripts from the default branch, ignoring PR changes.
+      - if: steps.target.outputs.endpoint
+        uses: actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/link-mentions.sh
+            .github/link-mentions-apply.sh
+            .github/link-mentions-test.sh
+          sparse-checkout-cone-mode: false
+      - if: steps.target.outputs.endpoint
+        run: bash .github/link-mentions-test.sh
+      - name: Link mentions
+        if: steps.target.outputs.endpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENDPOINT: ${{ steps.target.outputs.endpoint }}
+        # Pass the description through pipes and `gh api` rather than `${{ ... }}`
+        # interpolation to prevent shell injection from untrusted description text.
+        run: |
+          set -euo pipefail
+          gh api "$ENDPOINT" | jq -j '.body // ""' | bash .github/link-mentions-apply.sh "$ENDPOINT"
+  sweep:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
       - uses: actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98 # v6
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
             .github/link-mentions.sh
+            .github/link-mentions-apply.sh
             .github/link-mentions-test.sh
           sparse-checkout-cone-mode: false
       - run: bash .github/link-mentions-test.sh
-      - name: Link mentions
+      - name: Link mentions in open pull requests
         env:
           GH_TOKEN: ${{ github.token }}
-          ENDPOINT: repos/${{ github.repository }}/${{ github.event.pull_request && 'pulls' || 'issues' }}/${{ github.event.issue.number || github.event.pull_request.number }}
-        # Pass the description through files and `gh api` rather than `${{ ... }}`
-        # interpolation to prevent shell injection from untrusted description text.
+        # `link-mentions.sh` is idempotent, so the sweep needs no state: it
+        # checks every open PR and updates only descriptions with unlinked
+        # mentions.
         run: |
-          gh api "$ENDPOINT" | jq -j '.body // ""' > before.md
-          bash .github/link-mentions.sh < before.md > after.md
-          if cmp -s before.md after.md; then
-            echo "Nothing to link."
-            exit 0
-          fi
+          set -euo pipefail
 
-          # GitHub's API has no conditional PATCH for issue/PR bodies. Re-fetch the
-          # description before writing to avoid overwriting a concurrent edit; the
-          # workflow run triggered by that edit will link the updated text.
-          gh api "$ENDPOINT" | jq -j '.body // ""' > now.md
-          if ! cmp -s before.md now.md; then
-            echo "The description changed meanwhile; leaving it to the run that edit started."
-            exit 0
-          fi
+          # `--paginate` writes one JSON array per page; `jq` reads them in turn.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" > pulls.json
 
-          jq -Rs '{body: .}' < after.md | gh api --method PATCH "$ENDPOINT" --input - > /dev/null
-          echo "Linked."
+          failed=0
+          while read -r number; do
+            if ! jq -j --argjson n "$number" '.[] | select(.number == $n) | .body // ""' pulls.json |
+              bash .github/link-mentions-apply.sh "repos/$GITHUB_REPOSITORY/pulls/$number"; then
+              echo "::error::Failed to link mentions in PR #$number."
+              failed=1
+            fi
+          done < <(jq -r '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | .number' pulls.json)
+          exit "$failed"

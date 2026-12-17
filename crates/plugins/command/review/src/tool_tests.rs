@@ -7,7 +7,8 @@ use serde_json::json;
 
 use super::*;
 use crate::{
-    model::{Comment, Reply, Status},
+    delegation::NewDelegation,
+    model::{Comment, Refusal, Reply, Status},
     pass::NewPass,
     snapshot,
     store::{self, Serving},
@@ -484,7 +485,10 @@ fn an_unknown_tool_and_a_preview_are_refused() {
 
     assert_eq!(
         run_call(root.path(), "resolve", json!({})),
-        error("`jp review` serves no tool named `resolve`. It serves: comment, reply, start.")
+        error(
+            "`jp review` serves no tool named `resolve`. It serves: apply, comment, diff, \
+             propose, reply, show, start."
+        )
     );
     assert_eq!(
         run_with(root.path(), json!({}), &preview),
@@ -581,6 +585,256 @@ fn a_reply_that_records_a_version_needs_to_create_in_the_store() {
         json!({ "comment": format!("{id}#1"), "verdict": "accept", "body": "Fixed." }),
     );
     assert_eq!(plain, success(&format!("Replied to {id}#1, accept.")));
+}
+
+/// The conversation the passes run in reads what passes sent, and not what the
+/// reviewer hasn't: proposals, drafts, draft replies, and delegated reviews.
+/// The delegate's conversation reads it all.
+#[test]
+fn the_authors_conversation_reads_only_what_was_sent() {
+    let (root, id, pass) = reviewed();
+    drop(pass);
+    let store = Store::new(root.path().join(".user/review"));
+    let on_review = |body: &str| NewComment {
+        role: Role::Reviewer,
+        author: "Jane Doe <jane@example.com>".to_owned(),
+        created_at: now(),
+        content: Content {
+            anchor: Anchor {
+                version: 1,
+                target: Target::Review,
+            },
+            body: body.to_owned(),
+            suggestion: None,
+        },
+    };
+    store
+        .update(id, |review, _| {
+            let refused = |refusal: Refusal| refusal.message(id);
+            review.passes.interrupt(now());
+            review
+                .add_comment(on_review("Unsent draft."))
+                .map_err(refused)?;
+            review
+                .reply(1, "Jane".to_owned(), now(), "Unsent reply.".to_owned())
+                .map_err(refused)?;
+            review
+                .delegate(NewDelegation {
+                    profile: "rfd".to_owned(),
+                    author: "Jane".to_owned(),
+                    created_at: now(),
+                    version: 1,
+                    message: None,
+                })
+                .map_err(refused)?;
+            review.delegations.created(1, "jp-c-delegate");
+            review
+                .propose(1, on_review("Unread proposal."))
+                .map_err(refused)?;
+            review.delegations.interrupt(now());
+            Ok::<_, String>(())
+        })
+        .unwrap();
+    let show = |conversation: &str, comment: Option<String>| {
+        let mut arguments = json!({ "review": id.to_string() });
+        if let Some(comment) = comment {
+            arguments["comment"] = json!(comment);
+        }
+        match run_with(
+            root.path(),
+            json!({}),
+            &call("show", arguments, conversation),
+        ) {
+            Outcome::Success { content } => content,
+            other => format!("{other:?}"),
+        }
+    };
+
+    let author = show(CONVERSATION, None);
+    let delegate = show("jp-c-delegate", None);
+
+    assert!(author.contains("Loopback only."), "{author}");
+    for hidden in [
+        "Unsent draft.",
+        "Unsent reply.",
+        "Unread proposal.",
+        "Delegated review",
+    ] {
+        assert!(!author.contains(hidden), "{hidden} in:\n{author}");
+        assert!(delegate.contains(hidden), "{hidden} not in:\n{delegate}");
+    }
+    assert_eq!(
+        show(CONVERSATION, Some(format!("{id}#3"))),
+        format!("{:?}", error(&format!("{id} holds no comment {id}#3.")))
+    );
+
+    // A record naming the passes' conversation a delegate's too still reads as
+    // the passes'.
+    store
+        .update(id, |review, _| {
+            review
+                .delegations
+                .delegates
+                .insert("security".to_owned(), CONVERSATION.to_owned());
+            Ok::<_, String>(())
+        })
+        .unwrap();
+    let both = show(CONVERSATION, None);
+    assert!(!both.contains("Unread proposal."), "{both}");
+}
+
+/// A read tool writes nothing, even where a pass was left without an outcome:
+/// recording it as interrupted is left to the next writer.
+#[test]
+fn reading_a_review_leaves_a_run_left_running_as_it_is() {
+    let (root, id, pass) = reviewed();
+    // The process running the pass is gone.
+    drop(pass);
+    let before = stored(root.path(), id);
+
+    let shown = run_with(
+        root.path(),
+        json!({}),
+        &call("show", json!({ "review": id.to_string() }), CONVERSATION),
+    );
+
+    assert!(matches!(shown, Outcome::Success { .. }), "{shown:?}");
+    assert_eq!(stored(root.path(), id), before);
+}
+
+/// A workspace holding `docs/a.md`, and a review of it whose first pass is
+/// running in [`CONVERSATION`] and sends three suggestions: #1 replaces `every
+/// interface` with `loopback`, #2 deletes `By default.`, and #3, overlapping
+/// #1, replaces `interface` with `network`.
+fn suggested() -> (Utf8TempDir, ReviewId, File) {
+    let root = Utf8TempDir::new().unwrap();
+    fs::create_dir_all(root.path().join("docs")).unwrap();
+    fs::write(root.path().join("docs/a.md"), SOURCE).unwrap();
+
+    let store = Store::new(root.path().join(".user/review"));
+    let at = now();
+    let mut review = Review::new(
+        "Review".to_owned(),
+        "Jane Doe <jane@example.com>".to_owned(),
+        at,
+        vec!["docs/a.md".to_owned()],
+    );
+    let contents = snapshot::working_tree(root.path(), &review.paths).unwrap();
+    review.record(store::manifest(&contents), None, at);
+    let id = store.create(&review, &[SOURCE]).unwrap();
+    let suggestion = |range: &str, replacement: &str| NewComment {
+        role: Role::Reviewer,
+        author: "Jane Doe <jane@example.com>".to_owned(),
+        created_at: at,
+        content: Content {
+            anchor: Anchor {
+                version: 1,
+                target: Target::Range("docs/a.md".to_owned(), range.parse().unwrap()),
+            },
+            body: String::new(),
+            suggestion: Some(replacement.to_owned()),
+        },
+    };
+
+    store
+        .update(id, |review, _| {
+            let refused = |refusal: Refusal| refusal.message(id);
+            review
+                .add_comment(suggestion("3:21-3:36", "loopback"))
+                .map_err(refused)?;
+            review
+                .add_comment(suggestion("4:1-4:12", ""))
+                .map_err(refused)?;
+            review
+                .add_comment(suggestion("3:27-3:36", "network"))
+                .map_err(refused)?;
+            review
+                .submit(NewPass {
+                    author: "Jane Doe <jane@example.com>".to_owned(),
+                    created_at: at,
+                    version: 1,
+                    only: vec![],
+                    message: None,
+                    conversation: None,
+                })
+                .map_err(refused)?;
+            review.passes.created(1, CONVERSATION);
+
+            Ok::<_, String>(())
+        })
+        .unwrap();
+    let pass = store.lock_pass(id).unwrap().unwrap();
+
+    (root, id, pass)
+}
+
+/// Suggestions apply in one call: each that can is written and accepted,
+/// pointing at its new text, and each that can't is reported without stopping
+/// the rest.
+#[test]
+fn suggestions_apply_in_one_call_and_each_failure_stands_alone() {
+    let (root, id, _pass) = suggested();
+
+    let outcome = run_call(
+        root.path(),
+        "apply",
+        json!({ "comments": [
+            format!("{id}#1"), format!("{id}#2"), format!("{id}#3"), format!("{id}#9")
+        ] }),
+    );
+
+    assert_eq!(
+        outcome,
+        success(&format!(
+            "Applied {id}#1; the change is at docs/a.md:3:21-3:29.\nApplied {id}#2, which deletes \
+             its text.\nDidn't apply {id}#3: its text overlaps {id}#1, which applied \
+             first.\nDidn't apply {id}#9: No comment {id}#9."
+        ))
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("docs/a.md")).unwrap(),
+        "# Title\n\nThe server binds to loopback.\n\n"
+    );
+    let review = stored(root.path(), id);
+    let accepted = &comment_of(&review, 1).replies[0];
+    assert_eq!(accepted.verdict, Some(Verdict::Accept));
+    assert_eq!(accepted.body, "Applied as suggested.");
+    assert_eq!(
+        accepted.change.as_ref().map(|change| change.version),
+        review.latest().map(|latest| latest.number)
+    );
+    assert_eq!(comment_of(&review, 2).replies[0].change, None);
+    assert_eq!(comment_of(&review, 3).replies, []);
+}
+
+/// A suggestion whose text changed since it was written isn't applied, and a
+/// call that applies nothing fails, leaving the file as it was.
+#[test]
+fn a_suggestion_on_changed_text_is_refused() {
+    let (root, id, _pass) = suggested();
+    fs::write(
+        root.path().join("docs/a.md"),
+        "# Title\n\nThe server binds to every interface.\nBy design.\n",
+    )
+    .unwrap();
+
+    let changed = run_call(
+        root.path(),
+        "apply",
+        json!({ "comments": [format!("{id}#2")] }),
+    );
+
+    assert_eq!(
+        changed,
+        error(&format!(
+            "Didn't apply {id}#2: the text it replaces changed since it was written; make the \
+             change by hand, or say why not."
+        ))
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("docs/a.md")).unwrap(),
+        "# Title\n\nThe server binds to every interface.\nBy design.\n"
+    );
 }
 
 /// A workspace holding `docs/a.md`, with no review.

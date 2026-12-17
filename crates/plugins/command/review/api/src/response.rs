@@ -70,9 +70,26 @@ pub struct Summary {
 /// How many of a review's comments stand where.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counts {
+    /// Pending proposals from a delegated review, awaiting endorsement or
+    /// dismissal.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub proposed: usize,
     pub draft: usize,
     pub open: usize,
     pub resolved: usize,
+
+    /// Proposals dismissed by the reviewer without sharing them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub dismissed: usize,
+}
+
+/// Predicate for skipping zero counts during serialization.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 /// What `GET /api/reviews/{id}` answers.
@@ -84,33 +101,59 @@ pub struct DetailReply {
     /// The review's revision, which goes up with every change to it.
     pub revision: u64,
 
-    /// The pass running on the review, if one is.
+    /// Active pass or delegated review, if one is running.
     pub running: Option<Running>,
 
-    /// Whether a file the review tracks differs in the working tree from the
-    /// latest version; always `false` while a pass runs, whose end records the
-    /// files.
+    /// Whether a tracked file differs in the working tree from the latest
+    /// version; always `false` while a pass is running, since its end records
+    /// the files.
     ///
-    /// A tracked file that can't be read counts as differing.
+    /// A tracked file that cannot be read counts as differing.
     pub working_tree_changed: bool,
 
-    /// The review; absent when the caller holds its revision already.
+    /// Configured delegated review profiles on the server; empty when none are
+    /// configured.
+    ///
+    /// Included on every poll because the review's revision does not reflect
+    /// server configuration changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<Profile>,
+
+    /// Review detail; omitted when the caller already holds the current
+    /// revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Detail>,
 }
 
-/// The pass running on a review.
+/// Active pass or delegated review on a review.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Running {
+    /// Kind of turn running; defaults to [`RunKind::Pass`].
+    #[serde(default)]
+    pub kind: RunKind,
+
+    /// Pass or delegated review number.
     pub number: u32,
 
-    /// The conversation its turn runs in, once the host has named it.
+    /// Conversation ID for the turn, once assigned by the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<String>,
 
-    /// Whether this server runs it, which is what lets `POST
-    /// /api/reviews/{id}/stop` stop it.
+    /// Whether this server owns the process and can stop it via `POST
+    /// /api/reviews/{id}/stop`.
     pub stoppable: bool,
+}
+
+/// Kind of turn running on a review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunKind {
+    /// Review pass answered by the assistant.
+    #[default]
+    Pass,
+
+    /// Delegated review in which a model proposes comments for the reviewer.
+    Delegation,
 }
 
 /// A review, with its comments placed in one version.
@@ -132,6 +175,10 @@ pub struct Detail {
 
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passes: Vec<Pass>,
+
+    /// Every delegated review, in the order they were started.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delegations: Vec<Delegation>,
 
     pub comments: Vec<Comment>,
 
@@ -186,6 +233,76 @@ pub struct Pass {
     /// How the pass ended; absent while it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Ended>,
+}
+
+/// A delegated review turn in which a model reviews the files and proposes
+/// comments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Delegation {
+    pub number: u32,
+
+    /// Profile name (e.g. `rfd`).
+    pub profile: String,
+
+    pub author: String,
+    pub created_at: DateTime<Utc>,
+
+    /// File version reviewed; proposals are anchored to this version.
+    pub version: u32,
+
+    /// Reviewer's message to the delegate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+
+    /// Conversation ID for the turn, once assigned by the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<String>,
+
+    /// Outcome once the turn finishes; `None` while running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Ended>,
+}
+
+/// A configured profile for delegated reviews.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profile {
+    /// Profile identifier used in requests (e.g. `rfd`).
+    pub name: String,
+
+    /// Display label (e.g. `RFD review`); falls back to `name` when
+    /// unconfigured.
+    pub label: String,
+
+    /// Whether this profile is used when a request omits `profile`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default: bool,
+}
+
+/// Provenance and reviewer decision for a comment proposed by a delegated
+/// review.
+///
+/// The comment's `author` is set to the profile's display label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proposal {
+    /// Delegated review number that created this proposal.
+    pub delegation: u32,
+
+    /// Profile name used by that delegated review.
+    pub profile: String,
+
+    /// Timestamp when the reviewer endorsed the proposal; `None` while pending
+    /// or if dismissed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endorsed_at: Option<DateTime<Utc>>,
+
+    /// Timestamp when the reviewer dismissed the proposal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dismissed_at: Option<DateTime<Utc>>,
+
+    /// Whether a dismissed proposal is still sent to the assistant for its
+    /// opinion.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
 }
 
 /// How a pass ended.
@@ -245,6 +362,16 @@ pub struct Comment {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_at: Option<DateTime<Utc>>,
+
+    /// For a comment a delegated review proposed, where it came from and how
+    /// the reviewer answered it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<Proposal>,
+
+    /// For a delegated review's proposed reply, the number of the comment it
+    /// replies to; the pass that sends it moves it into that thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<u32>,
 }
 
 /// A reply to a comment.
@@ -273,6 +400,11 @@ pub struct Reply {
     /// displayed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<ChangeSite>,
+
+    /// For a reply a delegated review proposed, where it came from and how the
+    /// reviewer answered it; its `author` is the delegate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<Proposal>,
 }
 
 /// Anchor and excerpt for a change made by an assistant's reply, projected onto
@@ -512,17 +644,45 @@ pub struct Started {
     pub pass: Pass,
 }
 
-/// What `POST /api/reviews/{id}/stop` answers when it asked a pass to stop.
+/// Response body for `POST /api/reviews/{id}/delegations`, returned once the
+/// turn starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelegationStarted {
+    pub review: String,
+
+    #[serde(flatten)]
+    pub delegation: Delegation,
+}
+
+/// Response body for `POST /api/reviews/{id}/stop` when a stop signal is sent.
 ///
-/// How the pass ended is recorded once its turn has.
+/// The final outcome is recorded once the turn exits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stopping {
     pub review: String,
 
-    /// The pass asked to stop.
+    /// Kind of turn signaled to stop; defaults to [`RunKind::Pass`].
+    #[serde(default)]
+    pub kind: RunKind,
+
+    /// Number of the pass or delegated review signaled to stop.
     pub number: u32,
 
     pub stopping: bool,
+}
+
+/// Response body for endorsing or dismissing proposals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settled {
+    pub review: String,
+
+    /// Comment numbers of endorsed proposals.
+    #[serde(default)]
+    pub endorsed: Vec<u32>,
+
+    /// Comment numbers of dismissed proposals.
+    #[serde(default)]
+    pub dismissed: Vec<u32>,
 }
 
 /// What `POST /api/reviews/{id}/versions` answers: the version holding the
@@ -555,12 +715,18 @@ pub enum State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
-    /// Written by the reviewer, and not yet sent to the assistant.
+    /// Proposed by a delegated review, awaiting endorsement or dismissal.
+    Proposed,
+    /// Written by the reviewer (or an endorsed or shared proposal) and not yet
+    /// sent to the assistant.
     Draft,
     /// Sent, and waiting on one side or the other.
     Open,
     /// Closed by the reviewer.
     Resolved,
+    /// Proposed by a delegated review and dismissed by the reviewer without
+    /// sharing.
+    Dismissed,
 }
 
 /// Which side of a review wrote something.
@@ -643,9 +809,11 @@ impl fmt::Display for State {
 impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad(match self {
+            Self::Proposed => "proposed",
             Self::Draft => "draft",
             Self::Open => "open",
             Self::Resolved => "resolved",
+            Self::Dismissed => "dismissed",
         })
     }
 }

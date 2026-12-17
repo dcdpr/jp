@@ -67,6 +67,7 @@ use jp_printer::{
 use jp_term::{
     ansi::RESET,
     background::{BackgroundFill, DefaultBackground},
+    color::Color,
     sanitize::{ContentClass, ContentWriter, SanitizeMode, sanitize_str},
 };
 
@@ -169,8 +170,9 @@ struct WindowBlock {
 }
 
 impl WindowBlock {
-    /// Push every row `output` completes, holding back a trailing partial one.
-    fn push(&mut self, output: &str) {
+    /// Push each completed row in `output` with a per-column reveal `delay`,
+    /// buffering any trailing partial line.
+    fn push(&mut self, output: &str, delay: Duration) {
         let Some(sink) = &self.sink else {
             return;
         };
@@ -183,7 +185,7 @@ impl WindowBlock {
         let rest = self.held.split_off(end + 1);
         let rows = mem::replace(&mut self.held, rest);
         for row in rows[..end].split('\n') {
-            sink.push(row);
+            sink.push_typed(row, delay);
         }
     }
 }
@@ -735,14 +737,11 @@ impl ChatRenderer {
         }
     }
 
-    /// Write rendered output into the window while the reasoning block being
-    /// rendered is placed there, and onto stdout otherwise.
-    ///
-    /// The window takes no typewriter delay: the delay paces the transcript,
-    /// and the window is a preview.
+    /// Write rendered output to the active reasoning window, or to stdout when
+    /// no reasoning window is open, using `delay` as the typewriter pace.
     fn emit(&mut self, output: String, delay: Duration) {
         match &mut self.reasoning_block {
-            Some(ReasoningBlock::Window(window)) => window.push(&output),
+            Some(ReasoningBlock::Window(window)) => window.push(&output, delay),
             _ => self.printer.print(output.typewriter(delay)),
         }
     }
@@ -1607,10 +1606,22 @@ fn formatter_from_config(
         (DisplayMode::Source, DisplayOverrides::default())
     };
 
+    // A table stripe is a shade of the terminal's background, and is drawn in
+    // the palette when the terminal cannot draw RGB, as the reasoning
+    // background is.
+    let terminal_background = printer.terminal_palette().map(|palette| {
+        let color = Color::from(palette.background);
+        if printer.true_color() {
+            color
+        } else {
+            color.to_ansi256()
+        }
+    });
+
     let formatter = Formatter::with_width(wrap_width(config, terminal_width))
         .terminal_width(terminal_width.map_or(0, usize::from))
+        .terminal_background(terminal_background)
         .table_max_column_width(config.markdown.table_max_column_width)
-        .table_continuation_edge(config.markdown.table_continuation_edge)
         .theme(theme_name)
         .pretty_hr(pretty && config.markdown.hr_style.is_line())
         .display_mode(display_mode)

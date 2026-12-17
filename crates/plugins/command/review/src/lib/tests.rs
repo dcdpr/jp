@@ -28,6 +28,9 @@ use crate::{
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
+#[path = "delegate_tests.rs"]
+mod delegate_tests;
+
 /// What the file under review holds when a test starts.
 const SOURCE: &str = "# Title\n\nFirst line.\nSecond line.\n";
 
@@ -375,8 +378,8 @@ fn a_tool_call_is_answered_with_its_outcome() {
                 outcome.outcome,
                 json!({
                     "type": "error",
-                    "message": "`jp review` serves no tool named `resolve`. It serves: comment, \
-                                reply, start.",
+                    "message": "`jp review` serves no tool named `resolve`. It serves: apply, \
+                                comment, diff, propose, reply, show, start.",
                     "trace": [],
                     "transient": true
                 })
@@ -1832,7 +1835,8 @@ fn a_running_pass_refuses_another() {
     assert_eq!(
         ran.reason,
         Some(format!(
-            "A pass of {id} is running; wait for it to end, or stop it where it runs."
+            "A pass or delegated review of {id} is running; wait for it to end, or stop it where \
+             it runs."
         ))
     );
     assert_eq!(stored(root.path(), &id).get("passes"), None);

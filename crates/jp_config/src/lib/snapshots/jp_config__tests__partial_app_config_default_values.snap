@@ -322,9 +322,6 @@ Ok(
                     table_max_column_width: Some(
                         40,
                     ),
-                    table_continuation_edge: Some(
-                        true,
-                    ),
                     theme: Some(
                         "auto",
                     ),
@@ -611,6 +608,16 @@ Ok(
                                 strikethrough: None,
                             },
                             header: PartialElementStyleConfig {
+                                fg: None,
+                                bg: None,
+                                intensity: None,
+                                italic: None,
+                                underline: None,
+                                strikethrough: None,
+                            },
+                            stripe: None,
+                            stripe_bg: None,
+                            stripe_border: PartialElementStyleConfig {
                                 fg: None,
                                 bg: None,
                                 intensity: None,

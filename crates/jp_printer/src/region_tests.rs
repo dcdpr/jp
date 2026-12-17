@@ -2,7 +2,10 @@ use std::{io::Write as _, sync::mpsc};
 
 use jp_pty::{Screen, Size, Terminal, Writer};
 
-use super::*;
+use super::{
+    window::{WINDOW_CAPACITY, WindowLine},
+    *,
+};
 use crate::printer::OutputFormat;
 
 impl RegionStack {
@@ -13,7 +16,10 @@ impl RegionStack {
     /// then assert on exactly one frame.
     fn push(&self, id: RegionId, label: Arc<str>, line: &str) {
         if let Some(entry) = self.entries.iter().find(|entry| entry.id == id) {
-            entry.buffer.lock().push(label, line);
+            entry
+                .buffer
+                .lock()
+                .push(Instant::now(), label, line, Duration::ZERO);
         }
     }
 
@@ -507,6 +513,60 @@ fn a_background_change_repaints_every_row() {
             "\x1b[?25h",
         )
     );
+}
+
+#[test]
+fn a_typed_row_is_drawn_as_far_as_it_is_revealed_and_hides_the_rows_after_it() {
+    let (mut stack, _id, mut out) = window_only_stack();
+    let label = Arc::<str>::from("reasoning");
+
+    // A minute per column: the row just pushed has revealed nothing yet, so it
+    // is drawn empty, and the row queued behind it is not drawn at all.
+    let now = Instant::now();
+    let mut buffer = stack.entries[0].buffer.lock();
+    buffer.push(now, Arc::clone(&label), "one", Duration::ZERO);
+    buffer.push(now, Arc::clone(&label), "two", Duration::from_mins(1));
+    buffer.push(now, label, "three", Duration::from_mins(1));
+    drop(buffer);
+    stack.redraw(&mut out);
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\x1b[?25l\n\x1b[1A\r\x1b[Kone\n\r\x1b[K\x1b[?25h"
+    );
+    assert_eq!(stack.tick_after(), Some(REVEAL_INTERVAL));
+}
+
+#[test]
+fn a_typed_row_is_drawn_to_the_columns_its_elapsed_time_has_revealed() {
+    let (stack, _id, _out) = window_only_stack();
+    let label = Arc::<str>::from("reasoning");
+
+    // Two and a half minutes into a row typed at a minute per column: two
+    // columns are shown, and the row queued behind it is still not drawn.
+    let pushed = Instant::now();
+    let mut buffer = stack.entries[0].buffer.lock();
+    buffer.push(pushed, Arc::clone(&label), "one", Duration::ZERO);
+    buffer.push(pushed, Arc::clone(&label), "two", Duration::from_mins(1));
+    buffer.push(pushed, label, "three", Duration::from_mins(1));
+    drop(buffer);
+
+    let rows = stack.entries[0].rows((None, Some(40)), pushed + Duration::from_secs(150));
+
+    assert_eq!(rows, ["one", "tw"]);
+}
+
+#[test]
+fn a_typed_line_reveals_one_column_per_delay() {
+    let line = WindowLine {
+        label: Arc::from("reasoning"),
+        text: "\x1b[1mhello\x1b[0m".to_owned(),
+        delay: Duration::from_millis(10),
+    };
+
+    // Escape sequences take no time: five columns, five delays.
+    assert_eq!(line.duration(), Duration::from_millis(50));
+    assert_eq!(line.columns_after(Duration::from_millis(25)), 2);
 }
 
 #[test]

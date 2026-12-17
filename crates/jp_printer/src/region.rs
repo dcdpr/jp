@@ -20,7 +20,7 @@
 //! [`Printer::status_region`]: crate::Printer::status_region
 
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::HashSet,
     fmt::{self, Write as _},
     io::{self, IsTerminal as _},
     sync::{
@@ -32,11 +32,13 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use text::{filter_line, truncate_row};
+use text::truncate_row;
 
+pub use self::window::{LineSink, WindowBuffer};
 use crate::printer::{Command, OutputFormat};
 
 mod text;
+mod window;
 
 /// Identifies one claimed region.
 pub type RegionId = u64;
@@ -48,6 +50,9 @@ static NEXT_REGION_ID: AtomicU64 = AtomicU64::new(0);
 ///
 /// Anything shorter spins the worker without the terminal showing more.
 const MIN_INTERVAL: Duration = Duration::from_millis(10);
+
+/// Redraw interval while a window row is being revealed (roughly 60 Hz).
+const REVEAL_INTERVAL: Duration = Duration::from_millis(16);
 
 /// CSI erase-in-line: clear from the cursor to the end of the row.
 const ERASE_LINE: &str = "\x1b[K";
@@ -82,13 +87,6 @@ const FOREGROUND_END: &str = "\x1b[39m";
 /// Red is left out because it reads as failure, and so are black, white, and
 /// the greys, which disappear against one background or another.
 const LABEL_COLOURS: [u8; 10] = [36, 35, 32, 33, 34, 96, 95, 92, 93, 94];
-
-/// Lines a region's window buffer holds before evicting its oldest.
-///
-/// An upper bound rather than the window's height: the height is re-resolved on
-/// every draw, and a buffer sized for the terminal as it was at claim time
-/// would come up short after the window grew.
-const WINDOW_CAPACITY: usize = 256;
 
 /// Rows of terminal that must stay free of the region: the status row itself,
 /// plus one row of context above it.
@@ -545,78 +543,6 @@ impl RowBackground {
     }
 }
 
-/// The rolling window a region's sources push into, shared with the worker.
-///
-/// Lines land here directly rather than travelling as commands.
-/// The printer's command channel is unbounded, so a queued line is memory that
-/// grows for as long as the worker is parked — inside a typewriter sleep, or
-/// suspended for a prompt or an external editor — and a child that floods
-/// during one of those pauses would queue every line it wrote.
-/// A shared buffer bounds that to its capacity whatever the worker is doing.
-#[derive(Debug, Default)]
-pub struct WindowBuffer {
-    /// The most recent lines, oldest first.
-    lines: VecDeque<WindowLine>,
-}
-
-impl WindowBuffer {
-    /// Add a line, evicting the oldest once the buffer is full.
-    fn push(&mut self, label: Arc<str>, line: &str) {
-        self.lines.push_back(WindowLine {
-            label,
-            text: filter_line(line),
-        });
-
-        while self.lines.len() > WINDOW_CAPACITY {
-            self.lines.pop_front();
-        }
-    }
-}
-
-/// Pushes one source's output into a region's rolling window.
-///
-/// Cloneable, so a producer can hand copies around; the source stays open until
-/// the last clone drops.
-#[derive(Debug, Clone)]
-pub struct LineSink {
-    /// The window shared with the worker; `None` when the region is inert.
-    buffer: Option<Arc<Mutex<WindowBuffer>>>,
-
-    /// Whether a refresh is already on its way to the worker.
-    refresh: Arc<AtomicBool>,
-
-    /// The channel a refresh is raised on, and the claim it refers to.
-    region: Option<RegionRef>,
-
-    /// The name this source's lines are labelled with.
-    label: Arc<str>,
-}
-
-impl LineSink {
-    /// Add a line to the region's window.
-    ///
-    /// The line is filtered down to styling, bounded to the terminal's width
-    /// when it is drawn, and evicted once newer lines push it out.
-    /// Pushing never blocks and never waits on the display: a source that
-    /// out-runs the terminal loses its oldest lines, which are the ones the
-    /// window would have dropped anyway.
-    ///
-    /// A burst raises at most one redraw between the worker's wakeups, so a
-    /// thousand lines cost one command rather than a thousand sitting in front
-    /// of the next persistent write.
-    pub fn push(&self, line: impl Into<String>) {
-        let (Some(buffer), Some(region)) = (&self.buffer, &self.region) else {
-            return;
-        };
-
-        buffer.lock().push(Arc::clone(&self.label), &line.into());
-
-        if !self.refresh.swap(true, Ordering::Release) {
-            region.send(RegionCommand::Refresh { id: region.id });
-        }
-    }
-}
-
 /// Suspends status-region rendering for as long as it is held.
 ///
 /// The rows are erased on acquisition and no redraw lands until the guard
@@ -727,16 +653,6 @@ pub enum RegionCommand {
     Resume,
 }
 
-/// One line held in a region's rolling window.
-#[derive(Debug)]
-struct WindowLine {
-    /// The source that pushed it.
-    label: Arc<str>,
-
-    /// The line, already filtered down to styling.
-    text: String,
-}
-
 /// One claimed region as the worker sees it.
 struct RegionEntry {
     /// The claim's identifier.
@@ -777,11 +693,13 @@ impl RegionEntry {
     /// Every row is truncated to `size`'s width, and the block is capped at its
     /// height, so a resize cannot leave the worker moving up more rows than the
     /// viewport has.
-    fn rows(&self, size: (Option<u16>, Option<u16>)) -> Vec<String> {
+    /// The status row's elapsed time and the window's reveal are both measured
+    /// at `now`.
+    fn rows(&self, size: (Option<u16>, Option<u16>), now: Instant) -> Vec<String> {
         let (columns, height) = size;
 
         let status = self.style.format.as_ref().map(|format| {
-            let secs = self.claimed_at.elapsed().as_secs_f64();
+            let secs = now.saturating_duration_since(self.claimed_at).as_secs_f64();
             format(secs, self.detail.as_deref())
         });
 
@@ -789,9 +707,11 @@ impl RegionEntry {
         // its tail. Labelling and alignment key on that tail, not the buffer:
         // a source whose lines have all scrolled out is not in the window and
         // must not widen the labels of the ones that are.
-        let buffer = self.buffer.lock();
-        let window = self.style.output.rows(height).min(buffer.lines.len());
-        let visible = || buffer.lines.iter().skip(buffer.lines.len() - window);
+        let mut buffer = self.buffer.lock();
+        let window_rows = self.style.output.rows(height);
+        let (count, partial_columns) = buffer.advance_reveal(now, window_rows);
+        let window = window_rows.min(count);
+        let visible = || buffer.lines.iter().take(count).skip(count - window);
 
         let labelled = visible()
             .map(|line| line.label.as_ref())
@@ -804,15 +724,21 @@ impl RegionEntry {
             .unwrap_or(0);
 
         let mut rows: Vec<String> = visible()
-            .map(|line| {
+            .enumerate()
+            .map(|(index, line)| {
+                let text = match partial_columns {
+                    Some(columns) if index + 1 == window => truncate_row(&line.text, columns),
+                    _ => line.text.clone(),
+                };
+
                 if labelled {
                     let colour = label_colour(&line.label);
                     format!(
-                        "\x1b[{colour}m[{:<pad$}]{FOREGROUND_END} {}",
-                        line.label, line.text
+                        "\x1b[{colour}m[{:<pad$}]{FOREGROUND_END} {text}",
+                        line.label
                     )
                 } else {
-                    line.text.clone()
+                    text
                 }
             })
             .collect();
@@ -905,12 +831,15 @@ impl RegionStack {
 
         let entry = self.entries.last()?;
         let remaining = entry.style.delay.saturating_sub(entry.claimed_at.elapsed());
+        if !remaining.is_zero() {
+            return Some(remaining);
+        }
 
-        Some(if remaining.is_zero() {
-            entry.style.interval
-        } else {
-            remaining
-        })
+        if entry.buffer.lock().is_revealing() {
+            return Some(entry.style.interval.min(REVEAL_INTERVAL));
+        }
+
+        Some(entry.style.interval)
     }
 
     /// Apply one region command, repainting the terminal as needed.
@@ -1114,7 +1043,7 @@ impl RegionStack {
         // Measure once for row truncation, footprint calculation, and the
         // saved frame so all three use the same terminal size.
         let size = entry.terminal.live_size();
-        let rows = entry.rows(size);
+        let rows = entry.rows(size, Instant::now());
 
         // A window-only region whose window is empty has nothing to show.
         if rows.is_empty() {

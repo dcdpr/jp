@@ -30,6 +30,7 @@
 mod ansi;
 mod printer;
 mod region;
+mod reveal;
 mod typewriter;
 
 pub use printer::*;
