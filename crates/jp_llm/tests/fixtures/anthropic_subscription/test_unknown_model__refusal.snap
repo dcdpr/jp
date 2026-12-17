@@ -1,0 +1,10 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+    Stream {
+        kind: UnknownModel,
+        message: "Claude Code could not select model `foobarbaz`: Internal error ({\"details\":\"Model 'foobarbaz' not found\"})",
+    },
+]

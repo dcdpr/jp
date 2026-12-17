@@ -2,10 +2,35 @@ use camino_tempfile::tempdir;
 use ignore::gitignore::Gitignore;
 use jp_tool::{Action, Context, Outcome};
 
-use super::{super::utils::suppress_matcher, *};
+use super::{
+    super::{utils::suppress_matcher, worktree::Worktree},
+    *,
+};
 
-#[tokio::test]
-async fn test_fs_read_file() {
+/// Read `path` from the working tree `ctx` names.
+fn read_worktree(
+    ctx: &Context,
+    suppress: &Gitignore,
+    path: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+    ranges: Option<Vec<LineRange>>,
+) -> ToolResult {
+    let access = ctx.access.as_ref();
+
+    fs_read_file(
+        &Worktree::new(&ctx.root, access),
+        access,
+        suppress,
+        path,
+        start_line,
+        end_line,
+        ranges,
+    )
+}
+
+#[test]
+fn test_fs_read_file() {
     struct TestCase {
         file_contents: String,
         start_line: Option<usize>,
@@ -62,14 +87,14 @@ async fn test_fs_read_file() {
             workspace_id: "test".into(),
             conversation_id: "test".into(),
         };
-        let result = fs_read_file(
+        let result = read_worktree(
             &ctx,
             &Gitignore::empty(),
-            "file.txt".to_owned(),
+            "file.txt",
             start_line,
             end_line,
+            None,
         )
-        .await
         .unwrap();
 
         let out = match result {
@@ -83,8 +108,8 @@ async fn test_fs_read_file() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn reads_through_approved_external_mount() {
+#[test]
+fn reads_through_approved_external_mount() {
     use std::os::unix::fs::symlink;
 
     use jp_tool::{AccessPolicy, FsRule};
@@ -113,15 +138,7 @@ async fn reads_through_approved_external_mount() {
         conversation_id: "test".into(),
     };
 
-    let result = fs_read_file(
-        &ctx,
-        &Gitignore::empty(),
-        "fork/lib.rs".to_owned(),
-        None,
-        None,
-    )
-    .await
-    .unwrap();
+    let result = read_worktree(&ctx, &Gitignore::empty(), "fork/lib.rs", None, None, None).unwrap();
 
     let content = match result {
         Outcome::Success { content } => content,
@@ -135,8 +152,8 @@ async fn reads_through_approved_external_mount() {
 
 /// A mount of the workspace's parent does not give its files a second path.
 #[cfg(unix)]
-#[tokio::test]
-async fn refuses_a_workspace_file_named_through_an_ancestor_mount() {
+#[test]
+fn refuses_a_workspace_file_named_through_an_ancestor_mount() {
     use std::os::unix::fs::symlink;
 
     use jp_tool::{AccessPolicy, FsRule};
@@ -165,15 +182,8 @@ async fn refuses_a_workspace_file_named_through_an_ancestor_mount() {
         conversation_id: "test".into(),
     };
 
-    let result = fs_read_file(
-        &ctx,
-        &Gitignore::empty(),
-        "up/ws/lib.rs".to_owned(),
-        None,
-        None,
-    )
-    .await
-    .unwrap();
+    let result =
+        read_worktree(&ctx, &Gitignore::empty(), "up/ws/lib.rs", None, None, None).unwrap();
 
     let Outcome::Error { message, .. } = result else {
         panic!("expected a refusal, got {result:?}");
@@ -185,8 +195,8 @@ async fn refuses_a_workspace_file_named_through_an_ancestor_mount() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn read_through_internal_symlink_respects_deny_rule() {
+#[test]
+fn read_through_internal_symlink_respects_deny_rule() {
     use std::os::unix::fs::symlink;
 
     use jp_tool::{AccessPolicy, FsRule};
@@ -213,15 +223,8 @@ async fn read_through_internal_symlink_respects_deny_rule() {
     };
 
     // Direct read of the denied path is rejected.
-    let direct = fs_read_file(
-        &ctx,
-        &Gitignore::empty(),
-        "secret/f.txt".to_owned(),
-        None,
-        None,
-    )
-    .await
-    .unwrap();
+    let direct =
+        read_worktree(&ctx, &Gitignore::empty(), "secret/f.txt", None, None, None).unwrap();
     assert!(
         matches!(direct, Outcome::Error { .. }),
         "direct read should be denied"
@@ -229,23 +232,16 @@ async fn read_through_internal_symlink_respects_deny_rule() {
 
     // Reaching it through the in-workspace symlink canonicalizes to `secret/`
     // and must be denied too — the symlink cannot dodge the deny rule.
-    let via_alias = fs_read_file(
-        &ctx,
-        &Gitignore::empty(),
-        "alias/f.txt".to_owned(),
-        None,
-        None,
-    )
-    .await
-    .unwrap();
+    let via_alias =
+        read_worktree(&ctx, &Gitignore::empty(), "alias/f.txt", None, None, None).unwrap();
     assert!(
         matches!(via_alias, Outcome::Error { .. }),
         "symlinked read should be denied"
     );
 }
 
-#[tokio::test]
-async fn refuses_a_suppressed_path() {
+#[test]
+fn refuses_a_suppressed_path() {
     // Naming a path outright is how the user hands a file to the model, so it is
     // normally enough. Suppression is the exception: the tool can read the file
     // — no access rule stops it — and declines to return it.
@@ -261,14 +257,14 @@ async fn refuses_a_suppressed_path() {
         conversation_id: "test".into(),
     };
 
-    let result = fs_read_file(
+    let result = read_worktree(
         &ctx,
         &suppress_matcher(workspace.path(), &[".git/".to_owned()]).unwrap(),
-        ".git/HEAD".to_owned(),
+        ".git/HEAD",
+        None,
         None,
         None,
     )
-    .await
     .unwrap();
 
     let Outcome::Error { message, .. } = result else {
@@ -284,8 +280,8 @@ async fn refuses_a_suppressed_path() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn a_pattern_naming_a_symlink_closes_that_route() {
+#[test]
+fn a_pattern_naming_a_symlink_closes_that_route() {
     // Suppression matches the caller's own spelling as well as the canonical
     // form, so a pattern written against the link name is honored when a request
     // arrives through it.
@@ -305,9 +301,7 @@ async fn a_pattern_naming_a_symlink_closes_that_route() {
     };
     let suppress = suppress_matcher(workspace.path(), &["alias/".to_owned()]).unwrap();
 
-    let via_alias = fs_read_file(&ctx, &suppress, "alias/secret.txt".to_owned(), None, None)
-        .await
-        .unwrap();
+    let via_alias = read_worktree(&ctx, &suppress, "alias/secret.txt", None, None, None).unwrap();
     assert!(
         matches!(via_alias, Outcome::Error { .. }),
         "the configured spelling should be refused, got: {via_alias:?}"
@@ -316,9 +310,7 @@ async fn a_pattern_naming_a_symlink_closes_that_route() {
     // The other half of the same fact: a pattern naming a link closes that
     // spelling and nothing else. Patterns belong on real locations; matching the
     // as-written form is a convenience, not a boundary.
-    let via_real = fs_read_file(&ctx, &suppress, "real/secret.txt".to_owned(), None, None)
-        .await
-        .unwrap();
+    let via_real = read_worktree(&ctx, &suppress, "real/secret.txt", None, None, None).unwrap();
     assert!(
         matches!(via_real, Outcome::Success { .. }),
         "a pattern on the link name does not cover the target, got: {via_real:?}"
@@ -326,8 +318,8 @@ async fn a_pattern_naming_a_symlink_closes_that_route() {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn denies_in_workspace_path_with_no_matching_grant() {
+#[test]
+fn denies_in_workspace_path_with_no_matching_grant() {
     use jp_tool::{AccessPolicy, FsRule};
 
     let workspace = tempdir().unwrap();
@@ -346,14 +338,115 @@ async fn denies_in_workspace_path_with_no_matching_grant() {
         conversation_id: "test".into(),
     };
 
-    let result = fs_read_file(
+    let result = read_worktree(&ctx, &Gitignore::empty(), "secret.txt", None, None, None).unwrap();
+    assert!(matches!(result, Outcome::Error { .. }));
+}
+
+const TEN_LINES: &str = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\n";
+
+fn range(start_line: usize, end_line: usize) -> LineRange {
+    LineRange {
+        start_line: Some(start_line),
+        end_line: Some(end_line),
+    }
+}
+
+/// Write `contents` to a temporary `file.txt`, call `fs_read_file`, and return
+/// its output or error message.
+fn read(
+    contents: &str,
+    start_line: Option<usize>,
+    end_line: Option<usize>,
+    ranges: Option<Vec<LineRange>>,
+) -> String {
+    let tmp = tempdir().unwrap();
+    std::fs::write(tmp.path().join("file.txt"), contents).unwrap();
+    let ctx = Context {
+        root: tmp.path().to_path_buf(),
+        action: Action::Run,
+        access: None,
+        workspace_id: "test".into(),
+        conversation_id: "test".into(),
+    };
+
+    let result = read_worktree(
         &ctx,
         &Gitignore::empty(),
-        "secret.txt".to_owned(),
-        None,
-        None,
+        "file.txt",
+        start_line,
+        end_line,
+        ranges,
     )
-    .await
     .unwrap();
-    assert!(matches!(result, Outcome::Error { .. }));
+
+    match result {
+        Outcome::Success { content } => content,
+        Outcome::Error { message, .. } => message,
+        Outcome::NeedsInput { .. } => panic!("read_file never asks a question"),
+    }
+}
+
+#[test]
+fn reads_several_ranges_in_one_block() {
+    let out = read(TEN_LINES, None, None, Some(vec![range(1, 2), range(5, 6)]));
+
+    assert_eq!(
+        out,
+        "```txt\n1: l1\n2: l2\n... (skipped to line #5) ...\n5: l5\n6: l6\n... (truncated after \
+         line #6) ...\n```\n"
+    );
+}
+
+#[test]
+fn sorts_and_merges_overlapping_and_adjacent_ranges() {
+    // `3-3` is adjacent to `1-2` and `6-9` overlaps `5-6`, so each pair merges
+    // into one contiguous range with no line printed twice.
+    let ranges = vec![range(5, 6), range(1, 2), range(3, 3), range(6, 9)];
+    let out = read(TEN_LINES, None, None, Some(ranges));
+
+    assert_eq!(
+        out,
+        "```txt\n1: l1\n2: l2\n3: l3\n... (skipped to line #5) ...\n5: l5\n6: l6\n7: l7\n8: \
+         l8\n9: l9\n... (truncated after line #9) ...\n```\n"
+    );
+}
+
+#[test]
+fn pads_line_numbers_to_the_widest_across_ranges() {
+    let out = read(
+        TEN_LINES,
+        None,
+        None,
+        Some(vec![range(1, 1), range(10, 10)]),
+    );
+
+    assert_eq!(
+        out,
+        "```txt\n 1: l1\n... (skipped to line #10) ...\n10: l10\n... (truncated after line #10) \
+         ...\n```\n"
+    );
+}
+
+#[test]
+fn refuses_ranges_alongside_start_or_end_line() {
+    let out = read(TEN_LINES, Some(1), None, Some(vec![range(5, 6)]));
+
+    assert_eq!(
+        out,
+        "Pass either `start_line` and `end_line`, or `ranges`, not both."
+    );
+}
+
+#[test]
+fn refuses_empty_ranges() {
+    let out = read(TEN_LINES, None, None, Some(vec![]));
+
+    assert_eq!(out, "`ranges` must not be empty.");
+}
+
+#[test]
+fn reports_index_of_invalid_range() {
+    let out = read(TEN_LINES, None, None, Some(vec![range(1, 2), range(0, 3)]));
+
+    assert_eq!(out, "`ranges[1]`: `start_line` must be greater than 0.");
 }

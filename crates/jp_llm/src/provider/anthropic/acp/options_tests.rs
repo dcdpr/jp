@@ -1,4 +1,4 @@
-use async_anthropic::types::Message;
+use async_anthropic::types::{Message, PrefixMismatchBehavior, ThinkingBlockBinding};
 use datetime_literal::datetime;
 use jp_config::{AppConfig, model::parameters::ReasoningConfig};
 use jp_conversation::{
@@ -105,6 +105,7 @@ fn a_thinking_budget_is_spelled_the_way_the_sdk_spells_it() {
 fn adaptive_thinking_carries_its_display() {
     let thinking = Thinking::from(&ExtendedThinking::Adaptive {
         display: Some(ThinkingDisplay::Omitted),
+        block_binding: None,
     });
 
     assert_eq!(
@@ -117,7 +118,27 @@ fn adaptive_thinking_carries_its_display() {
 /// applies its own default instead of rejecting an unexpected type.
 #[test]
 fn an_unset_display_is_omitted_from_the_payload() {
-    let thinking = Thinking::from(&ExtendedThinking::Adaptive { display: None });
+    let thinking = Thinking::from(&ExtendedThinking::Adaptive {
+        display: None,
+        block_binding: None,
+    });
+
+    assert_eq!(
+        serde_json::to_value(thinking).unwrap(),
+        json!({"type": "adaptive"})
+    );
+}
+
+/// Claude Code sends the Anthropic request on this route and accepts no
+/// `blockBinding` option.
+#[test]
+fn a_block_binding_is_not_forwarded_to_claude_code() {
+    let thinking = Thinking::from(&ExtendedThinking::Adaptive {
+        display: None,
+        block_binding: Some(ThinkingBlockBinding {
+            prefix_mismatch_behavior: PrefixMismatchBehavior::DropBlock,
+        }),
+    });
 
     assert_eq!(
         serde_json::to_value(thinking).unwrap(),

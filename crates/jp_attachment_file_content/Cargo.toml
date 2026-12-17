@@ -20,7 +20,7 @@ crossbeam-channel = { workspace = true, features = ["std"] }
 glob = { workspace = true }
 ignore = { workspace = true }
 infer = { workspace = true, features = ["std"] }
-relative-path = { workspace = true }
+relative-path = { workspace = true, features = ["alloc", "std"] }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

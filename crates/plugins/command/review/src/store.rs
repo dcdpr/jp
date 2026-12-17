@@ -120,11 +120,12 @@ impl Store {
             .collect())
     }
 
-    /// The review `id`, with any pass left by a process that is gone recorded
-    /// as interrupted.
+    /// The review `id`, with any pass or delegated review left by a process
+    /// that is gone recorded as interrupted.
     pub fn read(&self, id: ReviewId) -> Result<Review, String> {
         let review = self.peek(id)?;
-        if review.passes.running().is_none() || !self.settle(id)? {
+        let left = review.passes.running().is_some() || review.delegations.running().is_some();
+        if !left || !self.settle(id)? {
             return Ok(review);
         }
 
@@ -154,9 +155,9 @@ impl Store {
         lock::try_exclusive(&dir.join(PASS_FILE)).map_err(|error| format!("{dir}: {error}"))
     }
 
-    /// Record a pass of the review `id` left without an outcome as interrupted,
-    /// when no process holds the review's `.pass` lock, returning whether one
-    /// was.
+    /// Record a pass or delegated review of the review `id` left without an
+    /// outcome as interrupted, when no process holds the review's `.pass` lock,
+    /// returning whether one was.
     fn settle(&self, id: ReviewId) -> Result<bool, String> {
         let dir = self.dir.join(id.as_str());
         let Some(_held) =
@@ -166,7 +167,11 @@ impl Store {
         };
 
         let at = now();
-        self.change(id, |review, _| Ok(!review.passes.interrupt(at).is_empty()))
+        self.change(id, |review, _| {
+            let passes = review.passes.interrupt(at);
+            let delegations = review.delegations.interrupt(at);
+            Ok(!passes.is_empty() || !delegations.is_empty())
+        })
     }
 
     /// The contents of the files the review `id` has recorded.

@@ -184,6 +184,53 @@ impl FreeText for NoText {
     fn into_words(self) {}
 }
 
+/// Positional arguments stored as raw command-line words with their clap token
+/// indices.
+///
+/// Optional-value flags can return unconsumed words here; each word retains its
+/// original index so returned words are restored in command-line order.
+#[derive(Debug, Default)]
+pub(crate) struct PositionalWords {
+    words: Vec<(usize, String)>,
+}
+
+impl PositionalWords {
+    /// The words clap matched for the positional argument `id`.
+    pub(crate) fn read(matches: &ArgMatches, id: &str) -> Self {
+        let indices = matches.indices_of(id).into_iter().flatten();
+        let words = matches
+            .get_raw(id)
+            .into_iter()
+            .flatten()
+            .map(|word| word.to_string_lossy().into_owned());
+
+        Self {
+            words: indices.zip(words).collect(),
+        }
+    }
+}
+
+impl FreeText for PositionalWords {
+    type Words = Vec<String>;
+
+    fn takes_words(&self) -> bool {
+        true
+    }
+
+    fn is_text(&self, index: usize) -> bool {
+        self.words.iter().any(|(at, _)| *at == index)
+    }
+
+    fn give(&mut self, index: usize, word: String) {
+        let at = self.words.partition_point(|(i, _)| *i < index);
+        self.words.insert(at, (index, word));
+    }
+
+    fn into_words(self) -> Vec<String> {
+        self.words.into_iter().map(|(_, word)| word).collect()
+    }
+}
+
 /// Each value of a flag, with its clap index.
 ///
 /// `None` is the flag written bare, or with a value it gave up.

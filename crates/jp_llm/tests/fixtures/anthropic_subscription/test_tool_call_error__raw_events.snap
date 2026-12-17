@@ -1,0 +1,402 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+    [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {
+                "anthropic_thinking_signature": String("CAQSiwYKEAgUGAI4AUIIdGhpbmtpbmcSDOc69S4TP6TmGn8dqhoMVU6S/6IxqKBlTmKBIjDmnYEbkoi/xqc+ak0br1ad+XH9nRCHnY23BnJA/9zAyTEWgumRLFQZZB4RPQfnt4gqqAU9fWPPH8Eb0eLP7gZqTd9jPRUpA6/Cs+xqky3eKDuocGxgZHsn7JdzjFcMydw4pkv/MUlIFxeWDviZEolLt9A8FSJCB8NowAoVTguiNI1SIBdFBuL22Gfx3TbotXR0ZkFQV+gbEhyP8PO5UA9o35E9TRbHjvNISfL72qycLuRQxDRsnn1QK7n9bMv8Jm5Sh5qUBYMhwVpUBydJ2oE2FPhXdSR9EgBF4OdZS85AUKsKc/exF8z+iH/wE4nrUQR1T5UFAb3xPHmor0SILNKNZV9VrQzaR/jcMMgK5KZZ2SCh+Wdx4t+XVz7vgsDmNarRqbnCiCDoYvVr+ybGSNFnIDH0/eiE0ZgkC5+hHWNnbBawo6S5aFxw7bUQLsSVEBM0SkY54W7zlCrCSkI4Tq0LaxKFRIH6rF2mcepkI8F30a152AWfWtFeBcDC4+/sD6DbQkVGElYVpB1ZzdIEw/2dgdJvCJM8KgbcI84UQCCRhrUuTbb54nQUxqAWc/ETwnGda8T4p3AgIxoK9RAWJXA2x0IOWyAmJQyRHj0nOKx5n/6vk86ht7vRfinse8+HiLDbhcoratTcGZAZz/r9q2lQNcsQ39WMRy5Q7D4le9ZiE0mVvvK9UlUXZDOJrEDVpsA3GsEOpiHbB1S6gb3y1JqHKLXeVpFySYC4E2Hp/9odxmNFAYtNMpV1zNfF9DsaMNdirFImgYwNtH0y48PxtjvsPk4u/QicJeC44tvja8kd5DskgjRm36+zIwgCxyFhSwaNA4ZUW9Guy2JQpK5nhBLTS3Kik1FHIdpN1L2qC8b2VBpTT/k8R3UtQXwUHt6Uv1AwUo7DurgEDCqKcSDoj7ULyzJv4PbwvcAd6xwrdxuOJKD6A59yOTV4CrOYeusn6+ZuPNodbRp5SnJuOBgB"),
+            },
+        },
+        KeepAlive,
+        Flush {
+            index: 0,
+            metadata: {},
+        },
+        ToolCallPending {
+            id: "toolu_01DzZxdXLLMFUpcCi71p1QUd",
+            name: "run_me",
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 2,
+            part: ToolCall(
+                Start {
+                    id: "toolu_01DzZxdXLLMFUpcCi71p1QUd",
+                    name: "run_me",
+                    decoding: None,
+                },
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 2,
+            part: ToolCall(
+                ArgumentChunk(
+                    "{\"bar\":\"foo\"}",
+                ),
+            ),
+            metadata: {},
+        },
+        Flush {
+            index: 2,
+            metadata: {},
+        },
+        Finished(
+            Completed,
+        ),
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "I ran the tool with",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " `bar` set to `\"",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "foo\"`",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                ", the",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " only allowed value, and left",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " `foo` at its default.",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " It",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " failed with the",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " error:",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " \"the disk is full.\"",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " Nothing ",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "ran, so I have",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " no output",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " to report",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                ".\n\nThe dis",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "k on",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " this",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " M",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "ac is out",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " of space.",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " If",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " you free",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " some",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " up",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                ",",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " I can run",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " the tool again. I haven",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "'t t",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "ried any",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " other ar",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                "guments, since",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " the failure came",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " from the environment and",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " not from the input",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                ".",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Flush {
+            index: 3,
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        Finished(
+            Completed,
+        ),
+    ],
+]

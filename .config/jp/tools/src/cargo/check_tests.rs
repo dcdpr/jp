@@ -602,6 +602,57 @@ fn a_wiki_that_cant_be_checked_is_a_note() {
             The wiki wasn't checked: `jp wiki check` failed: error: unknown command `wiki`"});
 }
 
+/// A `jp` that exits 1 without printing a finding failed for a reason of its
+/// own, which it wrote to stderr: reporting stdout alone shows an empty block.
+#[test]
+fn a_wiki_check_that_fails_without_findings_reports_its_stderr() {
+    let (_dir, ctx) = temp_context();
+
+    let runner = MockProcessRunner::builder()
+        .expect("cargo")
+        .returns_success("")
+        .expect("comfort")
+        .returns_success("")
+        .expect("jp")
+        .returns(ProcessOutput {
+            stdout: String::new(),
+            stderr: "Error: wiki unreadable\n".to_owned(),
+            status: ExitCode::from_code(1),
+        });
+
+    let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], WIKI, &runner).unwrap();
+
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
+            `cargo clippy` found no warnings or errors.
+
+            The wiki wasn't checked: `jp wiki check` failed: Error: wiki unreadable"});
+}
+
+/// With nothing on either stream, the exit status is all there is to report.
+#[test]
+fn a_wiki_check_that_fails_silently_reports_its_exit_status() {
+    let (_dir, ctx) = temp_context();
+
+    let runner = MockProcessRunner::builder()
+        .expect("cargo")
+        .returns_success("")
+        .expect("comfort")
+        .returns_success("")
+        .expect("jp")
+        .returns(ProcessOutput {
+            stdout: String::new(),
+            stderr: String::new(),
+            status: ExitCode::from_code(1),
+        });
+
+    let result = cargo_check_impl(&ctx.root, "-W warnings", None, &[], WIKI, &runner).unwrap();
+
+    assert_eq!(result.unwrap_content(), indoc::indoc! {"
+            `cargo clippy` found no warnings or errors.
+
+            The wiki wasn't checked: `jp wiki check` exited with code 1 and printed nothing."});
+}
+
 const QUAL: Checks = Checks {
     checksum_freshness: false,
     wiki: false,

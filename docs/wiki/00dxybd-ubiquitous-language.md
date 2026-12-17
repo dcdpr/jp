@@ -60,7 +60,6 @@ In disagreements between code and docs, the code is authoritative.
     - [Service Tier](#service-tier)
     - [Shutdown Budget](#shutdown-budget)
     - [Signal Router](#signal-router)
-    - [Subscription Flow](#subscription-flow)
     - [Summary](#summary)
     - [Thread](#thread)
     - [Tool Call](#tool-call)
@@ -116,8 +115,10 @@ either by its caller when the answer is no longer needed (`PromptCloser` in
 **Not the same as** a cancelled or interrupted prompt, which the user ends at
 the keyboard with `Esc` or `Ctrl+C`.
 
-**Scope**: Only `InlineReply` supports programmatic closing; prompts rendered by
-the `inquire` crate (including `InlineSelect`) block until a key is pressed.
+**Scope**: Covers `InlineReply` and every prompt rendered by the `inquire` crate
+(including `InlineSelect`), whether the prompt is open when the close is
+requested or opened afterwards.
+Does not cover an external editor opened from a prompt.
 
 ### CommandConfig
 
@@ -326,7 +327,7 @@ edits.
 It renders on the `/dev/tty` prompt writer and accepts inline typing, with a
 `Ctrl+X` escape to the configured editor (the `EditorBackend`) for longer edits.
 Submitting produces a `ReplyOutcome`; the call site decides what an empty
-submission or a `Ctrl+C` cancel means.
+submission, a cancel, or backing out with the typed text means.
 Built on a patched fork of reedline; the inline buffer's editing style is set by
 `editor.inline.edit_mode`.
 
@@ -380,8 +381,8 @@ It owns no conversation and makes no policy decision about who answers a
 question; it asks the [MCP Host](#mcp-host) for each decision it needs.
 Implemented as `Service` in `jp_mcp::server::service`.
 
-**Not the same as** a third-party MCP server, which is an external process
-configured under `providers.mcp` and reached *through* this one.
+**Not the same as** a third-party MCP server, which is an external process or
+remote endpoint configured under `providers.mcp` and reached *through* this one.
 
 ### Match
 
@@ -529,16 +530,6 @@ Only the topmost handler is notified; a handler may `decline` to pass the
 interrupt down the stack.
 The registered scopes are the streaming loop, the tool execution loop, and the
 turn-level handler covering gaps between turn phases.
-
-### Subscription Flow
-
-The request implementation selected for subscription authentication within a
-provider.
-Represented by `SubscriptionFlow` in `jp_config::providers::llm::anthropic`.
-
-**Not the same as** a credential, model, or service tier: selecting a flow does
-not select an account, change the model ID, or authorize another billing kind.
-API-key requests do not use this selection.
 
 ### Summary
 

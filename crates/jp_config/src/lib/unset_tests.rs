@@ -7,7 +7,7 @@ use crate::{
     *,
 };
 
-/// A partial holding one MCP server with two arguments.
+/// A partial holding one MCP server with two arguments and two variables.
 fn partial_with_server() -> PartialAppConfig {
     let mut partial = PartialAppConfig::empty();
     partial.providers.mcp.insert(
@@ -15,15 +15,26 @@ fn partial_with_server() -> PartialAppConfig {
         PartialMcpProviderConfig::Stdio(PartialStdioConfig {
             command: Some("just".into()),
             arguments: Some(vec!["serve".to_owned(), "--verbose".to_owned()].into()),
+            variables: Some(vec!["HOME".to_owned(), "PATH".to_owned()].into()),
             ..PartialStdioConfig::default()
         }),
     );
     partial
 }
 
+/// The `variables` of the `bookworm` server, if the entry is present.
+fn variables(partial: &PartialAppConfig) -> Option<&Vec<String>> {
+    let PartialMcpProviderConfig::Stdio(config) = partial.providers.mcp.get("bookworm")? else {
+        return None;
+    };
+    config.variables.as_deref()
+}
+
 /// The `arguments` of the `bookworm` server, if the entry is present.
 fn arguments(partial: &PartialAppConfig) -> Option<&Vec<String>> {
-    let PartialMcpProviderConfig::Stdio(config) = partial.providers.mcp.get("bookworm")?;
+    let PartialMcpProviderConfig::Stdio(config) = partial.providers.mcp.get("bookworm")? else {
+        return None;
+    };
     config.arguments.as_deref()
 }
 
@@ -149,15 +160,15 @@ fn a_cleared_list_takes_the_next_layers_value_verbatim() {
     next.providers.mcp.insert(
         "bookworm".to_owned(),
         PartialMcpProviderConfig::Stdio(PartialStdioConfig {
-            arguments: Some(vec!["serve".to_owned()].into()),
+            variables: Some(vec!["HOME".to_owned()].into()),
             ..PartialStdioConfig::default()
         }),
     );
 
-    prev.unset("providers.mcp.bookworm.arguments").unwrap();
+    prev.unset("providers.mcp.bookworm.variables").unwrap();
     prev.merge(&(), next).unwrap();
 
-    assert_eq!(arguments(&prev), Some(&vec!["serve".to_owned()]));
+    assert_eq!(variables(&prev), Some(&vec!["HOME".to_owned()]));
 }
 
 /// Without the clear, the same merge appends — the behavior that makes a
@@ -170,7 +181,7 @@ fn an_uncleared_list_appends_the_next_layers_value() {
     next.providers.mcp.insert(
         "bookworm".to_owned(),
         PartialMcpProviderConfig::Stdio(PartialStdioConfig {
-            arguments: Some(vec!["serve".to_owned()].into()),
+            variables: Some(vec!["HOME".to_owned()].into()),
             ..PartialStdioConfig::default()
         }),
     );
@@ -178,11 +189,11 @@ fn an_uncleared_list_appends_the_next_layers_value() {
     prev.merge(&(), next).unwrap();
 
     assert_eq!(
-        arguments(&prev),
+        variables(&prev),
         Some(&vec![
-            "serve".to_owned(),
-            "--verbose".to_owned(),
-            "serve".to_owned()
+            "HOME".to_owned(),
+            "PATH".to_owned(),
+            "HOME".to_owned()
         ])
     );
 }

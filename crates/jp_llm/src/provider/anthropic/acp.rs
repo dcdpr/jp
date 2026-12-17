@@ -8,21 +8,27 @@ use std::{
     env, fmt, fs, io,
     process::{ExitStatus, Stdio},
     str::{self, Utf8Error},
+    sync::{Arc, LazyLock},
     time::Duration,
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
+use futures::future::BoxFuture;
 use jp_config::model::id::{ModelIdConfig, Name, ProviderId};
 use serde::Deserialize;
 use serde_json::from_slice;
 use tokio::{io::AsyncReadExt as _, process::Command, time::timeout};
 use tracing::{debug, warn};
 
-use super::{BETWEEN_TOOLS_THINKING, MODEL_OVERRIDES, model_overrides};
+use super::{
+    BETWEEN_TOOLS_THINKING, MODEL_OVERRIDES, block_binding::PRESERVED_THINKING, model_overrides,
+};
 use crate::{
     credential::AccountIdentity,
     error::StreamError,
     model::{ModelDetails, ReasoningDetails},
+    query::{ChatQuery, QueryContext},
+    stream::EventStream,
 };
 
 mod cassette;
@@ -35,10 +41,38 @@ mod schema;
 mod transcript;
 mod transport;
 mod usage;
+mod verified;
 
 use rpc::RpcError;
 use schema::{SessionConfigId, SessionConfigSelectOption};
-pub(super) use transport::stream;
+use verified::VerifiedLogins;
+
+/// The ACP runtime that handles subscription requests for a provider.
+///
+/// Defaults to spawning the `claude-agent-acp` adapter found on `PATH`.
+#[derive(Debug, Clone)]
+pub(super) struct Runtime(Arc<dyn transport::Connector>);
+
+impl Default for Runtime {
+    fn default() -> Self {
+        Self(Arc::new(transport::Installed))
+    }
+}
+
+impl Runtime {
+    /// Send `query` through Claude Code under `login`.
+    ///
+    /// See [`transport::stream`].
+    pub(super) fn stream(
+        &self,
+        model: &ModelDetails,
+        query: ChatQuery,
+        context: QueryContext,
+        login: Option<Utf8PathBuf>,
+    ) -> crate::error::Result<EventStream> {
+        transport::stream(model, query, context, login, self.0.clone())
+    }
+}
 
 /// A failure in the Claude Code subscription flow.
 #[derive(Debug, thiserror::Error)]
@@ -94,11 +128,11 @@ pub enum Error {
         name: String,
         directory: Utf8PathBuf,
     },
+    /// The adapter executable is not on `PATH`.
+    #[error("required binary `claude-agent-acp` not found on PATH\n\n{InstallHint}")]
+    NotInstalled,
     /// The adapter could not be started or its output could not be read.
-    #[error(
-        "Claude ACP {check} failed; install @agentclientprotocol/claude-agent-acp@0.102.0 with \
-         Node.js 22+ and optional dependencies enabled"
-    )]
+    #[error("Claude ACP {check} failed: {source}")]
     Io {
         check: Check,
         #[source]
@@ -124,7 +158,7 @@ pub enum Error {
         source: Utf8Error,
     },
     /// The installed versions have not been qualified together.
-    #[error("unsupported Claude ACP {check}: {actual:?}; expected {expected}")]
+    #[error("unsupported Claude ACP {check}: {actual:?}; expected {expected}\n\n{InstallHint}")]
     UnsupportedVersion {
         check: Check,
         actual: String,
@@ -168,6 +202,21 @@ pub enum Error {
          conversation"
     )]
     FlowChanged,
+}
+
+impl Error {
+    /// Return whether this error is a login rejection that signing in again can
+    /// fix: signed out, not a Claude account, or no subscription plan.
+    ///
+    /// Returns `false` for rejections that require changing Claude Code's
+    /// settings (an API key or a third-party provider) and for all other
+    /// errors.
+    pub(super) fn needs_relogin(&self) -> bool {
+        matches!(self, Self::LoginRejected {
+            reason: Rejection::SignedOut | Rejection::NotClaudeAccount | Rejection::NoPlan,
+            ..
+        })
+    }
 }
 
 /// The Claude Code login a status check inspected.
@@ -321,6 +370,27 @@ enum Plan {
     Other,
 }
 
+/// A check that the login in a directory can serve subscription requests.
+pub(super) type CheckLogin = fn(Option<Utf8PathBuf>) -> BoxFuture<'static, Result<(), Error>>;
+
+/// Process-wide cache of verified logins shared across provider instances.
+static VERIFIED_LOGINS: LazyLock<VerifiedLogins> =
+    LazyLock::new(|| VerifiedLogins::new(verified::VERIFIED_FOR));
+
+/// Run [`inspect`] for `directory` unless it passed within
+/// [`verified::VERIFIED_FOR`].
+pub(super) fn inspect_login(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, Result<(), Error>> {
+    Box::pin(async move {
+        VERIFIED_LOGINS
+            .verify(directory, async |directory| {
+                inspect(directory.as_deref()).await
+            })
+            .await
+    })
+}
+
 /// Verify the installed adapter/runtime pair and its active subscription login.
 pub(super) async fn inspect(directory: Option<&Utf8Path>) -> Result<(), Error> {
     inspect_versions(directory).await?;
@@ -350,7 +420,7 @@ pub(super) async fn login(directory: &Utf8Path) -> Result<AccountIdentity, Error
         builder.mode(0o700);
     }
     builder.create(directory).map_err(Error::NativeIo)?;
-    let mut command = process::command(Some(directory));
+    let mut command = process::command(Some(directory))?;
     command
         .args(Check::Login.args())
         .stdin(Stdio::inherit())
@@ -358,10 +428,10 @@ pub(super) async fn login(directory: &Utf8Path) -> Result<AccountIdentity, Error
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
     // Interactive login must stay in the terminal's foreground process group.
-    let status = command.status().await.map_err(|source| Error::Io {
-        check: Check::Login,
-        source,
-    })?;
+    let status = command
+        .status()
+        .await
+        .map_err(|source| classify_io_error(Check::Login, source))?;
     if !status.success() {
         return Err(Error::CommandFailed {
             check: Check::Login,
@@ -392,6 +462,33 @@ pub(super) const ADAPTER_VERSION: &str = "0.102.0";
 
 /// The Claude Code release bundled with [`ADAPTER_VERSION`].
 pub(super) const CLAUDE_VERSION: &str = "2.1.321";
+
+/// Documentation URL for installing the ACP adapter.
+const SETUP_GUIDE_URL: &str = "https://jp.computer/help/claude-agent-acp";
+
+/// Formats [`SETUP_GUIDE_URL`] and the install command for [`ADAPTER_VERSION`]
+/// on two indented lines.
+struct InstallHint;
+
+impl fmt::Display for InstallHint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "  % {SETUP_GUIDE_URL}\n  $ npm install --global \
+             @agentclientprotocol/claude-agent-acp@{ADAPTER_VERSION}"
+        )
+    }
+}
+
+/// Classify a failure to start or read from the adapter.
+///
+/// `NotFound` from spawning means the executable is missing from `PATH`.
+fn classify_io_error(check: Check, source: io::Error) -> Error {
+    if source.kind() == io::ErrorKind::NotFound {
+        return Error::NotInstalled;
+    }
+    Error::Io { check, source }
+}
 
 fn qualify_versions(adapter: &[u8], claude: &[u8]) -> Result<(), Error> {
     for (check, output, expected) in [
@@ -484,6 +581,12 @@ pub(super) fn model_details(name: &Name) -> ModelDetails {
         }
         if overrides.between_tools {
             model.features.push(BETWEEN_TOOLS_THINKING);
+        }
+        // The ACP route does not send `block_binding`, but a mid-turn
+        // credential switch sends the rest of the turn over HTTP using these
+        // `ModelDetails`.
+        if overrides.preserved_thinking {
+            model.features.push(PRESERVED_THINKING);
         }
     }
 
@@ -697,7 +800,7 @@ fn removes_variable(name: &str) -> bool {
 }
 
 async fn run(check: Check, directory: Option<&Utf8Path>) -> Result<Vec<u8>, Error> {
-    let mut command = process::command(directory);
+    let mut command = process::command(directory)?;
     command.args(check.args());
     read_output(command, check).await
 }
@@ -708,7 +811,7 @@ async fn read_output(mut command: Command, check: Check) -> Result<Vec<u8>, Erro
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let mut child = process::spawn(command).map_err(|source| Error::Io { check, source })?;
+    let mut child = process::spawn(command).map_err(|source| classify_io_error(check, source))?;
     let result = timeout(Duration::from_secs(15), async {
         let mut bytes = Vec::new();
         child
@@ -747,4 +850,4 @@ async fn read_output(mut command: Command, check: Check) -> Result<Vec<u8>, Erro
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

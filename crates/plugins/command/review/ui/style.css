@@ -67,13 +67,15 @@
   --jp-added: #18794e;
   --jp-removed: #b8272c;
 
+  --jp-mark-proposed: rgba(255, 196, 0, 0.16);
   --jp-mark-draft: rgba(255, 196, 0, 0.35);
   --jp-mark-open: rgba(100, 108, 255, 0.18);
   --jp-mark-resolved: rgba(110, 110, 115, 0.18);
   --jp-mark-approved: rgba(24, 121, 78, 0.16);
+  --jp-mark-replaced: rgba(234, 140, 8, 0.2);
   --jp-mark-changed: rgba(48, 170, 80, 0.28);
-  --jp-mark-pending: rgba(175, 82, 222, 0.28);
-  --jp-mark-focus: rgba(100, 108, 255, 0.42);
+  --jp-mark-pending: rgba(175, 82, 222, 0.16);
+  --jp-mark-focus: rgba(100, 108, 255, 0.22);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -93,10 +95,12 @@
     --jp-added: #3dd68c;
     --jp-removed: #f66f81;
 
+    --jp-mark-proposed: rgba(255, 196, 0, 0.14);
     --jp-mark-draft: rgba(255, 196, 0, 0.3);
     --jp-mark-open: rgba(100, 108, 255, 0.3);
     --jp-mark-resolved: rgba(161, 161, 166, 0.2);
     --jp-mark-approved: rgba(61, 214, 140, 0.18);
+    --jp-mark-replaced: rgba(250, 160, 40, 0.22);
     --jp-mark-changed: rgba(76, 200, 110, 0.28);
     --jp-mark-pending: rgba(191, 90, 242, 0.32);
     --jp-mark-focus: rgba(100, 108, 255, 0.55);
@@ -137,9 +141,9 @@
    * What a file's text and a comment's share. What sits in a file's text
    * without being part of it, as a comment under its passage does
    * (`.jp-plain`), is styled by its own classes, and nothing in it is matched
-   * here.
+   * as the file's text; a comment's body inside it is still a comment's.
    */
-  :is(.jp-text, .jp-body) :not(:where(.jp-plain *)) {
+  :is(.jp-text :not(:where(.jp-plain *)), .jp-body *) {
     &:where(h1, h2, h3, h4, h5, h6) {
       font-weight: 600;
     }
@@ -211,6 +215,14 @@
       font-size: 14px;
       text-align: left;
       vertical-align: top;
+      /*
+       * `anywhere`, inherited from the block, counts a break between every
+       * character toward a cell's minimum width, and the table layout then
+       * narrows a column of short text to one character. A column is at
+       * least as wide as its widest word; a table wider than the page
+       * scrolls.
+       */
+      overflow-wrap: normal;
     }
 
     &:where(th) {
@@ -299,18 +311,22 @@
   }
 
   /* A comment, which is set smaller and closer. */
-  .jp-body :not(:where(.jp-plain *)) {
+  .jp-body * {
     &:where(h1, h2, h3, h4, h5, h6) {
       margin: 12px 0 4px;
       font-size: 1.05em;
     }
 
+    /* About a line of space between paragraphs, as a blank line reads. */
     &:where(p, ul, ol, blockquote, pre, table, hr, .markdown-alert) {
-      margin: 8px 0;
+      margin: 14px 0;
     }
 
+    /* Wrapped rather than scrolled: a comment's column is narrow, and under
+       its passage a long line would widen the page. */
     &:where(pre) {
       padding: 10px 12px;
+      white-space: pre-wrap;
     }
 
     &:where(li + li) {
@@ -319,22 +335,25 @@
   }
 
   /* These name an element outright, to win over the rules above. */
-  :is(.jp-text, .jp-body) li > :where(ul, ol):not(:where(.jp-plain *)) {
+  :is(.jp-text li > :where(ul, ol):not(:where(.jp-plain *)), .jp-body li > :where(ul, ol)) {
     margin: 8px 0 0;
   }
 
-  :is(.jp-text, .jp-body) blockquote > :where(p):not(:where(.jp-plain *)) {
+  :is(.jp-text blockquote > :where(p):not(:where(.jp-plain *)), .jp-body blockquote > :where(p)) {
     margin: 0;
   }
 
-  :is(.jp-text, .jp-body) pre :where(code):not(:where(.jp-plain *)) {
+  :is(.jp-text pre :where(code):not(:where(.jp-plain *)), .jp-body pre :where(code)) {
     padding: 0;
     color: inherit;
     background: none;
     font-size: 1em;
   }
 
-  :is(.jp-text, .jp-body) :is(h1, h2, h3, h4) > :where(code):not(:where(.jp-plain *)) {
+  :is(
+      .jp-text :is(h1, h2, h3, h4) > :where(code):not(:where(.jp-plain *)),
+      .jp-body :is(h1, h2, h3, h4) > :where(code)
+    ) {
     font-size: 0.9em;
   }
 
@@ -377,6 +396,13 @@
 
 /* Highlights, drawn without changing the file's DOM. */
 
+/* A proposal is the reviewer's to keep: a fainter draft tint, underlined as
+   unread where the browser draws decorations in highlights. */
+::highlight(jp-proposed) {
+  background-color: var(--jp-mark-proposed);
+  text-decoration: underline dashed var(--jp-draft);
+}
+
 ::highlight(jp-draft) {
   background-color: var(--jp-mark-draft);
 }
@@ -391,6 +417,14 @@
 
 ::highlight(jp-approved) {
   background-color: var(--jp-mark-approved);
+}
+
+/* The lines that took the place of a comment's text, which is not the text the
+   comment was written on: tinted apart, and underlined where the browser draws
+   decorations in highlights. */
+::highlight(jp-replaced) {
+  background-color: var(--jp-mark-replaced);
+  text-decoration: underline dotted var(--jp-muted);
 }
 
 ::highlight(jp-changed) {

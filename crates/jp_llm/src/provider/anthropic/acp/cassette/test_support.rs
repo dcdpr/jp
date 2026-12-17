@@ -1,38 +1,244 @@
-//! Replay of a recorded ACP conversation: reading a recording, and the
-//! [`Recorded`] transport that answers JP from it.
+//! Replay of a recorded ACP conversation: reading a recording, the [`Recorded`]
+//! transport that answers JP from it, and the [`Record`] and [`Replay`]
+//! connectors the recorded provider suite reaches Claude Code through.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     fs,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
 
+use camino::Utf8Path;
 use futures::{FutureExt as _, future::BoxFuture};
-use serde_json::Value;
+use jp_config::assistant::request::CachePolicy;
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWrite, AsyncWriteExt as _, BufReader};
+use uuid::Uuid;
 
-use crate::provider::anthropic::acp::{
-    ADAPTER_VERSION, CLAUDE_VERSION,
-    cassette::{Framed, fixture},
-    rpc::{Handler, RpcError, Side, Tap, drive},
-    transport::{Foreground, Transport},
+use crate::{
+    provider::anthropic::acp::{
+        ADAPTER_VERSION, CLAUDE_VERSION, Error,
+        cassette::{Framed, SENSITIVE, fixture, parent_mut, recorder},
+        options,
+        protocol::SdkNotification,
+        rpc::{Handler, RpcError, Side, Tap, drive},
+        schema::agent_method,
+        transcript::PreparedRequest,
+        transport::{
+            Connection, Connector, Foreground, NativeArtifact, Spawned, Transport, launch,
+        },
+    },
+    query::QueryContext,
 };
 
 /// Read `<name>.jsonl`, or explain which recording is missing.
 ///
 /// # Errors
 ///
+/// See [`read_at`].
+pub(crate) fn read(name: &str) -> Result<Vec<Framed>, String> {
+    read_at(&fixture(name))
+}
+
+/// Read the recording at `path`, or explain why it cannot be read.
+///
+/// # Errors
+///
 /// Returns an error when the file is absent, unreadable, holds a line that is
 /// not a framed message, or was recorded against a release other than the
 /// pinned one (see [`check_versions`]).
-pub(crate) fn read(name: &str) -> Result<Vec<Framed>, String> {
-    let path = fixture(name);
-    let contents = fs::read_to_string(&path)
+pub(crate) fn read_at(path: &Path) -> Result<Vec<Framed>, String> {
+    let contents = fs::read_to_string(path)
         .map_err(|error| format!("Recording not found at {}: {error}", path.display()))?;
 
     let script = parse(&contents).map_err(|error| format!("{}: {error}", path.display()))?;
     check_versions(&script).map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(script)
+}
+
+/// Return the session ID resumed by a recorded connection, if any.
+///
+/// Extracted from the `session/load` request JP sent, which is the only place
+/// the ID appears before the agent responds.
+pub(crate) fn recorded_session(script: &[Framed]) -> Option<Uuid> {
+    script
+        .iter()
+        .find(|entry| entry.message["method"] == json!(agent_method::SESSION_LOAD))
+        .and_then(|entry| entry.message["params"]["sessionId"].as_str())
+        .and_then(|id| id.parse().ok())
+}
+
+/// SDK message type for user messages, which carry `tool_result` blocks.
+const SDK_USER: &str = "user";
+
+/// Extract tool results received by a recorded agent, keyed by tool call ID.
+///
+/// Reads `tool_result` blocks from the SDK's user messages, mapping `is_error:
+/// true` to `Err` and joining multiple text blocks with newlines.
+pub(crate) fn tool_results(frames: &[Framed]) -> HashMap<String, Result<String, String>> {
+    frames
+        .iter()
+        .filter(|frame| {
+            frame.from == Side::Agent && method(&frame.message) == Some(SdkNotification::METHOD)
+        })
+        .map(|frame| &frame.message["params"]["message"])
+        .filter(|message| message["type"] == SDK_USER)
+        .filter_map(|message| message["message"]["content"].as_array())
+        .flatten()
+        .filter(|block| block["type"] == "tool_result")
+        .filter_map(|block| {
+            let id = block["tool_use_id"].as_str()?;
+            let text = match &block["content"] {
+                Value::String(text) => text.clone(),
+                Value::Array(parts) => parts
+                    .iter()
+                    .filter_map(|part| part["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                _ => String::new(),
+            };
+            let result = if block["is_error"] == true {
+                Err(text)
+            } else {
+                Ok(text)
+            };
+            Some((id.to_owned(), result))
+        })
+        .collect()
+}
+
+/// Each connection's prepared request, as a test snapshots it, in the order the
+/// connections opened.
+pub(crate) type PreparedLog = Arc<Mutex<Vec<Value>>>;
+
+/// Everything JP prepared for one connection, as a recorded test snapshots it.
+///
+/// Base64 data is replaced with its character count: an attached image would
+/// otherwise fill the snapshot, and the source fixture does not change between
+/// runs.
+fn snapshot(prepared: &PreparedRequest) -> Value {
+    let mut value = json!({
+        "model": prepared.model.to_string(),
+        "system_prompt": prepared.system_prompt,
+        "history": prepared.history,
+        "prompt": prepared.prompt,
+        "max_tokens": prepared.max_tokens,
+        "thinking": prepared.thinking,
+        "effort": prepared.effort,
+        "schema": prepared.schema,
+    });
+    elide_base64(&mut value);
+    value
+}
+
+/// Replace the `data` of every base64 source with its character count.
+fn elide_base64(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            if fields.get("type").and_then(Value::as_str) == Some("base64")
+                && let Some(Value::String(data)) = fields.get("data")
+            {
+                let elided = format!("<{} base64 characters>", data.len());
+                fields.insert("data".to_owned(), elided.into());
+            }
+            fields.values_mut().for_each(elide_base64);
+        }
+        Value::Array(items) => items.iter_mut().for_each(elide_base64),
+        _ => {}
+    }
+}
+
+/// [`Connector`] that spawns the installed adapter and records every connection
+/// into one file.
+#[derive(Debug)]
+pub(crate) struct Record {
+    pub(crate) path: PathBuf,
+    pub(crate) prepared: PreparedLog,
+}
+
+impl Connector for Record {
+    fn connect(
+        &self,
+        prepared: &PreparedRequest,
+        context: &QueryContext,
+        cache: CachePolicy,
+        login: Option<&Utf8Path>,
+    ) -> Result<Connection, Error> {
+        let launch = launch(prepared, context, cache, login)?;
+        self.prepared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(snapshot(prepared));
+
+        Ok(Connection {
+            artifact: launch.artifact,
+            environment: launch.environment,
+            transport: Box::new(Spawned {
+                command: launch.command,
+                tap: recorder(&self.path),
+            }),
+        })
+    }
+}
+
+/// [`Connector`] that replays recorded connections in order without spawning a
+/// process or touching the network or Claude directory.
+///
+/// Skips writing a transcript file and adopts each recording's session ID,
+/// because JP drops SDK notifications whose session ID does not match.
+#[derive(Debug)]
+pub(crate) struct Replay {
+    path: PathBuf,
+    connections: Mutex<VecDeque<Vec<Framed>>>,
+    prepared: PreparedLog,
+}
+
+impl Replay {
+    /// Read the recording at `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the recording is missing or malformed.
+    pub(crate) fn open(path: &Path, prepared: PreparedLog) -> Result<Self, String> {
+        Ok(Self {
+            path: path.to_owned(),
+            connections: Mutex::new(connections(read_at(path)?).into()),
+            prepared,
+        })
+    }
+}
+
+impl Connector for Replay {
+    fn connect(
+        &self,
+        prepared: &PreparedRequest,
+        _context: &QueryContext,
+        cache: CachePolicy,
+        _login: Option<&Utf8Path>,
+    ) -> Result<Connection, Error> {
+        let script = self
+            .connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .ok_or_else(|| {
+                Error::Protocol(RpcError::into_internal_error(format!(
+                    "{} holds no further connection",
+                    self.path.display()
+                )))
+            })?;
+        self.prepared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(snapshot(prepared));
+
+        Ok(Connection {
+            artifact: NativeArtifact::resume(recorded_session(&script)),
+            environment: options::environment(prepared, cache),
+            transport: Box::new(Recorded(script)),
+        })
+    }
 }
 
 /// Check that a recording matches the pinned adapter and Claude Code versions.
@@ -116,8 +322,8 @@ pub(crate) fn parse(contents: &str) -> Result<Vec<Framed>, String> {
 /// Answers JP from a recording, over an in-memory pipe.
 ///
 /// Consumes one recorded JP message for each message JP sends, checking that
-/// their methods agree, then writes back every agent message the recording
-/// places before JP's next one.
+/// they match after [`comparable`] strips run-specific fields, then writes back
+/// every agent message recorded before JP's next message.
 /// An answer to one of JP's requests carries the live request's id rather than
 /// the recorded one, since a replayed run allocates its own.
 ///
@@ -197,6 +403,14 @@ where
                 describe(&live)
             ));
         }
+        if let Some((at, recorded, sent)) =
+            difference(&comparable(&recorded.message), &comparable(&live), "")
+        {
+            return Err(format!(
+                "JP's {} differs from the recording at `{at}`: recorded {recorded}, sent {sent}",
+                describe(&live).trim_start_matches("an ")
+            ));
+        }
         if let (Some(recorded), Some(live)) = (
             recorded.message.get("id").and_then(Value::as_i64),
             live.get("id").cloned(),
@@ -244,6 +458,91 @@ async fn flush<W: AsyncWrite + Unpin>(
     }
 
     Ok(cursor)
+}
+
+/// Values in JP's messages that depend on which login recorded them.
+///
+/// A recording signs in through a named login and a replay through none, so
+/// these are present in one and absent from the other.
+const LOGIN_ENVIRONMENT: &[&[&str]] = &[&[
+    "params",
+    "_meta",
+    "claudeCode",
+    "options",
+    "env",
+    "CLAUDE_CODE_PROJECT_DIR_NAME",
+]];
+
+/// Normalize a JP message for comparison between recording and replay.
+///
+/// Strips the JSON-RPC `id`, fields listed in [`SENSITIVE`] and
+/// [`LOGIN_ENVIRONMENT`], and normalizes MCP server URLs (which use an
+/// ephemeral port during recording and an unreachable address during replay).
+pub(crate) fn comparable(message: &Value) -> Value {
+    let mut message = message.clone();
+    if method(&message).is_some()
+        && let Some(fields) = message.as_object_mut()
+    {
+        fields.remove("id");
+    }
+    for path in SENSITIVE.iter().chain(LOGIN_ENVIRONMENT) {
+        remove(&mut message, path);
+    }
+    if let Some(servers) = message
+        .pointer_mut("/params/mcpServers")
+        .and_then(Value::as_array_mut)
+    {
+        for server in servers {
+            if let Some(url) = server.get_mut("url") {
+                *url = Value::from("<tool host>");
+            }
+        }
+    }
+
+    message
+}
+
+/// Remove the value at `path`, if the message has one there.
+fn remove(message: &mut Value, path: &[&str]) {
+    if let Some((node, leaf)) = parent_mut(message, path)
+        && let Some(fields) = node.as_object_mut()
+    {
+        fields.remove(leaf);
+    }
+}
+
+/// Find the first difference between two JSON values, returning its JSON
+/// pointer and the `(recorded, sent)` pair at that path.
+///
+/// Missing object keys are treated as `null`, so an omitted `params` matches
+/// `params: null`.
+pub(crate) fn difference(
+    recorded: &Value,
+    sent: &Value,
+    at: &str,
+) -> Option<(String, Value, Value)> {
+    match (recorded, sent) {
+        (Value::Object(recorded), Value::Object(sent)) => {
+            let keys: BTreeSet<&String> = recorded.keys().chain(sent.keys()).collect();
+            keys.into_iter().find_map(|key| {
+                let at = format!("{at}/{}", key.replace('~', "~0").replace('/', "~1"));
+                difference(
+                    recorded.get(key).unwrap_or(&Value::Null),
+                    sent.get(key).unwrap_or(&Value::Null),
+                    &at,
+                )
+            })
+        }
+        (Value::Array(recorded), Value::Array(sent)) if recorded.len() == sent.len() => recorded
+            .iter()
+            .zip(sent)
+            .enumerate()
+            .find_map(|(index, (recorded, sent))| {
+                difference(recorded, sent, &format!("{at}/{index}"))
+            }),
+        _ if recorded == sent => None,
+        _ => Some((at.to_owned(), recorded.clone(), sent.clone())),
+    }
 }
 
 /// The JSON-RPC method, when a message has one.

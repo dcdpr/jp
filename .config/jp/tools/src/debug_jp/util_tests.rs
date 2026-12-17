@@ -3,13 +3,13 @@ use camino::Utf8Path;
 use super::shorten_paths;
 
 /// The workspace root, as a report's artifact paths carry it.
-const ROOT: &str = "/Users/jean/jp";
+const ROOT: &str = "/Users/bartsimpson/jp";
 
 /// The artifact footer every one of these reports ends with.
 #[test]
 fn artifact_paths_in_the_footer_become_relative() {
     let report = shorten_paths(
-        "- Trace: `/Users/jean/jp/tmp/profiling/trace-1.jsonl`\n",
+        "- Trace: `/Users/bartsimpson/jp/tmp/profiling/trace-1.jsonl`\n",
         Utf8Path::new(ROOT),
     );
 
@@ -22,7 +22,7 @@ fn artifact_paths_in_the_footer_become_relative() {
 #[test]
 fn a_path_quoted_from_a_subprocess_is_shortened_too() {
     let report = shorten_paths(
-        "  Error: failed to read /Users/jean/jp/.jp/config.toml\n",
+        "  Error: failed to read /Users/bartsimpson/jp/.jp/config.toml\n",
         Utf8Path::new(ROOT),
     );
 
@@ -34,8 +34,8 @@ fn a_path_quoted_from_a_subprocess_is_shortened_too() {
 #[test]
 fn every_path_on_a_line_is_shortened() {
     let report = shorten_paths(
-        "INFO  config.load  path=/Users/jean/jp/.jp/config.toml \
-         base=/Users/jean/jp/crates/jp_config\n",
+        "INFO  config.load  path=/Users/bartsimpson/jp/.jp/config.toml \
+         base=/Users/bartsimpson/jp/crates/jp_config\n",
         Utf8Path::new(ROOT),
     );
 
@@ -50,7 +50,7 @@ fn every_path_on_a_line_is_shortened() {
 #[test]
 fn the_sandbox_path_collapses() {
     let report = shorten_paths(
-        "cwd=/Users/jean/jp/tmp/jp-sandbox-1785754546/crates\n",
+        "cwd=/Users/bartsimpson/jp/tmp/jp-sandbox-1785754546/crates\n",
         Utf8Path::new(ROOT),
     );
 
@@ -61,7 +61,7 @@ fn the_sandbox_path_collapses() {
 /// vanished reads as a bug in the tool rather than as the workspace root.
 #[test]
 fn the_root_on_its_own_becomes_a_dot() {
-    let report = shorten_paths("cwd=/Users/jean/jp\n", Utf8Path::new(ROOT));
+    let report = shorten_paths("cwd=/Users/bartsimpson/jp\n", Utf8Path::new(ROOT));
 
     assert_eq!(report, "cwd=.\n");
 }
@@ -70,7 +70,7 @@ fn the_root_on_its_own_becomes_a_dot() {
 /// a sandbox artifact can land, and a reader still has to be able to find it.
 #[test]
 fn a_path_outside_everything_known_is_left_alone() {
-    let absolute = "/var/folders/ny/T/.tmpXYZ/trace.jsonl";
+    let absolute = "/var/folders/zz/T/.tmpXYZ/trace.jsonl";
     let report = shorten_paths(&format!("- Trace: `{absolute}`\n"), Utf8Path::new(ROOT));
 
     assert_eq!(report, format!("- Trace: `{absolute}`\n"));

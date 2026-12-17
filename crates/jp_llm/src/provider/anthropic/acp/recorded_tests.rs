@@ -20,17 +20,22 @@
 //!
 //! [`schema`]: crate::provider::anthropic::acp::schema
 
-use std::{collections::BTreeMap, time::Duration};
+use std::time::Duration;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use datetime_literal::datetime;
 use jp_attachment::Attachment;
-use jp_config::{AppConfig, assistant::request::CachePolicy, model::parameters::ReasoningConfig};
+use jp_config::{
+    AppConfig,
+    assistant::request::CachePolicy,
+    model::{id::ModelIdOrAliasConfig, parameters::ReasoningConfig},
+};
 use jp_conversation::{
     ConversationStream,
     event::{ChatRequest, ChatResponse, ConversationEvent},
     thread::ThreadBuilder,
 };
+use jp_test::fixtures_dir;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tracing::instrument::WithSubscriber as _;
@@ -44,21 +49,23 @@ use crate::{
         Error,
         cassette::{
             self, Framed,
-            tests::test_support::{self as replay, Recorded},
+            tests::test_support::{self as replay, Recorded, recorded_session},
         },
-        inspect, model_details, options,
-        schema::agent_method,
-        served_models,
+        inspect, model_details, options, served_models,
         tests::test_support::{UsageCapture, context, only_connection, recording_login},
         transcript::PreparedRequest,
-        transport::{self, NativeArtifact, Transport},
+        transport::{self, Connection, NativeArtifact},
     },
     query::ChatQuery,
+    tests::test_support::assert_no_private_paths,
 };
 
 fn query(policy: CachePolicy, tag: &str) -> ChatQuery {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = "anthropic/claude-opus-5".parse().unwrap();
+    config.assistant.model.id = "anthropic/claude-opus-5"
+        .parse::<ModelIdOrAliasConfig>()
+        .unwrap()
+        .into();
     config.assistant.model.parameters.max_tokens = Some(128);
     config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
     config.assistant.request.cache = policy;
@@ -92,13 +99,6 @@ fn query(policy: CachePolicy, tag: &str) -> ChatQuery {
         .build()
         .unwrap()
         .into()
-}
-
-/// Mode-specific inputs to `transport::drive` (live vs. replayed).
-struct Connection {
-    artifact: NativeArtifact,
-    environment: BTreeMap<String, String>,
-    transport: Box<dyn Transport>,
 }
 
 /// Run one conversation and return the usage the runtime reported.
@@ -192,18 +192,6 @@ fn live(
     }
 }
 
-/// The session the recording resumed, when it resumed one.
-///
-/// Read back out of the `session/load` JP sent, which is the only place the id
-/// appears before the agent starts answering.
-fn recorded_session(script: &[Framed]) -> Option<Uuid> {
-    script
-        .iter()
-        .find(|entry| entry.message["method"] == json!(agent_method::SESSION_LOAD))
-        .and_then(|entry| entry.message["params"]["sessionId"].as_str())
-        .and_then(|id| id.parse().ok())
-}
-
 /// Answer from one recorded connection, touching neither the network nor the
 /// Claude directory.
 ///
@@ -244,13 +232,25 @@ fn anonymous(usage: &Value) -> Value {
 /// Generated rather than asked for, since "fresh every time" is a property a
 /// machine keeps and a person forgets.
 ///
-/// A replay measures no cache, so it takes a fixed tag and stays reproducible.
-fn tag(recording: bool) -> String {
-    if recording {
-        Uuid::new_v4().to_string()
-    } else {
-        "replay".to_owned()
-    }
+/// In replay mode, extracts the tag from the recorded system prompt so the
+/// replayed request matches.
+fn tag(scripts: &[Vec<Framed>]) -> String {
+    let Some(script) = scripts.first() else {
+        return Uuid::new_v4().to_string();
+    };
+
+    script
+        .iter()
+        .find_map(|frame| {
+            frame
+                .message
+                .pointer("/params/_meta/claudeCode/options/systemPrompt/prompt")?
+                .as_str()?
+                .strip_prefix("Qualification ")?
+                .split_once('.')
+                .map(|(tag, _)| tag.to_owned())
+        })
+        .expect("the recording's system prompt names its tag")
 }
 
 /// Run one conversation against `script` in replay mode, or against the live
@@ -310,9 +310,7 @@ async fn cache_reconstruction() {
             .await
             .expect("a qualified adapter and an active login");
     }
-    let tag = tag(recording);
-
-    let mut scripts = if recording {
+    let scripts = if recording {
         Vec::new()
     } else {
         let read = replay::read("live").unwrap_or_else(|error| panic!("{error}"));
@@ -323,8 +321,9 @@ async fn cache_reconstruction() {
             "the recording should hold one connection per request"
         );
         scripts
-    }
-    .into_iter();
+    };
+    let tag = tag(&scripts);
+    let mut scripts = scripts.into_iter();
 
     let login = login.as_deref();
     let first = attempt(CachePolicy::Short, &tag, scripts.next(), login).await;
@@ -358,6 +357,7 @@ async fn cache_reconstruction() {
     );
     assert_eq!(tokens(&off, "cache_read_input_tokens"), 0);
     assert_eq!(tokens(&off, "cache_creation_input_tokens"), 0);
+    assert_no_private_paths(&fixtures_dir().join("acp"), "live");
 }
 
 const ASK_INVOICE: &str = "What is the active invoice ID? Answer with the ID only.";
@@ -367,7 +367,10 @@ const ASK_AGAIN: &str = "Repeat the ID.";
 /// `answers`.
 fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = "anthropic/claude-sonnet-5-5".parse().unwrap();
+    config.assistant.model.id = "anthropic/claude-sonnet-5-5"
+        .parse::<ModelIdOrAliasConfig>()
+        .unwrap()
+        .into();
     config.assistant.model.parameters.max_tokens = Some(64);
     config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
     config.assistant.request.cache = CachePolicy::Short;
@@ -421,9 +424,7 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
             .await
             .expect("a qualified adapter and an active login");
     }
-    let tag = tag(recording);
-
-    let mut scripts = if recording {
+    let scripts = if recording {
         Vec::new()
     } else {
         let read = replay::read("cross_turn").unwrap_or_else(|error| panic!("{error}"));
@@ -434,8 +435,9 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
             "the recording should hold one connection per turn"
         );
         scripts
-    }
-    .into_iter();
+    };
+    let tag = tag(&scripts);
+    let mut scripts = scripts.into_iter();
     let connect = |prepared: &PreparedRequest, script: Option<Vec<Framed>>| match script {
         Some(script) => replayed(script, CachePolicy::Short)(prepared),
         None => live("cross_turn", CachePolicy::Short, login.clone())(prepared),
@@ -507,7 +509,10 @@ async fn listed_models() {
 
 fn short_query(model: &str) -> ChatQuery {
     let mut config = AppConfig::new_test();
-    config.assistant.model.id = format!("anthropic/{model}").parse().unwrap();
+    config.assistant.model.id = format!("anthropic/{model}")
+        .parse::<ModelIdOrAliasConfig>()
+        .unwrap()
+        .into();
     config.assistant.model.parameters.max_tokens = Some(16);
     config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
     config.assistant.request.cache = CachePolicy::Off;
@@ -576,4 +581,8 @@ async fn unknown_model_is_refused_as_unknown() {
         error.kind,
         error.message()
     );
+
+    if recording {
+        assert_no_private_paths(&fixtures_dir().join("acp"), "unknown_model");
+    }
 }

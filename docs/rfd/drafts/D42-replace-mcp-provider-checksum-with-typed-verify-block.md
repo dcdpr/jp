@@ -28,7 +28,7 @@ For example, a user configured `kagimcp` with a checksum:
 
 ```toml
 [providers.mcp.kagi]
-command = "/Users/jean/.cargo/bin/uvx"
+command = "/Users/bartsimpson/.cargo/bin/uvx"
 arguments = ["kagimcp"]
 checksum.algorithm = "sha256"
 checksum.value = "8ff70dc528c434469b43a1b05f752f46d8abe41c010edcbff6e5f3cc3131f2f3"
@@ -110,7 +110,7 @@ than configuring `verify`:
 
 ```toml
 [providers.mcp.kagi]
-command = "/Users/jean/.cargo/bin/uvx"
+command = "/Users/bartsimpson/.cargo/bin/uvx"
 arguments = ["kagimcp@0.1.5"]    # ← uvx's own version-pinning syntax
 type = "stdio"
 variables = ["KAGI_API_KEY"]

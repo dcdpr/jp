@@ -154,8 +154,7 @@ At that point, all preview inputs are available in local bindings:
 - The final `ChatRequest` after stdin, query, template, editor, schema, and
   author processing.
 - The system prompt (`cfg.assistant.system_prompt`) and rendered sections from
-  `build_sections(&cfg.assistant, !tools.is_empty())`, the same call
-  `build_thread` makes.
+  `build_sections(&cfg.assistant)`, the same call `build_thread` makes.
 - The per-tool config (`cfg.conversation.tools`), used to recover each tool's
   `source` after `tool_definitions` strips that field from
   `Vec<ToolDefinition>`.
@@ -269,8 +268,8 @@ A provider-specific wire preview can be added separately (for example, as
   user-facing docs alongside `--explain` makes the contract explicit from day
   one.
 - **System prompt rendering parity.** Parity is structural: both paths read
-  `cfg.assistant.system_prompt` and call `build_sections(&cfg.assistant,
-  !tools.is_empty())` with the same upstream inputs.
+  `cfg.assistant.system_prompt` and call `build_sections(&cfg.assistant)` with
+  the same upstream inputs.
   Although the executed path rebuilds the thread inside `run_turn_loop` after
   appending the new request to the stream, only conversation history differs
   between the two snapshots.

@@ -8,7 +8,7 @@ const PLAIN: &str = indoc! {"
     # Tool call header misaligned
 
     - **Status**: Todo
-    - **Authors**: Jean Mertz
+    - **Authors**: Bart Simpson
     - **Date**: 2026-08-05
 
     The header renders one column left of the body below 80 columns.
@@ -19,7 +19,7 @@ const WITH_COMMENTS: &str = indoc! {"
     # Tool call header misaligned
 
     - **Status**: In Progress
-    - **Authors**: Jean Mertz
+    - **Authors**: Bart Simpson
     - **Date**: 2026-08-05
     - **Promoted to**: 095
 
@@ -49,7 +49,7 @@ fn reads_title_metadata_and_description() {
 
     assert_eq!(ticket.title, "Tool call header misaligned");
     assert_eq!(ticket.metadata.status, Status::Todo);
-    assert_eq!(ticket.metadata.authors, "Jean Mertz");
+    assert_eq!(ticket.metadata.authors, "Bart Simpson");
     assert_eq!(ticket.metadata.date, "2026-08-05");
     assert_eq!(
         ticket.description,

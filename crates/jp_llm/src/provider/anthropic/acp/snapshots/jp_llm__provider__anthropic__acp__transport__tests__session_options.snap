@@ -36,6 +36,7 @@ expression: "params[\"_meta\"]"
         "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "0",
         "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT": "0",
         "CLAUDE_CODE_MODEL_CAPABILITIES": "-mid_conv_system",
+        "CLAUDE_CODE_SILENT_TURN_REMINDER": "0",
         "DISABLE_AUTO_COMPACT": "1",
         "DISABLE_TELEMETRY": "1",
         "ENABLE_TOOL_SEARCH": "false",

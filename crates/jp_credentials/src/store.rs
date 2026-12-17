@@ -645,7 +645,8 @@ pub struct StoredCredential {
 }
 
 impl StoredCredential {
-    /// A cooldown scope covering `model` that has not yet expired.
+    /// The unexpired cooldown covering `model` that expires last, which is when
+    /// the credential can serve `model` again.
     #[must_use]
     pub fn active_cooldown(
         &self,
@@ -654,8 +655,8 @@ impl StoredCredential {
     ) -> Option<(&str, DateTime<Utc>)> {
         self.cooldowns
             .iter()
-            .filter(|(_, expires)| **expires > now)
-            .find(|(scope, _)| scope_covers(scope, model))
+            .filter(|(scope, expires)| **expires > now && scope_covers(scope, model))
+            .max_by_key(|(_, expires)| **expires)
             .map(|(scope, expires)| (scope.as_str(), *expires))
     }
 }
@@ -672,7 +673,8 @@ impl StoredCredential {
 /// An unrecognized scope covers only models whose name contains it, so a window
 /// this build does not know about cannot silently take a whole account out of
 /// use.
-fn scope_covers(scope: &str, model: &str) -> bool {
+#[must_use]
+pub fn scope_covers(scope: &str, model: &str) -> bool {
     match scope {
         SCOPE_ACCOUNT | "five_hour" | "seven_day" | "overage" => true,
         scope => {

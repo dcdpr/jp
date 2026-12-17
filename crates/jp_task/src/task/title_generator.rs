@@ -47,7 +47,7 @@ impl TitleGeneratorTask {
         // environment variable, or a credential chain with no usable entry).
         // Without this, the failure only surfaces inside the spawned task,
         // after the query has already committed to waiting for it at teardown.
-        provider::preflight(model.id.resolved().provider, &config.providers.llm)?;
+        provider::preflight(model.id.resolved()?.provider, &config.providers.llm)?;
 
         Ok(Self {
             conversation_id,
@@ -74,7 +74,7 @@ impl TitleGeneratorTask {
     async fn update_title(&mut self) -> Result<(), Box<dyn Error + Send + Sync>> {
         trace!(conversation_id = %self.conversation_id, "Updating conversation title.");
 
-        let model_id = self.model.id.resolved().clone();
+        let model_id = self.model.id.resolved()?.clone();
         let provider = provider::get_provider(model_id.provider, &self.providers)?;
         let details = provider.model_details(&model_id.name).await?;
 

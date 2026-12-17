@@ -11,7 +11,12 @@ use crate::{
 
 /// A repository at `/repo`, so the fixture's paths shorten to relative ones.
 fn shortenings() -> Vec<Shortening> {
-    shortenings_from(Utf8Path::new("/repo"), Some("/Users/jean"), None, None)
+    shortenings_from(
+        Utf8Path::new("/repo"),
+        Some("/Users/bartsimpson"),
+        None,
+        None,
+    )
 }
 
 fn session() -> Session {

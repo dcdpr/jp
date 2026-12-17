@@ -137,6 +137,31 @@ pub fn passes_url(id: &str) -> String {
     format!("/api/reviews/{}/passes", encode(id))
 }
 
+/// `POST /api/reviews/{id}/delegations`.
+#[must_use]
+pub fn delegations_url(id: &str) -> String {
+    format!("/api/reviews/{}/delegations", encode(id))
+}
+
+/// `POST /api/reviews/{id}/comments/{number}/endorse`, or `/dismiss` when
+/// `endorse` is `false`.
+#[must_use]
+pub fn answer_url(id: &str, number: u32, endorse: bool) -> String {
+    format!("{}/{}", comment_url(id, number), answer(endorse))
+}
+
+/// `POST /api/reviews/{id}/proposals/endorse`, or `/dismiss` when `endorse` is
+/// `false`.
+#[must_use]
+pub fn proposals_url(id: &str, endorse: bool) -> String {
+    format!("/api/reviews/{}/proposals/{}", encode(id), answer(endorse))
+}
+
+/// The path segment that answers a proposal.
+fn answer(endorse: bool) -> &'static str {
+    if endorse { "endorse" } else { "dismiss" }
+}
+
 /// `POST /api/reviews/{id}/stop`.
 #[must_use]
 pub fn stop_url(id: &str) -> String {

@@ -15,6 +15,9 @@ allocated id with a slug derived from the title, and the tools that own those
 trees keep the two in step: `ticket_edit` retitles a ticket and moves its
 file, and `rfd_rename`, `rfd_renumber`, and `rfd_promote` do the equivalent for
 an RFD.
+
+Nothing under `.config/supply-chain/` can be moved, in or out. The `cargo vet`
+audits and exemptions record what a maintainer has vetted by hand.
 """
 
 examples = """
@@ -45,6 +48,11 @@ write = false
 
 [[conversation.tools.fs_move_file.access.fs]]
 path = "docs/rfd"
+write = false
+
+# Only a maintainer writes the `cargo vet` records, after vetting by hand.
+[[conversation.tools.fs_move_file.access.fs]]
+path = ".config/supply-chain"
 write = false
 
 [conversation.tools.fs_move_file.parameters.source]

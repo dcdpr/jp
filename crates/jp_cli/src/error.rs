@@ -87,35 +87,6 @@ pub(crate) enum Error {
     #[error("Credential store error")]
     Credentials(#[from] jp_credentials::StoreError),
 
-    /// The inquiry model override (`conversation.inquiry.assistant.model`)
-    /// could not be used.
-    ///
-    /// A dedicated variant so the failure is attributed to the override: the
-    /// underlying LLM error (e.g. a missing API key environment variable) would
-    /// otherwise be indistinguishable from a main-model failure and point the
-    /// user at the wrong config.
-    #[error("Inquiry model override '{model}' is unusable")]
-    InquiryModelOverride {
-        model: String,
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-
-    /// A per-question inquiry model override (a `QuestionTarget::Assistant`
-    /// model under `conversation.tools.<tool>.questions.<id>`) could not be
-    /// used.
-    ///
-    /// A dedicated variant so the failure is attributed to the specific tool
-    /// question: the underlying LLM error (e.g. a missing API key environment
-    /// variable) would otherwise be indistinguishable from a main-model failure
-    /// and point the user at the wrong config.
-    #[error("Inquiry model override for question '{question}' of tool '{tool}' is unusable")]
-    InquiryQuestionModelOverride {
-        tool: String,
-        question: String,
-        model: String,
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-
     /// Reading an `@path` argument value from disk failed.
     ///
     /// The path and the underlying cause are both in the message because clap
@@ -197,6 +168,11 @@ pub(crate) enum Error {
 
     #[error("Model ID error")]
     ModelId(#[from] jp_config::model::id::ModelIdConfigError),
+
+    /// A command requires a model, but no configuration layer sets
+    /// `assistant.model.id`.
+    #[error("No model configured")]
+    MissingModel(#[from] jp_config::model::id::MissingModelError),
 
     // TODO: we should not have this error variant.
     #[error("Failed to inquire")]

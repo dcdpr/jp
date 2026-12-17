@@ -83,16 +83,18 @@ configuration file changes.
 To make subscription authentication the workspace default, configure
 `providers.llm.anthropic` in `.jp/config.toml`:
 
+> [!NOTE]
+> T-19mv6rh removed the `subscription_flow` setting; see [Flow selection and
+> migration](#flow-selection-and-migration).
+
 ```toml
 [providers.llm.anthropic]
 auth = ["subscription"]
-subscription_flow = "acp"
 
 [assistant.model]
 id = "anthropic/claude-opus-5"
 ```
 
-`subscription_flow` defaults to `acp` and can be omitted.
 Once configured, ordinary queries use the ACP flow:
 
 ```sh
@@ -107,6 +109,13 @@ or manage external session IDs; assistant settings, instructions, attachments,
 and tools remain configured in JP.
 
 ### Flow selection and migration
+
+> [!NOTE]
+> T-19mv6rh removed the `direct` flow and the `subscription_flow` setting.
+> Subscription entries always go through ACP, and `jp provider llm auth login
+> anthropic` no longer accepts `--direct` or `--setup-token`.
+> A config file that sets `subscription_flow` fails to load; a conversation that
+> stored it loads without it.
 
 `subscription_flow` selects the transport implementation for `subscription`
 authentication entries without changing the billing kind, model, or service

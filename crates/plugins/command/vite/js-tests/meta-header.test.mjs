@@ -101,7 +101,7 @@ test('a wiki page keeps its title with a status letter and its labels, and ends 
         ...title('Conversation'),
         ...list(
             item('Status', 'Reference'),
-            item('Authors', 'Jean Mertz <git@jeanmertz.com>'),
+            item('Authors', 'Bart Simpson <bart@example.com>'),
             item('Date', '2026-05-29'),
             item('Parent', 'W-00dxybb'),
             item('Label', 'domain=conversation'),
@@ -129,7 +129,7 @@ test('a wiki page keeps its title with a status letter and its labels, and ends 
             '<div class="doc-meta-footer">\n' +
             '<p class="doc-meta-field"><span class="doc-meta-key">Summary</span>The words the ' +
             'project uses.</p>\n' +
-            '<p class="doc-meta-field"><span class="doc-meta-key">Authors</span>Jean Mertz</p>\n' +
+            '<p class="doc-meta-field"><span class="doc-meta-key">Authors</span>Bart Simpson</p>\n' +
             '<p class="doc-meta-field"><span class="doc-meta-key">Date</span>2026-05-29</p>\n' +
             '</div>\n',
     )
@@ -163,7 +163,7 @@ test('an RFD keeps its status line and other fields, but not its summary', () =>
         ...list(
             item('Status', 'In Progress'),
             item('Category', 'Design'),
-            item('Authors', 'Jean Mertz <git@jeanmertz.com>'),
+            item('Authors', 'Bart Simpson <bart@example.com>'),
             item('Date', '2026-01-01'),
             item('Superseded by', 'RFD 043', [
                 text(': '),
@@ -186,7 +186,7 @@ test('an RFD keeps its status line and other fields, but not its summary', () =>
             '<span class="doc-badge doc-badge--in-progress">In Progress</span>' +
             '<span class="doc-meta-category">Design</span>' +
             '<span class="doc-meta-date">2026-01-01</span>' +
-            '<span class="doc-meta-authors">Jean Mertz</span></p>\n' +
+            '<span class="doc-meta-authors">Bart Simpson</span></p>\n' +
             '<p class="doc-meta-field"><span class="doc-meta-key">Superseded by</span>' +
             '<a href="./043-x.md">RFD 043</a></p>\n' +
             '</div>\n',

@@ -25,12 +25,12 @@ use tracing::warn;
 use crate::{
     cli::{
         CommandArgs, Spelling,
-        flag::{Claim, Flag, FlagValues, OptionalValue, flag_arg},
+        flag::{Claim, Flag, FlagValues, OptionalValue, PositionalWords, flag_arg},
     },
     cmd::{
         ConversationLoadRequest, Output,
         compact_flag::{CompactFlag, combine_rules},
-        conversation_id::{PositionalIds, TargetWords},
+        conversation_id::PositionalIds,
         lock::{LockOutcome, LockRequest, acquire_lock},
         query::apply_model,
         turn_selection::{
@@ -180,7 +180,7 @@ impl CommandArgs for Compact {
     ) -> Result<Self, clap::Error> {
         // `--reset` returns any non-list argument to the positional
         // conversation targets, so resolve `--reset` before building targets.
-        let mut targets = TargetWords::read(matches);
+        let mut targets = PositionalWords::read(matches, "id");
         let reset = Flag::<Reset>::decide_now(matches, spelling, &mut targets)?;
 
         Ok(Self {

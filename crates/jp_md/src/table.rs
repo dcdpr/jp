@@ -13,27 +13,34 @@
 //! columns narrowed until the whole table fits.
 //! Cell content that exceeds its fitted column width is word-wrapped across
 //! multiple visual lines, preserving ANSI formatting state across line breaks.
-//! In a markdown table, a line that continues the row above is marked with
-//! [`CONTINUATION_EDGE`], so a wrapped row reads as one row instead of several.
-//! A box needs no mark: a line separates one row from the next.
+//! Every second body row can be striped, drawn on its own background and with
+//! its own border style, so a row wrapped over several lines reads as one row
+//! instead of several.
+//! Stripes change only colors and text attributes, so a table copied out of the
+//! terminal has the same characters either way.
 //!
 //! # Usage
 //!
 //! Called from the terminal renderer when it encounters a `Table` node.
 //! The renderer passes the table node and the number of columns available, and
-//! receives a fully formatted string that it writes directly to output.
+//! receives the formatted lines, each with the style its row is written in.
 
-use std::cmp::min;
+use std::{borrow::Cow, cmp::min};
 
 use comrak::nodes::{NodeValue, TableAlignment};
 use jp_term::{
     ansi::{self, AnsiState, RESET, Segment},
     background::{BackgroundFill, DefaultBackground},
+    osc::{self, HYPERLINK_END, HYPERLINK_PREFIX},
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 use unicode_width::UnicodeWidthStr as _;
 
-use crate::render::{RenderOptions, TerminalFormatter};
+use crate::{
+    preset,
+    render::{RenderOptions, TerminalFormatter},
+    style::{Color, ElementColor, Stripe, Style},
+};
 
 /// Type alias for comrak AST node references.
 type Node<'a> = &'a comrak::nodes::AstNode<'a>;
@@ -69,20 +76,11 @@ impl Edge {
     }
 }
 
-/// Marks a line that continues the row above rather than starting a new one.
-const CONTINUATION_EDGE: char = '┆';
-
 /// How a table's grid is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Grid {
     /// As a markdown table: a `|` on either side of every cell, and a row of
     /// dashes under the header that carries the column alignment markers.
-    ///
-    /// On a continuation line only the opening `|` becomes
-    /// [`CONTINUATION_EDGE`].
-    /// GFM treats a row's leading `|` as optional, so a continuation line
-    /// pasted into a markdown document still splits into the right columns on
-    /// the pipes that remain.
     Pipes,
 
     /// As a box: a `│` on either side of every cell, and a line above the
@@ -104,25 +102,17 @@ impl Grid {
 
     /// One line of a row, from the padded content of its cells.
     ///
-    /// `continued` is whether the line continues the row above and is marked as
-    /// such.
     /// `border` is the pair of escapes that opens and closes the style of the
     /// grid's own characters.
-    fn row(self, cells: &[String], continued: bool, border: &(String, String)) -> String {
+    fn row(self, cells: &[String], border: &(String, String)) -> String {
         let (open, close) = border;
-        let bar = |glyph: char| format!("{open}{glyph}{close}");
+        let glyph = match self {
+            Self::Pipes => '|',
+            Self::Box => '│',
+        };
+        let bar = format!("{open}{glyph}{close}");
 
-        match self {
-            Self::Pipes => {
-                let edge = bar(if continued { CONTINUATION_EDGE } else { '|' });
-                let inner = bar('|');
-                format!("{edge} {} {inner}", cells.join(&format!(" {inner} ")))
-            }
-            Self::Box => {
-                let inner = bar('│');
-                format!("{inner} {} {inner}", cells.join(&format!(" {inner} ")))
-            }
-        }
+        format!("{bar} {} {bar}", cells.join(&format!(" {bar} ")))
     }
 
     /// Format a horizontal box-drawing border for `edge` and `widths`.
@@ -184,31 +174,121 @@ pub struct TableOptions {
     /// A column can still end up narrower than this, when the table would
     /// otherwise not fit the available width.
     pub max_column_width: usize,
-
-    /// Whether a line continuing the row above is marked with
-    /// [`CONTINUATION_EDGE`].
-    pub continuation_edge: bool,
 }
 
 impl TableOptions {
-    /// Create a new `TableOptions` with the given column width, marking the
-    /// continuation lines of wrapped rows.
+    /// Create a new `TableOptions` with the given column width.
     pub const fn new(max_column_width: usize) -> Self {
-        Self {
-            max_column_width,
-            continuation_edge: true,
-        }
-    }
-
-    /// Set whether continuation lines are marked.
-    #[must_use]
-    pub const fn continuation_edge(mut self, enabled: bool) -> Self {
-        self.continuation_edge = enabled;
-        self
+        Self { max_column_width }
     }
 }
 
-/// Format a comrak `Table` node into an aligned, ANSI-styled string.
+/// One line of a formatted table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableLine {
+    /// The line's borders and cells, with their escapes, without a line break.
+    pub text: String,
+
+    /// The style a line of a striped row is written in.
+    ///
+    /// The escapes in `text` return to the attributes under the table with this
+    /// style applied, so the line is written while the style is active.
+    pub row_style: Option<Style>,
+}
+
+impl TableLine {
+    /// A line drawn on the background under the table.
+    const fn plain(text: String) -> Self {
+        Self {
+            text,
+            row_style: None,
+        }
+    }
+}
+
+/// How the striped rows of a table are drawn.
+struct StripedRow {
+    /// The background the row's cells are rendered on, or `None` for the
+    /// terminal's own.
+    background: Option<Color>,
+
+    /// The style that sets the row's background.
+    style: Style,
+
+    /// The attributes every line of the row starts from and returns to.
+    base: AnsiState,
+
+    /// The pair of escapes that opens and closes the style of the row's border.
+    border: (String, String),
+}
+
+impl StripedRow {
+    /// Resolve the striped row style of `options` for a table that sits on
+    /// `on_default`, whose background is `under`.
+    ///
+    /// Without a configured stripe color, the row is drawn on a shade of the
+    /// background the table sits on: `under`, or else the terminal's own.
+    /// When that background is unknown or cannot be shaded, the row keeps it,
+    /// and its border takes the fallback color instead, unless a stripe border
+    /// is configured.
+    fn new(options: RenderOptions<'_>, on_default: &AnsiState, under: Option<Color>) -> Self {
+        let table = &options.style_sheet.table;
+        let (background, unshaded) = match table.stripe_background {
+            Some(ElementColor::Color(color)) => (Some(color), false),
+            Some(ElementColor::Default) => (None, false),
+            Some(ElementColor::Inherit) => (under, false),
+            None => under
+                .or(options.terminal_background)
+                .and_then(preset::stripe_bg)
+                .map_or((under, true), |shade| (Some(shade), false)),
+        };
+        let stripe_border = if unshaded && table.stripe_border == Style::default() {
+            preset::stripe_fallback_border()
+        } else {
+            table.stripe_border
+        };
+        let style = Style {
+            bg: Some(background.map_or(ElementColor::Default, ElementColor::Color)),
+            ..Style::default()
+        };
+        let mut base = on_default.clone();
+        style.apply(&mut base);
+        let border = table.border.overlay(stripe_border).escapes_from(&base);
+
+        Self {
+            background,
+            style,
+            base,
+            border,
+        }
+    }
+}
+
+/// Whether the table of `rows`, laid out in `widths` on `grid`, has its every
+/// second body row striped.
+fn is_striped(
+    stripe: Option<Stripe>,
+    grid: Grid,
+    rows: &[Vec<RenderedCell<'_>>],
+    widths: &[usize],
+) -> bool {
+    match stripe {
+        Some(Stripe::Always) => true,
+        // A cell wraps exactly when it is wider than its column. The header is
+        // left out: it is truncated in a markdown table, not wrapped.
+        Some(Stripe::Auto) => {
+            grid == Grid::Pipes
+                && rows.iter().skip(1).any(|row| {
+                    row.iter()
+                        .zip(widths)
+                        .any(|(cell, &width)| ansi::visual_width(&cell.rendered) > width)
+                })
+        }
+        Some(Stripe::Off) | None => false,
+    }
+}
+
+/// Format a comrak `Table` node into aligned, ANSI-styled lines.
 ///
 /// `budget` is the number of visual columns available for the rendered table,
 /// borders included; `None` means unbounded.
@@ -225,14 +305,14 @@ impl TableOptions {
 /// 3. Computes natural visual column widths (ignoring ANSI bytes) and fits them
 ///    to `budget`.
 /// 4. Word-wraps cells that exceed their fitted column width.
-///    In a markdown table, each continuation line is marked with
-///    [`CONTINUATION_EDGE`], and the header is truncated rather than wrapped.
-/// 5. Pads and aligns cells according to the table's alignment markers.
+///    In a markdown table, the header is truncated rather than wrapped.
+/// 5. Stripes every second body row, when the table's style asks for it.
+/// 6. Pads and aligns cells according to the table's alignment markers.
 pub fn format_table(
     node: Node<'_>,
     options: RenderOptions<'_>,
     budget: Option<usize>,
-) -> Option<String> {
+) -> Option<Vec<TableLine>> {
     let (alignments, rows) = extract_table(node, options)?;
     let grid = if options.markup.table.is_source() {
         Grid::Pipes
@@ -261,25 +341,54 @@ pub fn format_table(
     }
 
     let col_widths = fit_columns(&natural, options.table_options.max_column_width, budget);
+    let under = options.default_background.map(|bg| bg.color);
+    let striped = is_striped(options.style_sheet.table.stripe, grid, &rows, &col_widths)
+        .then(|| StripedRow::new(options, &on_default, under));
+    let lone_body_row = rows.len() == 2;
 
     // Render the table.
-    let mut out = String::new();
+    let mut out = Vec::new();
     if grid == Grid::Box {
-        out.push_str(&Grid::edge(&col_widths, Edge::Top, &border));
-        out.push('\n');
+        let top = Grid::edge(&col_widths, Edge::Top, &border);
+        out.push(TableLine::plain(top));
     }
 
     for (row_idx, row) in rows.iter().enumerate() {
         let is_header = row_idx == 0;
+
+        // The second, fourth, and every other even body row. The header is row
+        // zero, so those are the even rows past it. A lone body row has no
+        // second row to stand apart from, so it takes the stripe itself.
+        let stripe = striped
+            .as_ref()
+            .filter(|_| !is_header && (lone_body_row || row_idx.is_multiple_of(2)));
+        let (base, row_border, row_style) = stripe.map_or((&on_default, &border, None), |s| {
+            (&s.base, &s.border, Some(s.style))
+        });
+
+        // A striped row's cells are rendered again on the stripe, so an inline
+        // element in a cell returns to the stripe rather than to the background
+        // under the table. Escapes take no columns, so the cells keep the
+        // widths the layout was computed from.
+        let contents: Vec<Cow<'_, str>> = (0..num_cols)
+            .map(|col| match (row.get(col), stripe) {
+                (Some(cell), Some(stripe)) => {
+                    Cow::Owned(render_cell_content(cell.node, options, stripe.background))
+                }
+                (Some(cell), None) => Cow::Borrowed(cell.rendered.as_str()),
+                (None, _) => Cow::Borrowed(""),
+            })
+            .collect();
 
         // Wrap each cell's content into lines that fit the column width. The
         // header of a markdown table is truncated to a single line instead:
         // wrapping it would push the separator off the second line, and a
         // markdown parser reading this output then promotes the header's own
         // tail to the header row.
-        let wrapped: Vec<Vec<String>> = (0..num_cols)
-            .map(|col| {
-                let content = row.get(col).map_or("", |c| c.rendered.as_str());
+        let wrapped: Vec<Vec<String>> = contents
+            .iter()
+            .enumerate()
+            .map(|(col, content)| {
                 if is_header && grid == Grid::Pipes {
                     vec![truncate_to_visual_width(content, col_widths[col])]
                 } else {
@@ -297,26 +406,26 @@ pub fn format_table(
                 .map(|(col, col_lines)| {
                     let align = alignments.get(col).copied().unwrap_or(TableAlignment::None);
                     let content = col_lines.get(line_idx).map_or("", String::as_str);
-                    pad_cell(&restore_after(content, &on_default), col_widths[col], align)
+                    pad_cell(&restore_after(content, base), col_widths[col], align)
                 })
                 .collect();
 
-            let continued = line_idx > 0 && options.table_options.continuation_edge;
-            out.push_str(&grid.row(&cells, continued, &border));
-            out.push('\n');
+            out.push(TableLine {
+                text: grid.row(&cells, row_border),
+                row_style,
+            });
         }
 
         let last = row_idx + 1 == rows.len();
         match grid {
             Grid::Pipes if is_header => {
-                out.push_str(&Grid::alignment_row(&col_widths, &alignments, &border));
-                out.push('\n');
+                let alignment_row = Grid::alignment_row(&col_widths, &alignments, &border);
+                out.push(TableLine::plain(alignment_row));
             }
             Grid::Pipes => {}
             Grid::Box => {
                 let edge = if last { Edge::Bottom } else { Edge::Between };
-                out.push_str(&Grid::edge(&col_widths, edge, &border));
-                out.push('\n');
+                out.push(TableLine::plain(Grid::edge(&col_widths, edge, &border)));
             }
         }
     }
@@ -420,24 +529,29 @@ fn fit_columns(natural: &[usize], max_column_width: usize, budget: Option<usize>
 }
 
 /// A rendered table cell.
-struct RenderedCell {
-    /// The cell content with ANSI escapes included.
+struct RenderedCell<'a> {
+    /// The cell's node, for rendering it again on another background.
+    node: Node<'a>,
+
+    /// The cell content with ANSI escapes included, rendered on the background
+    /// under the table.
     rendered: String,
 }
 
 /// Extract the table structure from a `Table` AST node.
 ///
 /// Returns the alignment list and a 2D vector of rendered cells.
-fn extract_table(
-    node: Node<'_>,
+fn extract_table<'a>(
+    node: Node<'a>,
     options: RenderOptions<'_>,
-) -> Option<(Vec<TableAlignment>, Vec<Vec<RenderedCell>>)> {
+) -> Option<(Vec<TableAlignment>, Vec<Vec<RenderedCell<'a>>>)> {
     let alignments = match node.data().value {
         NodeValue::Table(ref nt) => nt.alignments.clone(),
         _ => return None,
     };
 
-    let mut rows: Vec<Vec<RenderedCell>> = Vec::new();
+    let under = options.default_background.map(|bg| bg.color);
+    let mut rows: Vec<Vec<RenderedCell<'a>>> = Vec::new();
 
     for row_node in node.children() {
         if !matches!(row_node.data().value, NodeValue::TableRow(..)) {
@@ -450,8 +564,11 @@ fn extract_table(
                 continue;
             }
 
-            let rendered = render_cell_content(cell_node, options);
-            cells.push(RenderedCell { rendered });
+            let rendered = render_cell_content(cell_node, options, under);
+            cells.push(RenderedCell {
+                node: cell_node,
+                rendered,
+            });
         }
         rows.push(cells);
     }
@@ -463,15 +580,19 @@ fn extract_table(
 ///
 /// Uses `width: 0` to disable line wrapping inside cells.
 ///
-/// The cell renders inline within a table row on the table's default
-/// background, so it strips any leading background open, trailing reset, and
-/// line fill.
-fn render_cell_content(cell_node: Node<'_>, options: RenderOptions<'_>) -> String {
-    // The cell knows the default background, so an inline element in it
-    // returns to that background rather than to none.
-    let background = options.default_background.map(|bg| DefaultBackground {
+/// The cell renders inline within a table row on `background`, or on the
+/// terminal's own background when it is `None`, so it strips any leading
+/// background open, trailing reset, and line fill.
+fn render_cell_content(
+    cell_node: Node<'_>,
+    options: RenderOptions<'_>,
+    background: Option<Color>,
+) -> String {
+    // The cell knows its background, so an inline element in it returns to
+    // that background rather than to none.
+    let background = background.map(|color| DefaultBackground {
+        color,
         fill: BackgroundFill::Content,
-        ..bg.clone()
     });
 
     let mut buf = String::new();
@@ -637,10 +758,13 @@ fn break_offsets(text: &str, base: usize, limit: usize) -> Vec<usize> {
 /// The cut falls between grapheme clusters, so a retained character keeps the
 /// marks that modify it.
 ///
-/// A retained SGR escape is followed by a reset, since its own closer may have
-/// been cut and [`AnsiState`] recognizes only some attributes.
-/// Escapes of any other kind are dropped rather than kept: nothing here can
-/// close one whose terminator sits in the discarded suffix.
+/// A retained SGR escape is followed by a reset, since its closing sequence may
+/// have been truncated and [`AnsiState`] tracks only a subset of attributes.
+/// A retained OSC 8 hyperlink is closed before the truncation marker if its
+/// terminator was truncated, so the marker, cell padding, and border are not
+/// linked.
+/// Other escapes are dropped because nothing here can close an unterminated
+/// sequence.
 fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
     let visible = ansi::visible_text(content);
     if max_width == 0 || visible.width() <= max_width {
@@ -651,20 +775,12 @@ fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
     let (visible_end, _) = longest_fitting_prefix(&visible, 0, max_width - 1);
 
     let mut out = String::new();
-    let mut retained_sgr = false;
+    let mut kept = KeptEscapes::default();
     let mut visible_pos = 0;
 
     for segment in ansi::segments(content) {
         match segment {
-            // A non-SGR escape is dropped: the reset below closes SGR only, so
-            // keeping an OSC 8 opener whose terminator is about to be discarded
-            // would leave the rest of the output linked.
-            Segment::Escape(escape) => {
-                if ansi::is_sgr(escape) {
-                    out.push_str(escape);
-                    retained_sgr = true;
-                }
-            }
+            Segment::Escape(escape) => kept.keep(escape, &mut out),
             Segment::Text(text) => {
                 // Visible offsets advance one-for-one with the bytes of a run,
                 // so the cut needs no lookup back into the source.
@@ -683,15 +799,48 @@ fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
         out.pop();
     }
 
+    // Close any open hyperlink before the truncation marker.
+    if kept.link.is_some() {
+        out.push_str(HYPERLINK_END);
+    }
     out.push(TRUNCATION_MARKER);
     // `AnsiState` tracks only some attributes, so whether a reset is owed cannot
     // depend on what it understood: an untracked one (inverse video, dim) would
     // otherwise leak past the cell with its closer discarded.
-    if retained_sgr {
+    if kept.sgr {
         out.push_str(RESET);
     }
 
     out
+}
+
+/// Escape sequences retained in a truncated cell and the state they leave open.
+#[derive(Default)]
+struct KeptEscapes {
+    /// Whether any SGR escape was retained.
+    sgr: bool,
+
+    /// Start sequence of the open OSC 8 hyperlink, if any.
+    link: Option<String>,
+}
+
+impl KeptEscapes {
+    /// Append `escape` to `out` if a truncated cell can safely retain it.
+    ///
+    /// SGR and OSC 8 escapes are retained because the cell can close both after
+    /// truncation.
+    /// Other escapes are dropped so they cannot leak past the cell.
+    fn keep(&mut self, escape: &str, out: &mut String) {
+        if ansi::is_sgr(escape) {
+            self.sgr = true;
+        } else if escape.starts_with(HYPERLINK_PREFIX) {
+            self.link = osc::hyperlink_after(escape, self.link.take());
+        } else {
+            return;
+        }
+
+        out.push_str(escape);
+    }
 }
 
 /// Word-wrap a string (possibly containing ANSI escapes) to a maximum visual
@@ -702,8 +851,8 @@ fn truncate_to_visual_width(content: &str, max_width: usize) -> String {
 /// Words are split at space boundaries; a single word longer than `max_width`
 /// is hard-broken at the character level.
 ///
-/// ANSI escape state is properly closed at each line break and re-opened on the
-/// continuation line.
+/// ANSI escape state (including OSC 8 hyperlinks) is closed at each line break
+/// and reopened on the continuation line.
 fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
     if max_width == 0 || ansi::visual_width(content) <= max_width {
         return vec![content.to_string()];
@@ -713,7 +862,7 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
     let mut current = String::new();
 
     // State committed to `current` — updated only when a word is flushed.
-    let mut state = AnsiState::default();
+    let mut state = CarriedState::default();
 
     // Accumulate the current word (visible chars + interspersed ANSI).
     let mut word = String::new();
@@ -738,9 +887,12 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
             flush_word(&mut lines, &mut current, &mut state, &word, max_width);
             word.clear();
 
-            // Add space separator if room remains on the line.
+            // Preserve a leading space before the first visible character (such
+            // as inline code padding); drop spaces at the start of wrapped
+            // lines.
             let vw = ansi::visual_width(&current);
-            if vw > 0 && vw < max_width {
+            let opens_content = vw == 0 && lines.is_empty();
+            if (vw > 0 || opens_content) && vw < max_width {
                 current.push(' ');
             } else if vw >= max_width {
                 // Line is full — break before the space.
@@ -755,7 +907,11 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
         flush_word(&mut lines, &mut current, &mut state, &word, max_width);
     }
 
-    if !current.is_empty() {
+    // Drop a trailing line that contains only ANSI escape sequences (for
+    // example, closing escapes after a trailing code pad broke the line).
+    // `finalize_line` already emitted the matching close sequences at the
+    // break.
+    if ansi::visual_width(&current) > 0 || (lines.is_empty() && !current.is_empty()) {
         lines.push(current);
     }
 
@@ -775,7 +931,7 @@ fn wrap_to_visual_width(content: &str, max_width: usize) -> Vec<String> {
 fn flush_word(
     lines: &mut Vec<String>,
     current: &mut String,
-    state: &mut AnsiState,
+    state: &mut CarriedState,
     word: &str,
     max_width: usize,
 ) {
@@ -799,11 +955,12 @@ fn flush_word(
 
     // Case 2: doesn't fit, but the word fits on a fresh line.
     if word_vw <= max_width {
-        // Trim trailing space from the current line.
+        // Trim any trailing space; skip finalizing if no visible text remains
+        // (for example, when the line only held a leading space).
         if current.ends_with(' ') {
             current.pop();
         }
-        if current_vw > 0 {
+        if ansi::visual_width(current) > 0 {
             finalize_line(lines, current, state);
             *current = state.restore_sequence();
         }
@@ -813,23 +970,71 @@ fn flush_word(
     }
 
     // Case 3: single word exceeds max_width — hard-break it.
-    if current_vw > 0 {
-        if current.ends_with(' ') {
-            current.pop();
-        }
+    if current.ends_with(' ') {
+        current.pop();
+    }
+    if ansi::visual_width(current) > 0 {
         finalize_line(lines, current, state);
         *current = state.restore_sequence();
     }
     hard_break_into(lines, current, state, word, max_width);
 }
 
-/// Close the current line: emit a reset if ANSI state is active, then push the
-/// line and prepare `current` for the next line.
-fn finalize_line(lines: &mut Vec<String>, current: &mut String, state: &AnsiState) {
-    if state.is_active() {
-        current.push_str(RESET);
-    }
+/// Close active escapes in `state`, push `current` to `lines`, and reset
+/// `current` for the next line.
+fn finalize_line(lines: &mut Vec<String>, current: &mut String, state: &CarriedState) {
+    current.push_str(&state.close_sequence());
     lines.push(std::mem::take(current));
+}
+
+/// Escape state carried across wrapped lines of a table cell.
+#[derive(Default)]
+struct CarriedState {
+    /// Active SGR attributes.
+    attrs: AnsiState,
+
+    /// Start sequence of the active OSC 8 hyperlink, if any.
+    link: Option<String>,
+}
+
+impl CarriedState {
+    /// Track the effect of a single escape.
+    fn update(&mut self, escape: &str) {
+        let _affects_background = self.attrs.update(escape);
+        self.link = osc::hyperlink_after(escape, self.link.take());
+    }
+
+    /// Track the effect of every escape in `s`.
+    fn update_from_str(&mut self, s: &str) {
+        for segment in ansi::segments(s) {
+            if let Segment::Escape(escape) = segment {
+                self.update(escape);
+            }
+        }
+    }
+
+    /// Escapes that close the active hyperlink and reset SGR attributes at a
+    /// line break, preventing either from leaking into cell padding or borders.
+    fn close_sequence(&self) -> String {
+        let mut close = String::new();
+        if self.link.is_some() {
+            close.push_str(HYPERLINK_END);
+        }
+        if self.attrs.is_active() {
+            close.push_str(RESET);
+        }
+        close
+    }
+
+    /// Escapes that reopen the active SGR attributes and hyperlink on the next
+    /// line.
+    fn restore_sequence(&self) -> String {
+        let mut restore = self.attrs.restore_sequence();
+        if let Some(link) = &self.link {
+            restore.push_str(link);
+        }
+        restore
+    }
 }
 
 /// Hard-break a word that exceeds `max_width` across multiple lines, preserving
@@ -843,7 +1048,7 @@ fn finalize_line(lines: &mut Vec<String>, current: &mut String, state: &AnsiStat
 fn hard_break_into(
     lines: &mut Vec<String>,
     current: &mut String,
-    state: &mut AnsiState,
+    state: &mut CarriedState,
     word: &str,
     max_width: usize,
 ) {

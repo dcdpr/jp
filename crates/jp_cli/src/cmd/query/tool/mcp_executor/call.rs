@@ -24,8 +24,8 @@ use jp_mcp::{
         StderrSink,
         result::from_mcp,
         service::{
-            Admission, HostReply, HostRequest, InputAnswer, Interaction, InvocationId, Recording,
-            ReleaseDecision, Service,
+            Admission, HostReply, HostRequest, InputAnswer, Interaction, InvocationId, Recorded,
+            Recording, ReleaseDecision, Service,
         },
     },
 };
@@ -370,7 +370,7 @@ pub(super) enum Phase {
     },
 
     /// Content is waiting for the Host to confirm it recorded it.
-    Record(Reply<()>),
+    Record(Reply<Recorded>),
 
     /// The MCP call returned; nothing is outstanding.
     Finished,
@@ -555,6 +555,17 @@ pub(super) fn approved(offered: Option<ToolResult>, review: &Review) -> ToolResu
     }
 }
 
+/// Build the `Record` barrier reply for `review`.
+///
+/// Returns [`Recorded::Replaced`] when the Host edited or truncated the
+/// response so the service delivers the modified text to the caller.
+pub(super) fn record_reply(review: &Review) -> Recorded {
+    if review.edited {
+        return Recorded::Replaced(approved(None, review));
+    }
+    Recorded::Unchanged
+}
+
 impl CallSlot {
     /// Release whichever barrier the call is parked on with the Host's final
     /// content, then drain the call to its MCP response.
@@ -563,7 +574,7 @@ impl CallSlot {
         if self.held.swap(false, Ordering::AcqRel) {
             return self.deliver_held(&mut state, review).await;
         }
-        let recorded = matches!(state.phase, Phase::Record(_));
+        let parked_on_record = matches!(state.phase, Phase::Record(_));
         match mem::replace(&mut state.phase, Phase::Finished) {
             // Nothing is outstanding: the call already delivered its result, or
             // never started because preparation failed.
@@ -580,9 +591,9 @@ impl CallSlot {
             Phase::Review { offered, reply } => {
                 drop(reply.send(Ok(approved(Some(offered), review))));
             }
-            Phase::Record(reply) => drop(reply.send(Ok(()))),
+            Phase::Record(reply) => drop(reply.send(Ok(record_reply(review)))),
         }
-        if recorded && state.submitted_elsewhere() {
+        if parked_on_record && state.submitted_elsewhere() {
             return Ok(());
         }
         self.drain(&mut state, review).await
@@ -647,7 +658,7 @@ impl CallSlot {
                     return self.drain(state, review).await;
                 }
                 Interaction::Record { reply, .. } => {
-                    drop(reply.send(Ok(())));
+                    drop(reply.send(Ok(record_reply(review))));
                     if state.submitted_elsewhere() {
                         state.phase = Phase::Finished;
                         return Ok(());
@@ -677,7 +688,7 @@ impl CallSlot {
                         drop(reply.send(Ok(approved(Some(result), review))));
                     }
                     Interaction::Record { reply, .. } => {
-                        drop(reply.send(Ok(())));
+                        drop(reply.send(Ok(record_reply(review))));
                         if state.submitted_elsewhere() {
                             state.phase = Phase::Finished;
                             return Ok(());

@@ -22,11 +22,13 @@ use jp_attachment::Attachment;
 use jp_config::{
     PartialAppConfig,
     assistant::{PartialAssistantConfig, sections::SectionConfig, tool_choice::ToolChoice},
+    model::{PartialModelConfig, id::ModelIdConfig},
 };
 use jp_conversation::{ConversationStream, event::ChatRequest, thread::Thread};
 use jp_llm::{
     DynProvider,
-    event::NoticeSink,
+    error::StreamErrorKind,
+    event::{Event, NoticeSink},
     event_builder::structured_data,
     model::ModelDetails,
     query::{ChatQuery, Truncation},
@@ -35,8 +37,9 @@ use jp_llm::{
 };
 use jp_tool::{AnswerType, Question, ToolDefinition};
 use serde_json::{Map, Value, json};
+use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
-use tracing::info;
+use tracing::{info, warn};
 
 /// Create the stream-correlation inquiry ID for a tool-call question.
 ///
@@ -86,6 +89,11 @@ pub enum InquiryError {
     #[error("LLM provider error: {0}")]
     Provider(#[from] jp_llm::Error),
 
+    /// The inquiry model cannot be used because its provider failed to
+    /// initialize or its model details could not be fetched.
+    #[error("Inquiry model {model} is unusable: {source}")]
+    ModelUnusable { model: String, source: SharedError },
+
     /// The inquiry was cancelled (e.g. Ctrl+C).
     #[error("Inquiry cancelled")]
     Cancelled,
@@ -105,6 +113,33 @@ pub enum InquiryError {
     #[error("{0}")]
     #[allow(dead_code, reason = "used by MockInquiryBackend in tests")]
     Other(String),
+}
+
+impl InquiryError {
+    /// Return `true` if the model could not be reached, as opposed to returning
+    /// an invalid response or being cancelled.
+    ///
+    /// Responses truncated by an output token or byte limit reached the model
+    /// and are treated as response errors rather than connectivity failures.
+    fn is_unreachable(&self) -> bool {
+        match self {
+            Self::Provider(jp_llm::Error::Stream(error)) => !matches!(
+                error.kind,
+                StreamErrorKind::OutputLimit | StreamErrorKind::MaxOutputTokens
+            ),
+            Self::Provider(_) | Self::ModelUnusable { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// Return the underlying error message without the model name prefix.
+    fn cause(&self) -> String {
+        match self {
+            Self::Provider(error) => error.to_string(),
+            Self::ModelUnusable { source, .. } => source.to_string(),
+            error => error.to_string(),
+        }
+    }
 }
 
 /// Abstraction over how inquiries are resolved.
@@ -176,13 +211,130 @@ impl<T: InquiryBackend> DynInquiryBackend for T {
     }
 }
 
+/// Shared error returned when a provider fails to initialize or model details
+/// cannot be fetched.
+pub type SharedError = Arc<dyn std::error::Error + Send + Sync>;
+
+/// An inquiry model and its provider, with lazy metadata resolution.
+///
+/// When a model's [`ModelDetails`] are not already known at turn start, they
+/// are fetched on the first inquiry that uses this model.
+/// Both successes and errors are cached in a shared [`OnceCell`] across clones,
+/// so subsequent inquiries do not repeat the lookup.
+#[derive(Clone)]
+pub struct InquiryModel {
+    id: ModelIdConfig,
+    provider: Result<Arc<dyn DynProvider>, SharedError>,
+    details: Arc<OnceCell<Result<ModelDetails, SharedError>>>,
+}
+
+impl InquiryModel {
+    /// Create a model whose details are already known.
+    #[must_use]
+    pub fn known(provider: Arc<dyn DynProvider>, details: ModelDetails) -> Self {
+        Self {
+            id: details.id.clone(),
+            provider: Ok(provider),
+            details: Arc::new(OnceCell::new_with(Some(Ok(details)))),
+        }
+    }
+
+    /// Create a model whose details are fetched on first use.
+    ///
+    /// Pass `Err` when provider initialization failed.
+    #[must_use]
+    pub fn deferred(
+        provider: Result<Arc<dyn DynProvider>, SharedError>,
+        id: ModelIdConfig,
+    ) -> Self {
+        Self {
+            id,
+            provider,
+            details: Arc::new(OnceCell::new()),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> &ModelIdConfig {
+        &self.id
+    }
+
+    /// Return the provider and model details, fetching details on first call.
+    async fn resolve(&self) -> Result<(&dyn DynProvider, &ModelDetails), InquiryError> {
+        let unusable = |source: &SharedError| InquiryError::ModelUnusable {
+            model: self.id.to_string(),
+            source: Arc::clone(source),
+        };
+
+        let provider = self.provider.as_ref().map_err(unusable)?;
+        let details = self
+            .details
+            .get_or_init(|| async {
+                let details = provider
+                    .model_details(&self.id.name)
+                    .await
+                    .map_err(|error| Arc::new(error) as SharedError)?;
+
+                if details.structured_output == Some(false) {
+                    warn!(
+                        model = %self.id,
+                        "Inquiry model does not support structured output. Inquiry responses \
+                         may be unreliable.",
+                    );
+                }
+
+                Ok(details)
+            })
+            .await
+            .as_ref()
+            .map_err(unusable)?;
+
+        Ok((provider.as_ref(), details))
+    }
+}
+
+/// Fallback model (the main assistant's) used when an inquiry model is
+/// unreachable.
+pub struct InquiryFallback {
+    provider: Arc<dyn DynProvider>,
+    model: ModelDetails,
+
+    /// Model settings that replace the inquiry model's parameters on fallback,
+    /// since parameters tuned for one model may not suit another.
+    settings: PartialModelConfig,
+}
+
+impl InquiryFallback {
+    #[must_use]
+    pub const fn new(
+        provider: Arc<dyn DynProvider>,
+        model: ModelDetails,
+        settings: PartialModelConfig,
+    ) -> Self {
+        Self {
+            provider,
+            model,
+            settings,
+        }
+    }
+}
+
+/// Parameters for a single inquiry call, independent of the target model.
+#[derive(Clone, Copy)]
+struct InquiryRequest<'a> {
+    config: &'a InquiryConfig,
+    inquiry_id: &'a str,
+    tool_name: &'a str,
+    question: &'a Question,
+    cancellation_token: &'a CancellationToken,
+}
+
 /// Fully-resolved configuration for a single inquiry call.
 ///
 /// Built at turn start from the three-layer merge: per-question
 /// `PartialAssistantConfig` → global inquiry config → main assistant config.
 pub struct InquiryConfig {
-    pub provider: Arc<dyn DynProvider>,
-    pub model: ModelDetails,
+    pub model: InquiryModel,
     pub system_prompt: Option<String>,
     pub sections: Vec<SectionConfig>,
 
@@ -226,9 +378,14 @@ pub struct LlmInquiryBackend {
     /// Where each inquiry's provider notices go, such as a switch onto another
     /// credential.
     notices: NoticeSink,
+
+    /// Fallback model used when the inquiry model is unreachable.
+    /// When `None`, unreachable errors fail the tool call.
+    fallback: Option<InquiryFallback>,
 }
 
 impl LlmInquiryBackend {
+    /// Create a new inquiry backend without a fallback model.
     #[must_use]
     pub fn new(
         default_config: InquiryConfig,
@@ -243,7 +400,15 @@ impl LlmInquiryBackend {
             attachments,
             tools,
             notices,
+            fallback: None,
         }
+    }
+
+    /// Configure a fallback model to use when the inquiry model is unreachable.
+    #[must_use]
+    pub fn with_fallback(mut self, fallback: Option<InquiryFallback>) -> Self {
+        self.fallback = fallback;
+        self
     }
 
     /// Look up the effective config for this tool/question pair.
@@ -260,23 +425,166 @@ impl LlmInquiryBackend {
 impl InquiryBackend for LlmInquiryBackend {
     async fn inquire(
         &self,
-        mut events: ConversationStream,
+        events: ConversationStream,
         inquiry_id: &str,
         tool_name: &str,
         question: &Question,
         cancellation_token: CancellationToken,
     ) -> Result<Value, InquiryError> {
         let config = self.config_for(tool_name, question.id.as_str());
+        let asked = InquiryRequest {
+            config,
+            inquiry_id,
+            tool_name,
+            question,
+            cancellation_token: &cancellation_token,
+        };
+        // Asking the main model in place of itself would only repeat the
+        // failure.
+        let fallback = self
+            .fallback
+            .as_ref()
+            .filter(|fallback| fallback.model.id != *config.model.id());
+        let retry = fallback.map(|_| events.clone());
+
+        let error = match self.ask_inquiry_model(&asked, events).await {
+            Err(error) if error.is_unreachable() => error,
+            result => return result,
+        };
+        warn!(
+            model = %config.model.id(),
+            fallback = fallback.map(|fallback| fallback.model.id.to_string()),
+            error = error.cause(),
+            "Inquiry model could not be reached."
+        );
+
+        let (Some(fallback), Some(events)) = (fallback, retry) else {
+            return Err(error);
+        };
+        let assistant = PartialAssistantConfig {
+            model: fallback.settings.clone(),
+            ..config.assistant.clone()
+        };
+        self.ask(
+            &asked,
+            fallback.provider.as_ref(),
+            &fallback.model,
+            assistant,
+            events,
+        )
+        .await
+    }
+}
+
+impl LlmInquiryBackend {
+    /// Ask the inquiry's own model.
+    async fn ask_inquiry_model(
+        &self,
+        asked: &InquiryRequest<'_>,
+        events: ConversationStream,
+    ) -> Result<Value, InquiryError> {
+        let (provider, model) = tokio::select! {
+            biased;
+            () = asked.cancellation_token.cancelled() => return Err(InquiryError::Cancelled),
+            resolved = asked.config.model.resolve() => resolved?,
+        };
+
+        self.ask(
+            asked,
+            provider,
+            model,
+            asked.config.assistant.clone(),
+            events,
+        )
+        .await
+    }
+
+    /// Send the inquiry to `model` via `provider` using `assistant` config
+    /// overrides.
+    async fn ask(
+        &self,
+        asked: &InquiryRequest<'_>,
+        provider: &dyn DynProvider,
+        model: &ModelDetails,
+        assistant: PartialAssistantConfig,
+        events: ConversationStream,
+    ) -> Result<Value, InquiryError> {
+        let InquiryRequest {
+            config,
+            inquiry_id,
+            tool_name,
+            question,
+            cancellation_token,
+        } = *asked;
 
         info!(
             inquiry_id,
             tool_name,
-            model = config.model.name(),
+            model = model.name(),
             question_id = %question.id,
             question_type = ?question.answer_type,
             question_text = %question.text,
             "Structured inquiry initiated",
         );
+
+        let query = self.build_query(asked, model, assistant, events);
+        let retry_config =
+            RetryConfig::default().with_max_response_bytes(config.max_response_bytes);
+        let llm_events = tokio::select! {
+            biased;
+            () = cancellation_token.cancelled() => {
+                return Err(InquiryError::Cancelled);
+            }
+            result = collect_with_retry(
+                provider,
+                model,
+                query,
+                &retry_config,
+                &self.notices,
+            ) => {
+                result?
+            }
+        };
+
+        extract_answer(inquiry_id, llm_events)
+    }
+
+    /// Truncate older events if the conversation exceeds `model`'s context
+    /// window.
+    fn fit_to_window(
+        &self,
+        config: &InquiryConfig,
+        model: &ModelDetails,
+        events: &mut ConversationStream,
+    ) {
+        let Some(context_window) = model.context_window else {
+            return;
+        };
+
+        let overhead = window::estimate_overhead_chars(
+            config.system_prompt.as_deref(),
+            &config.sections,
+            &self.attachments,
+            &self.tools,
+        );
+        window::truncate_to_fit(events, context_window, overhead);
+    }
+
+    /// Build the [`ChatQuery`] for an inquiry with `assistant` applied as a
+    /// config delta.
+    fn build_query(
+        &self,
+        asked: &InquiryRequest<'_>,
+        model: &ModelDetails,
+        assistant: PartialAssistantConfig,
+        mut events: ConversationStream,
+    ) -> ChatQuery {
+        let InquiryRequest {
+            config,
+            tool_name,
+            question,
+            ..
+        } = *asked;
 
         // Sanitize the cloned stream to fix structural invariants before
         // sending to the provider. In particular, this adds synthetic
@@ -285,34 +593,9 @@ impl InquiryBackend for LlmInquiryBackend {
         // the responses aren't).
         events.sanitize();
 
-        // Truncate older events if the inquiry model has a smaller context
-        // window than what the conversation has accumulated.
-        if let Some(context_window) = config.model.context_window {
-            let overhead = window::estimate_overhead_chars(
-                config.system_prompt.as_deref(),
-                &config.sections,
-                &self.attachments,
-                &self.tools,
-            );
+        self.fit_to_window(config, model, &mut events);
 
-            window::truncate_to_fit(&mut events, context_window, overhead);
-        }
-
-        // Tag the second-to-last provider-visible event with a cache
-        // breakpoint hint. The last provider-visible event is the synthetic
-        // ToolCallResponse ("Tool paused: ...") added by spawn_inquiry,
-        // which has a unique tool call ID per inquiry. We tag the event
-        // BEFORE it so providers cache the stable prefix and not the
-        // per-inquiry tail. Multiple inquiries to the same model within a
-        // turn benefit from caching the shared prefix.
-        {
-            let target_idx = second_last_visible_event_index(&events);
-            if let Some(idx) = target_idx
-                && let Some(event) = events.iter_mut().nth(idx)
-            {
-                event.add_metadata_field(jp_conversation::event::CACHE_BREAKPOINT_KEY, true);
-            }
-        }
+        mark_cache_breakpoint(&mut events);
 
         // Providers read model parameters and the caching policy from the
         // stream's config, so the inquiry's assistant settings are appended as
@@ -324,7 +607,7 @@ impl InquiryBackend for LlmInquiryBackend {
         // conversation's own deltas without discarding them.
         {
             let mut delta = PartialAppConfig::empty();
-            delta.assistant = config.assistant.clone();
+            delta.assistant = assistant;
             events.add_config_delta(delta);
         }
 
@@ -344,64 +627,65 @@ impl InquiryBackend for LlmInquiryBackend {
             events,
         };
 
-        let query = ChatQuery {
+        ChatQuery {
             thread,
             tools: self.tools.clone(),
             tool_choice: ToolChoice::None,
             truncation: Truncation::Allowed,
-        };
-
-        let retry_config =
-            RetryConfig::default().with_max_response_bytes(config.max_response_bytes);
-        let llm_events = tokio::select! {
-            biased;
-            () = cancellation_token.cancelled() => {
-                return Err(InquiryError::Cancelled);
-            }
-            result = collect_with_retry(
-                config.provider.as_ref(),
-                &config.model,
-                query,
-                &retry_config,
-                &self.notices,
-            ) => {
-                result?
-            }
-        };
-
-        let mut structured_data =
-            structured_data(llm_events).ok_or(InquiryError::MissingStructuredData)?;
-
-        info!(
-            inquiry_id,
-            answer = %structured_data,
-            "Structured inquiry completed",
-        );
-
-        // A literal `null` answer is rejected here rather than recorded: it is
-        // never a meaningful answer, and `InquiryResponse::answered` refuses
-        // null values.
-        structured_data
-            .get_mut("answer")
-            .map(Value::take)
-            .filter(|answer| !answer.is_null())
-            .ok_or_else(|| {
-                let reason = format!(
-                    "missing or null 'answer' field in structured response: {}",
-                    serde_json::to_string(&structured_data)
-                        .unwrap_or_else(|_| "<unparsable>".into())
-                );
-
-                tracing::warn!(
-                    inquiry_id,
-                    raw_data = %structured_data,
-                    %reason,
-                    "Inquiry answer extraction failed",
-                );
-
-                InquiryError::AnswerExtraction { reason }
-            })
+        }
     }
+}
+
+/// Tag the second-to-last provider-visible event with a cache breakpoint hint.
+///
+/// The last provider-visible event is the synthetic `ToolCallResponse` ("Tool
+/// paused: ...") added by `spawn_inquiry`, which has a unique tool call ID per
+/// inquiry.
+/// Tagging the event before it makes providers cache the stable prefix and not
+/// the per-inquiry tail, so several inquiries to the same model within a turn
+/// share the cached prefix.
+fn mark_cache_breakpoint(events: &mut ConversationStream) {
+    let target_idx = second_last_visible_event_index(events);
+    if let Some(idx) = target_idx
+        && let Some(event) = events.iter_mut().nth(idx)
+    {
+        event.add_metadata_field(jp_conversation::event::CACHE_BREAKPOINT_KEY, true);
+    }
+}
+
+/// Extract the non-null `answer` field from a structured inquiry response.
+fn extract_answer(inquiry_id: &str, llm_events: Vec<Event>) -> Result<Value, InquiryError> {
+    let mut structured_data =
+        structured_data(llm_events).ok_or(InquiryError::MissingStructuredData)?;
+
+    info!(
+        inquiry_id,
+        answer = %structured_data,
+        "Structured inquiry completed",
+    );
+
+    // A literal `null` answer is rejected here rather than recorded: it is
+    // never a meaningful answer, and `InquiryResponse::answered` refuses null
+    // values.
+    structured_data
+        .get_mut("answer")
+        .map(Value::take)
+        .filter(|answer| !answer.is_null())
+        .ok_or_else(|| {
+            let reason = format!(
+                "missing or null 'answer' field in structured response: {}",
+                serde_json::to_string(&structured_data).unwrap_or_else(|_| "<unparsable>".into())
+            );
+
+            tracing::warn!(
+                inquiry_id,
+                raw_data = %structured_data,
+                %reason,
+                "Inquiry answer extraction failed",
+            );
+
+            InquiryError::AnswerExtraction { reason }
+        })
 }
 
 /// The request text that puts `question` to the assistant.

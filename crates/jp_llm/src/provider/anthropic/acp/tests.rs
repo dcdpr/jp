@@ -1,8 +1,5 @@
 use assert_matches::assert_matches;
-use jp_config::{
-    AppConfig,
-    providers::llm::{AuthEntry, anthropic::SubscriptionFlow},
-};
+use jp_config::{AppConfig, providers::llm::AuthEntry};
 use test_log::test;
 
 use super::*;
@@ -47,6 +44,18 @@ fn qualified_runtime_pair() {
     assert_matches!(
         qualify_versions(b"0.102.0", b"2.1.321-extra"),
         Err(Error::UnsupportedVersion { .. })
+    );
+}
+
+#[test]
+fn unsupported_adapter_names_the_install_command() {
+    let error = qualify_versions(b"0.110.0\n", b"2.1.400 (Claude Code)\n").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "unsupported Claude ACP adapter-version check: \"0.110.0\"; expected 0.102.0\n\
+         \n  \
+         % https://jp.computer/help/claude-agent-acp\n  \
+         $ npm install --global @agentclientprotocol/claude-agent-acp@0.102.0"
     );
 }
 
@@ -400,27 +409,38 @@ fn model_names_are_not_restricted_to_the_probe_model() {
     }
 }
 
-#[test(tokio::test)]
-async fn subscription_construction_uses_no_store_or_external_runtime() {
+/// A mid-turn credential switch sends the rest of the turn over HTTP using the
+/// `ModelDetails` resolved here, so they must carry `PRESERVED_THINKING`.
+#[test]
+fn model_details_carry_the_preserved_thinking_flag() {
+    let flagged = |name: &str| {
+        model_details(&name.parse().unwrap())
+            .features
+            .contains(&PRESERVED_THINKING)
+    };
+
+    assert!(flagged("claude-fable-5-2"));
+    assert!(!flagged("claude-opus-5"));
+}
+
+#[test]
+fn subscription_construction_uses_no_store_or_external_runtime() {
     let mut config = AppConfig::new_test().providers.llm.anthropic;
     config.auth = vec![AuthEntry::Subscription(None)];
     let provider = Anthropic::new(&config).unwrap();
     assert!(!resolve::needs_store(&config));
     assert_matches!(
-        provider.resolve("claude-opus-5").await.unwrap().route,
+        provider.resolve("claude-opus-5").unwrap().route,
         Route::Acp(None)
     );
 }
 
 #[test]
-fn api_construction_ignores_subscription_flow() {
+fn api_construction_needs_no_store() {
     let mut config = AppConfig::new_test().providers.llm.anthropic;
     config.api_key_env = "JP_TEST_PHASE1_MISSING_API_KEY".into();
-    for flow in [SubscriptionFlow::Acp, SubscriptionFlow::Direct] {
-        config.subscription_flow = flow;
-        assert!(!resolve::needs_store(&config));
-        assert_matches!(Anthropic::new(&config), Err(LlmError::MissingEnv(variable)) if variable == "JP_TEST_PHASE1_MISSING_API_KEY");
-    }
+    assert!(!resolve::needs_store(&config));
+    assert_matches!(Anthropic::new(&config), Err(LlmError::MissingEnv(variable)) if variable == "JP_TEST_PHASE1_MISSING_API_KEY");
 }
 
 #[test]
@@ -459,12 +479,33 @@ async fn missing_runtime_has_setup_guidance() {
     let error = read_output(command, Check::AdapterVersion)
         .await
         .unwrap_err();
-    assert_matches!(&error, Error::Io { source, .. } if source.kind() == io::ErrorKind::NotFound);
+    assert_matches!(error, Error::NotInstalled);
     assert_eq!(
         error.to_string(),
-        "Claude ACP adapter-version check failed; install \
-         @agentclientprotocol/claude-agent-acp@0.102.0 with Node.js 22+ and optional dependencies \
-         enabled"
+        "required binary `claude-agent-acp` not found on PATH\n\
+         \n  \
+         % https://jp.computer/help/claude-agent-acp\n  \
+         $ npm install --global @agentclientprotocol/claude-agent-acp@0.102.0"
+    );
+}
+
+/// A runtime that exists but cannot be started is not reported as missing.
+#[cfg(unix)]
+#[test(tokio::test)]
+async fn unstartable_runtime_reports_its_cause() {
+    let directory = camino_tempfile::tempdir().unwrap();
+    let path = directory.path().join("claude-agent-acp");
+    fs::write(&path, "#!/bin/sh\n").unwrap();
+
+    // Written without the executable bit, so spawning fails with
+    // `PermissionDenied` rather than `NotFound`.
+    let error = read_output(Command::new(&path), Check::AdapterVersion)
+        .await
+        .unwrap_err();
+    assert_matches!(&error, Error::Io { source, .. } if source.kind() == io::ErrorKind::PermissionDenied);
+    assert_eq!(
+        error.to_string(),
+        "Claude ACP adapter-version check failed: Permission denied (os error 13)"
     );
 }
 

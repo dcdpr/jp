@@ -120,7 +120,7 @@ let attachments = apply_attachment_size_policy(
 )?;
 
 // Build the thread (existing code).
-let thread = build_thread(stream, attachments, &cfg.assistant, !tools.is_empty())?;
+let thread = build_thread(stream, attachments, &cfg.assistant)?;
 ```
 
 Running the check after resolution means all attachment content is already in

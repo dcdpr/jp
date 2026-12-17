@@ -199,6 +199,39 @@ fn appending_to_a_replacement_survives_serialization_and_layering() {
     );
 }
 
+/// `+=` onto an unset list still appends when merged onto a lower layer,
+/// regardless of the field's default strategy.
+#[test]
+fn an_append_onto_an_absent_list_keeps_appending_when_layered() {
+    let mut overlay = PartialStdioConfig::default();
+    overlay
+        .assign_strict("arguments+=--verbose".parse().unwrap())
+        .unwrap();
+
+    let mut base = PartialStdioConfig {
+        arguments: Some(vec!["mcp".to_owned()].into()),
+        ..Default::default()
+    };
+    base.merge(&(), overlay).unwrap();
+
+    assert_eq!(
+        base.arguments.as_deref(),
+        Some(&vec!["mcp".to_owned(), "--verbose".to_owned()])
+    );
+}
+
+/// Appending an empty list to an unset list leaves it unset, so merging the
+/// partial does not modify lower layers.
+#[test]
+fn an_empty_append_onto_an_absent_list_sets_nothing() {
+    let mut partial = PartialAppConfig::empty();
+    partial
+        .assign_strict("editor.envs:+=[]".parse().unwrap())
+        .unwrap();
+
+    assert_eq!(partial.editor.envs, None);
+}
+
 #[test]
 fn indexed_assignment_preserves_metadata_but_whole_list_assignment_replaces_it() {
     let mut partial = PartialAppConfig::empty();

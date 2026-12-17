@@ -3,10 +3,14 @@ use jp_config::{
     PartialAppConfig, PartialConfigDelta as _,
     conversation::tool::{PartialToolConfig, RunMode, ToolSource, access::FsRuleConfig},
     model::id::{
-        ModelIdConfig, Name, PartialModelIdConfig, PartialModelIdOrAliasConfig, ProviderId,
+        MissingModelError, ModelIdConfig, Name, PartialModelIdConfig, PartialModelIdOrAliasConfig,
+        ProviderId,
     },
     plugins::command::{CommandPluginConfig, PartialCommandPluginConfig, RunPolicy},
-    types::map::MergeableMap,
+    types::{
+        map::MergeableMap,
+        vec::{MergeableVec, MergedVec, MergedVecStrategy},
+    },
 };
 use serde_json::{Map, Value};
 
@@ -76,21 +80,27 @@ fn server_arguments_partial(arguments: &[&str]) -> jp_config::PartialAppConfig {
     )
 }
 
-/// The same, with the list asking to replace rather than extend.
 fn replacing_server_arguments_partial(arguments: &[&str]) -> jp_config::PartialAppConfig {
-    use jp_config::types::vec::{MergeableVec, MergedVec, MergedVecStrategy};
+    server_arguments_partial_with(arguments, MergedVecStrategy::Replace)
+}
 
+fn appending_server_arguments_partial(arguments: &[&str]) -> jp_config::PartialAppConfig {
+    server_arguments_partial_with(arguments, MergedVecStrategy::Append)
+}
+
+fn server_arguments_partial_with(
+    arguments: &[&str],
+    strategy: MergedVecStrategy,
+) -> jp_config::PartialAppConfig {
     arguments_partial(MergeableVec::Merged(MergedVec {
         value: arguments.iter().map(|a| (*a).to_owned()).collect(),
-        strategy: Some(MergedVecStrategy::Replace),
+        strategy: Some(strategy),
         dedup: None,
         discard_when_merged: false,
     }))
 }
 
-fn arguments_partial(
-    arguments: impl Into<jp_config::types::vec::MergeableVec<String>>,
-) -> jp_config::PartialAppConfig {
+fn arguments_partial(arguments: impl Into<MergeableVec<String>>) -> jp_config::PartialAppConfig {
     use jp_config::providers::mcp::{PartialMcpProviderConfig, PartialStdioConfig};
 
     let mut partial = jp_config::PartialAppConfig::empty();
@@ -109,21 +119,23 @@ fn resolved_arguments(stream: &ConversationStream) -> Vec<String> {
     use jp_config::providers::mcp::McpProviderConfig;
 
     let config = stream.config().expect("the stream resolves");
-    let McpProviderConfig::Stdio(stdio) = &config.providers.mcp["bookworm"];
+    let McpProviderConfig::Stdio(stdio) = &config.providers.mcp["bookworm"] else {
+        panic!("bookworm is a stdio server");
+    };
     stdio.arguments.clone()
 }
 
-/// Clearing a field lets the delta's value land whole.
+/// Unsetting a field clears it before the delta merges.
 ///
-/// `arguments` merges by appending, so the delta's list would otherwise be
-/// added to the one already there.
+/// Because this delta specifies `append`, without the unset it would append to
+/// the existing list instead of replacing it.
 #[test]
 fn an_unset_clears_a_field_before_the_delta_merges() {
     let mut stream = stream_with_server(&["serve", "--verbose"]);
 
     stream.add_config_delta(ApplyDelta::with_unsets(
         delta_timestamp(),
-        server_arguments_partial(&["serve"]),
+        appending_server_arguments_partial(&["serve"]),
         vec!["providers.mcp.bookworm.arguments".to_owned()],
     ));
 
@@ -148,22 +160,18 @@ fn a_replacing_list_needs_no_unset() {
     assert_eq!(resolved_arguments(&stream), ["serve"]);
 }
 
-/// Left to append, the same values grow the list rather than shortening it.
+/// Without an unset, an appending delta extends the existing list instead of
+/// shortening it.
 ///
-/// `arguments` merges through `ordered_vec_with_strategy`, which keeps
-/// duplicates: repetition is meaningful on a command line.
-/// A delta naming the one argument to keep therefore lands next to the one it
-/// meant to drop — the same result the identical value in a config file
-/// produces.
-/// Shortening the list needs the delta to say `replace`, as
-/// `a_replacing_list_needs_no_unset` covers.
+/// Because appended arguments preserve duplicates, a delta containing only
+/// `["serve"]` appends `"serve"` to `["serve", "--verbose"]`.
 #[test]
-fn without_an_unset_a_dropped_argument_appends_instead() {
+fn without_an_unset_an_appending_delta_grows_the_list() {
     let mut stream = stream_with_server(&["serve", "--verbose"]);
 
     stream.add_config_delta(ApplyDelta::new(
         delta_timestamp(),
-        server_arguments_partial(&["serve"]),
+        appending_server_arguments_partial(&["serve"]),
     ));
 
     assert_eq!(resolved_arguments(&stream), ["serve", "--verbose", "serve"]);
@@ -172,6 +180,18 @@ fn without_an_unset_a_dropped_argument_appends_instead() {
         1,
         "the delta is recorded rather than silently dropped"
     );
+}
+
+#[test]
+fn a_plain_argument_list_in_a_delta_replaces_the_list() {
+    let mut stream = stream_with_server(&["serve", "--verbose"]);
+
+    stream.add_config_delta(ApplyDelta::new(
+        delta_timestamp(),
+        server_arguments_partial(&["serve"]),
+    ));
+
+    assert_eq!(resolved_arguments(&stream), ["serve"]);
 }
 
 /// A delta with no values and no clears changes nothing, so it is not recorded.
@@ -541,7 +561,11 @@ fn a_stored_delta_holds_only_the_fields_that_changed() {
                     "tools": {
                         "bash": {
                             "access": {
-                                "fs": [{ "path": "docs", "read": true }]
+                                "fs": {
+                                    "value": [{ "path": "docs", "read": true }],
+                                    "strategy": "append",
+                                    "discard_when_merged": false
+                                }
                             }
                         }
                     }
@@ -859,10 +883,10 @@ fn a_delta_may_introduce_a_model_alias_the_base_config_never_had() {
 
     assert_eq!(
         stream.config().unwrap().assistant.model.id.resolved(),
-        &ModelIdConfig {
+        Ok(&ModelIdConfig {
             provider: ProviderId::Anthropic,
             name: "claude-haiku-4-5".parse().unwrap(),
-        }
+        })
     );
 }
 
@@ -1976,7 +2000,10 @@ fn test_config_fold_reset_discards_accumulated_state() {
     // The base config's contribution is discarded too.
     assert!(config.conversation.title.generate.auto);
     // fresh applies on top of program defaults.
-    assert_eq!(config.assistant.model.id.resolved().name.0, "fresh");
+    assert_eq!(
+        config.assistant.model.id.resolved().unwrap().name.0,
+        "fresh"
+    );
 }
 
 #[test]
@@ -2275,9 +2302,9 @@ fn test_from_parts_survives_a_field_a_newer_jp_added_under_a_tool() {
         .unwrap();
 
     assert_eq!(
-        config.assistant.model.id.resolved().to_string(),
+        config.assistant.model.id.resolved().unwrap().to_string(),
         "anthropic/test",
-        "the model id has no default, so losing the stored config loses the conversation"
+        "the model id comes from the stored config, not a default"
     );
 
     let tool = config.conversation.tools.get("bash").unwrap();
@@ -2299,12 +2326,11 @@ fn test_from_parts_survives_a_field_a_newer_jp_added_under_a_tool() {
 }
 
 #[test]
-fn test_from_parts_repairs_only_what_recovery_had_to_drop() {
+fn test_from_parts_defaults_a_dropped_field_when_the_rest_finalizes() {
     // A tool block this binary cannot read costs the whole `conversation.tools`
     // subtree, because `serde`'s `flatten` hides the offending field's path,
-    // and the required `conversation.tools.'*'.run` goes with it. The
-    // conversation still has to load: on the workspace's value for the field
-    // it lost, and on its own for everything it kept.
+    // and `conversation.tools.'*'.run` goes with it. That field has a default,
+    // so the config finalizes without it and the workspace is not consulted.
     let stream = ConversationStream::new_test();
     let (mut base_config, events) = stream.to_parts().unwrap();
     base_config["conversation"]["tools"]["bash"] = serde_json::json!({
@@ -2314,20 +2340,40 @@ fn test_from_parts_repairs_only_what_recovery_had_to_drop() {
       }
     });
 
-    assert!(
-        ConversationStream::from_parts(
-            base_config.clone(),
-            events.clone(),
-            &PartialAppConfig::empty()
-        )
-        .is_err(),
-        "with nothing to repair from, the hole is fatal"
-    );
-
     let mut fallback = PartialAppConfig::empty();
     fallback.conversation.tools.defaults.run = Some(RunMode::Allow);
+
+    let config = ConversationStream::from_parts(base_config, events, &fallback)
+        .unwrap()
+        .config()
+        .unwrap();
+
+    assert!(
+        config.conversation.tools.get("bash").is_none(),
+        "recovery drops the unreadable tools subtree"
+    );
+    assert_eq!(
+        config.conversation.tools.defaults.run,
+        RunMode::Ask,
+        "the dropped field takes its default, not the workspace value"
+    );
+}
+
+#[test]
+fn test_from_parts_drops_an_unreadable_model_id() {
+    // A model name this binary rejects costs the stored config its model id.
+    // The model is optional, so the conversation loads without one, with
+    // everything else it kept, and the workspace is not consulted.
+    let stream = ConversationStream::new_test();
+    let (mut base_config, events) = stream.to_parts().unwrap();
+    base_config["assistant"]["model"]["id"] = serde_json::json!({
+        "provider": "anthropic",
+        "name": "a name with spaces"
+    });
+
+    let mut fallback = PartialAppConfig::empty();
     fallback.assistant.model.id = PartialModelIdConfig {
-        provider: Some(ProviderId::Anthropic),
+        provider: Some(ProviderId::Openai),
         name: Some(Name("from-the-workspace".to_owned())),
     }
     .into();
@@ -2337,15 +2383,10 @@ fn test_from_parts_repairs_only_what_recovery_had_to_drop() {
         .config()
         .unwrap();
 
-    assert_eq!(
-        config.conversation.tools.defaults.run,
-        RunMode::Allow,
-        "the field recovery removed takes the workspace value"
-    );
-    assert_eq!(
-        config.assistant.model.id.resolved().to_string(),
-        "anthropic/test",
-        "a field the stored config still holds outranks the workspace"
+    assert_eq!(config.assistant.model.id.resolved(), Err(MissingModelError));
+    assert!(
+        !config.conversation.title.generate.auto,
+        "the fields the stored config kept are its own"
     );
 }
 
@@ -2406,7 +2447,10 @@ fn test_from_legacy_events_reads_base_config_nested_under_delta() {
         .expect("first event is a config delta");
 
     let config = stream.config().expect("config resolves");
-    assert_eq!(config.assistant.model.id.to_string(), "anthropic/nested");
+    assert_eq!(
+        config.assistant.model.id.resolved().unwrap().to_string(),
+        "anthropic/nested"
+    );
     assert!(!config.style.code.color);
 }
 
@@ -2432,7 +2476,10 @@ fn test_from_legacy_events_reads_base_config_inline_alongside_type() {
         .expect("first event is a config delta");
 
     let config = stream.config().expect("config resolves");
-    assert_eq!(config.assistant.model.id.to_string(), "anthropic/inline");
+    assert_eq!(
+        config.assistant.model.id.resolved().unwrap().to_string(),
+        "anthropic/inline"
+    );
     assert!(!config.style.code.color);
 }
 
@@ -2461,7 +2508,7 @@ fn test_from_legacy_events_reads_base_config_inline_without_timestamp() {
 
     let config = stream.config().expect("config resolves");
     assert_eq!(
-        config.assistant.model.id.to_string(),
+        config.assistant.model.id.resolved().unwrap().to_string(),
         "anthropic/no-timestamp"
     );
     assert!(!config.style.code.color);

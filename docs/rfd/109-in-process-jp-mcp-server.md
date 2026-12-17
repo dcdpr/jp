@@ -4,7 +4,7 @@
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-09-12
-- **Extended by**: [RFD 115]
+- **Extended by**: [RFD 115], [RFD 149], [RFD 143]
 - **Summary**: Moves tool execution into an in-process JP MCP Server called over
   loopback Streamable HTTP by JP and external clients.
 
@@ -471,4 +471,6 @@ Acceptance tests cover both MCP callers through the same server handlers across
 [RFD 065]: 065-typed-resource-model-for-attachments.md
 [RFD 111]: 111-transitional-jp-protocol-bridge-for-mcp-tools.md
 [RFD 115]: 115-bounded-tool-output.md
+[RFD 143]: 143-content-blocks-in-the-conversation-stream.md
+[RFD 149]: 149-shared-content-model.md
 [Streamable HTTP]: https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http

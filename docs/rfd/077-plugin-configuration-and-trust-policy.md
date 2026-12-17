@@ -245,12 +245,12 @@ approve <path>`:
 {
   "approved": {
     "webui": {
-      "path": "/Users/jean/.cargo/bin/jp-webui",
+      "path": "/Users/bartsimpson/.cargo/bin/jp-webui",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb924...",
       "approved_at": "2026-09-28T10:12:00Z"
     },
     "serve-web": {
-      "path": "/Users/jean/.local/share/jp/plugins/command/jp-serve-web",
+      "path": "/Users/bartsimpson/.local/share/jp/plugins/command/jp-serve-web",
       "sha256": "6dd441c580ac95298db851b59d88bed95686241f38e63619e7a314e6bbb0c67a",
       "approved_at": "2026-09-28T09:40:00Z",
       "installed": true
@@ -291,7 +291,7 @@ highlighted in bold red:
 ```txt
   → jp serve web is claimed by the third-party plugin `webui`, which replaces
     the official one.
-    /Users/jean/.cargo/bin/jp-webui
+    /Users/bartsimpson/.cargo/bin/jp-webui
 Run it? [y/Y/N]
 ```
 

@@ -17,7 +17,7 @@ impl rpc::Request for Ping {
 
 #[test]
 fn adapter_launcher_uses_the_platform_entry_point() {
-    let command = command(None);
+    let command = launcher(None);
     #[cfg(windows)]
     {
         assert_eq!(command.as_std().get_program(), "cmd.exe");
@@ -31,10 +31,29 @@ fn adapter_launcher_uses_the_platform_entry_point() {
     assert_eq!(command.as_std().get_program(), "claude-agent-acp");
 }
 
+/// `cmd.exe` starts even when the shim is missing, so installation is checked
+/// by looking up [`SHIM`] on `PATH`.
+#[cfg(windows)]
+#[test]
+fn shim_on_path_finds_shim_in_listed_directories() {
+    let with_shim = camino_tempfile::tempdir().unwrap();
+    std::fs::write(with_shim.path().join(SHIM), "").unwrap();
+    let without_shim = camino_tempfile::tempdir().unwrap();
+
+    let path = |directories: &[&Utf8Path]| env::join_paths(directories).unwrap();
+
+    assert!(shim_on_path(Some(&path(&[
+        without_shim.path(),
+        with_shim.path()
+    ]))));
+    assert!(!shim_on_path(Some(&path(&[without_shim.path()]))));
+    assert!(!shim_on_path(None));
+}
+
 #[test]
 fn named_login_sets_both_configuration_and_credential_locations() {
-    let first = command(Some(Utf8Path::new("/accounts/sub")));
-    let second = command(Some(Utf8Path::new("/accounts/sub2")));
+    let first = launcher(Some(Utf8Path::new("/accounts/sub")));
+    let second = launcher(Some(Utf8Path::new("/accounts/sub2")));
     assert_eq!(
         first
             .as_std()
@@ -69,7 +88,7 @@ fn named_login_sets_both_configuration_and_credential_locations() {
 
 #[test]
 fn unnamed_login_preserves_inherited_configuration_and_credential_locations() {
-    let command = command(None);
+    let command = launcher(None);
     assert_eq!(
         command
             .as_std()

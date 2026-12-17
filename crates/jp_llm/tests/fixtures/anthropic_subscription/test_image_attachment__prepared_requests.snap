@@ -1,0 +1,43 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "",
+    "history": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "document",
+            "source": {
+              "type": "content",
+              "content": [
+                {
+                  "type": "image",
+                  "source": {
+                    "type": "base64",
+                    "data": "<4452 base64 characters>",
+                    "media_type": "image/jpeg"
+                  }
+                }
+              ]
+            },
+            "title": "banana.jpg"
+          }
+        ]
+      }
+    ],
+    "prompt": [
+      "What fruit is in this image? Answer with just the fruit name, nothing else."
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": null,
+    "schema": null
+  }
+]

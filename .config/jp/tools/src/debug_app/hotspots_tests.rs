@@ -36,8 +36,8 @@ fn a_reported_load_address_is_used_rather_than_recovered() {
 /// A machine whose layout matches the paths the fixtures use.
 fn shortenings() -> Vec<Shortening> {
     shortenings_from(
-        Utf8Path::new("/Users/jean/Projects/jp"),
-        Some("/Users/jean"),
+        Utf8Path::new("/Users/bartsimpson/Projects/jp"),
+        Some("/Users/bartsimpson"),
         None,
         None,
     )
@@ -74,7 +74,8 @@ fn named(samples: u64, function: &str, line: u32) -> Hotspot {
         fmt: None,
         function: Some(function.to_owned()),
         file: Some(
-            "/Users/jean/Projects/jp/apps/macos/Sources/ConversationHistoryView.swift".to_owned(),
+            "/Users/bartsimpson/Projects/jp/apps/macos/Sources/ConversationHistoryView.swift"
+                .to_owned(),
         ),
         line: Some(line),
     }

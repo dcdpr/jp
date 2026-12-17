@@ -20,7 +20,11 @@ use crate::{
     BoxedError,
     internal::merge::map_with_strategy,
     strip::strip_unknown_fields,
-    types::{map::MergeableMap, vec::MergeableVec},
+    types::{
+        duration::DurationUnit,
+        map::MergeableMap,
+        vec::{MergeableVec, MergedVec, MergedVecStrategy},
+    },
 };
 
 /// The result of assigning a key-value pair to a configuration.
@@ -981,6 +985,33 @@ impl KvAssignment {
         self.try_number_or_from_str().map(Some)
     }
 
+    /// Try to parse the value as a whole number of `unit`, from an integer or a
+    /// duration string such as `"24h"`.
+    ///
+    /// A JSON `null` produces `None`.
+    pub(crate) fn try_some_duration<T>(
+        self,
+        unit: DurationUnit,
+    ) -> Result<Option<T>, KvAssignmentError>
+    where
+        T: TryFrom<u64>,
+    {
+        if self.is_json_null() {
+            return Ok(None);
+        }
+
+        let Self { key, value, .. } = self;
+        let text = match value {
+            KvValue::Json(Value::Number(n)) => n.to_string(),
+            KvValue::Json(Value::String(s)) | KvValue::String(s) => s,
+            KvValue::Json(_) => return type_error(&key, &value, &["number", "string"]),
+        };
+
+        unit.parse(&text)
+            .map(Some)
+            .or_else(|err| assignment_error(&key, Value::String(text), err.into()))
+    }
+
     /// Try to parse the value as a string.
     pub(crate) fn try_string(self) -> Result<String, KvAssignmentError> {
         let Self { key, value, .. } = self;
@@ -1324,6 +1355,8 @@ impl KvAssignment {
     /// from an enclosing JSON object merges into the existing list via `merge`.
     /// Appends (`+=`, `:+=`) and indexed edits modify the elements while
     /// preserving the existing wrapper's merge strategy.
+    /// Appending to an unset list records `strategy = "append"`, so it appends
+    /// to the list in lower layers when merged.
     ///
     /// A key of the `{ value, strategy }` object that the wrapper has no field
     /// for is recorded in `unknown`.
@@ -1351,17 +1384,28 @@ impl KvAssignment {
             && let KvValue::Json(value @ Value::Object(_)) = self.value.clone()
         {
             record_unknown_keys::<MergeableVec<T>>(&self.key, &value, unknown);
-            let next = serde_json::from_value(value).map_err(|error| kv_error(&self.key, error))?;
+            return self.assign_merged_vec(vec, value, merge);
+        }
 
-            *vec = if !self.replaces_collection()
-                && let Some(prev) = vec.as_ref()
-            {
-                merge(prev.clone(), next, &()).or_else(|error| {
-                    assignment_error(&self.key, self.value.clone().into_value(), error.into())
-                })?
-            } else {
-                Some(next)
-            };
+        // Appending to an unset list records `strategy = "append"` so it
+        // appends to lower layers when merged, rather than falling back to the
+        // field's default strategy.
+        // Appending an empty list leaves the field unset: an empty list with
+        // `strategy = "append"` would still run an appending merge and
+        // deduplicate lower layers.
+        if self.is_merge() && self.key.is_empty() && vec.is_none() {
+            let mut elements = Vec::new();
+            self.try_vec(&mut elements, parser)?;
+            if elements.is_empty() {
+                return Ok(());
+            }
+
+            *vec = Some(MergeableVec::Merged(MergedVec {
+                value: elements,
+                strategy: Some(MergedVecStrategy::Append),
+                dedup: None,
+                discard_when_merged: false,
+            }));
             return Ok(());
         }
 
@@ -1373,6 +1417,34 @@ impl KvAssignment {
         let mut elements = Vec::new();
         self.try_vec(&mut elements, parser)?;
         *vec = Some(elements.into());
+
+        Ok(())
+    }
+
+    /// Assign a `{ value, strategy }` object to a [`MergeableVec`] field.
+    ///
+    /// `:=` written directly on the field's key replaces the list; any other
+    /// assignment merges the object into the existing list via `merge`.
+    fn assign_merged_vec<T>(
+        self,
+        vec: &mut Option<MergeableVec<T>>,
+        object: Value,
+        merge: impl Fn(MergeableVec<T>, MergeableVec<T>, &()) -> MergeResult<MergeableVec<T>>,
+    ) -> Result<(), KvAssignmentError>
+    where
+        T: Clone + DeserializeOwned,
+    {
+        let next = serde_json::from_value(object).map_err(|error| kv_error(&self.key, error))?;
+
+        *vec = if !self.replaces_collection()
+            && let Some(prev) = vec.as_ref()
+        {
+            merge(prev.clone(), next, &()).or_else(|error| {
+                assignment_error(&self.key, self.value.clone().into_value(), error.into())
+            })?
+        } else {
+            Some(next)
+        };
 
         Ok(())
     }
@@ -1540,7 +1612,7 @@ where
 }
 
 /// Create a [`KvAssignmentError`] error from a boxed error.
-fn assignment_error<T>(
+pub(crate) fn assignment_error<T>(
     key: &KvKey,
     value: Value,
     error: BoxedError,

@@ -165,6 +165,57 @@ fn create_request_does_not_think_when_unconfigured_or_off() {
     ));
 }
 
+/// Serializes the `keep_alive` field sent to Ollama for the given config delta.
+fn request_keep_alive(delta: &Value) -> Value {
+    let delta: jp_config::PartialAppConfig = serde_json::from_value(delta.clone()).unwrap();
+
+    let mut query = reasoning_query(None);
+    query.thread.events.add_config_delta(delta);
+
+    let details = ModelDetails::empty((PROVIDER, "llama3:latest").try_into().unwrap());
+    let (request, _) = create_request(&details, query).unwrap();
+
+    serde_json::to_value(request).unwrap()["keep_alive"].clone()
+}
+
+fn provider_keep_alive(value: &Value) -> Value {
+    request_keep_alive(
+        &json!({ "providers": { "llm": { "ollama": { "keep_alive_secs": value } } } }),
+    )
+}
+
+#[test]
+fn keep_alive_secs_is_sent_in_seconds() {
+    assert_eq!(provider_keep_alive(&json!("24h")), json!("86400s"));
+    assert_eq!(provider_keep_alive(&json!(30)), json!("30s"));
+}
+
+#[test]
+fn keep_alive_secs_keeps_the_model_loaded_forever_or_unloads_it() {
+    assert_eq!(provider_keep_alive(&json!("forever")), json!(-1));
+    assert_eq!(provider_keep_alive(&json!("unload")), json!(0));
+    assert_eq!(provider_keep_alive(&json!(0)), json!(0));
+}
+
+#[test]
+fn keep_alive_is_omitted_when_unset() {
+    assert_eq!(request_keep_alive(&json!({})), Value::Null);
+}
+
+/// Keep-alive is a provider setting, so a model parameter by that name is an
+/// unrecognized parameter like any other, and Ollama receives nothing.
+#[test]
+fn a_keep_alive_model_parameter_is_ignored() {
+    let parameter = |name: &str| {
+        request_keep_alive(&json!({
+            "assistant": { "model": { "parameters": { name: "24h" } } }
+        }))
+    };
+
+    assert_eq!(parameter("keep_alive"), Value::Null);
+    assert_eq!(parameter("keep_alive_secs"), Value::Null);
+}
+
 /// Ollama reports the trained context length per model, so it is used rather
 /// than left unknown.
 /// A model advertising `thinking` keeps its reasoning support unknown, since no

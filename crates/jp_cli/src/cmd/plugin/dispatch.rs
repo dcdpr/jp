@@ -19,10 +19,9 @@ use std::{
 };
 
 use camino::{Utf8Path, Utf8PathBuf};
-use camino_tempfile::NamedUtf8TempFile;
 use chrono::{DateTime, TimeDelta, Utc};
 use jp_config::{
-    AppConfig, ToPartial as _,
+    AppConfig, PartialAppConfig,
     interrupt::{StreamingInterruptAction, ToolInterruptAction},
     plugins::PluginsConfig,
     unknown::UnknownField,
@@ -81,12 +80,9 @@ use crate::{
         },
         last_request_id, resolve_new_title, turn_answer, turn_structured_data,
     },
-    config_pipeline::{
-        ConfigPipeline, build_partial_over, check_unknown_fields, config_search_roots,
-        load_base_partial,
-    },
+    config_pipeline::{ConfigPipeline, config_search_roots, load_base_partial},
     ctx::McpServerScope,
-    editor::{draft_query_text, draft_revision, report_editor_failure},
+    editor::{draft_query_text, draft_revision, report_editor_failure, write_draft_file},
     output::background_notice_sink,
 };
 
@@ -154,6 +150,10 @@ impl Composer {
 
         let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
         let mut writer = self.printer.prompt_writer();
+        #[expect(
+            clippy::disallowed_types,
+            reason = "T-21aem2e: not yet opened through jp_inquire"
+        )]
         let mut prompt = inquire::MultiSelect::new(&request.message, labels);
         if let Some(help) = &request.help {
             prompt = prompt.with_help_message(help);
@@ -173,6 +173,10 @@ impl Composer {
         match &request.mode {
             ComposeMode::Line { default } => {
                 let mut writer = self.printer.prompt_writer();
+                #[expect(
+                    clippy::disallowed_types,
+                    reason = "T-21aem2e: not yet opened through jp_inquire"
+                )]
                 let mut prompt = inquire::Text::new(&request.message);
                 if let Some(default) = default {
                     prompt = prompt.with_initial_value(default);
@@ -200,6 +204,10 @@ impl Composer {
                     .unwrap_or(0);
 
                 let mut writer = self.printer.prompt_writer();
+                #[expect(
+                    clippy::disallowed_types,
+                    reason = "T-21aem2e: not yet opened through jp_inquire"
+                )]
                 let mut prompt =
                     inquire::Select::new(&request.message, labels).with_starting_cursor(start);
                 if let Some(help) = &request.help {
@@ -268,7 +276,7 @@ impl Composer {
 
             match outcome {
                 Ok(ReplyOutcome::Submit(text)) => return Some(text),
-                Ok(ReplyOutcome::Cancelled) => return None,
+                Ok(ReplyOutcome::Cancelled | ReplyOutcome::Back { .. }) => return None,
                 Ok(ReplyOutcome::OpenEditor { current_text }) => {
                     // Whatever was typed before `Ctrl+X` seeds the editor, and
                     // whatever comes back seeds the widget again.
@@ -359,27 +367,9 @@ fn config_value(config: &AppConfig) -> Result<Value, String> {
         .map_err(|e| format!("failed to serialize config: {e}"))
 }
 
-/// Name on stderr the configuration keys a read on a plugin's behalf ignored,
-/// or refuse the read when `config.unknown_fields` rejects one.
-///
-/// A key is named once per run: the run named the keys of its own configuration
-/// when it started, and a host that stays up reads the configuration again for
-/// every request.
-fn notify_unknown_fields(
-    ctx: &Ctx,
-    checked: crate::Result<Vec<UnknownField>>,
-) -> Result<(), String> {
-    let fields = checked.map_err(|error| error_chain(&error))?;
-    ctx.unknown_field_notices.notify(&ctx.printer, &fields);
-
-    Ok(())
-}
-
 /// Read the configuration again, the way this run read it at startup.
 ///
-/// The files layer (every config file and its `extends` chain, plus the
-/// environment) is read from disk, and `overrides` is the invocation's `--cfg`
-/// list.
+/// `overrides` is the invocation's `--cfg` list.
 /// No conversation layer: a plugin run has no conversation to take one from.
 ///
 /// Returns the configuration, and the keys it ignored that the user is to be
@@ -391,8 +381,37 @@ fn reload_config(
     fs: Option<&FsStorageBackend>,
     cwd: &Utf8Path,
 ) -> Result<(Value, Vec<UnknownField>), String> {
+    let (config, unknown) = resolve_request_config(overrides, workspace, fs, cwd, None)?;
+
+    Ok((config_value(&config)?, unknown))
+}
+
+/// A conversation's own configuration layer, and the paths it explicitly
+/// clears.
+type ConversationLayer = (PartialAppConfig, Vec<String>);
+
+/// Resolve a configuration through the config pipeline, as a `jp` run does.
+///
+/// The files layer (every config file and its `extends` chain, plus the
+/// environment) is read from disk, `conversation` is layered over it when
+/// given, and `overrides` is applied on top.
+/// A reset point in `overrides` discards the conversation's layer, as it does
+/// for a `jp` run.
+///
+/// The configuration's keys are held to `config.unknown_fields` as this run
+/// reads it: a conversation's stored copy of that section is not consulted.
+/// Returns the configuration, and the keys it ignored that the user is to be
+/// notified about.
+/// A key that `config.unknown_fields` rejects fails the read.
+fn resolve_request_config(
+    overrides: &[KeyValueOrPath],
+    workspace: &Workspace,
+    fs: Option<&FsStorageBackend>,
+    cwd: &Utf8Path,
+    conversation: Option<ConversationLayer>,
+) -> Result<(AppConfig, Vec<UnknownField>), String> {
     let pipeline = ConfigPipeline::new(overrides, Some(workspace), fs, |unknown| {
-        load_base_partial(fs, cwd.to_owned(), unknown)
+        load_base_partial(fs, cwd, unknown)
     })
     .map_err(|error| {
         format!(
@@ -405,7 +424,12 @@ fn reload_config(
         .check_unknown_fields()
         .map_err(|error| error_chain(&error))?;
 
-    let mut partial = pipeline.partial_without_conversation().map_err(|error| {
+    let conversation = conversation.filter(|_| pipeline.config_reset().is_none());
+    let mut partial = match conversation {
+        Some((config, unsets)) => pipeline.partial_with_conversation(config, &unsets),
+        None => pipeline.partial_without_conversation(),
+    }
+    .map_err(|error| {
         format!(
             "failed to apply the configuration arguments: {}",
             error_chain(&error)
@@ -423,7 +447,15 @@ fn reload_config(
         )
     })?;
 
-    Ok((config_value(&config)?, unknown))
+    Ok((config, unknown))
+}
+
+/// Parse `--cfg` arguments supplied by a plugin request.
+fn parse_cfg(cfg: &[String]) -> Result<Vec<KeyValueOrPath>, String> {
+    cfg.iter()
+        .map(|arg| arg.parse::<KeyValueOrPath>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("invalid configuration argument: {error}"))
 }
 
 /// Run a plugin binary, handling the full protocol lifecycle.
@@ -933,7 +965,7 @@ async fn message_loop(
             // context, which `handle_request` is not given.
             PluginToHost::ReadConfig(request) if request.reload => {
                 let reloaded = reload_config(
-                    &crate::effective_cfg_overrides(&ctx.term.args),
+                    &ctx.term.args.config,
                     &ctx.workspace,
                     ctx.fs_backend.as_deref(),
                     ctx.exec.config_cwd(),
@@ -1134,7 +1166,7 @@ async fn run_query(
 
     debug!(
         conversation = %lock.id(),
-        model = %config.assistant.model.id.resolved(),
+        model = ?config.assistant.model.id.resolved().ok().map(ToString::to_string),
         "Running a delegated query.",
     );
 
@@ -1384,96 +1416,50 @@ fn completed(
     }
 }
 
-/// The configuration an existing conversation's next turn runs under.
-///
-/// The conversation's own configuration with any named `cfg` layered over it.
-/// With nothing named, this is what the stream already resolves to.
-///
-/// The base layer is the one frozen when the conversation was created, so edits
-/// to config files since then are not picked up.
-/// Layering stored deltas over freshly read files needs the config pipeline,
-/// which belongs with the caller that owns startup.
+/// Resolve the configuration for an existing conversation's next turn by
+/// layering the conversation's config over freshly read config files and
+/// applying `cfg` on top, matching `jp query`.
 fn conversation_config(
     ctx: &Ctx,
     lock: &ConversationLock,
     cfg: &[String],
 ) -> Result<AppConfig, String> {
-    let stored = lock
-        .events()
+    let events = lock.events();
+    let layer = events
         .config()
+        .and_then(|config| Ok((config.to_partial(), events.config_unsets()?)))
         .map_err(|error| format!("the conversation's config is invalid: {error}"))?;
 
-    if cfg.is_empty() {
-        return Ok(stored);
-    }
-
-    let args = cfg
-        .iter()
-        .map(|arg| arg.parse::<KeyValueOrPath>())
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("invalid configuration argument: {error}"))?;
-
-    // `[config]` says how this run reads its own configuration. The copy the
-    // conversation stored described the run that created it.
-    let mut base = stored.to_partial();
-    base.config = ctx.config().config.to_partial();
-
-    let mut unknown = Vec::new();
-    let partial = build_partial_over(
-        base,
-        &args,
-        Some(&ctx.workspace),
+    let (config, unknown) = resolve_request_config(
+        &parse_cfg(cfg)?,
+        &ctx.workspace,
         ctx.fs_backend.as_deref(),
-        &mut unknown,
-    )
-    .map_err(|error| error.to_string())?;
+        ctx.exec.config_cwd(),
+        Some(layer),
+    )?;
 
-    notify_unknown_fields(ctx, check_unknown_fields(&partial, unknown))?;
+    ctx.unknown_field_notices.notify(&ctx.printer, &unknown);
 
-    jp_config::util::build(partial)
-        .map_err(|error| format!("the resolved configuration is invalid: {error}"))
+    Ok(config)
 }
 
 /// The configuration a conversation created by a query starts from.
 ///
-/// The files layer, every config file and its `extends` chain plus the
-/// environment, read fresh, with the named configurations on top.
+/// The files layer read fresh, with the named configurations on top.
 /// A host that stays up for hours should start a conversation from the
 /// configuration as it is now, not as it was when the process booted.
 fn new_conversation_config(ctx: &Ctx, cfg: &[String]) -> Result<Arc<AppConfig>, String> {
-    let mut unknown = Vec::new();
-    let base = load_base_partial(
+    let (config, unknown) = resolve_request_config(
+        &parse_cfg(cfg)?,
+        &ctx.workspace,
         ctx.fs_backend.as_deref(),
-        ctx.exec.config_cwd().to_owned(),
-        &mut unknown,
-    )
-    .map_err(|error| {
-        format!(
-            "failed to read the workspace configuration: {}",
-            error_chain(&error)
-        )
-    })?;
+        ctx.exec.config_cwd(),
+        None,
+    )?;
 
-    let args = cfg
-        .iter()
-        .map(|arg| arg.parse::<KeyValueOrPath>())
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("invalid configuration argument: {error}"))?;
+    ctx.unknown_field_notices.notify(&ctx.printer, &unknown);
 
-    let partial = build_partial_over(
-        base,
-        &args,
-        Some(&ctx.workspace),
-        ctx.fs_backend.as_deref(),
-        &mut unknown,
-    )
-    .map_err(|error| error.to_string())?;
-
-    notify_unknown_fields(ctx, check_unknown_fields(&partial, unknown))?;
-
-    jp_config::util::build(partial)
-        .map(Arc::new)
-        .map_err(|error| format!("the resolved configuration is invalid: {error}"))
+    Ok(Arc::new(config))
 }
 
 /// Collect what the turn needs, which is the only part that needs the context.
@@ -2417,26 +2403,6 @@ fn read_draft_file(path: &Utf8Path) -> Result<Option<String>, String> {
     }
 }
 
-/// Replace the stored draft, leaving the old text in place if the write fails.
-///
-/// The content goes to a temporary file beside the target and is renamed over
-/// it, so a write that runs out of disk partway cannot leave a truncated draft:
-/// the text is either replaced or untouched.
-fn write_draft_file(path: &Utf8Path, content: &str) -> Result<(), String> {
-    let dir = path.parent().unwrap_or_else(|| Utf8Path::new("."));
-
-    let mut tmp = NamedUtf8TempFile::new_in(dir)
-        .map_err(|error| format!("failed to open a temporary draft file: {error}"))?;
-
-    tmp.write_all(content.as_bytes())
-        .map_err(|error| format!("failed to write the draft: {error}"))?;
-
-    tmp.persist(path)
-        .map_err(|error| format!("failed to replace the draft: {error}"))?;
-
-    Ok(())
-}
-
 /// Read a conversation's query draft.
 ///
 /// An absent draft is not an error: most conversations do not have one, and the
@@ -2569,8 +2535,8 @@ fn handle_write_draft(
         return failed(format!("failed to create the draft directory: {error}"));
     }
 
-    if let Err(message) = write_draft_file(&path, &req.content) {
-        return failed(message);
+    if let Err(error) = write_draft_file(&path, &req.content) {
+        return failed(format!("failed to write the draft: {error}"));
     }
 
     HostToPlugin::Draft(DraftResponse {

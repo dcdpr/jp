@@ -10,25 +10,25 @@
 /// reader sees is paragraph spacing, which is not in the text.
 enum Transcripts {
     static let readingList = """
-        Jean
+        Bart
         What is on the reading list?
         Assistant
         Three books and a paper.
         """
 
     static let configPipeline = """
-        Jean
+        Bart
         How does the config pipeline layer?
         Assistant
         Later layers win, field by field.
         """
 
     static let releaseNotes = """
-        Jean
+        Bart
         Draft the release notes.
         Assistant
         Drafted, with one open question.
-        Jean
+        Bart
         Answer it yourself.
         Assistant
         Answered.

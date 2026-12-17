@@ -5,18 +5,32 @@
 //! has an empty last line after it.
 //! Columns count Unicode code points from 1.
 //!
-//! A [`Range`] is the part of a file a comment is about, and [`Text`] reads it
-//! out of one version of the file.
-//! [`LineMap`] carries a range from one version to another through a line diff:
-//! the range moves with its lines when every line it covers is unchanged, line
-//! endings included, and still adjacent; otherwise it does not carry at all.
+//! A [`Range`] identifies the portion of a file a comment targets, and [`Text`]
+//! extracts it from one version of the file.
+//! Every diff in this module compares lines via [`comparison_key`]: on a table
+//! row (a line whose trimmed content starts and ends with `|`), runs of
+//! whitespace between words collapse to a single space, so re-padding a
+//! Markdown table's columns does not mark unchanged rows as modified.
+//! Every other line, along with a row's leading and trailing whitespace, is
+//! compared verbatim so spacing edits in code remain visible.
+//!
+//! [`LineMap`] projects a range from one version to another across a line diff:
+//! the range moves with its lines when every covered line is unchanged
+//! (ignoring line-ending conversions) and contiguous; otherwise it does not
+//! project.
+//! A column on a table row whose internal spacing changed maps to the same
+//! character of the same word ([`carry_column`]).
+//! A range that does not project still has a [`LineMap::successor`]: the lines
+//! the diff places where the original lines stood.
 //! Nothing here matches text fuzzily.
 
-use std::{fmt, ops, str::FromStr};
+use std::{borrow::Cow, fmt, ops, str::FromStr};
 
 use md_html::{LineColumn, Lines};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-use similar::{Algorithm, DiffOp, TextDiff, capture_diff_slices};
+use similar::{
+    Algorithm, DiffOp, TextDiff, capture_diff_slices, group_diff_ops, udiff::UnifiedDiffHunk,
+};
 
 /// The diff algorithm behind both [`LineMap`] and [`hunks`].
 const ALGORITHM: Algorithm = Algorithm::Myers;
@@ -238,6 +252,14 @@ impl<'a> Text<'a> {
         self.text.get(self.bytes(range)?)
     }
 
+    /// Return the byte offset where 1-based `line` starts, or `self.text.len()`
+    /// if `line` is past the end of the text.
+    pub fn line_start(&self, line: usize) -> usize {
+        self.lines
+            .line_range(line)
+            .map_or(self.text.len(), |range| range.start)
+    }
+
     /// The span covering `bytes`, UTF-8 byte offsets with the end exclusive.
     ///
     /// `None` when an offset lies outside the text or inside a character, or
@@ -311,18 +333,126 @@ fn occurrences(haystack: &str, needle: &str) -> Vec<usize> {
     found
 }
 
-/// How the lines of one version of a file map onto another's.
-pub struct LineMap {
-    ops: Vec<DiffOp>,
+/// Return the normalized key used to compare `line` in line diffs.
+///
+/// For a Markdown table row (whose trimmed body starts and ends with `|`),
+/// collapses runs of whitespace between words to a single space while
+/// preserving leading indentation, trailing whitespace, and the line ending.
+/// Returns all other lines unchanged.
+///
+/// Only table rows are normalized because Markdown formatters re-pad every row
+/// when a column width changes, whereas spacing changes elsewhere (especially
+/// in code) are meaningful edits.
+/// Trailing whitespace is preserved because two trailing spaces encode a
+/// Markdown hard line break.
+fn comparison_key(line: &str) -> Cow<'_, str> {
+    let (body, ending) = split_ending(line);
+    let start = body.len() - body.trim_start().len();
+    let end = body.trim_end().len();
+    if start >= end {
+        return Cow::Borrowed(line);
+    }
+    let middle = &body[start..end];
+    let row = middle.len() >= 2 && middle.starts_with('|') && middle.ends_with('|');
+    let spaced = middle.contains("  ") || middle.contains(|c: char| c.is_whitespace() && c != ' ');
+    if !row || !spaced {
+        return Cow::Borrowed(line);
+    }
+
+    let mut out = String::with_capacity(line.len());
+    out.push_str(&body[..start]);
+    for (index, word) in middle.split_whitespace().enumerate() {
+        if index > 0 {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out.push_str(&body[end..]);
+    out.push_str(ending);
+
+    Cow::Owned(out)
 }
 
-impl LineMap {
+/// Split `line` into its body and trailing line ending (`""` if none).
+fn split_ending(line: &str) -> (&str, &str) {
+    let body = line
+        .strip_suffix("\r\n")
+        .or_else(|| line.strip_suffix('\n'))
+        .or_else(|| line.strip_suffix('\r'))
+        .unwrap_or(line);
+
+    line.split_at(body.len())
+}
+
+fn comparison_keys<'a>(lines: &[&'a str]) -> Vec<Cow<'a, str>> {
+    lines.iter().map(|line| comparison_key(line)).collect()
+}
+
+/// Compute the line diff operations from `old` to `new`, comparing lines by
+/// [`comparison_key`].
+fn line_ops(old: &[&str], new: &[&str]) -> Vec<DiffOp> {
+    capture_diff_slices(ALGORITHM, &comparison_keys(old), &comparison_keys(new))
+}
+
+/// Map 1-based `column` from `old` to the corresponding 1-based column in `new`
+/// for two lines that compare equal under [`comparison_key`].
+///
+/// A column inside a word maps to the same character of that word; a column
+/// inside a whitespace run maps to the same offset within the corresponding
+/// run, clamped to the start of the following word.
+fn carry_column(old: &str, new: &str, column: usize) -> usize {
+    if old == new {
+        return column;
+    }
+    // Columns count code points from 1.
+    let target = column.saturating_sub(1);
+    let (mut before_old, mut before_new) = (0, 0);
+    for (old_run, new_run) in runs(old).into_iter().zip(runs(new)) {
+        if target < before_old + old_run {
+            return before_new + (target - before_old).min(new_run) + 1;
+        }
+        before_old += old_run;
+        before_new += new_run;
+    }
+
+    before_new + (target - before_old) + 1
+}
+
+/// Return the code-point counts of alternating whitespace and non-whitespace
+/// runs in `line`.
+fn runs(line: &str) -> Vec<usize> {
+    let mut runs: Vec<usize> = vec![];
+    let mut last = None;
+    for c in line.chars() {
+        let space = c.is_whitespace();
+        match runs.last_mut() {
+            Some(count) if last == Some(space) => *count += 1,
+            _ => runs.push(1),
+        }
+        last = Some(space);
+    }
+
+    runs
+}
+
+/// How the lines of one version of a file map onto another's.
+pub struct LineMap<'a> {
+    ops: Vec<DiffOp>,
+    old: Vec<&'a str>,
+    new: Vec<&'a str>,
+}
+
+impl<'a> LineMap<'a> {
     /// Diff `old` against `new` by line, without their line endings: a file
     /// converted between `\r\n` and `\n` keeps every line, and the columns a
     /// range counts within one.
-    pub fn new(old: &Text<'_>, new: &Text<'_>) -> Self {
+    pub fn new(old: &Text<'a>, new: &Text<'a>) -> Self {
+        let (old, new) = (old.contents(), new.contents());
+
         Self {
-            ops: capture_diff_slices(ALGORITHM, &old.contents(), &new.contents()),
+            ops: line_ops(&old, &new),
+            old,
+            new,
         }
     }
 
@@ -330,11 +460,98 @@ impl LineMap {
     ///
     /// `None` when a line the range covers changed, or when the lines it covers
     /// are no longer adjacent.
+    /// A line whose only change is its spacing between words is unchanged, and
+    /// a column on it carries to the same text.
     pub fn project(&self, range: Range) -> Option<Range> {
         let (first, last) = range.covered();
         let to = self.ops.iter().find_map(|op| kept(op, first, last))?;
+        let moved = range.moved(first, to);
 
-        Some(range.moved(first, to))
+        let (
+            Range::Span {
+                start: from,
+                end: until,
+            },
+            Range::Span { start, end },
+        ) = (range, moved)
+        else {
+            return Some(moved);
+        };
+
+        Some(Range::Span {
+            start: self.carried(from, start, last)?,
+            end: self.carried(until, end, last)?,
+        })
+    }
+
+    /// Map `from` (a position in the old version) to `moved` (its shifted line
+    /// in the new version) with its column adjusted for inter-word whitespace
+    /// changes.
+    ///
+    /// If `from.line > last` (a span endpoint at column 1 of the line following
+    /// the last covered line), the column is unchanged.
+    fn carried(&self, from: LineColumn, moved: LineColumn, last: usize) -> Option<LineColumn> {
+        if from.line > last {
+            return Some(moved);
+        }
+        let old = self.old.get(from.line.checked_sub(1)?)?;
+        let new = self.new.get(moved.line.checked_sub(1)?)?;
+
+        Some(LineColumn {
+            line: moved.line,
+            column: carry_column(old, new, from.column),
+        })
+    }
+
+    /// Return the lines in the new version that stand where `range` in the old
+    /// version stood, derived from the line diff.
+    ///
+    /// Includes unchanged lines at their new positions, replacement lines, and
+    /// lines inserted strictly between two lines of `range`, but excludes lines
+    /// inserted before or after `range`.
+    /// Returns [`Successor::Removed`] when all lines in `range` were deleted
+    /// with no replacement.
+    pub fn successor(&self, range: Range) -> Successor {
+        // `DiffOp` counts lines from 0, and a range from 1.
+        let (first, last) = range.covered();
+        let (start, end) = (first.saturating_sub(1), last.saturating_sub(1));
+        let mut lines: Option<(usize, usize)> = None;
+        let mut removed_at = None;
+        let mut take = |from: usize, to: usize| {
+            lines = Some(lines.map_or((from, to), |(a, b)| (a.min(from), b.max(to))));
+        };
+
+        for op in &self.ops {
+            let (old, new) = (op.old_range(), op.new_range());
+            let overlaps = old.start <= end && old.end > start;
+            match *op {
+                DiffOp::Equal { .. } if overlaps => {
+                    let from = old.start.max(start);
+                    let to = (old.end - 1).min(end);
+                    take(new.start + (from - old.start), new.start + (to - old.start));
+                }
+                DiffOp::Replace { .. } if overlaps && !new.is_empty() => {
+                    take(new.start, new.end - 1);
+                }
+                DiffOp::Insert { .. } if old.start > start && old.start <= end => {
+                    take(new.start, new.end - 1);
+                }
+                DiffOp::Delete { .. } | DiffOp::Replace { .. } if overlaps => {
+                    removed_at.get_or_insert(new.start);
+                }
+                _ => {}
+            }
+        }
+
+        match lines {
+            Some((from, to)) => Successor::Lines(Range::Lines {
+                first: from + 1,
+                last: to + 1,
+            }),
+            None => Successor::Removed {
+                before: removed_at.unwrap_or_default() + 1,
+            },
+        }
     }
 
     /// How many lines of the new version the first `count` lines of the old one
@@ -358,6 +575,18 @@ impl LineMap {
 
         reached
     }
+}
+
+/// Lines or deletion point in a new version corresponding to an old version's
+/// range ([`LineMap::successor`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Successor {
+    /// Whole lines in the new version standing in place of the old range.
+    Lines(Range),
+
+    /// All lines in the old range were deleted; `before` is the 1-based line in
+    /// the new version immediately following the deletion point.
+    Removed { before: usize },
 }
 
 /// The line `first` lands on when `op` keeps lines `first` through `last`
@@ -395,7 +624,8 @@ pub struct Changes {
 }
 
 /// Where `new` differs from `old`, compared line by line as [`hunks`] compares
-/// them: a line whose line ending changed is modified.
+/// them: a line whose line ending changed is modified, and one whose only
+/// change is its spacing between words is not.
 ///
 /// Lines that replace removed ones count as modified, and only a run of removed
 /// lines with nothing in its place counts as removed.
@@ -410,7 +640,7 @@ pub fn changes(old: &str, new: &str) -> Changes {
     };
 
     let mut changes = Changes::default();
-    for op in capture_diff_slices(ALGORITHM, &before.shown(), &after.shown()) {
+    for op in line_ops(&before.shown(), &after.shown()) {
         match op {
             DiffOp::Equal { .. } => {}
             DiffOp::Delete { new_index, .. } => changes.removed.push(start(new_index)),
@@ -430,20 +660,27 @@ pub fn changes(old: &str, new: &str) -> Changes {
     changes
 }
 
-/// The unified diff hunks from `old` to `new`, with three lines of context.
+/// Return unified diff hunks from `old` to `new` with three lines of context.
 ///
-/// Empty when the two hold the same lines.
-/// A last line without a line ending is marked `\ No newline at end of file`.
+/// Lines are compared using [`comparison_key`], so table rows whose only change
+/// is inter-word spacing appear as context lines using `old`'s text.
+/// Returns an empty string when no lines differ.
+/// A final line without a line ending is followed by `\ No newline at end of
+/// file`.
 pub fn hunks(old: &str, new: &str) -> String {
     let (old, new) = (Text::new(old).shown(), Text::new(new).shown());
-
-    TextDiff::configure()
+    let ops = line_ops(&old, &new);
+    // The lines each hunk prints; its ops are the ones compared above.
+    let diff = TextDiff::configure()
         .algorithm(ALGORITHM)
         .newline_terminated(true)
-        .diff_slices(&old, &new)
-        .unified_diff()
-        .context_radius(CONTEXT_LINES)
-        .to_string()
+        .diff_slices(&old, &new);
+
+    group_diff_ops(ops, CONTEXT_LINES)
+        .into_iter()
+        .filter(|ops| !ops.is_empty())
+        .map(|ops| UnifiedDiffHunk::new(ops, &diff, true).to_string())
+        .collect()
 }
 
 #[cfg(test)]

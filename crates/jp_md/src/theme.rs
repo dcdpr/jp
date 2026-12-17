@@ -10,15 +10,21 @@ use two_face::theme::{self, EmbeddedLazyThemeSet, EmbeddedThemeName};
 
 use crate::style::Color;
 
-/// The default dark theme.
-const DEFAULT_DARK: EmbeddedThemeName = EmbeddedThemeName::MonokaiExtended;
+/// Default theme for dark terminals and unrecognized theme names.
+const DEFAULT_DARK: EmbeddedThemeName = EmbeddedThemeName::GruvboxDark;
 
-/// The default light theme.
-#[expect(
-    dead_code,
-    reason = "will be used once we detect terminal color scheme"
-)]
-const DEFAULT_LIGHT: EmbeddedThemeName = EmbeddedThemeName::MonokaiExtendedLight;
+/// Default theme for light terminals.
+const DEFAULT_LIGHT: EmbeddedThemeName = EmbeddedThemeName::GruvboxLight;
+
+/// Return the default theme name for a light or dark terminal.
+#[must_use]
+pub fn default_name(light: bool) -> &'static str {
+    if light {
+        DEFAULT_LIGHT.as_name()
+    } else {
+        DEFAULT_DARK.as_name()
+    }
+}
 
 /// Resolve a `syntect` theme by name, or fall back to the default dark theme.
 ///
@@ -68,7 +74,7 @@ fn resolve_by_name(themes: &EmbeddedLazyThemeSet, name: &str) -> Theme {
         }
     }
 
-    // No match — fall back to default.
+    // No match: fall back to the default theme.
     themes[DEFAULT_DARK].clone()
 }
 
@@ -82,12 +88,6 @@ pub fn exists(name: &str) -> bool {
     all_theme_names()
         .iter()
         .any(|variant| variant.as_name().eq_ignore_ascii_case(name))
-}
-
-/// The canonical name of the default dark theme.
-#[must_use]
-pub fn default_theme_name() -> &'static str {
-    DEFAULT_DARK.as_name()
 }
 
 /// All embedded theme variants.

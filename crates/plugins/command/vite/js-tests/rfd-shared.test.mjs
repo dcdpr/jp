@@ -25,7 +25,7 @@ test('a relationship field wrapped onto a second line keeps every id', () => {
 
 - **Status**: Implemented
 - **Category**: Design
-- **Authors**: Jean Mertz <git@jeanmertz.com>
+- **Authors**: Bart Simpson <bart@example.com>
 - **Date**: 2026-04-06
 - **Extended by**: [RFD 077], [RFD 109], [RFD 113], [RFD 114], [RFD 116],
   [RFD 121]

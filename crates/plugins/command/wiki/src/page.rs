@@ -5,7 +5,7 @@
 //! # Ubiquitous Language: Conversation
 //!
 //! - **Status**: Reference
-//! - **Authors**: Jean Mertz <git@jeanmertz.com>
+//! - **Authors**: Bart Simpson <bart@example.com>
 //! - **Date**: 2026-10-30
 //! - **Parent**: W-0a1b2c3
 //! - **Label**: domain=conversation

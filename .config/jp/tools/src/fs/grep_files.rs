@@ -1,47 +1,52 @@
 use std::mem;
 
-use camino::{Utf8Path, Utf8PathBuf};
 use grep_printer::StandardBuilder;
 use grep_searcher::{BinaryDetection, SearcherBuilder};
 use ignore::gitignore::Gitignore;
 use jp_tool::AccessPolicy;
 use matcher::FancyMatcher;
 
-use super::fs_list_files;
+use super::{
+    fs_list_files,
+    source::{Contents, Haystack, Source},
+};
 use crate::{Error, util::OneOrMany};
 
 mod matcher;
 
-pub(crate) async fn fs_grep_files(
-    root: &Utf8Path,
+/// Search the files of `source` that `paths` select for `pattern`.
+///
+/// The files searched are the ones [`fs_list_files`] returns for the same
+/// arguments, so `paths` scopes a search as prefixes scope a listing: `None`
+/// searches the whole workspace, `Some([])` searches nothing, and `""` and `.`
+/// mean the workspace root.
+///
+/// # Errors
+///
+/// Returns an error for a path that is absolute or outside the workspace, for a
+/// pattern that does not compile, and when a file cannot be read.
+pub(crate) fn fs_grep_files(
+    source: &dyn Source,
     access: Option<&AccessPolicy>,
-    mut pattern: String,
+    pattern: String,
     context: Option<usize>,
     paths: Option<OneOrMany<String>>,
-    extensions: Option<OneOrMany<String>>,
+    extensions: Option<&OneOrMany<String>>,
     suppress: &Gitignore,
 ) -> std::result::Result<String, Error> {
-    // Resolve the file set via `fs_list_files`, which always walks from the
-    // workspace root. Anchoring the walk there is what makes the root
-    // `.ignore` whitelist apply consistently: its anchored patterns (e.g.
-    // `docs/.vitepress/dist/`) don't prune reliably when the walk is rooted
-    // below the `.ignore` file, so scoping by re-rooting would leak ignored
-    // build output into the results.
-    //
-    // `paths` carries the same scoping semantics as `fs_list_files`'s
-    // prefixes: `None` searches the whole workspace, `Some([])` searches
-    // nothing, and `""`/`.` mean the workspace root. Escape attempts surface
-    // as a hard error from the shared path validation. The access policy is
-    // threaded through so an approved external mount can be searched.
-    let listing = fs_list_files(root, access, paths.clone(), extensions.clone(), suppress).await?;
-
+    let listing = fs_list_files(source, access, paths, extensions, suppress)?;
     let notes = listing.notes();
-    let files: Vec<Utf8PathBuf> = listing
-        .into_files()
-        .into_iter()
-        .map(Utf8PathBuf::from)
-        .collect();
+    let haystacks = source.haystacks(listing.into_files())?;
 
+    search(pattern, context, &haystacks, &notes)
+}
+
+fn search(
+    mut pattern: String,
+    context: Option<usize>,
+    haystacks: &[Haystack],
+    notes: &[String],
+) -> std::result::Result<String, Error> {
     // Guard against a common mistake LLMs seem to make when using this tool.
     // Often the pattern ends with an escaped double quote, which will cause the
     // pattern to not match anything.
@@ -77,11 +82,15 @@ pub(crate) async fn fs_grep_files(
         .build();
 
     let mut matches = String::new();
-    for file in files {
-        let absolute = root.join(&file);
+    for Haystack { display, contents } in haystacks {
         let count = {
             let mut sink = printer.sink(&matcher);
-            searcher.search_path(&matcher, &absolute, &mut sink)?;
+            match contents {
+                Contents::File(path) => searcher.search_path(&matcher, path, &mut sink)?,
+                Contents::Text(text) => {
+                    searcher.search_slice(&matcher, text.as_bytes(), &mut sink)?;
+                }
+            }
             sink.match_count()
         };
 
@@ -92,7 +101,7 @@ pub(crate) async fn fs_grep_files(
             continue;
         }
 
-        matches.push_str(&format!("{file} ({count} matches)\n{group}"));
+        matches.push_str(&format!("{display} ({count} matches)\n{group}"));
     }
 
     let lines = matches.lines().count();
@@ -107,11 +116,7 @@ pub(crate) async fn fs_grep_files(
         }
     } else if lines > 200 && context.is_some() {
         // The inner call reproduces the notes, so they are not appended twice.
-        return Box::pin(fs_grep_files(
-            root, access, pattern, None, paths, extensions, suppress,
-        ))
-        .await
-        .map(|v| {
+        return search(pattern, None, haystacks, notes).map(|v| {
             format!(
                 "{v}\n[Hidden contextual lines due to excessive number of lines returned. Narrow \
                  down your search to see more.]"
@@ -127,7 +132,7 @@ pub(crate) async fn fs_grep_files(
         matches
     };
 
-    Ok(append_notes(body, &notes))
+    Ok(append_notes(body, notes))
 }
 
 /// Append the listing's skip notes to a search result.

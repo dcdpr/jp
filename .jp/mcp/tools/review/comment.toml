@@ -1,0 +1,60 @@
+# Disabled outside a review pass; enabled by `review.toml`.
+[conversation.tools.review_comment]
+source = "plugin.command.review.comment"
+enable = false
+summary = "Open a comment in a review on an issue the reviewer missed."
+description = """
+Open a comment of your own in a review: on the review as a whole, on a file,
+or on a line range in a file. The reviewer replies to and resolves it.
+
+Pass the review ID as formatted in the pass prompt (`R-1h4k2m9`) and the file
+path relative to the workspace root. Line numbers in `lines` refer to the
+current working-tree file after your edits; pass `quote` to anchor the comment
+to an exact substring within those lines.
+"""
+
+examples = """
+A comment on a phrase in one line:
+```json
+{"review": "R-1h4k2m9", "path": "docs/a.md", "lines": "12", "quote": "every interface", "body": "This contradicts the Security section."}
+```
+
+A comment on the review as a whole:
+```json
+{"review": "R-1h4k2m9", "body": "The examples use two different review ids."}
+```
+"""
+
+# Comments opened in one call are stored one at a time, in the order written,
+# so they are numbered in that order.
+fan_out = { concurrency = 1 }
+
+[conversation.tools.review_comment.style]
+parameters = "function_call"
+inline_results = "full"
+results_file_link = "off"
+
+[conversation.tools.review_comment.parameters.review]
+type = "string"
+required = true
+summary = "Review ID (e.g. `R-1h4k2m9`)."
+
+[conversation.tools.review_comment.parameters.path]
+type = "string"
+required = false
+summary = "Target file path; omit to comment on the review as a whole."
+
+[conversation.tools.review_comment.parameters.lines]
+type = "string"
+required = false
+summary = "Line (`42`) or line range (`42-45`) in the current working-tree file."
+
+[conversation.tools.review_comment.parameters.quote]
+type = "string"
+required = false
+summary = "Exact substring occurring once in `lines` to narrow the anchor to columns."
+
+[conversation.tools.review_comment.parameters.body]
+type = "string"
+required = true
+summary = "Markdown comment body."

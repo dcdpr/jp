@@ -1,5 +1,6 @@
 //! The review page's comments: a card for each comment on the file shown, the
-//! passes sent so far, and where a comment on no passage is started and
+//! passes sent and the delegated reviews run so far, endorsing or dismissing
+//! every proposal at once, and where a comment on no passage is started and
 //! written.
 //!
 //! On a wide screen they are a column beside the file, which stays in view
@@ -7,7 +8,7 @@
 //! On a narrow one they are a sheet over the bottom of the screen, which the
 //! top bar's button and a tap on a comment's passage show.
 
-use jp_review_api::{Comment, Pass};
+use jp_review_api::{Comment, Delegation, Pass, Profile};
 use reactive_graph::{computed::Memo, prelude::*, signal::RwSignal};
 use tachys::{
     html::{
@@ -63,10 +64,12 @@ pub(super) fn panel(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
         .child((
             head(page, scoping),
             div().class(OPENED).child((
+                move || settle(page),
                 move || write::scope(page, scoping),
                 compose::at(page.compose(), site, Site::Comments),
             )),
             div().class("flex flex-col gap-2 px-3 pb-4 lg:px-0").child((
+                move || delegations(page),
                 move || passes(page),
                 move || progress::changed(page),
                 move || cards(page),
@@ -114,8 +117,128 @@ fn resolved(page: Page) -> Option<impl RenderHtml> {
     (count > 0).then(|| link(page.nav, to, widget::small_button_class(Tone::Quiet), label))
 }
 
-/// The passes sent so far: how the last one ended, with the assistant's closing
-/// message, and the ones before it folded away.
+/// Endorsing or dismissing at once every proposal listed for the file shown, in
+/// a row of its own under the heading, while any wait in a review that takes
+/// changes; each opens the composer, for a note on all of them.
+fn settle(page: Page) -> Option<impl RenderHtml> {
+    let file = page.shown.get()?;
+    let listed = page.review.with(|review| {
+        review
+            .as_ref()
+            .map_or_default(|review| layout::proposals(&review.comments, &file))
+    });
+    if listed.is_empty() || !write::writable(page) {
+        return None;
+    }
+    let dismissing = listed.clone();
+
+    Some(
+        div()
+            .class("flex flex-wrap items-center gap-2 pb-2 text-sm text-muted")
+            .child((
+                span().class("mr-auto").child(text::waiting(listed.len())),
+                widget::small_action(Tone::Plain, "Endorse all", move || {
+                    write::settle(page, true, listed.clone());
+                }),
+                widget::small_action(Tone::Quiet, "Dismiss all", move || {
+                    write::settle(page, false, dismissing.clone());
+                }),
+            )),
+    )
+}
+
+/// The delegated reviews run so far: how the latest ended, which opens to the
+/// delegate's closing message, and the ones before it folded away, each opening
+/// to its own; nothing for a review that has had none.
+fn delegations(page: Page) -> Option<impl RenderHtml> {
+    let profiles: Vec<Profile> = page.status.with(|status| {
+        status
+            .as_ref()
+            .map_or_default(|status| status.profiles.clone())
+    });
+    let labelled: Vec<(Delegation, String)> = page.review.with(|review| {
+        review.as_ref().map_or_default(|review| {
+            review
+                .delegations
+                .iter()
+                .map(|delegation| {
+                    let label = profiles
+                        .iter()
+                        .find(|profile| profile.name == delegation.profile)
+                        .map_or_else(
+                            || delegation.profile.clone(),
+                            |profile| profile.label.clone(),
+                        );
+                    (delegation.clone(), label)
+                })
+                .collect()
+        })
+    });
+    let ((last, label), earlier) = labelled.split_last()?;
+
+    let earlier = (!earlier.is_empty()).then(|| {
+        details().class("text-sm").child((
+            summary()
+                .class("cursor-pointer py-1 text-muted select-none")
+                .child(format!("Earlier delegated reviews ({})", earlier.len())),
+            div().class("flex flex-col gap-2 py-1").child(
+                earlier
+                    .iter()
+                    .rev()
+                    .map(|(delegation, label)| delegation_outcome(delegation, label))
+                    .collect::<Vec<_>>(),
+            ),
+        ))
+    });
+
+    Some((delegation_outcome(last, label), earlier))
+}
+
+/// How `delegation`, run under the profile reading as `label`, ended.
+fn delegation_outcome(delegation: &Delegation, label: &str) -> impl RenderHtml + use<> {
+    let ended = delegation.ended.as_ref();
+
+    outcome(
+        "border-dashed",
+        span()
+            .class("font-semibold")
+            .child(text::delegation(delegation, label))
+            .into_any(),
+        ended.and_then(|ended| ended.error.clone()),
+        ended.and_then(|ended| ended.answer.clone()),
+    )
+}
+
+/// How a pass or delegated review ended: `heading`, then the error it ended
+/// with, shown at once, and its closing message, folded under the heading.
+///
+/// Opened, the message shows whole: the comments column scrolls, and a box of
+/// its own that scrolled too would put one scroll bar inside another.
+fn outcome(
+    border: &'static str,
+    heading: AnyView,
+    error: Option<String>,
+    answer: Option<String>,
+) -> impl RenderHtml + use<> {
+    let class = format!("rounded-lg border {border} border-line p-3 text-sm");
+    let error = error.map(|error| p().class("mt-1.5 text-danger").child(error));
+    let Some(answer) = answer else {
+        return section().class(class).child((heading, error)).into_any();
+    };
+
+    details()
+        .class(class)
+        .child((
+            summary().class("cursor-pointer select-none").child(heading),
+            error,
+            p().class("mt-1.5 whitespace-pre-wrap text-muted")
+                .child(answer),
+        ))
+        .into_any()
+}
+
+/// The passes sent so far: how the last one ended, which opens to the
+/// assistant's closing message, and the ones before it folded away.
 fn passes(page: Page) -> Option<impl RenderHtml> {
     let view = page.view.get();
     let passes: Vec<Pass> = page.review.with(|review| {
@@ -144,24 +267,21 @@ fn passes(page: Page) -> Option<impl RenderHtml> {
         ))
     });
 
+    let heading = span()
+        .class("inline-flex w-[calc(100%-1rem)] items-center justify-between gap-2")
+        .child((
+            span().class("font-semibold").child(text::pass(last)),
+            changes(page, &view, last),
+        ))
+        .into_any();
+
     Some((
-        section()
-            .class("rounded-lg border border-line p-3 text-sm")
-            .child((
-                div()
-                    .class("flex items-center justify-between gap-2")
-                    .child((
-                        span().class("font-semibold").child(text::pass(last)),
-                        changes(page, &view, last),
-                    )),
-                ended
-                    .and_then(|ended| ended.error.clone())
-                    .map(|error| p().class("mt-1.5 text-danger").child(error)),
-                ended.and_then(|ended| ended.answer.clone()).map(|answer| {
-                    p().class("mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap text-muted")
-                        .child(answer)
-                }),
-            )),
+        outcome(
+            "",
+            heading,
+            ended.and_then(|ended| ended.error.clone()),
+            ended.and_then(|ended| ended.answer.clone()),
+        ),
         earlier,
     ))
 }

@@ -11,7 +11,7 @@ enum ConversationFixtures {
         lastActivatedAt: "2024-09-01 09:00:00.0",
         events: [
             FixtureConversation.userMessage(
-                at: "2024-09-01 09:00:00.0", from: "Jean", "What is on the reading list?"),
+                at: "2024-09-01 09:00:00.0", from: "Bart", "What is on the reading list?"),
             FixtureConversation.assistantMessage(
                 at: "2024-09-01 09:00:01.0", "Three books and a paper."),
         ]
@@ -23,7 +23,7 @@ enum ConversationFixtures {
         lastActivatedAt: "2024-09-02 09:00:00.0",
         events: [
             FixtureConversation.userMessage(
-                at: "2024-09-02 09:00:00.0", from: "Jean", "How does the config pipeline layer?"
+                at: "2024-09-02 09:00:00.0", from: "Bart", "How does the config pipeline layer?"
             ),
             FixtureConversation.assistantMessage(
                 at: "2024-09-02 09:00:01.0", "Later layers win, field by field."),
@@ -37,11 +37,11 @@ enum ConversationFixtures {
         lastActivatedAt: "2024-09-03 09:00:00.0",
         events: [
             FixtureConversation.userMessage(
-                at: "2024-09-03 09:00:00.0", from: "Jean", "Draft the release notes."),
+                at: "2024-09-03 09:00:00.0", from: "Bart", "Draft the release notes."),
             FixtureConversation.assistantMessage(
                 at: "2024-09-03 09:00:01.0", "Drafted, with one open question."),
             FixtureConversation.userMessage(
-                at: "2024-09-03 09:00:02.0", from: "Jean", "Answer it yourself."),
+                at: "2024-09-03 09:00:02.0", from: "Bart", "Answer it yourself."),
             FixtureConversation.assistantMessage(
                 at: "2024-09-03 09:00:03.0", "Answered."),
         ]
@@ -70,7 +70,7 @@ enum ConversationFixtures {
         lastActivatedAt: "2024-09-05 09:00:00.0",
         events: [
             FixtureConversation.userMessage(
-                at: "2024-09-05 09:00:00.0", from: "Jean", "Explain the layout pipeline."),
+                at: "2024-09-05 09:00:00.0", from: "Bart", "Explain the layout pipeline."),
             FixtureConversation.assistantMessage(
                 at: "2024-09-05 09:00:01.0", paragraphs(40)),
         ]

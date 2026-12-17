@@ -41,7 +41,7 @@ use rmcp::model::{CallToolRequestParams, Meta};
 use serde_json::{Map, Value, json};
 use tokio::time::{Duration, timeout};
 
-use super::{PendingStreamTrim, ToolCoordinator, TurnInterrupts, run_turn_loop};
+use super::{PendingStreamTrim, ReplyDraft, ToolCoordinator, TurnInterrupts, run_turn_loop};
 use crate::{
     access::approvals::ApprovalStore,
     cmd::query::tool::{
@@ -139,6 +139,7 @@ impl jp_llm::Provider for AgentProvider {
             execution: ToolExecution::Agent {
                 correlation_key: "test/agentId",
             },
+            tool_response_ceiling: None,
         })
     }
 }
@@ -191,6 +192,7 @@ impl jp_llm::Provider for SwitchingAgentProvider {
             return Ok(QueryStream {
                 events: Box::pin(events),
                 execution: started.execution,
+                tool_response_ceiling: started.tool_response_ceiling,
             });
         }
         assert_eq!(index, 1, "a restart must not rerun the original tools");
@@ -230,6 +232,7 @@ impl jp_llm::Provider for SwitchingAgentProvider {
                 Ok(Event::Finished(FinishReason::Completed)),
             ])),
             execution: self.next_execution,
+            tool_response_ceiling: None,
         })
     }
 }
@@ -308,7 +311,7 @@ async fn assert_agent_restart(
         let router = detached_router();
         let (printer, output, chrome) = Printer::memory(OutputFormat::TextPretty);
         let printer = Arc::new(printer);
-        run_turn_loop(provider.clone(), &model, &config, &router, root, InvocationContext::default(), false, &[], &lock, ToolChoice::Auto, &definitions, printer.clone(), Arc::new(MockPromptBackend::new()), ToolCoordinator::new(config.conversation.tools.clone(), Box::new(source)), ChatRequest::from("Run the tool."), PendingStreamTrim::default(), router.turn_interrupt(), TurnInterrupts::none()).await.unwrap();
+        run_turn_loop(provider.clone(), &model, &config, &router, root, InvocationContext::default(), false, &[], &lock, ToolChoice::Auto, &definitions, printer.clone(), Arc::new(MockPromptBackend::new()), ToolCoordinator::new(config.conversation.tools.clone(), Box::new(source)), ChatRequest::from("Run the tool."), PendingStreamTrim::default(), router.turn_interrupt(), TurnInterrupts::none(), ReplyDraft::none()).await.unwrap();
         assert_eq!(count.load(Ordering::SeqCst), 4);
         assert_eq!(provider.starts.load(Ordering::SeqCst), 2);
         printer.flush();
@@ -368,6 +371,7 @@ impl jp_llm::Provider for UnrecordedCallProvider {
             execution: ToolExecution::Agent {
                 correlation_key: "test/agentId",
             },
+            tool_response_ceiling: None,
         })
     }
 }
@@ -399,7 +403,7 @@ async fn agent_idle_timeout_with_an_unrecorded_tool_result_ends_the_turn() {
         let router = detached_router();
         let (printer, _, _) = Printer::memory(OutputFormat::TextPretty);
 
-        let result = run_turn_loop(provider.clone(), &model, &config, &router, root, InvocationContext::default(), false, &[], &lock, ToolChoice::Auto, &definitions, Arc::new(printer), Arc::new(MockPromptBackend::new()), ToolCoordinator::new(config.conversation.tools.clone(), Box::new(source)), ChatRequest::from("Run the tool."), PendingStreamTrim::default(), router.turn_interrupt(), TurnInterrupts::none()).await;
+        let result = run_turn_loop(provider.clone(), &model, &config, &router, root, InvocationContext::default(), false, &[], &lock, ToolChoice::Auto, &definitions, Arc::new(printer), Arc::new(MockPromptBackend::new()), ToolCoordinator::new(config.conversation.tools.clone(), Box::new(source)), ChatRequest::from("Run the tool."), PendingStreamTrim::default(), router.turn_interrupt(), TurnInterrupts::none(), ReplyDraft::none()).await;
 
         let Err(Error::Llm(LlmError::Stream(error))) = result else {
             panic!("expected the idle timeout to end the turn, got {result:?}");
@@ -436,7 +440,7 @@ async fn agent_continuation_waits_for_host_recording_without_resubmission() {
         let router = detached_router();
         let (printer, output, chrome) = Printer::memory(OutputFormat::TextPretty);
         let printer = Arc::new(printer);
-        run_turn_loop(provider.clone(), &model, &config, &router, root, InvocationContext::default(), false, &[], &lock, ToolChoice::Auto, &definitions, printer.clone(), Arc::new(MockPromptBackend::new()), ToolCoordinator::new(config.conversation.tools.clone(), Box::new(source)), ChatRequest::from("Run the tool."), PendingStreamTrim::default(), router.turn_interrupt(), TurnInterrupts::none()).await.unwrap();
+        run_turn_loop(provider.clone(), &model, &config, &router, root, InvocationContext::default(), false, &[], &lock, ToolChoice::Auto, &definitions, printer.clone(), Arc::new(MockPromptBackend::new()), ToolCoordinator::new(config.conversation.tools.clone(), Box::new(source)), ChatRequest::from("Run the tool."), PendingStreamTrim::default(), router.turn_interrupt(), TurnInterrupts::none(), ReplyDraft::none()).await.unwrap();
         let answers = lock.events().iter().filter_map(|event| event.as_inquiry_response()).filter_map(|answer| match answer { InquiryResponse::Answered { answer, .. } => Some(answer.clone()), _ => None }).collect::<Vec<_>>();
         assert_eq!(answers, vec![json!(true), json!(true)]);
         assert_eq!(count.load(Ordering::SeqCst), 4);

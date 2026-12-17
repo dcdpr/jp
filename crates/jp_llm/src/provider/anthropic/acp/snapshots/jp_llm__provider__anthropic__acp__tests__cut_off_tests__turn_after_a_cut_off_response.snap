@@ -82,6 +82,9 @@ expression: turn
     "probe": "cut every connection to the API"
   },
   {
+    "system": "session_state_changed"
+  },
+  {
     "stream": "message_stop"
   },
   {
@@ -91,9 +94,6 @@ expression: turn
       }
     ],
     "error": "server_error"
-  },
-  {
-    "system": "session_state_changed"
   },
   {
     "user": [
@@ -115,7 +115,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "I need to make the `store` call, which I should have included in the same block. Let me do that now."
+        "text": "Wait — I need to also include the `store` call in that same response, but the results have already come back. Let me iss"
       }
     ]
   },
@@ -201,9 +201,6 @@ expression: turn
   },
   {
     "system": "session_state_changed"
-  },
-  {
-    "other": "prompt_suggestion"
   },
   {
     "probe": "the adapter answered the prompt"

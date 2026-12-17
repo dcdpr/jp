@@ -1,10 +1,13 @@
 //! Test-only support shared by the ACP route's tests: the recording login, the
-//! query context, single-connection replay scripts, and a capture of the
-//! transport's usage diagnostic.
+//! query context, single-connection replay scripts, a capture of the
+//! transport's usage diagnostic, and the runtimes the recorded provider suite
+//! reaches Claude Code through.
 
 use std::{
-    env, fmt,
-    sync::{Arc, Mutex},
+    collections::HashMap,
+    env, fmt, mem,
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use camino::Utf8PathBuf;
@@ -17,9 +20,68 @@ use tracing::{
 use tracing_subscriber::{Layer, layer::Context};
 
 use crate::{
-    provider::anthropic::acp::cassette::{Framed, tests::test_support as replay},
+    provider::{
+        anthropic::acp::{
+            Runtime,
+            cassette::{
+                Framed,
+                tests::test_support::{self as replay, PreparedLog, Record, Replay},
+            },
+        },
+        tests::test_support::AgentObserver,
+    },
     query::QueryContext,
 };
+
+impl Runtime {
+    /// Create a runtime that spawns the installed adapter and records every
+    /// connection into `observed`'s cassette.
+    pub(crate) fn recording(observed: &Observed) -> Self {
+        Self(Arc::new(Record {
+            path: observed.cassette.clone(),
+            prepared: observed.prepared.clone(),
+        }))
+    }
+
+    /// Create a runtime that replays connections in order from `observed`'s
+    /// cassette without spawning a process.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the cassette is missing or malformed.
+    pub(crate) fn replaying(observed: &Observed) -> Result<Self, String> {
+        Replay::open(&observed.cassette, observed.prepared.clone())
+            .map(|replay| Self(Arc::new(replay)))
+    }
+}
+
+/// Captures the prepared requests and observed tool results for a recorded
+/// Claude Code route.
+#[derive(Debug, Clone)]
+pub(crate) struct Observed {
+    cassette: PathBuf,
+    prepared: PreparedLog,
+}
+
+impl Observed {
+    /// Observe the connections recorded in, or replayed from, `cassette`.
+    pub(crate) fn new(cassette: PathBuf) -> Self {
+        Self {
+            cassette,
+            prepared: PreparedLog::default(),
+        }
+    }
+}
+
+impl AgentObserver for Observed {
+    fn take_prepared(&self) -> Vec<Value> {
+        mem::take(&mut *self.prepared.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn tool_results(&self) -> Result<HashMap<String, Result<String, String>>, String> {
+        replay::read_at(&self.cassette).map(|frames| replay::tool_results(&frames))
+    }
+}
 
 /// Return the Claude Code login directory to use when recording fixtures.
 ///
@@ -53,7 +115,7 @@ pub(crate) fn context() -> QueryContext {
 /// Read the cassette `name` and return the script of its one connection.
 ///
 /// Panics if the cassette cannot be read or holds more than one connection.
-pub(crate) fn only_connection(name: &str) -> Vec<Framed> {
+pub(super) fn only_connection(name: &str) -> Vec<Framed> {
     let read = replay::read(name).unwrap_or_else(|error| panic!("{error}"));
     let mut scripts = replay::connections(read);
     assert_eq!(scripts.len(), 1, "`{name}` should hold one connection");

@@ -28,6 +28,9 @@ use crate::{
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
+#[path = "delegate_tests.rs"]
+mod delegate_tests;
+
 /// What the file under review holds when a test starts.
 const SOURCE: &str = "# Title\n\nFirst line.\nSecond line.\n";
 
@@ -375,8 +378,8 @@ fn a_tool_call_is_answered_with_its_outcome() {
                 outcome.outcome,
                 json!({
                     "type": "error",
-                    "message": "`jp review` serves no tool named `resolve`. It serves: comment, \
-                                reply.",
+                    "message": "`jp review` serves no tool named `resolve`. It serves: apply, \
+                                comment, diff, propose, reply, show, start.",
                     "trace": [],
                     "transient": true
                 })
@@ -617,7 +620,13 @@ fn a_comment_on_a_changed_line_is_outdated() {
             "path": "docs/a.md",
             "range": "4",
             "outdated": true,
-            "resolved": { "version": 1, "range": "4", "bytes": [21, 33] }
+            "resolved": { "version": 1, "range": "4", "bytes": [21, 33] },
+            "replaced": {
+                "version": 2,
+                "range": "4",
+                "bytes": [21, 41],
+                "text": "Second line, edited."
+            }
         })
     );
     assert_eq!(detail["comments"][0]["excerpt"], "Second line.");
@@ -1678,6 +1687,36 @@ fn a_pass_runs_in_the_conversation_id_names() {
     );
 }
 
+/// A review started with `--id` is bound before its first pass, which runs in
+/// that conversation and sends the files whole, as the first pass there.
+#[test]
+fn a_review_started_with_id_runs_its_first_pass_there() {
+    let root = workspace();
+    let started = run_args(root.path(), &["start", "docs/a.md", "--id", "17629384710"]);
+    let id = started.text.split_once(':').unwrap().0.to_owned();
+    assert_eq!(
+        started.text,
+        format!("{id}: 1 file, version 1, passes run in {CONVERSATION}\n")
+    );
+    assert_eq!(stored(root.path(), &id)["conversation"], CONVERSATION);
+
+    let messages = session(vec![
+        init_step(root.path(), &["submit", &id, "-m", "Go."]),
+        completed(QueryOutcome::Finished),
+    ]);
+
+    let query = query_of(&messages);
+    assert_eq!(
+        (query.new, query.conversation.as_str()),
+        (false, CONVERSATION)
+    );
+    assert!(
+        query.content.contains("\n## docs/a.md (version 1)\n"),
+        "{}",
+        query.content
+    );
+}
+
 #[test]
 fn the_cfg_option_and_flags_go_with_the_turn() {
     let root = workspace();
@@ -1796,7 +1835,8 @@ fn a_running_pass_refuses_another() {
     assert_eq!(
         ran.reason,
         Some(format!(
-            "A pass of {id} is running; wait for it to end, or stop it where it runs."
+            "A pass or delegated review of {id} is running; wait for it to end, or stop it where \
+             it runs."
         ))
     );
     assert_eq!(stored(root.path(), &id).get("passes"), None);

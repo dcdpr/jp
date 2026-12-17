@@ -138,7 +138,7 @@ async fn a_first_pass_starts_a_conversation_and_records_how_it_ended() {
     assert_eq!(reply.status, StatusCode::ACCEPTED);
     assert_eq!(body(&reply)["number"], 1);
     assert_eq!(body(&reply)["conversation"], CONVERSATION);
-    assert_eq!(f.passes.running(f.id), Some(1));
+    assert_eq!(f.passes.running(f.id), Some(Run::Pass(1)));
 
     f.store
         .update(f.id, |review, _| {
@@ -150,6 +150,8 @@ async fn a_first_pass_starts_a_conversation_and_records_how_it_ended() {
                     body: "Shortened.".to_owned(),
                     verdict: Some(Verdict::Accept),
                     pass: None,
+                    change: None,
+                    proposed: None,
                 })
                 .map_err(|refusal| refusal.message(f.id))
         })
@@ -179,7 +181,7 @@ async fn a_pass_in_a_known_conversation_is_stopped_where_it_runs() {
     assert_eq!(query.conversation, CONVERSATION);
     assert_eq!(body(&reply)["conversation"], CONVERSATION);
 
-    assert_eq!(f.passes.stop(f.id, None), Ok(Stop::Stopping(1)));
+    assert_eq!(f.passes.stop(f.id, None), Ok(Stop::Stopping(Run::Pass(1))));
     let interrupts = f.written.interrupts();
     assert_eq!(
         (interrupts[0].conversation.as_str(), interrupts[0].action),
@@ -198,7 +200,10 @@ async fn a_stop_before_the_conversation_exists_waits_for_it() {
     let starting = f.start(None);
     let query = f.written.first_query().await;
 
-    assert_eq!(f.passes.stop(f.id, Some(1)), Ok(Stop::Stopping(1)));
+    assert_eq!(
+        f.passes.stop(f.id, Some(Run::Pass(1))),
+        Ok(Stop::Stopping(Run::Pass(1)))
+    );
     assert_eq!(f.written.interrupts(), [] as [InterruptRequest; 0]);
 
     f.host.created(&query);
@@ -253,7 +258,8 @@ async fn a_review_runs_one_pass_at_a_time() {
     assert_eq!(
         second,
         Err(ApiError::conflict(format!(
-            "A pass of {} is running; wait for it to end, or stop it where it runs.",
+            "A pass or delegated review of {} is running; wait for it to end, or stop it where it \
+             runs.",
             f.id
         )))
     );
@@ -324,7 +330,7 @@ async fn a_pass_submitted_while_shutting_down_is_refused() {
         refused,
         Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "The server is shutting down, and starts no more passes."
+            "The server is shutting down, and starts no more passes or delegated reviews."
         ))
     );
     assert_eq!(f.written.queries(), [] as [QueryRequest; 0]);
@@ -362,10 +368,10 @@ async fn a_stop_naming_another_pass_stops_nothing() {
     let query = f.written.first_query().await;
 
     assert_eq!(
-        f.passes.stop(f.id, Some(2)),
+        f.passes.stop(f.id, Some(Run::Pass(2))),
         Ok(Stop::Other {
-            running: 1,
-            asked: 2,
+            running: Run::Pass(1),
+            asked: Run::Pass(2),
         })
     );
     assert_eq!(f.written.interrupts(), [] as [InterruptRequest; 0]);

@@ -346,6 +346,45 @@ fn external_rule_resolving_inside_workspace_is_rejected() {
     ));
 }
 
+/// Every tool that inherits `conversation.tools.'*'.access` carries the same
+/// config, so a broken rule in it is one problem, reported once.
+#[test]
+fn tools_sharing_an_access_config_report_its_warnings_once() {
+    let workspace = camino_tempfile::tempdir().unwrap();
+    let mut external_rule = rule("missing");
+    external_rule.external = Some(true);
+    let shared = fs_config(vec![external_rule]);
+    let own = fs_config(vec![rule("src")]);
+
+    let (policies, warnings) = compile_tool_policies(
+        [Some(&shared), None, Some(&own), Some(&shared.clone())],
+        workspace.path(),
+        &ApprovalStore::default(),
+    );
+
+    let deny_all = AccessPolicy {
+        fs: vec![FsRule::new("")],
+        ..AccessPolicy::default()
+    };
+    let own_policy = AccessPolicy {
+        fs: vec![FsRule::new("src").with_read(true)],
+        ..AccessPolicy::default()
+    };
+    assert_eq!(policies, [
+        Ok(Some(deny_all.clone())),
+        Ok(None),
+        Ok(Some(own_policy)),
+        Ok(Some(deny_all)),
+    ]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    // The warning ends in the OS's own wording for the missing file, which
+    // differs between platforms.
+    assert!(
+        warnings[0].starts_with("dropping external rule 'missing': cannot resolve target"),
+        "{warnings:?}"
+    );
+}
+
 #[test]
 fn external_rule_with_broken_symlink_is_dropped() {
     // No symlink on disk: canonicalization fails → drop with a warning.

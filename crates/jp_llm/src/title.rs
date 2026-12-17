@@ -16,7 +16,7 @@ use jp_config::{
     },
     model::{
         ModelConfig,
-        id::ModelIdOrAliasConfig,
+        id::OptionalModelIdConfig,
         parameters::{CustomReasoningConfig, ParametersConfig, ReasoningEffort},
     },
 };
@@ -84,7 +84,7 @@ pub struct TitleRequest {
 #[must_use]
 pub fn resolve_model(
     config: &AppConfig,
-    override_id: Option<&ModelIdOrAliasConfig>,
+    override_id: Option<&OptionalModelIdConfig>,
 ) -> ModelConfig {
     let mut model = config
         .conversation

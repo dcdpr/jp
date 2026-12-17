@@ -374,7 +374,7 @@ fn events_are_projected_as_turns_of_tagged_json() {
         &root,
         r#"[
           {"timestamp":"2024-09-01 10:00:00.0","type":"turn_start"},
-          {"timestamp":"2024-09-01 10:00:01.0","type":"chat_request","content":"What does this do?","author":"Jean"},
+          {"timestamp":"2024-09-01 10:00:01.0","type":"chat_request","content":"What does this do?","author":"Bart"},
           {"timestamp":"2024-09-01 10:00:02.0","type":"chat_response","reasoning":"thinking"},
           {"timestamp":"2024-09-01 10:00:03.0","type":"chat_response","message":"It reads conversations."}
         ]"#,
@@ -382,7 +382,7 @@ fn events_are_projected_as_turns_of_tagged_json() {
 
     assert_eq!(
         events_json(&root, CONVERSATION_ID),
-        r#"[{"index":0,"events":[{"type":"user_message","timestamp":"2024-09-01T10:00:01Z","author":"Jean","text":"What does this do?"},{"type":"assistant_message","timestamp":"2024-09-01T10:00:03Z","text":"It reads conversations."}]}]"#
+        r#"[{"index":0,"events":[{"type":"user_message","timestamp":"2024-09-01T10:00:01Z","author":"Bart","text":"What does this do?"},{"type":"assistant_message","timestamp":"2024-09-01T10:00:03Z","text":"It reads conversations."}]}]"#
     );
 }
 
@@ -701,7 +701,7 @@ fn the_ui_test_fixture_layout_is_readable() {
     std::fs::write(dir.join("base_config.json"), UI_TEST_BASE_CONFIG).unwrap();
     std::fs::write(
         dir.join("events.json"),
-        r#"[{"timestamp":"2024-09-01 09:00:00.0","type":"chat_request","author":"Jean","content":"What is on the reading list?"},{"timestamp":"2024-09-01 09:00:01.0","type":"chat_response","message":"Three books and a paper."}]"#,
+        r#"[{"timestamp":"2024-09-01 09:00:00.0","type":"chat_request","author":"Bart","content":"What is on the reading list?"},{"timestamp":"2024-09-01 09:00:01.0","type":"chat_response","message":"Three books and a paper."}]"#,
     )
     .unwrap();
 
@@ -712,7 +712,7 @@ fn the_ui_test_fixture_layout_is_readable() {
 
     assert_eq!(
         events_json(&root, CONVERSATION_ID),
-        r#"[{"index":0,"events":[{"type":"user_message","timestamp":"2024-09-01T09:00:00Z","author":"Jean","text":"What is on the reading list?"},{"type":"assistant_message","timestamp":"2024-09-01T09:00:01Z","text":"Three books and a paper."}]}]"#
+        r#"[{"index":0,"events":[{"type":"user_message","timestamp":"2024-09-01T09:00:00Z","author":"Bart","text":"What is on the reading list?"},{"type":"assistant_message","timestamp":"2024-09-01T09:00:01Z","text":"Three books and a paper."}]}]"#
     );
 }
 

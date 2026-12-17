@@ -66,7 +66,7 @@ fn token_profile(token: &str, account_id: Option<&str>) -> StoredCredential {
             token: token.to_owned(),
         },
         account_id: account_id.map(str::to_owned),
-        email: account_id.map(|_| "jean@example.com".to_owned()),
+        email: account_id.map(|_| "bart@example.com".to_owned()),
         cooldowns: BTreeMap::new(),
         needs_relogin: false,
         generation: 0,
@@ -117,6 +117,50 @@ fn test_auth_target_store_key_matches_resolver_key() {
         "openai".parse::<AuthTarget>().unwrap().store_key(),
         PROVIDER_OPENAI
     );
+}
+
+#[test]
+fn test_selection_hint_shows_how_to_configure() {
+    assert_eq!(
+        selection_hint(anthropic_target(), "default"),
+        indoc::indoc! {r#"
+
+            To configure:
+            1. see https://jp.computer/help/auth
+            2. this conversation: `--auth=sub:default`
+            3. config:
+
+            ```toml
+            [providers.llm.anthropic]
+            auth = ["sub:default"]
+            ```"#}
+    );
+}
+
+/// The keys listed are the ones the run's configuration names.
+#[test]
+fn test_configured_api_keys_reads_the_given_configuration() {
+    let mut config = AppConfig::new_test();
+    config.providers.llm.anthropic.api_key_env =
+        ApiKeyEnv::FirstOf(vec!["WORK_KEY".to_owned(), "HOME_KEY".to_owned()]);
+
+    let anthropic: Vec<_> = configured_api_keys(&config.providers.llm)
+        .into_iter()
+        .filter(|(provider, ..)| provider == "anthropic")
+        .collect();
+
+    assert_eq!(anthropic, vec![
+        (
+            "anthropic".to_owned(),
+            "api_key".to_owned(),
+            "WORK_KEY".to_owned()
+        ),
+        (
+            "anthropic".to_owned(),
+            "api_key".to_owned(),
+            "HOME_KEY".to_owned()
+        ),
+    ]);
 }
 
 #[test(tokio::test)]

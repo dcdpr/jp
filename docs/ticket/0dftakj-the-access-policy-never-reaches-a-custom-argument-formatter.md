@@ -47,3 +47,26 @@ variable is denied" without them.
   with one policy, asserting the `access` field is present and equal in both.
 
 Predates `access.env`: `access.fs` has had the same gap since `ab94ec0a` (#727).
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-11-25T10:56:48Z
+
+Status on 2026-11-25, read from source.
+
+The defect is gone.
+`format_args_custom` and its hand-built context no longer exist.
+`tool_context` in `crates/jp_mcp/src/server.rs` builds the context for both
+actions and includes `access`, and `attempt` in
+`crates/jp_mcp/src/server/service.rs` builds one `Execution`, with one compiled
+policy, whichever action runs.
+
+What this ticket still asks for is the test: one tool, one policy, both
+`Action::Run` and `Action::FormatArguments`, asserting `context.access` is
+present and equal.
+The only test that asserts a delivered policy today is
+`command_tool_receives_the_compiled_access_policy`, which covers a command
+plugin on the run path.

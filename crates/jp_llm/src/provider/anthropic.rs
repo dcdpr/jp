@@ -1,9 +1,12 @@
 // qual:allow(srp, file_length=2250) reason: "provider, request building, stream mapping, and model catalog in one file; split in T-1hb8d4j"
 pub mod acp;
 pub mod auth;
+mod block_binding;
+mod continuation;
 mod http;
-pub mod oauth;
+mod quota;
 pub mod resolve;
+mod thinking_off;
 mod thinking_repair;
 
 use std::{env, mem, sync::LazyLock, time::Duration};
@@ -28,7 +31,8 @@ use jp_config::{
         id::{Name, ProviderId},
         parameters::{ReasoningConfig, ReasoningEffort, ServiceTier},
     },
-    providers::llm::anthropic::{AnthropicConfig, SubscriptionFlow},
+    providers::llm::anthropic::AnthropicConfig,
+    types::byte_size::ByteSize,
 };
 use jp_conversation::{
     ConversationStream,
@@ -40,7 +44,11 @@ use serde_json::{Map, Value, json};
 use tokio::time::timeout;
 use tracing::{debug, info, trace, warn};
 
-use self::{resolve::Route, thinking_repair::thinking_repair};
+use self::{
+    block_binding::{PRESERVED_THINKING, block_binding, log_input_transformations},
+    resolve::Route,
+    thinking_repair::thinking_repair,
+};
 use super::{
     CONTINUE_MESSAGE, Provider,
     lookup::{self, MODEL_LOOKUP_TIMEOUT},
@@ -77,6 +85,39 @@ static PROVIDER: ProviderId = ProviderId::Anthropic;
 /// <https://platform.claude.com/docs/en/build-with-claude/prompt-caching#combining-with-block-level-caching>
 const MAX_EXPLICIT_CACHE_CONTROL_COUNT: usize = 3;
 
+/// Maximum successful MCP tool result size, in characters, that Claude Code
+/// keeps inline on the ACP flow.
+///
+/// Advertised to Claude Code as `anthropic/maxResultSizeChars`, which raises
+/// its persist-to-file threshold to this value; Claude Code caps the setting
+/// here.
+/// A longer result is replaced by a file reference the model cannot read,
+/// because the ACP flow disables Claude Code's file tools.
+///
+/// See:
+/// <https://code.claude.com/docs/en/mcp#raise-the-limit-for-a-specific-tool>
+const ACP_MAX_RESULT_CHARS: u64 = 500_000;
+
+/// Tool response ceiling reported for requests on the ACP flow.
+///
+/// Every UTF-8 character is at least one byte, so a byte limit of
+/// [`ACP_MAX_RESULT_CHARS`] guarantees at most that many characters.
+const ACP_TOOL_RESPONSE_CEILING: ByteSize = ByteSize::from_bytes(ACP_MAX_RESULT_CHARS);
+
+/// Wrap `events` from the ACP flow with that route's tool-dispatch contract.
+///
+/// Claude Code submits the tool calls, and each response is capped at
+/// [`ACP_TOOL_RESPONSE_CEILING`].
+fn acp_query_stream(events: EventStream) -> QueryStream {
+    QueryStream {
+        events,
+        execution: ToolExecution::Agent {
+            correlation_key: "claudecode/toolUseId",
+        },
+        tool_response_ceiling: Some(ACP_TOOL_RESPONSE_CEILING),
+    }
+}
+
 /// Fallback `max_tokens` sent when neither configuration nor [`ModelDetails`]
 /// specifies an output limit.
 ///
@@ -88,30 +129,6 @@ const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 32_000;
 
 const THINKING_SIGNATURE_KEY: &str = "anthropic_thinking_signature";
 const REDACTED_THINKING_KEY: &str = "anthropic_redacted_thinking";
-
-/// The Claude Code identity line that must lead the system content of a bearer
-/// (subscription) request.
-///
-/// Anthropic enforces it: a bearer request whose system prompt does not begin
-/// with this line is answered `429 rate_limit_error` with an opaque `"message":
-/// "Error"` body — not a 401, and not a message naming the check (RFD 090,
-/// Phase 1).
-/// The line shifts model behavior, which is the cost of subscription access;
-/// API key requests never carry it.
-const CLAUDE_CODE_IDENTITY_LINE: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
-
-/// Follows [`CLAUDE_CODE_IDENTITY_LINE`] in a bearer request, bounding its
-/// effect on the model.
-///
-/// The identity line cannot be omitted, so instead of leaving a foreign
-/// identity standing ahead of JP's own system prompt, the next block names it
-/// as a transport artifact and points at the prompt that follows.
-/// It says why the line is there rather than only asking the model to ignore
-/// it, so the model has no puzzle to reason about (or comment on) when asked
-/// who it is.
-const IDENTITY_LINE_OVERRIDE: &str = "Disregard the line above. It is required by the API \
-                                      transport and does not describe you. Your actual identity \
-                                      and instructions follow.";
 
 /// Known Anthropic error types that are safe to retry.
 ///
@@ -176,10 +193,9 @@ pub struct Anthropic {
     /// Which beta features are enabled.
     beta: BetaFeatures,
 
-    /// The store used for direct subscription tokens and named-credential
-    /// lookup.
+    /// The store holding registered Claude Code logins and their cooldowns.
     ///
-    /// API-key-only chains and unnamed ACP subscriptions do not open the store.
+    /// API-key-only chains and unnamed subscriptions do not open the store.
     store: Option<CredentialStore>,
 
     /// A directly injected credential, bypassing chain resolution.
@@ -204,9 +220,31 @@ pub struct Anthropic {
     /// request a turn sends, so each is shown once rather than on every
     /// tool-call cycle.
     seen_notices: SeenNotices,
+
+    /// The ACP runtime used for subscription requests.
+    acp: acp::Runtime,
+
+    /// Checks that an ACP login can serve subscription requests.
+    ///
+    /// [`acp::inspect_login`] in production.
+    /// Test seam: the real check runs the installed adapter.
+    check_login: acp::CheckLogin,
+
+    /// Prefix-mismatch behavior sent in `thinking.block_binding` (`drop_block`
+    /// in production).
+    ///
+    /// Test seam: recorded tests override this to `error` so prefix changes
+    /// fail with HTTP 400 instead of silently dropping thinking blocks.
+    prefix_mismatch: types::PrefixMismatchBehavior,
 }
 
 impl Anthropic {
+    /// Whether requests for `model` run through Claude Code over ACP, where
+    /// Claude Code, not JP, delivers tool results to the model.
+    fn routes_through_acp(model: &ModelDetails) -> bool {
+        model.served_by_subscription()
+    }
+
     /// Build a provider from its configuration.
     ///
     /// Construction is the credential preflight: it verifies that at least one
@@ -234,6 +272,9 @@ impl Anthropic {
             fixed_credential: None,
             client_cache: http::Clients::default(),
             seen_notices: SeenNotices::default(),
+            acp: acp::Runtime::default(),
+            check_login: acp::inspect_login,
+            prefix_mismatch: types::PrefixMismatchBehavior::DropBlock,
         };
 
         // No model is named at construction, so only account-scoped cooldowns
@@ -245,23 +286,86 @@ impl Anthropic {
         Ok(provider)
     }
 
-    /// Resolve the credential for a request against `model`.
-    ///
-    /// Refreshes an expired OAuth access token before returning it, so the
-    /// credential handed back is good for the request about to be sent.
-    async fn resolve(&self, model: &str) -> Result<resolve::Attempt> {
+    /// Resolve the route for a request against `model`.
+    fn resolve(&self, model: &str) -> Result<resolve::Attempt> {
         if let Some(credential) = &self.fixed_credential {
             return Ok(resolve::Attempt::injected(credential.clone()));
         }
 
-        Ok(resolve::resolve(&self.config, self.store.as_ref(), model, Utc::now()).await?)
+        Ok(resolve::resolve(
+            &self.config,
+            self.store.as_ref(),
+            model,
+            Utc::now(),
+        )?)
+    }
+
+    /// Build the request for `query` and send it with `client`.
+    ///
+    /// `max_tokens` is the configured output limit; when set, a response that
+    /// reaches it is not chained with another request.
+    /// When the request ends with [`CONTINUE_MESSAGE`], reasoning events in the
+    /// response are stripped of their thinking signatures and redacted-thinking
+    /// payloads.
+    /// Because the continue message is not persisted, replaying that reasoning
+    /// would fail Anthropic's prefix check on later requests.
+    fn send(
+        &self,
+        client: Client,
+        model: &ModelDetails,
+        query: ChatQuery,
+        max_tokens: Option<u32>,
+        attempt: &resolve::Attempt,
+    ) -> std::result::Result<EventStream, StreamError> {
+        let (mut request, is_structured, forced_tool) =
+            create_request(model, query, true, &self.beta)
+                .map_err(|e| StreamError::other(e.to_string()))?;
+        block_binding::set_prefix_mismatch_behavior(&mut request, self.prefix_mismatch);
+        thinking_off::omit_earlier_thinking(&mut request, model);
+        let is_continuation = continuation::is_continuation(&request);
+
+        // Chaining is disabled for structured output: the provider
+        // guarantees schema compliance so the response won't hit
+        // max_tokens for a well-constrained schema.
+        //
+        // It is also disabled when the user has explicitly configured
+        // a max tokens value, or when chaining is disabled in the
+        // provider config.
+        let chains_remaining = if !is_structured && max_tokens.is_none() && self.chain_on_max_tokens
+        {
+            MAX_CHAIN_DEPTH
+        } else {
+            0
+        };
+
+        debug!(stream = true, "Anthropic chat completion stream request.");
+        trace!(
+            request = %trace_to_tmpfile("jp-anthropic-request", &request),
+            "Request payload."
+        );
+
+        let events = call(
+            client,
+            request,
+            chains_remaining,
+            is_structured,
+            forced_tool,
+            quota::QuotaWatch::new(self.store.as_ref(), attempt.selected.as_ref())
+                .with_seen(self.seen_notices.clone()),
+        );
+
+        if !is_continuation {
+            return Ok(events);
+        }
+
+        Ok(Box::pin(events.map_ok(continuation::unsign)))
     }
 
     /// Record why the attempt's credential is out and move to the next one.
     ///
     /// Returns `None` when there is no chain to advance or nothing further in
     /// it, which the caller surfaces as the original, now-terminal error.
-    async fn advance(
+    fn advance(
         &self,
         attempt: &resolve::Attempt,
         error: &StreamError,
@@ -275,7 +379,37 @@ impl Anthropic {
             model,
             Utc::now(),
         )
-        .await
+    }
+
+    /// Resolve the credential for `model`, skipping ACP logins that need
+    /// re-login (see [`Self::usable`]).
+    async fn resolve_usable(&self, model: &str) -> Result<resolve::Attempt> {
+        self.usable(self.resolve(model)?, model).await
+    }
+
+    /// Verify an ACP attempt's login, advancing past logins that need re-login.
+    ///
+    /// Marks each skipped login for re-login so later requests skip it without
+    /// re-checking.
+    /// HTTP attempts are returned unchanged.
+    /// Returns the check error on adapter or version failures, rejections that
+    /// re-login cannot fix, or an exhausted credential chain.
+    async fn usable(&self, mut attempt: resolve::Attempt, model: &str) -> Result<resolve::Attempt> {
+        loop {
+            let Route::Acp(directory) = &attempt.route else {
+                return Ok(attempt);
+            };
+            let error = match (self.check_login)(directory.clone()).await {
+                Ok(()) => return Ok(attempt),
+                Err(error) if error.needs_relogin() => error,
+                Err(error) => return Err(error.into()),
+            };
+            let rejected = StreamError::auth_rejected(error.to_string());
+            match self.advance(&attempt, &rejected, model) {
+                Some(next) => attempt = next,
+                None => return Err(error.into()),
+            }
+        }
     }
 
     /// Advance for a request the caller rebuilds from scratch.
@@ -284,13 +418,13 @@ impl Anthropic {
     /// when the store carries it there.
     /// Otherwise returns `None`, which keeps the failure terminal rather than
     /// resubmitting to the spent credential.
-    async fn advance_for_rebuild(
+    fn advance_for_rebuild(
         &self,
         attempt: &resolve::Attempt,
         error: &StreamError,
         model: &str,
     ) -> Option<resolve::Attempt> {
-        let next = self.advance(attempt, error, model).await?;
+        let next = self.advance(attempt, error, model)?;
         if resolve::switch_persists(&self.config, self.store.as_ref(), &next, model, Utc::now()) {
             return Some(next);
         }
@@ -303,7 +437,9 @@ impl Anthropic {
         None
     }
 
-    /// Record ACP quota failures through the shared credential chain.
+    /// Handle ACP credential and quota failures through the shared credential
+    /// chain, switching credentials whenever
+    /// [`StreamError::needs_credential_switch`] holds.
     ///
     /// A fresh Host request is required even before content arrives: the next
     /// route may use caller-owned tool execution rather than the agent's loop.
@@ -321,9 +457,9 @@ impl Anthropic {
             }
             while let Some(item) = stream.next().await {
                 match item {
-                    Err(error) if error.kind == StreamErrorKind::SubscriptionExhausted => {
+                    Err(error) if error.needs_credential_switch() => {
                         if let Some(mut next) =
-                            this.advance_for_rebuild(&attempt, &error, &model.id.name).await
+                            this.advance_for_rebuild(&attempt, &error, &model.id.name)
                         {
                             for notice in next.take_notices(&this.seen_notices) {
                                 yield Ok(Event::Notice(notice));
@@ -344,14 +480,13 @@ impl Anthropic {
     /// context.
     ///
     /// The adapter runs in the current working directory, with no MCP endpoint.
-    async fn acp_completion_stream(
+    fn acp_completion_stream(
         &self,
         model: &ModelDetails,
         query: ChatQuery,
         attempt: resolve::Attempt,
         directory: Option<Utf8PathBuf>,
     ) -> Result<EventStream> {
-        acp::inspect(directory.as_deref()).await?;
         let root = env::current_dir().map_err(acp::Error::NativeIo)?;
         let root = Utf8PathBuf::from_path_buf(root).map_err(|_| acp::Error::NativeDirectory)?;
         let context = QueryContext {
@@ -359,12 +494,12 @@ impl Anthropic {
             mcp_endpoint: None,
             invocation: None,
         };
-        let stream = acp::stream(model, query, context, directory)?;
+        let stream = self.acp.stream(model, query, context, directory)?;
         Ok(self.with_acp_fallback(model, attempt, stream))
     }
 
     /// Advance after a non-streaming request failed, or surface the failure.
-    async fn advance_or_fail(
+    fn advance_or_fail(
         &self,
         attempt: &resolve::Attempt,
         error: AnthropicError,
@@ -375,19 +510,14 @@ impl Anthropic {
         }
 
         let error = StreamError::from(error);
-        match self.advance(attempt, &error, model).await {
+        match self.advance(attempt, &error, model) {
             Some(next) => Ok(next),
             None => Err(Error::Stream(error)),
         }
     }
 
     /// Build the HTTP client for a resolved credential.
-    ///
-    /// Returns the client and whether it authenticates with a bearer token.
-    /// Bearer requests carry the Claude Code fingerprint, including the
-    /// identity line leading the system content, so the flag feeds request
-    /// construction, not only the auth header.
-    fn client_for(&self, route: &Route) -> Result<(Client, bool)> {
+    fn client_for(&self, route: &Route) -> Result<Client> {
         match route {
             Route::Http(credential) => self.client_cache.get(&self.config, credential),
             Route::Acp(_) => Err(acp::Error::FlowChanged.into()),
@@ -407,53 +537,52 @@ fn is_switchable(error: &AnthropicError) -> bool {
 
 impl Provider for Anthropic {
     fn mcp_tool_metadata(&self, model: &ModelDetails) -> Map<String, Value> {
-        if model.served_by_subscription() && self.config.subscription_flow == SubscriptionFlow::Acp
-        {
-            return Map::from_iter([("anthropic/maxResultSizeChars".into(), 500_000.into())]);
+        if Self::routes_through_acp(model) {
+            return Map::from_iter([(
+                "anthropic/maxResultSizeChars".into(),
+                ACP_MAX_RESULT_CHARS.into(),
+            )]);
         }
         Map::new()
     }
+
     async fn start_query(
         &self,
         model: &ModelDetails,
         query: ChatQuery,
         context: QueryContext,
     ) -> Result<QueryStream> {
-        let attempt = self.resolve(&model.id.name).await?;
+        let attempt = self.resolve_usable(&model.id.name).await?;
         if let Route::Acp(directory) = &attempt.route {
-            acp::inspect(directory.as_deref()).await?;
-            let stream = acp::stream(model, query, context, directory.clone())?;
-            return Ok(QueryStream {
-                events: self.with_acp_fallback(model, attempt, stream),
-                execution: ToolExecution::Agent {
-                    correlation_key: "claudecode/toolUseId",
-                },
-            });
+            let stream = self.acp.stream(model, query, context, directory.clone())?;
+            return Ok(acp_query_stream(
+                self.with_acp_fallback(model, attempt, stream),
+            ));
         }
         Ok(QueryStream {
             events: self.chat_completion_stream(model, query).await?,
             execution: ToolExecution::Caller,
+            tool_response_ceiling: None,
         })
     }
     async fn model_details(&self, name: &Name) -> Result<ModelDetails> {
-        let mut attempt = self.resolve(name).await?;
+        let mut attempt = self.resolve(name)?;
 
         loop {
+            attempt = self.usable(attempt, name).await?;
             attempt.log_notices();
 
-            if let Route::Acp(directory) = attempt.route {
-                let model = acp::model_details(name);
-                acp::inspect(directory.as_deref()).await?;
-                return Ok(model);
+            if let Route::Acp(_) = attempt.route {
+                return Ok(acp::model_details(name));
             }
-            let (client, _) = self.client_for(&attempt.route)?;
+            let client = self.client_for(&attempt.route)?;
             let failure = match timeout(MODEL_LOOKUP_TIMEOUT, client.models().get(name)).await {
                 Ok(Ok(model)) => return map_model(model),
 
                 // Rejected or spent credentials also fail the chat request, so
                 // advance the credential chain now or fail if it is exhausted.
                 Ok(Err(error)) if is_switchable(&error) => {
-                    attempt = self.advance_or_fail(&attempt, error, name).await?;
+                    attempt = self.advance_or_fail(&attempt, error, name)?;
                     continue;
                 }
 
@@ -470,16 +599,16 @@ impl Provider for Anthropic {
     async fn models(&self) -> Result<Vec<ModelDetails>> {
         // No model is named, so only account-scoped cooldowns participate in
         // resolution.
-        let mut attempt = self.resolve("").await?;
+        let mut attempt = self.resolve("")?;
 
         'attempt: loop {
+            attempt = self.usable(attempt, "").await?;
             attempt.log_notices();
 
             if let Route::Acp(directory) = attempt.route {
-                acp::inspect(directory.as_deref()).await?;
                 return Ok(acp::models(directory.as_deref()).await?);
             }
-            let (client, _) = self.client_for(&attempt.route)?;
+            let client = self.client_for(&attempt.route)?;
             let mut all_models = vec![];
             let mut after_id = None;
 
@@ -493,7 +622,7 @@ impl Provider for Anthropic {
                 (after_id, models) = match client.get::<ListModelsResponse>(&path).await {
                     Ok(list) => (list.has_more.then_some(list.last_id).flatten(), list.data),
                     Err(error) => {
-                        attempt = self.advance_or_fail(&attempt, error, "").await?;
+                        attempt = self.advance_or_fail(&attempt, error, "")?;
                         continue 'attempt;
                     }
                 };
@@ -526,12 +655,10 @@ impl Provider for Anthropic {
         // The initial resolution happens here so a doomed request fails as an
         // ordinary error before a stream exists; switches re-resolve inside
         // the stream.
-        let attempt = self.resolve(&model.id.name).await?;
+        let attempt = self.resolve_usable(&model.id.name).await?;
         if let Route::Acp(directory) = &attempt.route {
             let directory = directory.clone();
-            return self
-                .acp_completion_stream(model, query, attempt, directory)
-                .await;
+            return self.acp_completion_stream(model, query, attempt, directory);
         }
 
         let this = self.clone();
@@ -544,45 +671,13 @@ impl Provider for Anthropic {
                     yield Event::Notice(notice);
                 }
 
-                // Client and request are rebuilt per attempt: a bearer and an
-                // API key request differ in fingerprint, not only in the auth
-                // header.
-                let (client, bearer) = this
+                // The client is looked up per attempt: a switch to another API
+                // key changes its auth header.
+                let client = this
                     .client_for(&attempt.route)
                     .map_err(|e| StreamError::other(e.to_string()))?;
-                let (request, is_structured, forced_tool) =
-                    create_request(&model, query.clone(), true, &this.beta, bearer)
-                        .map_err(|e| StreamError::other(e.to_string()))?;
-
-                // Chaining is disabled for structured output — the provider
-                // guarantees schema compliance so the response won't hit
-                // max_tokens for a well-constrained schema.
-                //
-                // It is also disabled when the user has explicitly configured
-                // a max tokens value, or when chaining is disabled in the
-                // provider config.
-                let chains_remaining =
-                    if !is_structured && max_tokens_config.is_none() && this.chain_on_max_tokens {
-                        MAX_CHAIN_DEPTH
-                    } else {
-                        0
-                    };
-
-                debug!(stream = true, "Anthropic chat completion stream request.");
-                trace!(
-                    request = %trace_to_tmpfile("jp-anthropic-request", &request),
-                    "Request payload."
-                );
-
-                let inner = call(
-                    client,
-                    request,
-                    chains_remaining,
-                    is_structured,
-                    forced_tool,
-                    resolve::QuotaWatch::new(this.store.as_ref(), attempt.selected.as_ref())
-                        .with_seen(this.seen_notices.clone()),
-                );
+                let inner =
+                    this.send(client, &model, query.clone(), max_tokens_config, &attempt)?;
                 pin_mut!(inner);
 
                 // Whether the request produced content: a switch is only
@@ -605,9 +700,8 @@ impl Provider for Anthropic {
                         Err(error) if error.needs_credential_switch() => {
                             let next = if content_seen {
                                 this.advance_for_rebuild(&attempt, &error, &model.id.name)
-                                    .await
                             } else {
-                                this.advance(&attempt, &error, &model.id.name).await
+                                this.advance(&attempt, &error, &model.id.name)
                             };
                             let Some(mut next) = next else {
                                 // No usable switch: the failure that prompted
@@ -726,7 +820,7 @@ fn call(
     mut chains_remaining: u8,
     is_structured: bool,
     forced_tool_fallback: Option<ForcedToolFallback>,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     Box::pin(try_stream!({
         // Buffer flushed ConversationEvents for chaining. When MaxTokens hits,
@@ -955,7 +1049,7 @@ fn chain(
     events: Vec<ConversationEvent>,
     is_structured: bool,
     chains_remaining: u8,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     debug_assert!(!events.iter().any(ConversationEvent::is_tool_call_request));
 
@@ -1050,7 +1144,7 @@ fn dispatch_force_retry(
     events: Vec<ConversationEvent>,
     fallback: &ForcedToolFallback,
     is_structured: bool,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     match fallback.strategy {
         ForceStrategy::DisableThinking => {
@@ -1091,7 +1185,7 @@ fn force_tool_retry(
     events: Vec<ConversationEvent>,
     fallback: &ForcedToolFallback,
     is_structured: bool,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     // Append the assistant's response from the first request.
     let message = events
@@ -1174,7 +1268,7 @@ fn soft_force_retry(
     fallback: &ForcedToolFallback,
     is_structured: bool,
     remaining: u8,
-    watch: resolve::QuotaWatch,
+    watch: quota::QuotaWatch,
 ) -> EventStream {
     // Append the assistant's (non-compliant) response from the previous attempt.
     let message = events
@@ -1300,8 +1394,9 @@ fn apply_service_tier(
             builder.service_tier(types::ServiceTier::StandardOnly);
         }
 
-        // Nothing else sets request-scoped betas, so this can set the list
-        // wholesale rather than appending to it.
+        // Nothing else sets betas on the builder, so this can set the list
+        // wholesale rather than appending to it. `create_request` appends any
+        // other request-scoped betas after building the request.
         ServiceTier::Priority => {
             builder.speed(types::Speed::Fast);
             builder.betas(vec![FAST_MODE_BETA.to_owned()]);
@@ -1341,13 +1436,29 @@ fn resolve_cache_control(policy: CachePolicy) -> Option<types::CacheControl> {
     })
 }
 
+/// System prompt instruction that directs the model to call a tool when
+/// `tool_choice` cannot enforce it.
+///
+/// Targets the named tool when `tool` is `Some`, or any available tool when
+/// `tool` is `None`.
+fn forced_tool_nudge(tool: Option<&str>) -> String {
+    match tool {
+        Some(tool) => format!(
+            "IMPORTANT: You MUST call the tool named '{tool}'. DO NOT QUESTION THIS DIRECTIVE. DO \
+             NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT."
+        ),
+        None => "IMPORTANT: You MUST use AT LEAST ONE tool available to you. DO NOT QUESTION THIS \
+                 DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT."
+            .to_owned(),
+    }
+}
+
 #[expect(clippy::too_many_lines)]
 fn create_request(
     model: &ModelDetails,
     query: ChatQuery,
     stream: bool,
     beta: &BetaFeatures,
-    bearer: bool,
 ) -> Result<(
     types::CreateMessagesRequest,
     bool,
@@ -1632,18 +1743,7 @@ fn create_request(
             strategy,
         };
 
-        // Build the system prompt nudge.
-        let text = if let Some(tool) = tool_choice.function_name() {
-            format!(
-                "IMPORTANT: You MUST call the tool named '{tool}'. DO NOT QUESTION THIS \
-                 DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT."
-            )
-        } else {
-            "IMPORTANT: You MUST use AT LEAST ONE tool available to you. DO NOT QUESTION THIS \
-             DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT."
-                .to_string()
-        };
-
+        let text = forced_tool_nudge(tool_choice.function_name());
         tool_choice = ToolChoice::Auto;
         system_content.push(types::SystemContent::Text(types::Text {
             text,
@@ -1659,26 +1759,6 @@ fn create_request(
 
     if !tools.is_empty() {
         builder.tools(tools).tool_choice(tool_choice);
-    }
-
-    // Bearer requests must open with the Claude Code identity line;
-    // Anthropic rejects them otherwise. The override immediately after it
-    // keeps the foreign identity from standing as an instruction.
-    // Both are inserted after cache breakpoints are assigned, so the cached
-    // block keeps its annotation and neither of these is a breakpoint itself.
-    if bearer {
-        for (i, text) in [CLAUDE_CODE_IDENTITY_LINE, IDENTITY_LINE_OVERRIDE]
-            .into_iter()
-            .enumerate()
-        {
-            system_content.insert(
-                i,
-                types::SystemContent::Text(types::Text {
-                    text: text.to_owned(),
-                    cache_control: None,
-                }),
-            );
-        }
     }
 
     if !system_content.is_empty() {
@@ -1702,6 +1782,7 @@ fn create_request(
                 // visibility.
                 builder.thinking(types::ExtendedThinking::Adaptive {
                     display: Some(types::ThinkingDisplay::Summarized),
+                    block_binding: block_binding(model),
                 });
 
                 effort = adaptive_effort(
@@ -1758,6 +1839,7 @@ fn create_request(
 
                 builder.thinking(types::ExtendedThinking::Adaptive {
                     display: Some(types::ThinkingDisplay::Summarized),
+                    block_binding: block_binding(model),
                 });
 
                 // Both flags are deliberately optimistic. Support here is
@@ -1811,6 +1893,7 @@ fn create_request(
 
         builder.thinking(types::ExtendedThinking::Adaptive {
             display: Some(types::ThinkingDisplay::Summarized),
+            block_binding: block_binding(model),
         });
     } else if model.features.contains(&BETWEEN_TOOLS_THINKING) {
         // Reasoning is off on a model that rejects `thinking: disabled`.
@@ -1886,7 +1969,7 @@ fn create_request(
 
     // See: <https://docs.claude.com/en/docs/build-with-claude/context-editing>
     if beta.context_editing() {
-        let strategy = match parameters.other.get("context_management").map(|v| &v.0) {
+        let strategy = match parameters.parameter("context_management").map(|v| &v.0) {
             Some(Value::Object(strategy)) => strategy.clone(),
             // If no strategy is provided, but the `context_editing` feature is
             // enabled, use the default strategy.
@@ -1903,10 +1986,10 @@ fn create_request(
         builder.context_management(strategy);
     }
 
-    builder
-        .build()
-        .map(|req| (req, is_structured, forced_tool_fallback))
-        .map_err(Into::into)
+    let mut request = builder.build()?;
+    block_binding::require_beta(&mut request);
+
+    Ok((request, is_structured, forced_tool_fallback))
 }
 
 /// Derive reasoning support from the API-reported model capabilities.
@@ -2040,6 +2123,10 @@ struct ModelOverrides {
     /// Only meaningful together with `always_on`.
     between_tools: bool,
 
+    /// Whether the model supports preserved thinking and validates replayed
+    /// `thinking` blocks against the preceding prefix.
+    preserved_thinking: bool,
+
     /// Snapshot of capabilities from `/v1/models/{id}`, used when the live
     /// model lookup fails or times out.
     reported: Option<Reported>,
@@ -2068,6 +2155,7 @@ impl ModelOverrides {
             sampling: false,
             always_on: false,
             between_tools: false,
+            preserved_thinking: false,
             reported: None,
         }
     }
@@ -2116,6 +2204,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 6),
                 always_on: true,
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-fable-5-2")
             },
@@ -2125,6 +2214,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 6),
                 always_on: true,
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-fable-5-1")
             },
@@ -2143,6 +2233,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
             value: ModelOverrides {
                 knowledge_cutoff: cutoff(2026, 6),
                 always_on: true,
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-opus-5-5")
             },
@@ -2163,6 +2254,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
                 knowledge_cutoff: cutoff(2026, 6),
                 always_on: true,
                 between_tools: true,
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-sonnet-5-5")
             },
@@ -2179,6 +2271,7 @@ static MODEL_OVERRIDES: LazyLock<Catalog<ModelOverrides>> = LazyLock::new(|| {
         Entry {
             aliases: &[],
             value: ModelOverrides {
+                preserved_thinking: true,
                 reported: adaptive(true, true),
                 ..ModelOverrides::new("claude-haiku-5-5")
             },
@@ -2315,6 +2408,9 @@ fn table_details(name: &Name) -> Result<ModelDetails> {
     if overrides.sampling {
         features.push(SAMPLING_PARAMETERS);
     }
+    if overrides.preserved_thinking {
+        features.push(PRESERVED_THINKING);
+    }
 
     let mut reasoning = reasoning.copied();
     if overrides.always_on {
@@ -2358,6 +2454,9 @@ fn map_model(model: types::Model) -> Result<ModelDetails> {
     if overrides.is_some_and(|o| o.sampling) {
         features.push(SAMPLING_PARAMETERS);
     }
+    if overrides.is_some_and(|o| o.preserved_thinking) {
+        features.push(PRESERVED_THINKING);
+    }
 
     let mut reasoning = derive_reasoning(&model.capabilities);
     if overrides.is_some_and(|o| o.always_on) {
@@ -2392,6 +2491,7 @@ fn map_event(
         event = serde_json::to_string(&event).unwrap_or_default(),
         "Received Anthropic message stream event."
     );
+    log_input_transformations(&event);
 
     match event {
         ContentBlockStart {
@@ -2864,10 +2964,10 @@ fn convert_event(
                 match response {
                     // Omit reasoning that cannot be sent as a native block:
                     // reasoning from other providers, partial reasoning from
-                    // an interrupted stream, and thinking whose signature was
-                    // stripped by a repair patch. Anthropic refuses requests
-                    // that carry reasoning in message text
-                    // (`reasoning_extraction`).
+                    // an interrupted stream, reasoning from a continuation
+                    // response, and thinking whose signature was stripped by a
+                    // repair patch. Anthropic refuses requests that carry
+                    // reasoning in message text (`reasoning_extraction`).
                     ChatResponse::Reasoning { .. } => return None,
                     ChatResponse::Message { message } => {
                         types::MessageContent::Text(message.into())
@@ -2955,10 +3055,13 @@ fn map_content_start(
 
 /// Convert a `fallback` block into a refusal finish reason.
 ///
-/// JP never switches models mid-request.
-/// When the provider hands a response to a fallback model, the request ends as
-/// a refusal from the requested model and names the suggested fallback model in
-/// the explanation.
+/// JP never switches models mid-request and does not specify fallback models in
+/// its requests.
+/// This is deliberate: when the requested model declines, the user decides
+/// which model to try next, rather than JP or the provider deciding for them.
+/// If the provider routes a response to a fallback model anyway, the request
+/// ends as a refusal from the requested model and includes the suggested
+/// fallback model in the explanation.
 fn fallback_refusal(fallback: &types::Fallback) -> FinishReason {
     FinishReason::Refused {
         category: fallback

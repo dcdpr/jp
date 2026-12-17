@@ -3,8 +3,10 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 
 import { data } from '../loaders/rfd-board.data.js'
 import { normalizePriority, TERMINAL_STATUSES } from '../loaders/rfd-priority.mjs'
-import { createSortable, isDev, loadBoard, saveBoard } from './board.mjs'
+import { createSortable, editable, loadBoard, saveBoard } from './board.mjs'
 import { problem } from './problem.mjs'
+
+const isDev = editable('rfd')
 
 // The RFD priority board, which a page renders with `<RfdBoard />`.
 //

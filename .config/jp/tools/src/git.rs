@@ -216,7 +216,7 @@ fn required_capabilities(subcommand: &str) -> &'static [Capability] {
 /// `GIT_CONFIG_GLOBAL` to isolate git from host config) both add variables and
 /// override a default: the runner applies the pairs in order, so a later entry
 /// wins.
-fn env_from_options(options: &Map<String, Value>) -> Vec<(&str, &str)> {
+pub(crate) fn env_from_options(options: &Map<String, Value>) -> Vec<(&str, &str)> {
     // Reading commands refresh `.git/index` as they go, which takes a lock and
     // rewrites the file — a write from a command declared read-only. Dropping
     // the optional lock leaves the declaration honest. Commands that need a

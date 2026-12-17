@@ -1,13 +1,14 @@
-//! What the composer holds: a comment, an edit, a reply, or a pass message
-//! being written, and the request that saves it.
+//! What the composer holds: a comment, an edit, a reply, an answer to a
+//! proposal, a pass message, or a delegated review's message being written, and
+//! the request that saves it.
 //!
 //! A draft records its full request context (file, version, byte range, or
 //! comment number) when the composer opens, so a draft restored from the tab's
 //! `sessionStorage` after a reload submits against the original target.
 
 use jp_review_api::{
-    AnchorRequest, Comment, Draft as Drafted, EditRequest, NewCommentRequest, PassRequest,
-    ReplyRequest,
+    AnchorRequest, AnswerRequest, Comment, DelegationRequest, Draft as Drafted, EditRequest,
+    NewCommentRequest, PassRequest, ReplyRequest, SettleRequest,
 };
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +29,11 @@ pub struct Draft {
     /// The text to replace a range with, which makes a comment a suggestion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replacement: Option<String>,
+
+    /// For a dismissal: send the proposal, with the note, to the assistant all
+    /// the same, for its view.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub share: bool,
 }
 
 /// What a draft is.
@@ -49,8 +55,21 @@ pub enum Kind {
     /// The reviewer's draft reply on comment `number`.
     Reply { number: u32 },
 
+    /// The reviewer's answer to the proposal `number`: endorsing it, or
+    /// dismissing it when `endorse` is `false`, with an optional note.
+    Answer { number: u32, endorse: bool },
+
+    /// The reviewer's answer to every proposal in `numbers`, the ones the page
+    /// listed: endorsing them, or dismissing them when `endorse` is `false`,
+    /// with an optional note on each.
+    Settle { numbers: Vec<u32>, endorse: bool },
+
     /// A message beside the comments the next pass sends.
     Pass,
+
+    /// A message to the delegate of a delegated review run under the profile
+    /// `profile`, which reads as `label`.
+    Delegate { profile: String, label: String },
 }
 
 /// What a new comment is on.
@@ -81,6 +100,7 @@ impl Draft {
             kind: Kind::Comment { on },
             body: String::new(),
             replacement: None,
+            share: false,
         }
     }
 
@@ -115,6 +135,7 @@ impl Draft {
             },
             body: comment.body.clone(),
             replacement: comment.suggestion.clone(),
+            share: false,
         })
     }
 
@@ -130,7 +151,35 @@ impl Draft {
                 .as_ref()
                 .map_or_default(|reply| reply.body.clone()),
             replacement: None,
+            share: false,
         })
+    }
+
+    /// The reviewer's answer to the proposal `comment`: endorsing it, or
+    /// dismissing it when `endorse` is `false`.
+    #[must_use]
+    pub fn answer(comment: &Comment, endorse: bool) -> Option<Self> {
+        Some(Self {
+            kind: Kind::Answer {
+                number: actions::number(comment)?,
+                endorse,
+            },
+            body: String::new(),
+            replacement: None,
+            share: false,
+        })
+    }
+
+    /// The reviewer's answer to every proposal in `numbers`: endorsing them, or
+    /// dismissing them when `endorse` is `false`.
+    #[must_use]
+    pub fn settle(numbers: Vec<u32>, endorse: bool) -> Self {
+        Self {
+            kind: Kind::Settle { numbers, endorse },
+            body: String::new(),
+            replacement: None,
+            share: false,
+        }
     }
 
     /// A message for the next pass.
@@ -140,6 +189,19 @@ impl Draft {
             kind: Kind::Pass,
             body: String::new(),
             replacement: None,
+            share: false,
+        }
+    }
+
+    /// A message for a delegated review under the profile `profile`, which
+    /// reads as `label`.
+    #[must_use]
+    pub fn delegate(profile: String, label: String) -> Self {
+        Self {
+            kind: Kind::Delegate { profile, label },
+            body: String::new(),
+            replacement: None,
+            share: false,
         }
     }
 }
@@ -154,7 +216,12 @@ impl Kind {
                 on: Target::Range { excerpt, .. },
             } => Some(excerpt),
             Self::Edit { excerpt, .. } => excerpt.as_deref(),
-            Self::Comment { .. } | Self::Reply { .. } | Self::Pass => None,
+            Self::Comment { .. }
+            | Self::Reply { .. }
+            | Self::Answer { .. }
+            | Self::Settle { .. }
+            | Self::Pass
+            | Self::Delegate { .. } => None,
         }
     }
 
@@ -178,7 +245,23 @@ impl Kind {
             } => format!("Comment on a passage of {path}, version {version}"),
             Self::Edit { number, .. } => format!("Edit #{number}"),
             Self::Reply { number } => format!("Reply to #{number}"),
+            Self::Answer {
+                number,
+                endorse: true,
+            } => format!("Endorse #{number}"),
+            Self::Answer {
+                number,
+                endorse: false,
+            } => format!("Dismiss #{number}"),
+            Self::Settle { numbers, endorse } => {
+                let verb = if *endorse { "Endorse" } else { "Dismiss" };
+                match numbers.len() {
+                    1 => format!("{verb} 1 proposal"),
+                    count => format!("{verb} {count} proposals"),
+                }
+            }
             Self::Pass => "Send to the assistant".to_owned(),
+            Self::Delegate { label, .. } => format!("Review with {label}"),
         }
     }
 
@@ -188,13 +271,18 @@ impl Kind {
         match self {
             Self::Comment { .. } | Self::Reply { .. } => "Save draft",
             Self::Edit { .. } => "Save",
+            Self::Answer { endorse: true, .. } => "Endorse",
+            Self::Answer { endorse: false, .. } => "Dismiss",
+            Self::Settle { endorse: true, .. } => "Endorse all",
+            Self::Settle { endorse: false, .. } => "Dismiss all",
             Self::Pass => "Send",
+            Self::Delegate { .. } => "Start",
         }
     }
 }
 
 /// Why `draft` can't be saved yet: a comment needs a body or a suggestion, and
-/// a reply a body; a pass message may be empty.
+/// a reply a body; a pass message and a note on a proposal may be empty.
 #[must_use]
 pub fn problem(draft: &Draft) -> Option<&'static str> {
     let empty = draft.body.trim().is_empty();
@@ -235,11 +323,30 @@ pub fn call(id: &str, draft: &Draft) -> Call {
         Kind::Reply { number } => {
             Call::post(client::replies_url(id, *number), &ReplyRequest { body })
         }
+        Kind::Answer { number, endorse } => {
+            Call::post(client::answer_url(id, *number, *endorse), &AnswerRequest {
+                note: Some(body).filter(|body| !body.trim().is_empty()),
+                share: draft.share && !endorse,
+            })
+        }
+        Kind::Settle { numbers, endorse } => {
+            Call::post(client::proposals_url(id, *endorse), &SettleRequest {
+                comments: numbers.clone(),
+                note: Some(body).filter(|body| !body.trim().is_empty()),
+                share: draft.share && !endorse,
+            })
+        }
         Kind::Pass => Call::post(client::passes_url(id), &PassRequest {
             only: vec![],
             message: Some(body).filter(|body| !body.trim().is_empty()),
             conversation: None,
         }),
+        Kind::Delegate { profile, .. } => {
+            Call::post(client::delegations_url(id), &DelegationRequest {
+                profile: Some(profile.clone()),
+                message: Some(body).filter(|body| !body.trim().is_empty()),
+            })
+        }
     }
 }
 
@@ -284,6 +391,34 @@ pub fn encode(draft: &Draft) -> String {
 #[must_use]
 pub fn decode(text: &str) -> Option<Draft> {
     serde_json::from_str(text).ok()
+}
+
+/// Serialize `draft` for `sessionStorage` when it contains user edits, or
+/// return `None` when empty or unedited.
+///
+/// An unedited composer is not restored after a page reload.
+#[must_use]
+pub fn encode_edited(draft: Option<&Draft>) -> Option<String> {
+    draft.filter(|draft| has_user_edits(draft)).map(encode)
+}
+
+/// Deserialize a [`Draft`] from `sessionStorage`, returning `None` if `text` is
+/// invalid or the draft has no user edits.
+#[must_use]
+pub fn decode_edited(text: &str) -> Option<Draft> {
+    decode(text).filter(has_user_edits)
+}
+
+/// Return `true` if `draft` has user edits: a non-empty body, or a suggestion
+/// replacement that differs from the original excerpt.
+#[must_use]
+pub fn has_user_edits(draft: &Draft) -> bool {
+    let suggested = draft
+        .replacement
+        .as_deref()
+        .is_some_and(|replacement| Some(replacement) != draft.kind.excerpt());
+
+    !draft.body.trim().is_empty() || suggested
 }
 
 #[cfg(test)]

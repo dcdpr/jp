@@ -57,32 +57,49 @@ fn the_definitions_leave_the_tools_off() {
     }
 }
 
-/// The configuration enables the tools the definitions define, under their
-/// keys.
-#[test]
-fn the_configuration_enables_the_shipped_tools() {
-    let config: toml::Value = toml::from_str(CONFIG).unwrap();
-    let enabled = config["conversation"]["tools"].as_table().unwrap();
+/// The tools `source`, a configuration, enables, sorted.
+fn enabled(source: &str) -> Vec<String> {
+    let config: toml::Value = toml::from_str(source).unwrap();
+    let tools = config["conversation"]["tools"].as_table().unwrap();
+    let mut keys: Vec<String> = tools
+        .iter()
+        .inspect(|(key, tool)| assert_eq!(tool["enable"].as_bool(), Some(true), "{key}"))
+        .map(|(key, _)| key.clone())
+        .collect();
+    keys.sort_unstable();
 
+    keys
+}
+
+/// The pass configuration enables every shipped tool but the delegate's, and
+/// the delegated review configuration only the delegate's and the read tools;
+/// together, every shipped tool.
+#[test]
+fn the_configurations_enable_the_shipped_tools_for_their_side() {
     let definitions = shipped();
     let mut keys: Vec<&str> = definitions
         .iter()
         .map(|definition| defined(definition).0)
         .collect();
     keys.sort_unstable();
-    let mut configured: Vec<&str> = enabled.keys().map(String::as_str).collect();
-    configured.sort_unstable();
 
-    assert_eq!(configured, keys);
-    for key in keys {
-        assert_eq!(enabled[key]["enable"].as_bool(), Some(true), "{key}");
-    }
-    assert!(
-        config["assistant"]["system_prompt_sections"][0]["content"]
-            .as_str()
-            .is_some_and(|content| content.contains("review_reply")),
-        "{config:?}"
-    );
+    assert_eq!(enabled(CONFIG), [
+        "review_apply",
+        "review_comment",
+        "review_diff",
+        "review_reply",
+        "review_show",
+        "review_start",
+    ]);
+    assert_eq!(enabled(DELEGATE), [
+        "review_diff",
+        "review_propose",
+        "review_show"
+    ]);
+    let mut both = [enabled(CONFIG), enabled(DELEGATE)].concat();
+    both.sort_unstable();
+    both.dedup();
+    assert_eq!(both, keys);
 }
 
 #[test]
@@ -95,10 +112,15 @@ fn tools_init_writes_one_file_per_tool() {
     assert_eq!(
         output.text,
         format!(
-            "Wrote {}\nWrote {}\nLoad the directory from the workspace configuration to offer the \
-             tools.\n",
+            "Wrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nWrote {}\nLoad the \
+             directory from the workspace configuration to offer the tools.\n",
+            target.join("apply.toml"),
             target.join("comment.toml"),
-            target.join("reply.toml")
+            target.join("diff.toml"),
+            target.join("propose.toml"),
+            target.join("reply.toml"),
+            target.join("show.toml"),
+            target.join("start.toml")
         )
     );
     assert_eq!(
@@ -116,14 +138,20 @@ fn init_writes_the_configuration_and_says_where_it_goes() {
     assert_eq!(
         output.text,
         format!(
-            "Wrote {}\nAdd it to `plugins.command.review.options.cfg`, the way `--cfg` takes it, \
-             for passes to run under it.\n",
-            dir.path().join(CONFIG_FILE)
+            "Wrote {}\nWrote {}\nAdd `review.toml` to `plugins.command.review.options.cfg`, the \
+             way `--cfg` takes it, for passes to run under it, and `delegate.toml` to the `cfg` \
+             of each profile under `plugins.command.review.options.delegate.profiles`.\n",
+            dir.path().join(CONFIG_FILE),
+            dir.path().join(DELEGATE_FILE)
         )
     );
     assert_eq!(
         fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap(),
         CONFIG
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join(DELEGATE_FILE)).unwrap(),
+        DELEGATE
     );
 }
 

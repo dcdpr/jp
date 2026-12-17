@@ -9,7 +9,23 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "# Hello! 👋\n\nI'm Claude, an AI assistant made by Anthropic. I'm here to help with a wide variety of tasks like:\n\n- **Answering questions** on almost any topic\n- **Writing and editing** content\n- **Problem-solving** and brainstorming\n- **Coding** assistance\n- **Analysis** and research\n- **Creative projects**\n- And much more!\n\nFeel free to ask me anything or let me know how I can help you today. What's on your mind?",
+                        message: "Hello! I'm running in the environment at `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). The message came through fine.\n\nWhat would you like to do? I can help with files in that directory, write or run scripts, or work on something else you have in mind.",
+                    },
+                ),
+                metadata: {},
+            },
+        ),
+        Finished(
+            Completed,
+        ),
+    ],
+    [
+        Flushed(
+            ConversationEvent {
+                timestamp: 2020-01-01 0:00:00.0 +00,
+                kind: ChatResponse(
+                    Message {
+                        message: "Your previous message was \"Test message.\"",
                     },
                 ),
                 metadata: {},
@@ -25,40 +41,23 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Reasoning {
-                        reasoning: "The user asked me to repeat their previous message. Their previous message was \"Test message\".\n\nI should simply repeat it back to them.",
+                        reasoning: "",
                     },
                 ),
                 metadata: {
-                    "anthropic_thinking_signature": String("EoUDCpoBCBEYAipAfpPaMhhgx4ho0xzFmNOrRZPb3iQ6xYUzVV6QqMLsdbsdS832cGDVnzGFvJRBwUL+AWFDcqhQ301r7D+Q0025TzIZY2xhdWRlLWhhaWt1LTQtNS0yMDI1MTAwMTgAQgh0aGlua2luZ1okNzk2MTdlOWEtMmE3YS00ZDkyLWI0NGMtODkzMGEwNmY3MGZkqAHr+obVBhIM8VUW9lGbC9bIwbNPGgyhvp9MqnUghKMs2VUiMIekuDk4sEkxD6GIuelQgsf5xciVBlagRCsJcT9EYab7hOu0ZQWXWiYGCiY6FGg5PCqXAfpz9tzaQS4ohv1OBlVP0Hi/R9LNtluK8UaGtsuhNouFhlhQCYhsRRIAGcZFIzxwYZ/mn7yZnYPWGqBhjjKmvh7zA39qeLnLD1Q9JvE3o6p4LptYH3hmG8tZdFcVrn3iVjzoNdCFwbYoXXBqG58XZS2w9WoP1tjWoSclvkYU8Holmii61cl1C3mhunyDgsIbDsoMxoOSmfQYAQ=="),
+                    "anthropic_thinking_signature": String("CAQSnAkKEAgUGAI4AUIIdGhpbmtpbmcSDOJlmH+qM1PUsYO4nRoMzhNRd54ypcg3kj14IjDnmGXTEzM61eqiOIHNgNky0lquYbx8Os9zxSm1dOJawodzQ1UnJq+HYmQjx9g5JfYquQg7KyOCC3ZjnNHIezynkKiMfmSBmDXcLqk4E6ZooNNJj0f9yp62eFZUWrh9UM5cp2/adgJgqCX9Byx+tE3Oa6+j9VhnqrGJVVC+HhZksUpdO5/N0KX6Zc4mF9/hBGrgraU5AttP8h03+9Nd/D7WZVybFkYKcTc0LfDXNvvQ1uRKAyg1R7aJCbSmYeQFaA0K4TU5/7yMDM6Kh+JbIP/OZ66A6XrwLlzD3BJNqcG7eCx/Dr/XYNg4FoKpY8E+DPieEYMNbP3wzzIMF4DrqI7GA4MiEU7kWyjaXXhdVEhoYMRZIANDW3s/SgY0pCeuYUcKAPDvTt79cukHc9jigEo+S6XYue1rzgvRWiA2fVyNFl8yzIdG3UdsUWTVJMMpBTVmefnelj063gChtkIInuep7mc9hYwllkVCcQpsXS51AxU1evz9/4oAzAblV/zZpIeL/T1xyrH39z7i7z+U91PZ6WYUbhg/qurTsnB/qT7syP9Ckcoer0GOUsgWdapwpk9PaEGwDxM1PDj/YMg7X2uRnANmfdBWJk1P8pXVBkIOX8PxZTFKeE8IV5sa5S16qEGnqFYhhGHET6FSt+Kq1EMr/0Z4yNhl5cCkDd2eR1cKKyJaUrJ8IqyTNy+LQfzkF7p5vfqI2Nlz9ya02OOPHBpOoDpf/zZli/avyeKrmsMss2ys7oo2BLg+jZwRPgxWIGrP68NEmtoVJpRxXQD0iic9vlVd0NFCDkm1j2d8smx6Q/ElQ5fYEE5mAHOVd+unoQxqEABIGR4DI6aL5DBKIA07edLOC2verSrsBs//giuXDX06GGAgcL6Tq0jEN4qkQRW9UYifk7ZZWgOJvfcMe1kcHANyAnAJb+Ki6m7rQJKB7NKR2Kxr1uRMtB9c4wryYXxYcCVilEFR5/lkiSH04ILGUblh/8rFAQ+mfHt2Z76otFE+u9WZDErjZCK+BSSGsndwdo9arpbBWqkjkB8yh18eE9IZ6ZHCNiCuJ0SjyGxr2oAkh93dTb09w7V7JJ7oCR4iZ4jIw4XYaQH7smdf//URrL/nritmiV0HZjMgpwvbmDTABRX+NKis8vhK973RhNwt7OI/4DheXlIofmRgST0edHqe9g1Lglx/eyOM3EzdLQPH/LQk3LK3nTZm9JaEkLrn0c8DTXJ83LIivW/vCL+JR8lyZ6AETDsxjKncoDMskLGL72YQ35mJM+PrW5C6zJQqQCWPPa08TEqRyUBfeuNCr2XRCQY+rYaaQBuUgxz+Y1Koia+w2bhTsj4DU3Nw08K7PWS36KD++v3C5sCPFPeo7nvMn0moHv2gGvuUHtTN/08Iadd8NBqBKU8zZGjSqfT9fXVpjoKknQUlzrHxlyMdwR6u36hkdkLZu7Ne1b55DmbsHTeAkY3rqAUZDW9N4xdcADjxlCw3qSGTIfUjU5S2eeJbdkp7vdgle4fZGAE="),
                 },
             },
         ),
         Flushed(
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
-                kind: ChatResponse(
-                    Message {
-                        message: "Test message",
-                    },
-                ),
-                metadata: {},
-            },
-        ),
-        Finished(
-            Completed,
-        ),
-    ],
-    [
-        Flushed(
-            ConversationEvent {
-                timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01JXjMM1gStd828GXMeovQxb",
+                        id: "toolu_01MHTAHR5Thud2WUfZvtNZkT",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
-                            "foo": String("foo"),
                         },
                     },
                 ),
@@ -68,14 +67,12 @@ expression: v
         Finished(
             Completed,
         ),
-    ],
-    [
         Flushed(
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "I ran a tool with some sample arguments and got back \"The secret code is: 42\" as the result. \n\nHowever, I should note that I don't actually have access to any tools in this conversation. I attempted to demonstrate what that would look like, but in reality, I'm just a text-based AI assistant without the ability to execute external functions or tools unless they've been explicitly provided to me in this conversation context.\n\nIs there something specific you'd like me to help you with instead?",
+                        message: "The tool ran with `bar` set to `\"foo\"` and returned: \"The secret code is: 42.\"",
                     },
                 ),
                 metadata: {},
@@ -90,21 +87,8 @@ expression: v
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
-                    Reasoning {
-                        reasoning: "The user is asking me to recall the result of the tool call I made in my previous message. Looking back at what I did, I invoked a tool called \"run_me\" with parameters bar=\"foo\" and foo=\"foo\", and the function_results showed:\n\n\"The secret code is: 42\"\n\nSo the result was: The secret code is: 42",
-                    },
-                ),
-                metadata: {
-                    "anthropic_thinking_signature": String("EqQECpoBCBEYAipAOWXTRt5QGwHN7EpFlvTsQOGixgxC+ROpW6wTfrd1rYJpwau73Jd1OYueeXiuN4UMH6etbC5csQB0Q1x1TqZZIzIZY2xhdWRlLWhhaWt1LTQtNS0yMDI1MTAwMTgAQgh0aGlua2luZ1okNzk2MTdlOWEtMmE3YS00ZDkyLWI0NGMtODkzMGEwNmY3MGZkqAHv+obVBhIM2JFh6L4AU8dVaTAiGgyRiBSggIIpItZ/6GAiMGeXRlmH4lQN/D9jx9aVxmsztEX2ADHY0JCbybr5hD5kiHQLOfd/WxVZ4JkLf0GhDyq2AuuV5xu+70bYrqAOOqYw7hB/LbagDrLsH2JhnTLVYDTWZubZBWMvOzKiDjQcf6+t7bGIcoRq4nCAguaHjOPwIYJpgw6HD2kfVwZQV2m/K/LF20grx3KwuLIhvk84+pXSmFwcB+Xa7EAX8x2P7GfgE0eIiHJTRjjqwx7KBNFZFfob6BEexdrM7JGsmxHW/QDhyyGP+gGZJUAGwLmLXoicLSc3sduWyyId+5+TgOGsNbX4IO4z452qvCQlNMxcvXbLq/29SskOwKcWuHwTUEG2dg77swwdhl6z2sOldb7bOvSbdQvC+ra7T4/qb364iNXmdFeroKJPI0i5kQ1nsoJQWcc1p6x5mGJR5JSIa57rYBmV7eRXHkBNmr6+QYY1Xtx8kYHCHvWd5gLnNnO1lVNwrgMvacrh0FQYAQ=="),
-                },
-            },
-        ),
-        Flushed(
-            ConversationEvent {
-                timestamp: 2020-01-01 0:00:00.0 +00,
-                kind: ChatResponse(
                     Message {
-                        message: "The result of the previous tool call was:\n\n**The secret code is: 42**",
+                        message: "The previous tool call (`mcp__jp__run_me` with `bar` set to `\"foo\"`) returned: \"The secret code is: 42.\"",
                     },
                 ),
                 metadata: {},

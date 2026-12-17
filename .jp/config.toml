@@ -1,5 +1,6 @@
 extends = [
     "config/personas/default.toml",
+    "config/plugins/review.toml",
     "mcp/tools/**/*.toml",
 ]
 
@@ -176,6 +177,24 @@ run = "allow"
 repository = "https://github.com/dcdpr/jp"
 branch = "main"
 
+# `jp review` is allowed by `config/plugins/review.toml`, extended above. Replies
+# and comments the assistant writes through the `review_*` tools are attributed
+# to `jp`, and every pass runs under `skill/review.toml`, which holds the
+# instructions for a review and enables its tools.
+[plugins.command.review.options]
+assistant = "jp"
+cfg = ["skill/review"]
+
+# Delegated review profiles (RFD 150). `rfd` reviews an RFD using
+# `personas/rfd-reviewer`, filing each finding as a proposal for the reviewer to
+# endorse or dismiss.
+[plugins.command.review.options.delegate]
+default = "rfd"
+
+[plugins.command.review.options.delegate.profiles.rfd]
+label = "RFD review"
+cfg = ["personas/rfd-reviewer", "review/delegate"]
+
 [providers.llm.aliases]
 # Anthropic aliases
 fable = "anthropic/claude-fable-5-2"
@@ -185,7 +204,7 @@ haiku = "anthropic/claude-haiku-5-5"
 anthropic = "sonnet"
 claude = "sonnet"
 # OpenAI aliases
-astra = "openai/gpt-6.2-astra"
+astra = "openai/gpt-6.3-astra"
 sol = "openai/gpt-6.2-sol"
 terra = "openai/gpt-6.1-terra"
 luna = "openai/gpt-6-luna"

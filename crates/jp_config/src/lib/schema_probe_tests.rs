@@ -329,11 +329,20 @@ fn smallest_value(schema: &Schema, strings: StringFill) -> Option<Value> {
             LiteralValue::String(value) => Some(json!(value)),
             _ => None,
         }),
-        SchemaType::Union(union) => union
-            .variants_types
-            .iter()
-            .filter(|variant| !variant.ty.is_null())
-            .find_map(|variant| smallest_value(variant, strings)),
+        // An invented string is the least certain value: a union pairing a
+        // free-form string with an integer (`delay_secs = 3` or `"3s"`) parses
+        // `1`, but not `"x"`. Prefer a variant that needs no invention.
+        SchemaType::Union(union) => {
+            let mut variants = union
+                .variants_types
+                .iter()
+                .filter(|variant| !variant.ty.is_null());
+
+            variants
+                .clone()
+                .find_map(|variant| smallest_value(variant, StringFill::Skip))
+                .or_else(|| variants.find_map(|variant| smallest_value(variant, strings)))
+        }
         SchemaType::Null
         | SchemaType::Unknown
         | SchemaType::Reference(_)

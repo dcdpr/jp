@@ -39,10 +39,8 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use super::{
-    http_client::LoopbackClient,
-    service::{CallRequest, InvocationId, Progress, Service, ServiceError},
-};
+use super::service::{CallRequest, InvocationId, Progress, Service, ServiceError};
+use crate::client::http::HttpClient;
 
 /// How often a running call tells its caller that it is still alive, when the
 /// tool itself has nothing to say.
@@ -75,7 +73,7 @@ pub enum EndpointError {
 pub async fn connect(url: &Url) -> Result<RunningService<RoleClient, ()>, EndpointError> {
     // A loopback connection must not be routed through an environment
     // proxy or followed to another host.
-    let client = LoopbackClient::new().map_err(|error| EndpointError::Connect(Box::new(error)))?;
+    let client = HttpClient::loopback().map_err(|error| EndpointError::Connect(Box::new(error)))?;
     let config = StreamableHttpClientTransportConfig::with_uri(url.to_string())
         .reinit_on_expired_session(false);
     ().serve(StreamableHttpClientTransport::with_client(client, config))

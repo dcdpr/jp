@@ -10,6 +10,7 @@ pub(crate) mod inquiry;
 pub(crate) mod mcp_executor;
 pub(crate) mod pending;
 pub(crate) mod prompter;
+pub(crate) mod truncation;
 
 pub(crate) use coordinator::{Host, ToolCallState, ToolCoordinator, ToolEvent};
 pub(crate) use mcp_executor::TerminalExecutorSource;

@@ -45,10 +45,10 @@ use jp_term::{
 use syntect::highlighting::Theme;
 
 use crate::{
-    display::{DisplayMode, Markup, spaced},
+    display::{DisplayMode, Hyperlinks, Markup, spaced},
     format::HrStyle,
-    style::{MarkdownStyleSheet, Style},
-    table,
+    style::{Color, MarkdownStyleSheet, Style},
+    table::{self, TableLine},
     writer::TerminalWriter,
 };
 
@@ -89,8 +89,17 @@ pub struct RenderOptions<'a> {
     /// Default background color applied to all content.
     pub default_background: Option<&'a DefaultBackground>,
 
+    /// The terminal's own background color, when known.
+    ///
+    /// Content without a `default_background` is drawn on it, so this is the
+    /// color a table stripe outside a shaded region is a shade of.
+    pub terminal_background: Option<Color>,
+
     /// The characters every element is written with.
     pub markup: &'a Markup,
+
+    /// Whether link labels are written as hyperlinks.
+    pub hyperlinks: Hyperlinks,
 
     /// The background fenced code is shaded with when it is shown without its
     /// fences.
@@ -223,10 +232,10 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
                     NodeValue::Item(..) | NodeValue::TaskItem(..)
                 )
             }) {
-                self.writer.in_tight_list_item = get_in_tight_list_item(node);
+                self.writer.breaks.in_tight_list_item = get_in_tight_list_item(node);
             }
         } else if matches!(node.data().value, NodeValue::List(..)) {
-            self.writer.in_tight_list_item = parent_node.is_some_and(|p| {
+            self.writer.breaks.in_tight_list_item = parent_node.is_some_and(|p| {
                 matches!(
                     p.data().value,
                     NodeValue::Item(..) | NodeValue::TaskItem(..)
@@ -244,8 +253,8 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             NodeValue::Item(..) => self.format_item(node, None, entering)?,
             NodeValue::Heading(nh) => self.format_heading(nh, entering)?,
             NodeValue::CodeBlock(ref ncb) => self.format_code_block(node, ncb, entering)?,
-            NodeValue::HtmlBlock(ref nhb) => self.format_html_block(nhb, entering)?,
-            NodeValue::ThematicBreak => self.format_thematic_break(entering)?,
+            NodeValue::HtmlBlock(ref nhb) => self.format_html_block(node, nhb, entering)?,
+            NodeValue::ThematicBreak => self.format_thematic_break(node, entering)?,
             NodeValue::Paragraph => self.format_paragraph(entering),
             NodeValue::Text(ref literal) => self.format_text(literal, entering)?,
             NodeValue::LineBreak => self.format_line_break(entering, next_is_block)?,
@@ -302,15 +311,15 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             self.writer.push_style(&style.body)?;
             self.writer.write_marker(&marker, &style.marker)?;
             self.writer.begin_content = true;
-            let background = self.writer.attrs.background.clone();
-            self.writer.prefix.push(&marker, &style.marker, background);
+            let state = self.writer.attrs.clone();
+            self.writer.prefix.push(&marker, &style.marker, state);
 
             return Ok(());
         }
 
         self.writer.prefix.pop(marker.len());
         self.writer.pop_style()?;
-        self.writer.blankline();
+        self.writer.breaks.blankline();
 
         Ok(())
     }
@@ -358,7 +367,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             if let Some(indent) = self.item_indents.pop() {
                 self.writer.prefix.pop(indent);
             }
-            self.writer.cr();
+            self.writer.breaks.cr();
 
             return Ok(());
         }
@@ -391,10 +400,10 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         // Save this item's indent width for popping the prefix on exit, since
         // sibling markers can vary in width (e.g. `9.` vs `10.`).
         let indent = ansi::visual_width(&marker);
-        let background = self.writer.attrs.background.clone();
+        let state = self.writer.attrs.clone();
         self.writer
             .prefix
-            .push(&" ".repeat(indent), &Style::default(), background);
+            .push(&" ".repeat(indent), &Style::default(), state);
         self.item_indents.push(indent);
 
         if let Some((checkbox, style)) = checkbox {
@@ -452,31 +461,54 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
 
         self.writer.pop_style()?;
         self.writer.no_linebreaks = false;
-        self.writer.blankline();
+        self.writer.breaks.blankline();
 
         Ok(())
     }
 
+    /// Request a blank line before `node`, unless it is the first block in a
+    /// list item or blockquote.
+    ///
+    /// First blocks in those containers start on the same line as the
+    /// container's opening marker (`-`, `1.`, `│`).
+    fn blankline_before(&mut self, node: Node<'_>) {
+        let opens_container = node.previous_sibling().is_none()
+            && node.parent().is_some_and(|parent| {
+                matches!(
+                    parent.data().value,
+                    NodeValue::Item(..) | NodeValue::TaskItem(..) | NodeValue::BlockQuote
+                )
+            });
+        if !opens_container {
+            self.writer.breaks.blankline();
+        }
+    }
+
     /// Format an HTML block node.
-    fn format_html_block(&mut self, nhb: &NodeHtmlBlock, entering: bool) -> fmt::Result {
+    fn format_html_block(
+        &mut self,
+        node: Node<'a>,
+        nhb: &NodeHtmlBlock,
+        entering: bool,
+    ) -> fmt::Result {
         if !entering {
             return Ok(());
         }
 
-        self.writer.blankline();
+        self.blankline_before(node);
         self.writer.output(&nhb.literal, false)?;
-        self.writer.blankline();
+        self.writer.breaks.blankline();
 
         Ok(())
     }
 
     /// Format a thematic break (`-----`).
-    fn format_thematic_break(&mut self, entering: bool) -> fmt::Result {
+    fn format_thematic_break(&mut self, node: Node<'a>, entering: bool) -> fmt::Result {
         if !entering {
             return Ok(());
         }
 
-        self.writer.blankline();
+        self.blankline_before(node);
         let style = self.sheet.thematic_break;
         match self.options.hr_options.style {
             HrStyle::Markdown => {
@@ -492,7 +524,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
                 self.writer.write_marker(&line, &style)?;
             }
         }
-        self.writer.blankline();
+        self.writer.breaks.blankline();
 
         Ok(())
     }
@@ -503,7 +535,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             return;
         }
 
-        self.writer.blankline();
+        self.writer.breaks.blankline();
     }
 
     /// Format a text node.
@@ -538,7 +570,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         if self.markup.mode.is_source() {
             self.write_delimiter("\\")?;
         }
-        self.writer.cr();
+        self.writer.breaks.cr();
 
         Ok(())
     }
@@ -550,7 +582,7 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         }
 
         if !self.writer.no_linebreaks && self.writer.width == 0 {
-            self.writer.cr();
+            self.writer.breaks.cr();
         } else {
             self.writer.output(" ", true)?;
         }
@@ -688,25 +720,28 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             return self.format_rendered_link(node, nl, entering);
         }
 
-        let label = self.sheet.link.label;
+        let url = self.decoded(&nl.url);
+        let label = self.label_style(&url);
         let destination = self.sheet.link.url;
 
         if is_autolink(node, nl) {
             if entering {
-                let url = self.decoded(&nl.url);
-                let url = url.strip_prefix("mailto:").unwrap_or(&url);
+                let shown = url.strip_prefix("mailto:").unwrap_or(&url);
                 self.write_delimiter("<")?;
-                self.write_styled(url, &label)?;
+                self.start_link(&url)?;
+                self.write_styled(shown, &label)?;
+                self.end_link()?;
                 self.write_delimiter(">")?;
                 return Ok(false);
             }
         } else if entering {
             self.write_delimiter("[")?;
+            self.start_link(&url)?;
             self.writer.push_style(&label)?;
         } else {
             self.writer.pop_style()?;
+            self.end_link()?;
             self.write_delimiter("](")?;
-            let url = self.decoded(&nl.url);
             self.write_styled(&url, &destination)?;
             if !nl.title.is_empty() {
                 let title = self.decoded(&nl.title);
@@ -723,8 +758,9 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     /// Format a link as its styled label, followed by the URL in parentheses
     /// unless the label matches the URL.
     ///
-    /// Always displays the destination URL because link labels are untrusted
-    /// text and may not reflect the actual target.
+    /// The URL is written even when the label is a hyperlink, because link
+    /// labels are untrusted text and may not reflect the actual target.
+    /// [`Hyperlinks::HideUrl`] omits the URL after a linked label.
     fn format_rendered_link(
         &mut self,
         node: Node<'a>,
@@ -732,32 +768,83 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
         entering: bool,
     ) -> Result<bool, fmt::Error> {
         let url = self.decoded(&nl.url);
-        let url = url.strip_prefix("mailto:").unwrap_or(&url);
+        let shown = url.strip_prefix("mailto:").unwrap_or(&url);
 
         if entering {
-            self.writer.push_style(&self.sheet.link.label)?;
+            self.start_link(&url)?;
+            self.writer.push_style(&self.label_style(&url))?;
             if !is_autolink(node, nl) {
                 return Ok(true);
             }
 
-            self.writer.output(url, false)?;
+            self.writer.output(shown, false)?;
             self.writer.pop_style()?;
+            self.end_link()?;
             return Ok(false);
         }
 
         self.writer.pop_style()?;
-        if url.is_empty() || plain_text(node) == url {
+        self.end_link()?;
+        // An empty or whitespace-only label emits no clickable text, so keep
+        // the URL visible.
+        let label = plain_text(node);
+        let hidden = self.options.hyperlinks == Hyperlinks::HideUrl
+            && self.should_hyperlink(&url)
+            && !label.trim().is_empty();
+        if shown.is_empty() || hidden || label == shown {
             return Ok(true);
         }
 
         self.writer.output(" ", true)?;
         self.writer.push_style(&self.sheet.link.url)?;
         self.writer.output("(", false)?;
-        self.writer.output(url, false)?;
+        self.writer.output(shown, false)?;
         self.writer.output(")", false)?;
         self.writer.pop_style()?;
 
         Ok(true)
+    }
+
+    /// Return `true` if a link to `url` should be emitted as an OSC 8
+    /// hyperlink.
+    ///
+    /// Any URL with a scheme is linked, and the terminal decides which schemes
+    /// it opens.
+    /// A URL without a scheme (such as a relative path) stays plain text
+    /// because the terminal cannot open it.
+    fn should_hyperlink(&self, url: &str) -> bool {
+        self.options.hyperlinks != Hyperlinks::Off && has_scheme(url)
+    }
+
+    /// Start an OSC 8 hyperlink to `url` if [`Self::should_hyperlink`] returns
+    /// `true`.
+    fn start_link(&mut self, url: &str) -> fmt::Result {
+        if !self.should_hyperlink(url) {
+            return Ok(());
+        }
+
+        let end = self.writer.link.set(Some(url));
+        self.writer.write_escape(end)
+    }
+
+    /// Close the active OSC 8 hyperlink, if one is open.
+    fn end_link(&mut self) -> fmt::Result {
+        let end = self.writer.link.set(None);
+        self.writer.write_escape(end)
+    }
+
+    /// Return the style for a link label, enabling underline for hyperlinks
+    /// unless the stylesheet sets `underline` explicitly.
+    fn label_style(&self, url: &str) -> Style {
+        let label = self.sheet.link.label;
+        if label.underline.is_some() || !self.should_hyperlink(url) {
+            return label;
+        }
+
+        Style {
+            underline: Some(true),
+            ..label
+        }
     }
 
     /// Format an image.
@@ -781,13 +868,15 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
     }
 
     /// Format a table with aligned columns.
+    ///
+    /// Renders the entire table on entry and skips child traversal, so the exit
+    /// callback is never invoked.
     fn format_table_aligned(&mut self, node: Node<'a>, entering: bool) -> Result<bool, fmt::Error> {
         if !entering {
-            self.writer.blankline();
             return Ok(false);
         }
 
-        self.writer.blankline();
+        self.blankline_before(node);
 
         // The table is emitted with wrapping disabled, so it has to fit the
         // terminal on its own. The writer prepends its prefix (list indent,
@@ -799,21 +888,37 @@ impl<'a, 'w> TerminalFormatter<'a, 'w> {
             .terminal_width
             .map(|width| width.saturating_sub(self.writer.prefix.width()));
 
-        let Some(rendered) = table::format_table(node, self.options, budget) else {
+        let Some(lines) = table::format_table(node, self.options, budget) else {
             return Ok(false);
         };
+
+        for line in &lines {
+            self.write_table_line(line)?;
+        }
+        self.writer.breaks.blankline();
+
+        Ok(false)
+    }
+
+    /// Write one line of a formatted table, followed by a line break.
+    fn write_table_line(&mut self, line: &TableLine) -> fmt::Result {
+        // A striped row's background goes on the writer's style stack, so the
+        // line opens on the stripe after its prefix (list indent, quote
+        // marker), and the attributes the writer tracks match the ones the row
+        // is drawn in.
+        if let Some(style) = &line.row_style {
+            self.writer.push_style(style)?;
+        }
 
         // The table carries its own escapes, which take no columns: they go
         // through the escape path so a fill to a fixed column counts only the
         // characters a row shows.
-        for segment in ansi::segments(&rendered) {
-            match segment {
-                ansi::Segment::Text(text) => self.writer.output(text, false)?,
-                ansi::Segment::Escape(escape) => self.writer.write_escape(escape)?,
-            }
-        }
+        self.writer.write_with_escapes(&line.text)?;
 
-        Ok(false)
+        if line.row_style.is_some() {
+            self.writer.pop_style()?;
+        }
+        self.writer.output("\n", false)
     }
 
     /// Format a table cell: a cell of the header row takes the header style.

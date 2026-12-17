@@ -1035,6 +1035,10 @@ fn pick_conversation(
     }
 
     let mut writer = io::stderr();
+    #[expect(
+        clippy::disallowed_types,
+        reason = "T-21aem2e: not yet opened through jp_inquire"
+    )]
     let mut prompt = inquire::Select::new("Select a conversation", labels);
     if let Some(query) = &filter.query {
         prompt = prompt.with_starting_filter_input(query);
@@ -1123,6 +1127,10 @@ pub(crate) fn resolve_archived_picker(
 
     let labels: Vec<String> = items.iter().map(|(_, l)| l.clone()).collect();
     let mut writer = io::stderr();
+    #[expect(
+        clippy::disallowed_types,
+        reason = "T-21aem2e: not yet opened through jp_inquire"
+    )]
     let mut prompt = inquire::Select::new("Select an archived conversation", labels);
     if let Some(query) = &filter.query {
         prompt = prompt.with_starting_filter_input(query);
@@ -1158,6 +1166,10 @@ fn resolve_archived_multi_picker(
 
     let labels: Vec<String> = items.iter().map(|(_, l)| l.clone()).collect();
     let mut writer = io::stderr();
+    #[expect(
+        clippy::disallowed_types,
+        reason = "T-21aem2e: not yet opened through jp_inquire"
+    )]
     let mut prompt = inquire::MultiSelect::new("Select archived conversations", labels);
     if let Some(query) = &filter.query {
         prompt = prompt.with_starting_filter_input(query);
@@ -1194,6 +1206,10 @@ fn pick_conversations(
 
     let labels: Vec<String> = items.iter().map(|(_, l)| l.clone()).collect();
     let mut writer = io::stderr();
+    #[expect(
+        clippy::disallowed_types,
+        reason = "T-21aem2e: not yet opened through jp_inquire"
+    )]
     let mut prompt = inquire::MultiSelect::new("Select conversations", labels);
     if let Some(query) = &filter.query {
         prompt = prompt.with_starting_filter_input(query);

@@ -6,14 +6,13 @@
 - **Date**: 2025-07-12
 - **Requires**: [RFD 029]
 - **Summary**: Adds `jp tool new` and `jp tool import` subcommands to scaffold
-  and generate local and MCP tool configurations.
+  and generate local tool configurations.
 
 ## Summary
 
 This RFD introduces `jp tool` subcommands for adding tools to a JP workspace:
-`jp tool new` scaffolds an empty config, `jp tool import` generates a tool
-config from a CLI command with LLM assistance, and `jp tool import --mcp`
-imports tool definitions from an MCP server.
+`jp tool new` scaffolds an empty config, and `jp tool import` generates a tool
+config from a CLI command with LLM assistance.
 
 ## Motivation
 
@@ -21,8 +20,6 @@ Adding a tool to JP requires manually writing a TOML config file with the source
 configuration, parameter types, and descriptions.
 For local tools, the user must read the command's flags and translate them into
 JP's parameter schema.
-For MCP tools, the user must look up the server and tool names and reference
-them in the config by hand.
 
 Users who want to expose a CLI command to the assistant face this manual setup
 before they can even test whether the tool works.
@@ -81,26 +78,6 @@ keeping a human in the loop for state-mutating commands.
 The assistant can still propose example invocations in its output for the user
 to test manually.
 
-### `jp tool import --mcp <server>`
-
-`jp tool import --mcp` imports tools from a configured MCP server:
-
-```
-jp tool import --mcp my_mcp_server
-jp tool import --mcp my_mcp_server --tool search_files
-```
-
-1. JP connects to the named MCP server, which must already be configured in
-   `providers.mcp`.
-2. JP lists the tools available on the server.
-3. If `--tool` is specified, JP imports that tool; otherwise, it presents a
-   selection UI (or imports all tools).
-4. For each selected tool, JP writes `.jp/mcp/tools/<tool>.toml` with:
-   - `source = "mcp.<server>.<tool>"`
-   - Summary and description from the MCP tool definition
-   - Pre-filled parameter overrides where useful
-   - Default run mode and style settings
-
 ### Output Location
 
 All commands write to the project-level tool config directory,
@@ -143,6 +120,8 @@ preserves the status quo and keeps the manual barrier to adding tools.
   generates configuration; testing the tool is a separate step.
 - **Tool registries or package managers.** There is no central repository of
   tool definitions; users import tools from their own environment.
+- **MCP tools.** Generating configuration for an MCP server's tools is covered
+  by RFD D31.
 
 ## Risks and Open Questions
 
@@ -150,9 +129,6 @@ preserves the status quo and keeps the manual barrier to adding tools.
   structured output (RFD 029) to generate valid TOML.
   If structured output is not reliable enough for TOML generation, the assistant
   can fall back to emitting the TOML in a code block for the user to copy.
-- **MCP server availability during import.** `jp tool import --mcp` requires a
-  running, reachable MCP server and should fail with a clear error message when
-  the server cannot be reached.
 - **Config file conflicts.** When a tool config file already exists, the import
   commands must either overwrite, merge, or error.
   Failing by default with a `--force` flag to overwrite, or prompting the user
@@ -170,11 +146,6 @@ LLM interaction.
 Add the LLM-assisted import flow, starting with `--help` output as the only
 input signal.
 This phase depends on structured output (RFD 029).
-
-### Phase 3: `jp tool import --mcp`
-
-Add MCP server import using the existing `jp_mcp::Client` to list tools.
-This phase depends on the MCP client being available in the CLI context.
 
 ## References
 

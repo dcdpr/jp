@@ -1,0 +1,27 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: doc-structure, rendered at 60 columns"
+---
+\e[1m\e[38;5;5mOverview\e[22m\e[39m
+
+This document uses setext headings instead of ATX ones,
+which some authors prefer for top-level titles. Everything
+else is ordinary flowing prose.
+
+\e[2m## \e[22m\e[1m\e[38;5;6mDetails\e[22m\e[39m
+
+A thematic break can separate two passages of prose without
+introducing a heading between them:
+
+\e[2m────────────────────────────────────────────────────────────\e[22m
+
+After the break the prose simply continues. A block quote
+carries a short aside without interrupting the surrounding
+flow:\e[0m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mTreat the figures in the previous section as directional.\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mThey were gathered on one machine over a handful of runs\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m│ \e[22m\e[38;2;146;131;116mand have not been independently reproduced yet.\e[39m
+
+That is all the structure this particular note needs to make
+its point.

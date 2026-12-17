@@ -1377,14 +1377,17 @@ fn a_reload_returns_the_unknown_keys_to_notify_about() {
     }]);
 }
 
-/// A plugin continuing a conversation is held to the host's
-/// `config.unknown_fields`, not to the copy the conversation stored when it was
-/// created.
+/// A plugin continuing a conversation is held to `config.unknown_fields` as the
+/// host reads it from its config files, not to the copy the conversation stored
+/// when it was created.
 #[test]
+#[serial(env_vars)]
 fn continuing_a_conversation_checks_request_cfg_against_the_host_settings() {
-    let tmp = tempdir().unwrap();
-    let fs = Arc::new(FsStorageBackend::new(&tmp.path().join(".jp")).unwrap());
-    let mut workspace = Workspace::in_memory(tmp.path()).with_backend(fs.clone());
+    let (mut workspace, fs, tmp, _env) = workspace_with_config("jp");
+    let path = tmp.path().join(".jp/config.toml");
+    let mut toml = fs::read_to_string(&path).unwrap();
+    toml.push_str("\n[config.unknown_fields]\ndefault = \"error\"\n");
+    fs::write(&path, toml).unwrap();
     workspace.load_conversation_index();
 
     let id = make_id(1000);
@@ -1392,15 +1395,13 @@ fn continuing_a_conversation_checks_request_cfg_against_the_host_settings() {
     stored.config.unknown_fields.default = UnknownFieldAction::Ignore;
     workspace.create_conversation_with_id(id, Conversation::default(), stored.into());
 
-    let mut host = AppConfig::new_test();
-    host.config.unknown_fields.default = UnknownFieldAction::Reject;
     let ctx = Ctx::new(
         crate::bootstrap::ExecutionContext::for_workspace(&workspace),
         workspace,
         Some(fs),
         tokio::runtime::Runtime::new().unwrap(),
         Globals::default(),
-        host,
+        AppConfig::new_test(),
         None,
         Printer::sink(),
         Arc::new(ManualClock::default()),
@@ -3060,17 +3061,25 @@ Start-Sleep -Milliseconds 200
     let budgets = ctx.shutdown_budgets.clone();
 
     // Requested once the plugin is running, the way a SIGTERM would be.
+    //
+    // A PowerShell plugin can take well over 10s to start on a loaded Windows
+    // runner. Shutdown requested before then lands while the plugin is still
+    // starting, and the grace can run out before it writes `stopped`, so the
+    // wait is generous and a plugin that never starts fails the test as such.
     let shutdown = ctx.signals.shutdown_token();
     let claimed_while_running = Arc::new(Mutex::new(None));
+    let started_in_time = Arc::new(AtomicBool::new(false));
     {
         let shutdown = shutdown.clone();
         let budgets = budgets.clone();
         let claimed = Arc::clone(&claimed_while_running);
+        let started_in_time = Arc::clone(&started_in_time);
         thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Instant::now() + Duration::from_secs(60);
             while !started.exists() && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(20));
             }
+            started_in_time.store(started.exists(), Ordering::Release);
             *claimed.lock().unwrap() = budgets.longest();
             shutdown.cancel();
         });
@@ -3084,6 +3093,10 @@ Start-Sleep -Milliseconds 200
         ))
         .unwrap();
 
+    assert!(
+        started_in_time.load(Ordering::Acquire),
+        "the plugin did not start within 60s"
+    );
     assert_eq!(
         fs::read_to_string(&stopped).unwrap(),
         "{\"type\":\"shutdown\"}\n"

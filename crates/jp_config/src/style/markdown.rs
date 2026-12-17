@@ -83,28 +83,32 @@ pub struct MarkdownConfig {
     #[setting(default = 40)]
     pub table_max_column_width: usize,
 
-    /// Whether wrapped rows in `source` tables mark continuation lines with
-    /// `┆` instead of `|`.
+    /// Syntax highlighting theme for code.
     ///
-    /// Defaults to `true`.
-    /// Set to `false` to draw every line of a row alike.
+    /// Defaults to `auto`, which selects `style.markdown.theme_light` on a
+    /// light terminal and `style.markdown.theme_dark` on a dark terminal (or
+    /// when terminal colors cannot be detected).
     ///
-    /// A cell wrapped over several lines otherwise reads as several one-line
-    /// rows, since nothing distinguishes the start of a row from the middle of
-    /// one.
-    /// Only the opening `|` changes, so a table copied out of the terminal into
-    /// a markdown document still splits into the right columns.
-    /// Rendered tables draw horizontal borders between rows and do not use
-    /// continuation markers.
-    #[setting(default = true)]
-    pub table_continuation_edge: bool,
-
-    /// Syntax highlighting theme for code blocks.
-    ///
-    /// Uses `bat` / `syntect` theme names (e.g. `"Monokai Extended"`,
-    /// `"OneHalfDark"`, `"base16"`).
-    #[setting(default = "gruvbox-dark")]
+    /// Set to any `bat` / `syntect` theme name (such as `"Monokai Extended"`,
+    /// `"OneHalfDark"`, or `"base16"`) to use that theme regardless of the
+    /// terminal's color scheme.
+    /// Run `jp config show --themes` to list available themes.
+    #[setting(default = "auto")]
     pub theme: Option<String>,
+
+    /// Syntax highlighting theme used on light terminals when
+    /// `style.markdown.theme` is `auto`.
+    ///
+    /// Defaults to `gruvbox-light`.
+    #[setting(default = "gruvbox-light")]
+    pub theme_light: String,
+
+    /// Syntax highlighting theme used on dark terminals (or when terminal
+    /// colors cannot be detected) when `style.markdown.theme` is `auto`.
+    ///
+    /// Defaults to `gruvbox-dark`.
+    #[setting(default = "gruvbox-dark")]
+    pub theme_dark: String,
 
     /// How horizontal rules are rendered in terminal output.
     ///
@@ -124,7 +128,7 @@ pub struct MarkdownConfig {
     ///   and fences are dim.
     /// - `rendered`: Show the formatted result in place of the syntax.
     ///   `**bold**` renders as bold text, inline code as a shaded span without
-    ///   backticks, and links as an underlined label followed by the URL.
+    ///   backticks, and links as a label followed by the URL.
     ///   Code blocks render on a shaded background, with the language name in
     ///   place of the opening fence and a blank line in place of the closing
     ///   fence.
@@ -176,10 +180,9 @@ impl AssignKeyValue for PartialMarkdownConfig {
             "table_max_column_width" => {
                 self.table_max_column_width = kv.try_some_number_or_from_str()?;
             }
-            "table_continuation_edge" => {
-                self.table_continuation_edge = kv.try_some_from_str()?;
-            }
             "theme" => self.theme = kv.try_some_from_str()?,
+            "theme_light" => self.theme_light = kv.try_some_from_str()?,
+            "theme_dark" => self.theme_dark = kv.try_some_from_str()?,
             "hr_style" => self.hr_style = kv.try_some_from_str()?,
             "display" => self.display = kv.try_some_from_str()?,
             _ if kv.p("elements") => self.elements.assign(kv, unknown)?,
@@ -198,11 +201,9 @@ impl PartialConfigDelta for PartialMarkdownConfig {
                 self.table_max_column_width.as_ref(),
                 next.table_max_column_width,
             ),
-            table_continuation_edge: delta_opt(
-                self.table_continuation_edge.as_ref(),
-                next.table_continuation_edge,
-            ),
             theme: delta_opt(self.theme.as_ref(), next.theme),
+            theme_light: delta_opt(self.theme_light.as_ref(), next.theme_light),
+            theme_dark: delta_opt(self.theme_dark.as_ref(), next.theme_dark),
             hr_style: delta_opt(self.hr_style.as_ref(), next.hr_style),
             display: delta_opt(self.display.as_ref(), next.display),
             elements: self.elements.delta(next.elements),
@@ -216,11 +217,9 @@ impl PartialConfigDelta for PartialMarkdownConfig {
                 self.table_max_column_width.as_ref(),
                 next.table_max_column_width,
             ),
-            table_continuation_edge: delta_opt(
-                self.table_continuation_edge.as_ref(),
-                next.table_continuation_edge,
-            ),
             theme: delta_opt(self.theme.as_ref(), next.theme),
+            theme_light: delta_opt(self.theme_light.as_ref(), next.theme_light),
+            theme_dark: delta_opt(self.theme_dark.as_ref(), next.theme_dark),
             hr_style: delta_opt(self.hr_style.as_ref(), next.hr_style),
             display: delta_opt(self.display.as_ref(), next.display),
             elements: self.elements.delta_with_unsets(
@@ -239,10 +238,9 @@ impl FillDefaults for PartialMarkdownConfig {
             table_max_column_width: self
                 .table_max_column_width
                 .or(defaults.table_max_column_width),
-            table_continuation_edge: self
-                .table_continuation_edge
-                .or(defaults.table_continuation_edge),
             theme: self.theme.or(defaults.theme),
+            theme_light: self.theme_light.or(defaults.theme_light),
+            theme_dark: self.theme_dark.or(defaults.theme_dark),
             hr_style: self.hr_style.or(defaults.hr_style),
             display: self.display.or(defaults.display),
             elements: self.elements.fill_from(defaults.elements),
@@ -260,11 +258,9 @@ impl ToPartial for MarkdownConfig {
                 &self.table_max_column_width,
                 defaults.table_max_column_width,
             ),
-            table_continuation_edge: partial_opt(
-                &self.table_continuation_edge,
-                defaults.table_continuation_edge,
-            ),
             theme: partial_opts(self.theme.as_ref(), defaults.theme),
+            theme_light: partial_opt(&self.theme_light, defaults.theme_light),
+            theme_dark: partial_opt(&self.theme_dark, defaults.theme_dark),
             hr_style: partial_opt(&self.hr_style, defaults.hr_style),
             display: partial_opt(&self.display, defaults.display),
             elements: self.elements.to_partial(),

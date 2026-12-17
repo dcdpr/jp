@@ -19,6 +19,12 @@ pub enum Error {
         stderr: String,
     },
 
+    #[error("MCP server {server} did not list its tools within {timeout_secs}s")]
+    ListToolsTimeout {
+        server: McpServerId,
+        timeout_secs: u32,
+    },
+
     #[error("Unknown tool: {0}")]
     UnknownTool(String),
 
@@ -64,6 +70,22 @@ pub enum Error {
         path: std::path::PathBuf,
         #[source]
         error: Box<dyn std::error::Error + Send + Sync>,
+    },
+
+    #[error(
+        "MCP server {server} needs a bearer token in the environment variable {variable}, which \
+         is unset or empty"
+    )]
+    MissingBearerToken {
+        server: McpServerId,
+        variable: String,
+    },
+
+    #[error("Invalid URL for MCP server {server}: {url}: {reason}")]
+    InvalidUrl {
+        server: McpServerId,
+        url: String,
+        reason: String,
     },
 
     #[error("Cannot locate binary: {path}, error: {error}")]

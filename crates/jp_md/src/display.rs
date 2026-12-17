@@ -3,6 +3,7 @@
 //! [`DisplayMode`] selects the default markup for all elements, and
 //! [`DisplayOverrides`] overrides individual elements.
 //! [`Markup`] holds the resolved result read by the renderer.
+//! [`Hyperlinks`] decides whether link labels are written as hyperlinks.
 
 use std::array;
 
@@ -31,6 +32,29 @@ impl DisplayMode {
     pub const fn is_source(self) -> bool {
         matches!(self, Self::Source)
     }
+}
+
+/// Whether link labels are written as OSC 8 hyperlinks to their destinations.
+///
+/// Any destination with a URL scheme is linked, and the terminal decides which
+/// schemes it opens.
+/// A destination without a scheme, such as a relative path, stays plain text
+/// with its URL shown.
+/// A linked label is underlined unless the link style sets `underline`
+/// explicitly.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Hyperlinks {
+    /// Labels are plain text.
+    #[default]
+    Off,
+
+    /// Labels are hyperlinks, and the destination URL is also printed after the
+    /// label so a misleading label cannot hide the target address.
+    ShowUrl,
+
+    /// Labels are hyperlinks; in [`DisplayMode::Rendered`], the destination URL
+    /// is omitted after a linked label.
+    HideUrl,
 }
 
 /// The marker that opens a heading, for each heading level.

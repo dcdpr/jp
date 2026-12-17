@@ -137,8 +137,8 @@ auto-refresh must not overwrite that choice later.
 Every CLI path that manually sets or clears `metadata.title` also appends a
 `ConfigDelta` event with `conversation.title.generate.auto_refresh.turn_interval
 = 0`, disabling auto-refresh for that conversation.
-To re-enable auto-refresh later, the user can run `config set
-conversation.title.generate.auto_refresh.turn_interval 5` (or any positive
+To re-enable auto-refresh later, the user can run `jp config set --id <id>
+conversation.title.generate.auto_refresh.turn_interval=5` (or any positive
 value) to write a new `ConfigDelta`.
 
 | Surface                              | Behavior                                |

@@ -126,9 +126,6 @@ expression: turn
     "system": "session_state_changed"
   },
   {
-    "other": "prompt_suggestion"
-  },
-  {
     "probe": "the adapter answered the prompt"
   }
 ]

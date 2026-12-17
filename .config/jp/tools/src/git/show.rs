@@ -76,13 +76,19 @@ fn git_show_impl<R: ProcessRunner>(
     runner: &R,
     env: &[(&str, &str)],
 ) -> ToolResult {
+    let object = match resolve_object(root, revision, runner, env)? {
+        Ok(object) => object,
+        Err(message) => return error(message),
+    };
+
     // Append a sentinel after the format so we can reliably split the formatted
     // header from the --numstat output that follows.
     let format_arg = format!("--format={SHOW_FORMAT}{STAT_SEPARATOR}");
 
-    // `--end-of-options` marks `<revision>` as a positional argument so
-    // git can't reinterpret it as an option (e.g. `--output=<file>`,
-    // which would write the diff to an attacker-chosen path).
+    // `^{commit}` peels an annotated tag to its commit; on a commit it is a
+    // no-op. `object` is a hex OID from `resolve_object`, so it cannot be
+    // parsed as an option.
+    let commit = format!("{object}^{{commit}}");
     let output = runner.run_with_env(
         "git",
         &[
@@ -90,7 +96,7 @@ fn git_show_impl<R: ProcessRunner>(
             &format_arg,
             "--numstat",
             "--end-of-options",
-            revision,
+            &commit,
         ],
         root,
         env,
@@ -102,6 +108,62 @@ fn git_show_impl<R: ProcessRunner>(
 
     let show = parse_show_output(&output.stdout)?;
     Ok(format_show_output(&show)?.into())
+}
+
+/// Resolve `revision` to the OID of the commit or tag object it names.
+///
+/// Returns `Err` when invoking git fails, and `Ok(Err(message))` when
+/// `revision` names a non-commit/tag object (such as a `<rev>:<path>` blob or a
+/// tree) or cannot be resolved.
+///
+/// Passes `revision` on stdin to `git cat-file --batch-check` rather than as a
+/// CLI argument, so option-shaped values cannot be parsed as flags.
+fn resolve_object<R: ProcessRunner>(
+    root: &Utf8Path,
+    revision: &str,
+    runner: &R,
+    env: &[(&str, &str)],
+) -> Result<std::result::Result<String, String>> {
+    // `--batch-check` reads one object name per line, so a second line would
+    // be a second query whose answer is never read.
+    if revision.contains(['\n', '\r']) {
+        return Ok(Err("`revision` must be a single line.".to_owned()));
+    }
+
+    let output = runner.run_with_env_and_stdin(
+        "git",
+        &["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+        root,
+        env,
+        Some(&format!("{revision}\n")),
+    )?;
+
+    if !output.status.is_success() {
+        return Ok(Err(format!(
+            "git cat-file failed: {}",
+            output.stderr.trim()
+        )));
+    }
+
+    // A found object prints `<id> <type>`; an unknown name prints `<name>
+    // missing` or `<name> ambiguous`, where the name itself may contain spaces.
+    let line = output.stdout.lines().next().unwrap_or_default();
+    let Some((object, kind)) = line.rsplit_once(' ') else {
+        return Err(format!("unexpected git cat-file output: `{line}`").into());
+    };
+
+    Ok(match kind {
+        "commit" | "tag" => Ok(object.to_owned()),
+        "missing" => Err(format!("Revision `{revision}` not found.")),
+        "ambiguous" => Err(format!(
+            "Revision `{revision}` is ambiguous. Use a longer hash."
+        )),
+        kind => Err(format!(
+            "Revision `{revision}` names a {kind}, not a commit. `git_show` shows commits only. \
+             To read a file as it was at a revision, use `fs_read_file` with its `revision` \
+             argument."
+        )),
+    })
 }
 
 fn format_show_output(show: &ShowOutput) -> Result<String> {

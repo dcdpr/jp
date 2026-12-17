@@ -133,7 +133,8 @@ fn only_served_chats_pass_either_way() {
         refused(
             json!("4"),
             -32601,
-            "unsupported method; allowed methods are `send`, `sendTyping`",
+            "unsupported method; allowed methods are `send`, `sendTyping`, `sendPollCreate`, \
+             `sendPollVote`, `sendPollTerminate`",
         ),
         refused(Value::Null, -32700, "invalid JSON"),
     ];
@@ -154,6 +155,33 @@ fn only_served_chats_pass_either_way() {
     );
     assert!(!dir.path().join("Ab12-c.pdf").exists());
     assert!(!dir.path().join("Ab12-c.pdf.preview").exists());
+}
+
+/// A `send` request with a base64 attachment produces a long JSON-RPC line,
+/// which `signal-filter` forwards without truncation.
+#[test]
+fn a_send_with_a_large_attachment_is_forwarded_whole() {
+    let dir = Utf8TempDir::new().unwrap();
+    let forwarded = dir.path().join("forwarded.jsonl");
+    let request = format!(
+        r#"{{"jsonrpc":"2.0","id":"1","method":"send","params":{{"groupId":"Z3JvdXA=","message":"Same letter?","attachments":["data:image/jpeg;filename=page.jpg;base64,{}"]}}}}"#,
+        "QUJD".repeat(256 * 1024)
+    );
+    assert!(request.len() > 1024 * 1024);
+
+    let output = run_filter(
+        &format!("exec cat > '{forwarded}'"),
+        dir.path(),
+        &format!("{request}\n"),
+    );
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    assert!(
+        fs::read_to_string(&forwarded).unwrap() == format!("{request}\n"),
+        "the forwarded line differs from the request"
+    );
 }
 
 /// When none of a dropped message's files is where the filter looks,

@@ -7,6 +7,7 @@ use crate::{
     delta::{PartialConfigDelta, delta_opt},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
+    types::duration::{DurationUnit, deserialize_millis, deserialize_secs, duration_input_shapes},
 };
 
 /// Streaming response style configuration.
@@ -16,7 +17,8 @@ pub struct StreamingConfig {
     /// Progress indicator configuration.
     ///
     /// Shows a waiting indicator while the LLM is processing the request.
-    /// This covers the HTTP round-trip and time-to-first-token.
+    /// This covers the HTTP round-trip, time-to-first-token, and any model
+    /// metadata lookup still running when the query is ready to send.
     #[setting(nested)]
     pub progress: ProgressConfig,
 }
@@ -42,15 +44,20 @@ pub struct ProgressConfig {
     /// Delay in seconds before showing the progress indicator.
     ///
     /// Defaults to `3`.
+    /// Accepts a number of seconds or a duration such as `"30s"` or `"2m"`.
     /// Waits shorter than this never show anything.
     /// Set to `0` to show it immediately.
-    #[setting(default = 3)]
+    #[setting(default = 3, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub delay_secs: u32,
 
     /// Interval in milliseconds between updates.
     ///
     /// Defaults to `100`.
-    #[setting(default = 100)]
+    /// Accepts a number of milliseconds or a duration such as `"250ms"` or
+    /// `"1s"`.
+    #[setting(default = 100, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_millis")]
     pub interval_ms: u32,
 }
 
@@ -59,8 +66,8 @@ impl AssignKeyValue for PartialProgressConfig {
         match kv.key_string().as_str() {
             "" => kv.try_merge_object(self, unknown)?,
             "show" => self.show = kv.try_some_bool()?,
-            "delay_secs" => self.delay_secs = kv.try_some_u32()?,
-            "interval_ms" => self.interval_ms = kv.try_some_u32()?,
+            "delay_secs" => self.delay_secs = kv.try_some_duration(DurationUnit::Seconds)?,
+            "interval_ms" => self.interval_ms = kv.try_some_duration(DurationUnit::Milliseconds)?,
             _ => return missing_key(&kv, unknown),
         }
 

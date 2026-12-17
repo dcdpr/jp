@@ -2,9 +2,10 @@
 
 use std::{
     collections::BTreeMap,
-    env, fs,
+    env, fmt, fs,
     io::{self, Write as _},
     mem,
+    ops::Range,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -48,11 +49,14 @@ use crate::{
 /// the Host is processing their events.
 /// Dropping the stream closes the channel and cancels the connection, including
 /// the SDK-owned process group.
-pub(crate) fn stream(
+///
+/// `connector` opens the connection: [`Installed`] in production.
+pub(super) fn stream(
     model: &ModelDetails,
     query: ChatQuery,
     context: QueryContext,
     directory: Option<Utf8PathBuf>,
+    connector: Arc<dyn Connector>,
 ) -> crate::error::Result<EventStream> {
     let cache = query.thread.events.config()?.assistant.request.cache;
     let prepared = PreparedRequest::new(model, query)?;
@@ -66,7 +70,7 @@ pub(crate) fn stream(
         let result = tokio::select! {
             biased;
             () = sender.closed() => return,
-            result = run(prepared, context, tools, cache, directory, sender.clone()) => result,
+            result = run(prepared, context, tools, cache, directory, &*connector, sender.clone()) => result,
         };
         if let Err(error) = result {
             let error = match error {
@@ -146,6 +150,65 @@ where
 /// The request sequence JP drives once the connection is up.
 pub(super) type Foreground =
     Box<dyn FnOnce(Peer) -> BoxFuture<'static, Result<(), RpcError>> + Send>;
+
+/// Prepares an ACP connection to Claude Code for a single request.
+///
+/// [`Installed`] spawns the adapter on `PATH`.
+/// Tests substitute a recording or replaying connector so requests exercise the
+/// same provider path without spawning a real process.
+pub(super) trait Connector: Send + Sync + fmt::Debug {
+    /// Prepare the connection for `prepared` under `login`.
+    fn connect(
+        &self,
+        prepared: &PreparedRequest,
+        context: &QueryContext,
+        cache: CachePolicy,
+        login: Option<&Utf8Path>,
+    ) -> Result<Connection, Error>;
+}
+
+/// One prepared connection, ready for [`drive`].
+pub(super) struct Connection {
+    /// The transcript artifact the connection resumes from.
+    pub(super) artifact: NativeArtifact,
+
+    /// The adapter's environment, from which the session options derive.
+    pub(super) environment: BTreeMap<String, String>,
+
+    /// The JSON-RPC transport for the session.
+    pub(super) transport: Box<dyn Transport>,
+}
+
+/// The installed `claude-agent-acp`, spawned once per request.
+///
+/// Records under `RECORD` into `tests/fixtures/acp/live.jsonl`.
+#[derive(Debug)]
+pub(super) struct Installed;
+
+impl Connector for Installed {
+    fn connect(
+        &self,
+        prepared: &PreparedRequest,
+        context: &QueryContext,
+        cache: CachePolicy,
+        login: Option<&Utf8Path>,
+    ) -> Result<Connection, Error> {
+        let Launch {
+            artifact,
+            environment,
+            command,
+        } = launch(prepared, context, cache, login)?;
+
+        Ok(Connection {
+            artifact,
+            environment,
+            transport: Box::new(Spawned {
+                command,
+                tap: cassette::tap("live"),
+            }),
+        })
+    }
+}
 
 /// Spawn the adapter and speak ACP over its stdio.
 ///
@@ -254,7 +317,7 @@ pub(super) fn launch(
     if let Some(shell) = &shell {
         environment.insert("CLAUDE_CODE_SHELL".into(), shell.to_string());
     }
-    let mut command = process::command(login_directory);
+    let mut command = process::command(login_directory)?;
     command.envs(&environment);
 
     Ok(Launch {
@@ -270,13 +333,14 @@ async fn run(
     tools: Vec<String>,
     cache: CachePolicy,
     login_directory: Option<Utf8PathBuf>,
+    connector: &dyn Connector,
     sender: mpsc::Sender<Result<Event, StreamError>>,
 ) -> Result<(), Error> {
-    let Launch {
+    let Connection {
         artifact,
         environment,
-        command,
-    } = launch(&prepared, &context, cache, login_directory.as_deref())?;
+        transport,
+    } = connector.connect(&prepared, &context, cache, login_directory.as_deref())?;
 
     drive(
         prepared,
@@ -284,10 +348,7 @@ async fn run(
         tools,
         environment,
         artifact,
-        Box::new(Spawned {
-            command,
-            tap: cassette::tap("live"),
-        }),
+        transport,
         sender,
     )
     .await
@@ -557,7 +618,7 @@ pub(super) async fn drive(
             },
             _ = tick.tick() => {
                 // Anthropic can buffer an entire argument value. Keep the same
-                // liveness policy as the direct flow while that block is open.
+                // liveness policy as the API-key route while that block is open.
                 let pending = state.lock().unwrap_or_else(PoisonError::into_inner).has_tool_activity();
                 if pending {
                     emit(&heartbeat, vec![Event::KeepAlive]).await.map_err(Error::Protocol)?;
@@ -583,15 +644,19 @@ pub(super) const MODEL_REFUSAL_COOLDOWN: TimeDelta = TimeDelta::minutes(5);
 /// applies to every model of that family, the login remains available for other
 /// families, and another credential in the fallback chain can serve the family.
 /// A model outside the known families exhausts the whole account.
+/// A server error is transient, retried on the same credential.
 fn model_selection_failure(model: &Name, source: RpcError) -> StreamError {
     let unknown = refuses_unknown_model(&source);
     let rate_limited = refuses_rate_limited_model(&source);
+    let server_error = refuses_with_server_error(&source);
     let error = Error::ModelSelection {
         model: model.clone(),
         source,
     };
     let failure = if unknown {
         StreamError::new(StreamErrorKind::UnknownModel, error.to_string())
+    } else if server_error {
+        StreamError::transient(error.to_string())
     } else if rate_limited {
         StreamError::subscription_exhausted(
             error.to_string(),
@@ -636,6 +701,26 @@ pub(super) fn refuses_rate_limited_model(error: &RpcError) -> bool {
         })
 }
 
+/// HTTP 5xx status codes treated as retryable server errors.
+const SERVER_ERROR_STATUSES: Range<u16> = 500..600;
+
+/// Check whether a `model` config-option RPC error reports a server error from
+/// the API, such as `"API error: 529 Overloaded · model not changed"`.
+///
+/// Claude Code probes the model on selection and surfaces the API's HTTP status
+/// in `data.details`; any 5xx status matches.
+pub(super) fn refuses_with_server_error(error: &RpcError) -> bool {
+    error
+        .data
+        .as_ref()
+        .and_then(|data| data.get("details"))
+        .and_then(Value::as_str)
+        .and_then(|details| details.strip_prefix("API error: "))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|status| status.parse::<u16>().ok())
+        .is_some_and(|status| SERVER_ERROR_STATUSES.contains(&status))
+}
+
 /// Fetch the `model` select options offered by the adapter for
 /// `login_directory`.
 ///
@@ -653,7 +738,7 @@ pub(super) async fn list_models(
         "jp-models",
         login_directory,
     );
-    let mut command = process::command(login_directory);
+    let mut command = process::command(login_directory)?;
     command.envs(&environment);
 
     let cwd = Utf8PathBuf::from_path_buf(env::temp_dir()).map_err(|_| Error::NativeDirectory)?;

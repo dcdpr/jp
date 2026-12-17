@@ -77,6 +77,7 @@ pub trait Provider: Send + Sync {
             Ok(QueryStream {
                 events: self.chat_completion_stream(model, query).await?,
                 execution: ToolExecution::Caller,
+                tool_response_ceiling: None,
             })
         }
     }

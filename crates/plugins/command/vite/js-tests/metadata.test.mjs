@@ -9,7 +9,7 @@ const RFD = `# RFD 042: Tool Options
 
 - **Status**: Implemented
 - **Category**: Design
-- **Authors**: Jean Mertz <git@jeanmertz.com>
+- **Authors**: Bart Simpson <bart@example.com>
 - **Date**: 2026-01-01
 - **Extended by**: [RFD 055]
 - **Summary**: Introduces per-tool options for static user-defined

@@ -68,6 +68,7 @@ expression: v
           "run": "ask",
           "result": "allow",
           "cancellation_response": "This tool request was intentionally rejected by the user. Please evaluate and either ask the user why it was rejected, or infer the reason by looking at the historical messages in the conversation.",
+          "size_threshold": "256KB",
           "style": {
             "hidden": false,
             "joins_reasoning": true,
@@ -101,6 +102,9 @@ expression: v
         "strategy": "replace",
         "discard_when_merged": false
       },
+      "inquiry": {
+        "on_error": "assistant"
+      },
       "start_local": false
     },
     "style": {
@@ -114,8 +118,9 @@ expression: v
       "markdown": {
         "wrap_width": 80,
         "table_max_column_width": 40,
-        "table_continuation_edge": true,
-        "theme": "gruvbox-dark",
+        "theme": "auto",
+        "theme_light": "gruvbox-light",
+        "theme_dark": "gruvbox-dark",
         "hr_style": "line",
         "display": "source"
       },
@@ -194,7 +199,6 @@ expression: v
           "auth": [
             "api_key"
           ],
-          "subscription_flow": "acp",
           "acp_config_dirs": {},
           "api_key_env": "ANTHROPIC_API_KEY",
           "base_url": "https://api.anthropic.com",

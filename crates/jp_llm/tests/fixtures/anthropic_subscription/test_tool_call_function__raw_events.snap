@@ -4,175 +4,144 @@ expression: v
 ---
 [
     [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        ToolCallPending {
+            id: "toolu_01Df4bNfsjVNAFiWeEPQiB8T",
+            name: "run_me",
+        },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         Part {
-            index: 0,
+            index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01R8uMVN6mbmNtqFQUsWiFTE",
+                    id: "toolu_01Df4bNfsjVNAFiWeEPQiB8T",
                     name: "run_me",
                     decoding: None,
                 },
             ),
             metadata: {},
         },
-        KeepAlive,
         Part {
-            index: 0,
+            index: 1,
             part: ToolCall(
                 ArgumentChunk(
-                    "",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: ToolCall(
-                ArgumentChunk(
-                    "{\"bar\":",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: ToolCall(
-                ArgumentChunk(
-                    " \"foo\"",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: ToolCall(
-                ArgumentChunk(
-                    ", \"foo\"",
-                ),
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: ToolCall(
-                ArgumentChunk(
-                    ": \"foo\"}",
+                    "{\"bar\":\"foo\"}",
                 ),
             ),
             metadata: {},
         },
         Flush {
-            index: 0,
+            index: 1,
             metadata: {},
         },
         Finished(
             Completed,
         ),
-    ],
-    [
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         KeepAlive,
         Part {
-            index: 0,
+            index: 2,
             part: Message(
-                "Great",
+                "I ran the tool with",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 2,
             part: Message(
-                "! The tool executed",
+                " `bar=\"",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 2,
             part: Message(
-                " successfully. I",
+                "foo\"`,",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 2,
             part: Message(
-                " called",
+                " and it returned \"working!\"",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 2,
             part: Message(
-                " `run_me",
+                " The `",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 2,
             part: Message(
-                "` with:",
+                "foo` parameter was left",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 2,
             part: Message(
-                "\n- `bar",
+                " at its default value",
             ),
             metadata: {},
         },
+        KeepAlive,
         Part {
-            index: 0,
+            index: 2,
             part: Message(
-                "`: \"foo\"",
+                ".",
             ),
             metadata: {},
         },
-        Part {
-            index: 0,
-            part: Message(
-                "\n- `foo",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "`: \"foo\"",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                "\n\nAnd",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " it returned the",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " result:",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Message(
-                " \"working!\"",
-            ),
-            metadata: {},
-        },
+        KeepAlive,
+        KeepAlive,
         Flush {
-            index: 0,
+            index: 2,
             metadata: {},
         },
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
+        KeepAlive,
         Finished(
             Completed,
         ),

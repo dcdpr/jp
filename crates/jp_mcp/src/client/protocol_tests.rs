@@ -23,7 +23,7 @@ use rmcp::{
         CallToolRequestParams, CallToolResult, ListToolsResult, PaginatedRequestParams,
         ServerCapabilities, ServerInfo, Tool,
     },
-    service::{RequestContext, RoleServer, ServiceExt as _},
+    service::{RequestContext, RoleClient, RoleServer, RunningService, ServiceExt as _},
 };
 use serde_json::{Map, Value, json};
 use tokio::{
@@ -34,6 +34,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     Client, Content,
+    client::Connection,
     id::McpServerId,
     server::{
         Answers, CommandPlugins, Execution, ExecutionOutcome,
@@ -41,8 +42,8 @@ use crate::{
         execute,
         http::Endpoint,
         service::{
-            Admission, CallRequest, ConfiguredTool, HostReceiver, Interaction, ReleaseDecision,
-            Service,
+            Admission, CallRequest, ConfiguredTool, HostReceiver, Interaction, Recorded,
+            ReleaseDecision, Service,
         },
         tests::test_support::no_commands,
         tool_definitions,
@@ -98,7 +99,7 @@ async fn upstream_receives_context_options_and_accumulated_answers() {
         .services
         .write()
         .await
-        .insert(McpServerId::new("upstream"), running);
+        .insert(McpServerId::new("upstream"), stdio_connection(running));
     let partial: PartialToolConfig =
         serde_json::from_value(json!({"source":"mcp.upstream.actual_tool", "options":{"limit":7}}))
             .unwrap();
@@ -160,6 +161,13 @@ async fn upstream_receives_context_options_and_accumulated_answers() {
     server.cancel().await.unwrap();
 }
 
+fn stdio_connection(running: RunningService<RoleClient, ()>) -> Connection {
+    Connection {
+        running,
+        http: false,
+    }
+}
+
 /// A service over `upstream` exposing its `native` tool unattended, as `alias`.
 async fn native_service(upstream: &Client) -> (Service, HostReceiver) {
     let mut cfg = AppConfig::new_test();
@@ -173,7 +181,7 @@ async fn native_service(upstream: &Client) -> (Service, HostReceiver) {
         "alias".into(),
         ToolConfig::from_partial(partial, vec![]).unwrap(),
     );
-    let configured = tool_definitions(cfg.conversation.tools.iter(), upstream, None)
+    let configured = tool_definitions(cfg.conversation.tools.iter(), upstream, None, |_| {})
         .await
         .unwrap()
         .into_iter()
@@ -223,7 +231,7 @@ async fn shutting_down_one_service_leaves_shared_upstream_servers_running() {
             .services
             .write()
             .await
-            .insert(McpServerId::new("upstream"), running);
+            .insert(McpServerId::new("upstream"), stdio_connection(running));
 
         let (finished, _finished_host) = native_service(&upstream).await;
         let (surviving, mut host) = native_service(&upstream).await;
@@ -250,7 +258,7 @@ async fn shutting_down_one_service_leaves_shared_upstream_servers_running() {
         let Interaction::Record { reply, .. } = host.recv().await.unwrap().interaction else {
             panic!("expected recording")
         };
-        reply.send(Ok(())).unwrap();
+        reply.send(Ok(Recorded::Unchanged)).unwrap();
 
         assert_eq!(call.finish().await.unwrap().to_text(), "alpha\n\nresource");
         assert_eq!(count.load(Ordering::SeqCst), 1);
@@ -335,7 +343,7 @@ async fn native_upstream_result_survives_host_projection_and_http_delivery() {
             .services
             .write()
             .await
-            .insert(McpServerId::new("upstream"), running);
+            .insert(McpServerId::new("upstream"), stdio_connection(running));
 
         let mut cfg = AppConfig::new_test();
         let partial: PartialToolConfig = serde_json::from_value(json!({
@@ -348,7 +356,7 @@ async fn native_upstream_result_survives_host_projection_and_http_delivery() {
             "alias".into(),
             ToolConfig::from_partial(partial, vec![]).unwrap(),
         );
-        let definitions = tool_definitions(cfg.conversation.tools.iter(), &upstream, None)
+        let definitions = tool_definitions(cfg.conversation.tools.iter(), &upstream, None, |_| {})
             .await
             .unwrap();
         let configured = definitions
@@ -430,7 +438,7 @@ async fn native_upstream_result_survives_host_projection_and_http_delivery() {
         // assertion below worth making.
         assert_eq!(recording.result.to_text(), "alpha\n\nresource");
         assert!(!reply.is_closed());
-        reply.send(Ok(())).unwrap();
+        reply.send(Ok(Recorded::Unchanged)).unwrap();
 
         assert_eq!(
             serde_json::to_value(result.await.unwrap()).unwrap(),
@@ -453,6 +461,137 @@ async fn native_upstream_result_survives_host_projection_and_http_delivery() {
 
         client.cancel().await.unwrap();
         endpoint.shutdown().await.unwrap();
+        server.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+struct ListingUpstream {
+    names: Vec<&'static str>,
+    lists: Arc<AtomicUsize>,
+}
+
+impl ServerHandler for ListingUpstream {
+    fn get_info(&self) -> ServerInfo {
+        let mut info = ServerInfo::default();
+        info.capabilities = ServerCapabilities::builder().enable_tools().build();
+        info
+    }
+
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        self.lists.fetch_add(1, Ordering::SeqCst);
+        let schema = json!({"type":"object","properties":{}});
+        let schema = Arc::new(schema.as_object().unwrap().clone());
+        Ok(ListToolsResult {
+            tools: self
+                .names
+                .iter()
+                .map(|name| Tool::new(*name, "Listed", schema.clone()))
+                .collect(),
+            ..Default::default()
+        })
+    }
+}
+
+/// A client connected to a running `upstream` server listing `names`, and the
+/// server's handle.
+async fn listing_upstream(
+    names: Vec<&'static str>,
+    lists: Arc<AtomicUsize>,
+) -> (Client, RunningService<RoleServer, ListingUpstream>) {
+    let (client_transport, server_transport) = duplex(8192);
+    let handler = ListingUpstream { names, lists };
+    let server = tokio::spawn(async move { handler.serve(server_transport).await.unwrap() });
+    let running = ().serve(client_transport).await.unwrap();
+    let server = server.await.unwrap();
+
+    let upstream = Client::new(IndexMap::from_iter([(
+        "upstream".into(),
+        McpProviderConfig::Stdio(StdioConfig {
+            command: "unused-fixture".into(),
+            arguments: vec![],
+            variables: vec![],
+            checksum: None,
+            optional: false,
+            startup_timeout_secs: 60,
+        }),
+    )]));
+    upstream
+        .services
+        .write()
+        .await
+        .insert(McpServerId::new("upstream"), stdio_connection(running));
+
+    (upstream, server)
+}
+
+fn upstream_tools(names: &[&str]) -> AppConfig {
+    let mut cfg = AppConfig::new_test();
+    for name in names {
+        let partial: PartialToolConfig =
+            serde_json::from_value(json!({ "source": format!("mcp.upstream.{name}") })).unwrap();
+        cfg.conversation.tools.insert(
+            (*name).into(),
+            ToolConfig::from_partial(partial, vec![]).unwrap(),
+        );
+    }
+    cfg
+}
+
+/// Resolving multiple tools from the same server performs a single `tools/list`
+/// call.
+#[tokio::test]
+async fn tool_definitions_lists_each_server_once() {
+    timeout(Duration::from_secs(10), async {
+        let lists = Arc::new(AtomicUsize::new(0));
+        let (upstream, server) =
+            listing_upstream(vec!["first", "second", "third"], lists.clone()).await;
+        let cfg = upstream_tools(&["first", "second", "third"]);
+
+        let definitions = tool_definitions(cfg.conversation.tools.iter(), &upstream, None, |_| {})
+            .await
+            .unwrap();
+
+        let names = definitions
+            .iter()
+            .map(|definition| definition.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["first", "second", "third"]);
+        assert_eq!(lists.load(Ordering::SeqCst), 1);
+
+        server.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Progress callbacks report pending servers and conclude with an empty slice.
+#[tokio::test]
+async fn tool_definitions_reports_the_servers_it_is_listing() {
+    timeout(Duration::from_secs(10), async {
+        let (upstream, server) =
+            listing_upstream(vec!["first"], Arc::new(AtomicUsize::new(0))).await;
+        let cfg = upstream_tools(&["first"]);
+        let mut reported = vec![];
+
+        tool_definitions(cfg.conversation.tools.iter(), &upstream, None, |pending| {
+            reported.push(
+                pending
+                    .iter()
+                    .map(McpServerId::to_string)
+                    .collect::<Vec<_>>(),
+            );
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(reported, [vec!["upstream".to_owned()], vec![]]);
+
         server.cancel().await.unwrap();
     })
     .await

@@ -10,6 +10,14 @@
 //! bind = "127.0.0.1"
 //! port = 3001
 //! allowed_hosts = ["my-machine.local"]
+//!
+//! [plugins.command.review.options.delegate]
+//! default = "rfd"
+//! max_chars = 2000
+//!
+//! [plugins.command.review.options.delegate.profiles.rfd]
+//! label = "RFD review"
+//! cfg = ["review/delegate", "personas/rfd-reviewer"]
 //! ```
 //!
 //! Every option is optional.
@@ -17,7 +25,7 @@
 //! newer `jp-review` still loads.
 //! A flag on the command line wins over its option ([`Overrides`]).
 
-use std::net::SocketAddr;
+use std::{collections::BTreeMap, net::SocketAddr};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use jp_plugin::server::Listen;
@@ -34,6 +42,10 @@ const DEFAULT_ASSISTANT: &str = "assistant";
 
 /// Default maximum character count for assistant replies and comments.
 const DEFAULT_MAX_CHARS: usize = 600;
+
+/// Default maximum character count for a proposal's body: a finding with its
+/// reasoning runs longer than a reply.
+const DEFAULT_PROPOSAL_CHARS: usize = 2000;
 
 /// Default port for `jp review serve`.
 const DEFAULT_PORT: u16 = 3001;
@@ -65,6 +77,33 @@ pub(crate) struct Options {
     /// Listener settings (`bind`, `port`, and `allowed_hosts`) for `jp review
     /// serve`.
     pub listen: Listen,
+
+    /// The `delegate` section: the profiles delegated reviews run under.
+    pub delegate: Delegate,
+}
+
+/// The profiles a delegated review runs under, from `delegate`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Delegate {
+    /// The profile run when none is named.
+    pub default: Option<String>,
+
+    /// Maximum character count for a proposal's body.
+    pub max_chars: usize,
+
+    pub profiles: BTreeMap<String, Profile>,
+}
+
+/// A profile a delegated review runs under.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub(crate) struct Profile {
+    /// What a person reads; the profile's name when unset.
+    pub label: Option<String>,
+
+    /// `--cfg` arguments the delegated review runs under, after the options
+    /// forwarded to every turn.
+    pub cfg: Vec<String>,
 }
 
 /// What the command line sets in place of an option.
@@ -90,6 +129,17 @@ impl Default for Options {
             assistant: DEFAULT_ASSISTANT.to_owned(),
             max_chars: DEFAULT_MAX_CHARS,
             listen: Listen::default(),
+            delegate: Delegate::default(),
+        }
+    }
+}
+
+impl Default for Delegate {
+    fn default() -> Self {
+        Self {
+            default: None,
+            max_chars: DEFAULT_PROPOSAL_CHARS,
+            profiles: BTreeMap::new(),
         }
     }
 }
@@ -103,6 +153,16 @@ struct Raw {
     base: Option<Vec<String>>,
     assistant: Option<String>,
     max_chars: Option<usize>,
+    delegate: RawDelegate,
+}
+
+/// The `delegate` section as the configuration writes it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawDelegate {
+    default: Option<String>,
+    max_chars: Option<usize>,
+    profiles: BTreeMap<String, Profile>,
 }
 
 impl Options {
@@ -137,8 +197,9 @@ impl Options {
             cfg: raw.cfg,
             base: raw.base,
             assistant: assistant(raw.assistant)?,
-            max_chars: max_chars(raw.max_chars)?,
+            max_chars: max_chars(raw.max_chars, "max_chars", DEFAULT_MAX_CHARS)?,
             listen: Listen::from_options(options, "review")?,
+            delegate: delegate(raw.delegate)?,
         })
     }
 
@@ -163,6 +224,32 @@ impl Options {
     /// Each is a JSON assignment (`KEY:=VALUE`), which keeps `max_chars` a
     /// number where `KEY=VALUE` would make it a string.
     pub(crate) fn pass_cfg(&self) -> Vec<String> {
+        self.forwarded()
+            .into_iter()
+            .chain(self.cfg.iter().cloned())
+            .collect()
+    }
+
+    /// The configurations a delegated review runs its turn under: the options a
+    /// pass forwards, and `delegate.max_chars`, then the profile's `cfg`.
+    ///
+    /// Sent on every run, so an edited profile reaches the profile's
+    /// conversation on its next run, and an unchanged one records nothing.
+    pub(crate) fn delegate_cfg(&self, profile: &Profile) -> Vec<String> {
+        let max_chars = format!(
+            "{OPTIONS_KEY}.delegate.max_chars:={}",
+            self.delegate.max_chars
+        );
+
+        self.forwarded()
+            .into_iter()
+            .chain([max_chars])
+            .chain(profile.cfg.iter().cloned())
+            .collect()
+    }
+
+    /// `assistant`, `max_chars`, and `dir` when it is set, as JSON assignments.
+    fn forwarded(&self) -> Vec<String> {
         let mut forwarded = vec![
             ("assistant", Value::from(self.assistant.as_str())),
             ("max_chars", Value::from(self.max_chars)),
@@ -174,8 +261,81 @@ impl Options {
         forwarded
             .into_iter()
             .map(|(key, value)| format!("{OPTIONS_KEY}.{key}:={value}"))
-            .chain(self.cfg.iter().cloned())
             .collect()
+    }
+
+    /// The profile `named` names, or the default one when unnamed: the
+    /// `default` option, or the only profile.
+    ///
+    /// The error says which profiles there are, or how to add one.
+    pub(crate) fn profile(&self, named: Option<&str>) -> Result<(String, &Profile), String> {
+        let profiles = &self.delegate.profiles;
+        if profiles.is_empty() {
+            return Err("No delegated review profile is configured; add one under \
+                        `plugins.command.review.options.delegate.profiles`, as in \
+                        `[...profiles.rfd] cfg = [\"personas/rfd-reviewer\"]`."
+                .to_owned());
+        }
+
+        let name = match (named, &self.delegate.default) {
+            (Some(named), _) => named.to_owned(),
+            (None, Some(default)) => default.clone(),
+            (None, None) if profiles.len() == 1 => {
+                profiles.keys().next().cloned().unwrap_or_default()
+            }
+            (None, None) => {
+                return Err(format!(
+                    "Name a profile with `--profile`: {}. Or set \
+                     `plugins.command.review.options.delegate.default`.",
+                    self.profile_names()
+                ));
+            }
+        };
+
+        profiles
+            .get(&name)
+            .map(|profile| (name.clone(), profile))
+            .ok_or_else(|| {
+                format!(
+                    "No delegated review profile `{name}`; the profiles are {}.",
+                    self.profile_names()
+                )
+            })
+    }
+
+    /// Every profile's name, quoted and joined: `` `rfd`, `security` ``.
+    fn profile_names(&self) -> String {
+        self.delegate
+            .profiles
+            .keys()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// The profiles, as the HTTP API lists them.
+    pub(crate) fn profiles(&self) -> Vec<jp_review_api::Profile> {
+        let default = self.profile(None).ok().map(|(name, _)| name);
+
+        self.delegate
+            .profiles
+            .keys()
+            .map(|name| jp_review_api::Profile {
+                name: name.clone(),
+                label: self.label(name),
+                default: default.as_deref() == Some(name.as_str()),
+            })
+            .collect()
+    }
+
+    /// What a person reads for the profile `name`: its label, or its name when
+    /// it has none or isn't configured.
+    pub(crate) fn label(&self, name: &str) -> String {
+        self.delegate
+            .profiles
+            .get(name)
+            .and_then(|profile| profile.label.clone())
+            .unwrap_or_else(|| name.to_owned())
     }
 
     /// The address to listen on: the flags where they are set, then the `bind`
@@ -221,16 +381,34 @@ fn assistant(raw: Option<String>) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
-/// The `max_chars` option: at least one character, or the default.
-fn max_chars(raw: Option<usize>) -> Result<usize, String> {
+/// A `max_chars` option, at `key` under the options: at least one character, or
+/// `default`.
+fn max_chars(raw: Option<usize>, key: &str, default: usize) -> Result<usize, String> {
     match raw {
-        None => Ok(DEFAULT_MAX_CHARS),
-        Some(0) => Err(
-            "`plugins.command.review.options.max_chars` must allow at least one character."
-                .to_owned(),
-        ),
+        None => Ok(default),
+        Some(0) => Err(format!(
+            "`{OPTIONS_KEY}.{key}` must allow at least one character."
+        )),
         Some(max) => Ok(max),
     }
+}
+
+/// The `delegate` section, with a `default` naming a configured profile.
+fn delegate(raw: RawDelegate) -> Result<Delegate, String> {
+    if let Some(default) = &raw.default
+        && !raw.profiles.contains_key(default)
+    {
+        return Err(format!(
+            "`{OPTIONS_KEY}.delegate.default` names unknown profile `{default}`; configure it \
+             under `{OPTIONS_KEY}.delegate.profiles`."
+        ));
+    }
+
+    Ok(Delegate {
+        default: raw.default,
+        max_chars: max_chars(raw.max_chars, "delegate.max_chars", DEFAULT_PROPOSAL_CHARS)?,
+        profiles: raw.profiles,
+    })
 }
 
 #[cfg(test)]

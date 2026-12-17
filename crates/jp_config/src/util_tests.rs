@@ -11,7 +11,7 @@ use super::*;
 use crate::{
     assistant::instructions::PartialInstructionsConfig,
     conversation::tool::RunMode,
-    model::id::{PartialModelIdConfig, ProviderId},
+    model::id::{MissingModelError, PartialModelIdConfig, ProviderId},
     types::vec::{MergedVec, MergedVecStrategy},
 };
 
@@ -123,12 +123,6 @@ fn test_load_envs_overrides_file_config() {
 
 #[test]
 fn test_build() {
-    let error = build(PartialAppConfig::default_values(&()).unwrap().unwrap()).unwrap_err();
-    assert_matches!(
-        error,
-        Error::Schematic(schematic::ConfigError::MissingRequired { .. })
-    );
-
     let mut partial = PartialAppConfig::default_values(&()).unwrap().unwrap();
     partial.assistant.model.id = PartialModelIdConfig {
         provider: Some(ProviderId::Openrouter),
@@ -147,23 +141,31 @@ fn test_build() {
 
 #[test]
 fn test_build_without_required_fields() {
-    use schematic::ConfigError::MissingRequired;
+    use schematic::ConfigError::MissingSibling;
 
     let mut partial = PartialAppConfig::default_values(&()).unwrap().unwrap();
 
-    let error = build(partial.clone()).unwrap_err();
-    assert_matches!(error, Error::Schematic(MissingRequired { fields }) if fields == vec!["assistant", "model", "id", "provider"]);
+    // Program defaults alone build: tools ask before running, and the model is
+    // asked for where a query needs one.
+    let config = build(partial.clone()).unwrap();
+    assert_eq!(config.conversation.tools.defaults.run, RunMode::Ask);
+    assert_eq!(config.assistant.model.id.resolved(), Err(MissingModelError));
+
+    // Half a model id is still an error, naming the half to add.
     partial.assistant.model.id = PartialModelIdConfig {
         provider: Some(ProviderId::Openrouter),
-        name: Some("foo".parse().unwrap()),
+        name: None,
     }
     .into();
-
-    let error = build(partial.clone()).unwrap_err();
-    assert_matches!(error, Error::Schematic(MissingRequired{ fields }) if fields == vec!["conversation", "tools", "*", "run"]);
-    partial.conversation.tools.defaults.run = Some(RunMode::Allow);
-
-    build(partial).unwrap();
+    let error = build(partial).unwrap_err();
+    assert_matches!(
+        error,
+        Error::Schematic(MissingSibling { fields, message })
+            if fields == vec!["assistant", "model", "id", "name"]
+                && message
+                    == "assistant.model.id.provider: cannot set `provider` without `name`, use \
+                        `{ provider, name }`"
+    );
 }
 
 #[test]
@@ -1165,6 +1167,64 @@ fn test_load_partial_at_path_diamond_applies_shared_file_once() {
         .unwrap()
         .unwrap();
     assert_eq!(partial.assistant.system_prompt.as_deref(), Some("d"));
+}
+
+/// An `extends` tree preserves the replace semantics of MCP `arguments`: a base
+/// file's plain list replaces lower layers even after an extending file appends
+/// to it.
+#[test]
+fn an_extends_tree_keeps_its_replacing_arguments_when_layered() {
+    use crate::providers::mcp::{PartialMcpProviderConfig, PartialStdioConfig};
+
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    write_config(
+        &root.join("bookworm.toml"),
+        indoc::indoc!(
+            r#"
+                [providers.mcp.bookworm]
+                type = "stdio"
+                command = "bookworm"
+                arguments = ["mcp"]
+            "#
+        ),
+    );
+    write_config(
+        &root.join("verbose.toml"),
+        indoc::indoc!(
+            r#"
+                extends = ["bookworm.toml"]
+
+                [providers.mcp.bookworm]
+                type = "stdio"
+                arguments = { value = ["--verbose"], strategy = "append" }
+            "#
+        ),
+    );
+
+    let tree = load_partial_at_path(root.join("verbose.toml"), &mut vec![])
+        .unwrap()
+        .unwrap();
+    let mut workspace: PartialAppConfig = toml::from_str(indoc::indoc!(
+        r#"
+            [providers.mcp.bookworm]
+            type = "stdio"
+            command = "sh"
+            arguments = ["-c", "exec bookworm mcp"]
+        "#
+    ))
+    .unwrap();
+    workspace.merge(&(), tree).unwrap();
+
+    let PartialMcpProviderConfig::Stdio(PartialStdioConfig { arguments, .. }) =
+        &workspace.providers.mcp["bookworm"]
+    else {
+        panic!("bookworm is a stdio server");
+    };
+    assert_eq!(
+        arguments.as_deref(),
+        Some(&vec!["mcp".to_owned(), "--verbose".to_owned()])
+    );
 }
 
 #[test]

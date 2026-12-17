@@ -1,0 +1,44 @@
+# Disabled by default; enabled by `review.toml`.
+[conversation.tools.review_start]
+source = "plugin.command.review.start"
+enable = false
+summary = "Start a review of workspace files bound to this conversation."
+description = """
+Start a review of files you wrote or modified so the reviewer can comment on
+them in the browser. The review is bound to this conversation: each pass the
+reviewer submits runs here as a new turn with this conversation's history.
+
+Pass file paths relative to the workspace root. The tool returns the review ID
+and its URL on the running review server (or the command to start one); share
+that with the reviewer.
+"""
+
+examples = """
+Start a review of one file:
+```json
+{"files": ["docs/rfd/drafts/D12-large-attachment-size-policy.md"]}
+```
+
+Start a review of two files, with a title:
+```json
+{"files": ["src/a.rs", "src/b.rs"], "title": "Split the parser"}
+```
+"""
+
+[conversation.tools.review_start.style]
+parameters = "function_call"
+inline_results = "full"
+results_file_link = "off"
+
+[conversation.tools.review_start.parameters.files]
+type = "array"
+required = true
+summary = "Files to review, relative to the workspace root."
+
+[conversation.tools.review_start.parameters.files.items]
+type = "string"
+
+[conversation.tools.review_start.parameters.title]
+type = "string"
+required = false
+summary = "Review title; defaults to the file names when omitted."

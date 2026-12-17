@@ -62,6 +62,7 @@ use jp_config::{
         QuestionTarget, ResultMode, RunMode, ToolsConfig, style::ParametersStyle,
     },
     interrupt::ToolInterruptConfig,
+    types::byte_size::ByteSize,
 };
 use jp_conversation::{
     ConversationStream,
@@ -70,7 +71,7 @@ use jp_conversation::{
         InquiryResponse, InquirySource, SelectOption, ToolCallRequest, ToolCallResponse,
     },
 };
-use jp_inquire::{PromptCloser, closing_on};
+use jp_inquire::{PromptCloser, close_requested, closing_on};
 use jp_llm::{
     event_builder::{InvalidArguments, InvalidToolCall},
     query::ToolExecution,
@@ -92,7 +93,8 @@ use super::{
         PermissionInfo, Review,
     },
     inquiry::{self, DynInquiryBackend, InquiryError},
-    prompter::{PermissionResult, ToolPrompter},
+    prompter::{PermissionResult, ResultChoice, ResultEdit, ToolPrompter},
+    truncation,
 };
 use crate::{
     Error,
@@ -425,6 +427,16 @@ impl Batch {
             .unwrap_or(self.calls.len())
     }
 
+    /// Map each tool call ID in the batch to its tool name.
+    ///
+    /// Fanned-out operations share their parent call's ID and tool name.
+    fn tool_names(&self) -> HashMap<String, String> {
+        self.calls
+            .iter()
+            .map(|call| (call.tool_id.clone(), call.tool_name.clone()))
+            .collect()
+    }
+
     /// Whether every call has a response.
     ///
     /// A fanned-out call has one once its operations are folded, unless the
@@ -661,6 +673,9 @@ pub struct ToolCoordinator {
     tools_config: ToolsConfig,
     interrupt_config: ToolInterruptConfig,
     executor_source: Box<dyn ExecutorSource>,
+    /// Maximum tool response size the route serving the current request
+    /// delivers intact.
+    response_ceiling: Option<ByteSize>,
     /// Error responses for calls settled by [`reject`], keyed by tool call ID.
     ///
     /// Kept until the next response starts.
@@ -698,6 +713,7 @@ impl ToolCoordinator {
             tools_config,
             interrupt_config: ToolInterruptConfig::default(),
             executor_source,
+            response_ceiling: None,
             rejected: HashMap::new(),
             rendered_arguments: HashMap::new(),
         }
@@ -710,6 +726,14 @@ impl ToolCoordinator {
     pub fn with_interrupt(mut self, config: ToolInterruptConfig) -> Self {
         self.interrupt_config = config;
         self
+    }
+
+    /// Cap subsequent tool responses at `ceiling` bytes regardless of each
+    /// tool's `size_threshold`.
+    ///
+    /// Pass `None` to enforce only each tool's `size_threshold`.
+    pub fn set_response_ceiling(&mut self, ceiling: Option<ByteSize>) {
+        self.response_ceiling = ceiling;
     }
 
     /// Drain accumulated rendered argument content.
@@ -1272,11 +1296,10 @@ impl ToolCoordinator {
     /// `interrupts` carries interrupts from a client driving the turn from
     /// outside the process; one is taken per call, and the rest stay queued.
     ///
-    /// If a prompt is still open when its call settles, it is closed (when the
-    /// widget supports closing) and awaited until it releases the terminal.
-    /// Prompts rendered by `inquire` (such as the approval prompt) cannot be
-    /// closed programmatically and wait for a keystroke before returning; their
-    /// answer is discarded.
+    /// If a prompt is still open when its call settles, it is closed and
+    /// awaited until it releases the terminal.
+    /// An external editor opened from the prompt cannot be closed
+    /// programmatically; `finish` waits for it to exit and discards its output.
     ///
     /// [`submit`]: Self::submit
     pub(crate) async fn finish(
@@ -1390,8 +1413,54 @@ impl ToolCoordinator {
             host.renderer.clear_progress();
         }
 
-        let reviews = self.collect(batch, &stop);
+        let names = batch.tool_names();
+        let mut reviews = self.collect(batch, &stop);
+        // A restart runs the calls again and discards these responses, so
+        // there is nothing to bound and no notice to print.
+        if outcome != ExecutionOutcome::Restart {
+            self.cap_reviews(&mut reviews, &names, host.printer);
+        }
         ExecutionResult { reviews, outcome }
+    }
+
+    /// Truncate each response that exceeds its effective limit and print a
+    /// notice to stderr for each truncated response.
+    ///
+    /// Rendering has already used the original response, so the notice reports
+    /// what the assistant receives instead.
+    /// A hidden tool prints no notice; its truncation is only logged.
+    fn cap_reviews(
+        &self,
+        reviews: &mut IndexMap<String, Review>,
+        names: &HashMap<String, String>,
+        printer: &Printer,
+    ) {
+        for (id, review) in reviews.iter_mut() {
+            let name = names.get(id).map(String::as_str);
+            let threshold = name
+                .and_then(|name| self.tools_config.get(name))
+                .map(|config| config.size_threshold());
+            let Some(limit) = truncation::limit(threshold, self.response_ceiling) else {
+                continue;
+            };
+            let Some(truncation) = truncation::cap(review, limit) else {
+                continue;
+            };
+
+            // Calls rejected on arrival (such as unknown tools) have no batch
+            // entry, so fall back to the call ID.
+            let name = name.unwrap_or(id);
+            warn!(
+                tool = name,
+                original = truncation.original.as_bytes(),
+                sent = truncation.sent.as_bytes(),
+                limit = %truncation.limit.source,
+                "Truncated a tool response."
+            );
+            if !self.is_hidden(name) {
+                printer.eprintln(truncation.notice(name));
+            }
+        }
     }
 
     /// Act on what the tool interrupt menu decided.
@@ -2465,6 +2534,7 @@ impl ToolCoordinator {
         match error {
             InquiryError::Cancelled => CancellationReason::User,
             InquiryError::Provider(_)
+            | InquiryError::ModelUnusable { .. }
             | InquiryError::MissingStructuredData
             | InquiryError::AnswerExtraction { .. }
             | InquiryError::Other(_) => CancellationReason::BackendError,
@@ -2736,48 +2806,85 @@ impl ToolCoordinator {
             // service hand an unedited result back to the caller intact
             // instead of re-deriving it from the recorded text.
             let review = match result_mode {
-                ResultMode::Ask => match prompter.prompt_result_confirmation(&tool_name) {
-                    Ok(true) => Review::unchanged(response),
-                    Ok(false) => Review::replaced(ToolCallResponse {
-                        id: response.id,
-                        result: Ok("Result delivery skipped by user.".to_owned()),
-                    }),
-                    Err(error) if error.to_string().contains("edit_requested") => {
-                        Self::handle_edit_result(&prompter, response)
-                    }
-                    Err(_) => Review::replaced(ToolCallResponse {
-                        id: response.id,
-                        result: Ok("Result delivery cancelled.".to_owned()),
-                    }),
-                },
-                ResultMode::Edit => Self::handle_edit_result(&prompter, response),
+                ResultMode::Ask => Self::confirm_result(&prompter, &tool_name, response),
+                // With no menu to return to, a cancelled edit delivers the
+                // tool's own result.
+                ResultMode::Edit => Self::handle_edit_result(&prompter, &response)
+                    .unwrap_or_else(|| Review::unchanged(response)),
                 _ => Review::unchanged(response),
             };
             drop(events.send(ToolEvent::Reviewed { call, review }));
         });
     }
 
-    fn handle_edit_result(prompter: &ToolPrompter, response: ToolCallResponse) -> Review {
+    /// Ask whether to deliver `response`, offering to edit it first.
+    ///
+    /// If the user cancels an edit, the confirmation prompt is shown again with
+    /// no default selection so a bare `Enter` does not accidentally deliver the
+    /// result.
+    /// Pressing `Esc` or `Ctrl+C` skips delivery.
+    /// Closing the prompt via [`PromptCloser`] or shutdown, or failing to
+    /// render it, cancels delivery.
+    fn confirm_result(
+        prompter: &ToolPrompter,
+        tool_name: &str,
+        response: ToolCallResponse,
+    ) -> Review {
+        let mut default = Some(ResultChoice::Deliver);
+
+        loop {
+            let note = match prompter.prompt_result_confirmation(tool_name, default) {
+                Ok(ResultChoice::Deliver) => return Review::unchanged(response),
+                Ok(ResultChoice::Edit) => {
+                    if let Some(review) = Self::handle_edit_result(prompter, &response) {
+                        return review;
+                    }
+
+                    // Clear the default after backing out of an edit: if the
+                    // terminal splits `Alt+Enter` into `Esc` followed by
+                    // `Enter`, the trailing `Enter` would otherwise accept the
+                    // default and deliver the unedited result.
+                    default = None;
+                    continue;
+                }
+                Ok(ResultChoice::Skip) => "Result delivery skipped by user.",
+                Err(Error::Inquire(
+                    InquireError::OperationCanceled | InquireError::OperationInterrupted,
+                )) if !close_requested() => "Result delivery skipped by user.",
+                Err(_) => "Result delivery cancelled.",
+            };
+
+            return Review::replaced(ToolCallResponse {
+                id: response.id,
+                result: Ok(note.to_owned()),
+            });
+        }
+    }
+
+    /// Let the user edit `response` before delivery.
+    ///
+    /// Returns `None` when the user cancels the edit.
+    fn handle_edit_result(prompter: &ToolPrompter, response: &ToolCallResponse) -> Option<Review> {
         let original = response.result.as_deref().unwrap_or_default();
-        match prompter.edit_result(original) {
+        Some(match prompter.edit_result(original) {
             // Submitting the buffer as it was offered is not an edit. Treating
             // it as one would rebuild the result from its text and drop any
             // resources, images, or structured content the tool returned.
-            Ok(Some(edited)) if response.result.as_deref() == Ok(edited.as_str()) => {
-                Review::unchanged(response)
+            Ok(ResultEdit::Edited(edited)) if response.result.as_deref() == Ok(edited.as_str()) => {
+                Review::unchanged(response.clone())
             }
-            Ok(Some(edited)) => Review::replaced(ToolCallResponse {
-                id: response.id,
+            Ok(ResultEdit::Edited(edited)) => Review::replaced(ToolCallResponse {
+                id: response.id.clone(),
                 result: Ok(edited),
             }),
-            // The editor closed without a change, so the tool's own result
-            // stands.
-            Ok(None) => Review::unchanged(response),
+            // An empty buffer keeps the tool's original result.
+            Ok(ResultEdit::Emptied) => Review::unchanged(response.clone()),
+            Ok(ResultEdit::Cancelled) => return None,
             Err(_) => Review::replaced(ToolCallResponse {
-                id: response.id,
+                id: response.id.clone(),
                 result: Ok("Result edit cancelled.".to_owned()),
             }),
-        }
+        })
     }
 }
 
@@ -2791,10 +2898,10 @@ impl Drop for ToolCoordinator {
 
 /// Run `prompt` on a dedicated OS thread under [`closing_on`].
 ///
-/// Prompts that use `inquire` block until the user presses a key and cannot be
-/// closed programmatically.
+/// A prompt can outlive the turn that opened it (for example, an external
+/// editor runs until the user exits it).
 /// Spawning a plain OS thread rather than `tokio::task::spawn_blocking`
-/// prevents Tokio runtime shutdown from hanging on an unanswered prompt.
+/// prevents Tokio runtime shutdown from hanging on such a prompt.
 fn spawn_prompt(closer: PromptCloser, prompt: impl FnOnce() + Send + 'static) {
     thread::spawn(move || closing_on(&closer, prompt));
 }

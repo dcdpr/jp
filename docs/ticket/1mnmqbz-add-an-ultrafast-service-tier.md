@@ -37,3 +37,29 @@ and JP sends `priority`.
 - Whether models outside the list above reject it, and whether the catalog
   should mark support with a feature flag.
 - Whether the `openai_responses` fork's `types::ServiceTier` has the variant.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-11T20:15:55Z
+
+GPT-6.3 Astra (2026-12) does not support Ultrafast mode.
+OpenAI's migration guide tells callers to change `service_tier` from
+`"ultrafast"` to `"fast"`, or to omit it, when moving from 6.2 Astra.
+
+This answers two of the open questions:
+
+- **Feature flag:** Support is not monotonic across releases, so JP cannot
+  assume newer models accept it.
+  It needs a per-model catalog flag, with uncataloged models treated as
+  unsupported.
+  The docs do not say what the API does with `ultrafast` on a model that lacks
+  it.
+- **Fork variant:** At the pinned revision (`6ae8025`), `types::ServiceTier` in
+  `openai-responses-rs` has `Auto`, `Flex`, `Priority`, `Fast`, and `Default`.
+  There is no `Ultrafast`, so the fork needs the variant.
+
+Sources: <https://developers.openai.com/api/docs/guides/latest-model>,
+<https://developers.openai.com/api/docs/models/gpt-6.3-astra>.

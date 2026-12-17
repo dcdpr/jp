@@ -136,7 +136,7 @@ fn an_override_restating_an_existing_rule_records_nothing() {
 
 /// A list that merges by appending, restated at a value it already holds.
 ///
-/// MCP arguments preserve repetition.
+/// MCP variables preserve repetition.
 /// Appending without deduplicating is not idempotent: asking for `FOO` twice
 /// leaves the list holding it twice, which is a different config and so a real
 /// change to record.
@@ -146,10 +146,14 @@ fn an_override_repeating_an_appending_list_is_recorded() {
     let current = base_partial();
 
     let mut overrides = PartialAppConfig::empty();
-    overrides
-        .providers
-        .mcp
-        .insert("bookworm".to_owned(), mcp_server("FOO"));
+    overrides.providers.mcp.insert(
+        "bookworm".to_owned(),
+        PartialMcpProviderConfig::Stdio(PartialStdioConfig {
+            command: Some("just".into()),
+            variables: Some(vec!["FOO".to_owned()].into()),
+            ..PartialStdioConfig::default()
+        }),
+    );
 
     assert!(
         override_to_record(&current, overrides.clone())
@@ -385,8 +389,8 @@ fn a_server_removed_by_config_set_survives_the_next_invocation() {
     // The conversation knows both servers, as `config set` finds it.
     let current = pipeline.base.clone();
 
-    // `--cfg 'providers.mcp:={"value":{"kagi":…},"strategy":"replace"}'`, as
-    // `build_partial_from_cfg_args` produces it: applied to nothing, so it
+    // The value `'providers.mcp:={"value":{"kagi":…},"strategy":"replace"}'`,
+    // as `build_partial_from_cfg_args` produces it: applied to nothing, so it
     // carries only what the user typed.
     let mut overrides = PartialAppConfig::empty();
     overrides
@@ -569,7 +573,9 @@ fn mcp_server(argument: &str) -> PartialMcpProviderConfig {
 
 /// The `arguments` of a server in a resolved partial.
 fn mcp_arguments(partial: &PartialAppConfig, server: &str) -> Option<Vec<String>> {
-    let PartialMcpProviderConfig::Stdio(config) = partial.providers.mcp.get(server)?;
+    let PartialMcpProviderConfig::Stdio(config) = partial.providers.mcp.get(server)? else {
+        return None;
+    };
     config.arguments.as_deref().cloned()
 }
 

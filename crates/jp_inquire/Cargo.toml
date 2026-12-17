@@ -11,7 +11,9 @@ repository.workspace = true
 version.workspace = true
 
 [dependencies]
-crossterm = { workspace = true }
+jp_term = { workspace = true }
+
+crossterm = { workspace = true, features = ["events"] }
 inquire = { workspace = true, features = ["crossterm"] }
 nu-ansi-term = { workspace = true }
 parking_lot = { workspace = true }

@@ -27,6 +27,7 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
             projected: None,
             outdated: false,
             resolved: None,
+            replaced: None,
         },
         excerpt: range.map(|_| "is **bold**".to_owned()),
         body: "Name it.".to_owned(),
@@ -41,9 +42,34 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
             body_html: String::new(),
             verdict: None,
             pass: None,
+            change: None,
+            proposal: None,
         }),
         resolved_at: None,
+        proposal: None,
+        reply_to: None,
     }
+}
+
+/// A delegated review's message goes to the profile the composer was opened
+/// for, and may be empty.
+#[test]
+fn a_delegated_review_starts_under_its_profile() {
+    let draft = Draft::delegate("rfd".to_owned(), "RFD review".to_owned());
+
+    assert_eq!(draft.kind.title(), "Review with RFD review");
+    assert_eq!(draft.kind.save(), "Start");
+    assert_eq!(problem(&draft), None);
+    assert_eq!(
+        call("R-1h4k2m9", &draft),
+        Call::post(
+            "/api/reviews/R-1h4k2m9/delegations".to_owned(),
+            &DelegationRequest {
+                profile: Some("rfd".to_owned()),
+                message: None,
+            }
+        )
+    );
 }
 
 /// A suggestion starts from the raw source the range covers, Markdown syntax
@@ -197,6 +223,99 @@ fn a_draft_round_trips_through_storage() {
     assert_eq!(decode(&stored), Some(draft));
     assert_eq!(decode(r#"{"kind":"poem"}"#), None);
     assert_eq!(key("R-1h4k2m9"), "jp-review:composer:R-1h4k2m9");
+}
+
+/// An answer to a proposal sends its note when there is one, and only a
+/// dismissal can be shared: an endorsement goes with the next pass anyway.
+#[test]
+fn an_answer_to_a_proposal_sends_its_note_and_shares_only_a_dismissal() {
+    let proposal = comment(None, None, None);
+    let dismissal = Draft {
+        body: "  ".to_owned(),
+        share: true,
+        ..Draft::answer(&proposal, false).unwrap()
+    };
+    let endorsement = Draft {
+        body: "And say why.".to_owned(),
+        share: true,
+        ..Draft::answer(&proposal, true).unwrap()
+    };
+
+    assert_eq!(problem(&dismissal), None, "a note may be empty");
+    assert_eq!(call("R-1h4k2m9", &dismissal), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/comments/3/dismiss".to_owned(),
+        body: Some(r#"{"share":true}"#.to_owned()),
+    });
+    assert_eq!(call("R-1h4k2m9", &endorsement), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/comments/3/endorse".to_owned(),
+        body: Some(r#"{"note":"And say why."}"#.to_owned()),
+    });
+    assert_eq!(dismissal.kind.title(), "Dismiss #3");
+    assert_eq!(endorsement.kind.save(), "Endorse");
+}
+
+/// Answering every listed proposal names them, with the note on each, and
+/// shares only a dismissal.
+#[test]
+fn answering_listed_proposals_names_them_with_the_note() {
+    let dismissal = Draft {
+        body: "Out of scope.".to_owned(),
+        share: true,
+        ..Draft::settle(vec![3, 5], false)
+    };
+    let endorsement = Draft {
+        share: true,
+        ..Draft::settle(vec![4], true)
+    };
+
+    assert_eq!(call("R-1h4k2m9", &dismissal), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/proposals/dismiss".to_owned(),
+        body: Some(r#"{"comments":[3,5],"note":"Out of scope.","share":true}"#.to_owned()),
+    });
+    assert_eq!(call("R-1h4k2m9", &endorsement), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/proposals/endorse".to_owned(),
+        body: Some(r#"{"comments":[4]}"#.to_owned()),
+    });
+    assert_eq!(dismissal.kind.title(), "Dismiss 2 proposals");
+    assert_eq!(endorsement.kind.title(), "Endorse 1 proposal");
+    assert_eq!(dismissal.kind.save(), "Dismiss all");
+}
+
+/// A composer opened and left empty, as the Send button's is until the reviewer
+/// types, is gone after a reload rather than open again.
+#[test]
+fn only_a_draft_something_was_written_in_is_kept() {
+    let empty = Draft::pass();
+    let message = Draft {
+        body: "Focus on the intro.".to_owned(),
+        ..Draft::pass()
+    };
+    let untouched = Draft::suggestion(range());
+    let suggested = Draft {
+        replacement: Some("is bold".to_owned()),
+        ..Draft::suggestion(range())
+    };
+
+    assert_eq!(encode_edited(None), None);
+    assert_eq!(encode_edited(Some(&empty)), None);
+    assert_eq!(
+        encode_edited(Some(&untouched)),
+        None,
+        "the suggestion is its excerpt"
+    );
+    assert_eq!(encode_edited(Some(&message)), Some(encode(&message)));
+    assert_eq!(encode_edited(Some(&suggested)), Some(encode(&suggested)));
+
+    assert_eq!(
+        decode_edited(&encode(&empty)),
+        None,
+        "stored by an older build"
+    );
+    assert_eq!(decode_edited(&encode(&message)), Some(message));
 }
 
 #[test]

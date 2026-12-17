@@ -2,7 +2,7 @@
 
 use std::{fmt, num::ParseIntError, str::FromStr};
 
-use schematic::{Config, ConfigEnum, TransformResult};
+use schematic::{Config, ConfigEnum, Schema, SchemaBuilder, Schematic, schema::UnionType};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -10,7 +10,7 @@ use crate::{
     delta::{PartialConfigDelta, delta_opt, delta_opt_partial, delta_opt_partial_at, path},
     fill::{FillDefaults, fill_opt},
     model::{ModelConfig, PartialModelConfig},
-    partial::{ToPartial, partial_opt, partial_opt_config, partial_opts},
+    partial::{ToPartial, partial_opt, partial_opt_config},
     style::window_rows::WindowRows,
     types::color::Color,
 };
@@ -47,14 +47,20 @@ pub struct ReasoningConfig {
 
     /// Background color for reasoning content.
     ///
-    /// When set, reasoning blocks are rendered with this background color
-    /// spanning the full terminal width, visually distinguishing them from
-    /// regular message content.
+    /// Reasoning blocks are rendered on this background, spanning the full
+    /// terminal width, to distinguish them from the assistant's response.
     ///
-    /// Accepts either an ANSI 256-color index (e.g. `236`) or a hex RGB string
-    /// (e.g. `"#1d2021"`).
-    #[setting(default = default_reasoning_background)]
-    pub background: Option<Color>,
+    /// - `auto`: A tint of the terminal's background, slightly lighter on dark
+    ///   terminals and slightly darker on light terminals (default).
+    ///   When stdout is a terminal, JP queries its colors at startup; if the
+    ///   terminal does not respond, reasoning is rendered without a background.
+    /// - `none`: No background.
+    /// - An ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
+    ///   `"black"`), or a hex RGB string (e.g. `"#1d2021"`).
+    ///   Reasoning text uses the terminal's default foreground color, so choose
+    ///   a color close to the terminal's background.
+    #[setting(default = "auto")]
+    pub background: ReasoningBackground,
 
     /// Extend the reasoning background across tool calls made while reasoning.
     ///
@@ -65,7 +71,7 @@ pub struct ReasoningConfig {
     /// continuous span, instead of the background switching off for every tool
     /// call and back on for the next reasoning block.
     ///
-    /// Has no effect when `background` is unset.
+    /// Has no effect when reasoning has no background.
     /// Set to `false` to keep each reasoning block and tool call on its own
     /// background.
     #[setting(default = true)]
@@ -77,12 +83,6 @@ pub struct ReasoningConfig {
     /// Off until `rows` is set.
     #[setting(nested)]
     pub window: ReasoningWindowConfig,
-}
-
-/// The default reasoning background color.
-#[expect(clippy::trivially_copy_pass_by_ref, clippy::unnecessary_wraps)]
-const fn default_reasoning_background(_: &()) -> TransformResult<Option<Color>> {
-    Ok(Some(Color::Ansi256(236)))
 }
 
 impl AssignKeyValue for PartialReasoningConfig {
@@ -157,7 +157,7 @@ impl ToPartial for ReasoningConfig {
         Self::Partial {
             display: partial_opt(&self.display, defaults.display),
             summary_model: partial_opt_config(self.summary_model.as_ref(), defaults.summary_model),
-            background: partial_opts(self.background.as_ref(), defaults.background),
+            background: partial_opt(&self.background, defaults.background),
             extend_across_tool_calls: partial_opt(
                 &self.extend_across_tool_calls,
                 defaults.extend_across_tool_calls,
@@ -323,6 +323,129 @@ impl fmt::Display for TruncateChars {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.characters)
     }
+}
+
+/// Background color setting for reasoning content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReasoningBackground {
+    /// Tint of the terminal's background, or no background when terminal colors
+    /// are unknown.
+    #[default]
+    Auto,
+
+    /// No background.
+    None,
+
+    /// Fixed color.
+    Color(Color),
+}
+
+/// Error returned when parsing a [`ReasoningBackground`] fails.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "invalid reasoning background {0:?}: expected `auto`, `none`, a number 0-255, #RRGGBB, or a \
+     named ANSI color"
+)]
+pub struct ReasoningBackgroundParseError(String);
+
+impl FromStr for ReasoningBackground {
+    type Err = ReasoningBackgroundParseError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(Self::Auto),
+            "none" => Ok(Self::None),
+            _ => s
+                .parse()
+                .map(Self::Color)
+                .map_err(|_| ReasoningBackgroundParseError(s.to_owned())),
+        }
+    }
+}
+
+impl TryFrom<&str> for ReasoningBackground {
+    type Error = ReasoningBackgroundParseError;
+
+    fn try_from(s: &str) -> Result<Self, Self::Error> {
+        s.parse()
+    }
+}
+
+impl Schematic for ReasoningBackground {
+    fn schema_name() -> Option<String> {
+        Some("ReasoningBackground".into())
+    }
+
+    fn build_schema(mut schema: SchemaBuilder) -> Schema {
+        schema.union(UnionType {
+            variants_types: vec![
+                Box::new(schema.infer::<u8>()),
+                Box::new(schema.infer::<String>()),
+            ],
+            ..Default::default()
+        })
+    }
+}
+
+impl Serialize for ReasoningBackground {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Auto => serializer.serialize_str("auto"),
+            Self::None => serializer.serialize_str("none"),
+            Self::Color(color) => color.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ReasoningBackground {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct ReasoningBackgroundVisitor;
+
+        impl serde::de::Visitor<'_> for ReasoningBackgroundVisitor {
+            type Value = ReasoningBackground;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str(
+                    "\"auto\", \"none\", an integer 0-255, a hex color string like \"#1d2021\", \
+                     or a named ANSI color like \"black\"",
+                )
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                palette_index(v)
+            }
+
+            // TOML hands every integer to `visit_i64`, whatever its sign.
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                palette_index(v)
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                v.parse().map_err(E::custom)
+            }
+        }
+
+        deserializer.deserialize_any(ReasoningBackgroundVisitor)
+    }
+}
+
+/// Convert an integer in `0..=255` into an ANSI 256-color
+/// [`ReasoningBackground`].
+fn palette_index<T, E>(index: T) -> Result<ReasoningBackground, E>
+where
+    T: Copy + fmt::Display + TryInto<u8>,
+    E: serde::de::Error,
+{
+    index
+        .try_into()
+        .map(|n| ReasoningBackground::Color(Color::Ansi256(n)))
+        .map_err(|_| E::custom(format!("color index {index} out of range 0-255")))
 }
 
 #[cfg(test)]

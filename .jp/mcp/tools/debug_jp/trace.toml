@@ -19,7 +19,7 @@ Drill in to debug-level events from the config layer only:
 
 Find every event mentioning a specific path:
 ```json
-{"args": ["c", "fork"], "level": "trace", "grep": "/Users/jean/.jp"}
+{"args": ["c", "fork"], "level": "trace", "grep": "/Users/bartsimpson/.jp"}
 ```
 
 Run a multi-step flow in one sandbox so state carries over (start a

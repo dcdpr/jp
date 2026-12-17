@@ -42,10 +42,8 @@ where
         return Ok(Some(prev));
     }
 
-    let mut prev_value = match prev {
-        MergeableVec::Vec(v) => v,
-        MergeableVec::Merged(v) => v.value,
-    };
+    let prev_replaces = prev.replaces();
+    let mut prev_value = prev.into_vec();
 
     let next_is_merged = matches!(next, MergeableVec::Merged(_));
     let (strategy, mut next_value, discard_when_merged) = match next {
@@ -84,18 +82,26 @@ where
         dedup_in_place(&mut value);
     }
 
+    // Preserve `replace` when a later layer appends or prepends:
+    // `replace [a]` followed by `append [b]` remains `replace [a, b]`.
+    let strategy = prev_replaces
+        .then_some(MergedVecStrategy::Replace)
+        .or(strategy);
+
     // An explicit opinion needs the `Merged` wrapper to survive the next merge.
     // Without one, the shape is left alone.
-    Ok(Some(if next_is_merged || dedup.is_some() {
-        MergeableVec::Merged(MergedVec {
-            value,
-            strategy,
-            dedup,
-            discard_when_merged,
-        })
-    } else {
-        MergeableVec::Vec(value)
-    }))
+    Ok(Some(
+        if next_is_merged || dedup.is_some() || prev_replaces {
+            MergeableVec::Merged(MergedVec {
+                value,
+                strategy,
+                dedup,
+                discard_when_merged,
+            })
+        } else {
+            MergeableVec::Vec(value)
+        },
+    ))
 }
 
 /// Merge two lists whose repetition is significant.
@@ -123,6 +129,47 @@ where
     };
 
     vec_with_strategy(prev, next, context)
+}
+
+/// Merge two lists by replacing the earlier list unless the later list
+/// specifies another strategy.
+///
+/// An empty later list also replaces the earlier list.
+/// Duplicate elements are preserved unless deduplication is explicitly enabled.
+///
+/// Both `prev` and `next` default to `replace` when they omit a strategy, so
+/// merging a plain `[a]` with an appended `[b]` yields a replacing `[a, b]`.
+/// An earlier replacement therefore survives when later lists are combined
+/// first.
+pub fn replacing_vec_with_strategy<T>(
+    prev: MergeableVec<T>,
+    next: MergeableVec<T>,
+    context: &(),
+) -> MergeResult<MergeableVec<T>>
+where
+    T: Clone + PartialEq + Serialize + DeserializeOwned + Schematic,
+{
+    ordered_vec_with_strategy(
+        with_default_replace(prev),
+        with_default_replace(next),
+        context,
+    )
+}
+
+/// Set `strategy` to `replace` when `list` does not specify one.
+fn with_default_replace<T>(list: MergeableVec<T>) -> MergeableVec<T> {
+    match list {
+        MergeableVec::Vec(value) => MergeableVec::Merged(MergedVec {
+            value,
+            strategy: Some(MergedVecStrategy::Replace),
+            dedup: None,
+            discard_when_merged: false,
+        }),
+        MergeableVec::Merged(mut merged) => {
+            merged.strategy.get_or_insert(MergedVecStrategy::Replace);
+            MergeableVec::Merged(merged)
+        }
+    }
 }
 
 /// Normalization for partial list items before merge deduplication.

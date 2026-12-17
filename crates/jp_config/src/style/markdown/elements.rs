@@ -659,6 +659,30 @@ element_config!(
     nested: [marker, body],
 );
 
+/// Whether link labels are clickable hyperlinks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ConfigEnum)]
+pub enum Hyperlink {
+    /// Labels are plain text.
+    #[serde(rename = "off")]
+    #[variant(value = "off")]
+    Off,
+
+    /// `osc8-safe` in a terminal known to support hyperlinks, `off` elsewhere.
+    #[serde(rename = "auto")]
+    #[variant(value = "auto")]
+    Auto,
+
+    /// Labels are hyperlinks, and the URL is omitted.
+    #[serde(rename = "osc8")]
+    #[variant(value = "osc8")]
+    Osc8,
+
+    /// Labels are hyperlinks, and the URL is shown after the label.
+    #[serde(rename = "osc8-safe")]
+    #[variant(value = "osc8-safe")]
+    Osc8Safe,
+}
+
 /// Styling for links.
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
@@ -672,7 +696,34 @@ pub struct LinkStyleConfig {
     /// - `source`: Show the raw markdown link (`[label](url)`).
     pub display: Option<MarkdownDisplay>,
 
-    /// Style for the link label (blue and underlined by default).
+    /// Whether link labels are clickable hyperlinks (OSC 8 escape sequences).
+    ///
+    /// Defaults to `auto`.
+    ///
+    /// - `off`: Labels are plain text.
+    /// - `auto`: `osc8-safe` in a terminal known to support hyperlinks, such as
+    ///   Ghostty, iTerm2, kitty, or WezTerm, and `off` elsewhere, including
+    ///   inside tmux and screen.
+    /// - `osc8-safe`: Labels are hyperlinks, and the URL is shown after the
+    ///   label.
+    /// - `osc8`: Labels are hyperlinks, and the URL is omitted.
+    ///
+    /// A link label can display a different URL than its target, so `osc8` is
+    /// only safe in a terminal that previews the target URL before opening it.
+    /// In `source` display the URL is always shown.
+    /// Links without a URL scheme, such as relative paths, are shown as text
+    /// with their URL.
+    /// Links with any URL scheme (such as `https://` or `vscode://`) become
+    /// hyperlinks, and the terminal decides which schemes it opens.
+    /// Piped or redirected output never contains hyperlinks, regardless of this
+    /// setting.
+    pub hyperlink: Option<Hyperlink>,
+
+    /// Style for the link label.
+    ///
+    /// Blue by default, and underlined when the label is a hyperlink.
+    /// Set `underline = true` to underline every label, or `false` to underline
+    /// none.
     #[setting(nested)]
     pub label: ElementStyleConfig,
 
@@ -683,11 +734,34 @@ pub struct LinkStyleConfig {
 
 element_config!(
     LinkStyleConfig, PartialLinkStyleConfig,
-    leaves: [display => try_some_from_str],
+    leaves: [display => try_some_from_str, hyperlink => try_some_from_str],
     nested: [label, url],
 );
 
+/// Which tables have every second body row striped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ConfigEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum TableStripe {
+    /// Every table.
+    Always,
+
+    /// A `source` table with a row wrapped over several lines.
+    Auto,
+
+    /// No table.
+    Off,
+}
+
 /// Styling for tables.
+///
+/// ```toml
+/// # Tell rows apart by the color of their borders instead of a background.
+/// [style.markdown.elements.table]
+/// stripe = "always"
+/// stripe_bg = "inherit"
+/// border = { fg = "blue" }
+/// stripe_border = { fg = "cyan" }
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct TableStyleConfig {
@@ -708,12 +782,61 @@ pub struct TableStyleConfig {
     /// Table header text, bold by default.
     #[setting(nested)]
     pub header: ElementStyleConfig,
+
+    /// Which tables draw every second row with `stripe_bg` and `stripe_border`,
+    /// so a row wrapped over several lines reads as one row.
+    ///
+    /// Defaults to `auto`.
+    ///
+    /// - `always`: Every table.
+    /// - `auto`: A `source` table with at least one row wrapped over several
+    ///   lines.
+    ///   A `rendered` table draws a line between its rows instead.
+    /// - `off`: No table.
+    ///
+    /// Stripes change only colors and text attributes, so a table copied out of
+    /// the terminal is the same markdown either way.
+    pub stripe: Option<TableStripe>,
+
+    /// Background color of a striped row, from its first border to its last.
+    ///
+    /// Defaults to a slightly lighter shade of the background the table sits
+    /// on, or a slightly darker one on a light background.
+    /// That background is the reasoning background inside reasoning, and the
+    /// terminal's own background elsewhere.
+    ///
+    /// When that background is unknown (the terminal did not report its colors)
+    /// or is one of the terminal's 16 basic colors, there is no color to shade,
+    /// and on a terminal without 24-bit color the nearest 256-color entry to
+    /// the shade can be the background itself.
+    /// Striped rows then keep the background they sit on, and their border is
+    /// drawn at normal intensity, against the dim border of the other rows,
+    /// unless `stripe_border` is set.
+    ///
+    /// Accepts an ANSI 256-color index (e.g. `236`), a named ANSI color (e.g.
+    /// `"black"`), or a hex RGB string (e.g. `"#32302f"`).
+    /// `"default"` uses the terminal's default background, and `"inherit"`
+    /// keeps the background the table sits on, leaving `stripe_border` to tell
+    /// the rows apart.
+    pub stripe_bg: Option<ElementColor>,
+
+    /// Border characters of a striped row, laid over `border`.
+    ///
+    /// Unset keys keep the value from `border`.
+    /// When `stripe_bg` is unset and its default cannot be computed, a striped
+    /// row's border is drawn at normal intensity unless a key is set here.
+    #[setting(nested)]
+    pub stripe_border: ElementStyleConfig,
 }
 
 element_config!(
     TableStyleConfig, PartialTableStyleConfig,
-    leaves: [display => try_some_from_str],
-    nested: [border, header],
+    leaves: [
+        display => try_some_from_str,
+        stripe => try_some_from_str,
+        stripe_bg => try_some_number_or_from_str,
+    ],
+    nested: [border, header, stripe_border],
 );
 
 #[cfg(test)]

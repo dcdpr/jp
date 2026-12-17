@@ -1,6 +1,7 @@
 # Model Context Protocol (MCP)
 
-The default `client` feature manages configured upstream stdio MCP servers.
+The default `client` feature manages configured upstream MCP servers, started as
+stdio processes or reached over Streamable HTTP.
 The `server` feature also enables tool resolution, local command execution, and
 the built-in tool registry.
 
@@ -34,6 +35,8 @@ descriptions, execution context, options, or answers.
 
 Upstream stdio calls carry trusted execution context and accumulated answers
 under `_meta["computer.jp/tool"]` and `_meta["computer.jp/context"]`.
+Upstream HTTP calls carry neither: the context names local paths and
+conversation IDs, and an HTTP server is usually run by a third party.
 Single text results are recognized as legacy `Outcome` envelopes when their
 shape matches.
 Mixed native content and result metadata are retained in `jp_tool::ToolResult`.
@@ -52,8 +55,10 @@ acknowledges final delivery and consumes the MCP response.
 The Host connection disables environment proxies, redirects, and transparent
 session reinitialization.
 It does not resubmit a tool call on transport failure.
-`http_client` implements rmcp's HTTP-client trait using the workspace Reqwest
-version.
+`client::http` implements rmcp's HTTP-client trait using the workspace Reqwest
+version, for both the Host connection and upstream HTTP servers.
+It limits a JSON response body and a single server-sent event to 16 MiB, which
+rmcp 1.x's own clients do not (RUSTSEC-2026-0462).
 The rmcp worker owns MCP sessions and SSE resumption; the adapter does not
 implement another request retry loop.
 The HTTP endpoint has no authentication; its loopback binding and header checks

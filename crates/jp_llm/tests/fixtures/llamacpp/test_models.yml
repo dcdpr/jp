@@ -43,7 +43,7 @@ then:
           "status": {
             "value": "unloaded",
             "args": [
-              "/Users/jean/.llama-app/llama",
+              "~/.llama-app/llama",
               "serve",
               "--host",
               "127.0.0.1",
@@ -66,13 +66,13 @@ then:
               "--fit-target",
               "1024",
               "--model",
-              "/Users/jean/.cache/huggingface/hub/models--bartowski--Qwen_Qwen3.5-9B-GGUF/snapshots/182be2fd6c7bc44887d88a91cb03ff009cc9f549/Qwen_Qwen3.5-9B-Q4_K_M.gguf",
+              "~/.cache/huggingface/hub/models--bartowski--Qwen_Qwen3.5-9B-GGUF/snapshots/182be2fd6c7bc44887d88a91cb03ff009cc9f549/Qwen_Qwen3.5-9B-Q4_K_M.gguf",
               "--mmproj",
-              "/Users/jean/.cache/huggingface/hub/models--bartowski--Qwen_Qwen3.5-9B-GGUF/snapshots/182be2fd6c7bc44887d88a91cb03ff009cc9f549/mmproj-Qwen_Qwen3.5-9B-bf16.gguf",
+              "~/.cache/huggingface/hub/models--bartowski--Qwen_Qwen3.5-9B-GGUF/snapshots/182be2fd6c7bc44887d88a91cb03ff009cc9f549/mmproj-Qwen_Qwen3.5-9B-bf16.gguf",
               "--ubatch-size",
               "2048"
             ],
-            "preset": "[bartowski/Qwen_Qwen3.5-9B-GGUF:Q4_K_M]\njinja = 1\nlog-file = /tmp/llama-server.log\nsleep-idle-seconds = 300\nspec-default = 1\nspec-draft-n-max = 3\nspec-type = draft-mtp\nctx-size = 4096\nfit-target = 1024\nmodel = /Users/jean/.cache/huggingface/hub/models--bartowski--Qwen_Qwen3.5-9B-GGUF/snapshots/182be2fd6c7bc44887d88a91cb03ff009cc9f549/Qwen_Qwen3.5-9B-Q4_K_M.gguf\nmmproj = /Users/jean/.cache/huggingface/hub/models--bartowski--Qwen_Qwen3.5-9B-GGUF/snapshots/182be2fd6c7bc44887d88a91cb03ff009cc9f549/mmproj-Qwen_Qwen3.5-9B-bf16.gguf\nubatch-size = 2048\n\n"
+            "preset": "[bartowski/Qwen_Qwen3.5-9B-GGUF:Q4_K_M]\njinja = 1\nlog-file = /tmp/llama-server.log\nsleep-idle-seconds = 300\nspec-default = 1\nspec-draft-n-max = 3\nspec-type = draft-mtp\nctx-size = 4096\nfit-target = 1024\nmodel = ~/.cache/huggingface/hub/models--bartowski--Qwen_Qwen3.5-9B-GGUF/snapshots/182be2fd6c7bc44887d88a91cb03ff009cc9f549/Qwen_Qwen3.5-9B-Q4_K_M.gguf\nmmproj = ~/.cache/huggingface/hub/models--bartowski--Qwen_Qwen3.5-9B-GGUF/snapshots/182be2fd6c7bc44887d88a91cb03ff009cc9f549/mmproj-Qwen_Qwen3.5-9B-bf16.gguf\nubatch-size = 2048\n\n"
           },
           "architecture": {
             "input_modalities": [
@@ -96,7 +96,7 @@ then:
           "status": {
             "value": "unloaded",
             "args": [
-              "/Users/jean/.llama-app/llama",
+              "~/.llama-app/llama",
               "serve",
               "--host",
               "127.0.0.1",
@@ -109,7 +109,7 @@ then:
               "300",
               "--spec-default",
               "--model-draft",
-              "/Users/jean/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/mtp-Qwen3.6-35B-A3B-Q8_0.gguf",
+              "~/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/mtp-Qwen3.6-35B-A3B-Q8_0.gguf",
               "--spec-draft-n-max",
               "3",
               "--spec-type",
@@ -121,13 +121,13 @@ then:
               "--fit-target",
               "1024",
               "--model",
-              "/Users/jean/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/Qwen3.6-35B-A3B-Q8_0.gguf",
+              "~/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/Qwen3.6-35B-A3B-Q8_0.gguf",
               "--mmproj",
-              "/Users/jean/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/mmproj-Qwen3.6-35B-A3B-Q8_0.gguf",
+              "~/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/mmproj-Qwen3.6-35B-A3B-Q8_0.gguf",
               "--ubatch-size",
               "2048"
             ],
-            "preset": "[ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0]\njinja = 1\nlog-file = /tmp/llama-server.log\nsleep-idle-seconds = 300\nspec-default = 1\nmodel-draft = /Users/jean/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/mtp-Qwen3.6-35B-A3B-Q8_0.gguf\nspec-draft-n-max = 3\nspec-type = draft-mtp\nctx-size = 4096\nfit-target = 1024\nmodel = /Users/jean/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/Qwen3.6-35B-A3B-Q8_0.gguf\nmmproj = /Users/jean/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/mmproj-Qwen3.6-35B-A3B-Q8_0.gguf\nubatch-size = 2048\n\n"
+            "preset": "[ggml-org/Qwen3.6-35B-A3B-GGUF:Q8_0]\njinja = 1\nlog-file = /tmp/llama-server.log\nsleep-idle-seconds = 300\nspec-default = 1\nmodel-draft = ~/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/mtp-Qwen3.6-35B-A3B-Q8_0.gguf\nspec-draft-n-max = 3\nspec-type = draft-mtp\nctx-size = 4096\nfit-target = 1024\nmodel = ~/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/Qwen3.6-35B-A3B-Q8_0.gguf\nmmproj = ~/.cache/huggingface/hub/models--ggml-org--Qwen3.6-35B-A3B-GGUF/snapshots/baec3ebee244827cda0f4557eafa8b28f7545fa6/mmproj-Qwen3.6-35B-A3B-Q8_0.gguf\nubatch-size = 2048\n\n"
           },
           "architecture": {
             "input_modalities": [
@@ -151,7 +151,7 @@ then:
           "status": {
             "value": "unloaded",
             "args": [
-              "/Users/jean/.llama-app/llama",
+              "~/.llama-app/llama",
               "serve",
               "--host",
               "127.0.0.1",
@@ -170,11 +170,11 @@ then:
               "--fit-target",
               "1024",
               "--model",
-              "/Users/jean/.cache/huggingface/hub/models--unsloth--Qwen3.5-35B-A3B-GGUF/snapshots/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf",
+              "~/.cache/huggingface/hub/models--unsloth--Qwen3.5-35B-A3B-GGUF/snapshots/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf",
               "--ubatch-size",
               "2048"
             ],
-            "preset": "[unsloth/Qwen3.5-35B-A3B-GGUF:Q4_K_XL]\njinja = 1\nlog-file = /tmp/llama-server.log\nsleep-idle-seconds = 300\nspec-default = 1\nctx-size = 4096\nfit-target = 1024\nmodel = /Users/jean/.cache/huggingface/hub/models--unsloth--Qwen3.5-35B-A3B-GGUF/snapshots/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf\nubatch-size = 2048\n\n"
+            "preset": "[unsloth/Qwen3.5-35B-A3B-GGUF:Q4_K_XL]\njinja = 1\nlog-file = /tmp/llama-server.log\nsleep-idle-seconds = 300\nspec-default = 1\nctx-size = 4096\nfit-target = 1024\nmodel = ~/.cache/huggingface/hub/models--unsloth--Qwen3.5-35B-A3B-GGUF/snapshots/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf\nubatch-size = 2048\n\n"
           },
           "architecture": {
             "input_modalities": [
@@ -197,7 +197,7 @@ then:
           "status": {
             "value": "loaded",
             "args": [
-              "/Users/jean/.llama-app/llama",
+              "~/.llama-app/llama",
               "serve",
               "--host",
               "127.0.0.1",
@@ -216,13 +216,13 @@ then:
               "--fit-target",
               "1024",
               "--model",
-              "/Users/jean/.cache/huggingface/hub/models--unsloth--Qwen3.5-9B-GGUF/snapshots/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
+              "~/.cache/huggingface/hub/models--unsloth--Qwen3.5-9B-GGUF/snapshots/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
               "--mmproj",
-              "/Users/jean/.cache/huggingface/hub/models--unsloth--Qwen3.5-9B-GGUF/snapshots/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-BF16.gguf",
+              "~/.cache/huggingface/hub/models--unsloth--Qwen3.5-9B-GGUF/snapshots/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-BF16.gguf",
               "--ubatch-size",
               "2048"
             ],
-            "preset": "[unsloth/Qwen3.5-9B-GGUF:Q4_K_M]\njinja = 1\nlog-file = /tmp/llama-server.log\nsleep-idle-seconds = 300\nspec-default = 1\nctx-size = 4096\nfit-target = 1024\nmodel = /Users/jean/.cache/huggingface/hub/models--unsloth--Qwen3.5-9B-GGUF/snapshots/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf\nmmproj = /Users/jean/.cache/huggingface/hub/models--unsloth--Qwen3.5-9B-GGUF/snapshots/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-BF16.gguf\nubatch-size = 2048\n\n"
+            "preset": "[unsloth/Qwen3.5-9B-GGUF:Q4_K_M]\njinja = 1\nlog-file = /tmp/llama-server.log\nsleep-idle-seconds = 300\nspec-default = 1\nctx-size = 4096\nfit-target = 1024\nmodel = ~/.cache/huggingface/hub/models--unsloth--Qwen3.5-9B-GGUF/snapshots/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf\nmmproj = ~/.cache/huggingface/hub/models--unsloth--Qwen3.5-9B-GGUF/snapshots/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-BF16.gguf\nubatch-size = 2048\n\n"
           },
           "architecture": {
             "input_modalities": [

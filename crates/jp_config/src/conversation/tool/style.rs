@@ -56,7 +56,8 @@ pub struct DisplayStyleConfig {
     /// reasoning block, its call header, arguments, and results carry the
     /// reasoning background, so the reasoning reads as one continuous span.
     ///
-    /// Has no effect when `style.reasoning.background` is unset or
+    /// Has no effect when reasoning has no background (see
+    /// `style.reasoning.background`) or
     /// `style.reasoning.extend_across_tool_calls` is `false`, since there is no
     /// region to join.
     #[setting(default = true)]
@@ -338,8 +339,8 @@ impl ToPartial for ErrorStyleConfig {
 ///
 /// Even if disabled or truncated, a link will be added to a file containing the
 /// full tool call results.
-/// Additionally, the full tool call results will be sent back to the assistant,
-/// regardless of this setting.
+/// This setting does not change what the assistant receives: results are sent
+/// in full, up to the tool's `size_threshold`.
 #[derive(Debug, Clone, PartialEq, Serialize, ConfigEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum InlineResults {

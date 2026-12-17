@@ -6,7 +6,7 @@ const PAGE: &str = indoc! {"
     # Ubiquitous Language: Conversation
 
     - **Status**: Reference
-    - **Authors**: Jean Mertz <git@jeanmertz.com>
+    - **Authors**: Bart Simpson <bart@example.com>
     - **Date**: 2026-10-30
     - **Parent**: W-0a1b2c3
     - **Label**: domain=conversation
@@ -87,7 +87,7 @@ fn renders_a_new_page() {
     let out = render(&NewPage {
         title: "Turn",
         status: Status::Reference,
-        authors: "Jean Mertz",
+        authors: "Bart Simpson",
         date: "2026-10-30",
         parent: Some("W-0a1b2c3".parse().unwrap()),
         labels: &labels,
@@ -99,7 +99,7 @@ fn renders_a_new_page() {
         # Turn
 
         - **Status**: Reference
-        - **Authors**: Jean Mertz
+        - **Authors**: Bart Simpson
         - **Date**: 2026-10-30
         - **Parent**: W-0a1b2c3
         - **Label**: domain=conversation

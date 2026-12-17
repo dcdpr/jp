@@ -128,6 +128,7 @@ fn markdown_is_rendered_in_terminal_output() {
     let Emit::Text(rendered) = render(
         &message("content", "markdown", "* one\n* two\n"),
         OutputFormat::Text,
+        None,
         &style(),
     ) else {
         panic!("markdown renders to text");
@@ -144,6 +145,7 @@ fn an_unknown_channel_is_content_and_an_unknown_format_is_plain() {
         render(
             &message("content", "html", "<b>x</b>"),
             OutputFormat::Text,
+            None,
             &style()
         ),
         Emit::Text("<b>x</b>".to_owned())

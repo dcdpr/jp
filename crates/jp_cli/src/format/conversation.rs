@@ -62,6 +62,9 @@ pub struct DetailsFmt {
     /// Attachments associated with the conversation.
     pub attachments: Vec<DetailItem>,
 
+    /// Names of the tools enabled in the conversation.
+    pub tools: Vec<String>,
+
     /// Compactions applied to the conversation.
     pub compactions: Vec<DetailItem>,
 
@@ -94,6 +97,7 @@ impl DetailsFmt {
             expires_at: None,
             labels: vec![],
             attachments: vec![],
+            tools: vec![],
             compactions: vec![],
             status: None,
             locations: vec![],
@@ -144,6 +148,12 @@ impl DetailsFmt {
     }
 
     #[must_use]
+    pub fn with_tools(mut self, tools: Vec<String>) -> Self {
+        self.tools = tools;
+        self
+    }
+
+    #[must_use]
     pub fn with_compactions(mut self, compactions: Vec<DetailItem>) -> Self {
         self.compactions = compactions;
         self
@@ -168,8 +178,8 @@ impl DetailsFmt {
     }
 
     #[must_use]
-    pub fn with_model(mut self, model: impl Into<String>) -> Self {
-        self.model = Some(model.into());
+    pub fn with_model(mut self, model: Option<impl Into<String>>) -> Self {
+        self.model = model.map(Into::into);
         self
     }
 
@@ -252,6 +262,7 @@ impl DetailsFmt {
                 .iter()
                 .map(|item| item.json.clone())
                 .collect::<Vec<_>>(),
+            "tools": self.tools,
             "compactions": self
                 .compactions
                 .iter()
@@ -366,6 +377,11 @@ impl DetailsFmt {
                 self.styled_label("Attachments"),
                 self.attachments.clone(),
             ));
+        }
+
+        if !self.tools.is_empty() {
+            let items = self.tools.iter().map(DetailItem::plain).collect();
+            rows.push(DetailRow::list(self.styled_label("Tools"), items));
         }
 
         if !self.compactions.is_empty() {

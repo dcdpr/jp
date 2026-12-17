@@ -167,6 +167,13 @@ With this setting, `jp query --cfg dev` searches `.jp/skills/` and
 `.jp/personas/` for `dev.{ext}`, loads the first match, and merges it into the
 current invocation's config.
 
+> [!TIP]
+> [RFD 142] extends `--cfg` sources with optional scope and strategy suffixes:
+> `<source>[:<scope>[:<strategy>]]`.
+> For example, `--cfg dev:conversation.tools` applies only the tool settings
+> from `dev`, and `--cfg WORKSPACE:conversation.labels` imports a single path
+> from the base partial.
+
 A file in `.jp/skills/dev.toml` is ignored during implicit loading unless
 another loaded file references it via `extends`.
 Passing an explicit path such as `--cfg .jp/skills/dev.toml` bypasses
@@ -230,6 +237,14 @@ init`), the load sequence is:
 
 Steps 1 through 11 produce the base partial; steps 12 through 14 layer on top.
 
+> [!TIP]
+> [RFD 141] changes step 12 so the base partial contributes no values to a
+> continuing or forked conversation: the turn resolves directly from the
+> conversation's stored config, followed by steps 13 and 14.
+> JP still loads the base partial to create new conversations, resolve `--cfg
+> <name>`, and evaluate `--cfg=WORKSPACE`, so config files and `JP_CFG_*`
+> variables enter an existing conversation only through an explicit directive.
+
 In the pipeline implementation, steps 13 and 14 (`--cfg` and CLI flags) run
 twice: once before step 12 to resolve `conversation.default_id`
 (`ConfigPipeline::partial_without_conversation`), and again after step 12 with
@@ -258,3 +273,5 @@ Step 12 runs only once.
 [RFD 054]: 054-split-conversation-config-and-events.md
 [RFD 070]: 070-negative-config-deltas.md
 [RFD 080]: 080-editor-as-a-config-source.md
+[RFD 141]: 141-conversations-resolve-from-their-stored-config.md
+[RFD 142]: 142-scoped-config-sources.md

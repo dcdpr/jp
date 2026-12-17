@@ -290,6 +290,64 @@ mode = "strict"
 Use `parameters` for the model-facing interface.
 Use `options` for behavior that the user selects and the model must not change.
 
+## Response Size
+
+JP caps each tool response recorded in the conversation and sent to the
+assistant at `size_threshold` (default: `256KB`).
+The limit applies to the response text.
+Images and other non-text content in an MCP result are not measured; when the
+text is truncated, they are dropped along with it.
+
+Responses exceeding this limit are truncated with a marker showing the original
+and truncated sizes:
+
+```text
+... [truncated, 623.0 KB → 256.0 KB]
+```
+
+Terminal output is unaffected: the tool's `style` settings control how much of
+the original response is shown or linked.
+For visible tools, JP prints a notice to stderr showing how much was sent; a
+tool with `style.hidden = true` is truncated without printing a notice:
+
+```text
+fs_list_files: sent 256.0 KB of 3.1 MB to the assistant (size_threshold)
+```
+
+Raise `size_threshold` for tools that return large payloads, or lower the
+default for all tools:
+
+```toml
+[conversation.tools.'*']
+size_threshold = "128KB"
+
+[conversation.tools.cargo_expand]
+size_threshold = "1MB"
+```
+
+Accepted values are a binary size (`"512KB"`, `"1MB"`), a byte count, or
+`"unlimited"`.
+JP rejects values below `"1KB"`; set `result = "skip"` to omit a tool's
+response.
+
+When the provider route serving a request enforces a lower limit than
+`size_threshold`, the provider limit applies instead, even when `size_threshold
+= "unlimited"`.
+The limit follows the route: if JP switches credentials mid-turn, for example
+from a subscription to an API key, responses after the switch are held to the
+new route's limit.
+On the Anthropic subscription ACP flow, Claude Code keeps at most 500,000
+characters inline per tool result, so JP enforces a 500,000-byte ceiling.
+If a turn starts on an API key and switches to the subscription mid-turn, Claude
+Code applies its default limit of 50,000 characters for the rest of that turn,
+and a larger result ends the turn with a file-reference error.
+The stderr notice identifies which limit applied: `size_threshold` or `provider
+limit`.
+
+The limit applies per response.
+Multiple tool responses in a single turn can each stay within the limit while
+adding up to a larger total.
+
 ## Schema Validation
 
 JP validates the effective schema after local configuration or MCP overrides

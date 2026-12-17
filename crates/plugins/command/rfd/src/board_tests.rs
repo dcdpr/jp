@@ -68,7 +68,7 @@ fn an_entry_carries_its_metadata() {
     let content = rfd("042: Ordered Things", &[
         ("Status", "Superseded"),
         ("Category", "Design"),
-        ("Authors", "Jean Mertz"),
+        ("Authors", "Bart Simpson"),
         ("Date", "2026-03-07"),
         ("Superseded by", "[RFD 043]"),
         ("Summary", "Keeps things in order."),
@@ -80,7 +80,7 @@ fn an_entry_carries_its_metadata() {
     assert_eq!(entry.title, "Ordered Things");
     assert_eq!(entry.status.as_deref(), Some("Superseded"));
     assert_eq!(entry.category.as_deref(), Some("Design"));
-    assert_eq!(entry.authors.as_deref(), Some("Jean Mertz"));
+    assert_eq!(entry.authors.as_deref(), Some("Bart Simpson"));
     assert_eq!(entry.date.as_deref(), Some("2026-03-07"));
     assert_eq!(entry.superseded_by.as_deref(), Some("043"));
     assert_eq!(entry.summary.as_deref(), Some("Keeps things in order."));

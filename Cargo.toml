@@ -186,6 +186,7 @@ syn = { version = "2", default-features = false }
 syntect = { version = "5.3", default-features = false }
 # Browser UIs only; see `leptos_dom` above.
 tachys = { version = "=0.3.0-rc1", default-features = false }
+terminal-colorsaurus = { version = "1", default-features = false }
 test-log = { version = "0.2", default-features = false, features = ["trace"] }
 textwrap = { version = "0.16", default-features = false }
 thiserror = { version = "2", default-features = false }

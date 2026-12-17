@@ -4,6 +4,10 @@ source = "local"
 format = "allow"
 command = "just serve-tools {{context}} {{tool}}"
 summary = "Modify multiple files in the project's local filesystem."
+description = """
+Files under `.config/supply-chain/` cannot be changed here. The `cargo vet`
+audits and exemptions record what a maintainer has vetted by hand.
+"""
 
 examples = """
 Replace a string literal:
@@ -79,6 +83,16 @@ questions.broad_replacement.answer = true
 parameters = "just serve-tools {{context}} {{tool}}"
 inline_results = "off"
 results_file_link = "off"
+
+# Allow updates across the workspace, except `.config/supply-chain`, where
+# `cargo vet` audits and exemptions are maintained by hand.
+[[conversation.tools.fs_modify_file.access.fs]]
+path = "."
+update = true
+
+[[conversation.tools.fs_modify_file.access.fs]]
+path = ".config/supply-chain"
+update = false
 
 [conversation.tools.fs_modify_file.parameters.path]
 type = "string"

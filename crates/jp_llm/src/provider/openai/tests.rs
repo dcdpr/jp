@@ -1433,6 +1433,7 @@ mod map_model {
     #[test]
     fn subscription_lists_the_models_the_catalog_marks_as_served() {
         assert_eq!(subscription_models().collect::<Vec<_>>(), vec![
+            "gpt-6.3-astra",
             "gpt-6.2-astra",
             "gpt-6.2-sol",
             "gpt-6-astra",
@@ -1451,6 +1452,27 @@ mod map_model {
     #[test]
     fn model_override_ids_are_unique() {
         assert_eq!(MODEL_OVERRIDES.duplicate_id(), None);
+    }
+
+    /// The models listed as `Some(false)` omit `structured_outputs` from their
+    /// OpenAI model pages, and every other model lists it.
+    /// GPT-5.3 Codex Spark is served only by subscriptions and has no API model
+    /// page, so its support is unknown.
+    #[test]
+    fn structured_output_matches_the_published_model_pages() {
+        let exceptions = MODEL_OVERRIDES
+            .values()
+            .filter(|details| details.structured_output != Some(true))
+            .map(|details| (details.id.name.as_ref(), details.structured_output))
+            .collect::<Vec<_>>();
+
+        assert_eq!(exceptions, vec![
+            ("gpt-5.4-pro", Some(false)),
+            ("gpt-5.3-codex-spark", None),
+            ("gpt-5.2-pro", Some(false)),
+            ("o3-deep-research", Some(false)),
+            ("o4-mini-deep-research", Some(false)),
+        ]);
     }
 
     /// An alias resolves to its entry but keeps the id the caller named.
@@ -1490,6 +1512,32 @@ mod map_model {
         assert!(is_api_only("gpt-5.5-pro"));
         assert!(!is_api_only("gpt-6-luna"));
         assert!(!is_api_only("gpt-9-unreleased"));
+    }
+
+    #[test]
+    fn gpt_6_3_astra_uses_latest_metadata() {
+        let details = map_model(model("gpt-6.3-astra")).unwrap();
+
+        assert_eq!(details.display_name.as_deref(), Some("GPT-6.3 Astra"));
+        assert_eq!(details.context_window, Some(1_050_000));
+        assert_eq!(details.max_output_tokens, Some(128_000));
+        // `none` is rejected, so reasoning cannot be turned off.
+        assert_eq!(
+            details.reasoning,
+            Some(ReasoningDetails::leveled(false, true, true, true, true, true).always_on())
+        );
+        assert_eq!(
+            details.knowledge_cutoff,
+            chrono::NaiveDate::from_ymd_opt(2026, 5, 18)
+        );
+        assert_eq!(details.deprecated, Some(ModelDeprecation::Active));
+        assert_eq!(details.subscription, Some(true));
+        // GPT-6.3 Astra does not support pro reasoning mode.
+        assert_eq!(details.features, vec![
+            TEMP_REQUIRES_NO_REASONING,
+            PERSISTED_REASONING,
+            EXPLICIT_PROMPT_CACHING
+        ]);
     }
 
     #[test]
@@ -1850,7 +1898,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: model.parse().unwrap(),
-        });
+        })
+        .into();
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(created_at);
         stream.extend([
@@ -1902,7 +1951,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: model.parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.request.cache = cache;
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(created_at);
@@ -2019,7 +2069,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-6-astra".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
         config.assistant.model.parameters.temperature = Some(0.7);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2080,7 +2131,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-6-sol".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
         config.assistant.model.parameters.temperature = Some(0.5);
         config.assistant.model.parameters.top_p = Some(0.25);
@@ -2137,7 +2189,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: model.parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning =
             Some(ReasoningConfig::Custom(CustomReasoningConfig {
                 effort,
@@ -2189,6 +2242,19 @@ mod create_request {
         );
     }
 
+    /// GPT-6.3 Astra accepts only `low` through `max`.
+    #[test]
+    fn gpt_6_3_astra_clamps_efforts_below_low_to_low() {
+        assert_eq!(
+            reasoning_for_effort("gpt-6.3-astra", ReasoningEffort::Xlow)["effort"],
+            json!("low")
+        );
+        assert_eq!(
+            reasoning_for_effort("gpt-6.3-astra", ReasoningEffort::None)["effort"],
+            json!("low")
+        );
+    }
+
     /// GPT-6.2 Astra and Sol reject `none`, and OpenAI's migration guide maps
     /// `minimal` to `low`, so both are sent as `low`.
     #[test]
@@ -2218,7 +2284,8 @@ mod create_request {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: model.parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
         config.assistant.model.parameters.temperature = Some(0.7);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2273,6 +2340,15 @@ mod create_request {
         assert_eq!(request.get("temperature"), None);
         assert_eq!(request.get("top_p"), None);
     }
+
+    #[test]
+    fn gpt_6_3_astra_reasoning_off_sends_low_effort_and_strips_sampling() {
+        let request = request_with_reasoning_off_and_sampling("gpt-6.3-astra");
+
+        assert_eq!(request["reasoning"]["effort"], json!("low"));
+        assert_eq!(request.get("temperature"), None);
+        assert_eq!(request.get("top_p"), None);
+    }
 }
 
 mod unknown_model {
@@ -2313,7 +2389,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(ts);
         stream.extend([
@@ -2365,7 +2442,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(ts);
         stream.extend([
@@ -2413,7 +2491,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Auto);
         config.assistant.model.parameters.temperature = Some(0.7);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2462,7 +2541,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = Some(ReasoningConfig::Off);
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(ts);
@@ -2505,7 +2585,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = None;
         config.assistant.model.parameters.temperature = Some(0.7);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2548,7 +2629,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: name.parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = None;
         config.assistant.model.parameters.temperature = Some(0.2);
         config.assistant.model.parameters.top_p = Some(0.9);
@@ -2592,7 +2674,8 @@ mod unknown_model {
         config.assistant.model.id = ModelIdOrAliasConfig::Id(ModelIdConfig {
             provider: ProviderId::Openai,
             name: "gpt-9".parse().unwrap(),
-        });
+        })
+        .into();
         config.assistant.model.parameters.reasoning = None;
 
         let mut stream = ConversationStream::new(config.into()).with_created_at(ts);

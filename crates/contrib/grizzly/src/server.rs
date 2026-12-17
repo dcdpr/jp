@@ -1,4 +1,4 @@
-use std::process::Command;
+use std::{borrow::Cow, process::Command};
 
 use rmcp::{
     ErrorData as McpError,
@@ -6,8 +6,8 @@ use rmcp::{
     model::{CallToolResult, Content, Implementation, ServerCapabilities, ServerInfo},
     tool, tool_handler, tool_router,
 };
-use schemars::JsonSchema;
-use serde::{Deserialize, Deserializer};
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::{
@@ -75,15 +75,14 @@ pub struct NoteGetRequest {
     /// Each element can be an integer (single line) or a string like "10:20"
     /// for a range.
     #[serde(default)]
-    pub lines: Vec<Value>,
+    pub lines: LineSpecs,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct NoteSearchRequest {
     /// Search queries.
     /// Can be a single string or an array of strings.
-    #[serde(deserialize_with = "deserialize_string_or_vec")]
-    pub queries: Vec<String>,
+    pub queries: Queries,
 
     /// Filter: only search notes with ALL of these tags.
     #[serde(default)]
@@ -113,6 +112,56 @@ pub struct NoteCreateRequest {
     /// Note content body.
     #[serde(default)]
     pub content: String,
+}
+
+/// Line numbers and `start:end` ranges parsed by [`LineSpec::parse`].
+///
+/// Wrapped in a newtype so the generated JSON Schema declares each element as
+/// `integer` or `string`.
+/// Derives `Serialize` so schemars can emit the empty-array default.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LineSpecs(pub Vec<Value>);
+
+impl JsonSchema for LineSpecs {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "LineSpecs".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": "array",
+            "items": { "type": ["integer", "string"] }
+        })
+    }
+}
+
+/// Search queries, accepted as a single string or an array of strings.
+///
+/// Wrapped in a newtype so the generated JSON Schema declares both forms.
+#[derive(Debug, Deserialize)]
+#[serde(transparent)]
+pub struct Queries(#[serde(deserialize_with = "deserialize_string_or_vec")] pub Vec<String>);
+
+impl JsonSchema for Queries {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Queries".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "type": ["string", "array"],
+            "items": { "type": "string" }
+        })
+    }
 }
 
 fn deserialize_string_or_vec<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
@@ -161,6 +210,7 @@ impl GrizzlyService {
 
         let line_specs = req
             .lines
+            .0
             .iter()
             .filter_map(LineSpec::parse)
             .collect::<Vec<_>>();
@@ -203,7 +253,7 @@ impl GrizzlyService {
         };
 
         let params = SearchParams {
-            queries: req.queries,
+            queries: req.queries.0,
             tags: req.tags,
             ids: req.ids,
             created_after,
@@ -299,3 +349,7 @@ impl rmcp::ServerHandler for GrizzlyService {
 fn mcp_err(msg: impl ToString) -> McpError {
     McpError::internal_error(msg.to_string(), None)
 }
+
+#[cfg(test)]
+#[path = "server_tests.rs"]
+mod tests;

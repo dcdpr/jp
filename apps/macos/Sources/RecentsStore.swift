@@ -45,7 +45,7 @@ struct DocumentControllerRecents: RecentsStore {
 /// accessibility tree:
 ///
 /// ```json
-/// ["/Users/jean/Projects/jp", "/tmp/probe-ws"]
+/// ["/Users/bartsimpson/Projects/jp", "/tmp/probe-ws"]
 /// ```
 ///
 /// Nothing is cached: every call reads the file. The list holds ten paths and a

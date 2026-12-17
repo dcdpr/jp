@@ -4,7 +4,7 @@ import { embedSections, lineRange } from './embed.mjs'
 import { escapeHtml } from './escape-html.mjs'
 import { joinInlineCode } from './join-inline-code.mjs'
 import { metadataHeader } from './meta-header.mjs'
-import { devServer } from './middleware.mjs'
+import { devServer, editableWorkflows } from './middleware.mjs'
 import { redirectServer, writeRedirects } from './redirects.mjs'
 import { knownDocuments, linkMentions, relativeHref } from './references.mjs'
 import { readSettings } from './settings.mjs'
@@ -92,14 +92,12 @@ export function withJpVite(config = {}) {
         vite: {
             ...vite,
             plugins: [redirectServer, ...devServer, ...(vite.plugins ?? [])],
-            // What `jp vite serve` found before starting the site, for the
-            // pages to show and the boards to obey. Always read-only and
-            // trusted in a build.
+            // Preflight state from `jp vite serve`: which workflows accept
+            // writes, and any blocking version-skew or stale-file error.
+            // Static builds are always read-only with no error.
             define: {
                 ...vite.define,
-                __JP_VITE_EDITABLE__: JSON.stringify(
-                    Boolean(process.env.JP_VITE_SERVE) && !process.env.JP_VITE_PROBLEM,
-                ),
+                __JP_VITE_EDITABLE__: JSON.stringify(editableWorkflows()),
                 __JP_VITE_PROBLEM__: JSON.stringify(process.env.JP_VITE_PROBLEM || null),
             },
             server: {

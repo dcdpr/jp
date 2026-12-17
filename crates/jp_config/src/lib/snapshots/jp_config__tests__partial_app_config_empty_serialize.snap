@@ -74,6 +74,7 @@ PartialAppConfig {
                 format: None,
                 result: None,
                 cancellation_response: None,
+                size_threshold: None,
                 style: PartialDisplayStyleConfig {
                     hidden: None,
                     joins_reasoning: None,
@@ -141,6 +142,7 @@ PartialAppConfig {
                     cache: None,
                 },
             },
+            on_error: None,
         },
         start_local: None,
         default_id: None,
@@ -156,8 +158,9 @@ PartialAppConfig {
         markdown: PartialMarkdownConfig {
             wrap_width: None,
             table_max_column_width: None,
-            table_continuation_edge: None,
             theme: None,
+            theme_light: None,
+            theme_dark: None,
             hr_style: None,
             display: None,
             elements: PartialElementsConfig {
@@ -390,6 +393,7 @@ PartialAppConfig {
                 },
                 link: PartialLinkStyleConfig {
                     display: None,
+                    hyperlink: None,
                     label: PartialElementStyleConfig {
                         fg: None,
                         bg: None,
@@ -434,6 +438,16 @@ PartialAppConfig {
                         strikethrough: None,
                     },
                     header: PartialElementStyleConfig {
+                        fg: None,
+                        bg: None,
+                        intensity: None,
+                        italic: None,
+                        underline: None,
+                        strikethrough: None,
+                    },
+                    stripe: None,
+                    stripe_bg: None,
+                    stripe_border: PartialElementStyleConfig {
                         fg: None,
                         bg: None,
                         intensity: None,
@@ -523,7 +537,6 @@ PartialAppConfig {
             ),
             anthropic: PartialAnthropicConfig {
                 auth: None,
-                subscription_flow: None,
                 acp_config_dirs: None,
                 api_key_env: None,
                 base_url: None,
@@ -551,6 +564,7 @@ PartialAppConfig {
             },
             ollama: PartialOllamaConfig {
                 base_url: None,
+                keep_alive_secs: None,
             },
             openai: PartialOpenaiConfig {
                 auth: None,

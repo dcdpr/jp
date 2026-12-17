@@ -281,11 +281,11 @@ flat, showing the effective load paths for each root:
 
 ```
 searched
-  user-global    [/Users/jean/Library/Application Support/jp/config]
+  user-global    [/Users/bartsimpson/Library/Application Support/jp/config]
     - (root)
-  workspace      [/Users/jean/Projects/.../my-feature/.jp]
+  workspace      [/Users/bartsimpson/Projects/.../my-feature/.jp]
     - (root)
-  user-workspace [/Users/jean/Library/Application Support/jp/workspace/my-feature-otvo8/config]
+  user-workspace [/Users/bartsimpson/Library/Application Support/jp/workspace/my-feature-otvo8/config]
     - (root)
 ```
 

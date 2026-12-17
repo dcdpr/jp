@@ -1,6 +1,6 @@
 # Type reasoning into the window at the typewriter's pace
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-11-03
 - **Label**: client=cli
@@ -87,5 +87,32 @@ It composes with the proposal, which would reveal the open row as it grows.
 - Ghostty on synchronized output:
   <https://ghostty.org/docs/help/synchronized-output>
 - The open report: <https://github.com/ghostty-org/ghostty/discussions/12062>
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-13T09:40:57Z
+
+Implemented.
+Resolving the open questions:
+
+- **How far the reveal may fall behind:** at most one window height of rows
+  remain pending at once; excess older rows are shown in full and the oldest
+  remaining pending row restarts its reveal.
+  `max_latency` does not apply to the window; bounding how far inline output
+  falls behind is separate work, in #1460.
+- **Repaint cost:** while a reveal is active, the worker checks for a redraw
+  about every 16ms.
+  A frame whose rows are unchanged writes nothing, and one where only the bottom
+  row changed rewrites that row in place; anything else repaints the whole
+  region.
+  With `style.reasoning.window.timer = false`, the active row is the bottom row,
+  so a reveal rewrites one row per frame; with the timer enabled, the active row
+  sits above the timer row, so most reveal frames repaint the region.
+  Synchronized output is deferred unless those repaints cause visible flicker.
+
+The reveal clock is `jp_printer::reveal::Reveal`; RFD 120 point 7 is updated.
 
 [RFD 120]: ../rfd/120-ephemeral-reasoning-window.md

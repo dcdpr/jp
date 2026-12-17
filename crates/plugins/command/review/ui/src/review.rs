@@ -27,7 +27,7 @@ mod progress;
 mod thread;
 mod write;
 
-use jp_review_api::{Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Running};
+use jp_review_api::{Change, Detail, DetailReply, DiffView, FileDiff, FileReply, Profile, Running};
 use leptos_dom::helpers::request_animation_frame;
 use reactive_graph::{
     computed::Memo,
@@ -70,6 +70,10 @@ enum Reveal {
 struct Status {
     running: Option<Running>,
     working_tree_changed: bool,
+
+    /// The profiles a delegated review can run under, as the server is
+    /// configured now.
+    profiles: Vec<Profile>,
 }
 
 /// What the review page holds, every part of it a reactive handle.
@@ -196,7 +200,7 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
     paint(page);
     show_card(page);
     thread::seat(page, inline);
-    write::follow_selection(page);
+    write::follow_selection(page, site);
     write::follow_keys(page);
     write::follow_history(page);
     write::drop_selection(page);
@@ -234,7 +238,7 @@ fn columns(page: Page, inline: Memo<Option<Inline>>, site: Memo<Option<Site>>) -
             .child((
                 file::notices(page),
                 move || file::body(page),
-                compose::offer(page.compose(), move |mark| write::mark(page, mark)),
+                compose::offer(page.compose(), site, move |mark| write::mark(page, mark)),
                 thread::host(page, inline, site),
                 progress::read_line(page),
             )),
@@ -331,9 +335,12 @@ async fn read(
         status
             .as_ref()
             .and_then(|status| status.running.as_ref())
-            .map(|running| running.number)
+            .map(|running| (running.kind, running.number))
     });
-    let now = reply.running.as_ref().map(|running| running.number);
+    let now = reply
+        .running
+        .as_ref()
+        .map(|running| (running.kind, running.number));
     if let Some(review) = reply.review.filter(|review| !held_back(page, review)) {
         cursor.set(Some((asked, reply.revision)));
         page.review.set(Some(review));
@@ -341,6 +348,7 @@ async fn read(
     page.status.set(Some(Status {
         running: reply.running,
         working_tree_changed: reply.working_tree_changed,
+        profiles: reply.profiles,
     }));
     page.error.set(None);
 

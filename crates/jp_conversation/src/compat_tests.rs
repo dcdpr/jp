@@ -988,6 +988,28 @@ fn partial_config_strips_unknown_and_preserves_known() {
     );
 }
 
+/// Every conversation created while `subscription_flow` was a setting stored it
+/// as `acp`, its default; those conversations still load, keeping their chain.
+#[test]
+fn a_stored_subscription_flow_is_dropped_and_the_chain_kept() {
+    let value = json!({
+        "providers": {
+            "llm": {
+                "anthropic": {
+                    "auth": ["subscription:personal", "api_key"],
+                    "subscription_flow": "acp"
+                }
+            }
+        }
+    });
+
+    let config = deserialize_partial_config(value);
+    assert_eq!(
+        serde_json::to_value(&config.providers.llm.anthropic).unwrap(),
+        json!({ "auth": ["subscription:personal", "api_key"] })
+    );
+}
+
 #[test]
 fn partial_config_valid() {
     let value = json!({

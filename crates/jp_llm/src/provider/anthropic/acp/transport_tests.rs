@@ -976,6 +976,36 @@ fn a_429_in_the_error_data_is_a_rate_limited_model() {
     assert!(!refuses_rate_limited_model(&RpcError::internal_error()));
 }
 
+// Claude Code probes the model when selecting it, so an overloaded API refuses
+// the selection; the same credential can select it once the API recovers.
+#[test]
+fn a_server_error_at_model_selection_is_retried_on_the_same_credential() {
+    for details in [
+        "API error: 529 Overloaded · model not changed",
+        "API error: 500 Internal server error · model not changed",
+        "API error: 503 Service unavailable · model not changed",
+    ] {
+        let refused = RpcError::internal_error().data(json!({"details": details}));
+        let error = model_selection_failure(&"claude-fable-5-2".parse().unwrap(), refused);
+
+        assert_eq!(error.kind, StreamErrorKind::Transient, "{details}");
+        assert!(error.is_retryable(), "{details}");
+        assert!(!error.needs_credential_switch(), "{details}");
+    }
+}
+
+#[test]
+fn a_client_error_at_model_selection_is_not_retried() {
+    let refused = RpcError::internal_error().data(json!({
+        "details": "API error: 400 Invalid request · model not changed",
+    }));
+
+    let error = model_selection_failure(&"claude-fable-5-2".parse().unwrap(), refused);
+
+    assert_eq!(error.kind, StreamErrorKind::Other);
+    assert!(!error.is_retryable());
+}
+
 #[test]
 fn a_missing_model_in_the_error_data_is_an_unknown_model() {
     let refused =

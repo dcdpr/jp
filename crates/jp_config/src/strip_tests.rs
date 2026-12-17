@@ -105,6 +105,31 @@ fn a_key_inside_a_strategy_wrapper_is_reported_at_its_plain_path() {
     ]);
 }
 
+/// An MCP server's transport is chosen by its `type` tag, so its keys are
+/// walked against that transport: a field only the other transport has is
+/// unknown.
+#[test]
+fn a_tagged_variant_is_walked_against_the_transport_its_tag_names() {
+    let mut value = json!({
+        "providers": { "mcp": {
+            "kagi": { "type": "stdio", "command": "kagi", "cheksum": "abc" },
+            "moneybird": {
+                "type": "http",
+                "url": "https://example.com/mcp",
+                "command": "npx"
+            }
+        } }
+    });
+
+    let stripped = strip_unknown_fields(&mut value, &AppConfig::schema());
+
+    let paths: Vec<_> = stripped.paths().iter().map(|path| path.join(".")).collect();
+    assert_eq!(paths, [
+        "providers.mcp.kagi.cheksum",
+        "providers.mcp.moneybird.command"
+    ]);
+}
+
 #[test]
 fn stripped_groups_keys_by_the_object_that_held_them() {
     let mut value = json!({

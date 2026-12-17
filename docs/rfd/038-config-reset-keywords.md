@@ -4,6 +4,7 @@
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-03-08
+- **Extended by**: [RFD 142]
 - **Summary**: Adds `NONE` and `WORKSPACE` reset keywords to `--cfg`, an
   entry-level `loader.reset` setting, and `ConfigDelta::Reset` events.
 
@@ -85,6 +86,13 @@ search path for `--cfg <name>`) has in the merged workspace config, but does not
 load the files in those directories.
 Those files are loaded only on an explicit `--cfg <name>` invocation.
 
+> [!TIP]
+> [RFD 142] extends `WORKSPACE` to accept a scope and a strategy, as in `--cfg
+> WORKSPACE:conversation.labels`.
+> When scoped, `WORKSPACE` acts as a config source rather than a reset: by
+> default it replaces the target path with the workspace's value, emits no
+> `Reset` event, and preserves the rest of the conversation's config.
+
 #### Entry-local reset with `loader.reset`
 
 A config entry can declare that it resets accumulated config before applying
@@ -118,6 +126,10 @@ JP honors `loader.reset` only when the file is loaded directly as an explicit
 When a file is reached through another file's `loader.extends`, its
 `loader.reset` value is ignored so an extended fragment cannot discard its
 parent entry's accumulated config.
+
+> [!TIP]
+> [RFD 142] also ignores `loader.reset` when a file is loaded with a scope or
+> strategy suffix, such as `--cfg committer:assistant`.
 
 When a single `--cfg` argument resolves to multiple entries across roots, JP
 processes them in root precedence order.
@@ -220,6 +232,12 @@ config:
 - **Continuing conversations**: starts from the stream's current config state.
 - **Forked conversations** (`--fork`): out of scope (see
   [Non-Goals](#non-goals)).
+
+> [!TIP]
+> [RFD 141] removes the implicit gap-filling that previously populated a
+> continuing conversation's unset fields and missing map entries from the
+> workspace config files, so the stream's stored config state is the entire
+> starting config.
 
 A reset keyword at any position replaces the starting config and any preceding
 `--cfg` arguments because it sets every field.
@@ -614,3 +632,5 @@ Tests:
 [RFD 054]: 054-split-conversation-config-and-events.md
 [RFD 070]: 070-negative-config-deltas.md
 [RFD 079]: 079-config-sources-and-load-order.md
+[RFD 141]: 141-conversations-resolve-from-their-stored-config.md
+[RFD 142]: 142-scoped-config-sources.md

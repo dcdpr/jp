@@ -79,6 +79,8 @@ fn answer(review: &mut Review, number: u32) {
             body: "Done.".to_owned(),
             verdict: Some(Verdict::Accept),
             pass: None,
+            change: None,
+            proposed: None,
         })
         .unwrap();
 }

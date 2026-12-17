@@ -8,6 +8,8 @@ use std::{
     },
 };
 
+use assert_matches::assert_matches;
+use futures::future::BoxFuture;
 use jp_config::{AppConfig, providers::llm::AuthEntry, types::api_key_env::ApiKeyEnv};
 use jp_conversation::thread::Thread;
 use jp_credentials::{
@@ -126,10 +128,184 @@ fn exhausted() -> EventStream {
     )]))
 }
 
+/// Rejects the login in `/accounts/sub` for `reason`; every other login passes.
+fn reject_sub(
+    directory: Option<Utf8PathBuf>,
+    reason: acp::Rejection,
+) -> result::Result<(), acp::Error> {
+    match directory {
+        Some(directory) if directory.as_str().ends_with("/sub") => Err(acp::Error::LoginRejected {
+            login: acp::Login::Named(directory),
+            reason,
+        }),
+        _ => Ok(()),
+    }
+}
+
+fn sub_signed_out(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+    Box::pin(async move { reject_sub(directory, acp::Rejection::SignedOut) })
+}
+
+fn sub_uses_an_api_key(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+    Box::pin(async move {
+        reject_sub(directory, acp::Rejection::ApiKey {
+            origin: "apiKeyHelper".into(),
+        })
+    })
+}
+
+fn query() -> ChatQuery {
+    ChatQuery {
+        thread: Thread {
+            system_prompt: None,
+            sections: vec![],
+            attachments: vec![],
+            events: ConversationStream::new_test().with_turn("test"),
+        },
+        tools: vec![],
+        tool_choice: ToolChoice::Auto,
+        truncation: Truncation::default(),
+    }
+}
+
+// A registered login that has signed out is skipped for the next subscription,
+// and marked so later requests skip it without checking it again.
+#[tokio::test]
+async fn a_signed_out_login_falls_back_to_the_next_subscription() {
+    let (mut provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
+    provider.check_login = sub_signed_out;
+
+    let details = provider.model_details(&model.id.name).await.unwrap();
+
+    assert_eq!(details.id.name, model.id.name);
+    let snapshot = store.load().unwrap();
+    let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
+    assert!(profiles["sub"].needs_relogin);
+    assert!(!profiles["sub2"].needs_relogin);
+    let next = provider.resolve(model.name()).unwrap();
+    assert_eq!(
+        next.selected.map(|selected| selected.entry),
+        Some(AuthEntry::Subscription(Some("sub2".into())))
+    );
+}
+
+fn sub_and_sub2_signed_out(
+    directory: Option<Utf8PathBuf>,
+) -> BoxFuture<'static, result::Result<(), acp::Error>> {
+    Box::pin(async move {
+        match directory {
+            Some(directory)
+                if directory.as_str().ends_with("/sub")
+                    || directory.as_str().ends_with("/sub2") =>
+            {
+                Err(acp::Error::LoginRejected {
+                    login: acp::Login::Named(directory),
+                    reason: acp::Rejection::SignedOut,
+                })
+            }
+            _ => Ok(()),
+        }
+    })
+}
+
+// Every signed-out login encountered before the request is sent produces a
+// switch notice, and a subsequent request still reports the re-login command
+// for each one.
+#[tokio::test]
+async fn every_signed_out_login_is_reported() {
+    let (mut provider, model, store) = provider(&["sub:sub", "sub:sub2", "sub:sub3"]);
+    store
+        .mutate(|document| {
+            document.insert_profile(
+                CATEGORY_LLM,
+                PROVIDER_ANTHROPIC,
+                "sub3",
+                registered(if cfg!(windows) {
+                    "C:/accounts/sub3"
+                } else {
+                    "/accounts/sub3"
+                }),
+            );
+            Ok(())
+        })
+        .unwrap();
+    provider.check_login = sub_and_sub2_signed_out;
+
+    let attempt = provider.resolve_usable(model.name()).await.unwrap();
+    let events = provider
+        .with_acp_fallback(&model, attempt, Box::pin(stream::empty()))
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(notices(&events), vec![
+        "subscription (sub) rejected, continuing with subscription (sub2)",
+        "subscription (sub2) rejected, continuing with subscription (sub3)",
+    ]);
+
+    let attempt = provider.resolve_usable(model.name()).await.unwrap();
+    let events = provider
+        .with_acp_fallback(&model, attempt, Box::pin(stream::empty()))
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(notices(&events), vec![
+        "skipping subscription:sub needs re-login; run `jp provider llm auth login anthropic \
+         --name sub`",
+        "skipping subscription:sub2 needs re-login; run `jp provider llm auth login anthropic \
+         --name sub2`",
+    ]);
+}
+
+// The next credential can be an API key, which the query reaches over HTTP.
+#[tokio::test]
+async fn a_query_on_a_signed_out_login_continues_with_the_api_key() {
+    let (mut provider, model, store) = provider(&["sub:sub", "api_key"]);
+    provider.check_login = sub_signed_out;
+    let context = QueryContext {
+        root: "/work/project".into(),
+        mcp_endpoint: None,
+        invocation: None,
+    };
+
+    let stream = provider
+        .start_query(&model, query(), context)
+        .await
+        .unwrap();
+
+    assert!(matches!(stream.execution, ToolExecution::Caller));
+    let snapshot = store.load().unwrap();
+    let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
+    assert!(profiles["sub"].needs_relogin);
+}
+
+// A rejection that re-login cannot fix stays terminal and unmarked, so JP does
+// not point the user at the wrong remedy.
+#[tokio::test]
+async fn a_login_rejected_for_its_settings_does_not_fall_back() {
+    let (mut provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
+    provider.check_login = sub_uses_an_api_key;
+
+    let error = provider.model_details(&model.id.name).await.unwrap_err();
+
+    assert_matches!(
+        error,
+        Error::AnthropicAcp(acp::Error::LoginRejected {
+            reason: acp::Rejection::ApiKey { .. },
+            ..
+        })
+    );
+    let snapshot = store.load().unwrap();
+    let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
+    assert!(!profiles["sub"].needs_relogin);
+    assert!(!profiles["sub2"].needs_relogin);
+}
+
 #[tokio::test]
 async fn acp_stream_advances_before_requesting_a_host_rebuild() {
     let (provider, model, store) = provider(&["sub:sub", "sub:sub2", "api_key"]);
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, exhausted())
         .collect::<Vec<_>>()
@@ -137,7 +313,6 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
     // The rebuilt request resolves afresh and carries no switch notice, so
     // this is the only place the user learns where the request went.
     assert_eq!(notices(&events), vec![
-        "skipping subscription:sub: already tried for this request",
         "subscription (sub) limit reached, continuing with subscription (sub2)",
     ]);
     let error = events.last().unwrap().as_ref().unwrap_err();
@@ -151,7 +326,7 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
             .kind,
         StreamErrorKind::SubscriptionExhausted
     );
-    let next = provider.resolve(model.name()).await.unwrap();
+    let next = provider.resolve(model.name()).unwrap();
     assert_eq!(
         next.selected.as_ref().map(|selected| &selected.entry),
         Some(&AuthEntry::Subscription(Some("sub2".into())))
@@ -169,19 +344,20 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
     );
     assert_eq!(profiles["sub2"].cooldowns, BTreeMap::new());
 
+    // The rebuilt request skips `sub` for its cooldown, which the switch
+    // notice already reported, so only the second switch is shown.
     let events = provider
         .with_acp_fallback(&model, next, exhausted())
         .collect::<Vec<_>>()
         .await;
-    assert_eq!(
-        notices(&events).last(),
-        Some(&"subscription (sub2) limit reached, continuing with api key")
-    );
+    assert_eq!(notices(&events), vec![
+        "subscription (sub2) limit reached, continuing with api key"
+    ]);
     assert_eq!(
         events.last().unwrap().as_ref().unwrap_err().kind,
         StreamErrorKind::CredentialChanged
     );
-    let next = provider.resolve(model.name()).await.unwrap();
+    let next = provider.resolve(model.name()).unwrap();
     assert_eq!(
         next.selected.map(|selected| selected.entry),
         Some(AuthEntry::ApiKey(None))
@@ -192,7 +368,7 @@ async fn acp_stream_advances_before_requesting_a_host_rebuild() {
 #[tokio::test]
 async fn acp_stream_moves_only_the_exhausted_family_to_the_next_credential() {
     let (provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
-    let attempt = provider.resolve(&model.id.name).await.unwrap();
+    let attempt = provider.resolve(&model.id.name).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, family_refused("sonnet"))
         .collect::<Vec<_>>()
@@ -203,14 +379,14 @@ async fn acp_stream_moves_only_the_exhausted_family_to_the_next_credential() {
     );
 
     for refused in ["claude-sonnet-5", "claude-sonnet-5-5"] {
-        let next = provider.resolve(refused).await.unwrap();
+        let next = provider.resolve(refused).unwrap();
         assert_eq!(
             next.selected.map(|selected| selected.entry),
             Some(AuthEntry::Subscription(Some("sub2".into()))),
             "{refused}"
         );
     }
-    let other = provider.resolve("claude-opus-5").await.unwrap();
+    let other = provider.resolve("claude-opus-5").unwrap();
     assert_eq!(
         other.selected.map(|selected| selected.entry),
         Some(AuthEntry::Subscription(Some("sub".into())))
@@ -233,7 +409,7 @@ async fn a_family_scoped_refusal_switches_a_model_with_a_display_name() {
     // The API's model listing sets `display_name`; credential routing must key
     // on `model.id.name` so family-scoped cooldowns still match.
     model.display_name = Some("Claude Sonnet 5".into());
-    let attempt = provider.resolve(&model.id.name).await.unwrap();
+    let attempt = provider.resolve(&model.id.name).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, family_refused("sonnet"))
         .collect::<Vec<_>>()
@@ -244,30 +420,25 @@ async fn a_family_scoped_refusal_switches_a_model_with_a_display_name() {
     );
 
     // The rebuilt request goes to the API key, not back to the refused login.
-    let query = ChatQuery {
-        thread: Thread {
-            system_prompt: None,
-            sections: vec![],
-            attachments: vec![],
-            events: ConversationStream::new_test().with_turn("test"),
-        },
-        tools: vec![],
-        tool_choice: ToolChoice::Auto,
-        truncation: Truncation::default(),
-    };
     let context = QueryContext {
         root: "/work/project".into(),
         mcp_endpoint: None,
         invocation: None,
     };
-    let stream = provider.start_query(&model, query, context).await.unwrap();
+    let stream = provider
+        .start_query(&model, query(), context)
+        .await
+        .unwrap();
     assert!(matches!(stream.execution, ToolExecution::Caller));
+    // The ceiling follows the route serving this request: the API key route has
+    // none, whatever the refused ACP login reported.
+    assert_eq!(stream.tool_response_ceiling, None);
 }
 
 #[tokio::test]
 async fn acp_stream_keeps_exhaustion_terminal_without_an_authorized_fallback() {
     let (provider, model, _) = provider(&["sub:sub"]);
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, exhausted())
         .collect::<Vec<_>>()
@@ -279,10 +450,40 @@ async fn acp_stream_keeps_exhaustion_terminal_without_an_authorized_fallback() {
     assert!(!error.is_retryable());
 }
 
+// A rejected credential is marked for re-login and the ACP route switches to
+// the next credential in the chain.
+#[tokio::test]
+async fn acp_stream_switches_away_from_a_refused_login() {
+    let (provider, model, store) = provider(&["sub:sub", "sub:sub2"]);
+    let attempt = provider.resolve(model.name()).unwrap();
+    let input: EventStream = Box::pin(stream::iter(vec![Err(StreamError::auth_rejected(
+        "revoked",
+    ))]));
+
+    let events = provider
+        .with_acp_fallback(&model, attempt, input)
+        .collect::<Vec<_>>()
+        .await;
+
+    assert_eq!(
+        events.last().unwrap().as_ref().unwrap_err().kind,
+        StreamErrorKind::CredentialChanged
+    );
+    let next = provider.resolve(model.name()).unwrap();
+    assert_eq!(
+        next.selected.map(|selected| selected.entry),
+        Some(AuthEntry::Subscription(Some("sub2".into())))
+    );
+    let snapshot = store.load().unwrap();
+    let profiles = snapshot.profiles(CATEGORY_LLM, PROVIDER_ANTHROPIC).unwrap();
+    assert!(profiles["sub"].needs_relogin);
+    assert!(!profiles["sub2"].needs_relogin);
+}
+
 #[tokio::test]
 async fn acp_stream_does_not_switch_for_ordinary_rate_limits() {
     let (provider, model, store) = provider(&["sub:sub", "sub:sub2", "api_key"]);
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let input: EventStream = Box::pin(stream::iter(vec![Err(StreamError::rate_limit(None))]));
     let events = provider
         .with_acp_fallback(&model, attempt, input)
@@ -296,7 +497,6 @@ async fn acp_stream_does_not_switch_for_ordinary_rate_limits() {
     assert_eq!(
         provider
             .resolve(model.name())
-            .await
             .unwrap()
             .selected
             .map(|selected| selected.entry),
@@ -318,7 +518,7 @@ async fn acp_stream_does_not_switch_for_ordinary_rate_limits() {
 #[tokio::test]
 async fn acp_exhaustion_of_the_inherited_login_is_terminal() {
     let (provider, model, _) = provider(&["subscription", "api_key"]);
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let events = provider
         .with_acp_fallback(&model, attempt, exhausted())
         .collect::<Vec<_>>()
@@ -330,7 +530,6 @@ async fn acp_exhaustion_of_the_inherited_login_is_terminal() {
     assert_eq!(
         provider
             .resolve(model.name())
-            .await
             .unwrap()
             .selected
             .map(|selected| selected.entry),
@@ -342,7 +541,7 @@ async fn acp_exhaustion_of_the_inherited_login_is_terminal() {
 async fn acp_exhaustion_is_terminal_when_the_cooldown_cannot_be_written() {
     let backend = Arc::new(Freezable::default());
     let (provider, model, store) = provider_on(&["sub:sub", "sub:sub2"], backend.clone());
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     backend.read_only.store(true, Ordering::SeqCst);
     let events = provider
         .with_acp_fallback(&model, attempt, exhausted())
@@ -371,11 +570,10 @@ async fn rebuild_switch_between_api_keys_is_refused() {
         ("a".into(), SET_ENV_VAR.into()),
         ("b".into(), SET_ENV_VAR.into()),
     ]));
-    let attempt = provider.resolve(model.name()).await.unwrap();
+    let attempt = provider.resolve(model.name()).unwrap();
     let error = StreamError::new(StreamErrorKind::InsufficientQuota, "out of credits");
     let next = provider
         .advance(&attempt, &error, model.name())
-        .await
         .expect("the second key can serve this request");
     assert_eq!(
         next.selected.map(|selected| selected.entry),
@@ -384,7 +582,6 @@ async fn rebuild_switch_between_api_keys_is_refused() {
     assert!(
         provider
             .advance_for_rebuild(&attempt, &error, model.name())
-            .await
             .is_none()
     );
 }

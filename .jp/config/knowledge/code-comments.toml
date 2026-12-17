@@ -161,6 +161,19 @@ are additional, and specific to comments.
   `turn_id: EventId`, or one-line doc comments on 3-line test fixture \
   builders (`/// A stream of turns, in order.`). When the field or helper \
   name and type already state the whole fact, omit the comment.
+
+- **Documenting absences.** Commenting on what is *not* in a list, set, or \
+  capability vector (`// No FOO: this model does not support foo`). Absence \
+  from a declarative list already states that the item is unsupported. Only \
+  comment on an omission when it is a non-obvious exception, such as \
+  disabling a feature due to an upstream bug despite documented support.
+
+- **Narrating data tables and struct literals.** Adding inline comments \
+  inside declarative tables, registries, or struct literals that restate \
+  the field values, flags, or enum variants already visible in the code. \
+  Data tables are read by scanning entries; per-entry commentary adds noise \
+  without adding information. If a positional call is unreadable without a \
+  comment, fix the API or helper rather than commenting every row.
 """
 
 [[assistant.instructions]]
@@ -216,6 +229,11 @@ items = [
     type, field, or operation instead of "what it wrote" or "the one that \
     came back", and use standard technical terms (*truncate*, *collapse \
     whitespace*, *release the lock*, *maximum*).\
+    """,
+    """\
+    **Don't narrate data tables or document absences.** Omission from a \
+    declarative list already means unsupported; only comment on an entry when \
+    a value or omission is a surprising exception.\
     """,
 ]
 
@@ -463,4 +481,34 @@ reason = """\
 The bad version uses a pronoun riddle ("while its turn reads as it did when \
 the model read it") instead of naming the fingerprint check, and pads \
 self-explanatory fields with redundant doc comments.\
+"""
+
+[[assistant.instructions.examples]]
+good = """\
+reasoning: Some(
+    ReasoningDetails::leveled(false, true, true, true, true, true).always_on(),
+),
+features: vec![
+    TEMP_REQUIRES_NO_REASONING,
+    PERSISTED_REASONING,
+],\
+"""
+bad = """\
+// `reasoning.effort` supports: low, medium, high, xhigh, max.
+// `none` is rejected, so `low` is the minimum effort.
+reasoning: Some(
+    ReasoningDetails::leveled(false, true, true, true, true, true).always_on(),
+),
+// No `REASONING_PRO_MODE`: the model does not support `reasoning.mode: "pro"`.
+features: vec![
+    TEMP_REQUIRES_NO_REASONING,
+    PERSISTED_REASONING,
+],\
+"""
+reason = """\
+Both bad comments restate what the data literal already expresses. The \
+`features` vector omits `REASONING_PRO_MODE` because it is unsupported; \
+enumerating absent flags does not scale and adds noise. Only comment on an \
+entry when a value or omission is a surprising exception (for example, a \
+workaround for an upstream provider bug).\
 """

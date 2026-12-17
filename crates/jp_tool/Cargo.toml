@@ -18,7 +18,7 @@ fixtures = []
 
 [dependencies]
 camino = { workspace = true, features = ["serde1"] }
-indexmap = { workspace = true }
+indexmap = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["std", "derive"] }
 serde_json = { workspace = true, features = ["std", "preserve_order"] }
 thiserror = { workspace = true }

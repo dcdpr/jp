@@ -3,9 +3,11 @@ import { nextTick, ref } from 'vue'
 
 import { data } from '../loaders/wiki.data.js'
 import DocIndex from './DocIndex.vue'
-import { isDev } from './board.mjs'
+import { editable } from './board.mjs'
 import { problem } from './problem.mjs'
 import { topPages } from './wiki-tree.mjs'
+
+const isDev = editable('wiki')
 
 // The wiki index, which a page renders with `<WikiIndex />`: the shared
 // document table, filtered by the top page each page sits under, plus add,

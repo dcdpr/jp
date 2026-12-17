@@ -1,0 +1,80 @@
+---
+source: crates/jp_md/tests/render.rs
+description: "Source: striped-tables, as source at 60 columns, gruvbox-light, terminal background Some(Rgb { r: 251, g: 241, b: 199 }), region None"
+---
+\e[2m# \e[22m\e[1m\e[38;5;5mStriped tables\e[22m\e[39m
+
+A table whose rows wrap. In \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22msource\e[2m`\e[22m\e[39m\e[49m display every second
+body row is striped, so the second column reads as one row
+per stripe.
+
+\e[2m|\e[22m \e[1m#\e[22m   \e[2m|\e[22m \e[1mPrinciple\e[22m       \e[2m|\e[22m \e[1mJP today\e[22m        \e[2m|\e[22m \e[1mVerdict\e[22m        \e[2m|\e[22m
+\e[2m|-----|-----------------|-----------------|----------------|\e[22m
+\e[2m|\e[22m 1   \e[2m|\e[22m Backpressure    \e[2m|\e[22m Provider side   \e[2m|\e[22m Limiter        \e[2m|\e[22m
+\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m has D59 and RFD \e[2m|\e[22m belongs in the \e[2m|\e[22m
+\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m 129; nothing    \e[2m|\e[22m outer script;  \e[2m|\e[22m
+\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m shows how much  \e[2m|\e[22m JP owes it     \e[2m|\e[22m
+\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m agent output is \e[2m|\e[22m stable machine \e[2m|\e[22m
+\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m waiting on the  \e[2m|\e[22m output (D34)   \e[2m|\e[22m
+\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m user            \e[2m|\e[22m                \e[2m|\e[22m
+\e[48;2;238;229;189m\e[2m|\e[22m 2   \e[2m|\e[22m One owner per   \e[2m|\e[22m Conversation    \e[2m|\e[22m Aligned        \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m output          \e[2m|\e[22m lock,           \e[2m|\e[22m                \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m per-checkout    \e[2m|\e[22m                \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m isolation       \e[2m|\e[22m                \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m (113/114),      \e[2m|\e[22m                \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m read-only       \e[2m|\e[22m                \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m sub-agent       \e[2m|\e[22m                \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m profiles in 051 \e[2m|\e[22m                \e[2m|\e[22m\e[49m
+\e[2m|\e[22m 3   \e[2m|\e[22m Small steps     \e[2m|\e[22m Turns are small \e[2m|\e[22m Aligned        \e[2m|\e[22m
+\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m by default      \e[2m|\e[22m                \e[2m|\e[22m
+\e[48;2;238;229;189m\e[2m|\e[22m 4   \e[2m|\e[22m Visible state   \e[2m|\e[22m \e[2m\e[38;2;181;118;20m\e[48;2;232;223;185m`\e[22mjp\e[0m\e[48;2;238;229;189m             \e[2m|\e[22m Aligned, with  \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m \e[38;2;181;118;20m\e[48;2;232;223;185mconversation\e[0m\e[48;2;238;229;189m    \e[2m|\e[22m the session    \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m \e[38;2;181;118;20m\e[48;2;232;223;185mls\e[2m`\e[22m\e[39m\e[48;2;238;229;189m and the\e[0m\e[48;2;238;229;189m     \e[2m|\e[22m record         \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m \e[48;2;238;229;189msession record\e[0m\e[48;2;238;229;189m  \e[2m|\e[22m retention in   \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m \e[48;2;238;229;189mshow what runs\e[0m\e[48;2;238;229;189m  \e[2m|\e[22m RFD 130 still  \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m     \e[2m|\e[22m                 \e[2m|\e[22m \e[48;2;238;229;189mwhere           \e[2m|\e[22m to land        \e[2m|\e[22m\e[49m
+
+A table whose rows all fit is left unstriped by \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22mauto\e[2m`\e[22m\e[39m\e[49m:
+
+\e[2m|\e[22m \e[1mName\e[22m  \e[2m|\e[22m \e[1mValue\e[22m \e[2m|\e[22m
+\e[2m|-------|-------|\e[22m
+\e[2m|\e[22m alpha \e[2m|\e[22m 1     \e[2m|\e[22m
+\e[2m|\e[22m beta  \e[2m|\e[22m 2     \e[2m|\e[22m
+\e[2m|\e[22m gamma \e[2m|\e[22m 3     \e[2m|\e[22m
+\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116mA quoted table keeps the quote marker on the background\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116maround it, and starts each stripe at the first \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22m|\e[2m`\e[22m\e[38;2;146;131;116m\e[49m:\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116m\e[2m|\e[22m \e[1mStep\e[22m  \e[2m|\e[22m \e[1mWhat happens\e[22m                             \e[2m|\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116m\e[2m|-------|------------------------------------------|\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116m\e[2m|\e[22m one   \e[2m|\e[22m The table is laid out and every cell is  \e[2m|\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116m\e[2m|\e[22m       \e[2m|\e[22m wrapped to its column width              \e[2m|\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116m\e[48;2;238;229;189m\e[2m|\e[22m two   \e[2m|\e[22m Every second body row is drawn on the    \e[2m|\e[22m\e[49m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116m\e[48;2;238;229;189m\e[2m|\e[22m       \e[2m|\e[22m stripe background                        \e[2m|\e[22m\e[49m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116m\e[2m|\e[22m three \e[2m|\e[22m The stripe ends at the last border and   \e[2m|\e[22m\e[0m
+\e[38;2;146;131;116m\e[2m\e[39m> \e[22m\e[38;2;146;131;116m\e[2m|\e[22m       \e[2m|\e[22m the quote background resumes             \e[2m|\e[22m\e[0m
+
+\e[2m- \e[22mA table in a list item:
+  
+  \e[2m|\e[22m \e[1mSetting\e[22m         \e[2m|\e[22m \e[1mEffect\e[22m                               \e[2m|\e[22m
+  \e[2m|-----------------|--------------------------------------|\e[22m
+  \e[2m|\e[22m \e[2m\e[38;2;181;118;20m\e[48;2;232;223;185m`\e[22mstripe\e[2m`\e[22m\e[39m\e[49m        \e[2m|\e[22m Which tables are striped: \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22malways\e[2m`\e[22m\e[39m\e[49m,  \e[2m|\e[22m
+  \e[2m|\e[22m                 \e[2m|\e[22m \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22mauto\e[2m`\e[22m\e[39m\e[49m, or \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22moff\e[2m`\e[22m\e[39m\e[49m                     \e[2m|\e[22m
+  \e[48;2;238;229;189m\e[2m|\e[22m \e[2m\e[38;2;181;118;20m\e[48;2;232;223;185m`\e[22mstripe_bg\e[2m`\e[22m\e[39m\e[48;2;238;229;189m     \e[2m|\e[22m The stripe color; \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22minherit\e[2m`\e[22m\e[39m\e[48;2;238;229;189m keeps\e[0m\e[48;2;238;229;189m    \e[2m|\e[22m\e[49m
+  \e[48;2;238;229;189m\e[2m|\e[22m                 \e[2m|\e[22m \e[48;2;238;229;189mthe background under the table       \e[2m|\e[22m\e[49m
+  \e[2m|\e[22m \e[2m\e[38;2;181;118;20m\e[48;2;232;223;185m`\e[22mstripe_border\e[2m`\e[22m\e[39m\e[49m \e[2m|\e[22m The border style of a striped row,   \e[2m|\e[22m
+  \e[2m|\e[22m                 \e[2m|\e[22m laid over \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22mborder\e[2m`\e[22m\e[39m\e[49m                   \e[2m|\e[22m
+
+Inline code and links in a striped row return to the stripe,
+not to the background under the table:
+
+\e[2m|\e[22m \e[1mCrate\e[22m     \e[2m|\e[22m \e[1mRole\e[22m                                     \e[2m|\e[22m
+\e[2m|-----------|------------------------------------------|\e[22m
+\e[2m|\e[22m \e[2m\e[38;2;181;118;20m\e[48;2;232;223;185m`\e[22mjp_md\e[2m`\e[22m\e[39m\e[49m   \e[2m|\e[22m Lays out the table and wraps its cells,  \e[2m|\e[22m
+\e[2m|\e[22m           \e[2m|\e[22m see \e[2m[\e[22m\e[4m\e[38;5;4m\e]8;;https://jp.computer/md\athe table\e]8;;\a\e[0m                           \e[2m|\e[22m
+\e[2m|\e[22m           \e[2m|\e[22m \e[4m\e[38;5;4m\e]8;;https://jp.computer/md\amodule\e[24m\e[39m\e]8;;\a\e[2m](\e[22m\e[2mhttps://jp.computer/md\e[22m\e[2m)\e[22m          \e[2m|\e[22m
+\e[48;2;238;229;189m\e[2m|\e[22m \e[2m\e[38;2;181;118;20m\e[48;2;232;223;185m`\e[22mjp_term\e[2m`\e[22m\e[39m\e[48;2;238;229;189m \e[2m|\e[22m Blends the stripe color with             \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m           \e[2m|\e[22m \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22mColor::blend\e[2m`\e[22m\e[39m\e[48;2;238;229;189m and maps it to the\e[0m\e[48;2;238;229;189m        \e[2m|\e[22m\e[49m
+\e[48;2;238;229;189m\e[2m|\e[22m           \e[2m|\e[22m \e[48;2;238;229;189mpalette with \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22mto_ansi256\e[2m`\e[22m\e[39m\e[48;2;238;229;189m                \e[2m|\e[22m\e[49m
+\e[2m|\e[22m \e[2m\e[38;2;181;118;20m\e[48;2;232;223;185m`\e[22mjp_cli\e[2m`\e[22m\e[39m\e[49m  \e[2m|\e[22m Reads \e[38;2;181;118;20m\e[48;2;232;223;185m\e[2m`\e[22mstyle.markdown.elements.table\e[2m`\e[22m\e[39m\e[49m    \e[2m|\e[22m
+\e[2m|\e[22m           \e[2m|\e[22m into the style sheet the renderer uses   \e[2m|\e[22m

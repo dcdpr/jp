@@ -142,6 +142,132 @@ fn a_request_needs_a_target_of_the_right_shape() {
 }
 
 #[test]
+fn a_send_with_data_uri_attachments_is_forwarded() {
+    for line in [
+        r#"{"jsonrpc":"2.0","id":"1","method":"send","params":{"groupId":"Z3JvdXA=","message":"Same letter?","attachments":["data:image/jpeg;filename=page%201.jpg;base64,/9j/4AAQ"]}}"#,
+        r#"{"jsonrpc":"2.0","id":"2","method":"send","params":{"recipient":"+31611111111","attachments":["data:image/jpeg;base64,QQ==","data:application/pdf;filename=a.pdf;base64,QUI="]}}"#,
+        r#"{"jsonrpc":"2.0","id":"3","method":"send","params":{"groupId":"Z3JvdXA=","attachments":["data:image/svg+xml;base64,QUJD"]}}"#,
+    ] {
+        assert_eq!(check(line, &served()), Ok(()), "{line}");
+    }
+}
+
+/// File paths would make `signal-cli` read local files, and `signal-cli` 0.14.8
+/// and older open unparseable `data:` values as file paths.
+#[test]
+fn an_attachment_that_is_not_a_base64_data_uri_is_refused() {
+    for attachments in [
+        // `signal-cli` accepts a single string only under the singular
+        // `attachment` alias.
+        r#""data:image/jpeg;base64,QQ==""#,
+        r#"["/home/user/.ssh/id_ed25519"]"#,
+        r#"["page.jpg"]"#,
+        r#"["data:image/jpeg;base64,QQ==","page.jpg"]"#,
+        r#"["DATA:image/jpeg;base64,QQ=="]"#,
+        r#"["data:image/jpeg;BASE64,QQ=="]"#,
+        r#"["data:image/jpeg,QQ=="]"#,
+        r#"["data:image/jpeg;base64"]"#,
+        r#"["data:image/jpeg;base64,"]"#,
+        r#"["data:image/jpeg;base64,QQ="]"#,
+        r#"["data:image/jpeg;base64,QQ==\n"]"#,
+        r#"["data:;base64,QQ=="]"#,
+        r#"["data:image;base64,QQ=="]"#,
+        r#"["data:image/jpeg;name=a.jpg;base64,QQ=="]"#,
+        r#"["data:image/jpeg;filename=;base64,QQ=="]"#,
+        r#"["data:image/jpeg;filename=a=b.jpg;base64,QQ=="]"#,
+        r#"["data:image/jpeg;filename=a\nb.jpg;base64,QQ=="]"#,
+        r#"["data:image/jpeg;filename=a.jpg;filename=b.jpg;base64,QQ=="]"#,
+        // `signal-cli` fails to percent-decode these, and 0.14.8 and older then
+        // open the whole value as a file path.
+        r#"["data:image/jpeg;filename=50%.jpg;base64,QQ=="]"#,
+        r#"["data:image/jpeg;filename=a%zz.jpg;base64,QQ=="]"#,
+        r#"["data:image/jpeg;filename=a%2;base64,QQ=="]"#,
+        "[1]",
+        r#"{"uri":"data:image/jpeg;base64,QQ=="}"#,
+    ] {
+        let line = format!(
+            r#"{{"id":"1","method":"send","params":{{"groupId":"Z3JvdXA=","attachments":{attachments}}}}}"#
+        );
+
+        assert_eq!(reason(&line), Reason::InvalidAttachment, "{attachments}");
+    }
+}
+
+#[test]
+fn attachments_require_send_and_a_served_target() {
+    assert_eq!(
+        reason(
+            r#"{"id":"1","method":"send","params":{"attachments":["data:image/jpeg;base64,QQ=="]}}"#
+        ),
+        Reason::NoTarget
+    );
+    assert_eq!(
+        reason(
+            r#"{"id":"1","method":"send","params":{"groupId":"b3RoZXI=","attachments":["data:image/jpeg;base64,QQ=="]}}"#
+        ),
+        Reason::UnservedTarget("groupId")
+    );
+    assert_eq!(
+        reason(
+            r#"{"id":"1","method":"sendTyping","params":{"groupId":"Z3JvdXA=","attachments":["data:image/jpeg;base64,QQ=="]}}"#
+        ),
+        Reason::UnknownParameter("attachments".to_owned())
+    );
+}
+
+#[test]
+fn a_poll_request_to_a_served_chat_is_forwarded() {
+    for line in [
+        r#"{"jsonrpc":"2.0","id":"1","method":"sendPollCreate","params":{"groupId":"Z3JvdXA=","question":"Same letter?","options":["Yes","No"],"noMulti":true}}"#,
+        r#"{"jsonrpc":"2.0","id":"2","method":"sendPollVote","params":{"recipient":"+31611111111","pollAuthor":"+31611111111","pollTimestamp":1794057460077,"options":[0],"voteCount":1}}"#,
+        r#"{"jsonrpc":"2.0","id":"3","method":"sendPollTerminate","params":{"groupId":["Z3JvdXA="],"pollTimestamp":1794057460077}}"#,
+    ] {
+        assert_eq!(check(line, &served()), Ok(()), "{line}");
+    }
+}
+
+#[test]
+fn a_poll_request_to_an_unserved_chat_is_refused() {
+    for method in ["sendPollCreate", "sendPollVote", "sendPollTerminate"] {
+        let line = format!(r#"{{"id":"1","method":"{method}","params":{{"groupId":"b3RoZXI="}}}}"#);
+
+        assert_eq!(reason(&line), Reason::UnservedTarget("groupId"), "{method}");
+    }
+    assert_eq!(
+        reason(
+            r#"{"id":"1","method":"sendPollCreate","params":{"question":"Q","options":["A","B"]}}"#
+        ),
+        Reason::NoTarget
+    );
+}
+
+/// Poll methods accept the same target aliases as `send`, and `signal-cli` also
+/// accepts the singular `option` alias for `options`.
+#[test]
+fn a_poll_request_with_a_parameter_that_is_not_listed_is_refused() {
+    for (method, name) in [
+        ("sendPollCreate", "option"),
+        ("sendPollCreate", "noteToSelf"),
+        ("sendPollCreate", "username"),
+        ("sendPollCreate", "notifySelf"),
+        ("sendPollVote", "option"),
+        ("sendPollVote", "groupIds"),
+        ("sendPollTerminate", "noteToSelf"),
+        ("sendPollTerminate", "attachments"),
+    ] {
+        let line = format!(
+            r#"{{"id":"1","method":"{method}","params":{{"groupId":"Z3JvdXA=","{name}":"x"}}}}"#
+        );
+
+        assert_eq!(
+            reason(&line),
+            Reason::UnknownParameter(name.to_owned()),
+            "{method} {name}"
+        );
+    }
+}
+
+#[test]
 fn a_refusal_answers_with_the_requests_id() {
     let refusal =
         refused(r#"{"jsonrpc":"2.0","id":"9","method":"send","params":{"groupId":"b3RoZXI="}}"#);
@@ -176,7 +302,7 @@ fn a_refusal_answers_with_the_requests_id() {
         json!({
             "code": -32601,
             "message": "signal-filter refused the request: unsupported method; allowed methods are \
-                        `send`, `sendTyping`"
+                        `send`, `sendTyping`, `sendPollCreate`, `sendPollVote`, `sendPollTerminate`"
         })
     );
 }
@@ -197,5 +323,31 @@ fn refusal_log_omits_request_values() {
     assert_eq!(
         refused(r#"{"id":"1","method":"+31699999999"}"#).log_line(),
         "signal-filter: refused request: unsupported method"
+    );
+}
+
+/// Neither the log line nor the error response echoes the attachment value,
+/// which may be a file path or private file contents.
+#[test]
+fn an_attachment_refusal_omits_the_attachment() {
+    let refusal = refused(
+        r#"{"id":"7","method":"send","params":{"groupId":"Z3JvdXA=","attachments":["/home/user/letter.pdf"]}}"#,
+    );
+
+    assert_eq!(
+        refusal.log_line(),
+        "signal-filter: refused `send` request: attachment must be a base64 data URI"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&refusal.error_response()).unwrap(),
+        json!({
+            "jsonrpc": "2.0",
+            "id": "7",
+            "error": {
+                "code": -32602,
+                "message": "signal-filter refused the request: `attachments` must be an array of \
+                            `data:<type>/<subtype>[;filename=<name>];base64,<data>` URIs"
+            }
+        })
     );
 }

@@ -36,8 +36,30 @@ The upgrade crosses two major versions (1.8 to 3.9), and 3.0 tracks the
 
 - [ ] Bump `rmcp` to `>= 3.9` in the root `Cargo.toml` and fix `jp_mcp`,
       `jp_cli`, `grizzly`, and `bookworm`
-- [ ] Bound response bodies in `LoopbackClient`, or replace it with rmcp's
+- [x] Bound response bodies in `LoopbackClient`, or replace it with rmcp's
       client if that keeps the no-proxy, no-redirect guarantees
 - [ ] Remove the `RUSTSEC-2026-0462` entry from `deny.toml`
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-01T10:00:56Z
+
+JP now connects to remote MCP servers over HTTP (`providers.mcp.<name>.type =
+"http"`).
+`LoopbackClient` became `HttpClient` in `crates/jp_mcp/src/client/http.rs`, used
+for both the loopback connection and remote servers.
+It limits a JSON response body (checked against `Content-Length` first, then
+counted while streaming) and each server-sent event to 16 MiB, the limits rmcp
+3.9 uses.
+That is the mitigation the advisory names for staying on rmcp < 3.9, so the
+`deny.toml` ignore still holds; its reason now says so.
+
+The description's statement that external MCP servers connect over stdio is out
+of date.
+The remaining work is the version bump itself, and then deciding whether to keep
+`HttpClient` or switch to rmcp's built-in client.
 
 [RUSTSEC-2026-0462]: https://rustsec.org/advisories/RUSTSEC-2026-0462

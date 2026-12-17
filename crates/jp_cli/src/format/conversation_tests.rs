@@ -8,7 +8,7 @@ use crate::tests::test_support::make_id;
 fn details_show_the_model_beneath_the_title() {
     let details = DetailsFmt::new(make_id(1000))
         .with_title(Some("Rework the config pipeline"))
-        .with_model("anthropic/claude-sonnet-4-5")
+        .with_model(Some("anthropic/claude-sonnet-4-5"))
         .with_pretty_printing(false);
 
     assert_eq!(
@@ -20,6 +20,36 @@ fn details_show_the_model_beneath_the_title() {
         details.json()["model"],
         json!("anthropic/claude-sonnet-4-5")
     );
+}
+
+#[test]
+fn details_list_the_tools_after_the_attachments() {
+    let details = DetailsFmt::new(make_id(1000))
+        .with_attachments(vec![DetailItem::plain("file://README.md")])
+        .with_tools(vec!["cargo_check".into(), "fs_read_file".into()])
+        .with_pretty_printing(false);
+
+    let expected = [
+        "          ID  jp-c10000",
+        " Attachments",
+        "              1. file://README.md",
+        "       Tools",
+        "              1. cargo_check",
+        "              2. fs_read_file",
+    ];
+    assert_eq!(details.to_string(), expected.join("\n"));
+    assert_eq!(
+        details.json()["tools"],
+        json!(["cargo_check", "fs_read_file"])
+    );
+}
+
+#[test]
+fn details_without_tools_omit_the_row_but_keep_the_json_key() {
+    let details = DetailsFmt::new(make_id(1000)).with_pretty_printing(false);
+
+    assert_eq!(details.to_string(), " ID  jp-c10000");
+    assert_eq!(details.json()["tools"], json!([]));
 }
 
 fn missing_events() -> ValidationError {

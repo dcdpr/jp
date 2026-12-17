@@ -71,7 +71,7 @@ then:
       },
       "total_slots": 4,
       "model_alias": "unsloth/Qwen3.5-9B-GGUF",
-      "model_path": "/Users/jean/Library/Caches/llama.cpp/unsloth_Qwen3.5-9B-GGUF_Qwen3.5-9B-Q4_K_M.gguf",
+      "model_path": "~/Library/Caches/llama.cpp/unsloth_Qwen3.5-9B-GGUF_Qwen3.5-9B-Q4_K_M.gguf",
       "modalities": {
         "vision": true,
         "audio": false

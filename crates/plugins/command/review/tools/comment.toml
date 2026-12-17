@@ -1,17 +1,16 @@
-# Off outside a pass: the configuration a pass runs under, `review.toml`, turns
-# it on.
+# Disabled outside a review pass; enabled by `review.toml`.
 [conversation.tools.review_comment]
 source = "plugin.command.review.comment"
 enable = false
-summary = "Open a comment in a review, on something the reviewer missed."
+summary = "Open a comment in a review on an issue the reviewer missed."
 description = """
-Open a comment of your own in a review: on the review as a whole, on one of its
-files, or on lines of one. The reviewer answers it, and resolves it.
+Open a comment of your own in a review: on the review as a whole, on a file,
+or on a line range in a file. The reviewer replies to and resolves it.
 
-Name the review the way the pass message does, `R-1h4k2m9`, and the file by
-the path the message gives it. `lines` count in the file as it is now, after
-any edits you made, which can move them from where the pass message put them;
-quote the text you mean in `quote` to anchor the comment to exactly it.
+Pass the review ID as formatted in the pass prompt (`R-1h4k2m9`) and the file
+path relative to the workspace root. Line numbers in `lines` refer to the
+current working-tree file after your edits; pass `quote` to anchor the comment
+to an exact substring within those lines.
 """
 
 examples = """
@@ -38,24 +37,24 @@ results_file_link = "off"
 [conversation.tools.review_comment.parameters.review]
 type = "string"
 required = true
-summary = "The review: `R-1h4k2m9`."
+summary = "Review ID (e.g. `R-1h4k2m9`)."
 
 [conversation.tools.review_comment.parameters.path]
 type = "string"
 required = false
-summary = "The file the comment is on; leave it out for a comment on the review as a whole."
+summary = "Target file path; omit to comment on the review as a whole."
 
 [conversation.tools.review_comment.parameters.lines]
 type = "string"
 required = false
-summary = "The line, `42`, or lines, `42-45`, the comment is on, in the file as it is now."
+summary = "Line (`42`) or line range (`42-45`) in the current working-tree file."
 
 [conversation.tools.review_comment.parameters.quote]
 type = "string"
 required = false
-summary = "Text that occurs exactly once in `lines`, to anchor the comment to it alone."
+summary = "Exact substring occurring once in `lines` to narrow the anchor to columns."
 
 [conversation.tools.review_comment.parameters.body]
 type = "string"
 required = true
-summary = "The comment, as markdown."
+summary = "Markdown comment body."

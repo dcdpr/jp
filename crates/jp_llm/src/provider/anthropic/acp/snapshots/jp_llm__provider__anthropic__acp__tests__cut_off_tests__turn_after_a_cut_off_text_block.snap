@@ -45,7 +45,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "I'll call `lookup` first."
+        "text": "I'll call the lookup tool."
       }
     ]
   },
@@ -152,9 +152,6 @@ expression: turn
   },
   {
     "system": "session_state_changed"
-  },
-  {
-    "other": "prompt_suggestion"
   },
   {
     "probe": "the adapter answered the prompt"

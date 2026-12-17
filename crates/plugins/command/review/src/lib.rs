@@ -1,8 +1,9 @@
 //! `jp-review`: review workspace files with the assistant using range-anchored
 //! comments and suggestions.
 //!
-//! Provides `jp review` and its subcommands, plus the `review_reply` and
-//! `review_comment` tools.
+//! Provides `jp review` and its subcommands, plus the `review_reply`,
+//! `review_comment`, `review_start`, `review_propose`, `review_show`, and
+//! `review_diff` tools.
 //! A review tracks versions of its files; each comment is anchored to the
 //! review, a file, or a line/column range in a specific version, and projects
 //! forward across unchanged lines in later versions until edited lines mark it
@@ -11,6 +12,11 @@
 //! `jp review submit` sends pending comments and replies to the assistant in a
 //! pass and runs a delegated turn; the assistant responds via `review_reply`
 //! and `review_comment`.
+//! `jp review delegate` runs a delegated review, in which a model proposes
+//! comments with `review_propose` that the reviewer endorses or dismisses
+//! (`delegation`, `delegate`).
+//!
+//! See: `docs/rfd/150-delegated-review.md`
 //!
 //! - `text`, `anchor`, `model`, `pass`, and `prompt` are pure domain modules:
 //!   line/column indexing and line-diff projection (`text`), anchor types and
@@ -21,9 +27,8 @@
 //!   command; `paths` resolves user-supplied paths relative to the working
 //!   directory and workspace root.
 //! - `cmd`, `comments`, and `submit` implement the CLI commands, rendered via
-//!   `view` and `render`; `tool` handles `review_reply` and `review_comment`
-//!   tool calls, and `definitions` writes `review.toml` and the tool
-//!   definitions.
+//!   `view` and `render`; `tool` handles the `review_*` tool calls, and
+//!   `definitions` writes `review.toml` and the tool definitions.
 //! - `server`, `api`, and `running` implement `jp review serve`, exposing the
 //!   JSON HTTP API, whose types live in the `jp-review-api` crate, and managing
 //!   background pass turns; `ui` holds the pages and files the browser UI is
@@ -34,10 +39,13 @@
 
 mod anchor;
 mod api;
+mod apply;
 mod browser;
 mod cmd;
 mod comments;
 mod definitions;
+mod delegate;
+mod delegation;
 mod id;
 mod model;
 mod options;
@@ -77,6 +85,7 @@ use serde_json::json;
 use crate::{
     browser::{Browser, SystemBrowser},
     cmd::Context,
+    delegation::Answer,
     id::{CommentRef, Conversation, ReviewId},
     options::{Options, Overrides},
     pass::PassRef,
@@ -120,7 +129,18 @@ enum Commands {
     /// Each reply and comment the assistant writes is printed as it is stored;
     /// Ctrl-C stops the turn, and what it left unanswered goes in the next
     /// pass.
+    /// Refused while pending proposals await endorsement or dismissal.
     Submit(SubmitArgs),
+
+    /// Run a delegated review: a model reviews the files on your behalf and
+    /// proposes comments to endorse or dismiss before the next pass.
+    ///
+    /// Runs under a profile from
+    /// `plugins.command.review.options.delegate.profiles`, in a dedicated
+    /// conversation reused by later runs of that profile.
+    /// Each proposal is printed as it is stored; Ctrl-C stops the turn while
+    /// keeping proposals already recorded.
+    Delegate(DelegateArgs),
 
     /// Serve the reviews over a JSON HTTP API, for a browser to review files
     /// in.
@@ -151,6 +171,12 @@ enum Command {
     ///
     /// With `jp -F json`, the reviews are printed as JSON.
     Ls,
+
+    /// List configured delegated review profiles and the default profile.
+    ///
+    /// Reads profiles from `plugins.command.review.options.delegate.profiles`.
+    /// With `jp -F json`, prints the profiles as JSON.
+    Profiles,
 
     /// Show a review and its comments, each placed in one version of its files.
     ///
@@ -247,9 +273,34 @@ enum Command {
     /// Withdraw a draft comment, or the draft reply on a comment.
     ///
     /// A withdrawn comment's number is not used again.
+    /// A delegated review's comment is dismissed, not withdrawn.
     Withdraw {
         /// The comment: `R-1h4k2m9#2`.
         comment: CommentRef,
+    },
+
+    /// Endorse proposals from a delegated review so the next pass sends them to
+    /// the assistant.
+    ///
+    /// If any named proposal cannot be endorsed, no proposals in that review
+    /// are changed.
+    Endorse(AnswerArgs),
+
+    /// Dismiss proposals from a delegated review.
+    ///
+    /// Dismissed proposals stay closed in the review, and the delegate's next
+    /// run sees your note.
+    /// They are excluded from passes unless `--share` sends the proposal and
+    /// note to the assistant for its opinion.
+    /// Use `jp review reopen` to return a dismissed proposal to pending status.
+    Dismiss {
+        #[command(flatten)]
+        answer: AnswerArgs,
+
+        /// Send the dismissed proposal and your note with the next pass for the
+        /// assistant's opinion.
+        #[arg(long)]
+        share: bool,
     },
 
     /// Mark comments resolved.
@@ -318,7 +369,7 @@ enum Command {
         id: ReviewId,
     },
 
-    /// Open a closed review again, or a resolved comment.
+    /// Reopen a closed review, a resolved comment, or a dismissed proposal.
     ///
     /// A comment opened again waits on the assistant when the reviewer wrote in
     /// it last, and the next pass sends it.
@@ -379,6 +430,11 @@ struct StartArgs {
     #[arg(long)]
     no_base: bool,
 
+    /// Bind the review to an existing conversation (`jp-c17629384710`) so every
+    /// pass runs there; when omitted, the first pass starts a new conversation.
+    #[arg(long = "id", value_name = "CONVERSATION")]
+    conversation: Option<Conversation>,
+
     /// Open the review in the browser, as the running `jp review serve` serves
     /// it.
     #[arg(long)]
@@ -397,8 +453,16 @@ impl StartArgs {
             (None, false) => ctx.options.base.clone(),
         };
 
-        let (id, mut output) =
-            cmd::start(ctx, &self.files, self.title.as_deref(), base.as_deref())?;
+        let conversation = self
+            .conversation
+            .map(|conversation| conversation.to_string());
+        let (id, mut output) = cmd::start(
+            ctx,
+            &self.files,
+            self.title.as_deref(),
+            base.as_deref(),
+            conversation.as_deref(),
+        )?;
         if self.open {
             match cmd::open(ctx, Some(id), browser) {
                 Ok(url) => output.notes.push(format!("Opened {url}.")),
@@ -449,6 +513,31 @@ impl FromStr for StoreDir {
     }
 }
 
+/// Arguments for `jp review endorse` and `jp review dismiss`.
+#[derive(Debug, clap::Args)]
+#[group(skip)]
+#[command(group(ArgGroup::new("which").required(true)))]
+struct AnswerArgs {
+    /// Proposal comment IDs (e.g. `R-1h4k2m9#4`).
+    #[arg(group = "which", value_name = "COMMENT")]
+    comments: Vec<CommentRef>,
+
+    /// Endorse or dismiss all pending proposals in this review.
+    #[arg(long, group = "which", value_name = "ID")]
+    all: Option<ReviewId>,
+
+    /// Optional note recorded as your reply under each proposal.
+    #[arg(short = 'm', long = "message", value_name = "NOTE")]
+    note: Option<String>,
+}
+
+impl AnswerArgs {
+    /// Answer the proposals these arguments name as `answer` says.
+    fn run(self, ctx: &Context<'_>, answer: Answer) -> Result<Output, String> {
+        delegate::answer(ctx, &self.comments, self.all, answer, self.note.as_deref())
+    }
+}
+
 #[derive(Debug, clap::Args)]
 struct SubmitArgs {
     /// The review: `R-1h4k2m9`.
@@ -472,6 +561,21 @@ struct SubmitArgs {
     /// query --cfg` takes it; repeat for more than one.
     #[arg(long = "cfg", value_name = "CFG")]
     cfg: Vec<String>,
+}
+
+#[derive(Debug, clap::Args)]
+struct DelegateArgs {
+    /// Review ID (e.g. `R-1h4k2m9`).
+    id: ReviewId,
+
+    /// Profile name from `plugins.command.review.options.delegate.profiles`;
+    /// uses the default profile when omitted.
+    #[arg(long, value_name = "NAME")]
+    profile: Option<String>,
+
+    /// Optional message to the delegate, such as what to focus on.
+    #[arg(short = 'm', long = "message", value_name = "BODY")]
+    message: Option<String>,
 }
 
 impl SubmitArgs {
@@ -579,7 +683,8 @@ impl Setup {
 
 #[derive(Debug, Subcommand)]
 enum ToolsCommand {
-    /// Write `review_reply` and `review_comment`, one file per tool.
+    /// Write `review_reply`, `review_comment`, and `review_start`, one file per
+    /// tool.
     ///
     /// Existing files that match the shipped definitions are left untouched.
     /// Files with different contents are overwritten if they are tracked by git
@@ -739,6 +844,11 @@ fn handle_command(
             let ctx = Context::new(init, &options)?;
             submit::submit(&ctx, &submit.request(), &mut stdin, &mut stdout)
         }),
+        Commands::Delegate(delegate) => read_options(init, &overrides).and_then(|options| {
+            let ctx = Context::new(init, &options)?;
+            let request = delegate::Request::new(delegate.profile, delegate.message);
+            delegate::delegate(&ctx, delegate.id, &request, &mut stdin, &mut stdout)
+        }),
         Commands::Serve(serve) => {
             let open = serve.open.then_some(browser);
             overrides.ui = serve
@@ -766,6 +876,7 @@ fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result
     match command {
         Command::Start(start) => start.run(ctx, browser),
         Command::Ls => cmd::list(ctx),
+        Command::Profiles => cmd::profiles(ctx),
         Command::Show { id, version } => cmd::show(ctx, id, version),
         Command::Diff { id, from, to, pass } => match pass {
             Some(pass) => cmd::diff_pass(ctx, id, pass),
@@ -785,6 +896,8 @@ fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result
             body,
         } => comments::edit(ctx, comment, at.as_deref(), replace, body),
         Command::Withdraw { comment } => comments::withdraw(ctx, comment),
+        Command::Endorse(answer) => answer.run(ctx, Answer::Endorse),
+        Command::Dismiss { answer, share } => answer.run(ctx, Answer::Dismiss { share }),
         Command::Resolve { comments, accepted } => comments::resolve(ctx, &comments, accepted),
         Command::Approve { id, at } => reading::approve(ctx, id, &at),
         Command::Unapprove { id, number } => reading::unapprove(ctx, id, number),

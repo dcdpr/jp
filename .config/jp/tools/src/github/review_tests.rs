@@ -273,7 +273,7 @@ fn comment_preview_keeps_the_anchor_warning_out_of_the_rail() {
 fn reply_preview_nests_the_parent_inside_the_rail() {
     let out = strip_ansi(&render_reply_preview(
         954,
-        "JeanMertz",
+        "bartsimpson",
         "src/search.rs:436 (RIGHT)",
         "nit: the stated ordering is wrong.\n\nNarrow the contract instead.",
         "Correct, so I narrowed the claim.",
@@ -285,7 +285,7 @@ fn reply_preview_nests_the_parent_inside_the_rail() {
     assert_eq!(
         out,
         concat!(
-            "PR #954 \u{2014} replying to JeanMertz on src/search.rs:436 (RIGHT)\n",
+            "PR #954 \u{2014} replying to bartsimpson on src/search.rs:436 (RIGHT)\n",
             "\n",
             "> > nit: the stated ordering is wrong.\n",
             "> > \n",

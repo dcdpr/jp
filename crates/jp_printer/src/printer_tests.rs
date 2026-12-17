@@ -1,7 +1,29 @@
-use jp_term::{background::BackgroundFill, color::Color};
+use jp_term::{background::BackgroundFill, color::Color, palette::Rgb};
 
 use super::*;
 use crate::region::OutputLines;
+
+const BLACK_ON_WHITE: TerminalPalette = TerminalPalette {
+    foreground: Rgb { r: 0, g: 0, b: 0 },
+    background: Rgb {
+        r: 0xff,
+        g: 0xff,
+        b: 0xff,
+    },
+};
+
+/// The terminal answers after the printer is built and handed out, so a
+/// renderer holding an earlier clone still has to see the colors.
+#[test]
+fn a_clone_made_before_the_terminal_answered_sees_its_colors() {
+    let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let early = printer.clone();
+    assert_eq!(early.terminal_palette(), None);
+
+    printer.set_terminal_palette(BLACK_ON_WHITE);
+
+    assert_eq!(early.terminal_palette(), Some(BLACK_ON_WHITE));
+}
 
 fn out_writer(printer: &Printer) -> PrinterWriter<'_> {
     PrinterWriter {
@@ -1321,9 +1343,13 @@ fn a_burst_of_pushes_shows_only_the_newest_lines() {
     // What has to hold is the paint that lands last: the window is a tail of
     // the buffer, so it shows the newest two lines and nothing older. The tick
     // interval is a minute out, so that frame came from a refresh.
+    //
+    // Match from the cursor-up sequence onward: if this frame also grew the
+    // block, it prefixes newlines after hiding the cursor, which depends on
+    // whether an earlier paint already saw the burst.
     let chrome = err.lock().clone();
     let last = format!(
-        "\x1b[2A\r\x1b[Kline {}\n\r\x1b[Kline {PUSHES}\n\r\x1b[K* status",
+        "\x1b[2A\r\x1b[Kline {}\n\r\x1b[Kline {PUSHES}\n\r\x1b[K* status\x1b[?25h",
         PUSHES - 1
     );
     assert!(

@@ -1,0 +1,24 @@
+---
+source: crates/jp_test/src/mock.rs
+expression: v
+---
+[
+  {
+    "model": "claude-haiku-5-5",
+    "system_prompt": "Your tools are served by an MCP server named `jp`, so a tool named `<name>` in these instructions is listed as `mcp__jp__<name>`. When calling a tool, use the name from your tool list, including the `mcp__jp__` prefix.",
+    "history": [],
+    "prompt": [
+      "Please run the tool, providing whatever arguments you want."
+    ],
+    "max_tokens": null,
+    "thinking": {
+      "type": "adaptive",
+      "display": "summarized",
+      "block_binding": {
+        "prefix_mismatch_behavior": "drop_block"
+      }
+    },
+    "effort": "low",
+    "schema": null
+  }
+]

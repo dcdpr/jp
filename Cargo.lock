@@ -198,7 +198,6 @@ dependencies = [
  "derive_builder",
  "eventsource-stream",
  "futures",
- "getrandom 0.3.4",
  "httpmock",
  "reqwest",
  "secrecy",
@@ -2147,7 +2146,7 @@ dependencies = [
 [[package]]
 name = "inquire"
 version = "0.9.1"
-source = "git+https://github.com/JeanMertz/inquire?branch=merged#0b680682388aabd4deeba3f2e0d2f5672037a891"
+source = "git+https://github.com/JeanMertz/inquire?branch=merged#9ffb7a2af296a88d81fe95a6995e42b8b427ec20"
 dependencies = [
  "bitflags 2.11.1",
  "crossterm",
@@ -2872,6 +2871,7 @@ dependencies = [
  "crossterm",
  "inquire",
  "jp_pty",
+ "jp_term",
  "nu-ansi-term",
  "parking_lot",
  "reedline",
@@ -2956,12 +2956,14 @@ dependencies = [
  "jp_config",
  "jp_plugin",
  "jp_process",
+ "jp_test",
  "jp_tool",
  "minijinja",
  "reqwest",
  "rmcp",
  "serde",
  "serde_json",
+ "serial_test",
  "sha1",
  "sha2",
  "sse-stream",
@@ -3103,6 +3105,7 @@ dependencies = [
  "comfy-table",
  "serde_json",
  "strip-ansi-escapes",
+ "terminal-colorsaurus",
  "unicode-segmentation",
  "unicode-width",
  "vte 0.14.1",
@@ -5050,6 +5053,7 @@ checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
 name = "signal-filter"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "camino",
  "camino-tempfile",
  "clap",
@@ -5369,6 +5373,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "terminal-colorsaurus"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a46bb5364467da040298c573c8a95dbf9a512efc039630409a03126e3703e90"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "memchr",
+ "mio",
+ "terminal-trx",
+ "windows-sys 0.61.0",
+ "xterm-color",
+]
+
+[[package]]
+name = "terminal-trx"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b3f27d9a8a177e57545481faec87acb45c6e854ed1e5a3658ad186c106f38ed"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys 0.61.0",
 ]
 
 [[package]]
@@ -6634,6 +6664,12 @@ dependencies = [
  "log",
  "markup5ever",
 ]
+
+[[package]]
+name = "xterm-color"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7008a9d8ba97a7e47d9b2df63fcdb8dade303010c5a7cd5bf2469d4da6eba673"
 
 [[package]]
 name = "yansi"

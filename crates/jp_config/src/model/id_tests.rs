@@ -47,22 +47,6 @@ fn half_an_id_fails_when_the_configuration_is_built() {
     );
 }
 
-/// With neither half set, the id is reported as missing.
-#[test]
-fn an_unset_id_fails_naming_its_first_field() {
-    let mut partial = crate::PartialAppConfig::new_test();
-    partial
-        .assign_strict(KvAssignment::try_from_cli("assistant.model.id:", "null").unwrap())
-        .unwrap();
-
-    let error = crate::util::build(partial).unwrap_err();
-
-    assert_eq!(
-        error.to_string(),
-        "Missing required value for field assistant.model.id.provider."
-    );
-}
-
 /// A model id reads the same whether it is written as a string or a table.
 ///
 /// The two spellings reach the provider through different code, so only

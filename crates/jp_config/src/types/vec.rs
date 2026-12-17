@@ -121,6 +121,12 @@ impl<T> MergeableVec<T> {
         matches!(self, Self::Merged(v) if v.discard_when_merged)
     }
 
+    /// Returns `true` if the list uses the `replace` strategy.
+    #[must_use]
+    pub const fn replaces(&self) -> bool {
+        matches!(self, Self::Merged(v) if matches!(v.strategy, Some(MergedVecStrategy::Replace)))
+    }
+
     /// Get a mutable reference to the [`MergedVec`], if applicable.
     pub const fn as_merged_mut(&mut self) -> Option<&mut MergedVec<T>> {
         match self {

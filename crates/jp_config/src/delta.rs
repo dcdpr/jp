@@ -71,25 +71,39 @@ pub fn path(prefix: &str, name: &str) -> String {
 ///
 /// Returns an empty list when `next` equals `prev`.
 /// When `next` starts with `prev` and contains no duplicate elements, returns
-/// the appended tail as a plain list so merging appends it.
+/// the appended tail with the `append` strategy.
 /// Every other difference (removal, reordering, insertion before the end, or a
 /// newly duplicated element) returns the full `next` list with the `replace`
-/// strategy.
+/// strategy, and with `dedup = false` when `next` contains duplicate elements.
 ///
-/// Because [`MergeableVec`] encodes the `replace` strategy directly, callers do
-/// not need a separate unset-path entry.
+/// The delta specifies the merge strategy (and `dedup = false` when needed)
+/// explicitly, so folding it onto `prev` reproduces `next` regardless of the
+/// field's default strategy or any earlier `dedup` setting.
+/// Because [`MergeableVec`] encodes the strategy directly, callers do not need
+/// a separate unset-path entry.
 pub fn delta_mergeable_vec<T: Clone + PartialEq>(
     prev: &MergeableVec<T>,
     next: MergeableVec<T>,
 ) -> MergeableVec<T> {
     if next.starts_with(prev) && (next.len() == prev.len() || !repeats_an_element(&next)) {
-        return next.iter().skip(prev.len()).cloned().collect();
+        let tail: Vec<_> = next.iter().skip(prev.len()).cloned().collect();
+        if tail.is_empty() {
+            return MergeableVec::Vec(tail);
+        }
+
+        return MergeableVec::Merged(MergedVec {
+            value: tail,
+            strategy: Some(MergedVecStrategy::Append),
+            dedup: None,
+            discard_when_merged: false,
+        });
     }
 
+    let dedup = repeats_an_element(&next).then_some(false);
     MergeableVec::Merged(MergedVec {
         value: next.into_vec(),
         strategy: Some(MergedVecStrategy::Replace),
-        dedup: None,
+        dedup,
         discard_when_merged: false,
     })
 }

@@ -171,7 +171,7 @@ jp_task/              Background task handling
 ┌────────────────────────────────────────┐
 │  Thread Construction                   │
 │  • System prompt (from config)         │
-│  • Instructions (tool usage, etc.)     │
+│  • Instructions (from config)          │
 │  • Attachments (files, resources)      │
 │  • History (prior messages)            │
 │  • Current message (user query)        │

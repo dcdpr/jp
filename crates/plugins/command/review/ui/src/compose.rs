@@ -15,19 +15,23 @@
 //! The active composer draft is persisted in the tab's `sessionStorage` as the
 //! user types so that an iOS tab reload restores it and submits against the
 //! captured file, version, and byte range.
+//! An unedited draft is not persisted, so reloading closes a composer left
+//! empty.
 //! Because `sessionStorage` is isolated per tab, saving or discarding in one
 //! tab does not affect drafts in other tabs.
 
 use std::time::Duration;
 
-use leptos_dom::helpers::{event_target_value, request_animation_frame};
+use leptos_dom::helpers::{event_target_checked, event_target_value, request_animation_frame};
 use reactive_graph::{
     computed::Memo, effect::Effect, owner::StoredValue, prelude::*, signal::RwSignal, spawn_local,
 };
 use serde_json::Value;
 use tachys::{
     html::{
-        element::{Div, Section, button, div, h2, header, label, p, pre, section, span, textarea},
+        element::{
+            Div, Section, button, div, h2, header, input, label, p, pre, section, span, textarea,
+        },
         event as ev,
     },
     prelude::*,
@@ -43,7 +47,7 @@ use crate::{
     client,
     composer::{self, Draft, Kind, Target},
     dom,
-    layout::Site,
+    layout::{self, Site},
     popover::{self, Anchor, Point, Size},
     selection::Refusal,
     text,
@@ -176,9 +180,14 @@ impl Compose {
     /// from `sessionStorage` and syncing subsequent edits back to storage.
     pub(crate) fn new(id: &str) -> Self {
         let key = composer::key(id);
-        let draft = RwSignal::new(dom::stored(&key).as_deref().and_then(composer::decode));
+        let draft = RwSignal::new(
+            dom::stored(&key)
+                .as_deref()
+                .and_then(composer::decode_edited),
+        );
         Effect::new(move |_| {
-            draft.with(|draft| dom::store(&key, draft.as_ref().map(composer::encode).as_deref()));
+            draft
+                .with(|draft| dom::store(&key, composer::encode_edited(draft.as_ref()).as_deref()));
         });
         let pending = RwSignal::new(None);
 
@@ -198,18 +207,10 @@ impl Compose {
         }
     }
 
-    /// Whether the composer is open, tracked.
-    pub(crate) fn composing(self) -> bool {
-        self.draft.with(Option::is_some)
-    }
-
     /// Open the composer on `draft`, asking first when it holds something the
     /// reader wrote.
     pub(crate) fn open(self, draft: Draft) {
-        let written = self
-            .draft
-            .with_untracked(|draft| draft.as_ref().is_some_and(written));
-        if written && !dom::confirm("Discard what you are writing?") {
+        if !self.may_discard() {
             return;
         }
         // The file marks the range from here on, and the browser's selection
@@ -243,6 +244,31 @@ impl Compose {
     pub(crate) fn close(self) {
         self.problem.set(None);
         self.draft.set(None);
+    }
+
+    /// Close the composer, prompting for confirmation if the draft has user
+    /// edits; leaves an in-flight save to finish.
+    ///
+    /// Returns `true` if the composer was open.
+    pub(crate) fn dismiss(self) -> bool {
+        if !self.draft.with_untracked(Option::is_some) {
+            return false;
+        }
+        if !self.saving.get_untracked() && self.may_discard() {
+            self.close();
+        }
+
+        true
+    }
+
+    /// Return `true` if the open draft has no user edits or the user confirms
+    /// discarding it.
+    fn may_discard(self) -> bool {
+        let written = self
+            .draft
+            .with_untracked(|draft| draft.as_ref().is_some_and(composer::has_user_edits));
+
+        !written || dom::confirm("Discard what you are writing?")
     }
 
     /// Whether something is being commented on: a selection is pending, or the
@@ -279,19 +305,14 @@ fn marked(draft: RwSignal<Option<Draft>>) -> Option<Marked> {
                     ..
                 },
         } => Some((path.clone(), *version, *bytes)),
-        Kind::Comment { .. } | Kind::Edit { .. } | Kind::Reply { .. } | Kind::Pass => None,
+        Kind::Comment { .. }
+        | Kind::Edit { .. }
+        | Kind::Reply { .. }
+        | Kind::Answer { .. }
+        | Kind::Settle { .. }
+        | Kind::Pass
+        | Kind::Delegate { .. } => None,
     })
-}
-
-/// Whether `draft` holds something the reader wrote: a body, or a suggestion
-/// that isn't the text it started from.
-fn written(draft: &Draft) -> bool {
-    let suggested = draft
-        .replacement
-        .as_deref()
-        .is_some_and(|replacement| Some(replacement) != draft.kind.excerpt());
-
-    !draft.body.trim().is_empty() || suggested
 }
 
 /// Save the composer's draft, closing it once the server took it.
@@ -337,11 +358,12 @@ fn save(compose: Compose) {
 /// suggesting a change to it, approving it, or saying the file was read to it;
 /// or why none of that can be done.
 /// A click on an approved passage is offered taking the approval back.
-/// Nothing is offered while the composer is open.
+/// Nothing is offered while the composer sits in the file's text, which `site`
+/// says; a composer drawn elsewhere leaves the file open to comment on.
 ///
 /// `mark` does what isn't a comment.
 /// Deselecting, or pressing Escape, takes the offer away.
-pub(crate) fn offer<M>(compose: Compose, mark: M) -> impl RenderHtml
+pub(crate) fn offer<M>(compose: Compose, site: Memo<Option<Site>>, mark: M) -> impl RenderHtml
 where
     M: Fn(Mark) + Copy + Send + Sync + 'static,
 {
@@ -352,7 +374,7 @@ where
     place(compose, bar, spot);
 
     move || {
-        if compose.composing() {
+        if !layout::offers_selection(site.get()) {
             return None;
         }
         let content = match compose.pending.get()? {
@@ -530,6 +552,11 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
             head,
             suggest,
             body(compose, kind),
+            matches!(
+                kind,
+                Kind::Answer { endorse: false, .. } | Kind::Settle { endorse: false, .. }
+            )
+            .then(|| share(compose)),
             move || {
                 compose
                     .problem
@@ -562,14 +589,34 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
     let hint = match kind {
         Kind::Comment { .. } | Kind::Edit { .. } => "Comment, in Markdown",
         Kind::Reply { .. } => "Reply, in Markdown",
+        Kind::Answer { endorse: true, .. } => {
+            "Optional note for the assistant (shown under the proposal)"
+        }
+        Kind::Answer { endorse: false, .. } => {
+            "Optional reason for dismissing (read by the delegate)"
+        }
+        Kind::Settle { endorse: true, .. } => {
+            "Optional note for the assistant (shown under each proposal)"
+        }
+        Kind::Settle { endorse: false, .. } => {
+            "Optional reason for dismissing each (read by the delegate)"
+        }
         Kind::Pass => "A message to the assistant beside the comments (optional)",
+        Kind::Delegate { .. } => {
+            "Optional instructions for the delegate (e.g. a section or concern to focus on)"
+        }
+    };
+    // A note on a proposal is a line or two; a comment can run long.
+    let rows = match kind {
+        Kind::Answer { .. } | Kind::Settle { .. } | Kind::Delegate { .. } => "4",
+        Kind::Comment { .. } | Kind::Edit { .. } | Kind::Reply { .. } | Kind::Pass => "10",
     };
 
     label().class(widget::FIELD).child((
         span().child(hint),
         textarea()
-            .class(widget::INPUT)
-            .attr("rows", "4")
+            .class(format!("{} resize-y", widget::INPUT))
+            .attr("rows", rows)
             .prop("value", move || {
                 compose
                     .draft
@@ -588,6 +635,30 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
                     }
                 });
             }),
+    ))
+}
+
+/// Whether a dismissal is shown to the assistant all the same: the next pass
+/// then sends the proposal and the note, for the assistant's view.
+fn share(compose: Compose) -> impl RenderHtml {
+    label().class("flex items-center gap-2 text-sm").child((
+        input()
+            .attr("type", "checkbox")
+            .prop("checked", move || {
+                compose
+                    .draft
+                    .with(|draft| draft.as_ref().is_some_and(|draft| draft.share))
+            })
+            .prop("disabled", move || compose.saving.get())
+            .on(ev::change, move |event| {
+                let checked = event_target_checked(&event);
+                compose.draft.update(|draft| {
+                    if let Some(draft) = draft {
+                        draft.share = checked;
+                    }
+                });
+            }),
+        span().child("Share with the assistant for its opinion on the dismissal"),
     ))
 }
 

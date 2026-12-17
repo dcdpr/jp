@@ -255,6 +255,9 @@ fn doc_check<R: ProcessRunner>(
 /// Run `jp wiki check` over the workspace, returning what it found as a note;
 /// `None` when the wiki has no problems.
 ///
+/// A run that exits without printing a finding is reported as a failed check
+/// using stderr output, or the exit status if both streams are empty.
+///
 /// A wiki page links to source, so a code change can break one; checking the
 /// wiki with the code catches that.
 /// A wiki that can't be checked at all, with `jp` or `jp-wiki` missing, is a
@@ -275,14 +278,31 @@ fn wiki_check<R: ProcessRunner>(root: &Utf8Path, runner: &R) -> Option<String> {
         .any(|line| line.starts_with("error:") || line.starts_with("warning:"));
     match output.status.code() {
         Some(0) if !findings => None,
-        Some(0 | 1) => Some(format!(
+        // Exit 1 is a finding only when one was printed; without one, `jp`
+        // failed before checking and said why on stderr.
+        Some(0 | 1) if findings => Some(format!(
             "`jp wiki check` found problems:\n```\n{}\n```",
             truncate(output.stdout.trim(), MAX_DIAGNOSTIC_BYTES)
         )),
-        _ => Some(format!(
-            "The wiki wasn't checked: `jp wiki check` failed: {}",
-            truncate(output.stderr.trim(), MAX_DIAGNOSTIC_BYTES)
-        )),
+        code => {
+            let reason = [output.stderr.trim(), output.stdout.trim()]
+                .into_iter()
+                .find(|text| !text.is_empty());
+
+            Some(match (reason, code) {
+                (Some(reason), _) => format!(
+                    "The wiki wasn't checked: `jp wiki check` failed: {}",
+                    truncate(reason, MAX_DIAGNOSTIC_BYTES)
+                ),
+                (None, Some(code)) => format!(
+                    "The wiki wasn't checked: `jp wiki check` exited with code {code} and printed \
+                     nothing."
+                ),
+                (None, None) => "The wiki wasn't checked: `jp wiki check` was killed by a signal \
+                                 and printed nothing."
+                    .to_owned(),
+            })
+        }
     }
 }
 

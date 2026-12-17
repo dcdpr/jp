@@ -536,6 +536,16 @@ who = "Jean Mertz <git@jeanmertz.com>"
 criteria = "safe-to-deploy"
 version = "0.4.3"
 
+[[audits.terminal-colorsaurus]]
+who = "Jean Mertz <git@jeanmertz.com>"
+criteria = "safe-to-deploy"
+version = "1.0.3"
+
+[[audits.terminal-trx]]
+who = "Jean Mertz <git@jeanmertz.com>"
+criteria = "safe-to-deploy"
+version = "0.2.6"
+
 [[audits.text-size]]
 who = "Jean Mertz <git@jeanmertz.com>"
 criteria = "safe-to-deploy"
@@ -640,6 +650,11 @@ version = "0.2.3"
 who = "Jean Mertz <git@jeanmertz.com>"
 criteria = "safe-to-deploy"
 version = "0.36.1"
+
+[[audits.xterm-color]]
+who = "Jean Mertz <git@jeanmertz.com>"
+criteria = "safe-to-deploy"
+version = "1.0.2"
 
 [[audits.zip]]
 who = "Jean Mertz <git@jeanmertz.com>"

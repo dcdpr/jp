@@ -553,6 +553,50 @@ async fn an_unedited_review_reaches_the_service_through_a_real_call() {
     fixture.shutdown().await;
 }
 
+/// A call with `result = "allow"` has no review step, so acknowledging its
+/// recording is the Host's only chance to change what the MCP caller receives.
+/// Acknowledging with a truncated review must deliver the truncated text;
+/// delivering the original would fail with `DeliveryMismatch`.
+#[tokio::test]
+async fn an_unreviewed_call_delivers_replaced_record_content() {
+    let fixture = Fixture::inquiring("allow").await;
+    let executor = fixture.executor(&json!({}));
+    assert!(matches!(
+        executor.prepare(false, CancellationToken::new()).await,
+        ExecutorResult::AwaitingAdmission
+    ));
+    assert!(matches!(
+        executor.approve(CancellationToken::new()).await,
+        ExecutorResult::AwaitingRelease
+    ));
+    let first = executor
+        .execute(&IndexMap::new(), CancellationToken::new(), None)
+        .await;
+    assert!(matches!(first, ExecutorResult::NeedsInput { .. }));
+    let second = executor
+        .execute(
+            &IndexMap::from_iter([("confirm".into(), json!(true))]),
+            CancellationToken::new(),
+            None,
+        )
+        .await;
+    let ExecutorResult::Completed(response) = second else {
+        panic!("expected a recorded result, got {second:?}")
+    };
+    assert_eq!(
+        response.result,
+        Ok(r#"{"arguments":{},"answer":true}"#.into())
+    );
+
+    fixture
+        .acknowledge(recorded(Ok("shortened")))
+        .await
+        .unwrap();
+
+    assert_eq!(fixture.attempts(), 2);
+    fixture.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_denied_call_completes_without_executing() {
     let fixture = Fixture::inquiring("allow").await;

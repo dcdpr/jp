@@ -1,14 +1,25 @@
 # RFD 090: Anthropic Subscription Auth with Credential Fallback
 
-- **Status**: Accepted
+- **Status**: Implemented
 - **Category**: Design
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-07-03
 - **Tracking Issue**: [\#875]
 - **Extended by**: [RFD 110]
-- **Summary**: Adds Anthropic OAuth subscription login, a multi-profile
+- **Summary**: Adds Anthropic subscription credentials, a multi-profile
   credential store, and automatic cooldown fallback across subscription and
   API-key credentials.
+
+> [!NOTE]
+> JP no longer holds Anthropic subscription tokens itself.
+> [RFD 110] routes subscription requests through Claude Code, and T-19mv6rh
+> removed the direct flow: the bearer request fingerprint (Request
+> authentication), setup-token login (Phase 1), and the token exchange and
+> refresh code (Phase 3).
+> The browser login in Phase 3 never shipped and is dropped.
+> The credential chain, named profiles, scoped cooldowns, and quota-header
+> handling (Phases 1, 2, 2b, and 2c) remain in use, with profiles that register
+> a Claude Code login instead of holding a token.
 
 ## Summary
 
@@ -440,6 +451,10 @@ credential.
 
 ### Request authentication
 
+> [!NOTE]
+> Removed by T-19mv6rh: JP sends no OAuth requests to Anthropic, so it sends
+> none of this fingerprint.
+
 OAuth requests differ from API key requests by more than the authentication
 header.
 Reference implementations send a Claude Code request fingerprint; at the pinned
@@ -827,6 +842,13 @@ They now retry only capacity throttling.
 
 ### Phase 3: PKCE browser login
 
+> [!NOTE]
+> Dropped.
+> The token exchange and refresh code from part 1 shipped and was removed by
+> T-19mv6rh; the interactive login in part 2 never shipped.
+> `jp provider llm auth login anthropic` signs in through Claude Code instead
+> ([RFD 110]).
+
 Implements the browser OAuth flow: PKCE, browser launch, localhost callback,
 paste fallback, and token refresh on expiry.
 The phase lands in two parts:
@@ -867,6 +889,12 @@ with the browser login flow; the full scope set remains the fallback if the
 reduced set is rejected.
 
 ### Phase 4: macOS keyring store backend
+
+> [!NOTE]
+> Not implemented.
+> The credential store holds no Anthropic tokens after T-19mv6rh, only OpenAI
+> ChatGPT tokens and Claude Code login registrations, so a Keychain backend is
+> now a question for the OpenAI provider rather than for this RFD.
 
 Implements the macOS Keychain as a `CredentialBackend` by adapting the
 `keyring-core` Apple store (`apple-native-keyring-store`), replacing the file

@@ -3,8 +3,10 @@ import { useRoute } from 'vitepress'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 import DocCrumbs from './DocCrumbs.vue'
-import { isDev } from './board.mjs'
+import { editable } from './board.mjs'
 import { documentAt } from './documents.mjs'
+
+const isDev = editable('wiki')
 
 // The line above a wiki page's title: where the page sits, and on a dev server
 // that accepts edits, a button to edit it.

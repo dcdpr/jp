@@ -37,8 +37,23 @@ fn a_page_with_a_pass_running_polls_every_half_second() {
 
 #[test]
 fn a_pass_ended_when_it_stopped_running() {
-    assert_eq!(ended(Some(2), None), Some(2));
-    assert_eq!(ended(Some(2), Some(3)), Some(2), "and the next one started");
-    assert_eq!(ended(Some(2), Some(2)), None);
-    assert_eq!(ended(None, Some(1)), None);
+    let pass = |number| Some((RunKind::Pass, number));
+
+    assert_eq!(ended(pass(2), None), Some(2));
+    assert_eq!(ended(pass(2), pass(3)), Some(2), "and the next one started");
+    assert_eq!(ended(pass(2), pass(2)), None);
+    assert_eq!(ended(None, pass(1)), None);
+}
+
+/// A delegated review that ended is not the pass with the same number.
+#[test]
+fn a_delegated_review_that_ended_is_no_pass() {
+    let delegation = |number| Some((RunKind::Delegation, number));
+
+    assert_eq!(ended(delegation(1), None), None);
+    assert_eq!(
+        ended(Some((RunKind::Pass, 1)), delegation(1)),
+        Some(1),
+        "a pass ended, and a delegated review with the same number started"
+    );
 }

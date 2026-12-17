@@ -26,8 +26,8 @@ use crate::{
         CommandPlugins, InvocationContext,
         builtin::{BuiltinExecutors, BuiltinTool},
         service::{
-            Admission, CallRequest, ConfiguredTool, HostReceiver, Interaction, ReleaseDecision,
-            ServiceError,
+            Admission, CallRequest, ConfiguredTool, HostReceiver, Interaction, Recorded,
+            ReleaseDecision, ServiceError,
         },
         tests::test_support::no_commands,
     },
@@ -119,7 +119,7 @@ async fn http_call_waits_for_host_release_and_records_edited_result() {
     };
     assert_eq!(recording.result, ToolResult::text("edited"));
     assert!(!task.is_finished());
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     let result = timeout(Duration::from_secs(2), task)
         .await
         .unwrap()
@@ -187,7 +187,7 @@ async fn http_denial_is_recorded_without_execution() {
     };
     assert_eq!(recording.raw_result, None);
     assert_eq!(count.load(Ordering::SeqCst), 0);
-    reply.send(Ok(())).unwrap();
+    reply.send(Ok(Recorded::Unchanged)).unwrap();
     let result = timeout(Duration::from_secs(2), task)
         .await
         .unwrap()

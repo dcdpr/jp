@@ -3,9 +3,9 @@ use chrono::TimeZone as _;
 use super::*;
 
 /// A JWT whose payload is `{"chatgpt_account_id":"acct-top",
-/// "email":"jean@example.com"}`.
+/// "email":"bart@example.com"}`.
 const TOKEN_TOP_LEVEL: &str =
-    "header.eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJhY2N0LXRvcCIsImVtYWlsIjoiamVhbkBleGFtcGxlLmNvbSJ9.sig";
+    "header.eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJhY2N0LXRvcCIsImVtYWlsIjoiYmFydEBleGFtcGxlLmNvbSJ9.sig";
 
 /// A JWT whose payload nests the account id and a residency constraint under
 /// `https://api.openai.com/auth`.
@@ -20,7 +20,7 @@ fn test_identity_reads_top_level_account_claim() {
     let identity = identity_from_tokens(TOKEN_TOP_LEVEL, "");
 
     assert_eq!(identity.account_id.as_deref(), Some("acct-top"));
-    assert_eq!(identity.email.as_deref(), Some("jean@example.com"));
+    assert_eq!(identity.email.as_deref(), Some("bart@example.com"));
 }
 
 #[test]

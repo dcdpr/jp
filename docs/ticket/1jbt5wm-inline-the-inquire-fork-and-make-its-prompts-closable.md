@@ -99,11 +99,11 @@ reformat, fix under the workspace lints, wire in.
 
 ## Make its prompts closable
 
-- [ ] Make `CrosstermKeyReader::read_key` poll, and consult a check between
+- [x] Make `CrosstermKeyReader::read_key` poll, and consult a check between
       polls.
-- [ ] Have `jp_inquire` install `close_requested` as that check.
-- [ ] Leave the terminal clean when a prompt returns this way.
-- [ ] Cover a closed prompt in a pty.
+- [x] Have `jp_inquire` install `close_requested` as that check.
+- [x] Leave the terminal clean when a prompt returns this way.
+- [x] Cover a closed prompt in a pty.
 - [ ] Drop the wait for a prompt that cannot be closed from
       `ToolCoordinator::finish`, if no backend is left that needs it, and close
       T-17qrhwx.
@@ -151,3 +151,80 @@ The test to add opens the prompt, writes the file, and expects
 
 Done when a tool approval prompt is closed once its call is settled, and an
 interrupt menu or a conversation picker left open does not hold a SIGTERM.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-08T21:45:04Z
+
+Another use for the key-reader hook: JP now asks the terminal for its colors at
+startup (`jp_cli::terminal_colors::Probe`, OSC 10/11 + DA1 on a thread of its
+own, overlapping workspace loading).
+Until the answer is read, nothing may read keys from the terminal, or the prompt
+takes the answer as keystrokes.
+Currently, this holds only because no code between `Probe::start` and
+`Probe::finish` opens a prompt, and a comment says so.
+
+Once `read_key` consults a host-installed check, the same hook can wait for a
+query in flight: a process-wide flag set synchronously in `Probe::start` (before
+the thread is spawned, so there is no window where the prompt checks first) and
+cleared when the query returns, with `read_key` blocking until it clears.
+`jp_inquire`'s `reedline`-based `InlineReply` reads keys through its own path
+and needs the same wait, and so does the spawn of `$EDITOR`.
+Those three are every place JP reads keys, so the rule stops depending on the
+order of statements in `run_inner`.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-11T20:44:44Z
+
+"Make its prompts closable" is done ahead of the inlining, in the fork
+(`JeanMertz/inquire@merged`, `9ffb7a2`) and in `jp_inquire`.
+
+- `CrosstermKeyReader::read_key` polls every 50 ms and consults a process-wide
+  check between polls, installed with `inquire::set_interrupt_check`.
+  A prompt whose check fires returns `OperationInterrupted`.
+- `Prompt::prompt` renders an empty frame when `read_key` fails, which erases
+  the rows the prompt drew.
+  Ctrl-C is an action, not a failed read, so it still leaves the prompt on
+  screen.
+- `jp_inquire` installs `close_requested` as the check the first time a close is
+  requested (`close_all` or `PromptCloser::close`).
+  `inquire` calls it on the prompt's thread, so it reads the `PromptCloser` that
+  thread was given.
+- A prompt `jp_inquire` opens *after* a close request returns
+  `OperationInterrupted` without drawing.
+  `close::ensure_open` is that check; `InlineSelect::prompt` calls it (before
+  the preamble, and again each time the question is asked after '?'), and so do
+  `TerminalPromptBackend::select` and `password`.
+- `crates/jp_inquire/tests/closed_prompt_pty.rs` covers a single-key select, one
+  with a help line, a list select and a password prompt, each closed while open
+  and each opened after the request, plus a select closed through the
+  `PromptCloser` it was opened under.
+
+The case that started it: a shutdown closed the reply opened from an interrupt
+menu, the reply reported a cancel, the handler went back to the menu, and the
+menu held the shutdown until a key was pressed.
+An interrupt menu that is closed, or refused, now fails as it does for Ctrl-C on
+it, and the handler escalates.
+
+The call sites in `jp_cli` that construct `inquire` widgets directly read keys
+through the same reader, so an open one closes with no change of its own.
+None of them has a test for it.
+One opened after the request draws itself and erases itself on its first poll,
+since `ensure_open` does not reach it; T-21aem2e moves those sites behind
+`jp_inquire`, and `.clippy.toml` refuses new ones.
+
+Not done:
+
+- "Inline the fork", all six items.
+- The last item of "Make its prompts closable".
+  The wait in `ToolCoordinator::finish` stays: an external editor opened from a
+  prompt with Ctrl-X cannot be closed, and a closed prompt still reports back
+  from its thread.
+  T-17qrhwx stays open for the editor.
+- A SIGTERM sent to a running `jp` with an interrupt menu or a picker open has
+  not been tried.

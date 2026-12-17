@@ -53,14 +53,13 @@ use std::{
 use crossterm::style::Stylize as _;
 use jp_config::style::{
     StyleConfig,
-    reasoning::{ReasoningDisplayConfig, TruncateChars},
+    reasoning::{ReasoningBackground, ReasoningDisplayConfig, TruncateChars},
 };
 use jp_conversation::event::ChatResponse;
 use jp_md::{
     buffer::{Buffer, Event, Fixups},
-    display::{DisplayMode, DisplayOverrides},
+    display::{DisplayMode, DisplayOverrides, Hyperlinks},
     format::{CodeBlockState, Formatter, TerminalOptions, render_separator},
-    theme,
 };
 use jp_printer::{
     LineSink, OutputLines, OutputWidth, PrintableExt as _, Printer, RegionStyle, StatusRegion,
@@ -68,9 +67,9 @@ use jp_printer::{
 use jp_term::{
     ansi::RESET,
     background::{BackgroundFill, DefaultBackground},
+    color::Color,
     sanitize::{ContentClass, ContentWriter, SanitizeMode, sanitize_str},
 };
-use tracing::warn;
 
 use super::tool::output_lines;
 use crate::format::{markdown, sanitize_mode};
@@ -129,6 +128,15 @@ pub(crate) enum RenderFlow {
 /// longer reasoning appears with its window rows already buffered.
 const REASONING_REGION_DELAY: Duration = Duration::from_millis(300);
 
+/// Percentage to blend the terminal's background toward its foreground for an
+/// `auto` reasoning background.
+///
+/// For example, `#282828` with `#ebdbb2` text becomes `#32312f`, and white with
+/// black text becomes `#f2f2f2`.
+/// This is half the 10% shift `jp_md` uses for code backgrounds, so inline code
+/// remains distinct inside reasoning blocks.
+const AUTO_REASONING_TINT_PERCENT: u8 = 5;
+
 /// Where the reasoning block being rendered goes.
 ///
 /// Decided on the block's first chunk and held until the block ends, so a
@@ -162,8 +170,9 @@ struct WindowBlock {
 }
 
 impl WindowBlock {
-    /// Push every row `output` completes, holding back a trailing partial one.
-    fn push(&mut self, output: &str) {
+    /// Push each completed row in `output` with a per-column reveal `delay`,
+    /// buffering any trailing partial line.
+    fn push(&mut self, output: &str, delay: Duration) {
         let Some(sink) = &self.sink else {
             return;
         };
@@ -176,7 +185,7 @@ impl WindowBlock {
         let rest = self.held.split_off(end + 1);
         let rows = mem::replace(&mut self.held, rest);
         for row in rows[..end].split('\n') {
-            sink.push(row);
+            sink.push_typed(row, delay);
         }
     }
 }
@@ -278,17 +287,18 @@ pub struct ChatRenderer {
 
 impl ChatRenderer {
     pub fn new(printer: Arc<Printer>, config: StyleConfig, flow: RenderFlow) -> Self {
-        let pretty = printer.pretty_printing_enabled();
         let formatter = transcript_formatter(&config, &printer);
         // The window shades each of its rows to the edge itself, so the
-        // formatter colors only the text.
+        // formatter colors only the text. Its rows are erased when the block
+        // ends, before a link in them could be followed.
         let window_formatter =
             (flow == RenderFlow::Live && config.reasoning.window.rows.is_enabled()).then(|| {
                 formatter_from_config(
                     &config,
-                    pretty,
+                    &printer,
                     printer.chrome_columns(),
                     BackgroundFill::Content,
+                    Hyperlinks::Off,
                 )
             });
         // Configure the printer's bounded-latency controller from the
@@ -727,14 +737,11 @@ impl ChatRenderer {
         }
     }
 
-    /// Write rendered output into the window while the reasoning block being
-    /// rendered is placed there, and onto stdout otherwise.
-    ///
-    /// The window takes no typewriter delay: the delay paces the transcript,
-    /// and the window is a preview.
+    /// Write rendered output to the active reasoning window, or to stdout when
+    /// no reasoning window is open, using `delay` as the typewriter pace.
     fn emit(&mut self, output: String, delay: Duration) {
         match &mut self.reasoning_block {
-            Some(ReasoningBlock::Window(window)) => window.push(&output),
+            Some(ReasoningBlock::Window(window)) => window.push(&output, delay),
             _ => self.printer.print(output.typewriter(delay)),
         }
     }
@@ -1048,15 +1055,32 @@ impl ChatRenderer {
         }
     }
 
-    /// The full-width background fill configured for reasoning content, if any.
+    /// Resolve the background fill for reasoning content, if any.
+    ///
+    /// `auto` blends the terminal's background toward its foreground so
+    /// reasoning text remains readable on both light and dark terminals; when
+    /// terminal colors are unknown, reasoning is left unshaded.
+    /// When the terminal does not support 24-bit color, RGB backgrounds are
+    /// mapped to the nearest 256-color palette entry.
     fn reasoning_background(&self) -> Option<DefaultBackground> {
-        self.config
-            .reasoning
-            .background
-            .map(|color| DefaultBackground {
-                color: markdown::color(color),
-                fill: region_fill(self.printer.output_width()),
-            })
+        let color = match self.config.reasoning.background {
+            ReasoningBackground::None => return None,
+            ReasoningBackground::Auto => self
+                .printer
+                .terminal_palette()?
+                .tint(AUTO_REASONING_TINT_PERCENT),
+            ReasoningBackground::Color(color) => markdown::color(color),
+        };
+        let color = if self.printer.true_color() {
+            color
+        } else {
+            color.to_ansi256()
+        };
+
+        Some(DefaultBackground {
+            color,
+            fill: region_fill(self.printer.output_width()),
+        })
     }
 
     /// The background reasoning is formatted against.
@@ -1544,34 +1568,31 @@ fn transcript_formatter(config: &StyleConfig, printer: &Printer) -> Box<Formatte
 
     formatter_from_config(
         config,
-        printer.pretty_printing_enabled(),
+        printer,
         width.columns(),
         region_fill(width),
+        markdown::hyperlinks(&config.markdown, printer.hyperlink_support()),
     )
 }
 
-/// Build a markdown formatter from the style config.
+/// Build a markdown formatter from `config` for output through `printer`.
 ///
 /// `terminal_width` bounds blocks that can't be soft-wrapped (tables); `None`
 /// leaves them at their natural width.
 /// `code_fill` is how far the background of a code block extends on each line,
 /// when code blocks are shown on one.
+/// `hyperlinks` is ignored when `printer` does not pretty-print: unstyled
+/// output carries no escape sequences.
 fn formatter_from_config(
     config: &StyleConfig,
-    pretty: bool,
+    printer: &Printer,
     terminal_width: Option<u16>,
     code_fill: BackgroundFill,
+    hyperlinks: Hyperlinks,
 ) -> Box<Formatter> {
-    let theme_name = if pretty {
-        config.markdown.theme.as_deref()
-    } else {
-        None
-    };
-    if let Some(name) = theme_name
-        && !theme::exists(name)
-    {
-        warn!("Unknown theme {name:?} in `style.markdown.theme`, falling back to the default.");
-    }
+    let pretty = printer.pretty_printing_enabled();
+    let theme_name =
+        pretty.then(|| markdown::theme_name(&config.markdown, printer.terminal_palette()));
 
     // Rendered mode relies on ANSI styling to replace markdown syntax.
     // Unstyled output (piped or redirected) always uses `Source`, ignoring
@@ -1585,14 +1606,27 @@ fn formatter_from_config(
         (DisplayMode::Source, DisplayOverrides::default())
     };
 
+    // A table stripe is a shade of the terminal's background, and is drawn in
+    // the palette when the terminal cannot draw RGB, as the reasoning
+    // background is.
+    let terminal_background = printer.terminal_palette().map(|palette| {
+        let color = Color::from(palette.background);
+        if printer.true_color() {
+            color
+        } else {
+            color.to_ansi256()
+        }
+    });
+
     let formatter = Formatter::with_width(wrap_width(config, terminal_width))
         .terminal_width(terminal_width.map_or(0, usize::from))
+        .terminal_background(terminal_background)
         .table_max_column_width(config.markdown.table_max_column_width)
-        .table_continuation_edge(config.markdown.table_continuation_edge)
         .theme(theme_name)
         .pretty_hr(pretty && config.markdown.hr_style.is_line())
         .display_mode(display_mode)
         .display_overrides(display_overrides)
+        .hyperlinks(if pretty { hyperlinks } else { Hyperlinks::Off })
         .code_fill(code_fill)
         .style_sheet(markdown::style_sheet(&config.markdown));
 

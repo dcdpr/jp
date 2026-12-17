@@ -10,6 +10,7 @@ use crate::{
         Output,
         workspace::target::{self, ResolvedTarget, TargetEnv, WorkspaceTarget},
     },
+    workspace_load::register_workspace_checkout,
 };
 
 /// Select the session's active workspace.
@@ -158,7 +159,7 @@ impl Use {
                 // freshly cloned workspace no command has run inside yet is
                 // exactly the case `use` has to cover.
                 if let Err(error) =
-                    crate::register_workspace_checkout(&env.workspaces_dir, &selected.root, &id)
+                    register_workspace_checkout(&env.workspaces_dir, &selected.root, &id)
                 {
                     warn!(%error, root = %selected.root, "Failed to register the workspace checkout.");
                 }

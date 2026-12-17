@@ -1,7 +1,7 @@
 use camino::Utf8Path;
 use datetime_literal::datetime;
 use jp_attachment::Attachment;
-use jp_config::{AppConfig, PartialAppConfig};
+use jp_config::{AppConfig, PartialAppConfig, assistant::tool_choice::ToolChoice};
 use jp_conversation::{
     ConversationStream,
     event::{ChatRequest, ChatResponse, ConversationEvent, ToolCallRequest, ToolCallResponse},
@@ -12,7 +12,10 @@ use serde_json::{Map, json};
 use uuid::Uuid;
 
 use super::*;
-use crate::provider::anthropic::acp::context::{Environment, ModelIdentity};
+use crate::{
+    model::ReasoningDetails,
+    provider::anthropic::acp::context::{Environment, ModelIdentity},
+};
 
 fn query() -> ChatQuery {
     let timestamp = datetime!(2026-09-11 12:00:00 Z);
@@ -178,6 +181,74 @@ fn session_ids_and_timestamps_do_not_change_the_model_visible_prefix() {
     };
     assert_ne!(first[0]["uuid"], second[0]["uuid"]);
     assert_eq!(content(first), content(second));
+}
+
+/// A query that forces a tool call, with reasoning off, against a model known
+/// to accept `thinking: disabled`.
+///
+/// The Messages API would send that as a forced `tool_choice`, which Claude
+/// Code has no field for, so nothing in the request would force the call.
+fn forced(choice: ToolChoice) -> (ModelDetails, ChatQuery) {
+    let mut model = super::super::model_details(&"claude-opus-5".parse().unwrap());
+    model.reasoning = Some(ReasoningDetails::budgetted(1024, None));
+
+    let mut query = query();
+    query.thread.events.add_config_delta(
+        serde_json::from_value::<PartialAppConfig>(
+            json!({"assistant":{"model":{"parameters":{"reasoning":"off"}}}}),
+        )
+        .unwrap(),
+    );
+    query.tools = ["lookup", "store"]
+        .map(|name| ToolDefinition {
+            name: name.to_owned(),
+            docs: ToolDocs::default(),
+            parameters: json!({"type": "object", "properties": {}}),
+        })
+        .to_vec();
+    query.tool_choice = choice;
+
+    (model, query)
+}
+
+#[test]
+fn a_required_tool_call_is_asked_for_in_the_system_prompt() {
+    let (model, query) = forced(ToolChoice::Required);
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+    assert_eq!(
+        prepared.system_prompt,
+        "Use the supplied history.\n\nIMPORTANT: You MUST use AT LEAST ONE tool available to you. \
+         DO NOT QUESTION THIS DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN \
+         IT.\n\nYour tools are served by an MCP server named `jp`, so a tool named `<name>` in \
+         these instructions is listed as `mcp__jp__<name>`. When calling a tool, use the name \
+         from your tool list, including the `mcp__jp__` prefix."
+    );
+}
+
+#[test]
+fn a_named_tool_call_is_asked_for_in_the_system_prompt() {
+    let (model, query) = forced(ToolChoice::Function("store".to_owned()));
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+    assert_eq!(
+        prepared.system_prompt,
+        "Use the supplied history.\n\nIMPORTANT: You MUST call the tool named 'store'. DO NOT \
+         QUESTION THIS DIRECTIVE. DO NOT PROMPT FOR MORE CONTEXT OR DETAILS. JUST RUN IT.\n\nYour \
+         tools are served by an MCP server named `jp`, so a tool named `<name>` in these \
+         instructions is listed as `mcp__jp__<name>`. When calling a tool, use the name from your \
+         tool list, including the `mcp__jp__` prefix."
+    );
+}
+
+#[test]
+fn an_unforced_tool_choice_asks_for_no_call_in_the_system_prompt() {
+    let (model, query) = forced(ToolChoice::Auto);
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+    assert_eq!(
+        prepared.system_prompt,
+        "Use the supplied history.\n\nYour tools are served by an MCP server named `jp`, so a \
+         tool named `<name>` in these instructions is listed as `mcp__jp__<name>`. When calling a \
+         tool, use the name from your tool list, including the `mcp__jp__` prefix."
+    );
 }
 
 #[test]

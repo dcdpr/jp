@@ -16,6 +16,8 @@
 //! [`ConfigPipeline::check_unknown_fields`] holds the collected keys to the
 //! `config.unknown_fields` settings: it fails on the ones those settings
 //! reject, and returns the ones to name in an [`UnknownFieldNotices`].
+//!
+//! [`UnknownFieldNotices`]: crate::unknown_fields::UnknownFieldNotices
 
 use std::{
     env,
@@ -36,7 +38,6 @@ use jp_config::{
         load_partials_with_inheritance,
     },
 };
-use jp_printer::Printer;
 use jp_storage::backend::FsStorageBackend;
 use jp_workspace::{DEFAULT_STORAGE_DIR, Workspace};
 use relative_path::RelativePath;
@@ -44,10 +45,7 @@ use serde_json::Value;
 use tracing::{debug, error, warn};
 
 use super::{CfgKeyword, KeyValueOrPath};
-use crate::{
-    error::{Error, Result},
-    unknown_fields::UnknownFieldNotices,
-};
+use crate::error::{Error, Result};
 
 /// The config override to record on a conversation, if it changes anything,
 /// with the paths applying it removes.
@@ -550,46 +548,18 @@ pub(crate) fn config_search_roots(
 /// [`ExecutionContext::config_cwd`]: crate::bootstrap::ExecutionContext::config_cwd
 pub(crate) fn load_base_partial(
     fs: Option<&FsStorageBackend>,
-    cwd: Utf8PathBuf,
+    cwd: &Utf8Path,
     unknown: &mut Vec<UnknownField>,
 ) -> Result<PartialAppConfig> {
-    let partials = load_partial_configs_from_files(fs, Some(cwd), unknown)?;
+    let partials = load_partial_configs_from_files(fs, cwd, unknown)?;
     let partial = load_partials_with_inheritance(partials)?;
 
     load_envs(partial, unknown).map_err(|error| Error::CliConfig(error.to_string()))
 }
 
-/// Load the configuration that holds outside any workspace: the user-global
-/// config file, `JP_CFG_*` environment variables, and the `--cfg` arguments
-/// `cfg` carries.
-///
-/// A key no field accepts is held to `config.unknown_fields`: refused, named in
-/// a notice on `printer`, or ignored.
-pub(crate) fn load_user_global_partial(
-    cfg: &[KeyValueOrPath],
-    printer: &Printer,
-) -> Result<PartialAppConfig> {
-    let mut unknown = Vec::new();
-
-    let partials = load_partial_configs_from_files(None, None, &mut unknown)?;
-    let partial = load_partials_with_inheritance(partials)?;
-    let partial =
-        load_envs(partial, &mut unknown).map_err(|error| Error::CliConfig(error.to_string()))?;
-    let partial = build_partial_over(partial, cfg, None, None, &mut unknown)?;
-
-    let notify = check_unknown_fields(&partial, unknown)?;
-    let notices = UnknownFieldNotices::default();
-    notices.notify(printer, &notify);
-    if let Some(overrides) = &partial.config.unknown_fields.overrides {
-        notices.notify_overrides(printer, overrides);
-    }
-
-    Ok(partial)
-}
-
 fn load_partial_configs_from_files(
     fs: Option<&FsStorageBackend>,
-    cwd: Option<Utf8PathBuf>,
+    cwd: &Utf8Path,
     unknown: &mut Vec<UnknownField>,
 ) -> Result<Vec<PartialAppConfig>> {
     let config_path = RelativePath::new("config.toml");
@@ -615,16 +585,9 @@ fn load_partial_configs_from_files(
 
     // Load `$CWD/.jp.{toml,json,yaml}`, recursing up the directory tree until
     // either the root of the workspace, or filesystem is reached.
-    if let Some(cwd_config) = cwd
-        .and_then(|cwd| {
-            load_partial_at_path_recursive(
-                cwd.join(".jp.toml"),
-                Workspace::find_root(cwd, DEFAULT_STORAGE_DIR).as_deref(),
-                unknown,
-            )
-            .transpose()
-        })
-        .transpose()?
+    let stop_at = Workspace::find_root(cwd.to_owned(), DEFAULT_STORAGE_DIR);
+    if let Some(cwd_config) =
+        load_partial_at_path_recursive(cwd.join(".jp.toml"), stop_at.as_deref(), unknown)?
     {
         partials.push(cwd_config);
     }
@@ -865,10 +828,11 @@ fn apply_cfg_args(
     Ok(partial)
 }
 
-/// Build a [`PartialAppConfig`] from raw `--cfg` arguments, using the same
+/// Build a standalone [`PartialAppConfig`] from `args`, using the same
 /// search-path resolution as the config pipeline.
 ///
-/// Used by `config set` to persist `--cfg` values to a file or conversation.
+/// File paths in `args` are resolved against `base.config_load_paths`.
+/// Used by `config set` to persist its values to a file or conversation.
 /// Keys no field accepts are left out of the result and appended to `unknown`.
 pub(crate) fn build_partial_from_cfg_args(
     args: &[KeyValueOrPath],
@@ -877,45 +841,8 @@ pub(crate) fn build_partial_from_cfg_args(
     fs: Option<&FsStorageBackend>,
     unknown: &mut Vec<UnknownField>,
 ) -> Result<PartialAppConfig> {
-    if args.is_empty() {
-        return Err(Error::CliConfig(
-            "No configuration values to set. Use `--cfg` to specify values.".into(),
-        ));
-    }
-
-    // Reset keywords describe a state transition in a conversation's config
-    // stream; they have no meaning as a value to persist.
-    if args.iter().any(|a| matches!(a, KeyValueOrPath::Keyword(_))) {
-        return Err(Error::CliConfig(
-            "--cfg reset keywords (NONE, WORKSPACE) are not supported here.".into(),
-        ));
-    }
-
     let resolved = resolve_cfg_args(args, base, workspace, fs, unknown)?;
     apply_cfg_args(PartialAppConfig::empty(), &resolved, unknown)
-}
-
-/// Layer raw `--cfg` arguments over a partial, keeping what the base already
-/// says.
-///
-/// The same resolution [`build_partial_from_cfg_args`] does, applied onto
-/// `base` rather than onto nothing.
-/// That distinction is the whole difference between "what did these arguments
-/// ask for" and "what does this configuration look like once they are applied".
-///
-/// Unlike that function, no arguments is not an error: layering nothing over a
-/// configuration leaves the configuration.
-///
-/// Keys no field accepts are skipped and appended to `unknown`.
-pub(crate) fn build_partial_over(
-    base: PartialAppConfig,
-    args: &[KeyValueOrPath],
-    workspace: Option<&Workspace>,
-    fs: Option<&FsStorageBackend>,
-    unknown: &mut Vec<UnknownField>,
-) -> Result<PartialAppConfig> {
-    let resolved = resolve_cfg_args(args, &base, workspace, fs, unknown)?;
-    apply_cfg_args(base, &resolved, unknown)
 }
 
 #[cfg(test)]

@@ -3,9 +3,9 @@ use chrono::TimeZone as _;
 use super::*;
 
 /// A JWT whose payload is `{"chatgpt_account_id":"acct-top",
-/// "email":"jean@example.com"}`.
+/// "email":"bart@example.com"}`.
 const TOKEN_TOP_LEVEL: &str =
-    "header.eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJhY2N0LXRvcCIsImVtYWlsIjoiamVhbkBleGFtcGxlLmNvbSJ9.sig";
+    "header.eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJhY2N0LXRvcCIsImVtYWlsIjoiYmFydEBleGFtcGxlLmNvbSJ9.sig";
 
 fn path() -> Utf8PathBuf {
     Utf8PathBuf::from("/home/test/.codex/auth.json")
@@ -26,7 +26,7 @@ fn test_parse_reads_the_token_pair_and_identity() {
     assert_eq!(imported.refresh_token, "refresh-1");
     // The id token's claim wins over the file's own `account_id` field.
     assert_eq!(imported.identity.account_id.as_deref(), Some("acct-top"));
-    assert_eq!(imported.identity.email.as_deref(), Some("jean@example.com"));
+    assert_eq!(imported.identity.email.as_deref(), Some("bart@example.com"));
 }
 
 #[test]

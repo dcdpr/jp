@@ -211,6 +211,10 @@ pub(super) async fn select(
         titles.extend(rejected.iter().cloned());
 
         let mut writer = ctx.printer.prompt_writer();
+        #[expect(
+            clippy::disallowed_types,
+            reason = "T-21aem2e: not yet opened through jp_inquire"
+        )]
         let index = inquire::Select::new("Conversation Title", picker_rows(&titles))
             .raw_prompt_with_writer(&mut writer)?
             .index;
@@ -221,6 +225,10 @@ pub(super) async fn select(
             None => return Ok(titles.swap_remove(index)),
             Some(0) => rejected.extend(candidates),
             Some(_) => {
+                #[expect(
+                    clippy::disallowed_types,
+                    reason = "T-21aem2e: not yet opened through jp_inquire"
+                )]
                 let title = inquire::Text::new("Title").prompt_with_writer(&mut writer)?;
                 return Ok(title.trim().to_owned());
             }
@@ -264,7 +272,7 @@ async fn generate(
 ) -> Result<Vec<String>> {
     let override_id = override_model.then(|| cfg.assistant.model.id.clone());
     let model = title::resolve_model(cfg, override_id.as_ref());
-    let model_id = model.id.resolved().clone();
+    let model_id = model.id.resolved()?.clone();
 
     let provider = provider::get_provider(model_id.provider, &cfg.providers.llm)?;
     let details = provider.model_details(&model_id.name).await?;

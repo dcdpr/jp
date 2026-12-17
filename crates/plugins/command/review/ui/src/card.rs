@@ -22,6 +22,7 @@ use crate::{
     actions::{self, Action},
     compose::INLINE,
     dom::{Nav, link},
+    layout,
     route::{ReviewView, Route},
     text::{self, Line},
     widget::{self, Tone},
@@ -30,6 +31,10 @@ use crate::{
 /// The classes of a diff: a suggestion's, or a file's.
 pub(crate) const DIFF: &str = "my-2 overflow-x-auto rounded-md border border-line bg-canvas \
                                py-1.5 font-mono text-xs/5 wrap-anywhere whitespace-pre-wrap";
+
+/// How much of a comment's body a folded card shows, in characters; the card
+/// clamps it to two lines besides.
+const OPENING_CHARS: usize = 200;
 
 /// The classes of every listed card.
 /// Scrolling a card into view keeps it clear of the heading that stays at the
@@ -48,9 +53,11 @@ pub(crate) fn id(number: u32) -> String {
 /// The classes of the edge that says where a comment stands.
 fn edge(status: Status) -> &'static str {
     match status {
+        // A draft's edge, faded: the reviewer hasn't answered it yet.
+        Status::Proposed => "border-l-draft/40",
         Status::Draft => "border-l-draft",
         Status::Open => "border-l-accent",
-        Status::Resolved => "border-l-line opacity-75",
+        Status::Resolved | Status::Dismissed => "border-l-line opacity-75",
     }
 }
 
@@ -68,9 +75,14 @@ fn frame(status: Status, picked: bool) -> String {
 /// The classes of the mark saying where a comment stands.
 fn status_mark(status: Status) -> &'static str {
     match status {
+        Status::Proposed => {
+            "rounded border border-dashed border-draft px-1.5 py-px text-xs font-medium text-draft"
+        }
         Status::Draft => "rounded bg-draft/15 px-1.5 py-px text-xs font-medium text-draft",
         Status::Open => "rounded bg-accent/10 px-1.5 py-px text-xs font-medium text-accent",
-        Status::Resolved => "rounded bg-raised px-1.5 py-px text-xs font-medium text-muted",
+        Status::Resolved | Status::Dismissed => {
+            "rounded bg-raised px-1.5 py-px text-xs font-medium text-muted"
+        }
     }
 }
 
@@ -115,7 +127,7 @@ where
                 pick(number);
             }
         })
-        .child(contents(nav, comment, here, act, None))
+        .child(contents(nav, comment, here, act, None, Some(picked)))
 }
 
 /// The thread of `comment` in the file's text, under its passage, shown on the
@@ -145,7 +157,7 @@ where
     article()
         .class(class)
         .attr("aria-label", "Comment")
-        .child(contents(nav, comment, here, act, Some(close)))
+        .child(contents(nav, comment, here, act, Some(close), None))
 }
 
 /// What a comment's card holds.
@@ -153,50 +165,106 @@ where
 /// `close` ends the heading of a thread in the file's text.
 /// A thread sits right under the text its comment is on, so only a listed card
 /// quotes that text.
+/// A listed card, which `picked` is given for, is folded to its heading, the
+/// opening of its body, and how many replies it holds until it is picked
+/// ([`folded`]).
 fn contents<A>(
     nav: Nav,
     comment: Comment,
     here: &ReviewView,
     act: Option<A>,
     close: Option<AnyView>,
+    picked: Option<RwSignal<Option<u32>>>,
 ) -> impl RenderHtml + use<A>
 where
     A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
 {
     let number = actions::number(&comment);
     let status = comment.status;
-    let outdated = outdated(nav, &comment, here);
-    let on = on(&comment, close.is_none());
+    let listed = close.is_none();
+    let buttons = act.map(|act| buttons(&comment, act));
+    let proposed = comment.proposal.as_ref().map(|proposal| {
+        p().class("mb-1.5 text-xs text-muted")
+            .child(text::proposed(proposal, comment.reply_to))
+    });
+    let head = header()
+        .class("mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted")
+        .child((
+            span()
+                .class("text-sm font-semibold text-ink")
+                .child(comment.author.clone()),
+            span().class(status_mark(status)).child(status.to_string()),
+            number.map(|number| span().class("ml-auto").child(format!("#{number}"))),
+            close,
+        ));
+
+    let here = here.clone();
+    let shown = match picked {
+        None => whole(nav, &comment, &here, listed).into_any(),
+        Some(picked) => (move || {
+            if picked.get() == number {
+                return whole(nav, &comment, &here, listed).into_any();
+            }
+            folded(&comment).into_any()
+        })
+        .into_any(),
+    };
+
+    (head, proposed, shown, buttons)
+}
+
+/// All of `comment`: whether its text changed, what it is on, its body, its
+/// replies, and when it was resolved; `listed` when it is a card beside the
+/// file rather than a thread under its passage.
+fn whole(nav: Nav, comment: &Comment, here: &ReviewView, listed: bool) -> impl RenderHtml + use<> {
+    let outdated = outdated(nav, comment, here);
+    // A comment whose text changed shows that text in the diff of the change.
+    let on = on(comment, listed && comment.anchor.replaced.is_none());
     let body = (!comment.body.is_empty())
         .then(|| div().class("jp-body").inner_html(comment.body_html.clone()));
     let resolved = comment.resolved_at.map(|at| {
         p().class("mt-2 text-xs text-muted")
             .child(format!("Resolved {}.", text::time(at)))
     });
-    let buttons = act.map(|act| buttons(&comment, act));
+    let replies = comment
+        .replies
+        .iter()
+        .map(|sent| {
+            let change = change_link(nav, here, comment, sent);
+            reply(sent.clone(), false, change)
+        })
+        .collect::<Vec<_>>();
 
     (
-        header()
-            .class("mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted")
-            .child((
-                span()
-                    .class("text-sm font-semibold text-ink")
-                    .child(comment.author),
-                span().class(status_mark(status)).child(status.to_string()),
-                number.map(|number| span().class("ml-auto").child(format!("#{number}"))),
-                close,
-            )),
         outdated,
         on,
         body,
+        replies,
         comment
-            .replies
-            .into_iter()
-            .map(|sent| reply(sent, false))
-            .collect::<Vec<_>>(),
-        comment.draft_reply.map(|draft| reply(draft, true)),
+            .draft_reply
+            .clone()
+            .map(|draft| reply(draft, true, None)),
         resolved,
-        buttons,
+    )
+}
+
+/// A listed card's `comment` while it isn't picked: the opening of its body,
+/// two lines at most, and how many replies it holds, so several fit the column
+/// at once.
+fn folded(comment: &Comment) -> impl RenderHtml + use<> {
+    let opening = if comment.body.trim().is_empty() {
+        "Suggests a change.".to_owned()
+    } else {
+        text::opening(&comment.body, OPENING_CHARS)
+    };
+    let count = comment.replies.len() + usize::from(comment.draft_reply.is_some());
+
+    (
+        p().class("line-clamp-2 text-sm").child(opening),
+        (count > 0).then(|| {
+            p().class("mt-1 text-xs text-muted")
+                .child(text::replies(count))
+        }),
     )
 }
 
@@ -225,8 +293,9 @@ where
     div().class("mt-2.5 flex flex-wrap gap-1.5").child(buttons)
 }
 
-/// That the text `comment` is on changed since it was written, with a link to
-/// the latest version still holding it; `None` while the text stands.
+/// Render the outdated notice for `comment`, linking to the latest version in
+/// which its text resolved cleanly and showing the diff to the replacement text
+/// when available; returns `None` when the anchor is not outdated.
 fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
     if !comment.anchor.outdated {
         return None;
@@ -247,19 +316,43 @@ fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
         changes: None,
         ..here.clone()
     });
+    let seen = link(
+        nav,
+        to,
+        widget::LINK,
+        format!("last seen in version {}", last.version),
+    );
+    let replaced = comment.anchor.replaced.as_ref();
+    let when = replaced.map_or_else(|| "The text changed since".to_owned(), text::changed);
+    // Prefer the change range reported by the assistant's reply over the
+    // coarser diff successor lines.
+    let pointed = comment
+        .anchor
+        .path
+        .as_deref()
+        .and_then(|file| layout::reply_change(comment, file))
+        .map(|(_, text)| text);
+    let change = replaced
+        .zip(comment.excerpt.as_deref())
+        .map(|(replaced, excerpt)| {
+            let became = pointed.or(replaced.text.as_deref()).unwrap_or_default();
+            pre()
+                .class(format!("{DIFF} max-h-48 overflow-y-auto"))
+                .attr("aria-label", "What the text became")
+                .child(
+                    text::suggestion(excerpt, became)
+                        .into_iter()
+                        .map(|(kind, line)| line_view(kind, line))
+                        .collect::<Vec<_>>(),
+                )
+        });
 
     Some(
-        p().class("mb-1.5 text-xs text-muted")
-            .child((
-                "The text changed since; ",
-                link(
-                    nav,
-                    to,
-                    widget::LINK,
-                    format!("last seen in version {}", last.version),
-                ),
-                ".",
-            ))
+        (
+            p().class("mb-1.5 text-xs text-muted")
+                .child((when, "; ", seen, ".")),
+            change,
+        )
             .into_any(),
     )
 }
@@ -282,9 +375,33 @@ fn on(comment: &Comment, quoted: bool) -> Option<AnyView> {
     }
 }
 
-/// A reply under a comment; `draft` for the reviewer's reply the next pass
-/// sends.
-fn reply(reply: Reply, draft: bool) -> impl RenderHtml {
+/// Render a link to the file and version where `sent` (a reply to `comment`)
+/// made its change; returns `None` when the change is in `comment`'s own file,
+/// which renders the change inline ([`layout::changed_elsewhere`]).
+fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> Option<AnyView> {
+    let change = sent.change.as_ref()?;
+    let path = layout::changed_elsewhere(comment, change)?;
+    let placed = change.anchor.projected.as_ref();
+    let range = placed
+        .and_then(|placed| placed.range.as_deref())
+        .or(change.anchor.range.as_deref());
+    let to = Route::Review(ReviewView {
+        file: Some(path.to_owned()),
+        version: Some(placed.map_or(change.anchor.version, |placed| placed.version)),
+        changes: None,
+        ..here.clone()
+    });
+
+    Some(
+        p().class("mt-1 text-xs text-muted")
+            .child(link(nav, to, widget::LINK, text::change_at(path, range)))
+            .into_any(),
+    )
+}
+
+/// Render a reply under a comment with its optional cross-file `change` link;
+/// `draft` marks an unsent reviewer reply.
+fn reply(reply: Reply, draft: bool, change: Option<AnyView>) -> impl RenderHtml {
     let role = match reply.role {
         Role::Reviewer => "reviewer",
         Role::Assistant => "assistant",
@@ -306,8 +423,13 @@ fn reply(reply: Reply, draft: bool) -> impl RenderHtml {
                             .child(verdict.to_string())
                     }),
                     draft.then(|| span().class(status_mark(Status::Draft)).child("draft")),
+                    reply
+                        .proposal
+                        .as_ref()
+                        .map(|proposal| span().child(text::proposed(proposal, None))),
                 )),
             div().class("jp-body").inner_html(reply.body_html),
+            change,
         ))
 }
 

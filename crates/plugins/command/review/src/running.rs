@@ -1,12 +1,14 @@
-//! Background pass execution for `jp review serve`.
+//! Background pass and delegated review execution for `jp review serve`.
 //!
 //! [`Passes::start`] acquires the review's `.pass` lock, snapshots the working
 //! tree and records the pass, sends the `query` request to the host, and spawns
 //! a background task to await `query_complete` and record the post-turn
 //! snapshot and outcome while holding the `.pass` lock.
+//! [`Passes::delegate`] does the same for a delegated review, which records no
+//! snapshot after its turn.
 //!
-//! [`Passes::stop`] sends a `stop` interrupt for a running pass, when it is the
-//! one the request named.
+//! [`Passes::stop`] sends a `stop` interrupt for a running pass or delegated
+//! review, when it is the one the request named.
 //! On server shutdown, [`Passes::stop_all`] stops all active passes and rejects
 //! new submissions, and [`Passes::wait`] awaits completion of all in-flight
 //! pass tasks.
@@ -24,7 +26,7 @@ use jp_plugin::{
     log::{Level, Log, fields},
     message::{HostToPlugin, InterruptRequest, PluginToHost, QueryRequest},
 };
-use jp_review_api::Started;
+use jp_review_api::{DelegationStarted, Started};
 use tokio::{
     sync::oneshot,
     task::{self, JoinSet},
@@ -33,8 +35,9 @@ use tokio::{
 
 use crate::{
     api::{self, ApiError, Reply, Workspace},
+    delegate,
     id::ReviewId,
-    submit::{self, Ending, Request},
+    submit::{self, Ending, Request, Run},
     view,
 };
 
@@ -46,7 +49,8 @@ use crate::{
 const CREATED: Duration = Duration::from_secs(30);
 
 /// Why a pass is refused once the server is shutting down.
-const SHUTTING_DOWN: &str = "The server is shutting down, and starts no more passes.";
+const SHUTTING_DOWN: &str =
+    "The server is shutting down, and starts no more passes or delegated reviews.";
 
 /// The passes this server runs, by review.
 pub(crate) struct Passes {
@@ -65,10 +69,10 @@ struct Flights {
     stopping: bool,
 }
 
-/// A pass this server runs.
+/// A pass or delegated review this server runs.
 #[derive(Debug, Clone)]
 struct Flight {
-    number: u32,
+    run: Run,
 
     /// The conversation its turn runs in, once the host has named it.
     conversation: Option<String>,
@@ -77,19 +81,19 @@ struct Flight {
     stop: bool,
 }
 
-/// A pass recorded, its `.pass` lock held, and its query built.
+/// A run recorded, the review's `.pass` lock held, and its query built.
 struct Opened {
-    number: u32,
+    run: Run,
     conversation: Option<String>,
     query: QueryRequest,
     lock: File,
 }
 
-/// A pass whose turn the host was asked for, which a task waits on.
+/// A run whose turn the host was asked for, which a task waits on.
 struct Asked {
     workspace: Arc<Workspace>,
     id: ReviewId,
-    number: u32,
+    run: Run,
 
     /// The correlation id of the pass's `query`.
     query: String,
@@ -102,17 +106,16 @@ struct Asked {
     lock: File,
 }
 
-/// What asking to stop a review's pass found among the passes this server runs.
+/// What asking to stop a review's run found among the runs this server runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stop {
-    /// The pass with this number is asked to stop.
-    Stopping(u32),
+    /// This run is asked to stop.
+    Stopping(Run),
 
-    /// Pass `running` runs and the request named pass `asked`, so nothing was
-    /// stopped.
-    Other { running: u32, asked: u32 },
+    /// `running` runs and the request named `asked`, so nothing was stopped.
+    Other { running: Run, asked: Run },
 
-    /// This server runs no pass of the review.
+    /// This server runs no pass or delegated review of the review.
     None,
 }
 
@@ -125,13 +128,13 @@ impl Passes {
         }
     }
 
-    /// The number of the pass this server runs for the review `id`, if it runs
-    /// one.
-    pub(crate) fn running(&self, id: ReviewId) -> Option<u32> {
+    /// The pass or delegated review this server runs for the review `id`, if it
+    /// runs one.
+    pub(crate) fn running(&self, id: ReviewId) -> Option<Run> {
         lock(&self.flights)
             .running
             .get(&id)
-            .map(|flight| flight.number)
+            .map(|flight| flight.run)
     }
 
     /// Run the pass `request` asks for under `workspace`'s configuration:
@@ -147,19 +150,46 @@ impl Passes {
         workspace: Arc<Workspace>,
         request: Request,
     ) -> Result<Reply, ApiError> {
+        let id = request.id;
+        let opening = move |workspace: &Workspace, query| open(workspace, &request, query);
+
+        self.launch(workspace, id, opening).await
+    }
+
+    /// Run the delegated review `request` asks for on the review `id`, the way
+    /// [`Passes::start`] runs a pass.
+    pub(crate) async fn delegate(
+        self: &Arc<Self>,
+        workspace: Arc<Workspace>,
+        id: ReviewId,
+        request: delegate::Request,
+    ) -> Result<Reply, ApiError> {
+        let opening =
+            move |workspace: &Workspace, query| open_delegation(workspace, id, &request, query);
+
+        self.launch(workspace, id, opening).await
+    }
+
+    /// Record a run with `opening`, ask the host for its turn, and leave a task
+    /// waiting for the turn to end; returns once the turn has started.
+    async fn launch(
+        self: &Arc<Self>,
+        workspace: Arc<Workspace>,
+        id: ReviewId,
+        opening: impl FnOnce(&Workspace, String) -> Result<Opened, ApiError> + Send + 'static,
+    ) -> Result<Reply, ApiError> {
         if lock(&self.flights).stopping {
             return Err(shutting_down());
         }
 
-        let id = request.id;
         let query = self.client.next_id();
-        let opening = Arc::clone(&workspace);
-        let opened = blocking(move || open(&opening, &request, query)).await?;
-        let number = opened.number;
-        if !self.register(id, number, opened.conversation.clone()) {
-            // The server began shutting down while the pass was recorded.
+        let recording = Arc::clone(&workspace);
+        let opened = blocking(move || opening(&recording, query)).await?;
+        let run = opened.run;
+        if !self.register(id, run, opened.conversation.clone()) {
+            // The server began shutting down while the run was recorded.
             let ending = Ending::failed(SHUTTING_DOWN.to_owned());
-            self.land(&workspace, id, number, ending, opened.lock).await;
+            self.land(&workspace, id, run, ending, opened.lock).await;
             return Err(shutting_down());
         }
 
@@ -167,7 +197,7 @@ impl Passes {
             Ok((created, ended)) => Asked {
                 workspace: Arc::clone(&workspace),
                 id,
-                number,
+                run,
                 query: opened.query.id.clone().unwrap_or_default(),
                 created,
                 ended,
@@ -175,9 +205,10 @@ impl Passes {
             },
             Err(error) => {
                 let ending = Ending::lost(error.to_string());
-                self.land(&workspace, id, number, ending, opened.lock).await;
+                self.land(&workspace, id, run, ending, opened.lock).await;
                 return Err(ApiError::from(format!(
-                    "Pass {number} of {id} failed: {error}"
+                    "{} of {id} failed: {error}",
+                    run.name()
                 )));
             }
         };
@@ -186,27 +217,26 @@ impl Passes {
         if let Ok(Ok(Err(error))) = time::timeout(CREATED, starting).await {
             return Err(ApiError::new(
                 StatusCode::BAD_GATEWAY,
-                format!("Pass {number} of {id} failed: {error}"),
+                format!("{} of {id} failed: {error}", run.name()),
             ));
         }
 
-        started(&workspace, id, number).await
+        started(&workspace, id, run).await
     }
 
-    /// Ask the host to stop the turn of the pass this server runs for the
-    /// review `id`, when it is pass `asked`, or whichever it is when `asked` is
-    /// `None`.
+    /// Ask the host to stop the turn of the run this server runs for the review
+    /// `id`, when it is `asked`, or whichever it is when `asked` is `None`.
     ///
-    /// A pass whose conversation the host hasn't named yet is stopped as soon
-    /// as it is.
-    pub(crate) fn stop(&self, id: ReviewId, asked: Option<u32>) -> Result<Stop, ApiError> {
+    /// A run whose conversation the host hasn't named yet is stopped as soon as
+    /// it is.
+    pub(crate) fn stop(&self, id: ReviewId, asked: Option<Run>) -> Result<Stop, ApiError> {
         let mut flights = lock(&self.flights);
         let Some(flight) = flights.running.get_mut(&id) else {
             return Ok(Stop::None);
         };
-        if let Some(asked) = asked.filter(|asked| *asked != flight.number) {
+        if let Some(asked) = asked.filter(|asked| *asked != flight.run) {
             return Ok(Stop::Other {
-                running: flight.number,
+                running: flight.run,
                 asked,
             });
         }
@@ -216,7 +246,7 @@ impl Passes {
                 .map_err(|error| ApiError::from(error.to_string()))?;
         }
 
-        Ok(Stop::Stopping(flight.number))
+        Ok(Stop::Stopping(flight.run))
     }
 
     /// Stop every pass this server runs, and refuse new ones.
@@ -249,16 +279,16 @@ impl Passes {
         while tasks.join_next().await.is_some() {}
     }
 
-    /// Note pass `number` as running, unless the server is shutting down,
-    /// returning whether it was.
-    fn register(&self, id: ReviewId, number: u32, conversation: Option<String>) -> bool {
+    /// Note `run` as running, unless the server is shutting down, returning
+    /// whether it was.
+    fn register(&self, id: ReviewId, run: Run, conversation: Option<String>) -> bool {
         let mut flights = lock(&self.flights);
         if flights.stopping {
             return false;
         }
 
         flights.running.insert(id, Flight {
-            number,
+            run,
             conversation,
             stop: false,
         });
@@ -298,14 +328,14 @@ impl Passes {
         let Asked {
             workspace,
             id,
-            number,
+            run,
             query,
             created,
             ended,
             lock,
         } = asked;
 
-        let ending = match self.created(&workspace, id, number, &query, created).await {
+        let ending = match self.created(&workspace, id, run, &query, created).await {
             Ok(()) => {
                 drop(started.send(Ok(())));
                 ending(ended.wait(None).await)
@@ -316,16 +346,16 @@ impl Passes {
             }
         };
 
-        self.land(&workspace, id, number, ending, lock).await;
+        self.land(&workspace, id, run, ending, lock).await;
     }
 
-    /// Wait for the conversation the host creates for a pass that starts one,
-    /// and record it; the turn's ending when the host refused the pass instead.
+    /// Wait for the conversation the host creates for a run that starts one,
+    /// and record it; the turn's ending when the host refused the run instead.
     async fn created(
         &self,
         workspace: &Arc<Workspace>,
         id: ReviewId,
-        number: u32,
+        run: Run,
         query: &str,
         created: Option<Answer>,
     ) -> Result<(), Ending> {
@@ -346,7 +376,7 @@ impl Passes {
         let named = conversation.clone();
         let recorded = blocking(move || {
             Ok(recording.store.update(id, |review, _| {
-                review.passes.created(number, &named);
+                run.created(review, &named);
                 Ok::<_, String>(())
             })?)
         })
@@ -354,30 +384,29 @@ impl Passes {
         if let Err(error) = recorded {
             self.client.log_with(
                 Level::WARN,
-                "Failed to record the conversation of a pass; the assistant's replies from it are \
-                 refused.",
+                "Failed to record the conversation of a run; the tool calls from it are refused.",
                 fields([
                     ("review", id.to_string().into()),
-                    ("pass", number.into()),
+                    ("run", run.name().into()),
                     ("error", error.message.into()),
                 ]),
             );
         }
-        self.named(id, number, &conversation);
+        self.named(id, run, &conversation);
 
         Ok(())
     }
 
-    /// Note the conversation the turn of pass `number` runs in, and stop the
-    /// turn when that was asked for before it was known.
-    fn named(&self, id: ReviewId, number: u32, conversation: &str) {
+    /// Note the conversation the turn of `run` runs in, and stop the turn when
+    /// that was asked for before it was known.
+    fn named(&self, id: ReviewId, run: Run, conversation: &str) {
         let stop = {
             let mut flights = lock(&self.flights);
             let stopping = flights.stopping;
             let Some(flight) = flights
                 .running
                 .get_mut(&id)
-                .filter(|flight| flight.number == number)
+                .filter(|flight| flight.run == run)
             else {
                 return;
             };
@@ -405,36 +434,45 @@ impl Passes {
         }
     }
 
-    /// Snapshot the working tree, record the outcome of pass `number`, and
-    /// release its `.pass` lock.
+    /// Record the outcome of `run`, after snapshotting the working tree for a
+    /// pass, and release the review's `.pass` lock.
     async fn land(
         &self,
         workspace: &Arc<Workspace>,
         id: ReviewId,
-        number: u32,
+        run: Run,
         ending: Ending,
         held: File,
     ) {
         let outcome = ending.outcome;
         let recording = Arc::clone(workspace);
-        let recorded =
-            blocking(move || Ok(submit::finish(&recording.context(), id, number, ending)?)).await;
+        let recorded = blocking(move || {
+            let ctx = recording.context();
+            Ok(match run {
+                Run::Pass(number) => submit::finish(&ctx, id, number, ending),
+                Run::Delegation(number) => delegate::finish(&ctx, id, number, ending),
+            }?)
+        })
+        .await;
 
         // Release the `.pass` lock only after persisting the outcome so a
-        // subsequent pass cannot start before this pass's outcome is recorded.
+        // subsequent run cannot start before this one's outcome is recorded.
         lock(&self.flights).running.remove(&id);
         drop(held);
 
-        let mut logged = fields([("review", id.to_string().into()), ("pass", number.into())]);
+        let mut logged = fields([
+            ("review", id.to_string().into()),
+            ("run", run.name().into()),
+        ]);
         match recorded {
             Ok(_) => {
                 logged.insert("outcome".to_owned(), outcome.to_string().into());
-                self.client.log_with(Level::INFO, "A pass ended.", logged);
+                self.client.log_with(Level::INFO, "A run ended.", logged);
             }
             Err(error) => {
                 logged.insert("error".to_owned(), error.message.into());
                 self.client
-                    .log_with(Level::WARN, "Failed to record how a pass ended.", logged);
+                    .log_with(Level::WARN, "Failed to record how a run ended.", logged);
             }
         }
     }
@@ -452,20 +490,28 @@ fn shutting_down() -> ApiError {
     ApiError::new(StatusCode::SERVICE_UNAVAILABLE, SHUTTING_DOWN)
 }
 
-/// The pass `number` of the review `id`, as recorded.
-async fn started(workspace: &Arc<Workspace>, id: ReviewId, number: u32) -> Result<Reply, ApiError> {
+/// The run `run` of the review `id`, as recorded.
+async fn started(workspace: &Arc<Workspace>, id: ReviewId, run: Run) -> Result<Reply, ApiError> {
     let reading = Arc::clone(workspace);
     blocking(move || {
         let review = reading.store.peek(id)?;
-        let pass = review
-            .passes
-            .get(number)
-            .ok_or_else(|| ApiError::from(format!("{id} has no pass {number}.")))?;
-
-        Reply::new(StatusCode::ACCEPTED, &Started {
-            review: id.to_string(),
-            pass: view::pass(pass),
-        })
+        let missing = || ApiError::from(format!("{id} has no {}.", run.name().to_lowercase()));
+        match run {
+            Run::Pass(number) => {
+                let pass = review.passes.get(number).ok_or_else(missing)?;
+                Reply::new(StatusCode::ACCEPTED, &Started {
+                    review: id.to_string(),
+                    pass: view::pass(pass),
+                })
+            }
+            Run::Delegation(number) => {
+                let delegation = review.delegations.get(number).ok_or_else(missing)?;
+                Reply::new(StatusCode::ACCEPTED, &DelegationStarted {
+                    review: id.to_string(),
+                    delegation: view::delegation(delegation),
+                })
+            }
+        }
     })
     .await
 }
@@ -498,7 +544,7 @@ fn open(workspace: &Workspace, request: &Request, query: String) -> Result<Opene
     };
 
     Ok(Opened {
-        number,
+        run: Run::Pass(number),
         conversation: conversation.clone(),
         query: submit::query(
             &ctx,
@@ -508,6 +554,46 @@ fn open(workspace: &Workspace, request: &Request, query: String) -> Result<Opene
             query,
             content,
         ),
+        lock,
+    })
+}
+
+/// Take the review's `.pass` lock, record the delegated review `request` asks
+/// for on the review `id`, and build the query, carrying the correlation id
+/// `query`, that asks the host for its turn.
+///
+/// The profile is the configured one `request` names: a request naming
+/// configurations would run whatever any caller reaching the port asked for.
+fn open_delegation(
+    workspace: &Workspace,
+    id: ReviewId,
+    request: &delegate::Request,
+    query: String,
+) -> Result<Opened, ApiError> {
+    let ctx = workspace.context();
+    api::exists(&ctx.store, id)?;
+    let (name, profile) = ctx
+        .options
+        .profile(request.profile.as_deref())
+        .map_err(ApiError::invalid)?;
+    let lock = ctx
+        .store
+        .lock_pass(id)?
+        .ok_or_else(|| ApiError::conflict(submit::held(id)))?;
+    let (number, review) = delegate::start(&ctx, id, &name, request.message.clone())?;
+    let content = match delegate::message(&ctx, id, &review, number) {
+        Ok(content) => content,
+        Err(error) => {
+            delegate::finish(&ctx, id, number, Ending::failed(error.clone()))?;
+            return Err(error.into());
+        }
+    };
+    let query = delegate::query(&ctx, id, &review, number, profile, query, content);
+
+    Ok(Opened {
+        run: Run::Delegation(number),
+        conversation: (!query.new).then(|| query.conversation.clone()),
+        query,
         lock,
     })
 }

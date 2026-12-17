@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use schematic::{
     Schema, SchemaType,
-    schema::{ReferenceType, SchemaField, StructType, UnionType},
+    schema::{LiteralValue, ReferenceType, SchemaField, StructType, UnionType},
 };
 use serde_json::Value;
 
@@ -183,12 +183,16 @@ fn resolve<'a>(reference: &ReferenceType, enclosing: &Enclosing<'a>) -> Option<&
 /// A union of one type and null is an `Option`, and the value selects that type
 /// by being present at all, whatever shape it arrived in.
 ///
-/// A union with several real variants is separated by shape instead.
+/// An internally tagged enum, such as an MCP server's transport, is told apart
+/// by its tag: the table's `type` names the one variant whose tag field holds
+/// that literal.
+///
+/// Any other union with several real variants is separated by shape.
 /// A table written at `conversation.tools.<name>.enable` can only be the `{
 /// state, allow_toggle }` struct, never the bool or the legacy strings beside
 /// it.
-/// Ambiguity there yields `None` rather than a guess, so a union of two tables
-/// is left untouched.
+/// Ambiguity there yields `None` rather than a guess, so a union of two
+/// untagged tables is left untouched.
 ///
 /// A collection that can state its merge strategy is not chosen here; see
 /// [`StrategyPair`].
@@ -196,7 +200,34 @@ fn sole_matching_variant<'a>(union_type: &'a UnionType, value: &Value) -> Option
     let variants = || union_type.variants_types.iter().map(Box::as_ref);
 
     sole(variants().filter(|variant| !variant.is_null()))
+        .or_else(|| sole(variants().filter(|variant| names_its_tag(&variant.ty, value))))
         .or_else(|| sole(variants().filter(|variant| accepts(&variant.ty, value))))
+}
+
+/// Whether `ty` is a tagged struct whose tag `value` carries.
+///
+/// A struct is tagged when a field holds a string literal, which is how the
+/// schema describes the tag of an internally tagged enum's variant.
+/// `value` carries the tag when every such field of it holds that literal.
+fn names_its_tag(ty: &SchemaType, value: &Value) -> bool {
+    let (SchemaType::Struct(struct_type), Value::Object(obj)) = (ty, value) else {
+        return false;
+    };
+
+    let mut tags = struct_type
+        .fields
+        .iter()
+        .filter_map(|(name, field)| match &field.schema.ty {
+            SchemaType::Literal(literal) => match &literal.value {
+                LiteralValue::String(tag) => Some((name, tag)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .peekable();
+
+    tags.peek().is_some()
+        && tags.all(|(name, tag)| obj.get(name).and_then(Value::as_str) == Some(tag.as_str()))
 }
 
 /// The collection of a union that pairs a map or a list with the wrapper

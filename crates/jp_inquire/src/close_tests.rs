@@ -56,6 +56,23 @@ fn a_closer_does_not_cover_another_thread() {
 }
 
 #[test]
+fn a_prompt_may_open_until_a_close_is_requested() {
+    let closer = PromptCloser::new();
+
+    let (before, after) = closing_on(&closer, || {
+        let before = ensure_open();
+        closer.close();
+        (before, ensure_open())
+    });
+
+    assert!(before.is_ok(), "{before:?}");
+    assert!(
+        matches!(after, Err(InquireError::OperationInterrupted)),
+        "{after:?}"
+    );
+}
+
+#[test]
 fn a_watch_is_polled_from_any_thread() {
     let closer = PromptCloser::new();
     let watch = closing_on(&closer, CloseWatch::current);

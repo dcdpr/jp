@@ -15,6 +15,9 @@ Tickets and RFDs cannot be deleted here. Retiring one is a status change:
 `ticket_edit` with `status: done` for a ticket, `rfd_abandon` or
 `rfd_supersede` for an RFD.
 Removing the file itself is the user's call.
+
+Files under `.config/supply-chain/` cannot be deleted. The `cargo vet` audits
+and exemptions record what a maintainer has vetted by hand.
 """
 
 examples = """
@@ -42,6 +45,11 @@ delete = false
 
 [[conversation.tools.fs_delete_file.access.fs]]
 path = "docs/rfd"
+delete = false
+
+# Only a maintainer writes the `cargo vet` records, after vetting by hand.
+[[conversation.tools.fs_delete_file.access.fs]]
+path = ".config/supply-chain"
 delete = false
 
 [conversation.tools.fs_delete_file.parameters.path]

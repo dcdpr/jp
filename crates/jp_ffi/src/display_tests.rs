@@ -48,7 +48,7 @@ fn projects_a_chat_request_as_a_user_message() {
         ChatRequest {
             content: "What does this do?".to_owned(),
             schema: None,
-            author: Some("Jean".to_owned()),
+            author: Some("Bart".to_owned()),
         }
         .into(),
     ]);
@@ -57,7 +57,7 @@ fn projects_a_chat_request_as_a_user_message() {
         index: 0,
         events: vec![DisplayEvent::UserMessage {
             timestamp: "2024-09-01T10:00:00Z".to_owned(),
-            author: Some("Jean".to_owned()),
+            author: Some("Bart".to_owned()),
             text: "What does this do?".to_owned(),
         }],
     }]);

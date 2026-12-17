@@ -27,7 +27,7 @@ fn test_a_missing_or_broken_file_is_empty() {
 
 #[test]
 fn test_home_follows_xdg() {
-    let user = Some("/Users/jean".to_owned());
+    let user = Some("/Users/bartsimpson".to_owned());
     // A temporary directory is absolute on every platform; `/tmp/cache` has no
     // drive prefix, so Windows treats it as relative.
     let xdg = Utf8TempDir::new().unwrap();
@@ -39,11 +39,11 @@ fn test_home_follows_xdg() {
     // A relative `XDG_CACHE_HOME` is invalid and ignored.
     assert_eq!(
         home(Some("cache".to_owned()), user.clone()),
-        Some(Utf8PathBuf::from("/Users/jean/.cache"))
+        Some(Utf8PathBuf::from("/Users/bartsimpson/.cache"))
     );
     assert_eq!(
         home(None, user),
-        Some(Utf8PathBuf::from("/Users/jean/.cache"))
+        Some(Utf8PathBuf::from("/Users/bartsimpson/.cache"))
     );
     assert_eq!(home(None, None), None);
 }
@@ -52,12 +52,12 @@ fn test_home_follows_xdg() {
 fn test_path_names_the_file_after_the_repository_and_the_source() {
     assert_eq!(
         path(
-            Utf8Path::new("/Users/jean/.cache"),
-            Utf8Path::new("/Users/jean/Projects/Personal/jp.git/.bare"),
+            Utf8Path::new("/Users/bartsimpson/.cache"),
+            Utf8Path::new("/Users/bartsimpson/Projects/jp.git/.bare"),
             "github"
         ),
         Utf8PathBuf::from(
-            "/Users/jean/.cache/jp/dash/Users-jean-Projects-Personal-jp-git--bare.github.json"
+            "/Users/bartsimpson/.cache/jp/dash/Users-bartsimpson-Projects-jp-git--bare.github.json"
         )
     );
 }

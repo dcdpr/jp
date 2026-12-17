@@ -1,0 +1,84 @@
+# Disabled outside a review pass; enabled by `review.toml`.
+[conversation.tools.review_reply]
+source = "plugin.command.review.reply"
+enable = false
+summary = "Reply to a comment in a review with your verdict."
+description = """
+Reply to a comment in a review pass. Pass the comment ID as formatted in the
+pass prompt (`R-1h4k2m9#2`). Each reply is persisted immediately so the
+reviewer can read it while the turn continues.
+
+A reply to a reviewer comment requires a verdict:
+
+- `accept`: you agree and made the requested change.
+- `amend`: you agree with the issue and made a different change; explain what changed.
+- `decline`: you made no change; explain why.
+- `defer`: the issue is valid but out of scope; state where it is tracked.
+- `ask`: you need clarification before changing anything.
+
+Omit `verdict` when replying to a comment you opened yourself.
+
+When you modify a file for the comment, pass `lines` (in the current
+working-tree file after your edits) and narrow the range with `quote` to the
+text you wrote. The reviewer is shown that text in place of the original
+commented passage, so anchor the change itself rather than the surrounding
+paragraph or table. Pass `path` if the change is in a different tracked file
+than the comment's file.
+"""
+
+examples = """
+Accept a comment, after making the change:
+```json
+{"comment": "R-1h4k2m9#1", "verdict": "accept", "body": "Fixed: it binds to loopback."}
+```
+
+Accept a comment, saying where the change is:
+```json
+{"comment": "R-1h4k2m9#2", "verdict": "accept", "body": "Renamed it.", "lines": "14", "quote": "review store"}
+```
+
+Answer the reviewer's reply to a comment you opened:
+```json
+{"comment": "R-1h4k2m9#4", "body": "Then the heading stays as it is."}
+```
+"""
+
+# Replies to several comments in one call are stored one at a time, in the
+# order written.
+fan_out = { concurrency = 1 }
+
+[conversation.tools.review_reply.style]
+parameters = "function_call"
+inline_results = "full"
+results_file_link = "off"
+
+[conversation.tools.review_reply.parameters.comment]
+type = "string"
+required = true
+summary = "Target comment ID as formatted in the pass prompt (e.g. `R-1h4k2m9#2`)."
+
+[conversation.tools.review_reply.parameters.verdict]
+type = "string"
+required = false
+enum = ["accept", "amend", "decline", "defer", "ask"]
+summary = "Verdict on the reviewer's comment; omit when replying to a comment you opened."
+
+[conversation.tools.review_reply.parameters.body]
+type = "string"
+required = true
+summary = "Markdown reply body explaining what you changed or why not."
+
+[conversation.tools.review_reply.parameters.path]
+type = "string"
+required = false
+summary = "Tracked file containing the change; defaults to the comment's file when omitted."
+
+[conversation.tools.review_reply.parameters.lines]
+type = "string"
+required = false
+summary = "Line (`42`) or line range (`42-45`) of the change in the current working-tree file."
+
+[conversation.tools.review_reply.parameters.quote]
+type = "string"
+required = false
+summary = "Exact substring of the change occurring once in `lines` to narrow the range to columns."

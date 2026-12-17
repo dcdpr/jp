@@ -28,6 +28,7 @@ use crate::{
     partial::{ToPartial, partial_opt, partial_opt_config, partial_opts},
     providers::mcp::{ChecksumConfig, PartialChecksumConfig},
     types::{
+        duration::{DurationUnit, deserialize_secs, duration_input_shapes},
         json_value::JsonValue,
         map::{MergeableMap, map_to_partial_per_key},
     },
@@ -183,12 +184,14 @@ pub struct CommandPluginDefaultsConfig {
     /// `shutdown` request.
     ///
     /// Defaults to `5`.
+    /// Accepts a number of seconds or a duration such as `"1m"`.
     /// When the timeout expires, JP terminates the plugin and its process tree.
     /// Set to `0` to kill plugins immediately when shutdown is requested.
     ///
     /// Applies to every command plugin that does not set its own
     /// `plugins.command.<name>.shutdown_timeout_secs`.
-    #[setting(default = 5)]
+    #[setting(default = 5, schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub shutdown_timeout_secs: u16,
 }
 
@@ -198,7 +201,7 @@ impl AssignKeyValue for PartialCommandPluginDefaultsConfig {
             "" => kv.try_merge_object(self, unknown)?,
             "run" => self.run = kv.try_some_from_str()?,
             "shutdown_timeout_secs" => {
-                self.shutdown_timeout_secs = kv.try_some_number_or_from_str()?;
+                self.shutdown_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
             }
             _ => return missing_key(&kv, unknown),
         }
@@ -302,6 +305,7 @@ pub struct CommandPluginConfig {
     /// `shutdown` request.
     ///
     /// If unset, falls back to `plugins.command.'*'.shutdown_timeout_secs`.
+    /// Accepts a number of seconds or a duration such as `"90s"`.
     /// When the timeout expires, JP terminates the plugin and its process tree.
     /// Set to `0` to kill the plugin immediately when shutdown is requested.
     ///
@@ -312,6 +316,8 @@ pub struct CommandPluginConfig {
     /// [plugins.command.serve-chat]
     /// shutdown_timeout_secs = 90
     /// ```
+    #[setting(schema_union_with = duration_input_shapes)]
+    #[serde(deserialize_with = "deserialize_secs")]
     pub shutdown_timeout_secs: Option<u16>,
 
     /// Opaque options passed to the plugin in the `init` message.
@@ -334,7 +340,7 @@ impl AssignKeyValue for PartialCommandPluginConfig {
             "" => kv.try_merge_object(self, unknown)?,
             "run" => self.run = kv.try_some_from_str()?,
             "shutdown_timeout_secs" => {
-                self.shutdown_timeout_secs = kv.try_some_number_or_from_str()?;
+                self.shutdown_timeout_secs = kv.try_some_duration(DurationUnit::Seconds)?;
             }
             _ if kv.p("checksum") => self.checksum.assign(kv, unknown)?,
             _ if kv.p("options") => kv.assign_to_mergeable_entry(&mut self.options, unknown)?,

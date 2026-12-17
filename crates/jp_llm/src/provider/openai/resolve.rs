@@ -34,7 +34,11 @@ use tracing::{debug, warn};
 use crate::{
     credential::Credential,
     error::{StreamError, StreamErrorKind},
-    provider::{api_key_chain, notices::SeenNotices, openai::oauth},
+    provider::{
+        api_key_chain,
+        notices::{Condition, SeenNotices, Skip, SkipNotice, Switch},
+        openai::oauth,
+    },
 };
 
 /// Errors from walking the credential chain.
@@ -207,13 +211,16 @@ pub(super) struct Attempt {
     pub generation: Option<u64>,
 
     /// User-facing notices for skipped entries, surfaced as chrome.
-    pub notices: Vec<String>,
+    pub notices: Vec<SkipNotice>,
 
-    /// The notice announcing that a failed request moved onto this credential.
+    /// Notices announcing that failed requests moved onto this credential,
+    /// oldest first.
     ///
-    /// Kept apart from `notices` because a switch is a new event each time it
-    /// happens, while a skip restates the same standing condition.
-    pub switch: Option<String>,
+    /// Stored separately from `notices` because each switch is a distinct
+    /// event, whereas a skip restates a standing condition.
+    /// Advancing preserves any unconsumed switches, so a request that fails
+    /// over multiple credentials before sending reports every switch.
+    pub switches: Vec<Switch>,
 
     /// Chain entries this request has already tried and had fail.
     ///
@@ -237,7 +244,7 @@ impl Attempt {
             selected: None,
             generation: None,
             notices: vec![],
-            switch: None,
+            switches: vec![],
             tried: HashSet::new(),
         }
     }
@@ -249,16 +256,9 @@ impl Attempt {
 
     /// Drain and return the notices to surface for this attempt.
     ///
-    /// Skip notices already present in `seen` are filtered out; the switch
-    /// notice is always retained.
+    /// See [`SeenNotices::report`] for which skips are shown.
     pub(super) fn take_notices(&mut self, seen: &SeenNotices) -> Vec<String> {
-        let mut notices: Vec<String> = mem::take(&mut self.notices)
-            .into_iter()
-            .filter(|notice| seen.first(notice))
-            .collect();
-
-        notices.extend(self.switch.take());
-        notices
+        seen.report(mem::take(&mut self.notices), mem::take(&mut self.switches))
     }
 }
 
@@ -312,8 +312,12 @@ async fn resolve_skipping(
     // cycle; the bound still ends the loop if a profile never settles.
     for _ in 0..=config.auth.len() {
         let snapshot = store.map(CredentialStore::load).transpose()?;
-        let (landing, selected, generation, notices) =
+        let (landing, selected, generation, skips) =
             walk_chain(config, snapshot.as_ref(), model, now, &tried)?;
+        let notices: Vec<SkipNotice> = skips
+            .into_iter()
+            .map(|skip| skip.into_notice(&selected, now))
+            .collect();
 
         let (profile, refresh_token) = match landing {
             Landing::Ready(credential, attribution) => {
@@ -331,7 +335,7 @@ async fn resolve_skipping(
                     selected: Some(selected),
                     generation,
                     notices,
-                    switch: None,
+                    switches: vec![],
                     tried,
                 });
             }
@@ -400,7 +404,9 @@ pub(super) async fn advance(
             }
         };
 
-    attempt.switch = Some(switch_notice(error, selected, attempt.selected.as_ref()));
+    let text = switch_notice(error, selected, attempt.selected.as_ref());
+    attempt.switches = spent.switches.clone();
+    attempt.switches.push(Switch::new(text, selected, error));
 
     Some(attempt)
 }
@@ -690,8 +696,8 @@ fn walk_chain(
     model: &str,
     now: DateTime<Utc>,
     tried: &HashSet<AuthEntry>,
-) -> Result<(Landing, AuthEntry, Option<u64>, Vec<String>), ResolveError> {
-    let mut notices = vec![];
+) -> Result<(Landing, AuthEntry, Option<u64>, Vec<Skip>), ResolveError> {
+    let mut skips = vec![];
     let mut reasons = vec![];
 
     for entry in &config.auth {
@@ -708,11 +714,7 @@ fn walk_chain(
         match entry {
             AuthEntry::ApiKey(name) => {
                 if tried.contains(entry) {
-                    skip(
-                        &mut notices,
-                        &mut reasons,
-                        format!("{entry}: already tried for this request"),
-                    );
+                    skip_tried(&mut reasons, entry);
                     continue;
                 }
 
@@ -729,7 +731,7 @@ fn walk_chain(
                         Landing::Ready(Credential::ApiKey(key), Attribution::default()),
                         entry.clone(),
                         None,
-                        notices,
+                        skips,
                     ));
                 }
 
@@ -741,9 +743,13 @@ fn walk_chain(
                 }
 
                 skip(
-                    &mut notices,
+                    &mut skips,
                     &mut reasons,
-                    format!("{entry}: environment variable {variable} is not set"),
+                    Skip::new(
+                        entry,
+                        Condition::KeyUnset,
+                        format!("{entry}: environment variable {variable} is not set"),
+                    ),
                 );
             }
 
@@ -758,11 +764,7 @@ fn walk_chain(
                 // Both spellings are checked: the chain may hold the bare entry
                 // while the tried set holds the profile it resolved to.
                 if tried.contains(entry) || tried.contains(&selected) {
-                    skip(
-                        &mut notices,
-                        &mut reasons,
-                        format!("{selected}: already tried for this request"),
-                    );
+                    skip_tried(&mut reasons, &selected);
                     continue;
                 }
 
@@ -770,10 +772,15 @@ fn walk_chain(
                 // same subscription serves the next request for another model.
                 if super::is_api_only(model) {
                     skip(
-                        &mut notices,
+                        &mut skips,
                         &mut reasons,
-                        format!(
-                            "{selected} does not serve {model}; only an `api_key` entry reaches it"
+                        Skip::new(
+                            &selected,
+                            Condition::ModelNotServed,
+                            format!(
+                                "{selected} does not serve {model}; only an `api_key` entry \
+                                 reaches it"
+                            ),
                         ),
                     );
                     continue;
@@ -781,11 +788,15 @@ fn walk_chain(
 
                 if stored.needs_relogin {
                     skip(
-                        &mut notices,
+                        &mut skips,
                         &mut reasons,
-                        format!(
-                            "{selected} needs re-login; run `jp provider llm auth login openai \
-                             --name {profile}`"
+                        Skip::new(
+                            &selected,
+                            Condition::Relogin,
+                            format!(
+                                "{selected} needs re-login; run `jp provider llm auth login \
+                                 openai --name {profile}`"
+                            ),
                         ),
                     );
                     continue;
@@ -793,9 +804,13 @@ fn walk_chain(
 
                 if let Some((scope, until)) = stored.active_cooldown(model, now) {
                     skip(
-                        &mut notices,
+                        &mut skips,
                         &mut reasons,
-                        format!("{selected} cooling down until {until} ({scope})"),
+                        Skip::cooldown(
+                            &selected,
+                            until,
+                            format!("{selected} cooling down until {until} ({scope})"),
+                        ),
                     );
                     continue;
                 }
@@ -814,7 +829,7 @@ fn walk_chain(
                             ),
                             selected,
                             Some(generation),
-                            notices,
+                            skips,
                         ));
                     }
                     CredentialSecret::Oauth {
@@ -832,7 +847,7 @@ fn walk_chain(
                                 },
                                 selected,
                                 Some(generation),
-                                notices,
+                                skips,
                             ));
                         }
 
@@ -843,7 +858,7 @@ fn walk_chain(
                             ),
                             selected,
                             Some(generation),
-                            notices,
+                            skips,
                         ));
                     }
                 }
@@ -899,10 +914,22 @@ fn attribution(stored: &StoredCredential, token: &str) -> Attribution {
     }
 }
 
-/// Record a skipped entry as both a chrome notice and an exhaustion reason.
-fn skip(notices: &mut Vec<String>, reasons: &mut Vec<String>, reason: String) {
+/// Record a skipped entry as both a chrome notice and a chain-exhaustion
+/// reason.
+fn skip(skips: &mut Vec<Skip>, reasons: &mut Vec<String>, skip: Skip) {
+    debug!("Skipping credential chain entry: {}", skip.reason);
+    reasons.push(skip.reason.clone());
+    skips.push(skip);
+}
+
+/// Record an entry already tried by this request as a chain-exhaustion reason
+/// only.
+///
+/// No chrome notice is emitted because the switch notice already informed the
+/// user.
+fn skip_tried(reasons: &mut Vec<String>, entry: &AuthEntry) {
+    let reason = format!("{entry}: already tried for this request");
     debug!("Skipping credential chain entry: {reason}");
-    notices.push(format!("skipping {reason}"));
     reasons.push(reason);
 }
 
