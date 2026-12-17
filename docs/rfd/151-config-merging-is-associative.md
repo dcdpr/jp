@@ -1,4 +1,4 @@
-# RFD 150: Config Merging Is Associative
+# RFD 151: Config Merging Is Associative
 
 - **Status**: Discussion
 - **Category**: Decision

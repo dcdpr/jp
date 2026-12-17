@@ -4,7 +4,7 @@
 - **Authors**: jp
 - **Date**: 2026-12-16
 - **Label**: package=jp_config
-- **Label**: tracking-rfd=150
+- **Label**: tracking-rfd=151
 - **Label**: type=tracking
 
 Merging two config partials must give the same result as applying them one after
@@ -14,7 +14,7 @@ the other:
 merge(a, merge(b, c)) == merge(merge(a, b), c)
 ```
 
-RFD 150 ("Config Merging Is Associative") records this as the rule for every
+RFD 151 ("Config Merging Is Associative") records this as the rule for every
 path that merges partials: config files, `extends` trees, `--cfg`, key-value
 assignments, conversation config deltas, and the contents of `JsonValue` fields.
 Today's code breaks it in several places; the children below each fix one.
