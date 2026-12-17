@@ -7,7 +7,10 @@ use jp_config::{
         ProviderId,
     },
     plugins::command::{CommandPluginConfig, PartialCommandPluginConfig, RunPolicy},
-    types::map::MergeableMap,
+    types::{
+        map::MergeableMap,
+        vec::{MergeableVec, MergedVec, MergedVecStrategy},
+    },
 };
 use serde_json::{Map, Value};
 
@@ -77,21 +80,27 @@ fn server_arguments_partial(arguments: &[&str]) -> jp_config::PartialAppConfig {
     )
 }
 
-/// The same, with the list asking to replace rather than extend.
 fn replacing_server_arguments_partial(arguments: &[&str]) -> jp_config::PartialAppConfig {
-    use jp_config::types::vec::{MergeableVec, MergedVec, MergedVecStrategy};
+    server_arguments_partial_with(arguments, MergedVecStrategy::Replace)
+}
 
+fn appending_server_arguments_partial(arguments: &[&str]) -> jp_config::PartialAppConfig {
+    server_arguments_partial_with(arguments, MergedVecStrategy::Append)
+}
+
+fn server_arguments_partial_with(
+    arguments: &[&str],
+    strategy: MergedVecStrategy,
+) -> jp_config::PartialAppConfig {
     arguments_partial(MergeableVec::Merged(MergedVec {
         value: arguments.iter().map(|a| (*a).to_owned()).collect(),
-        strategy: Some(MergedVecStrategy::Replace),
+        strategy: Some(strategy),
         dedup: None,
         discard_when_merged: false,
     }))
 }
 
-fn arguments_partial(
-    arguments: impl Into<jp_config::types::vec::MergeableVec<String>>,
-) -> jp_config::PartialAppConfig {
+fn arguments_partial(arguments: impl Into<MergeableVec<String>>) -> jp_config::PartialAppConfig {
     use jp_config::providers::mcp::{PartialMcpProviderConfig, PartialStdioConfig};
 
     let mut partial = jp_config::PartialAppConfig::empty();
@@ -116,17 +125,17 @@ fn resolved_arguments(stream: &ConversationStream) -> Vec<String> {
     stdio.arguments.clone()
 }
 
-/// Clearing a field lets the delta's value land whole.
+/// Unsetting a field clears it before the delta merges.
 ///
-/// `arguments` merges by appending, so the delta's list would otherwise be
-/// added to the one already there.
+/// Because this delta specifies `append`, without the unset it would append to
+/// the existing list instead of replacing it.
 #[test]
 fn an_unset_clears_a_field_before_the_delta_merges() {
     let mut stream = stream_with_server(&["serve", "--verbose"]);
 
     stream.add_config_delta(ApplyDelta::with_unsets(
         delta_timestamp(),
-        server_arguments_partial(&["serve"]),
+        appending_server_arguments_partial(&["serve"]),
         vec!["providers.mcp.bookworm.arguments".to_owned()],
     ));
 
@@ -151,22 +160,18 @@ fn a_replacing_list_needs_no_unset() {
     assert_eq!(resolved_arguments(&stream), ["serve"]);
 }
 
-/// Left to append, the same values grow the list rather than shortening it.
+/// Without an unset, an appending delta extends the existing list instead of
+/// shortening it.
 ///
-/// `arguments` merges through `ordered_vec_with_strategy`, which keeps
-/// duplicates: repetition is meaningful on a command line.
-/// A delta naming the one argument to keep therefore lands next to the one it
-/// meant to drop — the same result the identical value in a config file
-/// produces.
-/// Shortening the list needs the delta to say `replace`, as
-/// `a_replacing_list_needs_no_unset` covers.
+/// Because appended arguments preserve duplicates, a delta containing only
+/// `["serve"]` appends `"serve"` to `["serve", "--verbose"]`.
 #[test]
-fn without_an_unset_a_dropped_argument_appends_instead() {
+fn without_an_unset_an_appending_delta_grows_the_list() {
     let mut stream = stream_with_server(&["serve", "--verbose"]);
 
     stream.add_config_delta(ApplyDelta::new(
         delta_timestamp(),
-        server_arguments_partial(&["serve"]),
+        appending_server_arguments_partial(&["serve"]),
     ));
 
     assert_eq!(resolved_arguments(&stream), ["serve", "--verbose", "serve"]);
@@ -175,6 +180,18 @@ fn without_an_unset_a_dropped_argument_appends_instead() {
         1,
         "the delta is recorded rather than silently dropped"
     );
+}
+
+#[test]
+fn a_plain_argument_list_in_a_delta_replaces_the_list() {
+    let mut stream = stream_with_server(&["serve", "--verbose"]);
+
+    stream.add_config_delta(ApplyDelta::new(
+        delta_timestamp(),
+        server_arguments_partial(&["serve"]),
+    ));
+
+    assert_eq!(resolved_arguments(&stream), ["serve"]);
 }
 
 /// A delta with no values and no clears changes nothing, so it is not recorded.
@@ -544,7 +561,11 @@ fn a_stored_delta_holds_only_the_fields_that_changed() {
                     "tools": {
                         "bash": {
                             "access": {
-                                "fs": [{ "path": "docs", "read": true }]
+                                "fs": {
+                                    "value": [{ "path": "docs", "read": true }],
+                                    "strategy": "append",
+                                    "discard_when_merged": false
+                                }
                             }
                         }
                     }

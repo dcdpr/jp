@@ -13,12 +13,12 @@ use crate::{
 #[path = "law_tests.rs"]
 mod law_tests;
 
-/// A server entry with `arguments` set and every other field unset.
-fn server(arguments: &[&str]) -> PartialMcpProviderConfig {
+/// A stdio server entry with `variables` set.
+fn server(variables: &[&str]) -> PartialMcpProviderConfig {
     PartialMcpProviderConfig::Stdio(PartialStdioConfig {
         command: Some("serve".into()),
-        arguments: Some(
-            arguments
+        variables: Some(
+            variables
                 .iter()
                 .map(|a| (*a).to_owned())
                 .collect::<Vec<_>>()
@@ -29,9 +29,9 @@ fn server(arguments: &[&str]) -> PartialMcpProviderConfig {
 }
 
 /// A one-server map, keyed as `kagi`.
-fn map(arguments: &[&str]) -> MergeableMap<PartialMcpProviderConfig> {
+fn map(variables: &[&str]) -> MergeableMap<PartialMcpProviderConfig> {
     let mut map = IndexMap::new();
-    map.insert("kagi".to_owned(), server(arguments));
+    map.insert("kagi".to_owned(), server(variables));
     map.into()
 }
 
@@ -103,17 +103,22 @@ fn map_delta_diffs_a_surviving_entry() {
     assert_eq!(delta.len(), 1);
 }
 
-/// The `arguments` of a server entry, for asserting on a computed delta.
-fn arguments(entry: &PartialMcpProviderConfig) -> Option<&Vec<String>> {
+/// The `variables` of a server entry, for asserting on a computed delta.
+fn variables(entry: &PartialMcpProviderConfig) -> Option<&Vec<String>> {
     let PartialMcpProviderConfig::Stdio(config) = entry else {
         return None;
     };
-    config.arguments.as_deref()
+    config.variables.as_deref()
 }
 
 /// A list the fold appends, holding `values`.
 fn appended(values: &[&str]) -> MergeableVec<String> {
-    values.iter().map(|v| (*v).to_owned()).collect()
+    MergeableVec::Merged(MergedVec {
+        value: values.iter().map(|v| (*v).to_owned()).collect(),
+        strategy: Some(MergedVecStrategy::Append),
+        dedup: None,
+        discard_when_merged: false,
+    })
 }
 
 /// A list the fold replaces, holding `values`.
@@ -180,18 +185,18 @@ fn reordered_vec_replaces_the_list() {
 }
 
 /// A one-server config, keyed as `kagi`.
-fn config_with_server(arguments: &[&str]) -> crate::PartialAppConfig {
+fn config_with_server(variables: &[&str]) -> crate::PartialAppConfig {
     let mut partial = crate::PartialAppConfig::empty();
     partial
         .providers
         .mcp
-        .insert("kagi".to_owned(), server(arguments));
+        .insert("kagi".to_owned(), server(variables));
     partial
 }
 
 /// A change appending can reach reports no path, and the delta is the tail.
 #[test]
-fn an_appended_argument_reports_no_path() {
+fn an_appended_variable_reports_no_path() {
     let prev = config_with_server(&["--a"]);
     let next = config_with_server(&["--a", "--b"]);
 
@@ -200,7 +205,7 @@ fn an_appended_argument_reports_no_path() {
 
     assert_eq!(unsets, [] as [String; 0]);
     assert_eq!(
-        arguments(&delta.providers.mcp["kagi"]),
+        variables(&delta.providers.mcp["kagi"]),
         Some(&vec!["--b".to_owned()])
     );
 }
@@ -210,7 +215,7 @@ fn an_appended_argument_reports_no_path() {
 /// No path is reported: the field states the strategy itself, so the fold has
 /// nothing to clear first.
 #[test]
-fn a_dropped_argument_is_recorded_as_a_replacement() {
+fn a_dropped_variable_is_recorded_as_a_replacement() {
     let prev = config_with_server(&["--a", "--b"]);
     let next = config_with_server(&["--a"]);
 
@@ -219,14 +224,14 @@ fn a_dropped_argument_is_recorded_as_a_replacement() {
 
     assert!(unsets.is_empty(), "nothing to clear: {unsets:?}");
     assert_eq!(
-        arguments(&delta.providers.mcp["kagi"]),
+        variables(&delta.providers.mcp["kagi"]),
         Some(&vec!["--a".to_owned()])
     );
 }
 
 /// Reordering is not an extension either, so it replaces too.
 #[test]
-fn a_reordered_argument_list_is_recorded_as_a_replacement() {
+fn a_reordered_variable_list_is_recorded_as_a_replacement() {
     let prev = config_with_server(&["--a", "--b"]);
     let next = config_with_server(&["--b", "--a"]);
 
@@ -235,7 +240,7 @@ fn a_reordered_argument_list_is_recorded_as_a_replacement() {
 
     assert!(unsets.is_empty(), "nothing to clear: {unsets:?}");
     assert_eq!(
-        arguments(&delta.providers.mcp["kagi"]),
+        variables(&delta.providers.mcp["kagi"]),
         Some(&vec!["--b".to_owned(), "--a".to_owned()])
     );
 }
@@ -344,15 +349,13 @@ fn map_delta_keeps_the_changed_fields_of_an_entry() {
     let delta = delta_mergeable_map(&prev, next);
 
     assert_eq!(delta.len(), 1);
-    assert_eq!(arguments(&delta["kagi"]), Some(&vec!["--b".to_owned()]));
+    assert_eq!(variables(&delta["kagi"]), Some(&vec!["--b".to_owned()]));
 }
 
-/// An entry whose delta carries nothing is left out entirely.
+/// An entry with an empty delta is omitted from the resulting map.
 ///
-/// Keeping it would hand the caller a map with one entry holding nothing, which
-/// reads as a change to every emptiness check upstream.
-/// A stdio entry no longer reaches that state through its `arguments`, which
-/// can now say `replace`, so the case is built directly.
+/// Keeping an empty entry would produce a non-empty map that reads as a change
+/// to upstream emptiness checks.
 #[test]
 fn map_delta_drops_an_entry_whose_delta_is_empty() {
     let entry = |command: &str| -> MergeableMap<PartialMcpProviderConfig> {
