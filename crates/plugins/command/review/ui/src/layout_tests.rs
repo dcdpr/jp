@@ -383,6 +383,26 @@ fn a_reply_is_written_under_the_thread_it_joins() {
     );
 }
 
+/// Picking another comment while a reply is written leaves the reply's thread
+/// where it is, so the comment picked has no thread in the file's text.
+#[test]
+fn a_reply_keeps_its_thread_when_another_comment_is_picked() {
+    let comments = [
+        numbered(1, comment(Some("a.md"), Some("2"), Some([10, 20]))),
+        numbered(4, comment(Some("a.md"), Some("5"), Some([30, 40]))),
+    ];
+    let reply = Kind::Reply { number: 4 };
+
+    assert_eq!(
+        inline(Some(&reply), Some(1), &comments, "a.md", [2, 2]),
+        Some(Inline::Thread {
+            number: 4,
+            bytes: [30, 40],
+            replying: true,
+        })
+    );
+}
+
 /// A comment on the whole file, and one on text that changed since, have no
 /// passage to sit under.
 #[test]

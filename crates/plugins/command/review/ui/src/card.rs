@@ -160,12 +160,21 @@ where
         let rows = links
             .into_iter()
             .map(|(href, follow)| {
+                // The address beside the button is no part of its name, which
+                // a screen reader announces alone when moving between buttons.
+                let follow = button()
+                    .attr("type", "button")
+                    .class(widget::small_button_class(Tone::Plain))
+                    .attr("aria-label", format!("Follow link to {href}"))
+                    .on(ev::click, move |_| follow())
+                    .child("Follow link");
+
                 div().class("flex items-center gap-2").child((
                     span()
                         .class("min-w-0 flex-1 truncate font-mono")
                         .attr("title", href.clone())
                         .child(href),
-                    widget::small_action(Tone::Plain, "Follow link", follow),
+                    follow,
                 ))
             })
             .collect::<Vec<_>>();

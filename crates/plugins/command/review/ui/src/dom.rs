@@ -181,6 +181,13 @@ pub(crate) fn fragment() -> Option<String> {
 /// Make `anchor` the fragment of the page's address, which scrolls the page to
 /// the heading with that anchor, and lets the browser's back button return.
 pub(crate) fn go_to_heading(anchor: &str) {
+    // Setting the fragment the address already ends in doesn't scroll.
+    if fragment().as_deref() == Some(anchor) {
+        if let Some(heading) = document().get_element_by_id(anchor) {
+            heading.scroll_into_view();
+        }
+        return;
+    }
     // A browser refusing the address leaves the page where it was.
     drop(window().location().set_hash(anchor));
 }

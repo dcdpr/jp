@@ -51,6 +51,32 @@ pub(super) fn inline(page: Page) -> Memo<Option<Inline>> {
     })
 }
 
+/// Whether picking the comment numbered `number` shows its thread in the file's
+/// text, as [`inline`] decides, rather than leaving the composer there.
+pub(super) fn shows(page: Page, number: u32) -> bool {
+    let Some(file) = page.shown.get_untracked() else {
+        return false;
+    };
+    let Some(shown) = page
+        .file
+        .with_untracked(|file| Some(file.as_ref()?.as_ref().ok()?.version))
+    else {
+        return false;
+    };
+    let placed = page.compose().draft.with_untracked(|draft| {
+        page.review.with_untracked(|review| {
+            let review = review.as_ref()?;
+            let kind = draft.as_ref().map(|draft| &draft.kind);
+            layout::inline(kind, Some(number), &review.comments, &file, [
+                shown,
+                review.version,
+            ])
+        })
+    });
+
+    matches!(placed, Some(Inline::Thread { number: thread, .. }) if thread == number)
+}
+
 /// The element that sits in the file's text, holding what `inline` says: the
 /// thread, and the composer under it or in its place, while `site` says the
 /// composer is drawn in the file.
