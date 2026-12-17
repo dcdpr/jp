@@ -11,7 +11,8 @@ Every checkout of a workspace shares a single review store, and a review does
 not record which checkout created it.
 Running a pass from another checkout snapshots that checkout's working tree as
 the review's next version and edits the files in that checkout.
-Identified by reading the code; not yet reproduced.
+Identified by reading the code, and reproduced through `review_start`
+(T-1sndsgh#1).
 
 ## What happens
 
@@ -83,7 +84,47 @@ refusal becomes routing.
 - [ ] Adopt a review whose checkout is gone on its next pass
 - [ ] Say on `GET /api/reviews/{id}` when a review belongs to another checkout,
       and disable Send and the snapshot notice for it in the browser UI
+- [ ] Write the server's canonical root into the store beside its address
+- [ ] Have `where_to_read` (`review_start`) compare that root with its own, and
+      name both checkouts when they differ (T-1sndsgh#1)
 - [ ] Describe the record and the check in [RFD 136]'s Store section
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-17T09:56:32Z
+
+Reproduced on 2026-12-17, by a different route than the six calls above.
+
+1. `jp review serve` was running in one worktree (`jp-review-improvements`).
+2. From another worktree (`fast-output2`), `review_start` created R-0cvn323 for
+   `docs/rfd/153-production-code-does-not-panic.md`, a file untracked and
+   present only in `fast-output2`.
+   It recorded version 2 from `fast-output2`, and its reply gave the reviewer
+   the running server's URL.
+3. Opening the review in the browser recorded version 3 through the server,
+   which read the path from `jp-review-improvements`, found nothing, and
+   recorded the file as absent.
+   Version 2 stayed the only version with content, and later edits to the file
+   in `fast-output2` never reached the review.
+
+This adds a seventh call to the table: `where_to_read` in `src/tool.rs`, used by
+`review_start`.
+It reads only the server's address from the store, so it points the reviewer at
+whichever server holds the store's lock, whatever checkout that server serves.
+With the proposal's check in place, that server would refuse to record or run
+passes for the review, but the reviewer would still be sent to it.
+
+Added to the proposal, and to the checklist above:
+
+- `jp review serve` writes its canonical root into the store beside the
+  address it already writes.
+- `where_to_read` compares that root with the root the tool runs in, and when
+  they differ names both checkouts and says to run `jp review serve` in the
+  review's checkout, after stopping the other server, since one server runs per
+  workspace.
 
 [RFD 114]: ../rfd/114-plugin-workspace-scope-and-addressing.md
 [RFD 136]: ../rfd/136-review-engine-for-workspace-files.md
