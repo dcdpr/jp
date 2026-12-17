@@ -24,13 +24,11 @@ failing.
 
 These cases fail today (merged in order vs. `b` and `c` first):
 
-| Field                     | `a`, `b`, `c`                                 | In order           | `b`, `c` first                 |
-| ------------------------- | --------------------------------------------- | ------------------ | ------------------------------ |
-| `mcp.*.arguments`         | `[-c, script]`, `[mcp]`, append `[--verbose]` | `[mcp, --verbose]` | `[-c, script, mcp, --verbose]` |
-| `mcp.*.variables`         | `{[X], dedup=true}`, `[Y]`, `[X]`             | `[X, Y]`           | `[X, Y, X]`                    |
-| `editor.envs`             | `{[A], dedup=false}`, `[X]`, `[X]`            | `[A, X, X]`        | `[A, X]`                       |
-| `assistant.system_prompt` | `"A"`, `"B"`, append `"C"`                    | `"B\n\nC"`         | `"A\n\nB\n\nC"`                |
-| `providers.mcp`           | `{a}`, replace `{b}`, `{c}`                   | `[b, c]`           | `[a, b, c]`                    |
-| `template.values` array   | `[1]`, append `[2]`, append `[3]`             | `[1, 2, 3]`        | `[3]`                          |
-
-The `arguments` row assumes PR #1464's replace default.
+| Field                     | `a`, `b`, `c`                                                  | In order                                | `b`, `c` first                          |
+| ------------------------- | -------------------------------------------------------------- | --------------------------------------- | --------------------------------------- |
+| `mcp.*.arguments`         | `[mcp]`, prepend `[--config, work.toml]`, append `[--verbose]` | `[--config, work.toml, mcp, --verbose]` | `[mcp, --config, work.toml, --verbose]` |
+| `mcp.*.variables`         | `{[X], dedup=true}`, `[Y]`, `[X]`                              | `[X, Y]`                                | `[X, Y, X]`                             |
+| `editor.envs`             | `{[A], dedup=false}`, `[X]`, `[X]`                             | `[A, X, X]`                             | `[A, X]`                                |
+| `assistant.system_prompt` | `"A"`, `"B"`, append `"C"`                                     | `"B\n\nC"`                              | `"A\n\nB\n\nC"`                         |
+| `providers.mcp`           | `{a}`, replace `{b}`, `{c}`                                    | `[b, c]`                                | `[a, b, c]`                             |
+| `template.values` array   | `[1]`, append `[2]`, append `[3]`                              | `[1, 2, 3]`                             | `[3]`                                   |

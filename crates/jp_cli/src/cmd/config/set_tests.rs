@@ -257,6 +257,41 @@ fn set_in_conversation_appends_to_mcp_arguments() {
     assert_eq!(stdio.arguments, ["mcp", "--verbose"]);
 }
 
+/// Appending nothing leaves the conversation as it was, even when its list
+/// holds a repeat that an appending merge would remove.
+#[test]
+fn set_in_conversation_with_an_empty_append_records_nothing() {
+    let mut config = AppConfig::new_test();
+    config.editor.envs = vec![
+        "VISUAL".to_owned(),
+        "EDITOR".to_owned(),
+        "VISUAL".to_owned(),
+    ];
+
+    let id = make_id(1000);
+    let (mut ctx, _tmp) = setup_with_config(&[id], config);
+    let rt = ctx.handle().clone();
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let before = ctx
+        .workspace
+        .events(&handle)
+        .unwrap()
+        .config_deltas()
+        .count();
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let set = set(vec![kv("editor.envs:+=[]")]);
+    rt.block_on(set.run(&mut ctx, vec![handle])).unwrap();
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let events = ctx.workspace.events(&handle).unwrap();
+    assert_eq!(events.config_deltas().count(), before);
+    assert_eq!(events.config().unwrap().editor.envs, [
+        "VISUAL", "EDITOR", "VISUAL"
+    ]);
+}
+
 #[test]
 fn set_in_multiple_conversations() {
     let id1 = make_id(1000);

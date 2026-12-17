@@ -219,6 +219,16 @@ fn an_append_onto_an_absent_list_keeps_appending_when_layered() {
     );
 }
 
+/// Appending nothing to an unset list leaves it unset, so merging the partial
+/// changes nothing below it.
+#[test]
+fn an_empty_append_onto_an_absent_list_sets_nothing() {
+    let mut partial = PartialAppConfig::empty();
+    partial.assign("editor.envs:+=[]".parse().unwrap()).unwrap();
+
+    assert_eq!(partial.editor.envs, None);
+}
+
 #[test]
 fn indexed_assignment_preserves_metadata_but_whole_list_assignment_replaces_it() {
     let mut partial = PartialAppConfig::empty();

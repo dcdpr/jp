@@ -1256,9 +1256,16 @@ impl KvAssignment {
         // Appending to an unset list records `strategy = "append"` so it
         // appends to lower layers when merged, rather than falling back to the
         // field's default strategy.
+        // Appending nothing leaves the field unset: a stated strategy with no
+        // elements would still run an appending merge, which deduplicates the
+        // list below it.
         if self.is_merge() && self.key.is_empty() && vec.is_none() {
             let mut elements = Vec::new();
             self.try_vec(&mut elements, parser)?;
+            if elements.is_empty() {
+                return Ok(());
+            }
+
             *vec = Some(MergeableVec::Merged(MergedVec {
                 value: elements,
                 strategy: Some(MergedVecStrategy::Append),

@@ -139,7 +139,8 @@ where
 ///
 /// Both `prev` and `next` default to `replace` when they omit a strategy, so
 /// merging a plain `[a]` with an appended `[b]` yields a replacing `[a, b]`.
-/// This keeps the merge associative.
+/// An earlier replacement therefore survives when later lists are combined
+/// first.
 pub fn replacing_vec_with_strategy<T>(
     prev: MergeableVec<T>,
     next: MergeableVec<T>,
