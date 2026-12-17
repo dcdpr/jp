@@ -31,11 +31,18 @@ The picker is for a user who wants a named theme: for code blocks
 - Whether to ask when the user-global config already names a theme, or when `jp
   init` runs without a terminal.
 - How it fits [RFD 044], which redesigns `jp init`.
-- A theme picked here applies to the conversations created after it.
-  Whether it reaches existing ones is T-23xf53e's question.
+- A theme picked here reaches every conversation that has no theme of its own:
+  an unset key is filled from the config files on the next run
+  (`ConfigPipeline::partial_with_conversation`).
+  A conversation where a theme was set on creation or with `--cfg` keeps it.
+  If [RFD 141] is accepted, config files no longer fill an existing
+  conversation, and a theme picked here reaches only conversations created after
+  it.
+  Which of these is right is T-23xf53e's question.
 
 ## Order
 
 After T-2473khm, and after T-2473p7w for the markdown option.
 
 [RFD 044]: ../rfd/044-workspace-initialization.md
+[RFD 141]: ../rfd/141-conversations-resolve-from-their-stored-config.md

@@ -41,6 +41,14 @@ it is switched off.
   markdown are treated alike.
   Its handling also costs more than the color: where a color would be it writes
   an empty SGR (`\x1b[m`), which resets every attribute set before it.
+- **The switch waits for the direct writers.** `force_color_output` turns
+  crossterm's check off for the whole process, including output that never
+  reaches the printer's stage: the eight prompts of T-0ffsv2r and the final
+  error line of T-1nj87v2.
+  Switched off before those reach the printer, any crossterm color they write
+  comes back under `NO_COLOR`.
+  Until then crossterm keeps its own check beside the stage, which is safe since
+  both only drop color, at the cost of the reset above.
 - **Prompts are covered.** `inquire` and `reedline` are forks that draw to a
   writer JP hands them (`prompt_with_writer`, `Reedline::with_output`), and JP
   hands them the printer's prompt writer.
@@ -60,15 +68,13 @@ it is switched off.
   a region and a row by color alone.
   Table stripes have a fallback for an unknown background, a border at normal
   intensity; reasoning has none.
-- **Output that never reaches the printer.** With crossterm's check off, the
-  eight prompts of T-0ffsv2r and the final error line of T-1nj87v2 keep their
-  colors.
 - **`CLICOLOR` and `CLICOLOR_FORCE`.** Not asked for.
   Whether a stream gets escape sequences at all is [RFD 104]'s subject.
 
 ## Order
 
 After T-2473khk.
+Turning crossterm's check off also waits for T-0ffsv2r and T-1nj87v2.
 
 [RFD 084]: ../rfd/084-markdown-display-modes-and-element-styling.md
 [RFD 104]: ../rfd/104-terminal-capability-and-promptability-signals.md

@@ -46,7 +46,8 @@ fg = "inherit"
       background alone: a theme does not color them.
       T-247hyq7 asks whether it should color the first two.
 - [ ] Test the order of the three layers, a theme with no heading color, and `fg
-      = "inherit"` over a theme.
+      = "inherit"` over a theme: in `## A **heading**`, `strong.fg = "inherit"`
+      keeps the heading's color.
 
 ## Notes
 

@@ -57,14 +57,22 @@ its slot for good.
 - [ ] Print every file changed, open tickets first.
       The rewrite keeps a sentence accurate; it cannot tell that a ticket about
       the draft has lost its subject.
+- [ ] Clear the `Promoted to` field of a ticket that names the deleted draft,
+      and append a comment to that ticket with the draft's title and its
+      permalink.
+      The field is read back as an RFD id (`jp rfd draft --from-ticket`), so a
+      title there would not parse, and a stale id would resolve to whatever
+      draft takes the slot next.
+      The ticket keeps its status: removing the draft does not revive the work.
+      `jp rfd draft --from-ticket` can then seed a new draft from it.
 - [ ] Have `jp rfd abandon` refuse a draft and name `delete`.
 - [ ] Serve `delete` to assistants as a tool, beside `rfd_abandon`.
 - [ ] Update RFD 001: the Draft section, the tooling table, and the sentence
       that lets an unpursued draft be abandoned.
       The drafts index (`docs/rfd/drafts/index.md`) says a draft may "be
       abandoned" too.
-- [ ] Say "not permanent" where the text says "not published" (see below):
-      RFD 001's Draft section, `.jp/config/skill/rfd.toml`, and the comment and
+- [ ] Say "not permanent" where the text says "not published" (see below): RFD
+      001's Draft section, `.jp/config/skill/rfd.toml`, and the comment and
       error message of `findStrayDraftRefs` in the site's `rfd-shared.mjs`.
 - [ ] Remove D05 with the command.
       D33 cites it on four lines.
@@ -83,8 +91,8 @@ RFD 001 still says the site build excludes `drafts/`, and gives that as the
 reason a published RFD may not cite a draft.
 The reason that holds is permanence: a draft can be removed, and its id reused.
 
-Removing a draft therefore removes its page, and its address answers "not
-found" from then on.
+Removing a draft therefore removes its page, and its address answers "not found"
+from then on.
 That is the contract, and `delete` leaves no stub behind: a stub would give the
 draft a permanent address.
 
