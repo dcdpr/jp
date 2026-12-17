@@ -110,8 +110,7 @@ Transcript encoding, SDK options, and SDK message handling stay with
 Two MCP Host interfaces change in the first vertical slice:
 
 - Alongside `mcp_endpoint`, `QueryContext` provides a command that bridges stdio
-  to that endpoint and a way to wait until the bridge has written the endpoint's
-  `tools/list` reply to Antigravity.
+  to that endpoint.
 - `ToolExecution::Agent` pairs a tool call with its MCP request through a
   correlation key.
   Antigravity omits that key, so `ToolExecution::Agent` gains a mode that pairs
@@ -126,21 +125,23 @@ agy acp --gemini-dir <login directory> --agent jp
 ```
 
 JP sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`,
-`AGY_CLI_DISABLE_AUTO_UPDATE=true`, and the environment variable that passes
-JP's MCP endpoint to the bridge.
+`AGY_CLI_DISABLE_AUTO_UPDATE=true`, `AGY_CLI_AUTO_COMPACT_OVERRIDE=100%` (see
+[Context limit](#context-limit)), and the environment variable that passes JP's
+MCP endpoint to the bridge.
 It removes `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_GEMINI_BASE_URL`,
 `GOOGLE_GENAI_USE_VERTEXAI`, `AGY_ADC_AUTH`, and `AGY_LLM_GATEWAY_*`, so an
 ambient setting cannot redirect the request to another billing source.
-The working directory is an empty directory JP owns, not the workspace root.
+JP sets an empty directory it owns as both the process working directory and the
+`cwd` of every `session/new` and `session/fork`.
+It never passes the workspace root and sends no `additionalDirectories`.
 Antigravity loads hooks, MCP servers, plugins, agents, and rules from a
 workspace's `.agents/` directory, so a repository that commits them for its own
 Antigravity users would execute them outside JP's tool policy.
 JP's tools reach the workspace through MCP, and the agent has no file tools, so
 Antigravity needs no access to the workspace.
 Workspace isolation is a requirement, qualified by check M18 in W-0rhnyj1.
-If the empty directory fails that check, the fallback is `inheritCustomizations:
-false` in the agent file, with the bridge declared in the agent's own
-`mcpServers` field.
+With either directory inside a workspace, Antigravity starts that workspace's
+hooks, MCP servers, and plugins; with both empty, it loads none of them.
 
 Before each run JP writes three files into the login directory:
 
@@ -160,6 +161,8 @@ server, and `manage_task`, which has no task to manage.
 A one-Turn history costs about 1,000 input tokens per model request this way.
 Antigravity's default agent declares 17 built-in tools and cost about 9,000 on
 1.5.11.
+Antigravity also titles each new session with one request to a small model; a
+fork adds none.
 
 After opening a session, JP requires `_meta.antigravity.tier` in the response.
 Antigravity returns it for a plan login and omits it under an API key, so a
@@ -197,18 +200,29 @@ per-process endpoint from its environment.
   built-in tool this agent lacks.
 - **Gate.** Antigravity does not wait for config-file servers before accepting a
   prompt, and nothing over ACP confirms that it has registered a server's tools.
-  JP sends the prompt only after the bridge has written the endpoint's
-  `tools/list` reply to Antigravity, which JP observes because the bridge is its
-  own code.
-  If that does not happen within a timeout, the Turn fails with an error that
+  Antigravity does write a schema file for every listed tool under
+  `antigravity-cli/mcp/jp/` in the login directory, the cache its documentation
+  describes for lazy loading.
+  JP deletes that folder before starting `agy`, and sends the prompt only once a
+  file exists for every tool it listed.
+  It holds a lock on the login directory from the deletion until the gate opens,
+  so two queries on one login do not see or delete each other's files.
+  If the files do not appear within a timeout, the Turn fails with an error that
   names the bridge; JP never sends the prompt without its tools.
-- **Budget.** Antigravity declares marked tools up to its customization token
-  budget, about 60 KB of tool JSON on 1.5.32, and silently drops the rest.
-  JP estimates the token count of its tool list before the first prompt and
-  fails the request when the estimate exceeds a threshold below the qualified
-  cutoff.
-  If W-0rhnyj1 shows that Antigravity drops tools by list order, JP lists the
-  result tool first.
+  Waiting for the bridge to write the `tools/list` reply is not enough: with
+  about 120,000 characters of tool descriptions, a prompt sent right after it
+  declared none of JP's tools in 5 of 16 runs, and all of them, past the budget,
+  in 3.
+  Waiting for the files declared the budgeted set in 16 of 16 runs.
+- **Budget.** Antigravity declares marked tools up to a customization budget and
+  silently drops the rest.
+  On 1.5.32 the budget counts tool descriptions, not input schemas: about 55,000
+  characters of descriptions kept 38 of 60 tools, while 157 KB of schemas with
+  short descriptions kept all 60.
+  JP measures the descriptions of its tool list before the first prompt and
+  fails the request when they exceed a threshold below the qualified cutoff.
+  Antigravity keeps the tools with the shortest descriptions, whatever their
+  order, so JP keeps the result tool's description short.
 - **Unknown tools.** When Antigravity reports an unknown-tool failure for a tool
   that JP listed, JP fails the Turn: the budget dropped the tool, or Antigravity
   had not registered it.
@@ -221,6 +235,64 @@ per-process endpoint from its environment.
   delegates user confirmation to the MCP Host.
   Requests for any other tool are rejected and fail the Turn.
 
+### Model errors
+
+Antigravity reports a failed model request as text, not as an ACP error.
+It retries a `429` for about two and a half minutes with backoff and sends
+nothing over ACP meanwhile; it does not retry a `500` or a `403`.
+Once it gives up, the prompt ends with `end_turn` after one agent message that
+starts with `⚠ agent executor error:` and names the HTTP code and status, such
+as `Error 429, … Status: RESOURCE_EXHAUSTED`.
+
+JP fails the Turn with that message, records no response, completes no
+reference, and logs the code and status at `warn`.
+Antigravity stores the message as a step, so the next query forks at the
+previous Turn's reference.
+`session/cancel` ends the wait at once, so an interrupt works during the
+retries.
+
+### Context limit
+
+Antigravity compacts a native session on its own: before any model request,
+including between tool calls inside a Turn, it adds the new input to the prompt
+tokens the model last reported, and at a threshold it replaces the whole history
+with one summary.
+It sends no ACP notice, and no setting turns it off.
+A compacted session holds a history that `events.json` does not, so JP stops a
+Turn before that point and fails it, as the API path does when a conversation
+outgrows the context window.
+Compacting stays JP's job ([RFD 064]).
+
+JP sets `AGY_CLI_AUTO_COMPACT_OVERRIDE=100%`, which moves Antigravity's
+threshold from below 86% of the window to between 92% and 95%.
+JP's own limit is 90% of the window that `usage_update` reports as `size`.
+It checks that limit at three points:
+
+- **Before the prompt.** The prompt tokens the reference last recorded, plus the
+  new prompt, carry-over and attachments estimated at four characters per token,
+  must stay below the limit.
+  Otherwise JP sends nothing.
+- **When a tool call arrives.** Antigravity reports usage for a model request
+  before the tool call that request issues reaches JP's MCP server.
+  When the last reported usage is at the limit, JP does not run the call and
+  sends `session/cancel`.
+- **Before returning a tool result.** When the last reported usage plus the
+  result's estimated size reaches the limit, JP records the result, does not
+  return it, and sends `session/cancel`.
+
+In each case the Turn fails with an error that says the conversation is close to
+the model's context window and names `jp conversation compact`.
+JP completes no reference, as for an interrupt, so the next query forks at the
+previous Turn's end.
+The last two checks happen while Antigravity waits on JP, so no compaction
+request can start in between.
+
+When an estimate falls short and Antigravity compacts anyway, the reported usage
+drops inside the Turn.
+JP treats a drop as a compaction: it sends `session/cancel`, fails the Turn,
+records nothing produced after the drop, and completes no reference, so the
+compacted session is never used again.
+
 ### History
 
 Every prompt runs on a native session of its own.
@@ -228,15 +300,16 @@ JP records a **native session reference** in the `metadata` of the Turn's
 request event, so removing a Turn's trailing events does not remove the
 reference.
 A reference holds the login, the native session ID, the conversation that
-created it, and, once the prompt ends, the session's last step ID and a digest
-of the provider-visible events up to that point.
+created it, and, once the prompt ends, the session's last step ID, the prompt
+tokens the model last reported, a digest of the provider-visible events up to
+that point, and a manifest of the attachments the session holds.
 
 At query time JP looks for the newest reference whose digest still matches the
 `Thread`:
 
 | Situation                                                                                                                                                            | JP does                                                                                                          |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| No reference matches: a new conversation, another machine or login, a compaction that changed the prefix, or a missing session file                                  | `session/new`; earlier Turns go as carry-over.                                                                   |
+| No reference matches: a new conversation, another machine or login, a compaction that changed the prefix, a missing session file, or a fork that fails               | `session/new`; earlier Turns go as carry-over.                                                                   |
 | The matching reference is the `Thread`'s last Turn                                                                                                                   | `session/fork` of its session, then the request.                                                                 |
 | Later Turns differ from or are absent from the referenced session (another provider's Turns, a replay, an edited Turn, or a Turn whose trailing events were removed) | `session/fork` at the reference's step, then send those Turns, or the retained portion of a Turn, as carry-over. |
 
@@ -256,16 +329,22 @@ a Turn, are prepended to the new request as a labelled transcript, preserving
 roles and rendering tool calls and results as text.
 They are sent once; the resulting session retains them from then on.
 
-**Interrupt.** JP sends `session/cancel`, waits for the prompt to end with
-`cancelled`, and completes the reference.
-A later query forks that session as it is.
+**Interrupt.** JP sends `session/cancel` and waits for the prompt to end with
+`cancelled`, but does not complete the reference.
+Antigravity stores its own result for an interrupted tool call, while JP records
+the cancellation response its configuration names, so the two histories can
+differ.
+The next query forks at the previous Turn's reference and sends the committed
+part of the interrupted Turn as carry-over.
 
 **Attachments.** Attachments travel as ACP embedded resources with the first
 prompt of a native session.
-The `Thread` stores attachments separately from its events, so the reference's
-digest also covers the content hash of each resolved attachment.
-A new attachment travels with the next prompt.
-Removing or replacing one starts a `session/new` with carry-over, because a fork
+The `Thread` stores attachments separately from its events, so the reference
+keeps a manifest: the content hashes of the resources its session holds.
+When the event digest matches and every manifest entry is among the current
+attachments, JP forks and sends only the attachments the manifest lacks.
+When a manifest entry is no longer among them, because the attachment was
+removed or replaced, JP starts a `session/new` with carry-over, because a fork
 retains every resource already in its history.
 
 **Cleanup.** A native session file is at least 0.5 MB.
@@ -285,6 +364,10 @@ input schema is the requested schema, and the appended prompt instructs the
 model to answer by calling that tool once.
 JP validates the call's arguments as the structured response; a response without
 that tool call is an error.
+MCP tool arguments are always an object, so for a schema that is not an object
+schema the tool's input schema is
+`{"type":"object","properties":{"value":<schema>},"required":["value"]}`, and JP
+unwraps `value` before validating.
 
 Titles, Turn summaries, and other auxiliary requests use the same mechanism on a
 new native session with no other tools.
@@ -422,41 +505,36 @@ The headless command accepts no `--gemini-dir`, so it cannot use a named login.
 
 ## Risks and Open Questions
 
-- **Exhaustion is unobserved.** A limit reached mid-Turn may be recorded as
-  assistant text until the quota phase lands.
-  Unverified third-party reports say Antigravity delivers failures as warning
-  text with `end_turn`, and that the consumer backend returned `429
+- **A real exhausted allowance is unobserved.** [Model errors](#model-errors)
+  describes a `429` from the Gemini API; the plan's backend may answer
+  differently.
+  Unverified third-party reports say the consumer backend returned `429
   RESOURCE_EXHAUSTED` for particular system prompt wording ([oh-my-pi#19333]).
 - **Identity text under a plan login is unverified.** The mock model shows it
   only for API-key sign-in, and only one model has been compared.
-- **Carry-over and embedded resources are untested.** Every test run continued a
-  session Antigravity already held.
 - **JP's real MCP server is untested behind the bridge.** The test runs used a
   stub, and JP's real tool list may exceed the budget.
-- **Pairing by order rests on sequential calls.** That order was measured with
-  three calls on 1.5.11 and two on 1.5.32.
 - **Platforms.** Every run was on macOS.
   The token variable, process handling, and paths need Linux and Windows runs.
-- **Token refresh.** No refresh was observed under file storage, alone or with
-  two queries running in one login directory.
-- **Background requests.** Antigravity titles each session with a request of its
-  own.
-  Whether every fork triggers one is unmeasured.
-- **Antigravity's own compaction.** It is unknown when Antigravity automatically
-  compacts a long native session.
-- **Login status and sign-out.** No ACP response included the account email used
-  for duplicate-login detection, and the advertised ACP logout method was never
-  called.
+- **The context limit rests on estimates and a mock.** The thresholds above were
+  measured against a mock model on a 1,048,576-token window; whether a plan
+  login or a smaller window moves them is unmeasured.
+  Between JP's 90% and Antigravity's threshold lie at least 2.5% of the window,
+  about 26,000 tokens on a 1M window; a new prompt or tool result whose estimate
+  falls short by more than that reaches Antigravity's threshold, and JP fails
+  the Turn after a compaction request has been spent.
+- **Duplicate-login detection.** No ACP response or non-secret file in the login
+  directory holds the account email that detection compares.
 - **Installing an exact version.** Which install methods can hold `agy` at
   1.5.32 is unverified.
-- **Overage credits.** Whether `agy acp` reads `useG1Credits` from the login
-  directory, and whether an account-level overage setting in the Antigravity App
-  overrides it, is unverified.
-- **Workspace isolation is untested.** Check M18 has not run; every test run
-  used an empty working directory.
-- **Registration after the gate.** Nothing over ACP confirms that Antigravity
-  registered JP's tools; the test runs paused 0.1 seconds after `tools/list`,
-  and a run without that pause has not been tested.
+- **Overage credits.** `agy acp` reads the login directory's `settings.json` (a
+  deny rule there took effect) and keeps `useG1Credits` as written; whether the
+  plan's backend honors it, and whether an account-level overage setting in the
+  Antigravity App overrides it, is unverified.
+- **The gate's schema files.** The gate relies on a cache Antigravity documents
+  for lazy loading, not on a protocol signal.
+  A version that stops writing it fails every Turn at the gate's timeout, which
+  qualification catches.
 
 ## Implementation Plan
 
@@ -472,8 +550,9 @@ The headless command accepts no `--gemini-dir`, so it cannot use a named login.
    Mergeable alone: sign-in, list, and sign-out work before any query does.
 3. **One vertical slice.** A new native session with the generated agent in an
    isolated working directory, the settings file, the bridge and gate, tool
-   pairing by order, the tool budget check, unknown-tool detection, and one Turn
-   with tools recorded through JP's normal stream.
+   pairing by order, the tool budget check, unknown-tool detection, model-error
+   detection, the context limit, and one Turn with tools recorded through JP's
+   normal stream.
    The MCP Host interface changes land here.
    Depends on phase 2.
 4. **History.** References, fork per query, fork at a Turn end, carry-over,
@@ -497,6 +576,7 @@ API key and about 45,000 tokens of plan allowance.
 
 ## References
 
+- [RFD 064]: non-destructive compaction, which stays JP's own.
 - [RFD 077]: why machine-local binary paths stay out of configuration.
 - [RFD 090]: credential chain, named credentials and cooldowns.
 - [RFD 109]: the in-process JP MCP Server and the MCP Host.
@@ -510,6 +590,7 @@ API key and about 45,000 tokens of plan allowance.
 [Antigravity changelog]: https://antigravity.google/docs/changelog
 [Antigravity terms]: https://antigravity.google/terms
 [Lazy MCP tool loading]: https://github.com/google-antigravity/antigravity-cli/issues/1530
+[RFD 064]: 064-non-destructive-conversation-compaction.md
 [RFD 077]: 077-plugin-configuration-and-trust-policy.md
 [RFD 090]: 090-anthropic-subscription-auth-with-credential-fallback.md
 [RFD 109]: 109-in-process-jp-mcp-server.md
