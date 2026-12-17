@@ -5,9 +5,9 @@
 //! The [`AssignKeyValue`] trait is implemented for types that can be assigned a
 //! key-value pair.
 //!
-//! A key no field accepts is not an error here: [`AssignKeyValue::assign`]
-//! records it in [`UnknownKeys`] and assigns everything else, and the caller
-//! decides what an unknown key means.
+//! Unrecognized keys are not errors here: [`AssignKeyValue::assign`] records
+//! them in [`UnknownKeys`] while still applying the remaining assignments,
+//! leaving the caller to decide how to handle unknown keys.
 
 use std::{fmt, str::FromStr, vec};
 
@@ -34,10 +34,10 @@ pub type AssignResult = Result<(), BoxedError>;
 pub trait AssignKeyValue {
     /// Assign a value to a key in a configuration.
     ///
-    /// A key no field accepts is recorded in `unknown` and otherwise skipped:
-    /// the rest of what the pair names is still assigned.
-    /// An implementation reports such a key with [`missing_key`], and passes
-    /// `unknown` on to every nested assignment.
+    /// Unrecognized keys are recorded in `unknown` and skipped; all other keys
+    /// in the assignment are still applied.
+    /// Implementations report unrecognized keys with [`missing_key`] and pass
+    /// `unknown` through to nested assignments.
     ///
     /// # Errors
     ///
@@ -45,14 +45,14 @@ pub trait AssignKeyValue {
     /// cannot be assigned (e.g. type error, parse error, etc.).
     fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult;
 
-    /// Assign a value to a key in a configuration, failing on a key no field
-    /// accepts.
+    /// Assign a value to a key in a configuration, failing on the first
+    /// unrecognized key.
     ///
     /// # Errors
     ///
-    /// Returns an [`UnknownKey`] error naming the first key no field accepts,
-    /// and any error [`Self::assign`] returns.
-    /// The keys the pair names beside an unknown one have been assigned.
+    /// Returns [`UnknownKey`] for the first unrecognized key, or any error
+    /// returned by [`Self::assign`].
+    /// Recognized keys processed before the error remain applied.
     ///
     /// [`UnknownKey`]: KvAssignmentErrorKind::UnknownKey
     fn assign_strict(&mut self, kv: KvAssignment) -> AssignResult {
@@ -96,18 +96,18 @@ where
     }
 }
 
-/// The keys an assignment named that no field accepts.
+/// Unrecognized keys collected during key-value assignment.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UnknownKeys(Vec<UnknownKey>);
 
 impl UnknownKeys {
-    /// Whether every key the assignment named was accepted.
+    /// Return `true` if no unknown keys were recorded.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    /// The recorded keys, in the order they were met.
+    /// Recorded unknown keys in encounter order.
     #[must_use]
     pub fn as_slice(&self) -> &[UnknownKey] {
         &self.0
@@ -123,23 +123,21 @@ impl IntoIterator for UnknownKeys {
     }
 }
 
-/// A key an assignment named that no field accepts.
+/// A single unrecognized key encountered during assignment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnknownKey {
-    /// The segments of the key, from the config the pair was assigned to down
-    /// to the unknown key itself.
+    /// Path segments from the target config down to the unrecognized key.
     ///
-    /// Each segment the assignment recognized is its own element: a field name,
-    /// a map key, or a list index.
+    /// Each recognized segment (field name, map key, or list index) is a
+    /// separate element.
     pub path: Vec<String>,
 
-    /// Whether the last segment may span several.
+    /// Whether the last segment may represent multiple `_`-separated segments.
     ///
-    /// A key delimited by `_`, as an environment variable's is, can only be
-    /// split where a field name says a segment ends.
-    /// Past the last recognized segment nothing does, so the remainder is kept
-    /// whole: `style_gone_deeper` is `style` followed by `gone_deeper`, which
-    /// may have been meant as `gone.deeper`.
+    /// Underscore-delimited keys (such as environment variables) can only be
+    /// split at recognized field boundaries.
+    /// Past the last recognized segment, the remainder is kept whole (e.g.
+    /// `style_gone_deeper` becomes `["style", "gone_deeper"]`).
     pub unsplit_tail: bool,
 }
 
@@ -1959,24 +1957,22 @@ pub(crate) fn file_only_key<T>(kv: &KvAssignment) -> Result<T, BoxedError> {
     Err(KvAssignmentError::new(kv.key.full_path.clone(), KvAssignmentErrorKind::FileOnly).into())
 }
 
-/// Assign `kv` to a value written in a short form, by switching to the full
-/// form `promoted`.
+/// Assign `kv` to a shorthand value by promoting it to the full form
+/// `promoted`.
 ///
-/// `promoted` is what the short form becomes: for most types the empty full
-/// form, which replaces the short form the way a table written over it in a
-/// later file does.
+/// For most types `promoted` is the empty full form, replacing the shorthand
+/// just as a table in a later config file would.
 ///
-/// The value switches only when the assignment set something: a key no field of
-/// the full form accepts is recorded in `unknown` and leaves the short form as
-/// it was.
-/// A dotted key then reads as a table does in a file, where the table's own
-/// shape decides which fields it has.
+/// The value is only promoted if the assignment modifies `promoted`.
+/// Unrecognized keys are recorded in `unknown` and leave the shorthand
+/// unchanged.
 ///
-/// Returns the full form to store, or `None` to keep the short form.
+/// Returns `Some(full)` if the value should switch to the full form, or `None`
+/// to keep the shorthand.
 ///
 /// # Errors
 ///
-/// Returns any error assigning `kv` to `promoted` raises.
+/// Returns any error produced while assigning `kv` to `promoted`.
 pub(crate) fn assign_switching_form<T>(
     promoted: &T,
     kv: KvAssignment,

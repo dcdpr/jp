@@ -84,7 +84,7 @@ pub(crate) struct Ctx {
     /// [RFD 038]: https://jp.computer/rfd/038
     pub(crate) config_reset: Option<ConfigResetEvents>,
 
-    /// The unknown configuration fields this run has named on stderr.
+    /// Deduplicated stderr notices for unknown configuration fields.
     pub(crate) unknown_field_notices: UnknownFieldNotices,
 
     runtime: Runtime,

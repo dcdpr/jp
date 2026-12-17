@@ -86,7 +86,7 @@ fn the_section_rejects_a_value_it_cannot_read() {
         ),
         (
             json!({ "unknown_fields": { "overrides": { "providers..llm": "error" } } }),
-            "`providers..llm`: a path cannot have an empty part",
+            "`providers..llm`: path cannot contain an empty segment",
         ),
         (
             json!({ "unknown_fields": { "overrides": { "providers": true } } }),
@@ -217,8 +217,8 @@ fn an_environment_key_cannot_name_an_override_path() {
 
     assert_eq!(
         error.to_string(),
-        "`providers_llm`: an environment variable cannot name an override's path in its own name; \
-         set the whole table instead, as in \
+        "`providers_llm`: environment variables cannot encode override paths in the variable \
+         name; set the whole table instead, e.g. \
          `JP_CFG_CONFIG_UNKNOWN_FIELDS_OVERRIDES=:{\"providers.llm\":\"error\"}`"
     );
     assert_eq!(

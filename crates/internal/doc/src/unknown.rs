@@ -1,44 +1,40 @@
-//! The host's `config.unknown_fields` settings, for a plugin to hold its own
-//! options to.
+//! Evaluation of the host's `config.unknown_fields` settings for plugins.
 //!
-//! JP names a configuration key it does not know on stderr and ignores it, and
-//! `config.unknown_fields` can make such a key an error, or ignore it silently,
-//! for every key or for the keys below a path.
-//! A plugin's options are opaque to JP, so a plugin that reads structure out of
-//! them, such as a label vocabulary, applies the same settings to the keys it
-//! does not read: [`UnknownFields::from_config`] reads the settings, and
-//! [`UnknownFields::check`] applies them.
-//! [`UnknownFields::warnings`] words what the settings say to notify about.
+//! Because plugin `options` are opaque to JP, plugins that parse structured
+//! data from them (such as a label vocabulary) apply the host's
+//! `config.unknown_fields` settings to unrecognized keys themselves:
+//! [`UnknownFields::from_config`] reads the settings, [`UnknownFields::check`]
+//! evaluates unknown option paths, and [`UnknownFields::warnings`] formats
+//! notices for notified paths.
 
 use serde_json::Value;
 
-/// What the host's `[config.unknown_fields]` section says to do with an option
-/// nothing reads.
+/// Parsed `[config.unknown_fields]` settings from the host configuration.
 ///
-/// The default notifies about every such option.
+/// Defaults to notifying on every unknown option.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UnknownFields {
-    /// What to do with an option no entry of `overrides` covers.
+    /// Action for unknown options not matched by `overrides`.
     default: Action,
 
-    /// What to do with the options at or below a path.
+    /// Per-path actions for unknown options.
     ///
-    /// Each path is the segments of a dot-delimited path, in which `*` stands
-    /// for any one segment.
+    /// Each path is split into dot-delimited segments, where `*` matches any
+    /// single segment.
     overrides: Vec<(Vec<String>, Action)>,
 }
 
-/// What to do with an option nothing reads.
+/// Action to take for an unrecognized plugin option.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum Action {
-    /// Refuse to run, naming the option.
+    /// Fail the command and list the option.
     Reject,
 
-    /// Ignore the option, and tell the user about it.
+    /// Ignore the option and warn on stderr.
     #[default]
     Notify,
 
-    /// Ignore the option without saying so.
+    /// Ignore the option silently.
     Ignore,
 }
 
@@ -82,20 +78,19 @@ impl UnknownFields {
         Self { default, overrides }
     }
 
-    /// Hold the options at `paths` to the settings.
+    /// Evaluate unknown option `paths` against these settings.
     ///
-    /// Each path is an option as a user writes it, such as
+    /// Each path is a full dotted config path such as
     /// `plugins.command.ticket.options.labels.due.type`.
-    /// An option takes the action of the override covering it: one whose path
-    /// names the option or a path above it.
-    /// Of several, the longest path decides, then the one with more named
-    /// segments, then the one written last.
+    /// Matching overrides cover the named path and all paths beneath it.
+    /// When multiple overrides match, the longest path wins, then the one with
+    /// more named segments, then the later entry.
     ///
-    /// Returns the paths to notify the user about.
+    /// Returns the paths that should be reported as warnings.
     ///
     /// # Errors
     ///
-    /// Returns a message naming every option whose action is `error`.
+    /// Returns an error message listing every option whose action is `error`.
     pub fn check(&self, paths: Vec<String>) -> Result<Vec<String>, String> {
         let mut rejected = vec![];
         let mut notify = vec![];
@@ -120,12 +115,11 @@ impl UnknownFields {
         ))
     }
 
-    /// [`Self::check`], with each option to notify the user about worded as the
-    /// warning a command prints.
+    /// Evaluate `paths` and format each notified option as a warning line.
     ///
     /// # Errors
     ///
-    /// Returns a message naming every option whose action is `error`.
+    /// Returns an error message listing every option whose action is `error`.
     pub fn warnings(&self, paths: Vec<String>) -> Result<Vec<String>, String> {
         let ignored = self.check(paths)?;
 

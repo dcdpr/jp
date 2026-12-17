@@ -167,10 +167,10 @@ pub struct AppConfig {
     #[setting(nested)]
     pub loader: LoaderConfig,
 
-    /// Settings for how JP reads its configuration.
+    /// Configuration loading settings.
     ///
-    /// Decides whether a key JP does not know is ignored with a warning or
-    /// refused.
+    /// Controls whether unknown configuration keys are ignored, reported on
+    /// stderr, or rejected with an error.
     #[setting(nested)]
     pub config: MetaConfig,
 
@@ -829,17 +829,18 @@ impl PartialAppConfig {
         self.assign_strict(KvAssignment::unset(path))
     }
 
-    /// Assign a key-value pair written in `source`.
+    /// Assign a key-value pair from `source`.
     ///
-    /// A key no field accepts is skipped, and appended to `unknown` for the
-    /// caller to pass to [`unknown::check`].
-    /// Everything else the pair names is assigned.
+    /// Unrecognized keys are skipped and appended to `unknown` for the caller
+    /// to pass to [`unknown::check`].
+    /// All recognized keys in the assignment are applied.
     ///
     /// # Errors
     ///
-    /// Returns an error if a value is not valid for its field, or if the pair
-    /// names `extends` or `loader`, which only a config file can set.
-    /// The fields assigned before the invalid one keep their new values.
+    /// Returns an error if a value is invalid for its field, or if the
+    /// assignment targets `extends` or `loader` (which can only be set in a
+    /// config file).
+    /// Fields assigned before the failing key retain their new values.
     pub fn assign_from(
         &mut self,
         kv: KvAssignment,

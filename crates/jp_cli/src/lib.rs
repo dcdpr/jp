@@ -1067,8 +1067,8 @@ pub(crate) struct Resolved {
     /// The reset point this invocation records, if any.
     pub(crate) config_reset: Option<ConfigResetEvents>,
 
-    /// Configuration keys no field accepts, which were ignored and are to be
-    /// named on stderr.
+    /// Unknown configuration keys ignored during loading and pending stderr
+    /// notification.
     pub(crate) unknown_fields: Vec<UnknownField>,
 }
 

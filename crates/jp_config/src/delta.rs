@@ -49,8 +49,8 @@ pub trait PartialConfigDelta: PartialConfig {
 /// Each is read while the configuration is loaded, and only its effect outlives
 /// that: `extends` has already been merged in by the time a partial exists,
 /// `inherit` has already stopped the merge chain, `loader` steered how its own
-/// entry was loaded ([RFD 038]), and `config` decided what became of the keys
-/// no field accepts.
+/// entry was loaded ([RFD 038]), and `config` controlled how unknown keys were
+/// handled.
 /// Carrying any of them into a conversation would re-apply a decision that was
 /// made once, so [`PartialConfigDelta::delta`] zeroes all four.
 ///

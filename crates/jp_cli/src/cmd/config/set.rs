@@ -233,17 +233,15 @@ fn config_delta(
     let config_delta =
         config_pipeline::build_partial_from_cfg_args(values, base, workspace, fs, &mut unknown)?;
 
-    // `config.*` says how each run reads its own configuration, and a
-    // conversation never supplies it, so writing it to one would report a
-    // value as set that no run reads.
+    // `config.*` controls per-run loading behavior and is never read from a
+    // conversation, so refuse to write it there.
     if to_conversations && config_delta.config != PartialMetaConfig::default() {
         return Err(global_fields_message(&config_delta.config).into());
     }
 
-    // A key no field accepts is left out of the delta, so writing the rest
-    // would report a value as set that was not. Refused whatever
-    // `config.unknown_fields` says: that setting is about reading
-    // configuration someone else wrote, not about what to write.
+    // Unrecognized keys are dropped from the delta; refuse them regardless of
+    // `config.unknown_fields` so `jp config set` never reports success for a
+    // key it did not write.
     if !unknown.is_empty() {
         let fields: Vec<_> = unknown
             .iter()

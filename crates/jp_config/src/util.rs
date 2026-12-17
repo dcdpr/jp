@@ -467,9 +467,10 @@ fn config_segment(relative: &Path) -> Option<String> {
 /// This loads either the file directly, or tries the same name with each
 /// supported extension appended, then substituted.
 ///
-/// A key no field accepts is ignored, and appended to `unknown` with the file
-/// that wrote it, whether that is `path` or a file it extends.
-/// The caller decides what becomes of those keys; see [`unknown::check`].
+/// Unrecognized keys are ignored and appended to `unknown` with their source
+/// file, whether from `path` or an extended file.
+/// Callers pass those keys to [`unknown::check`] to apply
+/// `config.unknown_fields`.
 ///
 /// # Errors
 ///
@@ -515,9 +516,9 @@ fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
     loader.load_partial(&()).map(Some).map_err(Into::into)
 }
 
-/// The keys in `content`, the config file at `path`, that no field accepts.
+/// Return unknown keys found in `content` (the config file at `path`).
 ///
-/// Empty for a file in a format the loader does not read.
+/// Returns an empty list for formats the loader does not parse.
 fn unknown_fields_in(path: &Path, content: &str) -> Result<Vec<UnknownField>, Error> {
     let Some(value) = parse_untyped(path, content)? else {
         return Ok(vec![]);
@@ -526,11 +527,11 @@ fn unknown_fields_in(path: &Path, content: &str) -> Result<Vec<UnknownField>, Er
     Ok(unknown_fields(&value, &Source::File(path.to_path_buf())))
 }
 
-/// Parse `content`, the config file at `path`, into an untyped value, in the
-/// format its extension names.
+/// Parse `content` (the config file at `path`) into an untyped JSON value using
+/// the format indicated by its extension.
 ///
-/// The typed load ignores the keys a config type has no field for, so finding
-/// them needs the file as it was written.
+/// Typed deserialization ignores unknown keys, so detecting them requires the
+/// raw parsed value.
 fn parse_untyped(path: &Path, content: &str) -> Result<Option<Value>, Error> {
     let source = FileSource::file(path, true)?;
 

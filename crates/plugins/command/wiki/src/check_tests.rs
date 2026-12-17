@@ -196,10 +196,10 @@ fn a_vocabulary_field_nothing_reads_is_an_error() {
 
         assert_eq!(messages(&report.errors), ["docs/wiki: `domain.ordred` in \
                                                the label vocabulary is not a \
-                                               field a key takes, so it is \
+                                               recognized field and is \
                                                ignored. Fix or remove it, or \
                                                upgrade to a version that \
-                                               reads it."]);
+                                               supports it."]);
     }
 }
 

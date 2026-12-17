@@ -76,11 +76,11 @@ fn a_vocabulary_field_nothing_reads_is_reported() {
     };
 
     assert_eq!(messages(&report(&directory, &vocabulary)), vec![
-        "`due.format` in the label vocabulary is not a field a key takes, so it is ignored. Fix \
-         or remove it, or upgrade to a version that reads it."
+        "`due.format` in the label vocabulary is not a recognized field and is ignored. Fix or \
+         remove it, or upgrade to a version that supports it."
             .to_owned(),
-        "`type.requierd` in the label vocabulary is not a field a key takes, so it is ignored. \
-         Fix or remove it, or upgrade to a version that reads it."
+        "`type.requierd` in the label vocabulary is not a recognized field and is ignored. Fix or \
+         remove it, or upgrade to a version that supports it."
             .to_owned(),
     ]);
 }
