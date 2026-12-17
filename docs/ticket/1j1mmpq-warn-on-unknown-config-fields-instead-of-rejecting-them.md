@@ -105,9 +105,9 @@ allow_unknown = ["providers.llm.newprovider"]
 Decisions made while implementing, for the points the description left open, and
 where the result departs from the proposal.
 
-**Three actions instead of two levels.** `[config.unknown_fields]` holds `default
-= "error" | "notify" | "ignore"` and `overrides`, a table from a dot-delimited
-path to one of those actions.
+**Three actions instead of two levels.** `[config.unknown_fields]` holds
+`default = "error" | "notify" | "ignore"` and `overrides`, a table from a
+dot-delimited path to one of those actions.
 `notify` is the default: the key is ignored and named on stderr.
 `ignore` skips it without a notice, and `error` fails the load.
 Every unknown key is logged at `warn`, whatever its action.
@@ -116,7 +116,8 @@ one segment.
 The most specific entry covering a key decides: the longest path, then the one
 with fewer `*`, then the one set last, across layers too.
 An `error` entry whose path names nothing this JP knows is almost always a typo,
-and is named on stderr as `Unknown override: config.unknown_fields.overrides."…"`.
+and is named on stderr as `Unknown override:
+config.unknown_fields.overrides."…"`.
 A path through a strategy wrapper (`{ value, strategy }`) is reported without
 the wrapper's `value` segment, so one override covers both spellings.
 
@@ -179,8 +180,8 @@ file does (`assign_switching_form`), so the check before a conversation is
 chosen agrees with the configuration the run uses.
 A key no field accepts never changes the value.
 Half a required pair, such as `assistant.model.id.provider` alone, fails only
-when the configuration is built, with a message naming the half that was set
-and the field to add (`ConfigError::MissingSibling`).
+when the configuration is built, with a message naming the half that was set and
+the field to add (`ConfigError::MissingSibling`).
 
 **File-only keys.** `extends` and `loader` describe the file that declares them
 and are acted on while it loads, so an assignment naming one is an error

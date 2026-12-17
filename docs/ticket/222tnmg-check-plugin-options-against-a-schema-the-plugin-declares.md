@@ -57,8 +57,8 @@ The check runs before the plugin does, and never during a tool call:
 
 A notice is printed once on stderr, and under `error` the command or the query
 stops there.
-Nothing about a plugin's options reaches the assistant, as a tool result or as
-a failed call.
+Nothing about a plugin's options reaches the assistant, as a tool result or as a
+failed call.
 
 The plugin stops deciding anything about unknown keys.
 `doc::unknown` and the vocabulary warnings in `jp-ticket`, `jp-wiki`, and
@@ -93,9 +93,9 @@ exists, and dropped:
   plugin it finds, so checking before the plugin runs costs no extra process.
   It is also available for a plugin the run policy denies or has not approved,
   but it is capped at 64 KiB.
-  The `describe` answer has no cap, but it means running each plugin once
-  before every turn, and admission precedes every spawn (RFD 072), so a plugin
-  that may not run would have its options left unchecked.
+  The `describe` answer has no cap, but it means running each plugin once before
+  every turn, and admission precedes every spawn (RFD 072), so a plugin that may
+  not run would have its options left unchecked.
 - **How the schema reaches the check.** A config file is walked against the
   static `AppConfig` schema while it loads (`jp_config::util`), which is what
   lets a notice name the file.

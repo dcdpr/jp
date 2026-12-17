@@ -154,8 +154,8 @@ directory next to the declaring file.
 The field must be declared explicitly to have any effect.
 
 `extends` can only be set in a configuration file.
-`--cfg extends=...` and `JP_CFG_EXTENDS` are errors; to load another file for one
-run, pass its path to `--cfg`.
+`--cfg extends=...` and `JP_CFG_EXTENDS` are errors; to load another file for
+one run, pass its path to `--cfg`.
 
 Each entry is merged *before* the declaring file by default, so the declaring
 file wins on conflicting options.
@@ -569,8 +569,8 @@ A path can also be written without quotes (`providers.llm = "ignore"`), which
 TOML reads as a table inside a table.
 Both spellings name the same path.
 
-An entry set to `error` whose path names nothing this JP knows is almost always a
-typo, since it protects nothing, so JP names it on stderr:
+An entry set to `error` whose path names nothing this JP knows is almost always
+a typo, since it protects nothing, so JP names it on stderr:
 
 ```
 Unknown override: config.unknown_fields.overrides."conversation.tols"
