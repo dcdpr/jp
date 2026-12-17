@@ -54,6 +54,6 @@ Another case, marked `// qual:api` until the analyzer counts it:
 `crates/jp_config/src/types/policy_spec.rs`.
 Its only uses are two `#[serde(deserialize_with = "...")]` attributes on
 `Compaction` in another crate, `crates/jp_conversation/src/compaction.rs`, and
-DRY-002 reports it although the attribute form is the one the comment above
-says is counted.
+DRY-002 reports it although the attribute form is the one the comment above says
+is counted.
 Remove the marker with the others once such a reference counts as a use.
