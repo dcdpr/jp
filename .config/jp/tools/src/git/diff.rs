@@ -6,7 +6,10 @@ use serde_json::{Map, Value};
 
 use super::{
     attributes::generated_paths,
-    fold::{ChangedFile, Folded, fold_generated, generated_label, unfold_requested},
+    fold::{
+        ChangedFile, Folded, attribute_paths, fold_generated, generated_label,
+        keep_renames_from_visible, unfold_requested,
+    },
 };
 use crate::{
     Result,
@@ -40,6 +43,10 @@ impl DiffStatus {
 /// A single file's section from a unified diff.
 struct FileDiff {
     path: String,
+
+    /// The path a renamed or copied file came from.
+    source: Option<String>,
+
     text: String,
     line_count: usize,
 }
@@ -47,6 +54,10 @@ struct FileDiff {
 impl ChangedFile for FileDiff {
     fn path(&self) -> &str {
         &self.path
+    }
+
+    fn source(&self) -> Option<&str> {
+        self.source.as_deref()
     }
 }
 
@@ -92,10 +103,11 @@ fn git_diff_impl<R: ProcessRunner>(
 
     let files = split_into_files(diff);
     let changed: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
-    let mut generated = match generated_paths(root, &changed, runner, env)? {
+    let mut generated = match generated_paths(root, &attribute_paths(&files), runner, env)? {
         Ok(generated) => generated,
         Err(message) => return error(message),
     };
+    keep_renames_from_visible(&files, &mut generated);
     unfold_requested(paths, &changed, &mut generated);
 
     Ok(format_diff(&files, &generated, MAX_LINES_PER_FILE).into())
@@ -226,10 +238,11 @@ pub(super) fn omit_generated<R: ProcessRunner>(
 ) -> Result<std::result::Result<Omitted, String>> {
     let files = split_into_files(diff);
     let changed: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
-    let mut generated = match generated_paths(root, &changed, runner, env)? {
+    let mut generated = match generated_paths(root, &attribute_paths(&files), runner, env)? {
         Ok(generated) => generated,
         Err(message) => return Ok(Err(message)),
     };
+    keep_renames_from_visible(&files, &mut generated);
     unfold_requested(requested, &changed, &mut generated);
 
     if generated.is_empty() {
@@ -258,6 +271,7 @@ pub(super) fn omit_generated<R: ProcessRunner>(
 fn split_into_files(diff: &str) -> Vec<FileDiff> {
     let mut files = Vec::new();
     let mut current_path = String::new();
+    let mut current_source = None;
     let mut current_lines: Vec<&str> = Vec::new();
 
     for line in diff.lines() {
@@ -266,12 +280,14 @@ fn split_into_files(diff: &str) -> Vec<FileDiff> {
                 let line_count = current_lines.len();
                 files.push(FileDiff {
                     path: std::mem::take(&mut current_path),
+                    source: current_source.take(),
                     text: current_lines.join("\n"),
                     line_count,
                 });
                 current_lines.clear();
             }
             current_path = extract_path(line);
+            current_source = extract_source(line);
         }
         current_lines.push(line);
     }
@@ -280,12 +296,23 @@ fn split_into_files(diff: &str) -> Vec<FileDiff> {
         let line_count = current_lines.len();
         files.push(FileDiff {
             path: current_path,
+            source: current_source,
             text: current_lines.join("\n"),
             line_count,
         });
     }
 
     files
+}
+
+/// Extract the `a/` side of a `diff --git a/old b/new` line, when it names a
+/// different path from the `b/` side, as a rename or copy does.
+fn extract_source(diff_header: &str) -> Option<String> {
+    let (old, new) = diff_header
+        .strip_prefix("diff --git a/")?
+        .rsplit_once(" b/")?;
+
+    (old != new).then(|| old.to_owned())
 }
 
 /// Extract the file path from a `diff --git a/path b/path` line.

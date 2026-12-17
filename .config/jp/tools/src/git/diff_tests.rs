@@ -80,6 +80,15 @@ fn extract_path_no_b_prefix() {
 }
 
 #[test]
+fn extract_source_of_a_rename() {
+    assert_eq!(
+        extract_source("diff --git a/testdata/x.yml b/fixtures/x.yml").as_deref(),
+        Some("testdata/x.yml")
+    );
+    assert_eq!(extract_source("diff --git a/src/lib.rs b/src/lib.rs"), None);
+}
+
+#[test]
 fn split_single_file() {
     let files = split_into_files(single_file_diff());
     assert_eq!(files.len(), 1);

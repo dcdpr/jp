@@ -11,7 +11,10 @@ use serde_json::{Map, Value};
 use super::{
     attributes::generated_paths,
     env_from_options,
-    fold::{ChangedFile, Folded, common_dir, fold_generated, unfold_requested},
+    fold::{
+        ChangedFile, Folded, attribute_paths, common_dir, fold_generated,
+        keep_renames_from_visible, unfold_requested,
+    },
 };
 use crate::{
     Result, to_list_with_root,
@@ -82,6 +85,10 @@ impl fmt::Display for LineCounts {
 impl ChangedFile for FileStat {
     fn path(&self) -> &str {
         &self.path
+    }
+
+    fn source(&self) -> Option<&str> {
+        self.source.as_deref()
     }
 }
 
@@ -183,10 +190,11 @@ fn git_show_impl<R: ProcessRunner>(
     let show = parse_show_output(&output.stdout)?;
 
     let changed: Vec<&str> = show.files.iter().map(|file| file.path.as_str()).collect();
-    let mut generated = match generated_paths(root, &changed, runner, env)? {
+    let mut generated = match generated_paths(root, &attribute_paths(&show.files), runner, env)? {
         Ok(generated) => generated,
         Err(message) => return error(message),
     };
+    keep_renames_from_visible(&show.files, &mut generated);
     unfold_requested(paths, &changed, &mut generated);
 
     Ok(format_show_output(&show, &generated, !paths.is_empty())?.into())

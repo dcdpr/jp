@@ -55,8 +55,16 @@ fn describes_codes() {
 #[test]
 fn formats_clean_tree() {
     assert_eq!(
-        format_status(vec![], &HashSet::new()),
+        format_status(vec![], &HashSet::new(), false),
         "Working tree clean."
+    );
+}
+
+#[test]
+fn no_entries_under_requested_paths_does_not_claim_a_clean_tree() {
+    assert_eq!(
+        format_status(vec![], &HashSet::new(), true),
+        "No changes under the given paths."
     );
 }
 
@@ -90,7 +98,7 @@ fn folds_generated_entries_naming_a_shared_status() {
 
     // Tracked entries sort first, so the `gen/` fold sits where `gen/two.snap`
     // is, and with mixed statuses it names none.
-    assert_eq!(format_status(entries, &generated), indoc::indoc! {"
+    assert_eq!(format_status(entries, &generated, false), indoc::indoc! {"
         <git_status>
         - src/lib.rs (modified, unstaged)
         - fixtures/ (generated, 2 files, modified, unstaged)
@@ -107,7 +115,7 @@ fn a_generated_rename_folds_under_its_new_path() {
     ];
     let generated: HashSet<String> = ["gen/new.snap".to_owned(), "gen/y.snap".to_owned()].into();
 
-    assert_eq!(format_status(entries, &generated), indoc::indoc! {"
+    assert_eq!(format_status(entries, &generated, false), indoc::indoc! {"
         <git_status>
         - gen/ (generated, 2 files, renamed, staged)
         </git_status>"});
@@ -126,11 +134,14 @@ fn formats_entries_as_one_bulleted_block() {
         },
     ];
 
-    assert_eq!(format_status(entries, &HashSet::new()), indoc::indoc! {"
+    assert_eq!(
+        format_status(entries, &HashSet::new(), false),
+        indoc::indoc! {"
         <git_status>
         - src/foo.rs (modified, unstaged)
         - new.txt (untracked)
-        </git_status>"});
+        </git_status>"}
+    );
 }
 
 #[test]
@@ -169,6 +180,83 @@ fn requests_all_untracked_files() {
         .returns_success("");
 
     let _outcome = git_status_impl(dir.path(), &[], &runner, &[]).unwrap();
+}
+
+/// Run `git_status_impl` over `porcelain`, with `generated` the `git
+/// check-attr` answer.
+fn status_of(porcelain: &str, generated: &str) -> (String, MockProcessRunner) {
+    let dir = tempdir().unwrap();
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(STATUS)
+        .returns_success(porcelain)
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success(generated);
+
+    let content = git_status_impl(dir.path(), &[], &runner, &[])
+        .unwrap()
+        .unwrap_content();
+
+    (content, runner)
+}
+
+#[test]
+fn an_unmerged_generated_file_is_listed_beside_its_folded_siblings() {
+    let (content, _) = status_of(
+        "UU fixtures/a.snap\nM  fixtures/b.snap\nM  fixtures/c.snap\n",
+        concat!(
+            "fixtures/a.snap\0linguist-generated\0set\0",
+            "fixtures/b.snap\0linguist-generated\0set\0",
+            "fixtures/c.snap\0linguist-generated\0set\0",
+        ),
+    );
+
+    assert_eq!(content, indoc::indoc! {"
+        <git_status>
+        - fixtures/a.snap (unmerged, staged; unmerged, unstaged)
+        - fixtures/b.snap (generated, modified, staged)
+        - fixtures/c.snap (generated, modified, staged)
+        </git_status>"});
+}
+
+#[test]
+fn a_rename_out_of_a_hand_maintained_path_stays_listed() {
+    let (content, runner) = status_of(
+        "R  testdata/x.yml -> fixtures/x.yml\nM  fixtures/y.snap\n",
+        concat!(
+            "fixtures/x.yml\0linguist-generated\0set\0",
+            "testdata/x.yml\0linguist-generated\0unspecified\0",
+            "fixtures/y.snap\0linguist-generated\0set\0",
+        ),
+    );
+
+    assert_eq!(content, indoc::indoc! {"
+        <git_status>
+        - testdata/x.yml -> fixtures/x.yml (renamed, staged)
+        - fixtures/y.snap (generated, modified, staged)
+        </git_status>"});
+    assert_eq!(
+        runner.calls()[1].stdin.as_deref(),
+        Some("fixtures/x.yml\0testdata/x.yml\0fixtures/y.snap\0")
+    );
+}
+
+#[test]
+fn a_rename_between_generated_paths_is_folded() {
+    let (content, _) = status_of(
+        "R  fixtures/old.snap -> fixtures/new.snap\nM  fixtures/y.snap\n",
+        concat!(
+            "fixtures/new.snap\0linguist-generated\0set\0",
+            "fixtures/old.snap\0linguist-generated\0set\0",
+            "fixtures/y.snap\0linguist-generated\0set\0",
+        ),
+    );
+
+    assert_eq!(content, indoc::indoc! {"
+        <git_status>
+        - fixtures/ (generated, 2 files)
+        </git_status>"});
 }
 
 #[test]
@@ -214,7 +302,7 @@ fn caps_untracked_but_always_shows_tracked() {
         });
     }
 
-    let out = format_status(entries, &HashSet::new());
+    let out = format_status(entries, &HashSet::new(), false);
 
     assert!(
         out.contains("- src/keep.rs (modified, unstaged)"),

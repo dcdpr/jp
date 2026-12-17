@@ -81,6 +81,55 @@ fn a_glob_unfolds_nothing() {
     assert_eq!(unfolded(&["**/*.snap"]), set(&[]));
 }
 
+/// A changed file, with the path it was renamed from.
+struct Moved(&'static str, Option<&'static str>);
+
+impl ChangedFile for Moved {
+    fn path(&self) -> &str {
+        self.0
+    }
+
+    fn source(&self) -> Option<&str> {
+        self.1
+    }
+}
+
+#[test]
+fn attribute_paths_include_rename_sources() {
+    let files = [
+        Moved("fixtures/x.yml", Some("testdata/x.yml")),
+        Moved("a.rs", None),
+    ];
+
+    assert_eq!(attribute_paths(&files), [
+        "fixtures/x.yml",
+        "testdata/x.yml",
+        "a.rs"
+    ]);
+}
+
+#[test]
+fn a_rename_keeps_its_destination_generated_only_when_its_source_is() {
+    let files = [
+        Moved("fixtures/x.yml", Some("testdata/x.yml")),
+        Moved("fixtures/new.snap", Some("fixtures/old.snap")),
+        Moved("fixtures/y.snap", None),
+    ];
+    let mut generated = set(&[
+        "fixtures/x.yml",
+        "fixtures/new.snap",
+        "fixtures/old.snap",
+        "fixtures/y.snap",
+    ]);
+
+    keep_renames_from_visible(&files, &mut generated);
+
+    assert_eq!(
+        generated,
+        set(&["fixtures/new.snap", "fixtures/old.snap", "fixtures/y.snap"])
+    );
+}
+
 #[test]
 fn common_dir_of_files_in_sibling_directories() {
     let files = ["a/b/c/one.snap", "a/b/d/two.snap"];

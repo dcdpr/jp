@@ -17,7 +17,7 @@ untracked. Use `git_diff` or `git_diff_file` to see the actual content changes.
 Files `.gitattributes` marks `linguist-generated` (test fixtures, lock \
 files) are folded into one `dir/ (generated, N files)` line per directory \
 holding only generated changes. To list them file by file, pass that \
-directory in `paths`.
+directory in `paths`. Unmerged files are always listed by path.
 """
 
 examples = """

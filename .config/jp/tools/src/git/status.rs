@@ -7,7 +7,10 @@ use serde_json::{Map, Value};
 use super::{
     attributes::generated_paths,
     env_from_options,
-    fold::{ChangedFile, Folded, fold_generated, generated_label, unfold_requested},
+    fold::{
+        ChangedFile, Folded, attribute_paths, fold_generated, generated_label,
+        keep_renames_from_visible, unfold_requested,
+    },
 };
 use crate::{
     to_list_with_root,
@@ -30,12 +33,26 @@ struct StatusEntry {
     path: String,
 }
 
+impl StatusEntry {
+    /// Whether the entry is a merge conflict still to be resolved.
+    fn is_unmerged(&self) -> bool {
+        matches!(
+            self.code.as_str(),
+            "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU"
+        )
+    }
+}
+
 impl ChangedFile for StatusEntry {
     /// The new path of a rename or copy.
     fn path(&self) -> &str {
         self.path
             .rsplit_once(" -> ")
             .map_or(&self.path, |(_, new)| new)
+    }
+
+    fn source(&self) -> Option<&str> {
+        self.path.rsplit_once(" -> ").map(|(old, _)| old)
     }
 }
 
@@ -79,13 +96,19 @@ fn git_status_impl<R: ProcessRunner>(
 
     let entries = parse_status(&output.stdout);
     let changed: Vec<&str> = entries.iter().map(ChangedFile::path).collect();
-    let mut generated = match generated_paths(root, &changed, runner, env)? {
+    let mut generated = match generated_paths(root, &attribute_paths(&entries), runner, env)? {
         Ok(generated) => generated,
         Err(message) => return error(message),
     };
+    keep_renames_from_visible(&entries, &mut generated);
     unfold_requested(paths, &changed, &mut generated);
 
-    Ok(format_status(entries, &generated).into())
+    // A conflict needs resolving whatever the file is, so it is never folded.
+    for entry in entries.iter().filter(|e| e.is_unmerged()) {
+        generated.remove(entry.path());
+    }
+
+    Ok(format_status(entries, &generated, !paths.is_empty()).into())
 }
 
 /// Parse `git status --porcelain` v1 output into per-file entries.
@@ -115,9 +138,20 @@ fn parse_status(stdout: &str) -> Vec<StatusEntry> {
 ///
 /// Tracked changes are listed first and in full.
 /// Entries holding only untracked files are capped at [`MAX_UNTRACKED`].
-fn format_status(mut entries: Vec<StatusEntry>, generated: &HashSet<String>) -> String {
+/// `filtered` says the entries were limited to the caller's paths, so no
+/// entries means nothing changed under those paths rather than a clean tree.
+fn format_status(
+    mut entries: Vec<StatusEntry>,
+    generated: &HashSet<String>,
+    filtered: bool,
+) -> String {
     if entries.is_empty() {
-        return "Working tree clean.".to_string();
+        let message = if filtered {
+            "No changes under the given paths."
+        } else {
+            "Working tree clean."
+        };
+        return message.to_owned();
     }
 
     // A stable sort, so each group keeps git's order.

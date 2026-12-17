@@ -1462,6 +1462,95 @@ async fn show_says_when_no_file_changed_under_the_paths() {
     );
 }
 
+/// Commit a move of the hand-maintained `testdata/x.yml` into `fixtures/`,
+/// beside a change to a generated fixture.
+fn commit_move_into_fixtures(root: &Utf8Path) {
+    fs::write(
+        root.join(".gitattributes"),
+        "fixtures/** linguist-generated\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("testdata")).unwrap();
+    fs::create_dir_all(root.join("fixtures")).unwrap();
+    fs::write(root.join("testdata/x.yml"), "a: 1\nb: 2\nc: 3\n").unwrap();
+    fs::write(root.join("fixtures/y.snap"), "1\n").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-m", "setup"]);
+
+    git(root, &["mv", "testdata/x.yml", "fixtures/x.yml"]);
+    fs::write(root.join("fixtures/y.snap"), "2\n").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-m", "move"]);
+}
+
+#[tokio::test]
+async fn show_lists_a_rename_out_of_a_hand_maintained_path() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    commit_move_into_fixtures(&root);
+
+    let content = run_ok(ctx(&root), tool("git_show", &json!({"revision": "HEAD"}))).await;
+
+    let files = content.split_once("  <files>\n").unwrap().1;
+    assert_eq!(files, indoc::indoc! {"
+          - testdata/x.yml => fixtures/x.yml
+          - fixtures/y.snap (generated, +1,-1)
+          </files>
+        </git_show>"});
+}
+
+#[tokio::test]
+async fn diff_commit_keeps_a_rename_out_of_a_hand_maintained_path() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    commit_move_into_fixtures(&root);
+
+    let content = run_ok(
+        ctx(&root),
+        tool(
+            "git_diff_commit",
+            &json!({"revision": "HEAD", "paths": ["."]}),
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        content,
+        concat!(
+            "```diff\n",
+            "diff --git a/testdata/x.yml b/fixtures/x.yml\n",
+            "similarity index 100%\n",
+            "rename from testdata/x.yml\n",
+            "rename to fixtures/x.yml\n",
+            "```\n",
+            "\n",
+            "[Omitted generated files: fixtures/y.snap (generated, 7 lines). Pass a path \
+             covering only generated files to see their diff.]\n",
+            "\n",
+        )
+    );
+}
+
+#[tokio::test]
+async fn status_with_paths_matching_nothing_does_not_claim_a_clean_tree() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(root.join("lib.rs"), "dirty\n").unwrap();
+
+    let content = run_ok(ctx(&root), tool("git_status", &json!({"paths": ["docs/"]}))).await;
+
+    assert_eq!(content, "No changes under the given paths.");
+}
+
 #[tokio::test]
 async fn status_folds_files_gitattributes_marks_generated() {
     if !has_git() {

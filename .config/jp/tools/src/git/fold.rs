@@ -1,17 +1,30 @@
 //! Folding generated files out of a list of changed files.
 //!
 //! [`fold_generated`] groups the files `.gitattributes` marks generated (see
-//! [`generated_paths`]) into one entry per directory, and [`unfold_requested`]
-//! exempts the files a caller asked for by path.
+//! [`generated_paths`]) into one entry per directory.
+//! Before folding, [`keep_renames_from_visible`] keeps a file moved out of a
+//! hand-maintained path listed, and [`unfold_requested`] exempts the files a
+//! caller asked for by path.
 //!
 //! [`generated_paths`]: super::attributes::generated_paths
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    iter,
+};
 
 /// A changed file in a listing.
 pub(super) trait ChangedFile {
     /// The file's path relative to the repository root, with `/` separators.
     fn path(&self) -> &str;
+
+    /// The path a renamed or copied file came from, in the same form as
+    /// [`path`].
+    ///
+    /// [`path`]: Self::path
+    fn source(&self) -> Option<&str> {
+        None
+    }
 }
 
 impl ChangedFile for String {
@@ -71,6 +84,38 @@ pub(super) fn fold_generated<'a, T: ChangedFile>(
     }
 
     listed
+}
+
+/// The paths whose attributes decide which of `files` are generated: each
+/// file's path, and the path a renamed or copied file came from.
+pub(super) fn attribute_paths<T: ChangedFile>(files: &[T]) -> Vec<&str> {
+    files
+        .iter()
+        .flat_map(|file| iter::once(file.path()).chain(file.source()))
+        .collect()
+}
+
+/// Remove from `generated` every renamed or copied file whose source is not
+/// generated.
+///
+/// Such a file stays listed with its source, so a hand-maintained path moved
+/// into a generated directory is not folded away with it.
+pub(super) fn keep_renames_from_visible<T: ChangedFile>(
+    files: &[T],
+    generated: &mut HashSet<String>,
+) {
+    let visible: Vec<&str> = files
+        .iter()
+        .filter(|file| {
+            file.source()
+                .is_some_and(|source| !generated.contains(source))
+        })
+        .map(ChangedFile::path)
+        .collect();
+
+    for path in visible {
+        generated.remove(path);
+    }
 }
 
 /// Remove from `generated` the files a requested path asks for.
