@@ -496,6 +496,27 @@ fn a_task_with_no_delay_still_speeds_up_the_one_ahead() {
 }
 
 #[test]
+fn delay_overflowing_instant_waits_for_flush_instant() {
+    // The first character's deadline overflows `Instant`. The worker writes
+    // the buffered character and waits for `flush_instant` instead of panicking.
+    let (printer, out, _) = Printer::memory(OutputFormat::TextPretty);
+
+    printer.print("ab".typewriter(Duration::MAX));
+
+    // Wait for the first batch, so `flush_instant` lands while the worker is
+    // inside the typewriter loop rather than before the task starts.
+    let start = Instant::now();
+    while out.lock().is_empty() && start.elapsed() < Duration::from_secs(2) {
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(*out.lock(), "a");
+
+    printer.flush_instant();
+
+    assert_eq!(*out.lock(), "ab");
+}
+
+#[test]
 fn a_task_with_nothing_behind_it_types_at_its_own_pace() {
     // Longer than `max_latency` at the nominal pace, but nothing waits behind
     // it and `max_block_duration` allows it, so it is not sped up.
