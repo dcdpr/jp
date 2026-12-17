@@ -10,52 +10,52 @@
 
 With `NO_COLOR` set, part of JP's output loses its colors and part keeps them.
 
-- **Loses them:** chrome styled through crossterm's `Stylize`, which most of
-  `jp_cli` uses. crossterm checks `NO_COLOR` itself
-  (`Colored::ansi_color_disabled`).
-- **Keeps them:** everything that writes SGR itself: markdown and syntax
-  highlighting (`jp_md`), the reasoning background, and table stripes.
+- **Loses them:** chrome styled through `crossterm`'s `Stylize`, which most of
+  `jp_cli` uses.
+  `crossterm` checks `NO_COLOR` itself (`Colored::ansi_color_disabled`).
+- **Keeps them:** everything that writes SGR sequences directly: markdown and
+  syntax highlighting (`jp_md`), the reasoning background, and table stripes.
 
 Nothing in JP's own code reads the variable.
-Not seen in a terminal: it follows from crossterm's documented behavior and from
-no crate under `crates/` naming `NO_COLOR`.
+This has not been verified in a terminal, but follows from `crossterm`'s
+documented behavior and the fact that no crate under `crates/` reads `NO_COLOR`.
 
 ## Wanted
 
 With `NO_COLOR` set to a non-empty value, JP writes no foreground or background
 color on any stream.
-Bold, dim, italic, and underline stay: the convention asks for color to go, not
-styling.
+Bold, dim, italic, and underline remain: the `NO_COLOR` convention disables
+color, not text attributes.
 
 ## Direction
 
-JP honors the variable itself, in one place, and a dependency's own handling of
-it is switched off.
+JP honors the variable itself, in one place, and disables dependencies' own
+`NO_COLOR` handling.
 
 - **One place.** The color-depth stage of T-2473khk sits around every writer the
   printer has.
   "No color" is one more depth for it: it drops the color parameters of an SGR
   sequence and keeps the attributes.
-- **crossterm's check is switched off** with
+- **`crossterm`'s check is switched off** with
   `crossterm::style::force_color_output(true)` at startup, so chrome and
   markdown are treated alike.
-  Its handling also costs more than the color: where a color would be it writes
-  an empty SGR (`\x1b[m`), which resets every attribute set before it.
+  `crossterm`'s handling also drops more than color: in place of a color it
+  emits an empty SGR (`\x1b[m`), resetting every preceding attribute.
 - **The switch waits for the direct writers.** `force_color_output` turns
-  crossterm's check off for the whole process, including output that never
+  `crossterm`'s check off for the whole process, including output that never
   reaches the printer's stage: the eight prompts of T-0ffsv2r and the final
   error line of T-1nj87v2.
-  Switched off before those reach the printer, any crossterm color they write
-  comes back under `NO_COLOR`.
-  Until then crossterm keeps its own check beside the stage, which is safe since
-  both only drop color, at the cost of the reset above.
+  If `force_color_output(true)` is enabled before those writers move to the
+  printer, any `crossterm` colors they emit will reappear under `NO_COLOR`.
+  Until then, `crossterm` keeps its own check alongside the printer stage, which
+  is safe because both strip color (at the cost of the attribute reset above).
 - **Prompts are covered.** `inquire` and `reedline` are forks that draw to a
-  writer JP hands them (`prompt_with_writer`, `Reedline::with_output`), and JP
-  hands them the printer's prompt writer.
-  What they draw passes the stage like any other output, whether or not they
-  read `NO_COLOR` themselves.
-  Not checked: whether the forks link the crossterm that `force_color_output`
-  switches.
+  writer provided by JP (`prompt_with_writer`, `Reedline::with_output`), and JP
+  passes them the printer's prompt writer.
+  Their output passes through the stage like any other output, whether or not
+  they read `NO_COLOR` themselves.
+  Whether those forks link the same `crossterm` instance that
+  `force_color_output` controls has not been checked.
 
 ## Open questions
 
@@ -68,7 +68,7 @@ it is switched off.
   a region and a row by color alone.
   Table stripes have a fallback for an unknown background, a border at normal
   intensity; reasoning has none.
-- **`CLICOLOR` and `CLICOLOR_FORCE`.** Not asked for.
+- **`CLICOLOR` and `CLICOLOR_FORCE`.** Out of scope.
   Whether a stream gets escape sequences at all is [RFD 104]'s subject.
 
 ## Order

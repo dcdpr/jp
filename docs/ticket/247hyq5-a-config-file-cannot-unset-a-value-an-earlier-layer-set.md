@@ -9,14 +9,14 @@
 - **Label**: relevant-rfd=079
 - **Label**: type=pre-rfd
 
-A config file can set a key, or leave it out and take whatever the layers before
-it say.
-It has no way to say "nothing is set here" for a key an earlier layer set.
+A config file can set a key, or omit it and inherit whatever earlier layers set.
+It has no way to clear a key set by an earlier layer.
 
 A user whose workspace config colors a heading red cannot get the default color
 back from their own config file: every value they can write is a color.
-Raised in the theming discussion under T-1xfj8xb, where a `theme` keyword for
-color values was turned down as a fix for one field type.
+This came up in the theming discussion under T-1xfj8xb, where a `theme` keyword
+for color values was rejected because it solves the problem for only one field
+type.
 
 ## What exists
 
@@ -28,7 +28,7 @@ color values was turned down as a fix for one field type.
   become `None` on the partial, and the merge keeps the earlier layer's value
   for a `None` (`merge_setting` in `schematic::internal`).
   So a `null` in a JSON or YAML config file is accepted and changes nothing.
-  Read from the merge code, not run.
+  This was read from the merge code, not verified by running it.
 - **TOML has no `null`.**
 - **Some fields have a value that stands in for it**: `inherit` and `default`
   for a color ([RFD 084]), `"none"` for `style.reasoning.background`, an empty
@@ -41,26 +41,26 @@ color values was turned down as a fix for one field type.
 
 None is chosen.
 
-- **A list of paths in the file**, the shape `ApplyDelta::unsets` has in a
-  conversation.
-  It reads the same in TOML, JSON, and YAML.
+- **A list of paths in the file**, matching the shape of `ApplyDelta::unsets` in
+  conversations.
+  It works the same in TOML, JSON, and YAML.
 - **`null` in JSON and YAML, and a keyword in TOML.** The value sits where the
   key is.
-  It needs a partial that tells "not mentioned" from "cleared" for every field,
-  which today's `Option` cannot (T-0kwgqkx), and two spellings for one thing.
+  It requires a partial type that distinguishes "omitted" from "cleared" for
+  every field, which `Option` cannot represent (T-0kwgqkx), and introduces two
+  spellings for the same operation.
 - **Leave it to per-field values**, and add one where a field lacks it.
 
 ## Open questions
 
-- What a cleared key resolves to: the program default, or what the layer before
-  the earlier one said.
-- Whether a map entry (a tool an earlier layer defined) and a list element can
-  be removed the same way.
+- What a cleared key resolves to: the program default, or the value from the
+  layer preceding the one that set it.
+- Whether a map entry (such as a tool defined by an earlier layer) and a list
+  element can be removed the same way.
 - How it orders against a file's own `extends`.
 - How an unset survives layers that are combined before they are applied.
-  [RFD 151] requires merging to be associative: an unset in a file that is
-  merged into an `extends` tree first has to resolve as it would applied in
-  order.
+  [RFD 151] requires merging to be associative: an unset in a file merged into
+  an `extends` tree must resolve identically to applying the layers in order.
 - Whether `JP_CFG_*` variables get it too.
 - Whether files and conversations share one representation of "cleared".
   T-0kwgqkx, T-0gqh7z7, and T-1zj4qje are the conversation side of the same gap,

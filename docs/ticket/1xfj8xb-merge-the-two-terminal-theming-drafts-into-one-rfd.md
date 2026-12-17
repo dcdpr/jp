@@ -4,6 +4,7 @@
 - **Authors**: jp
 - **Date**: 2026-12-04
 - **Label**: relevant-rfd=084
+- **Label**: relevant-rfd=154
 - **Label**: type=task
 
 Two drafts, both dated 2026-06-02, propose the same work: *Frontend-Neutral
@@ -55,8 +56,8 @@ answer:
 
 ## Done when
 
-Both drafts are deleted, and what replaces them is filed: the decision draft
-D72, and the tickets for color depth (T-2473khk), `NO_COLOR` (T-2473p7v), the
+Both drafts are deleted, and what replaces them is filed: the decision [RFD
+154], and the tickets for color depth (T-2473khk), `NO_COLOR` (T-2473p7v), the
 terminal-following default (T-2473khm), the markdown theme (T-2473p7w), and the
 theme picker (T-2473qkw).
 
@@ -192,18 +193,18 @@ not from the theme, so it stays readable whichever theme is picked.
 
 Outcome of the investigation: the drafts are not merged.
 About half of what the two drafts propose has shipped since they were written,
-in shapes that differ from both, and what is left is three separate pieces of
+in shapes that differ from both, and what is left is several separate pieces of
 work.
-Both drafts are deleted, and D72 records the one decision that needed a
+Both drafts are deleted, and [RFD 154] records the one decision that needed a
 document.
 
 What replaces them:
 
 - **Color depth**: T-2473khk, a translation stage around the printer's writers.
 - **`NO_COLOR`**: T-2473p7v.
-- **Themes**: D72, built by T-2473khm and T-2473p7w.
+- **Themes**: [RFD 154], built by T-2473khm and T-2473p7w.
   The default follows the terminal: the `ansi` theme for code, palette entries
-  for text colors, and shades tinted from the background the terminal reports.
+  for text colors, and shades tinted from the terminal's reported background.
   A theme is named on the element tree, with `style.markdown.elements.theme` and
   `style.markdown.elements.code_block.theme`.
 - **A theme picker in `jp init`**: T-2473qkw.
@@ -218,8 +219,9 @@ The two open questions in the description:
 - **Palette roles and RFD 084's presets.** There are no palette roles.
   The presets stay, and a named theme is a layer between them and the user's
   element keys, taking its colors from the theme file JP already loads.
-- **Inline code's foreground.** By default it has none: its shade marks it, and
-  it is yellow only where nothing else does.
+- **Inline code's foreground.** By default it has no foreground color: its
+  background shade distinguishes it, and it falls back to yellow only when
+  rendered with no shade.
   Under a named theme it takes the theme's color.
 
 On the earlier comments:
@@ -230,11 +232,12 @@ On the earlier comments:
 - The reasoning background and table stripes stay tints of the terminal's
   background under any theme.
 - A named theme colors prose, through a new `text` element.
-  Painting the theme's background behind all output is left out.
+  Painting the theme's background behind all output is omitted.
 - T-1zqptrr stays its own pre-RFD; see the comment there.
 
 Dropped: the `jp_style` crate, base16 palettes with role names in color values,
-and `style.theme` (D72's alternatives say why), and the `style.terminal.*` keys
-(T-2473khk says why for color depth).
+and `style.theme` (see [RFD 154]'s Alternatives), and the `style.terminal.*`
+keys (see T-2473khk for color depth).
 
 [RFD 084]: https://jp.computer/rfd/084
+[RFD 154]: https://jp.computer/rfd/154

@@ -41,8 +41,8 @@ It also covers the related gap that JP emits 24-bit color to terminals that only
 support 256 colors.
 
 That draft is one of two covering this work, so this waits on T-1xfj8xb.
-Both drafts have since been deleted: D72 replaces their theming design, and
-T-2473khk covers the 24-bit gap.
+Both drafts have since been deleted: [RFD 154] replaces their theming design,
+and T-2473khk covers the 24-bit gap.
 
 ## Comments
 
@@ -74,3 +74,5 @@ Not covered: the 24-bit color downgrade that draft describes.
 Only the reasoning background is mapped to the 256-color palette on a terminal
 without 24-bit color; syntax highlighting, code backgrounds, and element colors
 stay with the merged draft.
+
+[RFD 154]: ../rfd/154-markdown-colors-follow-the-terminal-by-default.md

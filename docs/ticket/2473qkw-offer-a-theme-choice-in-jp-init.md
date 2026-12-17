@@ -6,12 +6,13 @@
 - **Label**: client=cli
 - **Label**: package=jp_cli
 - **Label**: relevant-rfd=044
+- **Label**: relevant-rfd=154
 - **Label**: type=feature
 
 `jp init` asks for a tool run mode, a model, and a display name.
 It does not mention colors or themes.
 
-After T-2473khm the default follows the terminal and needs no choice.
+After T-2473khm, the default follows the terminal and requires no choice.
 The picker is for a user who wants a named theme: for code blocks
 (`style.markdown.elements.code_block.theme`), for all of markdown
 (`style.markdown.elements.theme`, T-2473p7w), or neither.
@@ -31,14 +32,14 @@ The picker is for a user who wants a named theme: for code blocks
 - Whether to ask when the user-global config already names a theme, or when `jp
   init` runs without a terminal.
 - How it fits [RFD 044], which redesigns `jp init`.
-- A theme picked here reaches every conversation that has no theme of its own:
-  an unset key is filled from the config files on the next run
+- A theme picked here reaches every conversation that has no theme of its own,
+  because unset keys are filled from config files on the next run
   (`ConfigPipeline::partial_with_conversation`).
-  A conversation where a theme was set on creation or with `--cfg` keeps it.
-  If [RFD 141] is accepted, config files no longer fill an existing
-  conversation, and a theme picked here reaches only conversations created after
-  it.
-  Which of these is right is T-23xf53e's question.
+  Conversations with a theme set at creation or via `--cfg` keep their theme.
+  If [RFD 141] is accepted, config files will no longer fill existing
+  conversations, so a theme picked here will apply only to conversations created
+  afterward.
+  T-23xf53e tracks which behavior is right.
 
 ## Order
 

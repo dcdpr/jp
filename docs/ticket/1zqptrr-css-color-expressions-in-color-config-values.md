@@ -45,8 +45,9 @@ not list `color-mix()`.
   entry 3 in every config written so far, so it keeps that meaning.
   The CSS named color needs a prefix; `css:yellow` (and `term:yellow` as an
   explicit spelling of the palette entry) is the leading option.
-- **An RFD of its own.** D72, the theming decision that came out of T-1xfj8xb,
-  defines no palettes or roles and does not change what a color value accepts.
+- **An RFD of its own.** [RFD 154], the theming decision that came out of
+  T-1xfj8xb, defines no palettes or roles and does not change what a color value
+  accepts.
 
 ## Open questions
 
@@ -79,14 +80,16 @@ An RFD draft exists that answers the open questions.
 - **From**: jp
 - **Date**: 2026-12-17T08:52:45Z
 
-T-1xfj8xb ended without a merged theming draft: D72 and a set of tickets replace
-the two drafts it was to merge.
+T-1xfj8xb ended without a merged theming draft: [RFD 154] and a set of tickets
+replace the two drafts it was to merge.
 For this ticket:
 
-- **No palettes or roles.** D72 adds no role names to color values, so
+- **No palettes or roles.** RFD 154 adds no role names to color values, so
   `terminal-background`, `terminal-foreground`, and the prefixes above are the
   only names this has to define.
 - **No `style.terminal.background`.** That key came from those drafts and is not
   being added, which leaves the fallback question with one candidate fewer.
-  D72's rule for a terminal that reports no colors is to leave a shade out,
-  which is one possible outcome for an expression that cannot be resolved.
+  RFD 154 omits shaded backgrounds when the terminal reports no colors, which is
+  one possible fallback for an unresolvable expression.
+
+[RFD 154]: ../rfd/154-markdown-colors-follow-the-terminal-by-default.md
