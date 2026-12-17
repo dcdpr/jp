@@ -1272,7 +1272,14 @@ fn join_within_joins_a_thread_that_finishes() {
 
 #[test]
 fn handle_read_config_full() {
-    let config = json!({"assistant": {"name": "JP"}, "style": {"code": {}}});
+    let config = json!({
+      "assistant": {
+        "name": "JP"
+      },
+      "style": {
+        "code": {}
+      }
+    });
     let resp = handle_read_config(&config, None, None);
 
     if let HostToPlugin::Config(cfg) = resp {
@@ -1285,7 +1292,14 @@ fn handle_read_config_full() {
 
 #[test]
 fn handle_read_config_path() {
-    let config = json!({"assistant": {"name": "JP", "model": {"id": "test"}}});
+    let config = json!({
+      "assistant": {
+        "name": "JP",
+        "model": {
+          "id": "test"
+        }
+      }
+    });
     let resp = handle_read_config(
         &config,
         Some("assistant.model".to_owned()),
@@ -1303,7 +1317,11 @@ fn handle_read_config_path() {
 
 #[test]
 fn handle_read_config_invalid_path() {
-    let config = json!({"assistant": {"name": "JP"}});
+    let config = json!({
+      "assistant": {
+        "name": "JP"
+      }
+    });
     let resp = handle_read_config(&config, Some("nonexistent.path".to_owned()), None);
 
     assert!(matches!(resp, HostToPlugin::Error(_)));
@@ -1428,7 +1446,7 @@ fn continuing_a_conversation_checks_request_cfg_against_the_host_settings() {
 #[serial(env_vars)]
 fn a_reload_fails_on_an_unknown_key_the_settings_reject() {
     let (workspace, fs, tmp, _env) = workspace_with_config("jp");
-    let path = tmp.path().join(".jp/config.toml");
+    let path = tmp.path().join(".jp").join("config.toml");
     let mut toml = fs::read_to_string(&path).unwrap();
     toml.push_str("\n[plugins.command.serve]\nrnu = \"deny\"\n");
     fs::write(&path, toml).unwrap();
@@ -1723,8 +1741,10 @@ fn a_reply_request_without_content_is_refused() {
 /// stop it meant then.
 #[test]
 fn an_interrupt_without_an_action_stops_the_turn() {
-    let request: InterruptRequest =
-        serde_json::from_value(json!({ "conversation": "jp-c17000000000" })).unwrap();
+    let request: InterruptRequest = serde_json::from_value(json!({
+      "conversation": "jp-c17000000000"
+    }))
+    .unwrap();
 
     assert_eq!(requested_action(&request).unwrap(), InterruptAction::Stop);
 }
@@ -2139,7 +2159,12 @@ fn object_schema() -> Map<String, Value> {
 fn a_structured_query_replies_with_the_last_turns_data() {
     let mut events = stream_of(vec![ChatResponse::structured(json!({"turn": 1}))]);
     let before = last_request_id(&events);
-    add_turn(&mut events, ChatResponse::structured(json!({"turn": 2})));
+    add_turn(
+        &mut events,
+        ChatResponse::structured(json!({
+          "turn": 2
+        })),
+    );
 
     assert_eq!(
         completed(
