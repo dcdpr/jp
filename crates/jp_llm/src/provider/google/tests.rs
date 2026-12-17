@@ -2047,7 +2047,6 @@ mod stream_error_classification {
         assert_eq!(error.retry_after, Some(Duration::from_secs(25)));
     }
 
-    /// A chunk the client cannot read is not something a retry can fix.
     #[test]
     fn a_malformed_chunk_stays_fatal() {
         let data = r#"{"candidates": []}"#;
@@ -2386,8 +2385,8 @@ mod streamed_response {
         query::{ChatQuery, Truncation},
     };
 
-    /// Stream a query against a server that answers `200` with `sse_body`, and
-    /// return every item the provider yields.
+    /// Stream a query against a server that responds with HTTP 200 and
+    /// `sse_body`, returning every item the provider yields.
     async fn stream_items(sse_body: &str) -> Vec<Result<Event, StreamError>> {
         let server = MockServer::start_async().await;
         server
@@ -2428,8 +2427,7 @@ mod streamed_response {
             .await
     }
 
-    /// A response chunk whose usage metadata reports `tier` as the tier that
-    /// served it.
+    /// Build an SSE response chunk whose `usageMetadata.serviceTier` is `tier`.
     fn chunk_served_from(tier: &str) -> String {
         format!(
             "data: {{\"candidates\": [{{\"content\": {{\"parts\": [{{\"text\": \"Hi\"}}], \
@@ -2439,8 +2437,7 @@ mod streamed_response {
         )
     }
 
-    /// Google can fail a request it already answered with `200` by sending the
-    /// error as an event of the stream.
+    /// Google can report an error as an SSE event after returning HTTP 200.
     #[tokio::test]
     async fn a_503_sent_in_an_open_stream_is_retryable() {
         let items = stream_items(
@@ -2458,10 +2455,10 @@ mod streamed_response {
         assert!(error.is_retryable());
     }
 
-    /// Gemini documents `unspecified` as a served tier, and may add tiers the
-    /// client does not know; neither may fail the response.
+    /// Gemini documents `unspecified` as a served tier and may add unknown
+    /// tiers; neither should fail deserialization.
     #[tokio::test]
-    async fn any_reported_served_tier_reads_as_a_response() {
+    async fn any_reported_served_tier_parses_successfully() {
         for tier in ["unspecified", "standard", "flex", "priority", "ultrafast"] {
             let items = stream_items(&chunk_served_from(tier)).await;
 

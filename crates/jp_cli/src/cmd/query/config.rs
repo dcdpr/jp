@@ -42,11 +42,11 @@ use crate::{
 
 pub(super) type BoxedResult<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-/// The idle timeout `--tier flex` raises `stream_idle_timeout_secs` to.
+/// Minimum `stream_idle_timeout_secs` applied by `--tier flex`.
 ///
-/// A flex request can wait in the provider's queue, sending nothing, for longer
-/// than the default timeout allows: Gemini targets 1 to 15 minutes, and Azure
-/// OpenAI suggests a 15-minute client timeout.
+/// A flex request can wait in the provider's queue without sending data for
+/// longer than the default 60s timeout: Gemini targets 1 to 15 minutes, and
+/// Azure OpenAI suggests a 15-minute client timeout.
 const FLEX_STREAM_IDLE_TIMEOUT_SECS: u32 = 900;
 
 /// Append a `--cfg` reset keyword's events to a conversation stream.
@@ -529,16 +529,16 @@ fn apply_attachments(
 ///
 /// `--tier flex` also raises `assistant.request.stream_idle_timeout_secs` to at
 /// least [`FLEX_STREAM_IDLE_TIMEOUT_SECS`].
-/// A longer timeout is kept, and so is `0`, which disables the timeout.
-/// Other tiers leave the timeout alone.
+/// Longer timeouts and `0` (disabled) are preserved.
+/// Other tiers leave the timeout unchanged.
 fn apply_service_tier(
     partial: &mut PartialAppConfig,
     service_tier: Option<ServiceTier>,
     no_service_tier: bool,
 ) {
-    // `off` rather than `None`: a partial's `None` means "no opinion", so it
-    // would leave a tier an earlier layer asked for standing, and the
-    // conversation layer is gap-filled from the file layer on later turns.
+    // Write `ServiceTier::Off` rather than `None`: in a partial config, `None`
+    // leaves any tier from an earlier layer intact and allows the file layer to
+    // gap-fill the conversation on later turns.
     let Some(tier) = no_service_tier.then_some(ServiceTier::Off).or(service_tier) else {
         return;
     };

@@ -101,13 +101,13 @@ Gemini reports the tier that served a request in two places:
 - `usageMetadata.serviceTier` in the response body
 
 JP reads neither.
-The fork exposes the body field as `UsageMetadata::service_tier`, a `ServedTier`
-that also accepts Gemini's `unspecified` and any value it does not know.
-`stream_content` does not expose response headers, so the body field is the one
-to read.
+`gemini_client_rs` exposes the body field as `UsageMetadata::service_tier`, a
+`ServedTier` that also accepts Gemini's `unspecified` and any unknown value.
+`stream_content` does not expose response headers, so JP should read
+`UsageMetadata::service_tier`.
 
-Google names a case where a substitution happens: `flex` on a model with no flex
-capacity either fails with `400 INVALID_ARGUMENT` or quietly falls back to
+Google documents one case of silent substitution: `flex` on a model with no flex
+capacity either fails with `400 INVALID_ARGUMENT` or silently falls back to
 `standard`, which is billed at standard rates and reported as `standard` in both
 places (<https://ai.google.dev/gemini-api/docs/generate-content/flex-inference>,
 "Client responsibility").
@@ -117,8 +117,8 @@ A flex request on a flex-capable model is never upgraded: it fails with `503`,
 which JP already retries as transient.
 
 Reproduction: `jp q --model google/<standard-only model> --tier flex "..."`.
-Google may reject this with `400 INVALID_ARGUMENT`, which is visible and bills
-nothing.
+Google may reject this with `400 INVALID_ARGUMENT`, which surfaces an error and
+incurs no charge.
 It reproduces this bug only when the request succeeds and Gemini reports
 `standard` in `x-gemini-service-tier` or `usageMetadata.serviceTier`: the user
-paid the standard price and JP says nothing.
+is billed at the standard rate without any notice from JP.

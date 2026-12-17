@@ -6,8 +6,8 @@
 - **Label**: domain=tooling
 - **Label**: type=enhancement
 
-`cargo update -p <pkg>` re-picks the `windows-sys` version of six packages it
-was not asked to update, even when it locks nothing.
+`cargo update -p <pkg>` changes the `windows-sys` dependency edge of six
+unrelated packages, even when it updates nothing.
 A no-op `cargo update -p gemini_client_rs` ("Locking 0 packages") produced this
 diff:
 
@@ -36,28 +36,28 @@ the workspace constrains only our own crates.
 
 ## Proposal
 
-After the update, `cargo_update` (`.config/jp/tools/src/cargo/update.rs`) puts
-back any dependency edge cargo moved on a package nobody asked to update, so the
-lockfile diff shows only the requested change.
+After the update, `cargo_update` (`.config/jp/tools/src/cargo/update.rs`)
+restores any dependency edge that Cargo changed on an unrequested package, so
+the lockfile diff shows only the requested change.
 
 An edge is restored only when all of these hold:
 
 - The package that owns it has the same `[[package]]` entry (name, version,
   source, checksum) before and after.
-  A package whose own version moved, because the requested update needed it to,
-  keeps whatever cargo chose.
+  A package whose own version changed as part of the requested update keeps
+  Cargo's new resolution.
 - The edge's earlier target is still in the lockfile after the update.
-  If cargo dropped that version entirely, the edge is left alone, since
-  restoring it would need the removed entry back.
+  If Cargo dropped that version entirely, the edge is left unchanged, because
+  restoring it would require re-adding the removed package entry.
 - The owning package is not one of the requested packages.
 
 After restoring, the tool runs a cargo command with `--locked` (`cargo metadata
 --locked --format-version=1` or similar).
-If cargo rejects the restored lockfile, the tool writes cargo's own lockfile
-back and says the restore was skipped.
+If Cargo rejects the restored lockfile, the tool reverts to Cargo's lockfile and
+reports that the restore was skipped.
 
-The report lists each restored edge, so a restore is never silent, and the diff
-it prints is the final lockfile against the original.
+The report lists each restored edge, so a restore is never silent, and prints
+the diff between the original and final lockfiles.
 
 - [ ] Compare the two lockfiles as a pure function over their text, returning
       the edges to restore

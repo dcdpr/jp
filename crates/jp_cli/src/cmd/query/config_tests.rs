@@ -1477,9 +1477,9 @@ fn off_is_not_refilled_from_the_file_layer() {
     );
 }
 
-/// A flex request can sit in the provider's queue, silent, for longer than the
-/// default idle timeout, which would abandon and resend it.
-/// `--tier flex` raises the timeout with the tier, and both stay with the
+/// A flex request can wait in the provider's queue without sending data for
+/// longer than the default idle timeout, which would abandon and retry it.
+/// `--tier flex` raises the timeout alongside the tier and persists both on the
 /// conversation.
 #[test]
 fn flex_tier_flag_raises_the_idle_timeout_and_persists_it() {
