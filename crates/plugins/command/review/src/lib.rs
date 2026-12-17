@@ -217,7 +217,7 @@ enum Command {
         pass: Option<PassRef>,
     },
 
-    /// Add a draft comment, or a suggestion, to a review.
+    /// Add a draft comment, a suggestion, or a question to a review.
     ///
     /// Without `--at`, the comment is on the review as a whole.
     /// Lines and columns in `--at` are read against the files as they are now,
@@ -237,6 +237,11 @@ enum Command {
         /// suggestion; empty to suggest deleting the range.
         #[arg(long, value_name = "TEXT")]
         replace: Option<String>,
+
+        /// Mark the comment as a question for the assistant to answer without
+        /// editing files.
+        #[arg(long, conflicts_with = "replace")]
+        question: bool,
 
         /// The comment, in Markdown; a suggestion can leave it out.
         body: Option<String>,
@@ -886,8 +891,9 @@ fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result
             id,
             at,
             replace,
+            question,
             body,
-        } => comments::comment(ctx, id, at.as_deref(), replace, body.as_deref()),
+        } => comments::comment(ctx, id, at.as_deref(), replace, question, body.as_deref()),
         Command::Reply { comment, body } => comments::reply(ctx, comment, &body),
         Command::Edit {
             comment,

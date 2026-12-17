@@ -216,7 +216,8 @@ impl Compose {
         // The file marks the range from here on, and the browser's selection
         // of it would only be drawn over that.
         if matches!(draft.kind, Kind::Comment {
-            on: Target::Range { .. }
+            on: Target::Range { .. },
+            ..
         }) {
             capture::clear();
         }
@@ -304,6 +305,7 @@ fn marked(draft: RwSignal<Option<Draft>>) -> Option<Marked> {
                     bytes,
                     ..
                 },
+            ..
         } => Some((path.clone(), *version, *bytes)),
         Kind::Comment { .. }
         | Kind::Edit { .. }
@@ -354,15 +356,14 @@ fn save(compose: Compose) {
     });
 }
 
-/// What a selection in the file is offered, beside it: commenting on it,
-/// suggesting a change to it, approving it, or saying the file was read to it;
-/// or why none of that can be done.
-/// A click on an approved passage is offered taking the approval back.
-/// Nothing is offered while the composer sits in the file's text, which `site`
-/// says; a composer drawn elsewhere leaves the file open to comment on.
+/// Render the floating action toolbar next to a file selection: comment, ask a
+/// question, suggest a change, approve, mark as read, or explain why the
+/// selection cannot be acted on.
 ///
-/// `mark` does what isn't a comment.
-/// Deselecting, or pressing Escape, takes the offer away.
+/// Clicking an approved passage offers removing the approval.
+/// The toolbar is hidden while an inline composer is open in the file (`site`),
+/// and closes when the selection clears or the user presses Escape.
+/// Non-comment actions are dispatched through `mark`.
 pub(crate) fn offer<M>(compose: Compose, site: Memo<Option<Site>>, mark: M) -> impl RenderHtml
 where
     M: Fn(Mark) + Copy + Send + Sync + 'static,
@@ -455,13 +456,18 @@ where
         ))
 }
 
-/// What to do with a selection that covers `target`: comment on it, suggest a
-/// change to it, or mark it, which `mark` does.
+/// Render toolbar buttons for `target`: comment, ask a question, suggest a
+/// change, or dispatch a [`Mark`] action via `mark`.
 fn actions<M>(compose: Compose, target: Target, mark: M) -> impl RenderHtml
 where
     M: Fn(Mark) + Copy + Send + Sync + 'static,
 {
-    let (suggested, passage, read_to) = (target.clone(), target.clone(), target.clone());
+    let (asked, suggested, passage, read_to) = (
+        target.clone(),
+        target.clone(),
+        target.clone(),
+        target.clone(),
+    );
 
     div()
         .class(ACTIONS)
@@ -478,6 +484,9 @@ where
         .child((
             widget::small_action(Tone::Primary, "Comment", move || {
                 compose.open(Draft::comment(target.clone()));
+            }),
+            widget::small_action(Tone::Quiet, "Ask", move || {
+                compose.open(Draft::question(asked.clone()));
             }),
             widget::small_action(Tone::Quiet, "Suggest", move || {
                 compose.open(Draft::suggestion(suggested.clone()));
@@ -587,6 +596,7 @@ fn save_on_enter(compose: Compose, event: &KeyboardEvent) {
 /// The field the draft's body is written in.
 fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
     let hint = match kind {
+        Kind::Comment { question: true, .. } => "Question, in Markdown",
         Kind::Comment { .. } | Kind::Edit { .. } => "Comment, in Markdown",
         Kind::Reply { .. } => "Reply, in Markdown",
         Kind::Answer { endorse: true, .. } => {

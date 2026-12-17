@@ -23,13 +23,16 @@ use crate::{
     view,
 };
 
-/// Add a draft comment to the review `id`, on what `at` names, or on the review
-/// as a whole.
+/// Add a draft comment, suggestion, or question to review `id`.
+///
+/// Anchors to the target specified by `at`, or to the review as a whole when
+/// `at` is `None`.
 pub(crate) fn comment(
     ctx: &Context<'_>,
     id: ReviewId,
     at: Option<&str>,
     replace: Option<String>,
+    question: bool,
     body: Option<&str>,
 ) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
@@ -47,6 +50,7 @@ pub(crate) fn comment(
                     anchor,
                     body: body.map_or_default(str::trim).to_owned(),
                     suggestion: replace,
+                    question,
                 },
             })
             .map_err(|refusal| refusal.message(id))

@@ -762,6 +762,28 @@ fn a_suggestion_replaces_a_range() {
 }
 
 #[test]
+fn a_question_is_asked_about_a_range() {
+    let root = workspace();
+    let id = start(root.path());
+
+    let ran = run_args(root.path(), &[
+        "comment",
+        &id,
+        "--at",
+        "docs/a.md:4",
+        "--question",
+        "Why second?",
+    ]);
+    assert_eq!(ran.text, format!("{id}#1\n"));
+
+    let shown = run_args(root.path(), &["show", &id]).text;
+    assert!(
+        shown.contains(&format!("## {id}#1 (draft question)\n")),
+        "{shown}"
+    );
+}
+
+#[test]
 fn a_place_outside_the_review_is_refused() {
     let root = workspace();
     let id = start(root.path());
@@ -1278,7 +1300,7 @@ fn a_pass_runs_a_turn_and_prints_what_the_assistant_writes() {
     assert_eq!(
         ran.text,
         format!(
-            "Pass 1 on a new conversation, {CONVERSATION}.\n#1  accept   Fixed.\nVersion 2: 1 \
+            "Pass 1 on a new conversation, {CONVERSATION}.\n#1  accept    Fixed.\nVersion 2: 1 \
              file changed.\n"
         )
     );
@@ -2026,6 +2048,7 @@ fn show_reads_the_assistants_replies_and_comments() {
                         },
                         body: "The title is vague.".to_owned(),
                         suggestion: None,
+                        question: false,
                     },
                 })
                 .map_err(|refusal| refusal.message(review_id))

@@ -469,6 +469,7 @@ impl Writer<'_> {
                         anchor: anchor.clone(),
                         body,
                         suggestion: None,
+                        question: false,
                     },
                 })
                 .map_err(|refusal| refusal.message(id))?;
@@ -524,6 +525,7 @@ impl Writer<'_> {
                         anchor: anchor.clone(),
                         body,
                         suggestion: args.suggestion,
+                        question: false,
                     },
                 })
                 .map_err(|refusal| refusal.message(id))?;
@@ -588,6 +590,7 @@ impl Writer<'_> {
                         anchor,
                         body,
                         suggestion: None,
+                        question: false,
                     },
                 })
                 .map_err(|refusal| refusal.message(id))

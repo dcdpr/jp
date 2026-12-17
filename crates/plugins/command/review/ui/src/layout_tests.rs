@@ -38,6 +38,7 @@ fn comment_with(
         body: "Body.".to_owned(),
         body_html: "<p>Body.</p>\n".to_owned(),
         suggestion: None,
+        question: false,
         replies: vec![],
         draft_reply: None,
         resolved_at: None,
@@ -329,6 +330,7 @@ fn range(path: &str, version: u32) -> Kind {
             bytes: [30, 40],
             excerpt: "selected".to_owned(),
         },
+        question: false,
     }
 }
 
@@ -548,12 +550,16 @@ fn the_composer_sits_in_the_file_when_it_writes_about_a_passage_shown() {
 
 #[test]
 fn a_wide_screen_opens_the_composer_under_the_button_that_asked_for_it() {
-    let on_review = Kind::Comment { on: Target::Review };
+    let on_review = Kind::Comment {
+        on: Target::Review,
+        question: false,
+    };
     let on_file = Kind::Comment {
         on: Target::File {
             path: "a.md".to_owned(),
             version: 2,
         },
+        question: false,
     };
     // On a comment with no passage in the file shown.
     let edit = Kind::Edit {
@@ -578,7 +584,14 @@ fn a_narrow_screen_keeps_the_composer_in_a_sheet() {
     assert_eq!(site(&Kind::Pass, false, false), Site::Sheet);
     assert_eq!(site(&range("a.md", 2), false, false), Site::Sheet);
     assert_eq!(
-        site(&Kind::Comment { on: Target::Review }, false, false),
+        site(
+            &Kind::Comment {
+                on: Target::Review,
+                question: false,
+            },
+            false,
+            false
+        ),
         Site::Sheet
     );
 }

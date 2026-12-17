@@ -27,6 +27,12 @@ suggestions you agree with as written in one `review_apply` call, which writes \
 them and accepts each; answer the ones it reports it couldn't apply with \
 `review_reply`.
 
+A comment headed as a question asks for an explanation, not a change: reply \
+with the verdict `answered` and do not edit files for it. If you think the text \
+should change, explain how and let the reviewer ask for it. A question does not \
+restrict other comments: act on them as usual, even on the same file or \
+passage. Use `answered` for any comment you answer without editing files.
+
 A comment headed as a delegated review was written by a reviewing model; any \
 note beneath it is from the reviewer. When endorsed by the reviewer, it \
 identifies a problem the reviewer stands behind, though not necessarily the \

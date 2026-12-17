@@ -248,6 +248,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                 body: "Name it.".to_owned(),
                 body_html: "<p>Name it.</p>\n".to_owned(),
                 suggestion: Some("Opening".to_owned()),
+                question: false,
                 replies: vec![Reply {
                     role: Role::Assistant,
                     author: "jp".to_owned(),
@@ -652,6 +653,7 @@ fn the_vocabulary_is_written_in_snake_case() {
     pinned(&RunKind::Delegation, r#""delegation""#);
     pinned(&Role::Assistant, r#""assistant""#);
     pinned(&Verdict::Defer, r#""defer""#);
+    pinned(&Verdict::Answered, r#""answered""#);
     pinned(&Outcome::Interrupted, r#""interrupted""#);
     pinned(&Change::Deleted, r#""deleted""#);
     pinned(&Draft::Comment, r#""comment""#);

@@ -50,8 +50,8 @@ pub struct AnchorRequest {
     pub bytes: Option<[usize; 2]>,
 }
 
-/// The body of `POST /api/reviews/{id}/comments`: a draft comment, or a
-/// suggestion.
+/// The body of `POST /api/reviews/{id}/comments`: a draft comment, a
+/// suggestion, or a question.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewCommentRequest {
@@ -67,6 +67,12 @@ pub struct NewCommentRequest {
     /// suggestion; empty to suggest deleting the range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
+
+    /// Whether this comment is a question for the assistant to answer without
+    /// editing files.
+    /// Cannot be set together with `suggestion`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub question: bool,
 }
 
 /// The body of `PATCH /api/reviews/{id}/comments/{n}`, which changes a draft

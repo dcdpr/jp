@@ -15,9 +15,9 @@ use crate::{
     view::PassReport,
 };
 
-/// The width the label of a line `jp review submit` prints is padded to: the
-/// longest verdict, `decline`.
-const LABEL_WIDTH: usize = 7;
+/// Column width for verdict labels in `jp review submit` output, matching the
+/// longest verdict (`answered`).
+const LABEL_WIDTH: usize = 8;
 
 /// The maximum number of characters [`opening`] quotes of a passage.
 const OPENING_CHARS: usize = 60;
@@ -209,6 +209,8 @@ pub(crate) fn read_through(read: &ReadUntil, shown: u32) -> String {
 pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
     let kind = if view.suggestion.is_some() {
         " suggestion"
+    } else if view.question {
+        " question"
     } else {
         ""
     };
@@ -344,7 +346,7 @@ pub(crate) fn counted(count: usize, one: &str, many: &str) -> String {
 }
 
 /// The line `jp review submit` prints for the assistant's reply to comment
-/// `number`: `#2  decline  The longer wording names the failure case.`
+/// `number`: `#2  decline   The longer wording names the failure case.`
 pub(crate) fn reply_line(number: u32, reply: &Reply) -> String {
     let label = reply
         .verdict

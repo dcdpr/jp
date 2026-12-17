@@ -136,6 +136,11 @@ pub struct Content {
     /// suggestion; empty to suggest deleting the range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
+
+    /// Whether this comment is a question for the assistant to answer without
+    /// editing files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub question: bool,
 }
 
 /// A reply to a comment.
@@ -208,6 +213,9 @@ pub enum Refusal {
 
     /// A suggestion replaces a range, and the comment is on none.
     SuggestionWithoutRange,
+
+    /// A question cannot include a suggestion.
+    QuestionWithSuggestion,
 
     /// An edit that changes nothing.
     NothingToChange,
@@ -306,6 +314,7 @@ impl Refusal {
             Self::SuggestionWithoutRange => {
                 "A suggestion replaces a range of a file, and the comment is on none.".to_owned()
             }
+            Self::QuestionWithSuggestion => "A question cannot include a suggestion.".to_owned(),
             Self::NothingToChange => "The edit changes nothing.".to_owned(),
             Self::NothingToSend => format!(
                 "{id} has nothing to send: no draft, and no comment waiting on the assistant. \
@@ -389,7 +398,7 @@ impl Why {
             }
             Self::VerdictRequired => format!(
                 "A reply to {comment}, the reviewer's comment, needs a verdict: accept, amend, \
-                 decline, defer, or ask."
+                 decline, defer, ask, or answered."
             ),
             Self::VerdictRefused => {
                 format!("{comment} was opened by the assistant, so a reply to it takes no verdict.")
@@ -858,12 +867,13 @@ impl Comment {
 }
 
 impl Content {
-    /// Refuse what no comment can say: a comment needs a body or a suggestion,
-    /// and a suggestion needs a range to replace.
+    /// Validate that the comment has a body or suggestion, that any suggestion
+    /// targets a range, and that a question does not include a suggestion.
     pub fn check(&self) -> Result<(), Refusal> {
         let range = matches!(self.anchor.target, Target::Range(..));
         match &self.suggestion {
             Some(_) if !range => Err(Refusal::SuggestionWithoutRange),
+            Some(_) if self.question => Err(Refusal::QuestionWithSuggestion),
             None if self.body.trim().is_empty() => Err(Refusal::EmptyBody),
             _ => Ok(()),
         }
@@ -875,6 +885,7 @@ impl Content {
             anchor: edit.anchor.unwrap_or_else(|| self.anchor.clone()),
             body: edit.body.unwrap_or_else(|| self.body.clone()),
             suggestion: edit.suggestion.or_else(|| self.suggestion.clone()),
+            question: self.question,
         }
     }
 }

@@ -86,12 +86,15 @@ fn status_mark(status: Status) -> &'static str {
     }
 }
 
+/// CSS classes for the `question` badge on a comment card.
+const QUESTION_MARK: &str = "rounded bg-raised px-1.5 py-px text-xs font-medium text-muted";
+
 /// The classes of the mark saying what the assistant made of a comment.
 fn verdict_mark(verdict: Verdict) -> &'static str {
     match verdict {
         Verdict::Accept => "rounded bg-added/15 px-1.5 py-px text-xs font-medium text-added",
         Verdict::Decline => "rounded bg-removed/15 px-1.5 py-px text-xs font-medium text-removed",
-        Verdict::Amend | Verdict::Defer | Verdict::Ask => {
+        Verdict::Amend | Verdict::Defer | Verdict::Ask | Verdict::Answered => {
             "rounded bg-raised px-1.5 py-px text-xs font-medium text-muted"
         }
     }
@@ -224,6 +227,9 @@ where
                 .class("text-sm font-semibold text-ink")
                 .child(comment.author.clone()),
             span().class(status_mark(status)).child(status.to_string()),
+            comment
+                .question
+                .then(|| span().class(QUESTION_MARK).child("question")),
             number.map(|number| span().class("ml-auto").child(format!("#{number}"))),
             close,
         ));

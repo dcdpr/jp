@@ -33,6 +33,7 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
         body: "Name it.".to_owned(),
         body_html: "<p>Name it.</p>\n".to_owned(),
         suggestion: suggestion.map(ToOwned::to_owned),
+        question: false,
         replies: vec![],
         draft_reply: draft_reply.map(|body| Reply {
             role: Role::Reviewer,
@@ -127,6 +128,36 @@ fn comments_on_the_review_and_a_file_carry_no_suggestion() {
     );
 }
 
+/// A question draft never exposes an excerpt or sends a stray `replacement`.
+#[test]
+fn a_question_on_a_range_suggests_nothing() {
+    let draft = Draft {
+        body: "Why bold?".to_owned(),
+        replacement: Some("stray".to_owned()),
+        ..Draft::question(range())
+    };
+
+    assert_eq!(draft.kind.excerpt(), None);
+    assert_eq!(call("R-1h4k2m9", &draft), Call {
+        method: Method::Post,
+        url: "/api/reviews/R-1h4k2m9/comments".to_owned(),
+        body: Some(
+            r#"{"anchor":{"version":2,"path":"docs/a.md","bytes":[4,13]},"body":"Why bold?","question":true}"#
+                .to_owned()
+        ),
+    });
+}
+
+#[test]
+fn an_edit_of_a_question_cannot_suggest() {
+    let question = Comment {
+        question: true,
+        ..comment(Some("4"), None, None)
+    };
+
+    assert_eq!(Draft::edit(&question).unwrap().kind.excerpt(), None);
+}
+
 #[test]
 fn an_edit_patches_the_draft_comment() {
     let draft = Draft::edit(&comment(Some("4:1-4:9"), Some("is bold"), None)).unwrap();
@@ -202,6 +233,10 @@ fn a_draft_needs_something_to_say_before_it_saves() {
         "a bare suggestion"
     );
     assert_eq!(
+        problem(&Draft::question(range())),
+        Some("Write a question.")
+    );
+    assert_eq!(
         problem(&Draft::reply(&comment(None, None, None)).unwrap()),
         Some("Write a reply.")
     );
@@ -222,6 +257,17 @@ fn a_draft_round_trips_through_storage() {
     );
     assert_eq!(decode(&stored), Some(draft));
     assert_eq!(decode(r#"{"kind":"poem"}"#), None);
+
+    let question = Draft {
+        body: "Why?".to_owned(),
+        ..Draft::question(Target::Review)
+    };
+    let stored = encode(&question);
+    assert_eq!(
+        stored,
+        r#"{"kind":{"comment":{"on":"review","question":true}},"body":"Why?"}"#
+    );
+    assert_eq!(decode(&stored), Some(question));
     assert_eq!(key("R-1h4k2m9"), "jp-review:composer:R-1h4k2m9");
 }
 
@@ -321,12 +367,16 @@ fn only_a_draft_something_was_written_in_is_kept() {
 #[test]
 fn the_composer_says_what_it_writes() {
     assert_eq!(
-        Kind::Comment { on: range() }.title(),
+        Draft::comment(range()).kind.title(),
         "Comment on a passage of docs/a.md, version 2"
+    );
+    assert_eq!(
+        Draft::question(range()).kind.title(),
+        "Ask about a passage of docs/a.md, version 2"
     );
     assert_eq!(Kind::Reply { number: 3 }.title(), "Reply to #3");
     assert_eq!(Kind::Pass.save(), "Send");
-    assert!(Kind::Comment { on: range() }.can_unsuggest());
+    assert!(Draft::comment(range()).kind.can_unsuggest());
     assert!(
         !Kind::Edit {
             number: 3,

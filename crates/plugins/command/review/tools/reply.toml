@@ -15,6 +15,7 @@ A reply to a reviewer comment requires a verdict:
 - `decline`: you made no change; explain why.
 - `defer`: the issue is valid but out of scope; state where it is tracked.
 - `ask`: you need clarification before changing anything.
+- `answered`: you answered a question or comment without making a change.
 
 Omit `verdict` when replying to a comment you opened yourself.
 
@@ -35,6 +36,11 @@ Accept a comment, after making the change:
 Accept a comment, saying where the change is:
 ```json
 {"comment": "R-1h4k2m9#2", "verdict": "accept", "body": "Renamed it.", "lines": "14", "quote": "review store"}
+```
+
+Answer a question without making a change:
+```json
+{"comment": "R-1h4k2m9#3", "verdict": "answered", "body": "It binds to loopback so that other hosts can't reach it."}
 ```
 
 Answer the reviewer's reply to a comment you opened:
@@ -60,7 +66,7 @@ summary = "Target comment ID as formatted in the pass prompt (e.g. `R-1h4k2m9#2`
 [conversation.tools.review_reply.parameters.verdict]
 type = "string"
 required = false
-enum = ["accept", "amend", "decline", "defer", "ask"]
+enum = ["accept", "amend", "decline", "defer", "ask", "answered"]
 summary = "Verdict on the reviewer's comment; omit when replying to a comment you opened."
 
 [conversation.tools.review_reply.parameters.body]

@@ -57,6 +57,7 @@ fn reviewed() -> (Utf8TempDir, ReviewId, File) {
                         },
                         body: "Loopback only.".to_owned(),
                         suggestion: None,
+                        question: false,
                     },
                 })
                 .map_err(|refusal| refusal.message(id))?;
@@ -263,7 +264,7 @@ fn a_reply_to_the_reviewers_comment_needs_a_verdict() {
         outcome,
         error(&format!(
             "A reply to {id}#1, the reviewer's comment, needs a verdict: accept, amend, decline, \
-             defer, or ask."
+             defer, ask, or answered."
         ))
     );
 }
@@ -285,6 +286,7 @@ fn a_reply_is_refused_on_a_draft_or_a_missing_comment() {
                         },
                         body: "Later.".to_owned(),
                         suggestion: None,
+                        question: false,
                     },
                 })
                 .map_err(|refusal| refusal.message(id))
@@ -606,6 +608,7 @@ fn the_authors_conversation_reads_only_what_was_sent() {
             },
             body: body.to_owned(),
             suggestion: None,
+            question: false,
         },
     };
     store
@@ -733,6 +736,7 @@ fn suggested() -> (Utf8TempDir, ReviewId, File) {
             },
             body: String::new(),
             suggestion: Some(replacement.to_owned()),
+            question: false,
         },
     };
 

@@ -1,6 +1,5 @@
-//! What the composer holds: a comment, an edit, a reply, an answer to a
-//! proposal, a pass message, or a delegated review's message being written, and
-//! the request that saves it.
+//! Composer draft state and request builders for comments, questions, edits,
+//! replies, proposal responses, pass messages, and delegation messages.
 //!
 //! A draft records its full request context (file, version, byte range, or
 //! comment number) when the composer opens, so a draft restored from the tab's
@@ -40,12 +39,18 @@ pub struct Draft {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
-    /// A new comment on `on`.
-    Comment { on: Target },
+    /// A new comment on `on`, or a question when `question` is `true`.
+    Comment {
+        on: Target,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        question: bool,
+    },
 
-    /// Changes to the draft comment `number`, whose range held `excerpt` when
-    /// it was written; `None` for a comment on a whole file or the review,
-    /// which can't be a suggestion.
+    /// Edits to draft comment `number`.
+    ///
+    /// `excerpt` holds the anchored range text when the draft can carry a
+    /// suggestion, and `None` for whole-file comments, review-level comments,
+    /// and questions.
     Edit {
         number: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,7 +102,21 @@ impl Draft {
     #[must_use]
     pub fn comment(on: Target) -> Self {
         Self {
-            kind: Kind::Comment { on },
+            kind: Kind::Comment {
+                on,
+                question: false,
+            },
+            body: String::new(),
+            replacement: None,
+            share: false,
+        }
+    }
+
+    /// Start a new question draft targeting `on`.
+    #[must_use]
+    pub fn question(on: Target) -> Self {
+        Self {
+            kind: Kind::Comment { on, question: true },
             body: String::new(),
             replacement: None,
             share: false,
@@ -126,6 +145,7 @@ impl Draft {
             .anchor
             .range
             .as_ref()
+            .filter(|_| !comment.question)
             .map(|_| comment.excerpt.clone().unwrap_or_default());
 
         Some(Self {
@@ -207,13 +227,14 @@ impl Draft {
 }
 
 impl Kind {
-    /// The text a suggestion replaces, when the draft is on a range and so can
-    /// be one.
+    /// Return the anchored range text when the draft can carry a suggestion
+    /// (targeted at a range and not a question).
     #[must_use]
     pub fn excerpt(&self) -> Option<&str> {
         match self {
             Self::Comment {
                 on: Target::Range { excerpt, .. },
+                question: false,
             } => Some(excerpt),
             Self::Edit { excerpt, .. } => excerpt.as_deref(),
             Self::Comment { .. }
@@ -236,13 +257,10 @@ impl Kind {
     #[must_use]
     pub fn title(&self) -> String {
         match self {
-            Self::Comment { on: Target::Review } => "Comment on the review".to_owned(),
-            Self::Comment {
-                on: Target::File { path, version },
-            } => format!("Comment on {path}, version {version}"),
-            Self::Comment {
-                on: Target::Range { path, version, .. },
-            } => format!("Comment on a passage of {path}, version {version}"),
+            Self::Comment { on, question } => {
+                let verb = if *question { "Ask about" } else { "Comment on" };
+                format!("{verb} {}", on.description())
+            }
             Self::Edit { number, .. } => format!("Edit #{number}"),
             Self::Reply { number } => format!("Reply to #{number}"),
             Self::Answer {
@@ -281,12 +299,29 @@ impl Kind {
     }
 }
 
-/// Why `draft` can't be saved yet: a comment needs a body or a suggestion, and
-/// a reply a body; a pass message and a note on a proposal may be empty.
+impl Target {
+    /// Format the target for a composer heading (for example, `the review`,
+    /// `docs/a.md, version 2`, or `a passage of docs/a.md, version 2`).
+    fn description(&self) -> String {
+        match self {
+            Self::Review => "the review".to_owned(),
+            Self::File { path, version } => format!("{path}, version {version}"),
+            Self::Range { path, version, .. } => {
+                format!("a passage of {path}, version {version}")
+            }
+        }
+    }
+}
+
+/// Return a validation error if `draft` cannot be saved yet.
+///
+/// Comments require a body or suggestion, questions and replies require a body,
+/// and pass messages or proposal notes may be empty.
 #[must_use]
 pub fn problem(draft: &Draft) -> Option<&'static str> {
     let empty = draft.body.trim().is_empty();
     match draft.kind {
+        Kind::Comment { question: true, .. } if empty => Some("Write a question."),
         Kind::Comment { .. } | Kind::Edit { .. } if empty && draft.replacement.is_none() => {
             Some("Write a comment, or suggest a change.")
         }
@@ -300,15 +335,16 @@ pub fn problem(draft: &Draft) -> Option<&'static str> {
 pub fn call(id: &str, draft: &Draft) -> Call {
     let body = draft.body.clone();
     match &draft.kind {
-        Kind::Comment { on } => {
+        Kind::Comment { on, question } => {
             let suggestion = match on {
-                Target::Range { .. } => draft.replacement.clone(),
-                Target::Review | Target::File { .. } => None,
+                Target::Range { .. } if !question => draft.replacement.clone(),
+                Target::Range { .. } | Target::Review | Target::File { .. } => None,
             };
             Call::post(client::comments_url(id), &NewCommentRequest {
                 anchor: anchor(on),
                 body,
                 suggestion,
+                question: *question,
             })
         }
         // Constrain the edit to a draft comment so a draft restored after the

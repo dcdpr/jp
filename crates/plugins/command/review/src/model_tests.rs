@@ -41,6 +41,7 @@ fn on_review(body: &str) -> NewComment {
             },
             body: body.to_owned(),
             suggestion: None,
+            question: false,
         },
     }
 }
@@ -54,6 +55,7 @@ fn on_range(range: &str, suggestion: Option<&str>) -> NewComment {
             },
             body: String::new(),
             suggestion: suggestion.map(ToOwned::to_owned),
+            question: false,
         },
         ..on_review("")
     }
@@ -147,6 +149,35 @@ fn a_comment_needs_a_body_or_a_suggestion_on_a_range() {
 }
 
 #[test]
+fn a_question_needs_a_body_and_suggests_nothing() {
+    let mut review = review();
+    let question = |body: &str, suggestion: Option<&str>| {
+        let mut new = on_range("2", suggestion);
+        new.content.body = body.to_owned();
+        new.content.question = true;
+        new
+    };
+
+    assert_eq!(
+        review.add_comment(question("Why two?", Some("Two"))),
+        Err(Refusal::QuestionWithSuggestion)
+    );
+    assert_eq!(
+        review.add_comment(question(" ", None)),
+        Err(Refusal::EmptyBody)
+    );
+    assert_eq!(review.add_comment(question("Why two?", None)), Ok(1));
+    assert_eq!(
+        review.edit(1, Edit {
+            suggestion: Some("Two".to_owned()),
+            ..Edit::default()
+        }),
+        Err(Refusal::QuestionWithSuggestion)
+    );
+    assert!(review.comment(1).unwrap().content.question);
+}
+
+#[test]
 fn a_draft_takes_no_reply_and_is_not_resolved() {
     let mut review = review();
     review.add_comment(on_review("First.")).unwrap();
@@ -206,6 +237,7 @@ fn editing_changes_a_draft_comment() {
         anchor,
         body: "Better.".to_owned(),
         suggestion: Some("three".to_owned()),
+        question: false,
     });
 }
 
@@ -429,6 +461,39 @@ fn the_assistant_answers_a_reviewer_comment_with_a_verdict() {
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].verdict, Some(Verdict::Accept));
     assert_eq!(replies[0].pass, None);
+}
+
+/// Questions require a verdict like any reviewer comment: `answered` when no
+/// files changed, or another verdict if a later reply requests a change.
+#[test]
+fn the_assistant_answers_a_question_with_a_verdict() {
+    let mut review = review();
+    let mut question = on_review("Why loopback?");
+    question.content.question = true;
+    review.add_comment(question).unwrap();
+    review.comments[0].pass = Some(1);
+
+    assert_eq!(
+        review.answer(1, reply_from(Role::Assistant, None)),
+        Err(refused(1, Why::VerdictRequired))
+    );
+    assert_eq!(
+        review.answer(1, reply_from(Role::Assistant, Some(Verdict::Answered))),
+        Ok(())
+    );
+    assert_eq!(
+        review.answer(1, reply_from(Role::Assistant, Some(Verdict::Accept))),
+        Ok(())
+    );
+
+    let verdicts: Vec<_> = review
+        .comment(1)
+        .unwrap()
+        .replies
+        .iter()
+        .map(|reply| reply.verdict)
+        .collect();
+    assert_eq!(verdicts, [Some(Verdict::Answered), Some(Verdict::Accept)]);
 }
 
 /// The assistant opened the comment, so the reply is part of a conversation
@@ -663,7 +728,7 @@ fn refusals_name_the_comment_in_the_review() {
     assert_eq!(
         refused(2, Why::VerdictRequired).message(id()),
         "A reply to R-1h4k2m9#2, the reviewer's comment, needs a verdict: accept, amend, decline, \
-         defer, or ask."
+         defer, ask, or answered."
     );
     assert_eq!(
         refused(2, Why::VerdictRefused).message(id()),

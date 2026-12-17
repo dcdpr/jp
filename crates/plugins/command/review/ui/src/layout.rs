@@ -342,6 +342,7 @@ pub fn inline(
                     bytes,
                     ..
                 },
+            ..
         }) => (path == file && *version == shown).then_some(Inline::Composer(*bytes)),
         Some(Kind::Edit { number, .. }) => passage_of(*number).map(Inline::Composer),
         Some(Kind::Reply { number } | Kind::Answer { number, .. }) => thread(*number, true),

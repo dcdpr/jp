@@ -167,6 +167,7 @@ pub(crate) fn comment(
         body: content.body.clone(),
         body_html: html(&content.body),
         suggestion: content.suggestion.clone(),
+        question: content.question,
         replies: found
             .replies
             .iter()
