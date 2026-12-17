@@ -210,7 +210,7 @@ fn details_show_the_title_as_a_row_beneath_the_heading() {
         details.to_string(),
         "Removing conversation jp-c10000\n\n             ID  jp-c10000\n          Title  Rework \
          the config pipeline\n Last Activated  Currently Active\n         Pinned  Yes\n          \
-         Local  No\n         Labels\n                 1. crate\n                     jp_config"
+         Local  No\n         Labels\n                 crate=jp_config"
     );
 }
 
@@ -234,7 +234,7 @@ fn details_show_a_title_as_plain_text() {
         details.to_string(),
         "Removing conversation jp-c10000\n\n             ID  jp-c10000\n          Title  \
          Rework[2J the config\n Last Activated  Currently Active\n         Pinned  Yes\n          \
-         Local  No\n         Labels\n                 1. crate\n                     jp_config"
+         Local  No\n         Labels\n                 crate=jp_config"
     );
 }
 
@@ -343,8 +343,8 @@ fn unloaded_details_show_the_title_status_and_every_location() {
         "     Title  Fix the loader",
         "    Status  unable to load: metadata.json: invalid JSON at line 1, column 2",
         " Locations",
-        "            1. /ws/.jp/conversations/10000",
-        "            2. /user/conversations/10000-a-title",
+        "            /ws/.jp/conversations/10000",
+        "            /user/conversations/10000-a-title",
     ];
     assert_eq!(
         unloaded_details(&conversation, false).to_string(),
@@ -359,7 +359,7 @@ fn unloaded_details_leave_out_what_is_not_known() {
         "",
         "        ID  jp-c10000",
         " Locations",
-        "            1. /ws/.jp/conversations/10000",
+        "            /ws/.jp/conversations/10000",
     ];
     assert_eq!(
         unloaded_details(&stored(None, Ok(())), false).to_string(),
@@ -375,7 +375,7 @@ fn unloaded_details_show_a_title_as_plain_text() {
         "        ID  jp-c10000",
         "     Title  Fix[2J the loader",
         " Locations",
-        "            1. /ws/.jp/conversations/10000",
+        "            /ws/.jp/conversations/10000",
     ];
     assert_eq!(
         unloaded_details(&stored(Some("Fix\x1b[2J the\r loader"), Ok(())), false).to_string(),

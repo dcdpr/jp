@@ -1,8 +1,9 @@
+use jp_conversation::Labels;
 use jp_storage::validate::{ConversationPart, StorageLocation, ValidationError};
 use serde_json::json;
 
 use super::*;
-use crate::tests::test_support::make_id;
+use crate::{format::label_word_items, tests::test_support::make_id};
 
 #[test]
 fn details_show_the_model_beneath_the_title() {
@@ -32,16 +33,33 @@ fn details_list_the_tools_after_the_attachments() {
     let expected = [
         "          ID  jp-c10000",
         " Attachments",
-        "              1. file://README.md",
+        "              file://README.md",
         "       Tools",
-        "              1. cargo_check",
-        "              2. fs_read_file",
+        "              cargo_check    fs_read_file",
     ];
     assert_eq!(details.to_string(), expected.join("\n"));
     assert_eq!(
         details.json()["tools"],
         json!(["cargo_check", "fs_read_file"])
     );
+}
+
+#[test]
+fn details_lay_the_labels_out_in_columns() {
+    let labels = Labels::from_iter([
+        ("branch", vec!["main"]),
+        ("crate", vec!["jp_config", "jp_llm"]),
+    ]);
+    let details = DetailsFmt::new(make_id(1000))
+        .with_labels(label_word_items(&labels))
+        .with_pretty_printing(false);
+
+    let expected = [
+        "     ID  jp-c10000",
+        " Labels",
+        "         branch=main    crate=jp_config    crate=jp_llm",
+    ];
+    assert_eq!(details.to_string(), expected.join("\n"));
 }
 
 #[test]
@@ -78,8 +96,8 @@ fn details_show_the_status_beneath_the_title_and_the_locations_last() {
         "     Title  Fix the loader",
         "    Status  unable to load: missing events.json",
         " Locations",
-        "            1. /ws/.jp/conversations/10000",
-        "            2. /user/conversations/10000-fix-the-loader",
+        "            /ws/.jp/conversations/10000",
+        "            /user/conversations/10000-fix-the-loader",
     ];
     assert_eq!(details.to_string(), expected.join("\n"));
 }

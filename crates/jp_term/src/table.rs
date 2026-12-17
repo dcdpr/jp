@@ -1,7 +1,19 @@
+use std::ops::Range;
+
 use comfy_table::{Cell, CellAlignment, Row, Table};
+
+use crate::width::display_width;
 
 pub const EMPTY: &str = "                   ";
 pub const UTF8_FULL: &str = "││──├──┤     ──╭╮╰╯";
+
+/// Columns the [`EMPTY`] preset puts on a line before the value column, beyond
+/// the width of the label column: one of padding before the label, one after
+/// it, and one before the value.
+const VALUE_COLUMN_OFFSET: usize = 3;
+
+/// Spaces between two columns of a list's items.
+const LIST_COLUMN_GAP: usize = 4;
 
 /// A value rendered in a key-value details view.
 #[derive(Debug, Clone)]
@@ -9,9 +21,76 @@ pub enum DetailValue {
     /// A single value.
     Scalar(String),
 
-    /// A list of items: a numbered multi-line cell in the pretty view, one row
-    /// per item in markdown, and a JSON array in the JSON views.
-    List(Vec<DetailItem>),
+    /// A list of items: a multi-line cell in the pretty view, one row per item
+    /// in markdown, and a JSON array in the JSON views.
+    List(DetailList),
+}
+
+/// The items of a [`DetailValue::List`] and how the pretty view lays them out.
+///
+/// The layout only affects the pretty view: markdown always renders one row per
+/// item, and JSON an array of each item's [`DetailItem::json`].
+#[derive(Debug, Clone)]
+pub struct DetailList {
+    pub items: Vec<DetailItem>,
+
+    /// Prefix each item with its position, counted from 1.
+    ///
+    /// Use this when the position addresses the item elsewhere, such as an
+    /// argument that selects items by number.
+    pub numbered: bool,
+
+    pub flow: ListFlow,
+}
+
+impl DetailList {
+    /// An unnumbered list with one item per line.
+    #[must_use]
+    pub const fn new(items: Vec<DetailItem>) -> Self {
+        Self {
+            items,
+            numbered: false,
+            flow: ListFlow::Single,
+        }
+    }
+
+    /// Prefix each item with its position, counted from 1.
+    #[must_use]
+    pub const fn numbered(mut self) -> Self {
+        self.numbered = true;
+        self
+    }
+
+    /// Lay the items out in as many columns as fit a line of at most
+    /// `max_width` columns.
+    #[must_use]
+    pub const fn in_columns(mut self, max_width: usize) -> Self {
+        self.flow = ListFlow::Columns { max_width };
+        self
+    }
+}
+
+impl From<Vec<DetailItem>> for DetailList {
+    fn from(items: Vec<DetailItem>) -> Self {
+        Self::new(items)
+    }
+}
+
+/// How the pretty view spreads a list's items over lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ListFlow {
+    /// One item per line.
+    #[default]
+    Single,
+
+    /// Items fill columns top to bottom, then left to right, using the fewest
+    /// lines that fit the width.
+    ///
+    /// The width is the terminal's, capped at `max_width`, or `max_width` when
+    /// the terminal's width is unknown.
+    /// Columns differ in length by at most one item, the shorter ones last.
+    /// A list with an item spanning several lines renders one item per line.
+    Columns { max_width: usize },
 }
 
 /// An item in a [`DetailValue::List`].
@@ -66,10 +145,10 @@ impl DetailRow {
 
     /// A labeled multi-value row.
     #[must_use]
-    pub fn list(label: impl Into<String>, values: Vec<DetailItem>) -> Self {
+    pub fn list(label: impl Into<String>, values: impl Into<DetailList>) -> Self {
         Self {
             label: label.into(),
-            value: DetailValue::List(values),
+            value: DetailValue::List(values.into()),
         }
     }
 }
@@ -226,8 +305,11 @@ pub fn list_json(header: Row, rows: Vec<Row>) -> serde_json::Value {
 }
 
 /// Render a details view as a borderless table.
+///
+/// `width` is the terminal's width in columns, or `None` when it is unknown.
+/// Only a list laid out in [`ListFlow::Columns`] reads it.
 #[must_use]
-pub fn details(title: Option<&str>, body: Details) -> String {
+pub fn details(title: Option<&str>, body: Details, width: Option<usize>) -> String {
     let mut buf = String::new();
 
     if let Some(title) = title {
@@ -241,8 +323,15 @@ pub fn details(title: Option<&str>, body: Details) -> String {
     table.load_preset(EMPTY);
     match body {
         Details::Fields(rows) => {
+            let label_width = rows
+                .iter()
+                .map(|row| display_width(&row.label))
+                .max()
+                .unwrap_or(0);
+            let value_offset = label_width + VALUE_COLUMN_OFFSET;
+
             for row in rows {
-                table.add_row(detail_pretty_row(row));
+                table.add_row(detail_pretty_row(row, value_offset, width));
             }
         }
         // A listing has no key column, so each item is a single cell.
@@ -261,30 +350,132 @@ pub fn details(title: Option<&str>, body: Details) -> String {
 
 /// Build a pretty (borderless table) row from a detail row.
 ///
-/// A list value renders with the label on its own line and the items numbered
-/// from 1 beneath it (the leading newline pushes the items below the label,
-/// indented into the value column).
-/// The numbers are right-aligned so the item text stays in one column past the
-/// tenth item.
-fn detail_pretty_row(row: DetailRow) -> Row {
+/// A list value renders with the label on its own line and the items beneath it
+/// (the leading newline pushes the items below the label, indented into the
+/// value column, which starts `value_offset` columns into the line).
+fn detail_pretty_row(row: DetailRow, value_offset: usize, width: Option<usize>) -> Row {
     let value = match row.value {
         DetailValue::Scalar(s) => s,
-        DetailValue::List(items) => {
-            let width = items.len().to_string().len();
-            let numbered = items
-                .into_iter()
-                .enumerate()
-                .map(|(index, item)| format!("{:>width$}. {}", index + 1, item.text))
-                .collect::<Vec<_>>()
-                .join("\n");
-            format!("\n{numbered}")
-        }
+        DetailValue::List(list) => format!("\n{}", pretty_list(list, value_offset, width)),
     };
 
     let mut r = Row::new();
     r.add_cell(Cell::new(row.label).set_alignment(CellAlignment::Right));
     r.add_cell(Cell::new(value).set_alignment(CellAlignment::Left));
     r
+}
+
+/// Render a list's items for a value column starting `offset` columns into a
+/// line, on a terminal `width` columns wide.
+///
+/// Numbers are right-aligned, so the item text stays in one column past the
+/// tenth item.
+fn pretty_list(list: DetailList, offset: usize, width: Option<usize>) -> String {
+    let number_width = list.items.len().to_string().len();
+    let cells: Vec<String> = list
+        .items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            if list.numbered {
+                format!("{:>number_width$}. {}", index + 1, item.text)
+            } else {
+                item.text
+            }
+        })
+        .collect();
+
+    match list.flow {
+        ListFlow::Single => cells.join("\n"),
+        ListFlow::Columns { max_width } => {
+            let line_width = width.map_or(max_width, |width| width.min(max_width));
+            in_columns(&cells, line_width.saturating_sub(offset))
+        }
+    }
+}
+
+/// Lay `cells` out in columns filled top to bottom, using the fewest lines
+/// whose columns fit in `width`.
+///
+/// Falls back to one cell per line when no layout of two or more columns fits,
+/// or when a cell spans several lines.
+fn in_columns(cells: &[String], width: usize) -> String {
+    // A cell spanning lines has no single width to align a column to.
+    if cells.iter().any(|cell| cell.contains('\n')) {
+        return cells.join("\n");
+    }
+
+    let widths: Vec<usize> = cells.iter().map(|cell| display_width(cell)).collect();
+
+    for rows in 1..cells.len() {
+        let columns = split_evenly(cells.len(), cells.len().div_ceil(rows));
+        let column_widths: Vec<usize> = columns
+            .iter()
+            .map(|column| widths[column.clone()].iter().copied().max().unwrap_or(0))
+            .collect();
+        let total =
+            column_widths.iter().sum::<usize>() + LIST_COLUMN_GAP * (column_widths.len() - 1);
+
+        if total <= width {
+            return render_columns(cells, &widths, &columns, &column_widths);
+        }
+    }
+
+    cells.join("\n")
+}
+
+/// Split `count` items into `columns` consecutive ranges whose lengths differ
+/// by at most one, the longer ranges first.
+fn split_evenly(count: usize, columns: usize) -> Vec<Range<usize>> {
+    let base = count / columns;
+    let extra = count % columns;
+
+    let mut start = 0;
+    (0..columns)
+        .map(|column| {
+            let end = start + base + usize::from(column < extra);
+            let range = start..end;
+            start = end;
+            range
+        })
+        .collect()
+}
+
+/// Write `cells` line by line, taking the cell at each line's index from every
+/// column, and padding each cell to its column's width when another follows it
+/// on the line.
+///
+/// `widths` holds the display width of each cell, `column_widths` the width of
+/// each column.
+fn render_columns(
+    cells: &[String],
+    widths: &[usize],
+    columns: &[Range<usize>],
+    column_widths: &[usize],
+) -> String {
+    let rows = columns.first().map_or(0, Range::len);
+    let mut lines = Vec::with_capacity(rows);
+
+    for row in 0..rows {
+        let mut line = String::new();
+        for (index, column) in columns.iter().enumerate() {
+            if row >= column.len() {
+                break;
+            }
+
+            let cell = column.start + row;
+            line.push_str(&cells[cell]);
+
+            let followed = columns.get(index + 1).is_some_and(|next| row < next.len());
+            if followed {
+                let padding = column_widths[index] - widths[cell] + LIST_COLUMN_GAP;
+                line.push_str(&" ".repeat(padding));
+            }
+        }
+        lines.push(line);
+    }
+
+    lines.join("\n")
 }
 
 /// Render a key-value details table as a pipe-delimited markdown table.
@@ -327,8 +518,8 @@ fn detail_markdown_rows(body: Details) -> Vec<Row> {
             for row in rows {
                 match row.value {
                     DetailValue::Scalar(s) => out.push(md_row(Some(&row.label), &s)),
-                    DetailValue::List(items) => {
-                        for (idx, item) in items.iter().enumerate() {
+                    DetailValue::List(list) => {
+                        for (idx, item) in list.items.iter().enumerate() {
                             let label = if idx == 0 { row.label.as_str() } else { "" };
                             out.push(md_row(Some(label), &item.text));
                         }
@@ -390,7 +581,8 @@ pub fn details_json(title: Option<&str>, body: Details) -> serde_json::Value {
 fn detail_json_value(value: DetailValue) -> serde_json::Value {
     match value {
         DetailValue::Scalar(s) => strip(&s).into(),
-        DetailValue::List(items) => items
+        DetailValue::List(list) => list
+            .items
             .into_iter()
             .map(|item| item.json)
             .collect::<Vec<_>>()

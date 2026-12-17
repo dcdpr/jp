@@ -23,7 +23,7 @@ use crate::{
     cmd::Error as CmdError,
     ctx::Ctx,
     error::Result,
-    format::{conversation::DetailsFmt, label_detail_items},
+    format::{conversation::DetailsFmt, label_word_items},
 };
 
 /// Confirmation-prompt preference shared by mutating commands.
@@ -440,7 +440,7 @@ fn action_details(
         .with_last_activated_at(Some(meta.last_activated_at))
         .with_pinned_flag(meta.is_pinned())
         .with_local_flag(matches!(lock.projection(), Projection::LocalOnly))
-        .with_labels(label_detail_items(&meta.labels))
+        .with_labels(label_word_items(&meta.labels))
         .with_active_conversation(active_id)
         .with_pretty_printing(pretty)
 }

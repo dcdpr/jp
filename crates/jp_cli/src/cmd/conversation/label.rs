@@ -448,8 +448,7 @@ fn changed(changes: &[Change]) -> bool {
 
 /// Render what a mutation did as diff lines, one label per line.
 ///
-/// `-` marks a value the key lost, `+` one it gained, and a space one it kept,
-/// which is the same marker column a listing prints.
+/// `-` marks a value the key lost, `+` one it gained, and a space one it kept.
 /// Reading the same event the same way whatever the verb was means a line can
 /// be understood without knowing which verb produced it.
 ///

@@ -3,6 +3,8 @@ pub(crate) mod datetime;
 pub(crate) mod markdown;
 pub(crate) mod workspace;
 
+use std::borrow::Cow;
+
 use crossterm::style::Stylize as _;
 use indexmap::IndexSet;
 use jp_config::style::Sanitization;
@@ -50,15 +52,58 @@ pub(crate) fn label_text(key: &str, value: &str) -> String {
     }
 }
 
-/// Render one label as an output line: `marker`, then the pair as the user
-/// writes it.
+/// Render a label as one shell word that `--label` accepts: `key=value`, or the
+/// bare key when the value is empty.
 ///
-/// Every line JP prints for a label carries a marker column, so a reader strips
-/// one character and has the pair, whichever command produced the line.
-/// A label key starts with a letter, so the column is never mistaken for part
+/// The value is quoted when it holds characters a shell would interpret, such
+/// as spaces, `$`, or quotes, so the word pastes into a command line as it is.
+/// The key needs no quoting: its grammar admits only ASCII letters, digits,
+/// `_`, and `-`.
+pub(crate) fn label_word(key: &str, value: &str) -> String {
+    if value.is_empty() {
+        return key.to_owned();
+    }
+
+    // `try_quote` only fails on a NUL byte, which a label value cannot hold.
+    let value = shlex::try_quote(value).unwrap_or(Cow::Borrowed(value));
+    format!("{key}={value}")
+}
+
+/// Every `(key, value)` pair of `labels`, sorted by key, a key holding several
+/// values once per value.
+///
+/// A bare label is the pair with the empty value.
+fn label_pairs(labels: &Labels) -> impl Iterator<Item = (&str, &str)> {
+    labels.iter().flat_map(|(key, values)| {
+        values
+            .iter()
+            .map(move |value| (key.as_str(), value.as_str()))
+    })
+}
+
+/// Build one list item per label value, each reading as the shell word
+/// [`label_word`] renders, in the order [`label_lines`] prints them.
+///
+/// The JSON form is an object with `key` and `value`, the empty string for a
+/// bare label.
+pub(crate) fn label_word_items(labels: &Labels) -> Vec<DetailItem> {
+    label_pairs(labels)
+        .map(|(key, value)| {
+            DetailItem::new(
+                label_word(key, value),
+                json!({ "key": key, "value": value }),
+            )
+        })
+        .collect()
+}
+
+/// Render one label as a diff line: `marker`, then the label as the shell word
+/// [`label_word`] renders.
+///
+/// A label key starts with a letter, so the marker is never mistaken for part
 /// of the label.
 pub(crate) fn label_line(marker: char, key: &str, value: &str) -> String {
-    format!("{marker}{}", label_text(key, value))
+    format!("{marker}{}", label_word(key, value))
 }
 
 /// Build a list item for one label key and the values it holds.
@@ -105,17 +150,15 @@ pub(crate) fn label_detail_items(labels: &Labels) -> Vec<DetailItem> {
         .collect()
 }
 
-/// Render labels as one line per value, sorted by key.
+/// Render labels as one line per value, each the shell word [`label_word`]
+/// renders, in the order [`label_word_items`] lists them.
 ///
 /// Every line stands alone, so a reader needs no context from the lines around
 /// it: a bare label is the key by itself, and a key holding several values
 /// repeats across lines.
-/// The marker column is a space, because a listing reports what is there rather
-/// than a change to it.
 pub(crate) fn label_lines(labels: &Labels) -> Vec<String> {
-    labels
-        .iter()
-        .flat_map(|(key, values)| values.iter().map(move |value| label_line(' ', key, value)))
+    label_pairs(labels)
+        .map(|(key, value)| label_word(key, value))
         .collect()
 }
 
