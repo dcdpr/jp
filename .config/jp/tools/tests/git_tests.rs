@@ -1362,6 +1362,166 @@ async fn show_peels_an_annotated_tag() {
     assert!(!content.contains("release notes"), "{content}");
 }
 
+/// Commit a source change, a rename, and two generated fixtures, under a
+/// `.gitattributes` that marks `fixtures/` generated.
+fn commit_with_fixtures(root: &Utf8Path) {
+    fs::write(
+        root.join(".gitattributes"),
+        "fixtures/** linguist-generated\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("src/old name.rs"),
+        "fn a() {}\nfn b() {}\nfn c() {}\n",
+    )
+    .unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-m", "setup"]);
+
+    git(root, &["mv", "src/old name.rs", "src/new name.rs"]);
+    fs::write(
+        root.join("src/new name.rs"),
+        "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("fixtures/nested")).unwrap();
+    fs::write(root.join("fixtures/one.snap"), "1\n2\n").unwrap();
+    fs::write(root.join("fixtures/nested/two.snap"), "3\n").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-m", "change"]);
+}
+
+#[tokio::test]
+async fn show_folds_files_gitattributes_marks_generated() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    commit_with_fixtures(&root);
+
+    let content = run_ok(ctx(&root), tool("git_show", &json!({"revision": "HEAD"}))).await;
+
+    let files = content.split_once("  <files>\n").unwrap().1;
+    assert_eq!(files, indoc::indoc! {"
+          - fixtures/ (generated, 2 files, +3)
+          - src/old name.rs => src/new name.rs (+1)
+          </files>
+        </git_show>"});
+}
+
+#[tokio::test]
+async fn show_lists_the_generated_files_a_path_asks_for() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    commit_with_fixtures(&root);
+
+    let content = run_ok(
+        ctx(&root),
+        tool(
+            "git_show",
+            &json!({"revision": "HEAD", "paths": ["fixtures/"]}),
+        ),
+    )
+    .await;
+
+    let files = content.split_once("  <files>\n").unwrap().1;
+    assert_eq!(files, indoc::indoc! {"
+          - fixtures/nested/two.snap (+1)
+          - fixtures/one.snap (+2)
+          </files>
+        </git_show>"});
+}
+
+#[tokio::test]
+async fn show_says_when_no_file_changed_under_the_paths() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    commit_with_fixtures(&root);
+
+    let content = run_ok(
+        ctx(&root),
+        tool(
+            "git_show",
+            &json!({"revision": "HEAD", "paths": ["nowhere/"]}),
+        ),
+    )
+    .await;
+
+    let after_message = content.split_once("  </message>\n").unwrap().1;
+    assert_eq!(
+        after_message,
+        "  <files>No changed files under the given paths.</files>\n</git_show>"
+    );
+}
+
+#[tokio::test]
+async fn status_folds_files_gitattributes_marks_generated() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(
+        root.join(".gitattributes"),
+        "fixtures/** linguist-generated\n",
+    )
+    .unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-m", "attributes"]);
+    fs::create_dir_all(root.join("fixtures")).unwrap();
+    fs::write(root.join("fixtures/one.snap"), "1\n").unwrap();
+    fs::write(root.join("fixtures/two.snap"), "2\n").unwrap();
+    fs::write(root.join("lib.rs"), "new\n").unwrap();
+
+    let content = run_ok(ctx(&root), tool("git_status", &json!({}))).await;
+
+    assert_eq!(content, indoc::indoc! {"
+        <git_status>
+        - fixtures/ (generated, 2 files, untracked)
+        - lib.rs (untracked)
+        </git_status>"});
+}
+
+#[tokio::test]
+async fn diff_folds_files_gitattributes_marks_generated() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(
+        root.join(".gitattributes"),
+        "fixtures/** linguist-generated\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("fixtures")).unwrap();
+    fs::write(root.join("fixtures/one.snap"), "1\n").unwrap();
+    fs::write(root.join("fixtures/two.snap"), "2\n").unwrap();
+    fs::write(root.join("lib.rs"), "old\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-m", "setup"]);
+    fs::write(root.join("fixtures/one.snap"), "1\n1\n").unwrap();
+    fs::write(root.join("fixtures/two.snap"), "2\n2\n").unwrap();
+    fs::write(root.join("lib.rs"), "new\n").unwrap();
+
+    let content = run_ok(ctx(&root), tool("git_diff", &json!({"status": "unstaged"}))).await;
+
+    let summary = content.split("\n\n").next().unwrap();
+    assert_eq!(summary, indoc::indoc! {"
+        Changed files:
+          fixtures/ (generated, 2 files, 14 lines)
+          lib.rs (7 lines)"});
+    assert!(!content.contains("one.snap b/"), "{content}");
+}
+
 #[tokio::test]
 async fn diff_commit_shows_file_diff() {
     if !has_git() {

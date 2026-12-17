@@ -13,6 +13,11 @@ untracked files (which `git_diff` does not show). Untracked directories are \
 expanded to individual files; a very large untracked listing is truncated. \
 Reports, per file, whether the change is staged, unstaged, or the file is \
 untracked. Use `git_diff` or `git_diff_file` to see the actual content changes.
+
+Files `.gitattributes` marks `linguist-generated` (test fixtures, lock \
+files) are folded into one `dir/ (generated, N files)` line per directory \
+holding only generated changes. To list them file by file, pass that \
+directory in `paths`.
 """
 
 examples = """
@@ -20,4 +25,14 @@ Show the current working tree status:
 ```json
 {}
 ```
+
+List the changed files under a directory:
+```json
+{"paths": ["crates/jp_llm/tests/fixtures/"]}
+```
 """
+
+[conversation.tools.git_status.parameters.paths]
+type = "array"
+items.type = "string"
+summary = "Only list changed files under these paths. A path holding only generated files lists them individually."

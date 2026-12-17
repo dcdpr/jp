@@ -18,6 +18,11 @@ If the working tree changes between listing and staging (or a hunk is \
 already staged), its ID disappears from the next listing rather than \
 shifting position. Stale IDs passed to staging tools fail loudly instead \
 of silently aliasing to a different hunk.
+
+Without `files`, files `.gitattributes` marks `linguist-generated` (test \
+fixtures, lock files) are left out, and each group is named in a \
+`<generated>` entry. To stage them, pass their paths in `files`: files named \
+there are always listed.
 """
 
 examples = """

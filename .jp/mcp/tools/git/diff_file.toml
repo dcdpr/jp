@@ -14,6 +14,11 @@ a file you want to inspect in full.
 The `paths` parameter is required to prevent accidentally dumping massive \
 diffs.
 
+Files `.gitattributes` marks `linguist-generated` (test fixtures, lock \
+files) are omitted from the diff and named in a note, unless a path covers \
+only generated files: `crates/jp_llm` omits its fixtures, \
+`crates/jp_llm/tests/fixtures` shows them.
+
 If the diff exceeds 500 lines, it is truncated with a message suggesting \
 the use of the `pattern`, `start_line`, and `end_line` parameters.
 

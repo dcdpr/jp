@@ -1,10 +1,17 @@
-use std::fmt::Write;
+use std::{collections::HashSet, fmt::Write};
 
 use camino::Utf8Path;
 use jp_process::{ProcessRunner, SystemProcessRunner};
 use serde_json::{Map, Value};
 
-use crate::util::{OneOrMany, ToolResult, error};
+use super::{
+    attributes::generated_paths,
+    fold::{ChangedFile, Folded, fold_generated, generated_label, unfold_requested},
+};
+use crate::{
+    Result,
+    util::{OneOrMany, ToolResult, error},
+};
 
 /// Maximum number of diff lines to show per file before truncation.
 const MAX_LINES_PER_FILE: usize = 50;
@@ -19,7 +26,7 @@ pub(crate) enum DiffStatus {
 }
 
 impl DiffStatus {
-    pub(super) fn parse(s: &str) -> Result<Self, String> {
+    pub(super) fn parse(s: &str) -> std::result::Result<Self, String> {
         match s {
             "staged" => Ok(Self::Staged),
             "unstaged" => Ok(Self::Unstaged),
@@ -35,6 +42,12 @@ struct FileDiff {
     path: String,
     text: String,
     line_count: usize,
+}
+
+impl ChangedFile for FileDiff {
+    fn path(&self) -> &str {
+        &self.path
+    }
 }
 
 fn git_diff_impl<R: ProcessRunner>(
@@ -77,40 +90,61 @@ fn git_diff_impl<R: ProcessRunner>(
         return Ok("No changes.".into());
     }
 
-    Ok(format_diff(diff, MAX_LINES_PER_FILE).into())
+    let files = split_into_files(diff);
+    let changed: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    let mut generated = match generated_paths(root, &changed, runner, env)? {
+        Ok(generated) => generated,
+        Err(message) => return error(message),
+    };
+    unfold_requested(paths, &changed, &mut generated);
+
+    Ok(format_diff(&files, &generated, MAX_LINES_PER_FILE).into())
 }
 
-/// Format a unified diff with per-file truncation.
+/// Format per-file diffs, with per-file truncation.
 ///
 /// Each file's diff is capped at `max_lines_per_file`.
 /// Truncated files get a note directing the user to `git_diff_file` for the
 /// full per-file diff.
-fn format_diff(diff: &str, max_lines_per_file: usize) -> String {
-    let files = split_into_files(diff);
-
+/// Files in `generated` are folded into summary lines and their diffs omitted.
+fn format_diff(
+    files: &[FileDiff],
+    generated: &HashSet<String>,
+    max_lines_per_file: usize,
+) -> String {
     if files.is_empty() {
         return "No changes.".to_string();
     }
 
+    let listed = fold_generated(files, generated);
     let mut result = String::new();
     let mut any_truncated = false;
 
     // File summary
     let _ = writeln!(result, "Changed files:");
-    for f in &files {
-        if f.line_count > max_lines_per_file {
-            let _ = writeln!(
-                result,
-                "  {} ({} lines, truncated to {})",
-                f.path, f.line_count, max_lines_per_file
-            );
-        } else {
-            let _ = writeln!(result, "  {} ({} lines)", f.path, f.line_count);
+    for entry in &listed {
+        match entry {
+            Folded::File(f) if f.line_count > max_lines_per_file => {
+                let _ = writeln!(
+                    result,
+                    "  {} ({} lines, truncated to {})",
+                    f.path, f.line_count, max_lines_per_file
+                );
+            }
+            Folded::File(f) => {
+                let _ = writeln!(result, "  {} ({} lines)", f.path, f.line_count);
+            }
+            Folded::Generated(files) => {
+                let _ = writeln!(result, "  {}", summarize_generated(files));
+            }
         }
     }
 
-    // Per-file diffs
-    for f in &files {
+    // Per-file diffs, for the files not folded.
+    for entry in &listed {
+        let Folded::File(f) = entry else {
+            continue;
+        };
         result.push('\n');
 
         if f.line_count <= max_lines_per_file {
@@ -141,6 +175,83 @@ fn format_diff(diff: &str, max_lines_per_file: usize) -> String {
     }
 
     result
+}
+
+/// The summary line for generated files folded into one entry.
+fn summarize_generated(files: &[&FileDiff]) -> String {
+    let (label, mut notes) = generated_label(files);
+    let line_count: usize = files.iter().map(|file| file.line_count).sum();
+    notes.push(format!("{line_count} lines"));
+
+    format!("{label} ({})", notes.join(", "))
+}
+
+/// A diff with the generated files the caller did not ask for removed.
+pub(super) struct Omitted {
+    pub diff: String,
+
+    /// A summary line per folded entry, empty when nothing was removed.
+    pub summaries: Vec<String>,
+}
+
+impl Omitted {
+    /// The note listing what was removed, or `None` when nothing was.
+    pub fn note(&self) -> Option<String> {
+        if self.summaries.is_empty() {
+            return None;
+        }
+
+        Some(format!(
+            "[Omitted generated files: {}. Pass a path covering only generated files to see their \
+             diff.]",
+            self.summaries.join("; ")
+        ))
+    }
+}
+
+/// Remove from `diff` the files `.gitattributes` marks generated, except the
+/// ones `requested` asks for (see [`unfold_requested`]).
+///
+/// A diff without `diff --git` headers, such as a merge's combined diff, is
+/// returned whole.
+///
+/// Returns `Err` when invoking git fails, and `Ok(Err(message))` when the
+/// attribute lookup does.
+pub(super) fn omit_generated<R: ProcessRunner>(
+    root: &Utf8Path,
+    diff: &str,
+    requested: &[impl AsRef<str>],
+    runner: &R,
+    env: &[(&str, &str)],
+) -> Result<std::result::Result<Omitted, String>> {
+    let files = split_into_files(diff);
+    let changed: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    let mut generated = match generated_paths(root, &changed, runner, env)? {
+        Ok(generated) => generated,
+        Err(message) => return Ok(Err(message)),
+    };
+    unfold_requested(requested, &changed, &mut generated);
+
+    if generated.is_empty() {
+        return Ok(Ok(Omitted {
+            diff: diff.to_owned(),
+            summaries: vec![],
+        }));
+    }
+
+    let mut kept = Vec::new();
+    let mut summaries = Vec::new();
+    for entry in fold_generated(&files, &generated) {
+        match entry {
+            Folded::File(file) => kept.push(file.text.as_str()),
+            Folded::Generated(files) => summaries.push(summarize_generated(&files)),
+        }
+    }
+
+    Ok(Ok(Omitted {
+        diff: kept.join("\n"),
+        summaries,
+    }))
 }
 
 /// Split a unified diff into per-file sections.

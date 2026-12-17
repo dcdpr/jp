@@ -1,14 +1,18 @@
-use std::cmp::min;
+use std::{cmp::min, collections::HashSet};
 
 use camino::Utf8Path;
 use jp_process::{ProcessOutput, ProcessRunner, SystemProcessRunner};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::hunk::{hunk_id, split_hunks};
+use super::{
+    attributes::generated_paths,
+    fold::{Folded, fold_generated, generated_label},
+    hunk::{hunk_id, split_hunks},
+};
 use crate::{
     to_simple_xml_with_root,
-    util::{OneOrMany, ToolResult},
+    util::{OneOrMany, ToolResult, error},
 };
 
 #[derive(Debug, Serialize)]
@@ -27,6 +31,13 @@ struct Warning {
 struct Output {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<Warning>,
+
+    /// A summary per group of generated files left out of `patches`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    generated: Vec<String>,
+
+    /// Named for one element, as the XML lists each patch under this tag.
+    #[serde(rename = "patch")]
     patches: Vec<Patch>,
 }
 
@@ -60,9 +71,18 @@ fn git_list_patches_impl<R: ProcessRunner>(
     runner: &R,
     env: &[(&str, &str)],
 ) -> ToolResult {
-    let files = match files {
-        Some(f) => f.into_vec(),
-        None => discover_changed_files(root, runner, env)?,
+    // Files named outright are listed whatever they are; only discovered ones
+    // are checked for generated files.
+    let (files, generated) = if let Some(files) = files {
+        (files.into_vec(), vec![])
+    } else {
+        let changed = discover_changed_files(root, runner, env)?;
+        let paths: Vec<&str> = changed.iter().map(String::as_str).collect();
+        let generated = match generated_paths(root, &paths, runner, env)? {
+            Ok(generated) => generated,
+            Err(message) => return error(message),
+        };
+        split_generated(&changed, &generated)
     };
 
     let mut patches = vec![];
@@ -122,12 +142,34 @@ fn git_list_patches_impl<R: ProcessRunner>(
         }
     }
 
-    if warnings.is_empty() {
+    if warnings.is_empty() && generated.is_empty() {
         to_simple_xml_with_root(&patches, "patches").map(Into::into)
     } else {
-        let output = Output { warnings, patches };
+        let output = Output {
+            warnings,
+            generated,
+            patches,
+        };
         to_simple_xml_with_root(&output, "patches").map(Into::into)
     }
+}
+
+/// Split `changed` into the files to list and a summary per folded group of the
+/// files in `generated`.
+fn split_generated(changed: &[String], generated: &HashSet<String>) -> (Vec<String>, Vec<String>) {
+    let mut listed = Vec::new();
+    let mut folded = Vec::new();
+    for entry in fold_generated(changed, generated) {
+        match entry {
+            Folded::File(path) => listed.push(path.clone()),
+            Folded::Generated(files) => {
+                let (label, notes) = generated_label(&files);
+                folded.push(format!("{label} ({})", notes.join(", ")));
+            }
+        }
+    }
+
+    (listed, folded)
 }
 
 /// Pretty print a git diff hunk with numbered change lines.

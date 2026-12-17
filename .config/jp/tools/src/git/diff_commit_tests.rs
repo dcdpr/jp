@@ -1,7 +1,153 @@
 use camino_tempfile::tempdir;
-use jp_process::MockProcessRunner;
+use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
 
 use super::*;
+
+/// A runner answering `git show` with `diff`, and `git check-attr` with no
+/// generated files.
+fn answering(diff: impl Into<String>) -> MockProcessRunner {
+    let diff = diff.into();
+    MockProcessRunner::responding(move |spec| {
+        let stdout = if spec.args.first().is_some_and(|arg| arg == "check-attr") {
+            String::new()
+        } else {
+            diff.clone()
+        };
+        Ok(ProcessOutput {
+            stdout,
+            stderr: String::new(),
+            status: ExitCode::success(),
+        })
+    })
+}
+
+/// A diff of a source file and a fixture.
+fn diff_with_fixture() -> &'static str {
+    "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1 +1 @@
+-old
++new
+diff --git a/tests/fixtures/a.snap b/tests/fixtures/a.snap
+--- a/tests/fixtures/a.snap
++++ b/tests/fixtures/a.snap
+@@ -1 +1 @@
+-1
++2"
+}
+
+/// A runner answering `git show` for `paths` with [`diff_with_fixture`], and
+/// `git check-attr` with the fixture generated.
+fn showing_fixture(paths: &[&str]) -> MockProcessRunner {
+    let mut args = vec!["show", "--format=", "--end-of-options", "abc123", "--"];
+    args.extend(paths);
+
+    MockProcessRunner::builder()
+        .expect("git")
+        .args(&args)
+        .returns_success(diff_with_fixture())
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success(concat!(
+            "src/lib.rs\0linguist-generated\0unspecified\0",
+            "tests/fixtures/a.snap\0linguist-generated\0set\0",
+        ))
+}
+
+fn diff_paths(paths: &[&str], runner: &MockProcessRunner) -> String {
+    let dir = tempdir().unwrap();
+
+    git_diff_commit_impl(
+        dir.path(),
+        "abc123",
+        paths,
+        None,
+        None,
+        None,
+        None,
+        runner,
+        &[],
+    )
+    .unwrap()
+    .unwrap_content()
+}
+
+#[test]
+fn generated_files_under_a_mixed_path_are_omitted_with_a_note() {
+    let runner = showing_fixture(&["."]);
+
+    let content = diff_paths(&["."], &runner);
+
+    assert_eq!(
+        content,
+        concat!(
+            "```diff\n",
+            "diff --git a/src/lib.rs b/src/lib.rs\n",
+            "--- a/src/lib.rs\n",
+            "+++ b/src/lib.rs\n",
+            "@@ -1 +1 @@\n",
+            "-old\n",
+            "+new\n",
+            "```\n",
+            "\n",
+            "[Omitted generated files: tests/fixtures/a.snap (generated, 6 lines). Pass a path \
+             covering only generated files to see their diff.]\n",
+            "\n",
+        )
+    );
+}
+
+#[test]
+fn a_path_covering_only_generated_files_shows_them() {
+    let runner = showing_fixture(&["src/lib.rs", "tests/fixtures"]);
+
+    let content = diff_paths(&["src/lib.rs", "tests/fixtures"], &runner);
+
+    assert_eq!(content, indoc::indoc! {"
+        ```diff
+        diff --git a/src/lib.rs b/src/lib.rs
+        --- a/src/lib.rs
+        +++ b/src/lib.rs
+        @@ -1 +1 @@
+        -old
+        +new
+        diff --git a/tests/fixtures/a.snap b/tests/fixtures/a.snap
+        --- a/tests/fixtures/a.snap
+        +++ b/tests/fixtures/a.snap
+        @@ -1 +1 @@
+        -1
+        +2
+        ```"});
+}
+
+#[test]
+fn only_generated_files_under_a_glob_leaves_only_the_note() {
+    // A glob never unfolds anything, so every file it matched is omitted.
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(&[
+            "show",
+            "--format=",
+            "--end-of-options",
+            "abc123",
+            "--",
+            "*.snap",
+        ])
+        .returns_success("diff --git a/a.snap b/a.snap\n@@ -1 +1 @@\n-1\n+2")
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success("a.snap\0linguist-generated\0set\0");
+
+    let content = diff_paths(&["*.snap"], &runner);
+
+    assert_eq!(
+        content,
+        "[Omitted generated files: a.snap (generated, 4 lines). Pass a path covering only \
+         generated files to see their diff.]"
+    );
+}
 
 fn small_diff() -> &'static str {
     "\
@@ -46,7 +192,10 @@ fn option_like_revision_is_passed_as_positional() {
             "--",
             "src/main.rs",
         ])
-        .returns_success(small_diff());
+        .returns_success(small_diff())
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success("");
 
     let _outcome = git_diff_commit_impl(
         dir.path(),
@@ -65,7 +214,7 @@ fn option_like_revision_is_passed_as_positional() {
 #[test]
 fn basic_diff_commit() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(small_diff());
+    let runner = answering(small_diff());
 
     let content = git_diff_commit_impl(
         dir.path(),
@@ -89,7 +238,7 @@ fn basic_diff_commit() {
 #[test]
 fn diff_commit_with_pattern() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(small_diff());
+    let runner = answering(small_diff());
 
     let content = git_diff_commit_impl(
         dir.path(),
@@ -117,7 +266,7 @@ fn diff_commit_with_pattern() {
 #[test]
 fn diff_commit_empty_diff() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success("");
+    let runner = answering("");
 
     let content = git_diff_commit_impl(
         dir.path(),
@@ -142,7 +291,7 @@ fn diff_commit_empty_diff() {
 #[test]
 fn diff_commit_truncates_large_output() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(large_diff(600));
+    let runner = answering(large_diff(600));
 
     let content = git_diff_commit_impl(
         dir.path(),
@@ -166,7 +315,7 @@ fn diff_commit_truncates_large_output() {
 #[test]
 fn diff_commit_range_bypasses_cap() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(large_diff(600));
+    let runner = answering(large_diff(600));
 
     let content = git_diff_commit_impl(
         dir.path(),
@@ -193,7 +342,7 @@ fn diff_commit_range_bypasses_cap() {
 #[test]
 fn diff_commit_range_with_pattern() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(large_diff(600));
+    let runner = answering(large_diff(600));
 
     let content = git_diff_commit_impl(
         dir.path(),
@@ -227,7 +376,7 @@ fn diff_commit_range_with_pattern() {
 #[test]
 fn diff_commit_range_start_beyond_total_errors() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(large_diff(10));
+    let runner = answering(large_diff(10));
 
     let outcome = git_diff_commit_impl(
         dir.path(),

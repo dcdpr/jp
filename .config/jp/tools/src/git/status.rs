@@ -1,13 +1,17 @@
-use std::fmt::Write;
+use std::{collections::HashSet, fmt::Write, slice};
 
 use camino::Utf8Path;
 use jp_process::{ProcessRunner, SystemProcessRunner};
 use serde_json::{Map, Value};
 
-use super::env_from_options;
+use super::{
+    attributes::generated_paths,
+    env_from_options,
+    fold::{ChangedFile, Folded, fold_generated, generated_label, unfold_requested},
+};
 use crate::{
     to_list_with_root,
-    util::{ToolResult, error},
+    util::{OneOrMany, ToolResult, error},
 };
 
 /// Maximum number of untracked files to list before truncating.
@@ -26,13 +30,28 @@ struct StatusEntry {
     path: String,
 }
 
-pub(crate) async fn git_status(root: &Utf8Path, options: &Map<String, Value>) -> ToolResult {
+impl ChangedFile for StatusEntry {
+    /// The new path of a rename or copy.
+    fn path(&self) -> &str {
+        self.path
+            .rsplit_once(" -> ")
+            .map_or(&self.path, |(_, new)| new)
+    }
+}
+
+pub(crate) async fn git_status(
+    root: &Utf8Path,
+    paths: Option<OneOrMany<String>>,
+    options: &Map<String, Value>,
+) -> ToolResult {
+    let paths = paths.unwrap_or_default();
     let env = env_from_options(options);
-    git_status_impl(root, &SystemProcessRunner, &env)
+    git_status_impl(root, &paths, &SystemProcessRunner, &env)
 }
 
 fn git_status_impl<R: ProcessRunner>(
     root: &Utf8Path,
+    paths: &[String],
     runner: &R,
     env: &[(&str, &str)],
 ) -> ToolResult {
@@ -40,25 +59,33 @@ fn git_status_impl<R: ProcessRunner>(
     // octal-escaped. `--untracked-files=all` expands untracked directories to
     // individual files (the default collapses them to `dir/`), so the guard
     // reports the actual paths an assistant needs to rule out local edits.
-    let output = runner.run_with_env(
-        "git",
-        &[
-            "-c",
-            "core.quotePath=false",
-            "status",
-            "--porcelain",
-            "--untracked-files=all",
-        ],
-        root,
-        env,
-    )?;
+    let mut args = vec![
+        "-c",
+        "core.quotePath=false",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+    ];
+    if !paths.is_empty() {
+        args.push("--");
+        args.extend(paths.iter().map(String::as_str));
+    }
+
+    let output = runner.run_with_env("git", &args, root, env)?;
 
     if !output.status.is_success() {
         return error(format!("git status failed: {}", output.stderr.trim()));
     }
 
     let entries = parse_status(&output.stdout);
-    Ok(format_status(&entries).into())
+    let changed: Vec<&str> = entries.iter().map(ChangedFile::path).collect();
+    let mut generated = match generated_paths(root, &changed, runner, env)? {
+        Ok(generated) => generated,
+        Err(message) => return error(message),
+    };
+    unfold_requested(paths, &changed, &mut generated);
+
+    Ok(format_status(entries, &generated).into())
 }
 
 /// Parse `git status --porcelain` v1 output into per-file entries.
@@ -84,32 +111,66 @@ fn parse_status(stdout: &str) -> Vec<StatusEntry> {
         .collect()
 }
 
-fn format_status(entries: &[StatusEntry]) -> String {
+/// Render `entries`, folding the ones in `generated`.
+///
+/// Tracked changes are listed first and in full.
+/// Entries holding only untracked files are capped at [`MAX_UNTRACKED`].
+fn format_status(mut entries: Vec<StatusEntry>, generated: &HashSet<String>) -> String {
     if entries.is_empty() {
         return "Working tree clean.".to_string();
     }
 
-    let (untracked, tracked): (Vec<&StatusEntry>, Vec<&StatusEntry>) =
-        entries.iter().partition(|e| e.code == "??");
+    // A stable sort, so each group keeps git's order.
+    entries.sort_by_key(|e| e.code == "??");
 
-    let shown = tracked
-        .iter()
-        .chain(untracked.iter().take(MAX_UNTRACKED))
-        .map(|e| format!("{} ({})", e.path, describe(&e.code)));
+    let mut shown = Vec::new();
+    let mut untracked_shown = 0;
+    let mut withheld = 0;
+    for entry in fold_generated(&entries, generated) {
+        let files: &[&StatusEntry] = match &entry {
+            Folded::File(file) => slice::from_ref(file),
+            Folded::Generated(files) => files,
+        };
+
+        if files.iter().all(|e| e.code == "??") {
+            if untracked_shown == MAX_UNTRACKED {
+                withheld += files.len();
+                continue;
+            }
+            untracked_shown += 1;
+        }
+
+        shown.push(match &entry {
+            Folded::File(e) => format!("{} ({})", e.path, describe(&e.code)),
+            Folded::Generated(files) => summarize_generated(files),
+        });
+    }
 
     let mut out = to_list_with_root(shown, "git_status");
 
     // Below the block: a count of what was withheld is not one of the entries,
     // and a reader scanning the bullets for a path would have to skip it.
-    if untracked.len() > MAX_UNTRACKED {
+    if withheld > 0 {
         let _ = write!(
             out,
-            "\n\n{} more untracked files not shown (output truncated).",
-            untracked.len() - MAX_UNTRACKED
+            "\n\n{withheld} more untracked files not shown (output truncated)."
         );
     }
 
     out
+}
+
+/// The line for generated files folded into one entry, naming their status when
+/// they all share one.
+fn summarize_generated(files: &[&StatusEntry]) -> String {
+    let (label, mut notes) = generated_label(files);
+    if let Some(first) = files.first()
+        && files.iter().all(|e| e.code == first.code)
+    {
+        notes.push(describe(&first.code));
+    }
+
+    format!("{label} ({})", notes.join(", "))
 }
 
 /// Decode a porcelain XY status code into a human-readable description.

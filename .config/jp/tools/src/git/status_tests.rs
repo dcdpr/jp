@@ -54,7 +54,63 @@ fn describes_codes() {
 
 #[test]
 fn formats_clean_tree() {
-    assert_eq!(format_status(&[]), "Working tree clean.");
+    assert_eq!(
+        format_status(vec![], &HashSet::new()),
+        "Working tree clean."
+    );
+}
+
+fn entry(code: &str, path: &str) -> StatusEntry {
+    StatusEntry {
+        code: code.into(),
+        path: path.into(),
+    }
+}
+
+#[test]
+fn folds_generated_entries_naming_a_shared_status() {
+    let entries = vec![
+        entry(" M", "src/lib.rs"),
+        entry(" M", "fixtures/a.snap"),
+        entry(" M", "fixtures/b.snap"),
+        entry("??", "Cargo.lock"),
+        entry("??", "gen/one.snap"),
+        entry("A ", "gen/two.snap"),
+    ];
+    let generated: HashSet<String> = [
+        "fixtures/a.snap",
+        "fixtures/b.snap",
+        "Cargo.lock",
+        "gen/one.snap",
+        "gen/two.snap",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+
+    // Tracked entries sort first, so the `gen/` fold sits where `gen/two.snap`
+    // is, and with mixed statuses it names none.
+    assert_eq!(format_status(entries, &generated), indoc::indoc! {"
+        <git_status>
+        - src/lib.rs (modified, unstaged)
+        - fixtures/ (generated, 2 files, modified, unstaged)
+        - gen/ (generated, 2 files)
+        - Cargo.lock (generated, untracked)
+        </git_status>"});
+}
+
+#[test]
+fn a_generated_rename_folds_under_its_new_path() {
+    let entries = vec![
+        entry("R ", "old.snap -> gen/new.snap"),
+        entry("R ", "x -> gen/y.snap"),
+    ];
+    let generated: HashSet<String> = ["gen/new.snap".to_owned(), "gen/y.snap".to_owned()].into();
+
+    assert_eq!(format_status(entries, &generated), indoc::indoc! {"
+        <git_status>
+        - gen/ (generated, 2 files, renamed, staged)
+        </git_status>"});
 }
 
 #[test]
@@ -70,7 +126,7 @@ fn formats_entries_as_one_bulleted_block() {
         },
     ];
 
-    assert_eq!(format_status(&entries), indoc::indoc! {"
+    assert_eq!(format_status(entries, &HashSet::new()), indoc::indoc! {"
         <git_status>
         - src/foo.rs (modified, unstaged)
         - new.txt (untracked)
@@ -80,9 +136,15 @@ fn formats_entries_as_one_bulleted_block() {
 #[test]
 fn basic_status() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(" M src/foo.rs\n?? new.txt\n");
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(STATUS)
+        .returns_success(" M src/foo.rs\n?? new.txt\n")
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success("");
 
-    let content = git_status_impl(dir.path(), &runner, &[])
+    let content = git_status_impl(dir.path(), &[], &runner, &[])
         .unwrap()
         .unwrap_content();
 
@@ -90,21 +152,50 @@ fn basic_status() {
     assert!(content.contains("- new.txt (untracked)"));
 }
 
+const STATUS: &[&str] = &[
+    "-c",
+    "core.quotePath=false",
+    "status",
+    "--porcelain",
+    "--untracked-files=all",
+];
+
 #[test]
 fn requests_all_untracked_files() {
     let dir = tempdir().unwrap();
     let runner = MockProcessRunner::builder()
         .expect("git")
-        .args(&[
-            "-c",
-            "core.quotePath=false",
-            "status",
-            "--porcelain",
-            "--untracked-files=all",
-        ])
+        .args(STATUS)
         .returns_success("");
 
-    let _outcome = git_status_impl(dir.path(), &runner, &[]).unwrap();
+    let _outcome = git_status_impl(dir.path(), &[], &runner, &[]).unwrap();
+}
+
+#[test]
+fn a_requested_directory_of_generated_files_is_listed() {
+    let dir = tempdir().unwrap();
+    let mut args = STATUS.to_vec();
+    args.extend(["--", "fixtures/"]);
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(&args)
+        .returns_success(" M fixtures/a.snap\n M fixtures/b.snap\n")
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success(concat!(
+            "fixtures/a.snap\0linguist-generated\0set\0",
+            "fixtures/b.snap\0linguist-generated\0set\0",
+        ));
+
+    let content = git_status_impl(dir.path(), &["fixtures/".to_owned()], &runner, &[])
+        .unwrap()
+        .unwrap_content();
+
+    assert_eq!(content, indoc::indoc! {"
+        <git_status>
+        - fixtures/a.snap (modified, unstaged)
+        - fixtures/b.snap (modified, unstaged)
+        </git_status>"});
 }
 
 #[test]
@@ -123,7 +214,7 @@ fn caps_untracked_but_always_shows_tracked() {
         });
     }
 
-    let out = format_status(&entries);
+    let out = format_status(entries, &HashSet::new());
 
     assert!(
         out.contains("- src/keep.rs (modified, unstaged)"),
@@ -144,7 +235,7 @@ fn clean_tree_via_runner() {
     let dir = tempdir().unwrap();
     let runner = MockProcessRunner::success("");
 
-    let content = git_status_impl(dir.path(), &runner, &[])
+    let content = git_status_impl(dir.path(), &[], &runner, &[])
         .unwrap()
         .unwrap_content();
 
@@ -156,6 +247,6 @@ fn status_git_error() {
     let dir = tempdir().unwrap();
     let runner = MockProcessRunner::error("fatal: not a git repository");
 
-    let outcome = git_status_impl(dir.path(), &runner, &[]).unwrap();
+    let outcome = git_status_impl(dir.path(), &[], &runner, &[]).unwrap();
     assert!(outcome.into_content().is_none(), "expected error outcome");
 }

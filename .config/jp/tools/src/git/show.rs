@@ -1,13 +1,21 @@
-use std::fmt::{self, Write};
+use std::{
+    collections::HashSet,
+    fmt::{self, Write},
+    ops::Add,
+};
 
 use camino::Utf8Path;
 use jp_process::{ProcessRunner, SystemProcessRunner};
 use serde_json::{Map, Value};
 
-use super::env_from_options;
+use super::{
+    attributes::generated_paths,
+    env_from_options,
+    fold::{ChangedFile, Folded, common_dir, fold_generated, unfold_requested},
+};
 use crate::{
     Result, to_list_with_root,
-    util::{ToolResult, error},
+    util::{OneOrMany, ToolResult, error},
 };
 
 /// NUL-separated format for the metadata header.
@@ -33,46 +41,114 @@ struct ShowOutput {
 #[derive(Debug, PartialEq)]
 struct FileStat {
     path: String,
-    insertions: String,
-    deletions: String,
+
+    /// The path the file was renamed or copied from.
+    source: Option<String>,
+
+    /// `None` for a binary file.
+    lines: Option<LineCounts>,
 }
 
-impl fmt::Display for FileStat {
+/// Lines a change added to and removed from a text file.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct LineCounts {
+    insertions: u64,
+    deletions: u64,
+}
+
+impl Add for LineCounts {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            insertions: self.insertions + other.insertions,
+            deletions: self.deletions + other.deletions,
+        }
+    }
+}
+
+impl fmt::Display for LineCounts {
+    /// `+3,-1`, `+3`, `-1`, or nothing when both counts are zero.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.insertions == "-" && self.deletions == "-" {
-            return write!(f, "{} (binary)", self.path);
+        match (self.insertions, self.deletions) {
+            (0, 0) => Ok(()),
+            (insertions, 0) => write!(f, "+{insertions}"),
+            (0, deletions) => write!(f, "-{deletions}"),
+            (insertions, deletions) => write!(f, "+{insertions},-{deletions}"),
+        }
+    }
+}
+
+impl ChangedFile for FileStat {
+    fn path(&self) -> &str {
+        &self.path
+    }
+}
+
+/// One line of the `<files>` listing.
+impl fmt::Display for Folded<'_, FileStat> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut notes = Vec::new();
+        let lines = match self {
+            Self::File(file) => {
+                write_path(f, file)?;
+                file.lines
+            }
+            Self::Generated(files) => {
+                notes.push("generated".to_owned());
+                if let [file] = files.as_slice() {
+                    write_path(f, file)?;
+                    file.lines
+                } else {
+                    write!(f, "{}/", common_dir(files))?;
+                    notes.push(format!("{} files", files.len()));
+
+                    // A binary file counts toward the files but adds no lines.
+                    Some(
+                        files
+                            .iter()
+                            .filter_map(|file| file.lines)
+                            .fold(LineCounts::default(), Add::add),
+                    )
+                }
+            }
+        };
+
+        match lines {
+            None => notes.push("binary".to_owned()),
+            Some(lines) if lines != LineCounts::default() => notes.push(lines.to_string()),
+            Some(_) => {}
         }
 
-        let mut stat = String::new();
-        if self.insertions != "0" {
-            write!(stat, "+{}", self.insertions)?;
+        if notes.is_empty() {
+            return Ok(());
         }
-        if self.deletions != "0" {
-            if !stat.is_empty() {
-                stat.push(',');
-            }
-            write!(stat, "-{}", self.deletions)?;
-        }
-        if stat.is_empty() {
-            write!(f, "{}", self.path)
-        } else {
-            write!(f, "{} ({stat})", self.path)
-        }
+        write!(f, " ({})", notes.join(", "))
+    }
+}
+
+fn write_path(f: &mut fmt::Formatter<'_>, file: &FileStat) -> fmt::Result {
+    match &file.source {
+        Some(source) => write!(f, "{source} => {}", file.path),
+        None => f.write_str(&file.path),
     }
 }
 
 pub(crate) async fn git_show(
     root: &Utf8Path,
     revision: String,
+    paths: Option<OneOrMany<String>>,
     options: &Map<String, Value>,
 ) -> ToolResult {
+    let paths = paths.unwrap_or_default();
     let env = env_from_options(options);
-    git_show_impl(root, &revision, &SystemProcessRunner, &env)
+    git_show_impl(root, &revision, &paths, &SystemProcessRunner, &env)
 }
 
 fn git_show_impl<R: ProcessRunner>(
     root: &Utf8Path,
     revision: &str,
+    paths: &[String],
     runner: &R,
     env: &[(&str, &str)],
 ) -> ToolResult {
@@ -89,25 +165,31 @@ fn git_show_impl<R: ProcessRunner>(
     // no-op. `object` is a hex OID from `resolve_object`, so it cannot be
     // parsed as an option.
     let commit = format!("{object}^{{commit}}");
-    let output = runner.run_with_env(
-        "git",
-        &[
-            "show",
-            &format_arg,
-            "--numstat",
-            "--end-of-options",
-            &commit,
-        ],
-        root,
-        env,
-    )?;
+    let mut args = vec!["show", format_arg.as_str(), "--numstat", "-z"];
+    if !paths.is_empty() {
+        // A pathspec makes `git show` drop a commit that changed nothing under
+        // it, header and all. `--sparse` keeps every commit walked.
+        args.push("--sparse");
+    }
+    args.extend(["--end-of-options", commit.as_str(), "--"]);
+    args.extend(paths.iter().map(String::as_str));
+
+    let output = runner.run_with_env("git", &args, root, env)?;
 
     if !output.status.is_success() {
         return error(format!("git show failed: {}", output.stderr.trim()));
     }
 
     let show = parse_show_output(&output.stdout)?;
-    Ok(format_show_output(&show)?.into())
+
+    let changed: Vec<&str> = show.files.iter().map(|file| file.path.as_str()).collect();
+    let mut generated = match generated_paths(root, &changed, runner, env)? {
+        Ok(generated) => generated,
+        Err(message) => return error(message),
+    };
+    unfold_requested(paths, &changed, &mut generated);
+
+    Ok(format_show_output(&show, &generated, !paths.is_empty())?.into())
 }
 
 /// Resolve `revision` to the OID of the commit or tag object it names.
@@ -166,7 +248,16 @@ fn resolve_object<R: ProcessRunner>(
     })
 }
 
-fn format_show_output(show: &ShowOutput) -> Result<String> {
+/// Render `show`, folding the files in `generated`.
+///
+/// `filtered` says the files were limited to the caller's paths, which turns a
+/// commit without files from an empty commit into one that changed nothing
+/// under those paths.
+fn format_show_output(
+    show: &ShowOutput,
+    generated: &HashSet<String>,
+    filtered: bool,
+) -> Result<String> {
     let mut out = String::from("<git_show>\n");
     writeln!(out, "  <hash>{}</hash>", show.hash)?;
     writeln!(out, "  <short_hash>{}</short_hash>", show.short_hash)?;
@@ -182,9 +273,12 @@ fn format_show_output(show: &ShowOutput) -> Result<String> {
     // Nested one level inside `<git_show>`, so every line of the block carries
     // the surrounding indentation.
     if !show.files.is_empty() {
-        for line in to_list_with_root(&show.files, "files").lines() {
+        let listed = fold_generated(&show.files, generated);
+        for line in to_list_with_root(&listed, "files").lines() {
             writeln!(out, "  {line}")?;
         }
+    } else if filtered {
+        out.push_str("  <files>No changed files under the given paths.</files>\n");
     }
 
     out.push_str("</git_show>");
@@ -207,7 +301,7 @@ fn parse_show_output(stdout: &str) -> Result<ShowOutput> {
     }
 
     let message = parts[4].trim().to_string();
-    let files = parse_numstat_lines(stat_section);
+    let files = parse_numstat(stat_section);
 
     Ok(ShowOutput {
         hash: parts[0].to_string(),
@@ -219,31 +313,51 @@ fn parse_show_output(stdout: &str) -> Result<ShowOutput> {
     })
 }
 
-/// Parse `--numstat` output lines into structured file stats.
+/// Parse `--numstat -z` output into structured file stats.
 ///
-/// Each line is tab-separated: `insertions\tdeletions\tpath` Binary files show
-/// as: `-\t-\tpath`
-fn parse_numstat_lines(stat_section: &str) -> Vec<FileStat> {
-    stat_section
-        .lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            if line.is_empty() {
-                return None;
-            }
+/// Each file is `insertions\tdeletions\tpath\0`, with `-` for both counts of a
+/// binary file.
+/// A rename or copy leaves the path empty and follows it with `source\0path\0`.
+/// Paths are written verbatim, without git's quoting.
+fn parse_numstat(stat_section: &str) -> Vec<FileStat> {
+    // The header ends in a terminator git writes before the stats, `\n` or
+    // `\0` depending on the version.
+    let mut fields = stat_section.trim_start_matches(['\n', '\0']).split('\0');
+    let mut files = Vec::new();
 
-            let mut parts = line.splitn(3, '\t');
-            let insertions = parts.next()?.to_string();
-            let deletions = parts.next()?.to_string();
-            let path = parts.next()?.to_string();
+    while let Some(field) = fields.next() {
+        let mut parts = field.splitn(3, '\t');
+        let (Some(insertions), Some(deletions), Some(path)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
 
-            Some(FileStat {
-                path,
+        let lines = match (insertions.parse(), deletions.parse()) {
+            (Ok(insertions), Ok(deletions)) => Some(LineCounts {
                 insertions,
                 deletions,
-            })
-        })
-        .collect()
+            }),
+            _ => None,
+        };
+
+        let (source, path) = if path.is_empty() {
+            let (Some(source), Some(path)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            (Some(source.to_owned()), path)
+        } else {
+            (None, path)
+        };
+
+        files.push(FileStat {
+            path: path.to_owned(),
+            source,
+            lines,
+        });
+    }
+
+    files
 }
 
 #[cfg(test)]
