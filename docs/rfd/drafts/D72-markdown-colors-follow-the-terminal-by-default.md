@@ -122,8 +122,8 @@ defines for it:
 
 `text` is a new element under `style.markdown.elements`, with the style keys of
 [RFD 084].
-It styles the text every other element is drawn on, so `inherit` on another
-element resolves to it.
+It is the root style: every other element is drawn on it, so outside any other
+element, `inherit` resolves to `text`.
 
 ### Order of precedence
 
@@ -159,6 +159,15 @@ Nearly every stored value is the default of its time (`gruvbox-dark`, later
 `auto`), not a choice, and carrying it over would name a theme for conversations
 that never asked for one.
 
+Their values in config deltas are dropped too.
+A delta can hold a value the fill from config files added on a turn, not only
+one a user set, until [RFD 141] removes the fill, and no conversation is known
+to have set a theme by hand.
+A migration could carry a value over, as `jp_conversation::compat` does for
+renamed keys; it is not worth writing for these keys.
+A conversation that had a theme set by hand shows code in the `ansi` theme until
+it is set again with `--cfg style.markdown.elements.code_block.theme=…`.
+
 ## Consequences
 
 - **The default suits any terminal scheme**, including one that switches between
@@ -179,6 +188,8 @@ that never asked for one.
 - **Themes differ in coverage.** One that defines few markdown colors leaves
   most elements at their defaults.
 - **Headings share a color under a theme.**
+- **A theme set on a conversation by hand is dropped**, and has to be set again
+  under the new key.
 - **A theme value has two shapes.** The schema, `--cfg` assignment, and config
   deltas handle a string and a table, as they do for `assistant.model.id`.
 - **[RFD 084] is amended.** Its presets no longer derive the colors of inline
@@ -295,4 +306,5 @@ theme files color markdown punctuation apart from the text it marks.
 - [bat's 8-bit themes]: where the `ansi` theme comes from, and what it promises.
 
 [RFD 084]: ../084-markdown-display-modes-and-element-styling.md
+[RFD 141]: ../141-conversations-resolve-from-their-stored-config.md
 [bat's 8-bit themes]: https://github.com/sharkdp/bat/blob/master/README.md#8-bit-themes
