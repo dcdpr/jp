@@ -141,7 +141,8 @@ JP's tools reach the workspace through MCP, and the agent has no file tools, so
 Antigravity needs no access to the workspace.
 Workspace isolation is a requirement, qualified by check M18 in W-0rhnyj1.
 With either directory inside a workspace, Antigravity starts that workspace's
-hooks, MCP servers, and plugins; with both empty, it loads none of them.
+hooks, MCP servers, and plugins; with both set to the empty directory, it loads
+none of them.
 
 Before each run JP writes three files into the login directory:
 
@@ -203,16 +204,16 @@ per-process endpoint from its environment.
   Antigravity does write a schema file for every listed tool under
   `antigravity-cli/mcp/jp/` in the login directory, the cache its documentation
   describes for lazy loading.
-  JP deletes that folder before starting `agy`, and sends the prompt only once a
-  file exists for every tool it listed.
+  JP deletes that directory before starting `agy`, and sends the prompt only
+  once a file exists for every tool it listed.
   It holds a lock on the login directory from the deletion until the gate opens,
   so two queries on one login do not see or delete each other's files.
   If the files do not appear within a timeout, the Turn fails with an error that
   names the bridge; JP never sends the prompt without its tools.
   Waiting for the bridge to write the `tools/list` reply is not enough: with
-  about 120,000 characters of tool descriptions, a prompt sent right after it
-  declared none of JP's tools in 5 of 16 runs, and all of them, past the budget,
-  in 3.
+  about 120,000 characters of tool descriptions, a prompt sent right after that
+  reply declared none of JP's tools in 5 of 16 runs, and all of them (exceeding
+  the budget) in 3.
   Waiting for the files declared the budgeted set in 16 of 16 runs.
 - **Budget.** Antigravity declares marked tools up to a customization budget and
   silently drops the rest.
@@ -269,11 +270,11 @@ JP's own limit is 90% of the window that `usage_update` reports as `size`.
 It checks that limit at three points:
 
 - **Before the prompt.** The prompt tokens the reference last recorded, plus the
-  new prompt, carry-over and attachments estimated at four characters per token,
-  must stay below the limit.
+  new prompt, carry-over, and attachments estimated at four characters per
+  token, must stay below the limit.
   Otherwise JP sends nothing.
 - **When a tool call arrives.** Antigravity reports usage for a model request
-  before the tool call that request issues reaches JP's MCP server.
+  before any tool call issued by that request reaches JP's MCP server.
   When the last reported usage is at the limit, JP does not run the call and
   sends `session/cancel`.
 - **Before returning a tool result.** When the last reported usage plus the
@@ -282,8 +283,8 @@ It checks that limit at three points:
 
 In each case the Turn fails with an error that says the conversation is close to
 the model's context window and names `jp conversation compact`.
-JP completes no reference, as for an interrupt, so the next query forks at the
-previous Turn's end.
+As with an interrupt, JP does not complete the reference, so the next query
+forks at the end of the previous Turn.
 The last two checks happen while Antigravity waits on JP, so no compaction
 request can start in between.
 
@@ -309,7 +310,7 @@ At query time JP looks for the newest reference whose digest still matches the
 
 | Situation                                                                                                                                                            | JP does                                                                                                          |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| No reference matches: a new conversation, another machine or login, a compaction that changed the prefix, a missing session file, or a fork that fails               | `session/new`; earlier Turns go as carry-over.                                                                   |
+| No reference matches: a new conversation, another machine or login, a compaction that changed the prefix, a missing session file, or a failed fork                   | `session/new`; earlier Turns go as carry-over.                                                                   |
 | The matching reference is the `Thread`'s last Turn                                                                                                                   | `session/fork` of its session, then the request.                                                                 |
 | Later Turns differ from or are absent from the referenced session (another provider's Turns, a replay, an edited Turn, or a Turn whose trailing events were removed) | `session/fork` at the reference's step, then send those Turns, or the retained portion of a Turn, as carry-over. |
 
@@ -332,8 +333,7 @@ They are sent once; the resulting session retains them from then on.
 **Interrupt.** JP sends `session/cancel` and waits for the prompt to end with
 `cancelled`, but does not complete the reference.
 Antigravity stores its own result for an interrupted tool call, while JP records
-the cancellation response its configuration names, so the two histories can
-differ.
+its configured cancellation response, so the two histories can differ.
 The next query forks at the previous Turn's reference and sends the committed
 part of the interrupted Turn as carry-over.
 
@@ -343,9 +343,9 @@ The `Thread` stores attachments separately from its events, so the reference
 keeps a manifest: the content hashes of the resources its session holds.
 When the event digest matches and every manifest entry is among the current
 attachments, JP forks and sends only the attachments the manifest lacks.
-When a manifest entry is no longer among them, because the attachment was
-removed or replaced, JP starts a `session/new` with carry-over, because a fork
-retains every resource already in its history.
+If a manifest entry is missing because the attachment was removed or replaced,
+JP starts a `session/new` with carry-over; a fork would retain the old resource
+in its history.
 
 **Cleanup.** A native session file is at least 0.5 MB.
 At the start of each query, JP deletes sessions created by this conversation
@@ -519,10 +519,10 @@ The headless command accepts no `--gemini-dir`, so it cannot use a named login.
 - **The context limit rests on estimates and a mock.** The thresholds above were
   measured against a mock model on a 1,048,576-token window; whether a plan
   login or a smaller window moves them is unmeasured.
-  Between JP's 90% and Antigravity's threshold lie at least 2.5% of the window,
-  about 26,000 tokens on a 1M window; a new prompt or tool result whose estimate
-  falls short by more than that reaches Antigravity's threshold, and JP fails
-  the Turn after a compaction request has been spent.
+  There is at least a 2.5% gap between JP's 90% limit and Antigravity's
+  threshold (about 26,000 tokens on a 1M window); if a new prompt or tool result
+  is underestimated by more than that, Antigravity triggers compaction and JP
+  fails the Turn after the compaction request has already run.
 - **Duplicate-login detection.** No ACP response or non-secret file in the login
   directory holds the account email that detection compares.
 - **Installing an exact version.** Which install methods can hold `agy` at
@@ -531,8 +531,8 @@ The headless command accepts no `--gemini-dir`, so it cannot use a named login.
   deny rule there took effect) and keeps `useG1Credits` as written; whether the
   plan's backend honors it, and whether an account-level overage setting in the
   Antigravity App overrides it, is unverified.
-- **The gate's schema files.** The gate relies on a cache Antigravity documents
-  for lazy loading, not on a protocol signal.
+- **The gate's schema files.** The gate relies on a schema cache that
+  Antigravity documents for lazy loading, not on a protocol signal.
   A version that stops writing it fails every Turn at the gate's timeout, which
   qualification catches.
 

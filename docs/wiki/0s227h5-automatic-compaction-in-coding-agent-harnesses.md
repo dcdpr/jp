@@ -18,8 +18,9 @@ The goal is to improve that proposal with what harnesses in daily use actually
 do.
 
 Only Antigravity is collected so far.
-Each harness entry records the version and date it was measured on, and keeps
-measured behavior apart from what was inferred from documentation or binaries.
+Each harness entry records the version and date it was measured on, and
+separates measured behavior from behavior inferred from documentation or
+binaries.
 
 ## Dimensions
 
@@ -30,12 +31,12 @@ Each harness is described along the same dimensions, so entries stay comparable:
 | Trigger       | What is measured, against what limit, and is the limit configurable or optional? |
 | Timing        | Between Turns only, or before any model request, including inside a Turn?        |
 | Scope         | Is the whole history replaced, or a range, with recent Turns kept?               |
-| Producer      | Which model writes the summary, with which prompt, system prompt and tools?      |
+| Producer      | Which model writes the summary, with which prompt, system prompt, and tools?     |
 | Kept verbatim | What survives compaction unchanged?                                              |
 | Recovery      | Can the model reach the detail the summary dropped?                              |
 | Storage       | Is the original history kept, and where?                                         |
 | Visibility    | How does the user, or a client, learn that compaction happened?                  |
-| Control       | Can a client disable, delay or prevent it?                                       |
+| Control       | Can a client disable, delay, or prevent it?                                      |
 
 ## Comparison
 
@@ -44,7 +45,7 @@ Each harness is described along the same dimensions, so entries stay comparable:
 | Trigger       | Projected characters / 4 against `trigger_ratio` (0.75) of the context window. Off by default.        | Last model-reported prompt tokens plus the new input, against a threshold. Always on; the threshold can be moved, not removed. |
 | Timing        | After a Turn, before persisting. A single Turn that overflows is a non-goal.                          | Before every model request, including between tool calls inside a Turn.                                                        |
 | Scope         | A rolling range: `keep_first` and `keep_last` Turns stay, the band between is stripped or summarized. | The whole history is replaced by one summary message. No recent Turns are kept.                                                |
-| Producer      | The summary configured on `auto.rule`.                                                                | The session's own model, system prompt and declared tools, given the full history plus an instruction.                         |
+| Producer      | The summary configured on `auto.rule`.                                                                | The session's own model, system prompt, and declared tools, given the full history plus an instruction.                        |
 | Kept verbatim | Turns outside the range.                                                                              | Every user request, listed in order. Nothing else.                                                                             |
 | Recovery      | Raw events stay in `events.json`; the model has no access to them.                                    | The summary points the model at transcript files on disk, readable only with file tools.                                       |
 | Storage       | A `Compaction` overlay event; the projection changes, the stream does not.                            | A checkpoint step in the native session; earlier steps stay in the file but are no longer sent.                                |
@@ -71,7 +72,7 @@ A Turn that ends above the threshold is compacted at the start of the next one.
 `AGY_CLI_AUTO_COMPACT_OVERRIDE` sets the threshold as a token count (`700000`),
 with a `K` or `M` suffix (`800K`), or as a percentage of the model's context
 window (`80%`).
-Values above the window are ignored, as are `0`, `false`, `off` and `-1`, so
+Values above the window are ignored, as are `0`, `false`, `off`, and `-1`, so
 compaction cannot be turned off.
 
 | Setting on a 1,048,576-token window | Compaction fires            |
@@ -109,7 +110,7 @@ whose content has three parts:
    session's `transcript.jsonl` and `transcript_full.jsonl`, with an instruction
    to read them for detail.
 
-No earlier Turn, tool call or tool result is sent again.
+No earlier Turn, tool call, or tool result is sent again.
 Inside a Turn, the request after the compaction continues the Turn from that one
 message.
 
@@ -136,21 +137,21 @@ variable exposes.
 The meanings below are guesses from the names and were not tested.
 
 - **A server-delivered flag, `CASCADE_USE_EXPERIMENT_CHECKPOINTER`**, carries
-  JSON with `enabled`, a `strategy` (`SAME_MODEL`, `SINGLE_PROMPT` or
-  `CHECKPOINT_MODEL`), a `max_token_limit` per variant (128K, 256K, 512K or
-  840K), `token_threshold` (50,000), `max_overhead_ratio` (0.15) and
+  JSON with `enabled`, a `strategy` (`SAME_MODEL`, `SINGLE_PROMPT`, or
+  `CHECKPOINT_MODEL`), a `max_token_limit` per variant (128K, 256K, 512K, or
+  840K), `token_threshold` (50,000), `max_overhead_ratio` (0.15), and
   `max_output_tokens` (16,384 or 32,768).
   This looks like the source of the unset default.
 - **A compaction configuration in the agent harness** has
   `checkpoint_interval_tokens`, `include_last_user_message`,
-  `max_context_tokens`, `use_model_reported_token_count` and
+  `max_context_tokens`, `use_model_reported_token_count`, and
   `summary_prompt_override`.
 - **A rolling checkpoint mode** validates `retain_fraction` and
   `checkpoint_fraction`, which suggests keeping a recent fraction of history
   verbatim.
   The runs above only ever showed full replacement.
 - **A separate step compactor** has `ignored_tools`, `max_latest_result_bytes`,
-  `max_inline_frames`, `media_byte_threshold` and `trim_on_trajectory_size`,
+  `max_inline_frames`, `media_byte_threshold`, and `trim_on_trajectory_size`,
   which suggests trimming large tool results and media in old steps before, or
   instead of, a full summary.
   No run triggered it.
@@ -167,11 +168,11 @@ The meanings below are guesses from the names and were not tested.
 
 - **Trigger on reported usage.** Antigravity compares the model's own token
   report, not an estimate.
-  D50's characters / 4 can be off by a factor of two or three, as it says.
+  D50's characters / 4 can be off by a factor of two or three, as RFD D50 notes.
   Recording per-response usage (T-0n0pgw6) would give D50 the same input, with
   the estimate as a fallback for providers that report nothing.
 - **Reserve room for the output.** Antigravity's `100%` stops short of the
-  window by what looks like a maximum output.
+  window by what appears to be a maximum output reserve.
   A ratio of the whole window, as in D50, can still let the next response
   overflow; a ratio of the window minus the configured maximum output cannot.
 - **Check before a request, not only after a Turn.** Antigravity also compacts
@@ -190,12 +191,12 @@ The meanings below are guesses from the names and were not tested.
   D50's `keep_last` keeps recent work verbatim, which JP needs because the model
   has no file access to its own history.
   Giving it that access is RFD D39's subject.
-- **Summarize with the conversation's own model, system prompt and tools.** The
+- **Summarize with the conversation's own model, system prompt, and tools.** The
   summary request then shares the cached prefix, so it costs less input.
   D50 lets the rule choose the summary model; the default could match the
   conversation.
-- **Trim before summarizing.** Antigravity's step compactor points the same way
-  as T-0n0pjkk: elide large tool results first, summarize only if that is not
+- **Trim before summarizing.** Antigravity's step compactor aligns with
+  T-0n0pjkk: elide large tool results first, summarize only if that is not
   enough.
 - **Say that it happened.** Antigravity's silence is what makes its compaction
   hard to work with from outside.
@@ -204,6 +205,6 @@ The meanings below are guesses from the names and were not tested.
 
 ## Not yet collected
 
-Claude Code, Codex CLI, Gemini CLI, OpenCode and pi each compact on their own.
-Add them with the dimensions above, a version and a date, and measured and
-inferred behavior kept apart.
+Claude Code, Codex CLI, Gemini CLI, OpenCode, and pi each compact on their own.
+Add them using the dimensions above, with a version, a date, and measured
+behavior separated from inferred behavior.
