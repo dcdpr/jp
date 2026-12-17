@@ -219,8 +219,8 @@ fn an_append_onto_an_absent_list_keeps_appending_when_layered() {
     );
 }
 
-/// Appending nothing to an unset list leaves it unset, so merging the partial
-/// changes nothing below it.
+/// Appending an empty list to an unset list leaves it unset, so merging the
+/// partial does not modify lower layers.
 #[test]
 fn an_empty_append_onto_an_absent_list_sets_nothing() {
     let mut partial = PartialAppConfig::empty();

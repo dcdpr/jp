@@ -257,8 +257,9 @@ fn set_in_conversation_appends_to_mcp_arguments() {
     assert_eq!(stdio.arguments, ["mcp", "--verbose"]);
 }
 
-/// Appending nothing leaves the conversation as it was, even when its list
-/// holds a repeat that an appending merge would remove.
+/// Appending an empty list leaves the conversation unchanged, even when the
+/// existing list contains duplicate elements that an appending merge would
+/// deduplicate.
 #[test]
 fn set_in_conversation_with_an_empty_append_records_nothing() {
     let mut config = AppConfig::new_test();

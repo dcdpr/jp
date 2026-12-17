@@ -10,8 +10,8 @@
 
 A list merge carries one strategy, so a prepend followed by an append can't be
 combined into a single value that still means both.
-Combining them first gives a list that states `append`, and the prepended
-elements land after the earlier list instead of before it.
+Combining them first gives a list that specifies `append`, and the prepended
+elements end up after the earlier list instead of before it.
 
 For `providers.mcp.*.arguments` layers `["mcp"]`, `{ value = ["--config",
 "work.toml"], strategy = "prepend" }`, and `{ value = ["--verbose"], strategy =
@@ -26,7 +26,7 @@ This applies to every list field and every vec merge function
 side replaces, `internal/merge/vec.rs:69-89`).
 Applying dedup at resolution (T-23q7frv) does not fix it.
 
-A combined prepend-and-append has to keep its prefix and suffix apart until it
-lands on the list below it.
+A combined prepend-and-append must keep its prefix and suffix separate until
+merged onto a lower layer.
 Add the three layers above as the red test (review comment on PR #1464,
 `vec.rs:140-142`).
