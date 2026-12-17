@@ -6,6 +6,7 @@
 //! The element is moved rather than drawn in place, since the file's text is
 //! HTML the server rendered, which each block holds as it came.
 
+use jp_review_api::Comment;
 use leptos_dom::helpers::request_animation_frame;
 use reactive_graph::{computed::Memo, effect::Effect, prelude::*};
 use tachys::{html::element::div, prelude::*};
@@ -15,7 +16,7 @@ use crate::{
     actions,
     card::thread,
     compose::{self, PLAIN},
-    dom,
+    dom, highlight,
     layout::{self, Inline, Site},
     seat::Order,
 };
@@ -72,7 +73,8 @@ pub(super) fn host(
     ))
 }
 
-/// The thread of the comment numbered `number`, as the review holds it now.
+/// Render the inline thread for comment `number`, including controls to follow
+/// any links in its passage.
 fn card(page: Page, number: u32) -> impl RenderHtml {
     move || {
         let view = page.view.get();
@@ -84,6 +86,13 @@ fn card(page: Page, number: u32) -> impl RenderHtml {
                 .find(|comment| actions::number(comment) == Some(number))
                 .cloned()
         })?;
+        let links = links(page, &comment)
+            .into_iter()
+            .map(|href| {
+                let follow = href.clone();
+                (href, move || write::open(page, &follow))
+            })
+            .collect();
 
         Some(thread(
             page.nav,
@@ -93,8 +102,38 @@ fn card(page: Page, number: u32) -> impl RenderHtml {
             move || {
                 page.picked.set(None);
             },
+            links,
         ))
     }
+}
+
+/// Collect unique link `href`s overlapping `comment`'s passage in the rendered
+/// file pane.
+fn links(page: Page, comment: &Comment) -> Vec<String> {
+    let (Some(pane), Some(file)) = (page.pane.get_untracked(), page.shown.get_untracked()) else {
+        return vec![];
+    };
+    let Some(passage) = layout::passage(comment, &file) else {
+        return vec![];
+    };
+    let spans = highlight::spans(&pane);
+    let hrefs: Vec<Option<String>> = spans
+        .iter()
+        .map(|(element, _)| {
+            element
+                .closest(write::LINK)
+                .ok()
+                .flatten()?
+                .get_attribute("href")
+        })
+        .collect();
+    let placed: Vec<_> = hrefs
+        .iter()
+        .zip(&spans)
+        .map(|(href, (_, span))| (href.as_deref(), [span.start, span.end]))
+        .collect();
+
+    layout::links_in(&placed, passage)
 }
 
 /// Keep the element [`host`] draws under the passage `inline` names, and out of

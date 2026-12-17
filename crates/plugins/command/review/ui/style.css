@@ -45,6 +45,7 @@
 
   /* A draft comment, and the two sides of a diff. */
   --color-draft: var(--jp-draft);
+  --color-on-draft: var(--jp-on-draft);
   --color-added: var(--jp-added);
   --color-removed: var(--jp-removed);
 }
@@ -63,7 +64,8 @@
   --jp-on-accent: #ffffff;
   --jp-danger: #b8272c;
   --jp-warn: rgba(234, 179, 8, 0.14);
-  --jp-draft: #915930;
+  --jp-draft: #f59e0b;
+  --jp-on-draft: #451a03;
   --jp-added: #18794e;
   --jp-removed: #b8272c;
 
@@ -91,7 +93,8 @@
     --jp-on-accent: #ffffff;
     --jp-danger: #f66f81;
     --jp-warn: rgba(234, 179, 8, 0.16);
-    --jp-draft: #f9b44e;
+    --jp-draft: #fbbf24;
+    --jp-on-draft: #451a03;
     --jp-added: #3dd68c;
     --jp-removed: #f66f81;
 

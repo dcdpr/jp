@@ -574,12 +574,13 @@ fn heading(level: u8, anchor: &str) -> Heading {
 }
 
 #[test]
-fn the_outline_lists_sections_and_their_subsections() {
+fn outline_includes_h2_through_h4() {
     let headings = [
         heading(1, "title"),
         heading(2, "design"),
         heading(3, "layout"),
         heading(4, "detail"),
+        heading(5, "aside"),
         heading(2, "risks"),
     ];
 
@@ -588,7 +589,26 @@ fn the_outline_lists_sections_and_their_subsections() {
         .map(|heading| heading.anchor.as_str())
         .collect();
 
-    assert_eq!(listed, ["design", "layout", "risks"]);
+    assert_eq!(listed, ["design", "layout", "detail", "risks"]);
+}
+
+#[test]
+fn links_in_returns_unique_overlapping_links() {
+    let spans = [
+        (None, [0, 10]),
+        (Some("a.md"), [10, 14]),
+        (None, [14, 20]),
+        (Some("https://example.com"), [20, 25]),
+        (Some("https://example.com"), [25, 30]),
+        (Some("b.md"), [30, 34]),
+    ];
+
+    assert_eq!(links_in(&spans, [12, 28]), ["a.md", "https://example.com"]);
+    assert_eq!(
+        links_in(&spans, [14, 20]),
+        Vec::<String>::new(),
+        "adjacent boundaries do not overlap"
+    );
 }
 
 #[test]

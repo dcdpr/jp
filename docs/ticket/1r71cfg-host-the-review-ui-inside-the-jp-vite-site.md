@@ -4,6 +4,7 @@
 - **Authors**: jp
 - **Date**: 2026-11-24
 - **Label**: domain=plugins
+- **Label**: package=jp-review
 - **Label**: relevant-rfd=116
 - **Label**: relevant-rfd=139
 - **Label**: relevant-rfd=140

@@ -4,6 +4,7 @@
 - **Authors**: jp
 - **Date**: 2026-11-25
 - **Label**: domain=tooling
+- **Label**: package=jp-review
 - **Label**: relevant-rfd=139
 - **Label**: relevant-rfd=140
 - **Label**: type=task

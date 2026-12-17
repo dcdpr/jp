@@ -40,7 +40,12 @@ use crate::{
 };
 
 /// The selector of a link in the file's text.
-const LINK: &str = "a[href]";
+pub(super) const LINK: &str = "a[href]";
+
+/// CSS selector for interactive elements outside the file pane whose clicks do
+/// not deselect the active comment.
+const KEEPS_PICK: &str =
+    "article, [role=dialog], [role=group], a, button, input, select, textarea, label, summary";
 
 /// How long after a mouse lets go of a selection the selection is read: once
 /// the browser has settled what the drag selected.
@@ -485,12 +490,15 @@ pub(super) fn pick(page: Page, number: u32) {
     }
 }
 
-/// Take the click `event` in the file's text: follow the link it fell on, or
-/// pick the comment whose passage it fell on and show its card; a click on
-/// neither picks no comment.
+/// Handle a click in the file pane: select the clicked comment passage, follow
+/// a clicked link, or clear the selection.
 ///
-/// A click on the passage of the comment picked picks the next comment on that
-/// text, when there is one ([`layout::next`]).
+/// On a wide viewport, a plain click on a link inside a comment's passage
+/// selects the comment so its inline thread can offer the link.
+/// A modified click or a click on a narrow viewport follows the link directly.
+///
+/// Clicking the already-selected passage cycles to the next overlapping comment
+/// ([`layout::next`]).
 pub(super) fn tap(page: Page, event: &MouseEvent) {
     let target = event
         .target()
@@ -504,8 +512,12 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
     if within(&format!(".{PLAIN}")).is_some() {
         return;
     }
-    if let Some(link) = within(LINK) {
-        return follow(page, event, &link);
+    let link = within(LINK);
+    // Narrow viewports do not render inline threads, so follow the link directly.
+    if let Some(link) = &link
+        && (!dom::wide() || !dom::plain(event) || capture::selecting())
+    {
+        return follow(page, event, link);
     }
     // The click that ends a drag selected text, and picked nothing.
     if capture::selecting() {
@@ -514,27 +526,29 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
     let (Some(pane), Some(file)) = (page.pane.get_untracked(), page.shown.get_untracked()) else {
         return;
     };
-    let resolved = page.view.with_untracked(|view| view.resolved);
-    let passages = page.review.with_untracked(|review| {
-        review
-            .as_ref()
-            .map_or_default(|review| layout::passages(&review.comments, &file, resolved))
-    });
     let at = Point {
         x: f64::from(event.client_x()),
         y: f64::from(event.client_y()),
     };
-    let hits = page.file.with_untracked(|shown| {
-        shown
-            .as_ref()
-            .and_then(|shown| shown.as_ref().ok())
-            .map_or_default(|shown| capture::hit(&pane, &shown.source, &passages, at))
-    });
+    let hits = passages_at(page, &pane, &file, at);
 
     let Some(number) = layout::next(&hits, page.picked.get_untracked()) else {
+        if let Some(link) = &link {
+            return follow(page, event, link);
+        }
         page.picked.set(None);
         return point_at_approval(page, &pane, &file, at);
     };
+    // Suppress default navigation; the inline thread provides a "Follow link" button.
+    if link.is_some() {
+        event.prevent_default();
+    }
+    pick_passage(page, number);
+}
+
+/// Select comment `number` after a click on its passage and open the comments
+/// panel.
+fn pick_passage(page: Page, number: u32) {
     if offers_approval(page) {
         page.compose().pending.set(None);
     }
@@ -545,6 +559,24 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
     }
     page.panel.set(true);
     page.picked.set(Some(number));
+}
+
+/// Return `(comment_number, byte_range)` pairs for comment passages under `at`
+/// in `pane`, respecting the current resolved-comments filter.
+fn passages_at(page: Page, pane: &Element, file: &str, at: Point) -> Vec<(u32, [usize; 2])> {
+    let resolved = page.view.with_untracked(|view| view.resolved);
+    let passages = page.review.with_untracked(|review| {
+        review
+            .as_ref()
+            .map_or_default(|review| layout::passages(&review.comments, file, resolved))
+    });
+
+    page.file.with_untracked(|shown| {
+        shown
+            .as_ref()
+            .and_then(|shown| shown.as_ref().ok())
+            .map_or_default(|shown| capture::hit(pane, &shown.source, &passages, at))
+    })
 }
 
 /// Offer to take back the approval of the passage of `file` drawn under `at` in
@@ -590,33 +622,54 @@ fn offers_approval(page: Page) -> bool {
         .with_untracked(|pending| matches!(pending, Some(Pending::Approved(_))))
 }
 
-/// Follow `link`, a link in the file's text that the click `event` fell on, to
-/// where the file means it to lead ([`link::resolve`]).
+/// Handle a click in the changes-view file pane by following any clicked link.
+pub(super) fn tap_changed(page: Page, event: &MouseEvent) {
+    let link = event
+        .target()
+        .and_then(|target| target.dyn_into::<Element>().ok())
+        .and_then(|target| target.closest(LINK).ok().flatten());
+
+    if let Some(link) = link {
+        follow(page, event, &link);
+    }
+}
+
+/// Handle a click on `link` in the file pane, delegating to [`open`].
 ///
-/// A heading of the file shown is scrolled to, another file of the review is
-/// shown in its place, and an address of its own opens in a tab of its own,
-/// which keeps the review open.
-/// A link to anything else is not followed, and the reader is told why: the
-/// page can show the review's files and nothing more of the workspace.
+/// Same-file heading anchors and modified clicks on external links are left to
+/// the browser's default navigation.
 fn follow(page: Page, event: &MouseEvent, link: &Element) {
     let Some(shown) = page.shown.get_untracked() else {
         return;
     };
     let href = link.get_attribute("href").unwrap_or_default();
 
-    let (path, heading) = match link::resolve(&href, &shown) {
+    match link::resolve(&href, &shown) {
         // The browser scrolls to the heading the fragment names.
-        link::Target::Heading(_) => return,
-        link::Target::Elsewhere => {
-            // A click asking for a new tab or window gets one from the browser.
-            if dom::plain(event) {
-                event.prevent_default();
-                dom::open(&href);
-            }
-            return;
-        }
-        link::Target::Nowhere => {
+        link::Target::Heading(_) => {}
+        // Let the browser handle modified clicks (new tab or window).
+        link::Target::Elsewhere if !dom::plain(event) => {}
+        _ => {
             event.prevent_default();
+            open(page, &href);
+        }
+    }
+}
+
+/// Navigate to `href` relative to the currently shown file ([`link::resolve`]).
+///
+/// Scrolls to same-file headings, switches to other files tracked by the
+/// review, and opens external URLs in a new tab.
+/// Displays a notice when the target is outside the review's tracked files.
+pub(super) fn open(page: Page, href: &str) {
+    let Some(shown) = page.shown.get_untracked() else {
+        return;
+    };
+
+    let (path, heading) = match link::resolve(href, &shown) {
+        link::Target::Heading(anchor) => return dom::go_to_heading(&anchor),
+        link::Target::Elsewhere => return dom::open(href),
+        link::Target::Nowhere => {
             return page.notice.set(Some(format!(
                 "The link to {href} leads out of this review's files."
             )));
@@ -624,7 +677,6 @@ fn follow(page: Page, event: &MouseEvent, link: &Element) {
         link::Target::File { path, heading } => (path, heading),
     };
 
-    event.prevent_default();
     let tracked = page.review.with_untracked(|review| {
         review
             .as_ref()
@@ -703,6 +755,30 @@ pub(super) fn follow_keys(page: Page) {
         } else if !compose.dismiss() {
             page.panel.set(false);
         }
+    });
+    on_cleanup(move || listening.remove());
+}
+
+/// Clear the selected comment when a click outside the file pane does not match
+/// [`KEEPS_PICK`] (for example, on the page margins or between comment cards).
+///
+/// Clicks inside the file pane are handled by [`tap`].
+pub(super) fn drop_pick(page: Page) {
+    let listening = window_event_listener_untyped("click", move |event| {
+        // The signal owner may already be disposed when the click fires.
+        if page.picked.try_get_untracked().flatten().is_none() || in_pane(page, &event) {
+            return;
+        }
+        let kept = event
+            .target()
+            .and_then(|target| target.dyn_into::<Element>().ok())
+            .is_some_and(|target| target.closest(KEEPS_PICK).ok().flatten().is_some());
+        // Ignore the click event fired at the end of a text-selection drag.
+        if kept || capture::selecting() {
+            return;
+        }
+
+        page.picked.set(None);
     });
     on_cleanup(move || listening.remove());
 }
