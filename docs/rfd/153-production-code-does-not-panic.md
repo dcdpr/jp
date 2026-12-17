@@ -82,8 +82,8 @@ and decide between panicking and continuing based on whether continuing could
 corrupt state.
 For most of JP, a broken invariant affects one feature in one session, and
 continuing is the better outcome.
-For the conversation store, continuing can write corrupt state to disk, so
-panicking is the right choice.
+For the conversation store, continuing with invalid state can write it to disk,
+so panicking is the right choice.
 
 ## Decision
 
@@ -136,9 +136,12 @@ if never!(start > end, "window range inverted: {start}..{end}") {
 
 #### 4. Panic only where continuing would corrupt state
 
-When no fallback is valid (typically because the next step writes to the
-conversation store), panic with `.expect("…")`, `panic!`, or `assert!`, and
-document the invariant in a `# Panics` section on the function.
+When refusing the operation leaves stored state sound, return an error instead
+(rule 2).
+Panic only when the violation means in-memory state other work relies on is
+wrong, so that anything continuing could write it: use `.expect("…")`,
+`panic!`, or `assert!`, and document the invariant in a `# Panics` section on
+the function.
 Never use `.unwrap()` outside tests.
 
 Calls into dependencies follow the same rules: before calling a dependency
@@ -156,14 +159,21 @@ remove the marker.
 
 ### Recovery
 
-A panic that gets past these rules is contained where it lands:
+A panic that gets past these rules is contained where it lands.
+Containing a panic turns it into an error the user can read, and releases what
+the failed work held, such as a lock.
+It does not resume that work: whatever relied on state the panicking code shared
+treats it as invalid and does not write it again.
 
 - **Threads.** Every thread JP spawns wraps its body in `catch_unwind`, logs any
   panic, and reports it to the user instead of stopping silently.
-- **Tasks.** Callers handle `JoinError` from panicked Tokio tasks instead of
-  discarding it.
+- **Tasks.** Every task JP spawns has an owner that learns when the task ends,
+  including a task whose handle is not awaited.
+  A panic reaches the owner as a failure, not as an event that never arrives.
 - **Terminal.** A panic hook restores terminal state (cursor, region rows)
   before printing the panic message.
+  The hook is best-effort, and must not wait on a JP lock or thread, since the
+  panicking thread may be the one it would wait on.
 - **Build profile.** Native release builds keep `panic = "unwind"`, since
   `catch_unwind` does not catch panics under `panic = "abort"`.
   The browser bundles' `wasm-release` profile keeps `abort`.
@@ -172,12 +182,13 @@ A panic that gets past these rules is contained where it lands:
 
 [`A20`][A20], the `rustqual` rule against `.unwrap()`, `.expect()`, `panic!`,
 `unreachable!`, and `todo!`, stays unchanged.
-The Clippy lints covering the remaining panic paths are enabled crate by crate,
-following the rollout in [T-1haqqbv]: `indexing_slicing`, `string_slice`,
+The Clippy lints covering most of the remaining panic paths are enabled crate by
+crate, following the rollout in [T-1haqqbv]: `indexing_slicing`, `string_slice`,
 `arithmetic_side_effects`, `unchecked_time_subtraction`, `panic_in_result_fn`,
 and `missing_panics_doc`.
 Tests are exempted through `.clippy.toml` where Clippy supports it (such as
 `allow-indexing-slicing-in-tests`).
+Paths no existing lint covers are left to review until custom lints cover them.
 [T-247az2y] tracks applying this decision to existing code, including the lint
 rollout and panic recovery for threads and tasks.
 

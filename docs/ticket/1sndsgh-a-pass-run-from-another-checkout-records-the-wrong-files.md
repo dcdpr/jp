@@ -98,17 +98,15 @@ refusal becomes routing.
 
 Reproduced on 2026-12-17, by a different route than the six calls above.
 
-1. `jp review serve` was running in one worktree (`jp-review-improvements`).
-2. From another worktree (`fast-output2`), `review_start` created R-0cvn323 for
-   `docs/rfd/153-production-code-does-not-panic.md`, a file untracked and
-   present only in `fast-output2`.
-   It recorded version 2 from `fast-output2`, and its reply gave the reviewer
-   the running server's URL.
-3. Opening the review in the browser recorded version 3 through the server,
-   which read the path from `jp-review-improvements`, found nothing, and
-   recorded the file as absent.
-   Version 2 stayed the only version with content, and later edits to the file
-   in `fast-output2` never reached the review.
+1. `jp review serve` runs in worktree A.
+2. In worktree B, `review_start` creates a review of a file that exists only in
+   B, such as an untracked file.
+   It records a version holding the file's content from B, and its reply gives
+   the reviewer the URL of the server in A.
+3. In the browser, "Record a new version" (`POST /api/reviews/{id}/versions`),
+   or sending a pass, records a version through the server, which reads the file
+   from A, finds nothing, and records it as absent.
+   Later edits to the file in B never reach the review.
 
 This adds a seventh call to the table: `where_to_read` in `src/tool.rs`, used by
 `review_start`.
@@ -119,8 +117,8 @@ passes for the review, but the reviewer would still be sent to it.
 
 Added to the proposal, and to the checklist above:
 
-- `jp review serve` writes its canonical root into the store beside the
-  address it already writes.
+- `jp review serve` writes its canonical root into the store beside the address
+  it already writes.
 - `where_to_read` compares that root with the root the tool runs in, and when
   they differ names both checkouts and says to run `jp review serve` in the
   review's checkout, after stopping the other server, since one server runs per

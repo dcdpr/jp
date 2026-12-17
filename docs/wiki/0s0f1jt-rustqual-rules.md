@@ -53,8 +53,10 @@ their reasons are recorded as comments in `.config/rustqual/`.
 | `CX-006` | An `unsafe` block                                                                    | Gated | —             |
 | `A20`    | `.unwrap()`, `.expect()`, `panic!`, `unreachable!`, `todo!` in a production function | Gated | [A20] |
 
-`A20` treats `.expect()` like `.unwrap()` (`allow_expect = false`): a deliberate
-`.expect()` takes a marker and a `# Panics` section ([RFD 153]).
+`A20` treats `.expect()` like `.unwrap()` (`allow_expect = false`), so each one
+needs a marker with a reason.
+Its guidance lists the fixes in [RFD 153]'s order, and allows the marker only
+where RFD 153 allows a panic.
 
 ## DRY
 
