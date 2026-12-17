@@ -76,9 +76,9 @@ fn frame(status: Status, picked: bool) -> String {
 fn status_mark(status: Status) -> &'static str {
     match status {
         Status::Proposed => {
-            "rounded border border-dashed border-draft px-1.5 py-px text-xs font-medium text-draft"
+            "rounded border border-dashed border-draft px-1.5 py-px text-xs font-medium text-ink"
         }
-        Status::Draft => "rounded bg-draft/15 px-1.5 py-px text-xs font-medium text-draft",
+        Status::Draft => "rounded bg-draft px-1.5 py-px text-xs font-medium text-on-draft",
         Status::Open => "rounded bg-accent/10 px-1.5 py-px text-xs font-medium text-accent",
         Status::Resolved | Status::Dismissed => {
             "rounded bg-raised px-1.5 py-px text-xs font-medium text-muted"
@@ -130,21 +130,24 @@ where
         .child(contents(nav, comment, here, act, None, Some(picked)))
 }
 
-/// The thread of `comment` in the file's text, under its passage, shown on the
-/// page `here`.
+/// Render the inline thread for `comment` under its passage on `here`.
 ///
-/// It offers what can be done with the comment to `act`, when the review takes
-/// changes, and `close` puts it away.
-pub(crate) fn thread<A, C>(
+/// Passes comment actions to `act` when the review is writable, and invokes
+/// `close` when the thread is dismissed.
+/// Each entry in `links` pairs a link `href` from the comment's passage with a
+/// callback that opens it.
+pub(crate) fn thread<A, C, L>(
     nav: Nav,
     comment: Comment,
     here: &ReviewView,
     act: Option<A>,
     close: C,
-) -> impl RenderHtml + use<A, C>
+    links: Vec<(String, L)>,
+) -> impl RenderHtml + use<A, C, L>
 where
     A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
     C: Fn() + Send + Sync + 'static,
+    L: Fn() + Send + Sync + 'static,
 {
     let class = format!("{INLINE} border-l-4 {}", edge(comment.status));
     let close = button()
@@ -153,11 +156,38 @@ where
         .on(ev::click, move |_| close())
         .child("Close")
         .into_any();
+    let links = (!links.is_empty()).then(|| {
+        let rows = links
+            .into_iter()
+            .map(|(href, follow)| {
+                // Include the href in the accessible name so screen readers
+                // distinguish multiple link buttons.
+                let follow = button()
+                    .attr("type", "button")
+                    .class(widget::small_button_class(Tone::Plain))
+                    .attr("aria-label", format!("Follow link to {href}"))
+                    .on(ev::click, move |_| follow())
+                    .child("Follow link");
+
+                div().class("flex items-center gap-2").child((
+                    span()
+                        .class("min-w-0 flex-1 truncate font-mono")
+                        .attr("title", href.clone())
+                        .child(href),
+                    follow,
+                ))
+            })
+            .collect::<Vec<_>>();
+
+        div()
+            .class("mb-2 grid gap-1 border-b border-line pb-2 text-xs text-muted")
+            .child(rows)
+    });
 
     article()
         .class(class)
         .attr("aria-label", "Comment")
-        .child(contents(nav, comment, here, act, Some(close), None))
+        .child((links, contents(nav, comment, here, act, Some(close), None)))
 }
 
 /// What a comment's card holds.

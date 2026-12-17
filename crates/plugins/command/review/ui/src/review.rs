@@ -202,6 +202,7 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
     thread::seat(page, inline);
     write::follow_selection(page, site);
     write::follow_keys(page);
+    write::drop_pick(page);
     write::follow_history(page);
     write::drop_selection(page);
 

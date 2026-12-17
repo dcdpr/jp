@@ -332,6 +332,9 @@ fn rendered(page: Page) -> AnyView {
             div()
                 .class(PANE)
                 .node_ref(page.pane)
+                .on(ev::click, move |event: MouseEvent| {
+                    write::tap_changed(page, &event);
+                })
                 .child(blocks)
                 .into_any()
         }

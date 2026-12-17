@@ -399,9 +399,8 @@ pub fn offers_selection(site: Option<Site>) -> bool {
     site != Some(Site::File)
 }
 
-/// The levels of the headings a file's outline lists: its sections and their
-/// subsections, as the documentation site's outline does.
-const OUTLINED: RangeInclusive<u8> = 2..=3;
+/// Heading levels (`h2` through `h4`) included in the file outline.
+const OUTLINED: RangeInclusive<u8> = 2..=4;
 
 /// The headings a file's outline lists, of `headings`.
 #[must_use]
@@ -410,6 +409,25 @@ pub fn outline(headings: &[Heading]) -> Vec<&Heading> {
         .iter()
         .filter(|heading| OUTLINED.contains(&heading.level))
         .collect()
+}
+
+/// Return the unique link `href`s overlapping `passage`, in document order.
+///
+/// Each element of `spans` pairs a text span's enclosing link `href` (if any)
+/// with its half-open byte range `[start, end]` in the source file.
+#[must_use]
+pub fn links_in(spans: &[(Option<&str>, [usize; 2])], passage: [usize; 2]) -> Vec<String> {
+    let mut links: Vec<String> = vec![];
+    for (link, [start, end]) in spans {
+        let Some(link) = link.filter(|_| *start < passage[1] && passage[0] < *end) else {
+            continue;
+        };
+        if !links.iter().any(|seen| seen == link) {
+            links.push(link.to_owned());
+        }
+    }
+
+    links
 }
 
 /// The heading being read, by its index in `tops`, the distance of each of the

@@ -26,9 +26,10 @@ const LINE: f64 = 96.0;
 const OUTLINE: &str = "sticky top-12 hidden h-[calc(100dvh-3rem)] self-start overflow-y-auto py-6 \
                        pr-2 text-sm toc:col-start-1 toc:row-start-1 toc:block";
 
-/// The classes of a link to a section, and of one to a subsection.
+/// CSS classes for outline links by heading depth (`h2`, `h3`, and `h4`).
 const SECTION: &str = "-ml-px block truncate border-l py-1 pl-4 leading-6";
 const SUBSECTION: &str = "-ml-px block truncate border-l py-1 pl-8 leading-6";
+const SUBSUBSECTION: &str = "-ml-px block truncate border-l py-1 pl-12 leading-6";
 
 /// The classes a link carries beside those: of the heading being read, and of
 /// any other.
@@ -88,10 +89,10 @@ pub(super) fn outline(page: Page) -> impl RenderHtml {
 ///
 /// The browser follows it: the heading carries the anchor as its `id`.
 fn entry(heading: Heading, reading: RwSignal<Option<String>>) -> impl RenderHtml {
-    let shape = if heading.level > 2 {
-        SUBSECTION
-    } else {
-        SECTION
+    let shape = match heading.level {
+        ..=2 => SECTION,
+        3 => SUBSECTION,
+        _ => SUBSUBSECTION,
     };
     let anchor = heading.anchor.clone();
 
