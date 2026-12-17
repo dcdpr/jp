@@ -8,21 +8,13 @@
 
 Tracking ticket for [RFD 154].
 
-## Implementation plan
+The RFD is built in two phases, each a ticket under this one:
 
-- [ ] **Add terminal-following default and code theme**: Adds `code_block.theme`
-      (string or light/dark table) and removes `style.markdown.theme`,
-      `theme_light`, and `theme_dark`.
-      An unset code theme resolves to `ansi`, and a table resolves from the
-      terminal's reported colors.
-      Inline code and quoted text become ordinary elements with the new
-      defaults, and code blocks and inline code are shaded from the terminal's
-      reported background.
-      Can be merged on its own.
-- [ ] **Add the markdown theme layer**: Adds `elements.theme` and the new `text`
-      root element.
-      The named theme becomes the middle layer of the stylesheet, between the
-      display-mode preset and the user's `style.markdown.elements.*` overrides.
-      Depends on Phase 1.
+1. T-2473khm: the terminal-following default and `code_block.theme`.
+   Can be merged on its own.
+2. T-2473p7w: the markdown theme layer and the `text` element.
+   Depends on T-2473khm.
+
+Done when both are done.
 
 [RFD 154]: ../rfd/154-markdown-colors-follow-the-terminal-by-default.md
