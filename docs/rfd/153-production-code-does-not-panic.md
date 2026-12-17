@@ -12,8 +12,8 @@
 JP's production code does not panic on reachable inputs or states.
 Where possible, types make invalid states unrepresentable.
 When a caller can handle a failure, the function returns a typed error.
-Runtime invariants that types cannot express are checked with recoverable
-assertions, which panic in debug builds and fall back in release builds.
+Recoverable assertions check runtime invariants that types cannot express: they
+panic in debug builds and fall back in release builds.
 Production code panics only where continuing would corrupt state, and every such
 site carries an explicit marker.
 
@@ -82,8 +82,8 @@ and decide between panicking and continuing based on whether continuing could
 corrupt state.
 For most of JP, a broken invariant affects one feature in one session, and
 continuing is the better outcome.
-For the conversation store, continuing with invalid state can write it to disk,
-so panicking is the right choice.
+For the conversation store, continuing with invalid state can write corrupt data
+to disk, so panicking is the right choice.
 
 ## Decision
 
@@ -118,7 +118,8 @@ Encode invariants in the type system so invalid code does not compile:
 
 #### 2. Return an error
 
-Propagate failures the caller can act on with `?` into the crate's typed error.
+Use `?` to propagate failures that the caller can act on into the crate's typed
+error.
 
 #### 3. Assert recoverably
 
@@ -138,10 +139,10 @@ if never!(start > end, "window range inverted: {start}..{end}") {
 
 When refusing the operation leaves stored state sound, return an error instead
 (rule 2).
-Panic only when the violation means in-memory state other work relies on is
-wrong, so that anything continuing could write it: use `.expect("…")`,
-`panic!`, or `assert!`, and document the invariant in a `# Panics` section on
-the function.
+Panic only when the violation leaves shared in-memory state invalid, so
+continuing could persist corrupt data.
+Use `.expect("…")`, `panic!`, or `assert!`, and document the invariant in a `#
+Panics` section on the function.
 Never use `.unwrap()` outside tests.
 
 Calls into dependencies follow the same rules: before calling a dependency
@@ -160,20 +161,20 @@ remove the marker.
 ### Recovery
 
 A panic that gets past these rules is contained where it lands.
-Containing a panic turns it into an error the user can read, and releases what
-the failed work held, such as a lock.
-It does not resume that work: whatever relied on state the panicking code shared
-treats it as invalid and does not write it again.
+Containing a panic turns it into an error the user can read and releases
+resources held by the failed operation, such as locks.
+It does not resume the failed operation: any code sharing state with the
+panicking task treats that state as invalid and does not persist it.
 
 - **Threads.** Every thread JP spawns wraps its body in `catch_unwind`, logs any
   panic, and reports it to the user instead of stopping silently.
-- **Tasks.** Every task JP spawns has an owner that learns when the task ends,
-  including a task whose handle is not awaited.
+- **Tasks.** Every task JP spawns has an owner that detects when the task ends,
+  even when its handle is not awaited.
   A panic reaches the owner as a failure, not as an event that never arrives.
 - **Terminal.** A panic hook restores terminal state (cursor, region rows)
   before printing the panic message.
-  The hook is best-effort, and must not wait on a JP lock or thread, since the
-  panicking thread may be the one it would wait on.
+  The hook is best-effort and must not acquire a JP lock or wait on another
+  thread, because the panicking thread may hold that lock or be that thread.
 - **Build profile.** Native release builds keep `panic = "unwind"`, since
   `catch_unwind` does not catch panics under `panic = "abort"`.
   The browser bundles' `wasm-release` profile keeps `abort`.
@@ -188,7 +189,8 @@ crate, following the rollout in [T-1haqqbv]: `indexing_slicing`, `string_slice`,
 and `missing_panics_doc`.
 Tests are exempted through `.clippy.toml` where Clippy supports it (such as
 `allow-indexing-slicing-in-tests`).
-Paths no existing lint covers are left to review until custom lints cover them.
+Panic paths not covered by an existing lint are caught in code review until
+custom lints cover them.
 [T-247az2y] tracks applying this decision to existing code, including the lint
 rollout and panic recovery for threads and tasks.
 

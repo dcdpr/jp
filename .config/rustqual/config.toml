@@ -43,9 +43,9 @@ lcom4_threshold          = 3
 max_independent_clusters = 1_000_000
 
 # `.expect()` counts as an error-handling finding (`A20`), the same as
-# `.unwrap()`, `panic!` and `unreachable!`. A deliberate `.expect()`, allowed
-# only where RFD 153's rule 4 allows a panic, takes a documented `# Panics`
-# section and a `qual:allow` with a reason, so each one is visible in review.
+# `.unwrap()`, `panic!` and `unreachable!`. A deliberate `.expect()`, permitted
+# only under RFD 153 rule 4, requires a documented `# Panics` section and a
+# `qual:allow` marker with a reason, so each site is visible in review.
 # If those markers ever approach `max_suppression_ratio` (5%), raise the ratio
 # rather than allowing `.expect()` wholesale. Decided in T-0yh5m6r.
 [complexity]

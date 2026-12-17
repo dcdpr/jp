@@ -119,10 +119,10 @@ Added to the proposal, and to the checklist above:
 
 - `jp review serve` writes its canonical root into the store beside the address
   it already writes.
-- `where_to_read` compares that root with the root the tool runs in, and when
-  they differ names both checkouts and says to run `jp review serve` in the
-  review's checkout, after stopping the other server, since one server runs per
-  workspace.
+- `where_to_read` compares that root with the tool's workspace root.
+  When they differ, it names both checkouts and instructs the user to stop the
+  other server and run `jp review serve` in the review's checkout (only one
+  server runs per workspace).
 
 [RFD 114]: ../rfd/114-plugin-workspace-scope-and-addressing.md
 [RFD 136]: ../rfd/136-review-engine-for-workspace-files.md

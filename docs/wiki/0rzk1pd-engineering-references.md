@@ -65,8 +65,8 @@ Public, detailed post-mortems of large outages.
 Good for: how a small local failure spreads through a system, and what the
 remediation looked like.
 
-- [Outage of 2025-11-18]: an `unwrap()` on a limit that a generated config file
-  exceeded.
+- [Outage of 2025-11-18]: an `unwrap()` on a limit exceeded by a generated
+  config file.
 
 Cited by [RFD 153].
 

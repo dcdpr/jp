@@ -19,17 +19,18 @@ the base revision and fails on new ones.
 
 Each rule is in one of these states:
 
-- **Gated**: a finding the base revision does not have fails CI.
+- **Gated**: any new finding not present in the base revision fails CI.
 - **Exempt**: listed under `exempt` in `.config/rustqual/qual.toml`; reported by
   `just qual`, ignored by CI.
 - **Disabled**: turned off in `config.toml` or `dry.toml`, so rustqual does not
   report it.
-- **Not run**: needs input JP does not pass, or configuration JP does not have.
+- **Not run**: requires input that JP does not pass, or configuration that JP
+  does not define.
 
 A deliberate exception carries a marker above the function: `//
 qual:allow(<dimension>, <check>) reason: "…"`.
-`rustqual --explain <RULE>` prints a rule's full card, including the marker it
-takes.
+`rustqual --explain <RULE>` prints a rule's full description, including its
+suppression marker.
 Where JP has written its own advice for fixing a rule, the *Guidance* column
 links to it.
 The catalog below follows rustqual's [rule reference][catalog]; the states and
@@ -63,11 +64,11 @@ where RFD 153 allows a panic.
 | Rule      | Flags                                      | In JP    | Guidance      |
 | --------- | ------------------------------------------ | -------- | ------------- |
 | `DRY-001` | Duplicate functions (95% token similarity) | Gated    | [DRY-001] |
-| `DRY-002` | A function nothing calls                   | Gated    | [DRY-002] |
+| `DRY-002` | An uncalled function                       | Gated    | [DRY-002] |
 | `DRY-003` | A repeated fragment of six lines or more   | Gated    | [DRY-003] |
 | `DRY-004` | A wildcard import                          | Disabled | —             |
 | `DRY-005` | A match pattern repeated across functions  | Disabled | [DRY-005] |
-| `DRY-006` | A type or constant nothing refers to       | Gated    | [DRY-006] |
+| `DRY-006` | An unreferenced type or constant           | Gated    | [DRY-006] |
 
 `DRY-004` is covered by `clippy::wildcard_imports`.
 `DRY-005` groups unrelated enums together until the vendored rustqual groups by
@@ -88,9 +89,9 @@ matched type (T-1dhk659).
 | `BP-009` | Repeated struct-update construction    | Exempt |
 | `BP-010` | A repeated format string               | Exempt |
 
-`BP-005` is covered by `clippy::derivable_impls`; the others flag patterns JP
-uses deliberately, or tests, until the vendored rustqual tells them apart
-(T-1dhk659).
+`BP-005` is covered by `clippy::derivable_impls`.
+The remaining `BP-*` rules flag deliberate patterns and test code until the
+vendored rustqual can distinguish them (T-1dhk659).
 
 ## SRP
 
@@ -127,18 +128,18 @@ in each cluster.
 
 `SLM` and `NMS` are covered by `clippy::unused_self` and
 `clippy::needless_pass_by_ref_mut`.
-`IET` flags serde `serialize`/`deserialize` pairs, whose error types the traits
-fix (T-1dhk659).
+`IET` flags serde `serialize`/`deserialize` pairs whose error types are fixed by
+the serde traits (T-1dhk659).
 
 ## Test quality
 
-| Rule     | Flags                                    | In JP   | Guidance      |
-| -------- | ---------------------------------------- | ------- | ------------- |
-| `TQ-001` | A test with no assertion                 | Gated   | [TQ-001] |
-| `TQ-002` | A test that calls no production function | Gated   | [TQ-002] |
-| `TQ-003` | A production function no test calls      | Gated   | [TQ-003] |
-| `TQ-004` | A production function with no coverage   | Not run | —             |
-| `TQ-005` | Uncovered branches in a covered function | Not run | —             |
+| Rule     | Flags                                      | In JP   | Guidance      |
+| -------- | ------------------------------------------ | ------- | ------------- |
+| `TQ-001` | A test with no assertion                   | Gated   | [TQ-001] |
+| `TQ-002` | A test that calls no production function   | Gated   | [TQ-002] |
+| `TQ-003` | A production function with no test callers | Gated   | [TQ-003] |
+| `TQ-004` | A production function with no coverage     | Not run | —             |
+| `TQ-005` | Uncovered branches in a covered function   | Not run | —             |
 
 `TQ-004` and `TQ-005` need an LCOV file through `--coverage`, which JP does not
 pass; T-1ha99kp moves the untested-function check onto coverage data.
@@ -151,7 +152,7 @@ JP declares none, so they are **not run**.
 
 ## Suppressions
 
-These two report on the markers themselves rather than on code.
+These two rules check suppression markers rather than source code.
 
 | Rule         | Flags                                             |
 | ------------ | ------------------------------------------------- |

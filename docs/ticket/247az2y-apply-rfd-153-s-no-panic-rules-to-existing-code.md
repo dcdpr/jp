@@ -13,8 +13,8 @@ Everything else is handled through the types, a typed error, or a recoverable
 `never!`/`always!` assertion.
 The rules cover all code except tests.
 
-This work is done when every crate enforces the lints below, and every thread
-and task JP starts reports a panic instead of stopping silently.
+This work is done when every crate enforces the lints below and every thread or
+task that JP spawns reports panics instead of stopping silently.
 
 ## Assertions
 
@@ -53,7 +53,7 @@ Roll out crate by crate, as T-1haqqbv does for the strict lint set:
 - [ ] Set `check-private-items = true` in `.clippy.toml`, so
       `missing_panics_doc` covers private functions too.
 
-- [ ] Cover the paths no Clippy lint reaches:
+- [ ] Cover the panic paths that no Clippy lint checks:
 
   - `assert!` and `assert_eq!` outside a function returning `Result`, which
         neither `A20` nor `panic_in_result_fn` flags;
@@ -98,6 +98,6 @@ Roll out crate by crate, as T-1haqqbv does for the strict lint set:
       `crates/jp_cli/src/cmd/query/tool/coordinator.rs` drops its handle: if the
       executor panics, `ToolEvent::Step` never arrives and the call waits until
       cancelled.
-      Test that an executor that panics settles the call.
+      Test that a panicking executor settles the call.
 
 [RFD 153]: ../rfd/153-production-code-does-not-panic.md
