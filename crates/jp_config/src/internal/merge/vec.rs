@@ -131,6 +131,47 @@ where
     vec_with_strategy(prev, next, context)
 }
 
+/// Merge two lists by replacing the earlier list unless the later list
+/// specifies another strategy.
+///
+/// An empty later list also replaces the earlier list.
+/// Duplicate elements are preserved unless deduplication is explicitly enabled.
+///
+/// Both `prev` and `next` default to `replace` when they omit a strategy, so
+/// merging a plain `[a]` with an appended `[b]` yields a replacing `[a, b]`.
+/// An earlier replacement therefore survives when later lists are combined
+/// first.
+pub fn replacing_vec_with_strategy<T>(
+    prev: MergeableVec<T>,
+    next: MergeableVec<T>,
+    context: &(),
+) -> MergeResult<MergeableVec<T>>
+where
+    T: Clone + PartialEq + Serialize + DeserializeOwned + Schematic,
+{
+    ordered_vec_with_strategy(
+        with_default_replace(prev),
+        with_default_replace(next),
+        context,
+    )
+}
+
+/// Set `strategy` to `replace` when `list` does not specify one.
+fn with_default_replace<T>(list: MergeableVec<T>) -> MergeableVec<T> {
+    match list {
+        MergeableVec::Vec(value) => MergeableVec::Merged(MergedVec {
+            value,
+            strategy: Some(MergedVecStrategy::Replace),
+            dedup: None,
+            discard_when_merged: false,
+        }),
+        MergeableVec::Merged(mut merged) => {
+            merged.strategy.get_or_insert(MergedVecStrategy::Replace);
+            MergeableVec::Merged(merged)
+        }
+    }
+}
+
 /// Normalization for partial list items before merge deduplication.
 ///
 /// A partial field left `None` and the same field set to `Some(default)`
