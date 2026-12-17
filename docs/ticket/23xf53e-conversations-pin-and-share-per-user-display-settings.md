@@ -16,29 +16,28 @@ and instructions.
 Part of it describes the person reading the conversation and their terminal: the
 syntax highlighting theme, the colors of markdown elements, the wrap width,
 `user.name`.
-The second part is pinned like the first, and shared with everyone who checks
-the conversation out.
+The second part is pinned like the first and shared with everyone who checks out
+the conversation.
 
-One thing is settled: how markdown is colored is usually not something to share
-between users.
+One thing is settled: markdown colors should not normally be shared between
+users.
 What to do about it is open, and this ticket records the problem and the
 directions raised so far without choosing one.
 It came out of the theming discussion under T-1xfj8xb.
 
 ## What goes wrong
 
-- **One user's look reaches another user.** A projected conversation carries its
-  creator's theme and element colors, and a teammate who continues it gets them
-  on their own terminal.
+- **One user's styling affects other users.** A projected conversation carries
+  its creator's theme and element colors, and a teammate who continues it gets
+  them on their own terminal.
 - **A changed default reaches only new conversations.** `style.markdown.theme`
   defaulted to `gruvbox-dark` until 2026-12-09 and to `auto` since.
-  A conversation created under the first default stores `gruvbox-dark`, and
-  draws code in it on a light terminal too.
+  A conversation created under the first default stores `gruvbox-dark` and
+  renders code in `gruvbox-dark` even on a light terminal.
   The theming work changes the default again, which leaves three generations of
   conversations that each look different.
-- **A preference set later does not reach existing conversations.** A theme
-  chosen in the user-global config applies to the conversations created after
-  it.
+- **A preference set later does not reach existing conversations.** A theme set
+  in the user-global config applies only to conversations created afterward.
 - **A stored value can be wrong on the next terminal.** A conversation continued
   on another machine keeps the values of the terminal it was created on.
 - **`user.name` may attribute a turn to the wrong person.** A chat request
@@ -47,7 +46,7 @@ It came out of the theming discussion under T-1xfj8xb.
   teammates continue a conversation.
   A conversation pins `user.name` like any other set field, so a teammate
   continuing a projected conversation would resolve the creator's name.
-  Not confirmed with a test.
+  This has not been confirmed with a test.
 
 ## Directions raised
 
@@ -56,7 +55,7 @@ None is chosen.
 - **Namespaces a conversation does not store.** A `config.*` namespace that
   stays out of conversations is being built separately (#1462).
   A `user.*` namespace would work the same way, and per-user settings would move
-  under it (`user.style`), or all of `style.*` would be left out of the stored
+  under it (`user.style`), or all of `style.*` would be omitted from the stored
   config.
   It is the easiest rule to explain.
   It makes these settings follow the config files on every run, which is the
@@ -65,14 +64,14 @@ None is chosen.
   workspace projection.** A conversation still holds a complete `AppConfig` and
   never inherits implicitly after it is created.
   The per-user part lives only in the user-local copy.
-  Another user who picks the conversation up has no per-user part for it, and
-  gets what their own configuration says, or the defaults.
+  Another user who opens the conversation has no local per-user config for it
+  and falls back to their own configuration or the defaults.
   This is where the discussion ended.
 - **Defaults pinned, configured values followed.** A conversation keeps the
   program defaults it was created with, so a changed default does not reach it.
-  A value the workspace or user-global config sets is picked up on the
+  A value set in the workspace or user-global config is picked up on the
   conversation's next run and stored from then on.
-  Raised and set aside in the same discussion.
+  This option was raised and set aside in the same discussion.
 
 ## What any of them has to deal with
 
@@ -89,8 +88,8 @@ None is chosen.
   projected.
   Keeping the per-user part of the base config out of the projection does not
   keep a per-user delta out of it.
-- **Stored conversations hold these keys today**, in `base_config.json` and in
-  config deltas ([RFD 144]).
+- **Existing conversations already store these keys** in `base_config.json` and
+  in config deltas ([RFD 144]).
 
 ## Open questions
 
@@ -99,8 +98,8 @@ None is chosen.
   not.
   `editor.*`, `interrupt.*`, `style.sanitize`, and `style.markdown.display` need
   a decision.
-  Tool styles sit outside `style`, under `conversation.tools.*.style`, and need
-  one too.
+  Tool styles live outside `style`, under `conversation.tools.*.style`, and also
+  need a decision.
 - What the per-user part of a conversation is for a user who did not create it:
   resolved from their configuration on every run, or taken from it once and
   pinned from then on.

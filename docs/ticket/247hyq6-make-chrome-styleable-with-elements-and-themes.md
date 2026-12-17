@@ -8,22 +8,23 @@
 - **Label**: package=jp_config
 - **Label**: package=jp_term
 - **Label**: relevant-rfd=084
+- **Label**: relevant-rfd=154
 - **Label**: type=pre-rfd
 
 Markdown is styled one element at a time: `style.markdown.elements.*` sets the
 colors and text attributes of each, the default follows the terminal, and a
-named theme can color every element (D72).
+named theme can color every element ([RFD 154]).
 The chrome JP draws around a conversation has none of this.
 Its colors and attributes are fixed in code, mostly through crossterm's
 `Stylize`.
 
 [RFD 084] deferred this ("Migrating `tool_call`, `reasoning`, and other style
-sections to `Style`"), and the two theming drafts that D72 replaces proposed
+sections to `Style`"), and the two theming drafts that RFD 154 replaces proposed
 chrome scopes without settling them.
 This ticket records how chrome can reuse what markdown has, so that design is
 not redone.
 
-## What chrome there is
+## Existing chrome
 
 At least:
 
@@ -41,7 +42,7 @@ At least:
   conversation ls` and an orange (`208`) in `jp doctor`.
 
 Two parts of chrome are configurable, both as one color:
-`style.reasoning.background`, and the per-tool backgrounds of #1380 (open).
+`style.reasoning.background`, and the per-tool backgrounds in #1380 (open).
 The other settings (`style.tool_call.*`, `style.reasoning.display`,
 `conversation.tools.*.style.*`) decide what is shown, not how it is colored.
 
@@ -66,15 +67,15 @@ The other settings (`style.tool_call.*`, `style.reasoning.display`,
 
 ## What is new
 
-- **Element names.** Each name is a config key, and so a contract.
+- **Element names.** Each name is a config key and therefore a public contract.
   Start from the elements drawn in every conversation: the role header, the tool
   call header, argument keys and values, timers, and notices.
 - **Theme colors for chrome.** A theme file has no color for a tool name.
-  gruvbox-dark and `ansi` both define a function name, a string, a comment, and
-  inserted, deleted, and changed lines, which a tool name, an argument value,
-  dim text, and a success, error, or warning can take.
-  How well other themes cover these is not checked.
-- **Call sites.** Chrome is styled where it is printed, across many files of
+  `gruvbox-dark` and `ansi` both define a function name, a string, a comment,
+  and inserted, deleted, and changed lines, which a tool name, an argument
+  value, dim text, and a success, error, or warning can take.
+  Coverage across other themes has not been checked.
+- **Call sites.** Chrome is styled where it is printed, across many files in
   `jp_cli`.
   Each element moves from a `Stylize` call to a lookup in a resolved stylesheet.
 - **Prompts and the inline editor.** `inquire` and `reedline` take style types
@@ -97,3 +98,4 @@ The other settings (`style.tool_call.*`, `style.reasoning.display`,
 An RFD draft names the first elements and answers the open questions.
 
 [RFD 084]: ../rfd/084-markdown-display-modes-and-element-styling.md
+[RFD 154]: ../rfd/154-markdown-colors-follow-the-terminal-by-default.md
