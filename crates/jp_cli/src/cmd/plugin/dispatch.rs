@@ -398,11 +398,10 @@ type ConversationLayer = (PartialAppConfig, Vec<String>);
 /// A reset point in `overrides` discards the conversation's layer, as it does
 /// for a `jp` run.
 ///
-/// The configuration's keys are held to `config.unknown_fields` as this run
-/// reads it: a conversation's stored copy of that section is not consulted.
-/// Returns the configuration, and the keys it ignored that the user is to be
-/// notified about.
-/// A key that `config.unknown_fields` rejects fails the read.
+/// Unknown keys are evaluated against `config.unknown_fields` from this run
+/// rather than the conversation's stored config.
+/// Returns the resolved configuration and any unknown keys to report on stderr.
+/// Fails if any unknown key is rejected by `config.unknown_fields`.
 fn resolve_request_config(
     overrides: &[KeyValueOrPath],
     workspace: &Workspace,

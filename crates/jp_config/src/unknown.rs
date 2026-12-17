@@ -1,15 +1,13 @@
-//! Config keys that no field accepts, and what becomes of them.
+//! Detection and handling of unknown configuration keys.
 //!
-//! A config type ignores a key it has no field for.
-//! Ignoring is what lets a configuration written for a newer JP load in an
-//! older one, and it is also how a misspelled key goes unnoticed, so the keys
-//! are found separately: [`unknown_keys`] walks a raw value alongside the
-//! [`AppConfig`] schema, and an assignment records the ones it meets in
-//! [`UnknownKeys`].
+//! Config types ignore unrecognized keys during deserialization so
+//! configurations written for newer versions of JP still load in older ones.
+//! Unknown keys are detected separately: [`unknown_keys`] walks a raw value
+//! against the [`AppConfig`] schema, and key-value assignments record
+//! unrecognized keys in [`UnknownKeys`].
 //!
-//! A loader reports what it found as [`UnknownField`]s, and [`check`] applies
-//! the `config.unknown_fields` settings to the report: each field is refused,
-//! named in a notice, or ignored.
+//! Loaders report these keys as [`UnknownField`] values, and [`check`] applies
+//! the `config.unknown_fields` settings to reject, report, or ignore each one.
 //!
 //! [`UnknownKeys`]: crate::assignment::UnknownKeys
 
@@ -29,36 +27,36 @@ use crate::{
 /// Cached [`AppConfig`] schema reused across [`unknown_keys`] calls.
 static SCHEMA: LazyLock<Schema> = LazyLock::new(AppConfig::schema);
 
-/// The paths in [`AppConfig`] at which a type that rejects unknown keys sits,
-/// each as the segments of an override path.
+/// Paths in [`AppConfig`] whose types reject unknown keys by default,
+/// represented as override path segments.
 ///
-/// An unknown key at or below one of them is an error unless an entry in
-/// `config.unknown_fields.overrides` at least as specific says otherwise.
+/// An unknown key at or below one of these paths is rejected unless an entry in
+/// `config.unknown_fields.overrides` at least as specific relaxes it.
 static REJECTING_PATHS: LazyLock<Vec<Vec<String>>> = LazyLock::new(|| rejecting_paths(&SCHEMA));
 
-/// A config key that no field accepts, and where it was written.
+/// An unknown configuration key and its source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnknownField {
-    /// The segments of the key's path, such as `assistant`, `model`, `nmae`.
+    /// Path segments of the key, such as `["assistant", "model", "nmae"]`.
     ///
-    /// A map key or a list index is one segment, whatever it contains.
+    /// A map key or list index is a single segment, regardless of its contents.
     pub path: Vec<String>,
 
-    /// Whether the last segment may span several.
+    /// Whether the last segment may represent multiple `_`-separated segments.
     ///
-    /// An environment variable separates the segments of its key with `_`,
-    /// which a segment may also contain, so its key splits only where a field
-    /// name says a segment ends.
-    /// Past the last recognized segment the remainder is kept whole:
-    /// `JP_CFG_STYLE_GONE_DEEPER` is `style` followed by `gone_deeper`.
+    /// Environment variables delimit path segments with `_`, which segment
+    /// names may also contain, so splitting stops at the last recognized field.
+    /// The unrecognized remainder is kept as a single segment:
+    /// `JP_CFG_STYLE_GONE_DEEPER` becomes `["style", "gone_deeper"]`.
     pub unsplit_tail: bool,
 
-    /// Where the key was written.
+    /// Where the key was defined.
     pub source: Source,
 }
 
 impl UnknownField {
-    /// The field for a key that an assignment written in `source` recorded.
+    /// Create an [`UnknownField`] from a recorded [`UnknownKey`] and its
+    /// source.
     #[must_use]
     pub fn from_key(key: UnknownKey, source: Source) -> Self {
         Self {
@@ -81,9 +79,9 @@ impl fmt::Display for UnknownField {
     }
 }
 
-/// The unknown fields a load rejects.
+/// Unknown configuration fields rejected during loading.
 ///
-/// Displays one field per line, followed by what to do about them.
+/// Formats one field per line, followed by remediation instructions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rejected(pub Vec<UnknownField>);
 
@@ -129,18 +127,18 @@ impl fmt::Display for Source {
     }
 }
 
-/// Apply the `config.unknown_fields` settings to the unknown fields a load
-/// found.
+/// Apply `config.unknown_fields` settings to the unknown fields collected
+/// during loading.
 ///
-/// Each field takes the action of the most specific entry that covers it (see
-/// [`action_for`]), or `default` when none does.
-/// Every field is logged at `warn`, whatever its action.
+/// Each field takes the action of the most specific matching override (see
+/// [`action_for`]), or `default` when no override matches.
+/// Every field is logged at `warn`, regardless of its action.
 ///
-/// Returns the fields to notify the user about.
+/// Returns the fields that should be reported to the user on stderr.
 ///
 /// # Errors
 ///
-/// Returns [`Error::UnknownFields`] holding every field whose action is
+/// Returns [`Error::UnknownFields`] containing every field whose action is
 /// [`UnknownFieldAction::Reject`].
 pub fn check(
     fields: Vec<UnknownField>,
@@ -197,13 +195,13 @@ impl Override<'_> {
     }
 }
 
-/// The action `settings` gives `field`.
+/// Determine the action for `field` under `settings`.
 ///
-/// The candidates are the entries of `overrides`, and an `error` entry at every
-/// path where [`AppConfig`] holds a type that rejects unknown keys.
-/// The highest-ranking candidate covering the field decides (see
-/// [`Override::rank`]), and of two equal ones the entry written last.
-/// `default` applies when no candidate covers the field.
+/// Candidates include user-configured `overrides` and implicit `error` entries
+/// for every path in [`AppConfig`] whose type rejects unknown keys.
+/// The highest-ranking matching candidate wins (see [`Override::rank`]), with
+/// ties broken in favor of the later entry.
+/// Falls back to `default` when no candidate matches.
 fn action_for(field: &UnknownField, settings: &PartialUnknownFieldsConfig) -> UnknownFieldAction {
     let rejecting = REJECTING_PATHS.iter().map(|path| Override {
         path: path.iter().map(String::as_str).collect(),
@@ -231,10 +229,10 @@ fn action_for(field: &UnknownField, settings: &PartialUnknownFieldsConfig) -> Un
         )
 }
 
-/// Whether `path` names the path of `field`, or a path above it.
+/// Return `true` if `path` matches `field` or an ancestor of `field`.
 ///
-/// A field whose last segment is an unsplit tail is covered when some way of
-/// splitting that tail on `_` is.
+/// When `field.unsplit_tail` is set, the tail matches if any `_`-delimited
+/// split of it matches the remaining segments of `path`.
 fn covers(path: &[&str], field: &UnknownField) -> bool {
     let (split, tail) = match field.path.split_last() {
         Some((tail, split)) if field.unsplit_tail => (split, Some(tail)),
@@ -363,17 +361,16 @@ pub fn unknown_fields(value: &Value, source: &Source) -> Vec<UnknownField> {
         .collect()
 }
 
-/// The paths of the `error` entries in `overrides` that name nothing in
-/// [`AppConfig`].
+/// Return the paths of `error` entries in `overrides` that do not match any
+/// known path in [`AppConfig`].
 ///
-/// An `error` entry exists to protect the keys at and below its path, so one
-/// whose path no field of this JP's configuration sits at is almost always a
-/// typo.
-/// `notify` and `ignore` entries are left out: naming a key this JP does not
-/// know is what they are for.
+/// An `error` override protects keys at or below its path, so an unrecognized
+/// path is almost always a typo.
+/// `notify` and `ignore` entries are skipped because they are intended to match
+/// keys unknown to this version of JP.
 ///
-/// A map key and a list index match any segment, and a free-form value, such as
-/// a tool's `options`, matches every path below it.
+/// Map keys and list indices match any segment, and free-form values (such as
+/// tool `options`) match every path beneath them.
 #[must_use]
 pub fn unknown_overrides(overrides: &UnknownFieldOverrides) -> Vec<String> {
     overrides
@@ -381,18 +378,18 @@ pub fn unknown_overrides(overrides: &UnknownFieldOverrides) -> Vec<String> {
         .filter(|(_, action)| *action == UnknownFieldAction::Reject)
         .filter(|(path, _)| {
             let segments: Vec<_> = path.split('.').collect();
-            !names_a_field(&SCHEMA, &segments, &mut Vec::new())
+            !path_exists_in_schema(&SCHEMA, &segments, &mut Vec::new())
         })
         .map(|(path, _)| path.to_owned())
         .collect()
 }
 
-/// Whether `path` leads from `schema` to a field, a map entry, a list item, or
-/// somewhere inside a free-form value.
+/// Return `true` if `path` resolves to a field, map entry, list item, or
+/// free-form value in `schema`.
 ///
-/// `enclosing` holds the named schemas `schema` sits inside, for a
-/// self-referential type to resolve against.
-fn names_a_field<'a>(
+/// `enclosing` tracks the enclosing named schemas so self-referential types can
+/// resolve their [`SchemaType::Reference`] targets.
+fn path_exists_in_schema<'a>(
     schema: &'a Schema,
     path: &[&str],
     enclosing: &mut Vec<(&'a str, &'a Schema)>,
@@ -410,21 +407,22 @@ fn names_a_field<'a>(
         SchemaType::Struct(struct_type) => struct_type.fields.iter().any(|(name, field)| {
             // A flattened field's keys sit beside the struct's own.
             if field.flatten {
-                return names_a_field(&field.schema, path, enclosing);
+                return path_exists_in_schema(&field.schema, path, enclosing);
             }
 
-            (*segment == "*" || segment == name) && names_a_field(&field.schema, rest, enclosing)
+            (*segment == "*" || segment == name)
+                && path_exists_in_schema(&field.schema, rest, enclosing)
         }),
-        SchemaType::Object(object) => names_a_field(&object.value_type, rest, enclosing),
-        SchemaType::Array(array) => names_a_field(&array.items_type, rest, enclosing),
+        SchemaType::Object(object) => path_exists_in_schema(&object.value_type, rest, enclosing),
+        SchemaType::Array(array) => path_exists_in_schema(&array.items_type, rest, enclosing),
         // A collection stating its merge strategy is named by the plain
         // collection's paths.
         SchemaType::Union(union) => match strategy_collection(union) {
-            Some(collection) => names_a_field(collection, path, enclosing),
+            Some(collection) => path_exists_in_schema(collection, path, enclosing),
             None => union
                 .variants_types
                 .iter()
-                .any(|variant| names_a_field(variant, path, enclosing)),
+                .any(|variant| path_exists_in_schema(variant, path, enclosing)),
         },
         SchemaType::Reference(reference) => {
             let target = enclosing
@@ -439,7 +437,7 @@ fn names_a_field<'a>(
                 SchemaType::Struct(struct_type) => {
                     struct_type.fields.iter().any(|(name, field)| {
                         (*segment == "*" || segment == name)
-                            && names_a_field(&field.schema, rest, enclosing)
+                            && path_exists_in_schema(&field.schema, rest, enclosing)
                     })
                 }
                 _ => false,

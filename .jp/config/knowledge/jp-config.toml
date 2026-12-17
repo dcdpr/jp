@@ -117,65 +117,62 @@ declaration before assuming.
 [[assistant.system_prompt_sections]]
 tag = "JP Config: Unknown Fields"
 content = """\
-A `#[derive(Config)]` type ignores an input key it has no field for, so a \
-configuration written for a newer JP loads in an older one. No type rejects \
-a key while it is parsed: what becomes of an unknown key is decided once, \
-after the layers have merged.
+`#[derive(Config)]` types ignore unrecognized keys during deserialization so \
+configurations written for newer versions of JP still load in older ones. \
+Unknown keys are never rejected during parsing; they are collected and \
+evaluated once after layers merge.
 
 - **Loaders report, the CLI decides.** `jp_config::util` (files), \
   `PartialAppConfig::from_envs` (`JP_CFG_*`), \
   `PartialAppConfig::assign_from` (`--cfg`), and the query editor's config \
   block each append an `UnknownField` (path segments and source) per key. \
   `ConfigPipeline::check_unknown_fields` passes them to \
-  `jp_config::unknown::check`, which applies `config.unknown_fields` as \
-  the files + env + `--cfg` layers set it: `default` (`error`, `notify`, \
-  or `ignore`; `notify` when unset) and `overrides`, a map from a path to \
-  one of those. A rejected key fails the load, a notified one is printed \
-  once per process by `UnknownFieldNotices`, and every key is logged at \
-  `warn`.
-- **A key is found in one of two ways.** A file is walked as a raw value \
-  against the `AppConfig` schema (`jp_config::strip::strip_unknown_fields`). \
-  An assignment records the key in the `UnknownKeys` that \
-  `AssignKeyValue::assign` is handed: the arm that matches no field \
-  returns `missing_key(&kv, unknown)`, and `unknown` is passed on to every \
-  nested `assign` and to the `try_*` helpers that read a whole table.
-- **The schema is the definition of "known".** A type with a hand-written \
-  `Deserialize` or `Schematic` impl has to describe every key it accepts, \
-  or the walk reports a valid key as unknown.
-- **Rejecting by default is a schema marker, not a parser setting.** \
-  `#[config(schema_deny_unknown_fields)]` records in the schema that a \
-  type rejects unknown keys, and `unknown::check` treats every path such a \
-  type sits at as an `error` override the user did not write. The most \
-  specific entry covering a key decides (longest path, then fewest `*`, \
-  then the user's own entry, then the entry set last, which is why \
-  `UnknownFieldOverrides` moves an entry set again to the end), so an \
-  override at least as long as the \
-  type's path relaxes it. Marked: `CommandPluginConfig`, \
-  `CommandPluginDefaultsConfig`, and `StdioConfig`. Mark a type only when \
-  a misspelled key would permit more than the user wrote.
-- **`assign_strict` is for a caller with no settings to apply.** It fails \
-  on the first unknown key, which is what `PartialAppConfig::unset` and \
-  tests want.
-- **`extends` and `loader` are file-only.** Both describe the file that \
-  declares them, so `PartialAppConfig::assign` fails on them with \
-  `file_only_key` instead of recording an unknown key, and no setting \
-  reduces `--cfg loader.reset=none` to a notice.
-- **`[config]` is load-time-only.** It is listed in `LOAD_TIME_ONLY`, a \
-  delta never carries it, `override_to_record` drops it, `jp config set \
-  --id` refuses it, and `partial_with_conversation` and the plugin host's \
-  `conversation_config` take it from the run instead of from the \
-  conversation.
-- **A dotted key reads as a table does.** Whether an assignment's key is \
-  known depends on the schema, not on the shape a layer gave the value: \
-  a field of a value's full form, assigned to its short form, replaces the \
-  short form with the full form (`assign_switching_form`), as a table \
-  written over it in a later file does. Half a model id replacing an \
-  alias fails only when the config is built, so a later layer can \
-  complete it. A key no field accepts never switches the form.
-- **Stored data is not held to the settings.** `jp_conversation::compat` \
-  strips a stored config's unknown keys with the same walk, and a stored \
-  compaction rejects a policy table holding a key that is not an option \
-  (`deserialize_rejecting_unknown_options`).
+  `jp_config::unknown::check`, which applies `config.unknown_fields` from \
+  the files + env + `--cfg` layers: `default` (`error`, `notify`, or \
+  `ignore`; defaults to `notify`) and `overrides` (path-to-action map). \
+  Rejected keys fail loading, notified keys are printed once per process by \
+  `UnknownFieldNotices`, and every unknown key is logged at `warn`.
+- **Two detection paths.** Files are walked as raw JSON values against the \
+  `AppConfig` schema (`jp_config::strip::strip_unknown_fields`). Assignments \
+  record unrecognized keys in `UnknownKeys` passed to \
+  `AssignKeyValue::assign`: unmatched arms return `missing_key(&kv, unknown)`, \
+  and `unknown` is forwarded to nested `assign` calls and `try_*` helpers \
+  that deserialize whole objects.
+- **The schema defines what is known.** Any type with a hand-written \
+  `Deserialize` or `Schematic` impl must describe every key it accepts, or \
+  the schema walk will report valid keys as unknown.
+- **Default rejection is a schema marker, not a parser setting.** \
+  `#[config(schema_deny_unknown_fields)]` marks a struct in the schema so \
+  `unknown::check` adds an implicit `error` override at every path where \
+  that type appears. The most specific matching override wins (longest path, \
+  then fewest `*`, then user-configured over implicit, then later entry, \
+  which is why `UnknownFieldOverrides` moves re-set entries to the end), so \
+  a user override at least as specific relaxes it. Marked types: \
+  `CommandPluginConfig`, `CommandPluginDefaultsConfig`, and `StdioConfig`. \
+  Only mark a type when a misspelled key would grant broader permissions \
+  than intended.
+- **`assign_strict` is for callers without `config.unknown_fields`.** It \
+  fails on the first unknown key (used by `PartialAppConfig::unset` and \
+  tests).
+- **`extends` and `loader` are file-only.** Both describe the file declaring \
+  them, so `PartialAppConfig::assign` rejects them with `file_only_key` \
+  instead of recording an unknown key; no override reduces \
+  `--cfg loader.reset=none` to a notice.
+- **`[config]` is load-time-only.** It is listed in `LOAD_TIME_ONLY`, \
+  omitted from deltas, stripped by `override_to_record`, rejected by \
+  `jp config set --id`, and taken from the current run (not the \
+  conversation) in `partial_with_conversation` and the plugin host's \
+  `conversation_config`.
+- **Dotted assignments match table semantics.** Whether a key is known \
+  depends on the schema, not the shorthand shape a lower layer used: \
+  assigning a full-form field onto a shorthand replaces the shorthand with \
+  the full form (`assign_switching_form`), just like a table in a later \
+  file. Half a model ID replacing an alias fails at build time unless a \
+  later layer completes it. Unrecognized keys never promote a shorthand.
+- **Stored data is not governed by `config.unknown_fields`.** \
+  `jp_conversation::compat` strips unknown keys from stored configs using \
+  the same schema walk, and stored compactions reject unknown policy table \
+  options via `deserialize_rejecting_unknown_options`.
 """
 
 [[assistant.system_prompt_sections]]

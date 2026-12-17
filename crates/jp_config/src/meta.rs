@@ -1,8 +1,8 @@
-//! Settings for how JP reads its configuration.
+//! Configuration loading settings.
 //!
-//! A key JP does not know is ignored, and named on stderr, so a configuration
-//! written for a newer JP still loads.
-//! `unknown_fields` changes that for every key, or for the keys below a path:
+//! By default, unknown configuration keys are ignored and reported on stderr so
+//! configurations written for newer versions of JP still load.
+//! Use `unknown_fields` to change this behavior globally or for specific paths:
 //!
 //! ```toml
 //! [config.unknown_fields]
@@ -12,9 +12,9 @@
 //! "providers.llm" = "ignore"
 //! ```
 //!
-//! This section is read from the configuration files, `JP_CFG_*` environment
-//! variables, and `--cfg` of each run.
-//! A conversation's stored configuration does not supply it.
+//! This section is read from configuration files, `JP_CFG_*` environment
+//! variables, and `--cfg` arguments on each run.
+//! Stored conversation configurations do not supply it.
 
 use indexmap::IndexMap;
 use schematic::{
@@ -30,42 +30,40 @@ use crate::{
     partial::{ToPartial, partial_opt},
 };
 
-/// Settings for how JP reads its configuration.
+/// Configuration loading settings.
 #[derive(Debug, Clone, PartialEq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct MetaConfig {
-    /// What to do with a configuration key JP does not know.
+    /// How to handle unknown configuration keys.
     ///
-    /// A key is unknown when it is misspelled, or when the configuration was
-    /// written for a newer JP than the one reading it.
+    /// A key is unknown when it is misspelled or when the configuration targets
+    /// a newer version of JP.
     #[setting(nested)]
     pub unknown_fields: UnknownFieldsConfig,
 }
 
-/// What to do with a configuration key JP does not know.
+/// How to handle unknown configuration keys.
 #[derive(Debug, Clone, PartialEq, Config)]
 #[config(rename_all = "snake_case")]
 pub struct UnknownFieldsConfig {
-    /// What JP does with an unknown key that no entry in `overrides` covers.
+    /// Default action for unknown keys not matched by `overrides`.
     ///
     /// Defaults to `notify`.
     ///
-    /// - `notify`: ignore the key, and name it on stderr with the file, `--cfg`
-    ///   argument, or environment variable it came from.
-    /// - `ignore`: ignore the key without saying so.
-    /// - `error`: refuse to run, naming every such key.
+    /// - `notify`: Ignore the key and report it on stderr with the file,
+    ///   `--cfg` argument, or environment variable it came from.
+    /// - `ignore`: Ignore the key silently.
+    /// - `error`: Fail to load and list every rejected key.
     ///
-    /// `error` catches a misspelled key where it is written.
-    /// It also gives up compatibility between versions: a configuration that
-    /// sets an option added in a newer JP stops loading in an older one, until
-    /// `overrides` names that option.
+    /// `error` catches typos immediately, at the cost of forward compatibility:
+    /// a configuration using options from a newer version of JP fails to load
+    /// in an older version unless `overrides` relaxes those paths.
     #[setting(default)]
     pub default: UnknownFieldAction,
 
-    /// What JP does with the unknown keys at or below a path, whatever
-    /// `default` says.
+    /// Per-path actions for unknown keys, overriding `default`.
     ///
-    /// Defaults to no entries.
+    /// Defaults to an empty map.
     /// Each entry maps a dot-delimited path to `error`, `notify`, or `ignore`:
     ///
     /// ```toml
@@ -74,46 +72,46 @@ pub struct UnknownFieldsConfig {
     /// "conversation.tools.*.sandbox" = "notify"
     /// ```
     ///
-    /// An entry covers the key it names and every key below it, and `*` stands
-    /// for any one part of a path, such as a tool's name.
-    /// When several entries cover a key, the longest path decides, and a named
-    /// part counts for more than a `*`.
-    /// Of two entries that are equally specific, the one set last decides,
-    /// including an entry a later configuration file sets again.
+    /// An entry matches the named key and all keys beneath it.
+    /// `*` matches any single path segment, such as a tool name.
+    /// When multiple entries match a key, the longest path wins, with named
+    /// segments preferred over `*`.
+    /// When two entries have equal specificity, the later entry wins (including
+    /// when a later configuration file re-sets the same path).
     ///
-    /// Unknown keys in a command plugin's settings (`plugins.command.<name>`)
-    /// and in an MCP server's settings (`providers.mcp.<name>`) are an `error`
-    /// unless an entry at least as long as those paths says otherwise.
-    /// A misspelled `run` or `checksum` there would otherwise run a binary the
-    /// configuration meant to refuse or to verify.
+    /// Unknown keys under command plugin settings (`plugins.command.<name>`)
+    /// and MCP server settings (`providers.mcp.<name>`) default to `error`
+    /// unless an override at least as specific relaxes them.
+    /// A misspelled `run` or `checksum` there could otherwise run a binary the
+    /// configuration meant to deny or verify.
     #[setting(default, merge = schematic::merge::merge_iter)]
     pub overrides: UnknownFieldOverrides,
 }
 
-/// What JP does with a configuration key it does not know.
+/// Action to take for an unknown configuration key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ConfigEnum)]
 #[config(rename_all = "lowercase", serde_as_string)]
 pub enum UnknownFieldAction {
-    /// Refuse to run, naming the key.
+    /// Fail to load and list the unknown key.
     #[variant(value = "error")]
     Reject,
 
-    /// Ignore the key, and name it on stderr.
+    /// Ignore the key and report it on stderr.
     #[default]
     Notify,
 
-    /// Ignore the key without saying so.
+    /// Ignore the key silently.
     Ignore,
 }
 
-/// What JP does with the unknown keys at or below a path.
+/// Per-path overrides for unknown configuration keys.
 ///
-/// Each entry maps a dot-delimited path, in which `*` stands for any one
-/// segment, to an [`UnknownFieldAction`].
+/// Each entry maps a dot-delimited path (`*` matches any single segment) to an
+/// [`UnknownFieldAction`].
 ///
-/// Read from a table whose keys are paths, or from nested tables whose keys are
-/// the segments of one: TOML reads the unquoted key `providers.llm` as a table
-/// inside a table, and both spellings name the same path.
+/// Accepts either a flat table of dotted string keys or nested tables: TOML
+/// parses unquoted `providers.llm` as nested tables, and both spellings produce
+/// the same path.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct UnknownFieldOverrides(IndexMap<String, UnknownFieldAction>);
@@ -130,10 +128,10 @@ impl UnknownFieldOverrides {
     }
 }
 
-/// Insert `path` at the end of `entries`, replacing an entry for the same path.
+/// Insert `path` at the end of `entries`, moving any existing entry to the end.
 ///
-/// Of two equally specific overrides the one set last decides, so an entry set
-/// again moves to the end rather than keeping the place it was first set at.
+/// Ties between equally specific overrides are broken in favor of the later
+/// entry, so re-setting a path in a later layer must update its position.
 fn set_last(
     entries: &mut IndexMap<String, UnknownFieldAction>,
     path: String,
@@ -152,8 +150,8 @@ impl IntoIterator for UnknownFieldOverrides {
     }
 }
 
-/// An entry replaces the entry already held for the same path, and becomes the
-/// one set last, which is how a later config layer merges into an earlier one.
+/// Replaces any existing entry for the same path and moves it to the end so
+/// later configuration layers win ties.
 impl Extend<(String, UnknownFieldAction)> for UnknownFieldOverrides {
     fn extend<I: IntoIterator<Item = (String, UnknownFieldAction)>>(&mut self, iter: I) {
         for (path, action) in iter {
@@ -227,7 +225,7 @@ fn collect_overrides(
 /// Reject a path with an empty segment, which no key can match.
 fn validate_path(path: &str) -> Result<(), String> {
     if path.split('.').any(str::is_empty) {
-        return Err(format!("`{path}`: a path cannot have an empty part"));
+        return Err(format!("`{path}`: path cannot contain an empty segment"));
     }
 
     Ok(())
@@ -293,12 +291,12 @@ impl AssignKeyValue for UnknownFieldOverrides {
             return Ok(());
         }
 
-        // A `_` in an environment variable's name is either a separator or
-        // part of a segment, so the path it spells cannot be recovered.
+        // Environment variable names use `_` as both separator and identifier
+        // character, so an arbitrary override path cannot be encoded in the name.
         if kv.is_underscore_delimited() {
             return Err(format!(
-                "`{path}`: an environment variable cannot name an override's path in its own \
-                 name; set the whole table instead, as in \
+                "`{path}`: environment variables cannot encode override paths in the variable \
+                 name; set the whole table instead, e.g. \
                  `JP_CFG_CONFIG_UNKNOWN_FIELDS_OVERRIDES=:{{\"providers.llm\":\"error\"}}`"
             )
             .into());

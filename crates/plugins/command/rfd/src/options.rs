@@ -249,14 +249,14 @@ pub(crate) fn wiki_dir(config: &Value) -> Result<Utf8PathBuf, String> {
 /// `plugins.command.ticket.options.labels` in the host configuration,
 /// defaulting to an empty vocabulary.
 ///
-/// A field of the vocabulary this version doesn't read is ignored.
-/// The second value holds a warning line for each ignored field the host's
-/// `config.unknown_fields` settings say to name.
+/// Unrecognized vocabulary fields are ignored; the returned warnings list
+/// contains a formatted warning for each ignored field the host's
+/// `config.unknown_fields` settings mark as `notify`.
 ///
 /// # Errors
 ///
-/// Returns an error if the vocabulary doesn't parse, or if those settings
-/// reject a field this version doesn't read.
+/// Returns an error if the vocabulary fails to parse or if
+/// `config.unknown_fields` rejects an unrecognized field.
 pub(crate) fn ticket_vocabulary(config: &Value) -> Result<(Vocabulary, Vec<String>), String> {
     let vocabulary = match config.pointer("/plugins/command/ticket/options/labels") {
         None | Some(Value::Null) => return Ok((Vocabulary::default(), vec![])),

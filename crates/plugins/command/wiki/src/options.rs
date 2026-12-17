@@ -20,12 +20,10 @@
 //! Keys this plugin doesn't read are ignored, so a configuration written for a
 //! newer `jp-wiki` still loads.
 //!
-//! A field of a `labels` entry that this plugin doesn't read is held to the
-//! host's `config.unknown_fields` settings: refused, ignored with a warning, or
-//! ignored without one.
-//! Every command is held to them, whether or not it reads the vocabulary,
-//! except `jp wiki check`, which reports such a field whatever the setting.
-//! A tool call is not: it reads the vocabulary as declared.
+//! Unrecognized fields on `labels` entries are evaluated against the host's
+//! `config.unknown_fields` settings (reject, notify, or ignore) for every
+//! command except `jp wiki check`, which always reports them as errors.
+//! Tool calls read the vocabulary as declared without emitting warnings.
 //!
 //! The RFD and ticket directories belong to `jp rfd` and `jp ticket`, and the
 //! repository address to `jp vite`; [`Paths::new`] and [`repository`] read them

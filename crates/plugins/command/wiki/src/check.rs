@@ -735,8 +735,8 @@ impl<'a> Checker<'a> {
                         dir,
                         None,
                         format!(
-                            "`{field}` in the label vocabulary is not a field a key takes, so it \
-                             is ignored. Fix or remove it, or upgrade to a version that reads it."
+                            "`{field}` in the label vocabulary is not a recognized field and is \
+                             ignored. Fix or remove it, or upgrade to a version that supports it."
                         ),
                     );
                 }

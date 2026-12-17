@@ -306,26 +306,23 @@ pub(crate) fn open(
     Ok((outcome, content, guard))
 }
 
-/// What the user wrote in the query editor.
+/// Result of editing a query in the external editor.
 #[derive(Debug)]
 pub(crate) struct EditedQuery {
-    /// The query text.
     pub query: String,
 
-    /// The configuration the draft's config block sets.
+    /// Configuration parsed from the draft's config block.
     pub config: PartialAppConfig,
 
-    /// The keys of the config block that no field accepts, and that the user is
-    /// to be notified about.
+    /// Unknown keys in the config block that should be reported on stderr.
     pub unknown_fields: Vec<UnknownField>,
 }
 
-/// Open an editor for the user to input or edit text using a file in the
-/// workspace
+/// Open an editor for the user to input or edit a query.
 ///
-/// The editor reopens, showing the reason, when the draft's config block cannot
-/// be read: it is not valid TOML, a value does not fit its field, or it holds a
-/// key that `config.unknown_fields` rejects.
+/// Reopens the editor with an inline error banner if the draft's config block
+/// contains invalid TOML, an invalid field value, a global `config.*` key, or
+/// an unknown key rejected by `config.unknown_fields`.
 pub(crate) fn edit_query(
     config: &AppConfig,
     conversation_root: &Utf8Path,
@@ -411,15 +408,16 @@ pub(crate) fn edit_query(
     })
 }
 
-/// Read the config block of a query draft.
+/// Parse and validate a query draft's TOML config block.
 ///
-/// Returns the configuration the block sets, and the keys in it that no field
-/// accepts and that `settings` says to notify the user about.
+/// Returns the parsed partial configuration and any unknown keys that should be
+/// reported on stderr according to `settings`.
 ///
 /// # Errors
 ///
-/// Returns the reason to show the user when the block is not valid TOML, holds
-/// a value that does not fit its field, or holds a key that `settings` rejects.
+/// Returns an error message to display in the editor if the block is invalid
+/// TOML, contains an invalid field value, sets a global `config.*` field, or
+/// contains an unknown key rejected by `settings`.
 fn read_config_block(
     block: &str,
     settings: &UnknownFieldsConfig,
@@ -436,11 +434,9 @@ fn read_config_block(
     Ok((partial, notify))
 }
 
-/// The keys of a draft's config block that no field accepts.
+/// Return unknown keys found in a query draft's TOML config block.
 ///
-/// The typed read of a block ignores such a key, so finding one takes the block
-/// as it was written.
-/// Empty for a block that is not valid TOML.
+/// Returns an empty list if `block` is not valid TOML.
 fn unknown_block_fields(block: &str) -> Vec<UnknownField> {
     toml::from_str(block)
         .map_or_default(|written| unknown::unknown_fields(&written, &Source::QueryDraft))

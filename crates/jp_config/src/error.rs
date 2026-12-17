@@ -45,8 +45,7 @@ pub enum Error {
         chain: Vec<PathBuf>,
     },
 
-    /// Config keys that no field accepts, and that the `config.unknown_fields`
-    /// settings reject.
+    /// Unknown configuration keys rejected by `config.unknown_fields`.
     #[error("{0}")]
     UnknownFields(Rejected),
 

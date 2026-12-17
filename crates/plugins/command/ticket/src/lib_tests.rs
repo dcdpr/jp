@@ -929,8 +929,8 @@ fn check_reports_a_vocabulary_field_this_plugin_does_not_read() {
     let Value::Object(options) = board_with_an_unknown_field() else {
         unreachable!("options are an object");
     };
-    let expected = "`priority.ordred` in the label vocabulary is not a field a key takes, so it \
-                    is ignored. Fix or remove it, or upgrade to a version that reads \
+    let expected = "`priority.ordred` in the label vocabulary is not a recognized field and is \
+                    ignored. Fix or remove it, or upgrade to a version that supports \
                     it.\n\nChecked 0 tickets: 1 problem.\n";
 
     for config in [

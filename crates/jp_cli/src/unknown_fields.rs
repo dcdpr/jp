@@ -1,12 +1,12 @@
-//! Notices for configuration keys that no field accepts.
+//! Deduplicated stderr notices for unknown configuration keys.
 //!
-//! A key whose `config.unknown_fields` action is `notify` is ignored and named
-//! on stderr.
-//! [`UnknownFieldNotices`] names each such key once per process: a plugin host
-//! reads the configuration again for every request, and would otherwise repeat
-//! the notice each time.
-//! It does the same for an `error` entry of `config.unknown_fields.overrides`
-//! whose path names nothing this JP knows, which is almost always a typo.
+//! Keys whose `config.unknown_fields` action is `notify` are ignored and
+//! reported on stderr.
+//! [`UnknownFieldNotices`] prints each notice at most once per process, since a
+//! plugin host reloads configuration on every request.
+//! It also deduplicates warnings for `error` overrides in
+//! `config.unknown_fields.overrides` whose paths do not match any known
+//! configuration key.
 
 use std::{
     collections::HashSet,
@@ -20,18 +20,18 @@ use jp_config::{
 use jp_printer::Printer;
 use tracing::warn;
 
-/// The unknown configuration fields this process has named on stderr.
+/// Deduplicates unknown configuration field notices printed on stderr during a
+/// process.
 #[derive(Debug, Default)]
 pub(crate) struct UnknownFieldNotices {
-    /// The notices printed so far.
     printed: Mutex<HashSet<String>>,
 }
 
 impl UnknownFieldNotices {
-    /// Print a notice on stderr for each of `fields` that no earlier call
-    /// named.
+    /// Print a stderr notice for each unknown field not yet reported in this
+    /// process.
     ///
-    /// Two fields are the same field when their path and their source are.
+    /// Deduplication is keyed by the formatted notice (path and source).
     pub(crate) fn notify(&self, printer: &Printer, fields: &[UnknownField]) {
         let mut printed = self.printed.lock().unwrap_or_else(PoisonError::into_inner);
 
@@ -43,8 +43,8 @@ impl UnknownFieldNotices {
         }
     }
 
-    /// Print a notice on stderr for each `error` entry of `overrides` whose
-    /// path names nothing this JP knows, and that no earlier call named.
+    /// Print a stderr warning for each `error` override whose path does not
+    /// match any known configuration key, deduplicated per process.
     pub(crate) fn notify_overrides(&self, printer: &Printer, overrides: &UnknownFieldOverrides) {
         let mut printed = self.printed.lock().unwrap_or_else(PoisonError::into_inner);
 

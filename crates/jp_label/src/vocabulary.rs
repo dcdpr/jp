@@ -94,11 +94,10 @@
 //! whatever labels it carries, but only [`Vocabulary::resolve`] and
 //! [`Vocabulary::resolve_against`] produce a set a write will accept.
 //!
-//! A declaration is read liberally too.
-//! A field of an entry that this version gives no meaning is ignored, so a
-//! declaration written for a newer version still loads, and
-//! [`Vocabulary::unknown_fields`] names every such field for the consumer to
-//! warn about or refuse.
+//! Declarations are also read leniently: unrecognized entry fields are ignored
+//! so declarations written for newer versions still load, and
+//! [`Vocabulary::unknown_fields`] lists them for the caller to warn about or
+//! reject.
 //!
 //! [`Selector`]: crate::Selector
 //! [`SortKey`]: crate::SortKey
@@ -149,15 +148,15 @@ struct Entry {
     unknown: BTreeMap<String, Value>,
 }
 
-/// A field of a key's entry that the vocabulary gives no meaning.
+/// An unrecognized field on a label vocabulary entry.
 ///
 /// Displays as `<key>.<field>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnknownEntryField {
-    /// The key whose entry sets the field.
+    /// Label key whose entry contained the field.
     pub key: String,
 
-    /// The field, as the declaration spells it.
+    /// Unrecognized field name as written in the declaration.
     pub field: String,
 }
 
@@ -518,13 +517,11 @@ impl Vocabulary {
         self.0.is_empty()
     }
 
-    /// Every field the declaration set on an entry that the vocabulary gives no
-    /// meaning, ordered by key and then by field.
+    /// Return all unrecognized fields declared on vocabulary entries, ordered
+    /// by key and then by field name.
     ///
-    /// Such a field has no effect: the vocabulary behaves as if it were not
-    /// written.
-    /// It is a misspelling, or a field from a newer version, and which of the
-    /// two is for the consumer to judge.
+    /// Unrecognized fields are ignored during validation.
+    /// Callers decide whether to warn about or reject them.
     #[must_use]
     pub fn unknown_fields(&self) -> Vec<UnknownEntryField> {
         self.0

@@ -1,9 +1,9 @@
-//! Remove the keys of a JSON value that a schema has no field for.
+//! Remove JSON object keys that are not present in a [`Schema`].
 //!
-//! A config type ignores an input key it has no field for, so the typed value
-//! says nothing about what was written and dropped.
-//! [`strip_unknown_fields`] finds those keys by walking the raw value alongside
-//! the type's [`Schema`], and removes them.
+//! Config types ignore unrecognized keys during deserialization, so the
+//! deserialized value preserves no record of dropped keys.
+//! [`strip_unknown_fields`] walks the raw JSON value against the type's
+//! [`Schema`] to detect and remove them.
 
 use std::collections::BTreeMap;
 
@@ -34,42 +34,43 @@ pub fn strip_unknown_fields(value: &mut Value, schema: &Schema) -> Stripped {
     stripped
 }
 
-/// The keys a strip removed, and where the walk currently is.
+/// Tracks the current traversal path and records keys removed by
+/// [`strip_unknown_fields`].
 #[derive(Debug, Default)]
 pub struct Stripped {
-    /// The keys and array indices leading from the root to the value being
-    /// walked.
+    /// Keys and array indices from the root to the current node.
     path: Vec<String>,
 
-    /// The path of each removed key, in the order the walk met them.
+    /// Paths of removed keys in traversal order.
     paths: Vec<Vec<String>>,
 }
 
 impl Stripped {
-    /// How many keys were removed.
+    /// Number of removed keys.
     #[must_use]
     pub const fn count(&self) -> usize {
         self.paths.len()
     }
 
-    /// The path of each removed key, in the order the walk met them.
+    /// Paths of removed keys in traversal order.
     ///
-    /// A path holds the keys and array indices leading from the root to the
-    /// removed key, ending in the key itself.
+    /// Each path contains the keys and array indices from the root to the
+    /// removed key, ending with the key itself.
     #[must_use]
     pub fn paths(&self) -> &[Vec<String>] {
         &self.paths
     }
 
-    /// The path of each removed key; see [`Self::paths`].
+    /// Consume `self` and return the paths of removed keys; see
+    /// [`Self::paths`].
     #[must_use]
     pub fn into_paths(self) -> Vec<Vec<String>> {
         self.paths
     }
 
-    /// Removed keys, by the dotted path of the object that held them.
+    /// Group removed keys by the dotted path of their enclosing object.
     ///
-    /// Keys removed from the root object are listed under `.`.
+    /// Keys removed from the root object are grouped under `.`.
     #[must_use]
     pub fn by_parent(&self) -> BTreeMap<String, Vec<String>> {
         let mut by_parent: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -178,38 +179,36 @@ fn resolve<'a>(reference: &ReferenceType, enclosing: &Enclosing<'a>) -> Option<&
         .map(|&(_, schema)| &schema.ty)
 }
 
-/// The one variant of a union to walk `value` against, if there is one.
+/// Select the unique union variant that matches `value`, if unambiguous.
 ///
-/// A union of one type and null is an `Option`, and the value selects that type
-/// by being present at all, whatever shape it arrived in.
+/// A union of one non-null type and `null` represents an `Option`, so any
+/// non-null value selects that variant.
 ///
-/// An internally tagged enum, such as an MCP server's transport, is told apart
-/// by its tag: the table's `type` names the one variant whose tag field holds
-/// that literal.
+/// Internally tagged enums (such as an MCP server's transport) are matched by
+/// their tag field literal.
 ///
-/// Any other union with several real variants is separated by shape.
-/// A table written at `conversation.tools.<name>.enable` can only be the `{
-/// state, allow_toggle }` struct, never the bool or the legacy strings beside
-/// it.
-/// Ambiguity there yields `None` rather than a guess, so a union of two
-/// untagged tables is left untouched.
+/// Other multi-variant unions are disambiguated by JSON value shape.
+/// For example, an object at `conversation.tools.<name>.enable` can only match
+/// the `{ state, allow_toggle }` struct, not the boolean or string shorthands.
+/// Ambiguous unions (such as two untagged structs) return `None` so valid data
+/// is not stripped against the wrong variant.
 ///
-/// A collection that can state its merge strategy is not chosen here; see
-/// [`StrategyPair`].
+/// Collections that support a `{ value, strategy }` wrapper are handled
+/// separately by [`StrategyPair`].
 fn sole_matching_variant<'a>(union_type: &'a UnionType, value: &Value) -> Option<&'a Schema> {
     let variants = || union_type.variants_types.iter().map(Box::as_ref);
 
-    sole(variants().filter(|variant| !variant.is_null()))
-        .or_else(|| sole(variants().filter(|variant| names_its_tag(&variant.ty, value))))
-        .or_else(|| sole(variants().filter(|variant| accepts(&variant.ty, value))))
+    single(variants().filter(|variant| !variant.is_null()))
+        .or_else(|| single(variants().filter(|variant| matches_struct_tag(&variant.ty, value))))
+        .or_else(|| single(variants().filter(|variant| accepts(&variant.ty, value))))
 }
 
-/// Whether `ty` is a tagged struct whose tag `value` carries.
+/// Return `true` if `ty` is an internally tagged struct whose tag literal
+/// matches `value`.
 ///
-/// A struct is tagged when a field holds a string literal, which is how the
-/// schema describes the tag of an internally tagged enum's variant.
-/// `value` carries the tag when every such field of it holds that literal.
-fn names_its_tag(ty: &SchemaType, value: &Value) -> bool {
+/// A struct is treated as tagged when it has at least one string-literal field,
+/// and `value` matches when every such field in the object equals that literal.
+fn matches_struct_tag(ty: &SchemaType, value: &Value) -> bool {
     let (SchemaType::Struct(struct_type), Value::Object(obj)) = (ty, value) else {
         return false;
     };
@@ -268,8 +267,8 @@ impl<'a> StrategyPair<'a> {
         let is_collection =
             |schema: &Schema| matches!(schema.ty, SchemaType::Object(_) | SchemaType::Array(_));
 
-        let collection = sole(variants().filter(|variant| is_collection(variant)))?;
-        let wrapper = sole(variants().filter(|variant| !is_collection(variant)))?;
+        let collection = single(variants().filter(|variant| is_collection(variant)))?;
+        let wrapper = single(variants().filter(|variant| !is_collection(variant)))?;
 
         matches!(wrapper.ty, SchemaType::Struct(_) | SchemaType::Reference(_)).then_some(Self {
             collection,
@@ -277,15 +276,17 @@ impl<'a> StrategyPair<'a> {
         })
     }
 
-    /// Whether `value` is the wrapper rather than the plain collection.
+    /// Return `true` if `value` uses the `{ value, strategy }` wrapper form
+    /// rather than the plain collection form.
     ///
-    /// A list's wrapper is any table, since a list is never one.
-    /// A map and its wrapper are both tables, so the keys decide, the way the
-    /// wrapper's own deserializer decides (see [`states_a_strategy`]).
+    /// Any JSON object wraps an array.
+    /// Both a map and its wrapper serialize as objects, so the presence of both
+    /// `value` and `strategy` keys distinguishes them (matching the wrapper's
+    /// deserializer; see [`is_strategy_wrapper`]).
     fn wraps(&self, value: &Value) -> bool {
         match self.collection.ty {
             SchemaType::Array(_) => value.is_object(),
-            _ => value.as_object().is_some_and(states_a_strategy),
+            _ => value.as_object().is_some_and(is_strategy_wrapper),
         }
     }
 
@@ -313,19 +314,17 @@ impl<'a> StrategyPair<'a> {
     }
 }
 
-/// Whether an object is a collection that states its own merge strategy, rather
-/// than the collection itself.
+/// Return `true` if `obj` is a `{ value, strategy }` merge-strategy wrapper
+/// rather than a plain map.
 ///
-/// Both reach disk as a table, so the keys decide: the wrapper carries `value`
-/// beside `strategy`, which is how its own deserializer tells them apart.
-/// An entry named `value` needs the sibling `strategy` before it reads as the
-/// wrapper, so a tool called `value` stays addressable.
-fn states_a_strategy(obj: &serde_json::Map<String, Value>) -> bool {
+/// Requiring both `value` and `strategy` (matching the wrapper's deserializer)
+/// ensures a plain map entry named `value` remains addressable.
+fn is_strategy_wrapper(obj: &serde_json::Map<String, Value>) -> bool {
     obj.contains_key("value") && obj.contains_key("strategy")
 }
 
-/// The only item an iterator yields, if it yields exactly one.
-fn sole<'a>(mut variants: impl Iterator<Item = &'a Schema>) -> Option<&'a Schema> {
+/// Return the sole item from `variants` if the iterator yields exactly one.
+fn single<'a>(mut variants: impl Iterator<Item = &'a Schema>) -> Option<&'a Schema> {
     match (variants.next(), variants.next()) {
         (Some(variant), None) => Some(variant),
         _ => None,
@@ -408,7 +407,7 @@ fn strip_struct_fields<'a>(
     // entries otherwise sit: `value` holds the map, and the metadata beside it
     // says how it merges rather than naming an entry. Walking those keys as
     // entries would take the map for a single one and delete every key in it.
-    let wrapped = has_flatten && states_a_strategy(obj);
+    let wrapped = has_flatten && is_strategy_wrapper(obj);
 
     for (key, child) in obj.iter_mut() {
         // The entries are named at the struct's own path: `value` is how the

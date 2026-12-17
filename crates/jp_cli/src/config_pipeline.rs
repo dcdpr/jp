@@ -11,11 +11,11 @@
 //! caller after each build — they're not part of the pipeline because they
 //! depend on the specific command struct.
 //!
-//! A key no config field accepts is ignored wherever it is read, and collected
-//! as an [`UnknownField`].
-//! [`ConfigPipeline::check_unknown_fields`] holds the collected keys to the
-//! `config.unknown_fields` settings: it fails on the ones those settings
-//! reject, and returns the ones to name in an [`UnknownFieldNotices`].
+//! Unrecognized configuration keys are ignored during loading and collected as
+//! [`UnknownField`] values.
+//! [`ConfigPipeline::check_unknown_fields`] evaluates them against
+//! `config.unknown_fields`: rejected keys fail loading, and notified keys are
+//! returned for [`UnknownFieldNotices`].
 //!
 //! [`UnknownFieldNotices`]: crate::unknown_fields::UnknownFieldNotices
 
@@ -81,8 +81,8 @@ use crate::error::{Error, Result};
 /// two partials can be compared for — merging is not shape-preserving, so
 /// equal metadata can sit in unequal shapes.
 ///
-/// `[config]` is left out: it says how each run reads its own configuration,
-/// and a conversation never supplies it (see
+/// `[config]` is excluded because it controls per-run loading behavior and is
+/// never stored on a conversation (see
 /// [`ConfigPipeline::partial_with_conversation`]).
 /// An override setting only `[config]` therefore returns `None`.
 ///
@@ -116,11 +116,11 @@ pub(crate) fn override_to_record(
     Ok((before != after).then_some((overrides, unsets)))
 }
 
-/// The error for `config` fields set where only one conversation is configured,
-/// naming each field as its `--cfg` key.
+/// Format the error message for `config.*` fields passed to a
+/// conversation-scoped target, naming each field by its dotted key path.
 ///
-/// `[config]` says how each run reads its own configuration, so a conversation
-/// never stores it.
+/// `[config]` controls per-run loading behavior and cannot be stored on a
+/// conversation.
 pub(crate) fn global_fields_message(config: &PartialMetaConfig) -> String {
     let mut paths = Vec::new();
     let value = serde_json::to_value(config).unwrap_or_default();
@@ -394,19 +394,19 @@ impl ConfigPipeline {
         })
     }
 
-    /// Apply the `config.unknown_fields` settings to the keys this invocation
-    /// wrote that no field accepts.
+    /// Evaluate unknown keys collected from config files, `JP_CFG_*`
+    /// environment variables, and `--cfg` arguments against
+    /// `config.unknown_fields`.
     ///
-    /// Covers the config files, `JP_CFG_*` variables, and `--cfg`.
-    /// The settings are read from those same layers, so a conversation's stored
-    /// config neither supplies them nor is checked by them.
+    /// Settings are read from those same layers, so a conversation's stored
+    /// config neither supplies them nor is checked against them.
     ///
-    /// Returns the fields to notify the user about.
+    /// Returns the fields that should be reported to the user on stderr.
     ///
     /// # Errors
     ///
-    /// Returns an error naming the rejected fields, or any error applying the
-    /// `--cfg` arguments raises.
+    /// Returns an error listing rejected fields, or any error from applying
+    /// `--cfg` arguments.
     pub fn check_unknown_fields(&self) -> Result<Vec<UnknownField>> {
         let mut unknown = self.unknown.clone();
         let partial = apply_cfg_args(self.base.clone(), &self.cfg_args, &mut unknown)?;

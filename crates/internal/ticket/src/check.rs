@@ -51,11 +51,11 @@ pub struct Report {
 /// Something in a ticket directory that a command would refuse to write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Problem {
-    /// A field of a vocabulary entry that the vocabulary gives no meaning: a
-    /// misspelled one, or one from a newer version.
+    /// An unrecognized field in a label vocabulary entry (either a typo or a
+    /// field from a newer version).
     ///
-    /// The rule it was meant to state is not checked, so every other finding is
-    /// a check against less than the board declares.
+    /// Because the field is ignored, the rule it was intended to express is not
+    /// enforced during checking.
     VocabularyField(UnknownEntryField),
 
     /// A file in the four-digit form ids had before they carried a time bucket;
@@ -113,8 +113,8 @@ impl fmt::Display for Problem {
         match self {
             Self::VocabularyField(field) => write!(
                 f,
-                "`{field}` in the label vocabulary is not a field a key takes, so it is ignored. \
-                 Fix or remove it, or upgrade to a version that reads it."
+                "`{field}` in the label vocabulary is not a recognized field and is ignored. Fix \
+                 or remove it, or upgrade to a version that supports it."
             ),
             Self::LegacyName(path) => write!(
                 f,

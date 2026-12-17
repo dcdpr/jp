@@ -102,14 +102,13 @@ impl<P: Serialize> Serialize for PolicySpec<P> {
     }
 }
 
-/// What reading a [`PolicySpec`] does with a key of its table form that is not
-/// an option.
+/// Policy for handling unrecognized keys in a [`PolicySpec`] table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnknownOption {
-    /// Read the spec without the key.
+    /// Ignore unrecognized keys.
     Ignore,
 
-    /// Fail to read the spec.
+    /// Fail deserialization on unrecognized keys.
     Reject,
 }
 
@@ -156,12 +155,11 @@ impl<P: DeserializeOwned> PolicySpec<P> {
     }
 }
 
-/// Reads the table form leniently: a key that is not an option is ignored.
+/// Deserializes the table form leniently, ignoring unrecognized option keys.
 ///
-/// A config loader finds such a key by walking the value against the schema,
-/// and decides there what becomes of it.
-/// Use [`deserialize_rejecting_unknown_options`] where nothing else looks at
-/// the value.
+/// Config loaders detect unknown keys separately via schema traversal.
+/// Use [`deserialize_rejecting_unknown_options`] where no schema walk runs
+/// (such as stored conversation data).
 impl<'de, P: DeserializeOwned> Deserialize<'de> for PolicySpec<P> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
@@ -170,18 +168,17 @@ impl<'de, P: DeserializeOwned> Deserialize<'de> for PolicySpec<P> {
     }
 }
 
-/// Deserialize an optional [`PolicySpec`], failing on a key of its table form
-/// that is not an option.
+/// Deserialize an optional [`PolicySpec`], rejecting unrecognized keys in its
+/// table form.
 ///
-/// For serde's `deserialize_with`, on a field holding a spec that no config
-/// loader inspects.
-/// A misspelled `over` that is silently dropped there would apply the policy to
-/// every item instead of the large ones.
+/// Intended for `#[serde(deserialize_with = ...)]` on fields not checked by a
+/// config loader (such as stored conversation events), where silently dropping
+/// a misspelled `over` key would apply the policy to all items.
 ///
 /// # Errors
 ///
-/// Returns an error if the value is not a spec, or if its table form holds a
-/// key that is neither part of the policy nor an option.
+/// Returns an error if the value is not a valid spec or if its table form
+/// contains an unrecognized key.
 // qual:api
 // Named in `#[serde(deserialize_with)]` on `jp_conversation`'s `Compaction`,
 // a reference rustqual doesn't count as a use (T-1p3vmh4).
