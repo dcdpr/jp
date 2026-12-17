@@ -1,6 +1,6 @@
 # RFD 154: Markdown Colors Follow the Terminal by Default
 
-- **Status**: Discussion
+- **Status**: Accepted
 - **Category**: Decision
 - **Authors**: Jean Mertz <git@jeanmertz.com>
 - **Date**: 2026-12-17
