@@ -10860,6 +10860,92 @@ async fn test_refused_rebuild_persists_streamed_content() {
     );
 }
 
+/// A patch that arrives directly before content cannot authorize a rebuild.
+///
+/// A provider can patch the conversation without asking for a rebuild.
+/// Anthropic does so when a restarted response replaces the thinking of a
+/// failed attempt, and yields the patch directly before the first part of the
+/// response.
+/// The request that produced the response is unaffected by that patch, so the
+/// patch is no progress toward a rebuild the provider asks for later.
+/// The first part resets the retry state, which drops the record of the patch.
+#[tokio::test]
+async fn test_a_patch_followed_by_content_does_not_authorize_a_rebuild() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let storage = root.join(".jp");
+
+    let config = AppConfig::new_test();
+    let fs = Arc::new(FsStorageBackend::new(&storage).expect("failed to create backend"));
+    let mut workspace = Workspace::in_memory(root).with_backend(fs.clone());
+
+    let lock = workspace
+        .create_and_lock_conversation(Conversation::default(), config.clone().into(), None)
+        .unwrap();
+
+    seed_patchable_metadata(&lock, 1);
+
+    // The patch changes a stored event, so it counts as progress until the part
+    // after it arrives. The mock holds a single batch: an authorized rebuild
+    // sends a second request, which panics.
+    let provider: Arc<dyn DynProvider> = Arc::new(MockProvider::with_batches(vec![vec![
+        Event::Patch(vec![EventPatch {
+            matcher: EventMatcher::MetadataValue {
+                key: rebuild_patch_key(0),
+                value: REBUILD_PATCH_VALUE.to_owned(),
+            },
+            action: PatchAction::RemoveMetadata(rebuild_patch_key(0)),
+        }]),
+        Event::message(0, "partial answer"),
+        Event::Finished(FinishReason::Retry),
+    ]]));
+    let model = provider
+        .model_details(&"test-model".parse().unwrap())
+        .await
+        .unwrap();
+
+    let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = Arc::new(printer);
+    let (router, _signals) = test_router();
+    let router = Arc::new(router);
+
+    let result = run_turn_loop(
+        Arc::clone(&provider),
+        &model,
+        &config,
+        &router,
+        Utf8Path::new("/tmp"),
+        InvocationContext::default(),
+        false, // interactive
+        &lock,
+        ToolChoice::Auto,
+        &[],
+        printer.clone(),
+        Arc::new(MockPromptBackend::new()),
+        ToolCoordinator::new(config.conversation.tools.clone(), empty_executor_source()),
+        ChatRequest::from("answer this"),
+        PendingStreamTrim::default(),
+        router.turn_interrupt(),
+        TurnInterrupts::none(),
+        ReplyDraft::none(),
+    )
+    .await;
+
+    let error = result.expect_err("the rebuild must be refused");
+    // The outer error only renders "LLM error"; the refusal is in the source.
+    let message = format!("{error:?}");
+    assert!(
+        message.contains("sent no fix that changed it"),
+        "the abort should name the missing progress.\nError:\n{message}"
+    );
+
+    assert_eq!(
+        lock.events().overlays().count(),
+        1,
+        "the patch itself must be recorded"
+    );
+}
+
 struct HttpInquiryTool(Arc<AtomicUsize>);
 
 impl BuiltinTool for HttpInquiryTool {

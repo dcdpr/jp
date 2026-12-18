@@ -21,6 +21,7 @@ use test_log::test;
 
 use super::*;
 use crate::{
+    provider::CONTINUE_MESSAGE,
     query::Truncation,
     tests::test_support::{TestRequest, run_test},
 };
@@ -1816,6 +1817,106 @@ mod prefix_mismatch {
 
         Ok(())
     }
+
+    /// Remove the text of the last answer in `stream`, keeping its thinking.
+    ///
+    /// Simulates a stream that failed after thinking completed and before any
+    /// other content was stored.
+    fn truncate_last_answer_to_thinking(stream: &mut ConversationStream) {
+        let text = stream.pop_while(|event| {
+            matches!(event.as_chat_response(), Some(ChatResponse::Message { .. }))
+        });
+
+        assert!(!text.is_empty(), "the answer's text");
+    }
+
+    /// Records a restarted response on Claude Fable 5.2 with
+    /// `prefix_mismatch_behavior = "error"`, followed by two more turns.
+    ///
+    /// The failed attempt's thinking is the only stored content of the first
+    /// response, so the next request repeats the first request and the response
+    /// starts over.
+    /// The restarted response was produced without the failed attempt's
+    /// thinking before it, so the provider's patch removes that thinking's
+    /// signature and later requests replay the restarted response alone.
+    /// Every request must succeed without repair, and the API must report no
+    /// dropped blocks.
+    #[test(tokio::test)]
+    async fn test_restarted_response_keeps_later_requests_valid() -> Result {
+        let name = function_name!();
+        recorded(name, FABLE_5_2, ERROR, |provider, model| async move {
+            let provider = provider.as_ref();
+            let prefix = Prefix::default();
+            let mut stream = thinking_stream(&model);
+
+            let failed_attempt = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
+            truncate_last_answer_to_thinking(&mut stream);
+
+            // The restarted request repeats the first request, and replay
+            // answers byte-identical requests with the first response recorded
+            // for them. An output limit tells the two requests apart. It stays
+            // set for the rest of the conversation, so every thinking block a
+            // later request replays was produced under it.
+            let mut limit = jp_config::PartialAppConfig::empty();
+            limit.assistant.model.parameters.max_tokens = Some(32_000);
+            stream.add_config_delta(limit);
+
+            let restarted = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                restarted.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the restarted response must complete, got: {restarted:?}"
+            );
+
+            let patches: Vec<EventPatch> = restarted
+                .iter()
+                .filter_map(|event| match event {
+                    Event::Patch(patches) => Some(patches.clone()),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            assert_eq!(stripped_signatures(&patches), failed_attempt);
+            assert_eq!(record_patches(&mut stream, &patches), failed_attempt.len());
+
+            // Verify the restarted response produced signed thinking;
+            // otherwise the next request would replay no thinking at all.
+            let mut projected = stream.clone();
+            projected.apply_projection();
+            assert!(
+                !thinking_signatures(&projected).is_empty(),
+                "the restarted response must think, got: {restarted:?}"
+            );
+
+            ask(provider, &model, &prefix, &mut stream, SECOND_PROMPT).await;
+
+            stream.extend([ConversationEvent::from(ChatRequest::from(THIRD_PROMPT))]);
+            let third = send(provider, &model, &prefix, &mut stream).await;
+            assert_eq!(
+                third.last(),
+                Some(&Event::Finished(FinishReason::Completed)),
+                "the third turn must be answered, got: {third:?}"
+            );
+            assert!(
+                third
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_) | Event::Patch(_))),
+                "the third turn must not be repaired, got: {third:?}"
+            );
+            assert!(
+                restarted
+                    .iter()
+                    .all(|event| !matches!(event, Event::Notice(_))),
+                "the restarted response must not be repaired, got: {restarted:?}"
+            );
+        })
+        .await?;
+
+        // The first turn, its restart, the second turn, and the third turn.
+        assert_eq!(recorded_input_transformations(name), vec![vec![]; 4]);
+
+        Ok(())
+    }
 }
 
 #[test]
@@ -2174,7 +2275,7 @@ fn test_opus_4_6_request_uses_adaptive_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, is_structured, ..) = create_request(&model, query, true, &beta).unwrap();
     assert!(!is_structured);
 
     // Verify adaptive thinking is used
@@ -2232,7 +2333,7 @@ fn test_opus_4_7_xhigh_effort_mapping() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
@@ -2285,7 +2386,7 @@ fn test_opus_4_6_xhigh_falls_back_to_high() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     let output_config = request.output_config.unwrap();
     assert_eq!(output_config.effort, Some(Effort::High));
@@ -2330,7 +2431,7 @@ fn test_opus_4_6_max_effort_mapping() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Verify Max effort is used
     assert!(request.output_config.is_some());
@@ -2569,7 +2670,7 @@ fn sonnet_5_5_request(
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
     (request, fallback)
 }
 
@@ -2983,7 +3084,7 @@ fn test_unknown_model_requests_summarized_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&details, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&details, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
@@ -3061,7 +3162,7 @@ fn test_unknown_reasoning_infers_adaptive_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
@@ -3204,7 +3305,7 @@ fn test_off_on_unknown_model_attempts_disable() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         request.thinking,
@@ -3343,7 +3444,7 @@ fn test_fable_5_reasoning_off_omits_disabled_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Thinking-always-on model: the disabled-thinking branch is skipped, so no
     // `thinking` field is sent and the model thinks adaptively.
@@ -3379,7 +3480,7 @@ fn test_opus_4_5_uses_budgetted_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Verify budget-based thinking is used (not adaptive)
     assert!(matches!(
@@ -3433,7 +3534,7 @@ fn test_structured_output_sets_format() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, is_structured, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(is_structured);
     assert!(request.output_config.is_some());
@@ -3510,7 +3611,7 @@ fn test_schema_ignored_when_last_event_is_not_chat_request() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (_, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
+    let (_, is_structured, ..) = create_request(&model, query, true, &beta).unwrap();
     assert!(!is_structured);
 }
 
@@ -3557,7 +3658,7 @@ fn test_adaptive_thinking_with_structured_output() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, is_structured, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, is_structured, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(is_structured);
     assert_eq!(
@@ -3622,7 +3723,7 @@ fn test_forced_tool_with_reasoning_returns_fallback() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     // tool_choice should have been downgraded to auto.
     assert!(
@@ -3695,7 +3796,7 @@ fn test_forced_tool_thinking_always_on_uses_escalating_nudge() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     // Thinking-always-on model uses the escalating-nudge strategy, not the
     // disable-thinking hard retry.
@@ -3780,7 +3881,7 @@ fn test_forced_tool_thinking_always_on_reasoning_off_still_soft_forces() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     // The forced choice must be downgraded to auto; sending it while thinking is
     // active is the 400 this guards against.
@@ -3846,7 +3947,7 @@ fn test_forced_tool_function_multi_tool_preserves_name() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(
         matches!(request.tool_choice, Some(types::ToolChoice::Auto { .. })),
@@ -3914,7 +4015,7 @@ fn test_forced_tool_without_reasoning_no_fallback() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (request, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     // No fallback needed - tool_choice should stay as forced (any).
     assert!(fallback.is_none(), "Expected no fallback without reasoning");
@@ -3954,7 +4055,7 @@ fn test_auto_tool_choice_with_reasoning_no_fallback() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (_, _, fallback) = create_request(&model, query, true, &beta).unwrap();
+    let (_, _, fallback, _) = create_request(&model, query, true, &beta).unwrap();
 
     assert!(
         fallback.is_none(),
@@ -4098,7 +4199,7 @@ fn test_continue_injected_when_prefill_unsupported() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Last message should be the synthetic continue message.
     let last = request.messages.last().unwrap();
@@ -4149,7 +4250,7 @@ fn test_prefill_preserved_for_supported_models() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     // Last message should be the assistant message (prefill), not a synthetic user message.
     let last = request.messages.last().unwrap();
@@ -4189,7 +4290,7 @@ fn test_no_injection_when_last_message_is_user() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     let last = request.messages.last().unwrap();
     assert_eq!(last.role, types::MessageRole::User);
@@ -4233,7 +4334,7 @@ fn test_create_request_resends_signed_thinking_as_native_block() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(request.messages.len(), 3);
     let assistant = &request.messages[1];
@@ -4290,7 +4391,7 @@ fn test_create_request_resends_redacted_thinking_as_native_block() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(request.messages.len(), 3);
     let assistant = &request.messages[1];
@@ -4346,7 +4447,7 @@ fn test_create_request_drops_reasoning_without_signature() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -4396,7 +4497,7 @@ fn test_create_request_drops_empty_reasoning() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     let assistant = &request.messages[1];
     assert_eq!(assistant.role, types::MessageRole::Assistant);
@@ -4452,7 +4553,7 @@ fn test_create_request_drops_trailing_assistant_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -4503,7 +4604,7 @@ fn test_create_request_removes_trailing_assistant_left_empty() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -4553,7 +4654,7 @@ fn test_create_request_notes_reasoning_interrupted_by_user() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -4611,7 +4712,7 @@ fn test_create_request_drops_reasoning_from_other_providers() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     assert_eq!(
         serde_json::to_value(&request.messages).unwrap(),
@@ -4663,7 +4764,7 @@ fn test_create_request_drops_trailing_redacted_thinking() {
     };
 
     let beta = BetaFeatures(vec![]);
-    let (request, _, _) = create_request(&model, query, true, &beta).unwrap();
+    let (request, ..) = create_request(&model, query, true, &beta).unwrap();
 
     let assistant = request.messages.last().unwrap();
     assert_eq!(assistant.role, types::MessageRole::Assistant);
