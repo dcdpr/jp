@@ -10,7 +10,8 @@
 //! Isolation is by environment, all of it verified rather than assumed:
 //!
 //! - `JP_DEBUG_STATE_DIR` moves the app's recent-workspace list into a file
-//!   under `tmp/debug-app/state/`, and is how the app reports its own pid.
+//!   under `tmp/debug-app/<slot>/state/`, and is how the app reports its own
+//!   pid.
 //!   Without it the app writes the recents list it shares with the system,
 //!   which no harness can read back or restore.
 //! - `JP_USER_DATA_DIR` moves the user-local conversation store.
@@ -228,7 +229,8 @@ fn format_preview(
         )
     });
 
-    let workspace = workspace.unwrap_or("tmp/debug-app/workspace (scratch, created if missing)");
+    let workspace =
+        workspace.unwrap_or("tmp/debug-app/<slot>/workspace (scratch, created if missing)");
     let state = if fresh {
         "- State directory is emptied first, so the app opens the workspace named above.\n"
     } else {
@@ -238,16 +240,17 @@ fn format_preview(
 
     format!(
         "`debug_app_launch`\n\nWill execute:\n\n```sh\njust build-app {configuration}\nopen -n -g \
-         -a <bundle> \\\n  --env JP_DEBUG_STATE_DIR=tmp/debug-app/state \\\n  --env \
-         JP_USER_DATA_DIR=tmp/debug-app/data \\\n  --env JP_WORKSPACE={workspace} \\\n  --stdout \
-         tmp/debug-app/console.out \\\n  --stderr tmp/debug-app/console.err\n```\n\nLeaves a \
-         running GUI application behind, addressed by later `debug_app_*` calls and\nstopped with \
-         `debug_app_quit`.\n\nIsolation:\n\n- Recent-workspace list: a file under \
-         `tmp/debug-app/<slot>/state/`, not the list the app\n  shares with the system.\n- \
-         Conversation store: `tmp/debug-app/<slot>/data/`.\n- Window state (`@SceneStorage`): a \
-         bundle copy carrying this slot's own\n  identifier.\n{state}\nRecords \
-         `tmp/debug-app/session.json` and returns whatever the app wrote to its\nconsole while \
-         starting up.\n{malloc}{style}"
+         -a <bundle> \\\n  --env JP_DEBUG_STATE_DIR=tmp/debug-app/<slot>/state \\\n  --env \
+         JP_USER_DATA_DIR=tmp/debug-app/<slot>/data \\\n  --env JP_WORKSPACE={workspace} \\\n  \
+         --stdout tmp/debug-app/<slot>/console.out \\\n  --stderr \
+         tmp/debug-app/<slot>/console.err\n```\n\n`<slot>` is this conversation's id, unless \
+         `JP_DEBUG_APP_SLOT` names another.\n\nLeaves a running GUI application behind, addressed \
+         by later `debug_app_*` calls and\nstopped with `debug_app_quit`.\n\nIsolation:\n\n- \
+         Recent-workspace list: a file under `tmp/debug-app/<slot>/state/`, not the list the \
+         app\n  shares with the system.\n- Conversation store: `tmp/debug-app/<slot>/data/`.\n- \
+         Window state (`@SceneStorage`): a bundle copy carrying this slot's own\n  \
+         identifier.\n{state}\nRecords `tmp/debug-app/<slot>/session.json` and returns whatever \
+         the app wrote to\nits console while starting up.\n{malloc}{style}"
     )
 }
 

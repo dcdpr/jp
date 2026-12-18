@@ -99,6 +99,7 @@ summary = "The column to move it to; `done` closes it."
 
 [conversation.tools.ticket_edit.parameters.check]
 type = "array"
+default = []
 required = false
 summary = "Checklist items to check, each named by its text or a part of it no other item contains."
 
@@ -107,6 +108,7 @@ type = "string"
 
 [conversation.tools.ticket_edit.parameters.uncheck]
 type = "array"
+default = []
 required = false
 summary = "Checklist items to uncheck, each named by its text or a part of it no other item contains."
 
@@ -115,11 +117,13 @@ type = "string"
 
 [conversation.tools.ticket_edit.parameters.parent]
 type = "string"
+default = ""
 required = false
 summary = "The ticket to file it under, such as `T-02wt0kx`, or `none` to take it out from under its parent."
 
 [conversation.tools.ticket_edit.parameters.add_labels]
 type = "array"
+default = []
 required = false
 summary = "`key=value` labels to put on the ticket; it keeps the ones it carries."
 
@@ -131,6 +135,7 @@ type = "string"
 
 [conversation.tools.ticket_edit.parameters.remove_labels]
 type = "array"
+default = []
 required = false
 summary = "Labels to take off: `key=value` that label, a bare `key` all under it."
 

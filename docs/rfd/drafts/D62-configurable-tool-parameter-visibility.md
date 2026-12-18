@@ -105,54 +105,45 @@ A disabled parameter is completely hidden from the model:
 - It is omitted from `describe_tools` output.
 - It is rejected if the model supplies it anyway.
 
-The first two rules are schema filters that apply to every tool source.
-Rejecting model-supplied values requires an additional check before tool
-dispatch because argument validation only runs for local tools.
-While `validate_tool_arguments` (`crates/jp_llm/src/tool.rs`) rejects any
-argument absent from `parameters`, only `execute_local` calls it.
-`execute_mcp` forwards the argument object directly to `mcp_client.call_tool`,
-and `execute_builtin` passes it directly to the builtin executor without
-validation.
-Without a pre-dispatch check, a model that guesses a disabled parameter's name
-(from earlier conversation history or ordinary schema noncompliance) would still
-pass that argument to MCP and builtin tools.
+All three rules follow from removing the parameter from the tool's resolved
+definition, for every tool source.
+The provider is sent the definitions the in-process tool server ([RFD 109])
+holds (`TerminalExecutorSource::advertised`), `describe_tools` reads its docs
+from the same definitions, and every tool call, whatever its source, passes
+through that server's argument validation (`validate_arguments` in
+`crates/jp_mcp/src/server/service.rs`) before the Host is asked to admit it.
+That validation calls `validate_tool_arguments`
+(`crates/jp_tool/src/definition.rs`), which rejects any argument the definition
+does not declare.
+A model that guesses a disabled parameter's name (from earlier conversation
+history or ordinary schema noncompliance) is therefore refused for local, MCP,
+builtin, and plugin tools alike, with no check of its own.
 
-Leaving disabled parameters unreachable for local tools but merely unadvertised
-for MCP and builtin tools would break the guarantee that disabled parameters
-cannot be set by the model.
-Moreover, `parameters` already applies to MCP tools (unlike `options`, which
-[RFD 042] scoped to local tools), so `enabled` must work across all tool
-sources.
+This matters because `parameters` already applies to MCP tools (unlike
+`options`, which [RFD 042] scoped to local tools), so `enabled` must work across
+all tool sources.
 
-**This RFD therefore adds a source-independent preprocessing step before tool
-dispatch.** For every tool source, this step:
+**This RFD therefore adds one step to the tool server's argument handling:**
+after validating the model's arguments, it injects the configured `default` of
+each disabled parameter.
 
-1. Rejects any argument that names a disabled parameter.
-2. Injects the configured `default` value for any disabled parameter.
+### Scope of argument preprocessing
 
-### Scope of pre-dispatch preprocessing
+The tool server already handles arguments the same way for every tool source: it
+coerces them to the schema, fills the `default` of an omitted *required*
+parameter (`apply_parameter_defaults`), and rejects missing required arguments
+and undeclared ones.
+This RFD leaves that unchanged.
+An enabled optional parameter the model omits reaches the tool omitted, so the
+tool applies its own default: JSON Schema treats `default` as an annotation
+rather than a value for the caller to populate, and a tool may distinguish an
+omitted field from an explicitly supplied one even when the values match.
 
-Default injection for *enabled* parameters and rejection of unknown arguments
-(arguments not declared in `parameters` at all) remain inside `execute_local`
-and apply only to local tools.
-
-Hoisting all of `apply_parameter_defaults` and `validate_tool_arguments` above
-tool dispatch would unify argument handling across all three tool sources, but
-it would also introduce unrelated behavioral changes:
-
-- **MCP servers would receive default arguments they previously did not.** JSON
-  Schema treats `default` as an annotation rather than a value for the caller to
-  populate, and an MCP server may distinguish an omitted field from an
-  explicitly supplied one even when the values match.
-  Injecting defaults into enabled parameters would change the wire payload for
-  every MCP tool with a configured default.
-- **Builtin tools would reject undeclared arguments** that currently reach their
-  executors untouched.
-
-Unifying host-side argument handling across tool sources requires its own
-compatibility analysis and is out of scope for this RFD.
-Scoping the pre-dispatch step to disabled parameters ensures that configurations
-without disabled parameters behave identically to existing releases.
+A disabled parameter is the exception: the model cannot see it, so its
+configured `default` is the only way a value reaches the tool, and the tool
+server injects it whether or not the parameter is `required`.
+Configurations without disabled parameters therefore behave identically to
+existing releases.
 
 ### Disabled and `required` are orthogonal
 
@@ -183,14 +174,22 @@ Because this is a static configuration error rather than a runtime condition, JP
 rejects it at config load time, following the precedent of
 `reject_access_on_non_local_tools`.
 
+An MCP server can require a parameter without JP's configuration saying so, and
+its schema is only known once JP lists the server's tools, after config load.
+The same rule therefore also runs when the tool's definition is resolved (see
+[MCP tools](#mcp-tools)), where a parameter the server requires counts as
+`required = true`.
+
 ### Default injection
 
-For local tools, `apply_parameter_defaults` already populates any configured
-`default` for omitted parameters before validation runs, because models
-routinely omit defaulted parameters even when marked `required`.
+For an enabled parameter, the host injects a `default` only when the parameter
+is `required`: `apply_parameter_defaults` fills it before validation runs,
+because models routinely omit defaulted parameters even when marked `required`.
+An enabled optional parameter the model omits reaches the tool omitted.
 
-Because a valid tool call always omits disabled parameters, a disabled parameter
-with a `default` always receives that default value:
+Because a valid tool call always omits disabled parameters, the tool server
+gives a disabled parameter with a `default` that value on every call, `required`
+or not:
 
 ```toml
 [conversation.tools.run_build.parameters.root]
@@ -203,52 +202,82 @@ it.
 Pinning a parameter to a fixed value therefore requires no separate mechanism
 beyond setting `enabled = false` and `default`.
 
-For local tools, `apply_parameter_defaults` already provides this behavior.
-For MCP and builtin tools, which do not otherwise inject defaults, the
-pre-dispatch visibility check injects defaults only for disabled parameters and
-leaves enabled parameters untouched.
+`apply_parameter_defaults` cannot provide this: it fills only required
+parameters, and it works from the definition, which no longer declares a
+disabled parameter.
+The tool server instead injects the default of every disabled parameter from the
+tool's configuration, after validating the model's arguments, and leaves enabled
+parameters to `apply_parameter_defaults`.
+The injection follows validation because the injected argument is one the
+definition does not declare.
 
 **Default injection for enabled parameters remains unchanged across all tool
 sources.** Restricting default injection to disabled parameters would break
-existing local tool configurations: when a model omits an enabled, required
-parameter that has a `default`, the call succeeds rather than recording a failed
-tool call in the conversation stream and forcing a retry.
+existing tool configurations: when a model omits an enabled, required parameter
+that has a `default`, the call succeeds rather than recording a failed tool call
+in the conversation stream and forcing a retry.
+
+### MCP tools
+
+An MCP tool's definition is the server's `inputSchema` with JP's `parameters`
+entries applied over it (`with_overrides` in
+`crates/jp_mcp/src/server/json_schema.rs`), so the server and the configuration
+need not name the same parameters.
+Each combination resolves as follows:
+
+- **A disabled entry names a parameter the server declares.** `with_overrides`
+  removes it from the definition's `properties` and from its `required` list.
+  Its `default` is validated against the server's declaration before the
+  removal, as an enabled parameter's is.
+- **The server requires that parameter and the entry has no `default`.**
+  Resolving the definition fails with a schema error naming the parameter, so
+  the tool is dropped from the request with a warning, as any tool whose schema
+  fails validation is, and a query that names it with `--tool-use` fails.
+  Without the error, every call would reach the server missing an argument it
+  requires.
+- **A disabled entry names a parameter the server does not declare.** The entry
+  adds nothing to the definition, so it needs no `type`.
+  Its `default`, if any, is still injected, just as the configuration already
+  lets an MCP tool carry an enabled parameter its server does not declare.
+- **The server declares a parameter the configuration does not name.** It stays
+  enabled, as it is without this RFD.
 
 ### Stored vs. effective argument maps
 
-The stored `ToolCallRequest` keeps the model's raw arguments.
+The stored `ToolCallRequest` keeps the model's raw arguments: the turn
+coordinator commits it as the provider streams it
+(`crates/jp_cli/src/cmd/query/turn/coordinator.rs`), and neither the tool
+server's argument handling nor a `run = "edit"` change writes back to it.
 Because stored requests are replayed to providers as conversation history,
 persisting an injected default would expose a disabled parameter to the model on
 subsequent turns.
 
-Preprocessing therefore produces a separate **effective** argument map used by
-every stage that inspects or executes the call:
+Injection therefore produces a separate **effective** argument map used by every
+stage that inspects or executes the call:
 
 | Map       | Contents                                 | Used for                                                               |
 | --------- | ---------------------------------------- | ---------------------------------------------------------------------- |
 | Stored    | Exactly what the model emitted           | The conversation stream; replay to providers as history                |
 | Effective | Stored, plus disabled-parameter defaults | Permission prompts, argument formatting, rendering, tracing, execution |
 
-**Preprocessing runs when the executor is created, before `permission_info`
-builds the approval prompt.** Currently, `execute_local` injects defaults only
-during execution, after the approval prompt has already been rendered from
-`request.arguments`.
-For an enabled parameter with a default, this causes an occasional mismatch when
-the model omits the argument.
-For a disabled parameter, the mismatch would happen on every call: because the
-model never emits the parameter, its injected default would never appear in the
-prompt.
+**Injection runs before the tool server asks the Host to admit the call.** The
+Host builds its approval prompt (`permission_info`) and the call header from the
+arguments that request carries (`Interaction::Prepare`), not from the stored
+`ToolCallRequest`, so both show the injected default with no change to the Host.
+A prompt built from the model's arguments would never show it, because the model
+never emits a disabled parameter.
 
 For example, a tool configured with `run = "ask"` and a disabled `root`
-parameter defaulting to a second build directory would prompt the user to
-approve a call with no `root` argument (implying the workspace root) and then
+parameter defaulting to a second build directory would otherwise prompt the user
+to approve a call with no `root` argument (implying the workspace root) and then
 execute in the second directory.
-Running preprocessing before `permission_info` ensures that the approval prompt
-displays the exact arguments the tool will receive.
 
-If the user modifies arguments via `run = "edit"`, preprocessing and validation
-re-run on the edited map so the final prompt and the executed call remain
-consistent.
+If the user modifies arguments via `run = "edit"`, the tool server validates the
+edited map again before running the call, so the final prompt and the executed
+call remain consistent.
+The edited map starts from the effective one and so already holds the injected
+default; how that second validation treats disabled parameters is an open
+question (see Risks and Open Questions).
 As with existing default injection, the arguments passed to the tool differ from
 the raw `ToolCallRequest` stored in the conversation stream, which affects
 stream auditing and replay, but the user approving the call always sees the
@@ -261,8 +290,8 @@ reads its arguments and applies its own fallback when an optional argument is
 omitted.
 
 Exposing the set of disabled parameters to tools would push visibility logic
-into every tool that needs a context-dependent default, even though host-side
-`default` injection already handles that case.
+into every tool that needs a context-dependent default, even though the
+disabled-parameter `default` injection handles that case.
 If a future tool cannot express its behavior through a default value, visibility
 metadata can be exposed then.
 
@@ -313,12 +342,13 @@ the model should choose the value.
 rejected "hidden parameters that the LLM doesn't see but the tool reads" on two
 grounds, both of which JP's current design addresses:
 
-- *"The LLM might hallucinate values for these hidden parameters."* The
-  source-independent pre-dispatch check rejects any call that supplies a
-  disabled parameter across all tool sources.
-- *"Validation might reject tool calls that omit them."*
-  `apply_parameter_defaults` (added after [RFD 042]) populates defaults before
-  validation runs, and validation only checks enabled parameters.
+- *"The LLM might hallucinate values for these hidden parameters."* The tool
+  server's validation rejects any call that supplies a disabled parameter, for
+  every tool source, because the definition it validates against does not
+  declare one.
+- *"Validation might reject tool calls that omit them."* Validation checks only
+  the enabled parameters the definition declares, and the tool server injects a
+  disabled parameter's default after validation.
 
 This RFD preserves [RFD 042]'s core distinction: a setting the model should
 never choose belongs in `options`, whereas a parameter that is relevant to the
@@ -349,42 +379,33 @@ needed.
 - **Recursive visibility.** Setting `enabled` on nested `properties` or `items`
   is a configuration error.
 - **Changing `options`.** Tool options keep their existing semantics.
-- **Changing default injection for enabled parameters.** Existing default
-  injection behavior for enabled parameters is preserved across all tool
-  sources.
-- **Unifying host-side argument handling across tool sources.** Generalizing
-  default injection and unknown-argument rejection across local, MCP, and
-  builtin tools is a separate change with its own compatibility requirements.
+- **Changing default injection for enabled parameters.** An enabled parameter
+  keeps the existing behavior across all tool sources: an omitted required
+  parameter receives its `default`, and an omitted optional one stays absent.
 - **Exposing disabled-parameter metadata to tools.** Tools receive only the
   effective argument map.
 
 ## Risks and Open Questions
 
-**Allowing users to supply disabled parameters during `run = "edit"`.** `run =
-"edit"` lets the user modify tool call arguments before approval.
-Because `enabled = false` restricts the model rather than the user, a
-user-supplied value for a disabled parameter is a valid host override.
-However, re-running validation on the single edited argument map cannot
-distinguish user-added arguments from model-supplied ones: rejecting the edit
-blocks a legitimate user override, while skipping the check after an edit allows
-any disabled parameter in the edited map through.
-Implementation must decide whether to track user edits separately or reject
-disabled parameters in edited calls.
-
-**MCP tools whose server-side schema differs from JP's config.** Rejecting
-arguments that match a disabled entry in JP's `parameters` map assumes that JP's
-config mirrors the MCP server's parameter names.
-We should verify how this behaves when an MCP server declares parameters that
-are only partially mirrored in JP's config.
-
-**Merge ordering with [PR 998].** [PR 998] validates resolved tool schemas and
-modifies the same schema resolution path, so we should coordinate the merge
-order between the two changes.
+**Disabled parameters in a `run = "edit"` call.** `run = "edit"` lets the user
+modify tool call arguments before approval, starting from the effective map, so
+an edited call always holds every disabled parameter that has a `default`.
+The tool server validates the edited map again (`run_call` in
+`crates/jp_mcp/src/server/service.rs`), and that validation rejects any argument
+the definition does not declare, so as written it would refuse every edited call
+to a tool with a disabled parameter.
+The model's own arguments were already validated before the edit, so a disabled
+parameter in the edited map came from the injection or from the user, and
+`enabled = false` restricts the model rather than the user.
+The second validation should therefore accept disabled parameters, which makes a
+user-supplied value for one a valid host override.
+The alternative, stripping disabled parameters before the second validation and
+injecting them again, would silently discard a user's override.
 
 **Interaction with [RFD D10].** [RFD D10] moves parameter defaults and argument
 validation into `StdioRuntime` (one of several per-source runtimes), whereas
-this RFD places the disabled-parameter check above tool dispatch so it applies
-to all tool sources.
+this RFD relies on the tool server validating every call above per-source
+dispatch, and injects disabled-parameter defaults there.
 Because [RFD D10] is still a Draft, it does not block this RFD, but its
 migration plan will need updating to keep the visibility check above the
 per-source runtimes.
@@ -393,43 +414,52 @@ per-source runtimes.
 
 **Phase 1: Config field and schema filtering.** Add `enabled` (defaulting to
 `true`) to `ToolParameterConfig`.
-Filter disabled parameters out of provider tool schemas and `describe_tools`
-output.
-Update argument validation to check only enabled parameters, reject `enabled` on
-nested schema nodes (`properties` and `items`), and reject `enabled = false`
-with `required = true` and no `default` during config resolution.
+Filter disabled parameters out of the resolved tool definitions
+(`tool_definitions` in `crates/jp_mcp/src/server.rs`), which feed the provider
+schema, `describe_tools`, and the tool server's argument validation, so a
+model-supplied disabled parameter is refused as undeclared for every tool
+source.
+Reject `enabled` on nested schema nodes (`properties` and `items`), and reject
+`enabled = false` with `required = true` and no `default` during config
+resolution, and again in `with_overrides` for a parameter an MCP server
+requires.
 This phase can merge independently and leaves existing behavior unchanged when
 no parameters are disabled.
+Until Phase 2 lands, a disabled parameter reaches the tool omitted.
 
-**Phase 2: Pre-dispatch visibility check and effective argument map.** Before
-tool dispatch for any tool source, reject arguments that name a disabled
-parameter and inject configured `default` values for disabled parameters to
-produce the effective argument map.
-Run this preprocessing at executor creation (before `permission_info` renders
-the approval prompt) and re-run it after `run = "edit"`.
+**Phase 2: Default injection and the effective argument map.** In the tool
+server's `validate_arguments`, after validating the model's arguments, inject
+the configured `default` of each disabled parameter to produce the effective
+argument map, and let the validation that follows a `run = "edit"` accept
+disabled parameters.
+The approval prompt and call header show the injected defaults without a Host
+change, since the Host builds them from the arguments the tool server prepared.
 Depends on Phase 1.
-While Phase 1 hides disabled parameters from schemas, Phase 2 prevents the model
-from guessing disabled parameter names and ensures approval prompts show
-injected defaults.
 
-Default injection for enabled parameters in `apply_parameter_defaults` requires
-no changes, and when no parameters are disabled, schemas, arguments, and wire
+`apply_parameter_defaults`, which handles enabled parameters, requires no
+changes, and when no parameters are disabled, schemas, arguments, and wire
 payloads across all tool sources remain unchanged.
 
 ## References
 
 - `crates/jp_config/src/conversation/tool.rs`: Defines `ToolParameterConfig`,
   including its recursive `properties` and `items` fields.
-- `crates/jp_llm/src/tool.rs`: Defines `apply_parameter_defaults`,
-  `validate_tool_arguments`, and the `execute_local`, `execute_mcp`, and
-  `execute_builtin` dispatch paths.
-- `crates/jp_cli/src/cmd/query/tool/executor.rs`: Defines `permission_info` and
-  `arguments`, which must read the effective argument map rather than the raw
-  stored request.
+- `crates/jp_tool/src/definition.rs`: Defines `apply_parameter_defaults` and
+  `validate_tool_arguments`.
+- `crates/jp_mcp/src/server.rs`: Defines `tool_definitions` and the
+  `execute_local`, `execute_mcp`, and `execute_builtin` dispatch paths.
+- `crates/jp_mcp/src/server/service.rs`: Defines `validate_arguments` and
+  `run_call`, which validate every call before the Host admits it and again
+  after a Host edit.
+- `crates/jp_cli/src/cmd/query/tool/mcp_executor/call.rs`: Defines the Host's
+  `arguments` and `permission_info`, read from the arguments the tool server
+  prepared.
+- `crates/jp_cli/src/cmd/query/turn_start.rs`: Sends the provider the
+  definitions the tool server advertises.
 - `crates/jp_cli/src/cmd/config/show.rs`: Implements `jp config show`.
+- [RFD 109]: The in-process tool server every tool call passes through.
 - [RFD D10]: Unified tool execution model, which moves parameter defaults and
-  validation into per-source runtimes below this RFD's pre-dispatch visibility
-  check.
+  validation into per-source runtimes below the tool server.
 - [RFD 042]: Tool options and the rejected "hidden parameters" alternative that
   this RFD revisits.
 - [RFD 055], [RFD 056], [RFD 057]: Tool groups.
@@ -442,7 +472,8 @@ payloads across all tool sources remain unchanged.
   the existing `parameters` map, without templating or multiple exposures:
   `enabled = false` corresponds to `remove`, and `enabled = false` with a
   `default` corresponds to `fixed`.
-- [PR 998]: Resolved tool schema validation touching the same resolution path.
+- [PR 998]: Resolved tool schema validation, which built the `with_overrides`
+  path this RFD extends.
 
 [Issue 208]: https://github.com/dcdpr/jp/issues/208
 [PR 998]: https://github.com/dcdpr/jp/pull/998
@@ -452,4 +483,5 @@ payloads across all tool sources remain unchanged.
 [RFD 057]: ../057-group-configuration-overrides.md
 [RFD 060]: ../060-config-explain.md
 [RFD 081]: ../081-decompose-tool-enable-into-state-and-allow_toggle.md
+[RFD 109]: ../109-in-process-jp-mcp-server.md
 [RFD D10]: D10-unified-tool-execution-model.md

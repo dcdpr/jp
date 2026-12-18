@@ -78,4 +78,5 @@ summary = "Ordered task descriptions. Required for the `create` action; ignored 
 [conversation.tools.plan.parameters.count]
 type = "integer"
 required = false
+default = 1
 summary = "How many steps to advance (`next`) or rewind (`prev`). Defaults to 1. Ignored by `create`."

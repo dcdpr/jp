@@ -46,5 +46,6 @@ summary = "The title, which also names the file. Required unless `ticket` is giv
 
 [conversation.tools.rfd_draft.parameters.ticket]
 type = "string"
+default = ""
 required = false
 summary = "A ticket to seed the draft from, such as `T-02wt0kx`."

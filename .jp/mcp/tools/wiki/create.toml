@@ -69,17 +69,20 @@ summary = "One sentence saying what the page holds, shown wherever the page is l
 
 [conversation.tools.wiki_create.parameters.body]
 type = "string"
+default = ""
 required = false
 summary = "The page's text, as markdown, below its metadata; leave it out for a hub."
 
 [conversation.tools.wiki_create.parameters.parent]
 type = "string"
+default = ""
 required = false
 summary = "The page this one sits under, `W-0a1b2c3`; without one, it is a top page."
 
 [conversation.tools.wiki_create.parameters.status]
 type = "string"
 required = false
+default = "reference"
 enum = ["reference", "snapshot"]
 summary = "`reference` or `snapshot`; defaults to `reference`."
 

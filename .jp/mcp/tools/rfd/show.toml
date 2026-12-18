@@ -40,4 +40,5 @@ summary = "The RFD: a number such as `42` or `042`, or a draft id such as `D05`.
 [conversation.tools.rfd_show.parameters.body]
 type = "boolean"
 required = false
+default = false
 summary = "Add the document's sections after its metadata."

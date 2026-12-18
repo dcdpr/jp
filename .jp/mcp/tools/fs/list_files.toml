@@ -53,6 +53,7 @@ parameters = "function_call"
 
 [conversation.tools.fs_list_files.parameters.prefixes]
 type = "array"
+default = []
 items.type = "string"
 summary = "Optional list of path prefixes to filter the results by."
 description = """
@@ -61,6 +62,7 @@ If unspecified, all files in the project are returned.
 
 [conversation.tools.fs_list_files.parameters.extensions]
 type = "array"
+default = []
 items.type = "string"
 summary = "Optional list of file extensions to filter the results by."
 description = """
@@ -69,6 +71,7 @@ If unspecified, all extensions will be returned.
 
 [conversation.tools.fs_list_files.parameters.revision]
 type = "string"
+default = ""
 summary = "List files tracked at this git revision (hash, branch, tag, or `HEAD~2`)."
 description = """
 Omit to list the working tree. Returns an error if revision reading is \

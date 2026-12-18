@@ -59,7 +59,8 @@ use indexmap::IndexMap;
 use inquire::error::InquireError;
 use jp_config::{
     conversation::tool::{
-        QuestionTarget, ResultMode, RunMode, ToolsConfig, style::ParametersStyle,
+        QuestionTarget, ResultMode, RunMode, ToolConfigWithDefaults, ToolsConfig,
+        style::ParametersStyle,
     },
     interrupt::ToolInterruptConfig,
     types::byte_size::ByteSize,
@@ -108,6 +109,7 @@ use crate::{
         },
         turn::state::TurnState,
     },
+    render::tool::omit_default_arguments,
     signals::SignalRouter,
 };
 
@@ -1051,7 +1053,12 @@ impl ToolCoordinator {
         }
 
         let style = self.parameter_style(tool_name);
-        tool_renderer.render_approved(tool_name, arguments, &style);
+        let config = self.tools_config.get(tool_name);
+        let arguments = omit_default_arguments(
+            arguments,
+            config.as_ref().map(ToolConfigWithDefaults::parameters),
+        );
+        tool_renderer.render_approved(tool_name, &arguments, &style);
     }
 
     /// Determines permission for a single tool without blocking on user input.

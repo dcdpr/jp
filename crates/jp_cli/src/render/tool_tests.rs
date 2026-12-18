@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
+use indexmap::IndexMap;
 use jp_config::{
     AppConfig,
-    conversation::tool::{CommandConfigOrString, style::ParametersStyle},
+    conversation::tool::{CommandConfigOrString, ToolParameterConfig, style::ParametersStyle},
     style::{
         Sanitization,
         window_rows::{RowCount, WindowRows},
@@ -14,7 +15,7 @@ use jp_term::{
     background::{BackgroundFill, DefaultBackground},
     color::Color as TermColor,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::*;
 
@@ -887,58 +888,27 @@ fn test_format_args_custom_returns_empty() {
     assert_eq!(result, "");
 }
 
+/// An empty value can mean something to the tool (`tests: []` asks
+/// `swift_test_ui` to list the tests), so it is shown as sent.
+/// Values that mean the same as leaving the argument out are dropped by
+/// `omit_default_arguments`, from the parameter's declared `default`.
 #[test]
-fn test_format_args_hides_empty_object_value() {
-    let mut args = Map::new();
-    args.insert("path".into(), Value::String("/tmp/test.txt".into()));
-    args.insert("options".into(), Value::Object(Map::new()));
+fn test_format_args_shows_empty_values() {
+    let Value::Object(args) = json!({
+        "tests": [],
+        "options": {},
+        "since": null,
+    }) else {
+        unreachable!()
+    };
 
     let plain = strip_ansi(&format_args(
         &args,
         &ParametersStyle::FunctionCall,
         SanitizeMode::Strip,
     ));
-    assert!(plain.contains("/tmp/test.txt"));
-    assert!(
-        !plain.contains("options"),
-        "empty object should be hidden: {plain}"
-    );
-}
 
-#[test]
-fn test_format_args_hides_null_value() {
-    let mut args = Map::new();
-    args.insert("path".into(), Value::String("/tmp/test.txt".into()));
-    args.insert("optional_field".into(), Value::Null);
-
-    let plain = strip_ansi(&format_args(
-        &args,
-        &ParametersStyle::FunctionCall,
-        SanitizeMode::Strip,
-    ));
-    assert!(plain.contains("/tmp/test.txt"));
-    assert!(
-        !plain.contains("optional_field"),
-        "null should be hidden: {plain}"
-    );
-}
-
-#[test]
-fn test_format_args_hides_empty_array_value() {
-    let mut args = Map::new();
-    args.insert("path".into(), Value::String("/tmp/test.txt".into()));
-    args.insert("tags".into(), Value::Array(vec![]));
-
-    let plain = strip_ansi(&format_args(
-        &args,
-        &ParametersStyle::FunctionCall,
-        SanitizeMode::Strip,
-    ));
-    assert!(plain.contains("/tmp/test.txt"));
-    assert!(
-        !plain.contains("tags"),
-        "empty array should be hidden: {plain}"
-    );
+    assert_eq!(plain, "(tests: [], options: {}, since: null)");
 }
 
 #[test]
@@ -976,6 +946,49 @@ fn test_format_args_keeps_nonempty_array_value() {
         plain.contains("tags"),
         "non-empty array should be shown: {plain}"
     );
+}
+
+#[test]
+fn omit_default_arguments_drops_values_equal_to_the_declared_default() {
+    let parameters: IndexMap<String, ToolParameterConfig> = serde_json::from_value(json!({
+        "id": { "type": "string" },
+        "comments": { "type": "boolean", "default": false },
+        "description": { "type": "boolean", "default": false },
+        "context": { "type": "integer", "default": 0 },
+    }))
+    .unwrap();
+    let arguments = json!({
+        "id": "T-24fyy4e",
+        "comments": false,
+        "description": true,
+        "context": 0,
+        "undeclared": false,
+    });
+    let Value::Object(arguments) = arguments else {
+        unreachable!()
+    };
+
+    let shown = omit_default_arguments(&arguments, Some(&parameters));
+
+    assert_eq!(
+        Value::Object(shown),
+        json!({
+            "id": "T-24fyy4e",
+            "description": true,
+            "undeclared": false,
+        })
+    );
+}
+
+#[test]
+fn omit_default_arguments_keeps_everything_without_parameter_config() {
+    let Value::Object(arguments) = json!({ "comments": false }) else {
+        unreachable!()
+    };
+
+    let shown = omit_default_arguments(&arguments, None);
+
+    assert_eq!(Value::Object(shown), json!({ "comments": false }));
 }
 
 #[test]

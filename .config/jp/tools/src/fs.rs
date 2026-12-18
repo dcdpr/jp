@@ -84,7 +84,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
                 ctx,
                 &t.answers,
                 &t.options,
-                t.opt("path")?,
+                t.opt_or_empty("path")?,
                 t.req::<OneOrMany<_>>("patterns")?.into_vec(),
                 t.opt("replace_using_regex")?.unwrap_or(false),
                 t.opt("replace_all")?.unwrap_or(true),
@@ -128,8 +128,8 @@ fn run_read(ctx: &Context, t: &Tool, suppress: &Gitignore) -> ToolResult {
         "list_files" => fs_list_files(
             source,
             access,
-            t.opt("prefixes")?,
-            t.opt::<OneOrMany<String>>("extensions")?.as_ref(),
+            t.opt_or_empty("prefixes")?,
+            t.opt_or_empty::<OneOrMany<String>>("extensions")?.as_ref(),
             suppress,
         )
         .map(|files| files.render().into()),
@@ -149,7 +149,7 @@ fn run_read(ctx: &Context, t: &Tool, suppress: &Gitignore) -> ToolResult {
             access,
             t.req("pattern")?,
             t.opt("context")?,
-            t.opt("paths")?,
+            t.opt_or_empty("paths")?,
             None,
             suppress,
         )

@@ -90,6 +90,7 @@ If code is added, use pseudo-code to avoid obsolescence.
 
 [conversation.tools.github_create_issue_enhancement.parameters.tasks]
 type = "array"
+default = []
 items.type = "string"
 summary = "Optional ordered tasks to implement the enhancement."
 description = """
@@ -98,6 +99,7 @@ Include links to specific lines of code where the task should happen at.
 
 [conversation.tools.github_create_issue_enhancement.parameters.resource_links]
 type = "array"
+default = []
 items.type = "string"
 summary = "Optional list of resource links relevant to the issue."
 description = """
@@ -113,6 +115,7 @@ Supported formats:
 
 [conversation.tools.github_create_issue_enhancement.parameters.labels]
 type = "array"
+default = []
 items.type = "string"
 summary = "Additional labels to add to the issue."
 description = """
@@ -124,6 +127,7 @@ description = """
 
 [conversation.tools.github_create_issue_enhancement.parameters.assignees]
 type = "array"
+default = []
 items.type = "string"
 summary = "Assignees to add to the issue."
 description = """

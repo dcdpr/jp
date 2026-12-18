@@ -138,6 +138,15 @@ impl Arguments<'_> {
         }
     }
 
+    /// An argument the call can do without, for which `""` means the same as
+    /// leaving it out: a page, a status, or a placement.
+    fn optional_or_empty<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>, String> {
+        match self.0.get(key) {
+            Some(Value::String(text)) if text.is_empty() => Ok(None),
+            _ => self.optional(key),
+        }
+    }
+
     /// A flag, `false` when absent.
     fn flag(&self, key: &str) -> Result<bool, String> {
         Ok(self.optional(key)?.unwrap_or(false))
@@ -152,7 +161,7 @@ impl Arguments<'_> {
 
     /// The `status` argument, read without case.
     fn status(&self) -> Result<Option<Status>, String> {
-        self.optional::<String>("status")?
+        self.optional_or_empty::<String>("status")?
             .map(|status| status.parse())
             .transpose()
     }
@@ -254,7 +263,7 @@ fn fenced(text: &str) -> String {
 
 /// The page argument `name` names, when it is given.
 fn optional_page(args: &Arguments<'_>, name: &str) -> Result<Option<PageId>, String> {
-    args.optional::<String>(name)?
+    args.optional_or_empty::<String>(name)?
         .map(|page| page.parse::<PageId>())
         .transpose()
         .map_err(|error| error.to_string())
@@ -294,7 +303,7 @@ fn edit(ctx: &Context<'_>, args: &Arguments<'_>) -> Result<Output, String> {
         summary: args.optional("summary")?,
         status: args.status()?,
         parent: args
-            .optional::<String>("parent")?
+            .optional_or_empty::<String>("parent")?
             .map(|parent| parent_arg(&parent))
             .transpose()?,
         superseded_by: args

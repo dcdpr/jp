@@ -34,5 +34,6 @@ List patches for specific files:
 
 [conversation.tools.git_list_patches.parameters.files]
 type = "array"
+default = []
 items.type = "string"
 summary = "Optional list of files to list patches for. If omitted, lists patches for all files with unstaged changes."

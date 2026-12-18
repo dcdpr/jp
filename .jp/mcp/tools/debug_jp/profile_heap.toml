@@ -35,6 +35,7 @@ items = { type = "string" }
 
 [conversation.tools.debug_jp_profile_heap.parameters.clone_user_data]
 type = "boolean"
+default = true
 summary = "Whether to clone the current user data into the sandbox. Defaults to true."
 description = """
 When `true`, the user-global data directory (conversations, sessions, …) is \

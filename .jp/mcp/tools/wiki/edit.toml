@@ -84,16 +84,19 @@ summary = "A new status; `archived` retires the page."
 
 [conversation.tools.wiki_edit.parameters.parent]
 type = "string"
+default = ""
 required = false
 summary = "The page to place it under, `W-0a1b2c3`, or `none` to make it a top page."
 
 [conversation.tools.wiki_edit.parameters.before]
 type = "string"
+default = ""
 required = false
 summary = "A sibling to place the page directly above: `W-0a1b2c3`."
 
 [conversation.tools.wiki_edit.parameters.after]
 type = "string"
+default = ""
 required = false
 summary = "A sibling to place the page directly below: `W-0a1b2c3`."
 
@@ -114,6 +117,7 @@ summary = "The section `body` replaces, by its `#anchor` from `wiki_show` or by 
 
 [conversation.tools.wiki_edit.parameters.add_labels]
 type = "array"
+default = []
 required = false
 summary = "`key=value` labels to put on the page; it keeps the ones it carries."
 
@@ -123,6 +127,7 @@ type = "string"
 
 [conversation.tools.wiki_edit.parameters.remove_labels]
 type = "array"
+default = []
 required = false
 summary = "Labels to take off: `key=value` that label, a bare `key` all under it."
 

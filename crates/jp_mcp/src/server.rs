@@ -762,8 +762,8 @@ pub async fn execute(
     }
 }
 
-/// The name the tool's implementation answers to, and `arguments` with
-/// configured defaults applied for missing parameters, then validated.
+/// The name the tool's implementation answers to, and `arguments` with the
+/// defaults of missing required parameters filled in, then validated.
 ///
 /// The error is the result to hand back to the model, which can correct its
 /// arguments and call again.

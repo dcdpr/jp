@@ -88,13 +88,28 @@ The available settings are:
 | ------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `type`        | Accepted JSON type, or an array of accepted types.                                                                 |
 | `required`    | Whether the argument must be present.                                                                              |
-| `default`     | Default advertised to the model. JP fills omitted local-tool arguments; MCP servers handle omitted MCP arguments.  |
+| `default`     | The value the tool uses when the argument is omitted. See [Defaults](#defaults).                                   |
 | `enum`        | Complete values accepted by this schema node.                                                                      |
 | `summary`     | Short description included in the schema sent to the model.                                                        |
 | `description` | Detailed documentation available through `describe_tools`. Used as the schema description when `summary` is unset. |
 | `examples`    | Usage examples available through `describe_tools`.                                                                 |
 | `items`       | Schema applied to every element of an array.                                                                       |
 | `properties`  | Schemas for fields of an object.                                                                                   |
+
+### Defaults
+
+A `default` states what the tool does when the model leaves the argument out.
+It is advertised to the model, and the `json` and `function_call` parameter
+styles leave an argument equal to it out of the call header, since leaving it
+out of the call would change nothing.
+
+JP passes an omitted argument to the tool as omitted, so the tool applies the
+default itself.
+The exception is a `required` parameter with a `default`: JP fills in the
+default when the model leaves it out, rather than failing the call.
+
+Set `default` only to the value the tool treats exactly like an omitted
+argument.
 
 ### Arrays
 

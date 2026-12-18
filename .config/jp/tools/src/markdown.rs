@@ -31,7 +31,7 @@ const MAX_LISTING_BYTES: usize = 32_000;
 )]
 pub fn run(ctx: Context, t: Tool) -> ToolResult {
     match t.name.trim_start_matches("markdown_") {
-        "format" => markdown_format(&ctx, t.opt("paths")?),
+        "format" => markdown_format(&ctx, t.opt_or_empty("paths")?),
         _ => unknown_tool(t),
     }
 }
@@ -45,17 +45,9 @@ fn markdown_format_impl<R: ProcessRunner>(
     paths: Option<OneOrMany<String>>,
     runner: &R,
 ) -> ToolResult {
-    // An omitted `paths` means the whole workspace; an empty list means the
-    // caller selected nothing, and silently widening that to every Markdown
-    // file in the workspace rewrites files nobody asked about.
+    // No paths, omitted or an empty list, formats the whole workspace.
     let selected = match paths {
         None => vec![],
-        Some(paths) if paths.as_slice().is_empty() => {
-            return error(
-                "`paths` is empty. Name the files or directories to format, or omit `paths` \
-                 entirely to format every Markdown file in the workspace.",
-            );
-        }
         Some(paths) => match select_paths(ctx, paths.as_slice()) {
             Ok(selected) => selected,
             Err(message) => return error(message),

@@ -281,6 +281,15 @@ impl Arguments<'_> {
         }
     }
 
+    /// An argument the call can do without, for which `""` means the same as
+    /// leaving it out: a ticket, a status, a placement, or a filter.
+    fn optional_or_empty<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>, Error> {
+        match self.0.get(key) {
+            Some(Value::String(text)) if text.is_empty() => Ok(None),
+            _ => self.optional(key),
+        }
+    }
+
     /// The ticket the `id` argument names.
     ///
     /// The error is the refusal, for the assistant.
@@ -302,7 +311,11 @@ fn refuse(message: impl Into<String>) -> Answer {
 fn create(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall, preview: bool) -> Answer {
     let title = args.required::<String>("title")?;
     let body = args.optional::<String>("body")?;
-    let parent = match args.optional::<Value>("parent")?.as_ref().map(id_arg) {
+    let parent = match args
+        .optional_or_empty::<Value>("parent")?
+        .as_ref()
+        .map(id_arg)
+    {
         Some(Ok(parent)) => Some(parent),
         Some(Err(refusal)) => return refuse(format!("`parent`: {refusal}")),
         None => None,
@@ -571,7 +584,7 @@ fn edit(tickets: &Tickets<'_>, args: &Arguments<'_>) -> Answer {
     let title = args.optional::<String>("title")?;
     let description = args.optional::<String>("description")?;
     let status = match args
-        .optional::<String>("status")?
+        .optional_or_empty::<String>("status")?
         .map(|status| status.parse::<Status>())
     {
         Some(Err(_)) => return refuse("`status` must be one of: todo, in progress, done."),
@@ -844,7 +857,7 @@ pub(crate) fn unchecked_on_close(description: &str) -> Option<String> {
 ///
 /// The inner error is the refusal, for the assistant.
 fn parent_change(args: &Arguments<'_>) -> Result<Result<Option<Option<TicketId>>, String>, Error> {
-    Ok(match args.optional::<Value>("parent")? {
+    Ok(match args.optional_or_empty::<Value>("parent")? {
         None => Ok(None),
         Some(Value::String(none)) if none.trim().eq_ignore_ascii_case("none") => Ok(Some(None)),
         Some(value) => id_arg(&value)
@@ -934,7 +947,7 @@ fn move_(tickets: &Tickets<'_>, args: &Arguments<'_>) -> Answer {
         Err(refusal) => return refuse(refusal),
     };
     let status = match args
-        .optional::<String>("status")?
+        .optional_or_empty::<String>("status")?
         .map(|status| status.parse::<Status>())
     {
         Some(Err(_)) => return refuse("`status` must be one of: todo, in progress, done."),
@@ -1016,9 +1029,9 @@ fn describe_move(
 ///
 /// The inner `Err` is a user-facing refusal message for the assistant.
 fn placement(args: &Arguments<'_>) -> Result<Result<Option<Placement>, String>, Error> {
-    let before = args.optional::<Value>("before")?;
-    let after = args.optional::<Value>("after")?;
-    let position = args.optional::<String>("position")?;
+    let before = args.optional_or_empty::<Value>("before")?;
+    let after = args.optional_or_empty::<Value>("after")?;
+    let position = args.optional_or_empty::<String>("position")?;
 
     let named = [before.is_some(), after.is_some(), position.is_some()]
         .into_iter()
@@ -1135,7 +1148,7 @@ fn show(tickets: &Tickets<'_>, args: &Arguments<'_>) -> Answer {
 /// found.
 fn list(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall) -> Answer {
     let status = match args
-        .optional::<String>("status")?
+        .optional_or_empty::<String>("status")?
         .map(|s| s.parse::<Status>())
     {
         Some(Err(_)) => return refuse("`status` must be one of: todo, in progress, done."),
@@ -1147,19 +1160,26 @@ fn list(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall) -> Answer 
         .optional::<String>("query")?
         .map(|query| query.trim().to_owned())
         .filter(|query| !query.is_empty());
-    let under = match args.optional::<Value>("under")?.as_ref().map(id_arg) {
+    let under = match args
+        .optional_or_empty::<Value>("under")?
+        .as_ref()
+        .map(id_arg)
+    {
         Some(Ok(under)) => Some(under),
         Some(Err(refusal)) => return refuse(format!("`under`: {refusal}")),
         None => None,
     };
-    let order_text = args.optional::<String>("order")?;
-    // Default board order does not use the vocabulary, so listing still works
-    // when the label configuration is invalid.
-    let vocabulary = match order_text {
-        Some(_) => tickets.options.vocabulary()?,
-        None => Vocabulary::default(),
+    let order_text = args
+        .optional_or_empty::<String>("order")?
+        .unwrap_or_else(|| BOARD.to_owned());
+    // Only a label-key order uses the vocabulary, so `board` and `filed` still
+    // list when the label configuration is invalid.
+    let vocabulary = if order::needs_vocabulary(&order_text) {
+        tickets.options.vocabulary()?
+    } else {
+        Vocabulary::default()
     };
-    let Some(order) = ListOrder::parse(order_text.as_deref().unwrap_or(BOARD), &vocabulary) else {
+    let Some(order) = ListOrder::parse(&order_text, &vocabulary) else {
         return refuse(order::refusal("order", &vocabulary));
     };
     let page = args.optional::<usize>("page")?.unwrap_or(1);

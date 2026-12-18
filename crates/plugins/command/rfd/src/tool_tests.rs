@@ -101,6 +101,37 @@ fn list_prints_the_planned_rfds() {
     );
 }
 
+/// An empty `category` reads as left out, listing every category.
+#[test]
+fn list_reads_an_empty_category_as_left_out() {
+    let root = workspace();
+
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(&root, "list", json!({ "category": "" }))),
+        Outcome::unwrap_content(run_tool(&root, "list", json!({}))),
+    );
+}
+
+/// An empty `ticket` reads as left out, so the draft is a fresh one and takes
+/// its title.
+#[test]
+fn draft_reads_an_empty_ticket_as_left_out() {
+    let root = workspace();
+    with_template(&root);
+
+    assert_eq!(
+        Outcome::unwrap_content(run(
+            &init(&root, by_jane()),
+            &call(
+                "draft",
+                json!({ "category": "design", "title": "Tool Limits", "ticket": "" }),
+            ),
+            &Options::default(),
+        )),
+        "Created docs/rfd/drafts/D01-tool-limits.md\n"
+    );
+}
+
 #[test]
 fn list_takes_the_sections_and_category_the_command_does() {
     let root = workspace();

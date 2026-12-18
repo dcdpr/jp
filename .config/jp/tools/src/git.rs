@@ -107,7 +107,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             git_stage_patch_lines(&root, &path, &patch_id, lines, opts)
         }
 
-        "list_patches" => git_list_patches(&root, t.opt("files")?, opts),
+        "list_patches" => git_list_patches(&root, t.opt_or_empty("files")?, opts),
 
         "unstage" => git_unstage(&root, t.req("paths")?, opts).await,
 
@@ -116,12 +116,12 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         "log" => {
             git_log(
                 &root,
-                t.opt("query")?,
-                t.opt("content")?,
+                t.opt_or_empty("query")?,
+                t.opt_or_empty("content")?,
                 t.opt("content_regex")?,
                 t.opt("paths")?,
                 t.opt("count")?,
-                t.opt("since")?,
+                t.opt_or_empty("since")?,
                 opts,
             )
             .await
@@ -137,7 +137,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
                 t.req("path")?,
                 t.req("start_line")?,
                 t.req("end_line")?,
-                t.opt("revision")?,
+                t.opt_or_empty("revision")?,
                 t.opt("ignore_whitespace")?,
                 opts,
             )
@@ -149,7 +149,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
                 &root,
                 t.req("revision")?,
                 t.req("paths")?,
-                t.opt("pattern")?,
+                t.opt_or_empty("pattern")?,
                 t.opt("context")?,
                 t.opt("start_line")?,
                 t.opt("end_line")?,
@@ -163,7 +163,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
                 &root,
                 t.req("status")?,
                 t.req("paths")?,
-                t.opt("pattern")?,
+                t.opt_or_empty("pattern")?,
                 t.opt("context")?,
                 t.opt("start_line")?,
                 t.opt("end_line")?,

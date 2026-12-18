@@ -138,9 +138,9 @@ fn leaves_a_string_alone_when_the_enum_lists_it() {
 
 /// OpenAI's strict mode makes an optional `count` required-but-nullable, so the
 /// model omits it by sending `null`.
-/// That is an omission: the default applies and validation passes.
+/// That is an omission: the tool sees no `count`, and validation passes.
 #[test]
-fn a_null_optional_argument_is_an_omission_and_takes_its_default() {
+fn a_null_optional_argument_is_an_omission() {
     let parameters = schema([
         ("path", param("string"), true),
         ("count", param_with_default("integer", &json!(10)), false),
@@ -153,10 +153,7 @@ fn a_null_optional_argument_is_an_omission_and_takes_its_default() {
     definition(parameters.clone()).coerce_arguments(&mut arguments);
     apply_parameter_defaults(&mut arguments, &parameters);
 
-    assert_eq!(
-        Value::Object(arguments.clone()),
-        json!({ "path": "a.rs", "count": 10 })
-    );
+    assert_eq!(Value::Object(arguments.clone()), json!({ "path": "a.rs" }));
     validate_tool_arguments(&arguments, &parameters).expect("arguments validate");
 }
 
@@ -424,8 +421,10 @@ fn test_apply_defaults_does_not_overwrite_provided_values() {
     assert_eq!(args.get("use_regex"), Some(&json!(true)));
 }
 
+/// An optional parameter's default describes what the tool does without it; the
+/// tool applies it, so the argument stays absent.
 #[test]
-fn test_apply_defaults_fills_optional_param_with_default() {
+fn test_apply_defaults_leaves_optional_param_absent() {
     let parameters = schema([(
         "verbose",
         param_with_default("boolean", &json!(false)),
@@ -435,7 +434,7 @@ fn test_apply_defaults_fills_optional_param_with_default() {
     let mut args: Map<String, Value> = Map::new();
     apply_parameter_defaults(&mut args, &parameters);
 
-    assert_eq!(args.get("verbose"), Some(&json!(false)));
+    assert!(args.is_empty(), "{args:?}");
 }
 
 #[test]
@@ -454,7 +453,11 @@ fn test_apply_defaults_recurses_into_objects() {
         "config",
         json!({
             "type": "object",
-            "properties": { "verbose": { "type": "boolean", "default": true } }
+            "properties": {
+                "verbose": { "type": "boolean", "default": true },
+                "color": { "type": "boolean", "default": false }
+            },
+            "required": ["verbose"]
         }),
         false,
     )]);
@@ -463,7 +466,7 @@ fn test_apply_defaults_recurses_into_objects() {
 
     apply_parameter_defaults(&mut args, &parameters);
 
-    assert_eq!(args["config"]["verbose"], json!(true));
+    assert_eq!(args["config"], json!({ "verbose": true }));
 }
 
 #[test]
@@ -474,7 +477,8 @@ fn test_apply_defaults_recurses_into_array_items() {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": { "enabled": { "type": "boolean", "default": true } }
+                "properties": { "enabled": { "type": "boolean", "default": true } },
+                "required": ["enabled"]
             }
         }),
         true,

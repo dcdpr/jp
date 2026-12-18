@@ -76,6 +76,62 @@ async fn an_unparseable_suppress_pattern_fails_the_invocation() {
     );
 }
 
+/// Run the read tool `name` against `root` with `arguments`, returning what it
+/// printed.
+async fn read_tool(root: &camino::Utf8Path, name: &str, arguments: Value) -> String {
+    let ctx = Context {
+        root: root.to_path_buf(),
+        action: Action::Run,
+        access: None,
+        workspace_id: "test".into(),
+        conversation_id: "test".into(),
+    };
+    let Value::Object(arguments) = arguments else {
+        unreachable!("arguments are an object")
+    };
+    let tool = Tool {
+        name: name.to_owned(),
+        arguments,
+        answers: Map::new(),
+        options: Map::new(),
+    };
+
+    run(ctx, tool).await.unwrap().unwrap_content()
+}
+
+/// An empty selector reads as the model leaving it out, not as selecting
+/// nothing: a listing or search of nothing comes back empty, which reads as the
+/// workspace having no such files.
+#[tokio::test]
+async fn an_empty_selector_selects_the_whole_workspace() {
+    let tmp = tempdir().unwrap();
+    std::fs::write(tmp.path().join("a.txt"), "needle").unwrap();
+    std::fs::write(tmp.path().join("b.md"), "needle").unwrap();
+
+    assert_eq!(
+        read_tool(
+            tmp.path(),
+            "fs_list_files",
+            json!({ "prefixes": [], "extensions": [] })
+        )
+        .await,
+        read_tool(tmp.path(), "fs_list_files", json!({})).await,
+    );
+    assert_eq!(
+        read_tool(
+            tmp.path(),
+            "fs_grep_files",
+            json!({ "pattern": "needle", "paths": [] })
+        )
+        .await,
+        read_tool(tmp.path(), "fs_grep_files", json!({ "pattern": "needle" })).await,
+    );
+    assert_eq!(
+        read_tool(tmp.path(), "fs_grep_files", json!({ "pattern": "needle" })).await,
+        "a.txt (1 matches)\n1:needle\nb.md (1 matches)\n1:needle\n",
+    );
+}
+
 #[tokio::test]
 async fn a_valid_suppress_option_is_accepted() {
     let tmp = tempdir().unwrap();

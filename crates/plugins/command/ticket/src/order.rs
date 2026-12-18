@@ -67,6 +67,12 @@ impl<'v> ListOrder<'v> {
     }
 }
 
+/// Whether parsing `text` needs the board's vocabulary: only a label-key order
+/// does, so `board` and `filed` parse without reading the label configuration.
+pub(crate) fn needs_vocabulary(text: &str) -> bool {
+    ListOrder::parse(text, &Vocabulary::default()).is_none()
+}
+
 impl Sort<'_> {
     pub(crate) fn compare(&self, a: (TicketId, &Ticket), b: (TicketId, &Ticket)) -> Ordering {
         match self {

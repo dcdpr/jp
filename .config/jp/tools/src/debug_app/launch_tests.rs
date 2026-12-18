@@ -379,7 +379,7 @@ fn run_refuses_while_an_app_is_already_running() {
 #[test]
 fn preview_names_the_workspace_and_the_state_handling() {
     let fresh = format_preview(None, "Debug", true, false, None);
-    assert!(fresh.contains("tmp/debug-app/workspace (scratch, created if missing)"));
+    assert!(fresh.contains("tmp/debug-app/<slot>/workspace (scratch, created if missing)"));
     assert!(fresh.contains("State directory is emptied first"));
     assert!(!fresh.contains("MallocStackLogging"));
 
@@ -387,6 +387,28 @@ fn preview_names_the_workspace_and_the_state_handling() {
     assert!(kept.contains("JP_WORKSPACE=/repo"));
     assert!(kept.contains("just build-app Release"));
     assert!(kept.contains("State directory is kept"));
+}
+
+/// Every path a run writes is under its slot's directory, so the preview names
+/// them there.
+#[test]
+fn preview_names_the_slot_directory() {
+    let preview = format_preview(None, "Debug", true, false, None);
+
+    assert!(
+        !preview
+            .replace("tmp/debug-app/<slot>/", "")
+            .contains("tmp/debug-app/"),
+        "{preview}"
+    );
+    assert!(
+        preview.contains("--env JP_DEBUG_STATE_DIR=tmp/debug-app/<slot>/state"),
+        "{preview}"
+    );
+    assert!(
+        preview.contains("`<slot>` is this conversation's id"),
+        "{preview}"
+    );
 }
 
 /// Asking for allocation stacks costs 2x to 10x on every timing in the session,

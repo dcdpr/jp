@@ -89,6 +89,7 @@ summary = "Number of lines of context to include before and after the matching l
 
 [conversation.tools.fs_grep_files.parameters.paths]
 type = "array"
+default = []
 items.type = "string"
 summary = "Optional list of files or directories to search."
 description = """
@@ -97,6 +98,7 @@ If unspecified, all files in the project are searched.
 
 [conversation.tools.fs_grep_files.parameters.revision]
 type = "string"
+default = ""
 summary = "Search files tracked at this git revision (hash, branch, tag, or `HEAD~2`)."
 description = """
 Omit to search the working tree. Returns an error if revision reading is \

@@ -177,6 +177,51 @@ fn list_says_when_nothing_matches() {
     );
 }
 
+/// An empty filter reads as left out, listing what no filter lists.
+#[test]
+fn list_reads_empty_filters_as_left_out() {
+    let root = workspace();
+
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(
+            &root,
+            "list",
+            json!({ "under": "", "status": "", "query": "" })
+        )),
+        concat!(
+            "W-0000001  Reference  Glossary [domain=llm]\n",
+            "  W-0000002  Reference  Child\n",
+        )
+    );
+}
+
+/// An empty `parent`, `status`, `before`, or `after` reads as left out, so the
+/// edit changes only what it is given.
+#[test]
+fn edit_reads_empty_arguments_as_left_out() {
+    let root = workspace();
+
+    assert_eq!(
+        Outcome::unwrap_content(run_tool(
+            &root,
+            "edit",
+            json!({
+                "id": "W-0000002",
+                "summary": "Moved.",
+                "parent": "",
+                "status": "",
+                "before": "",
+                "after": "",
+            })
+        )),
+        Outcome::unwrap_content(run_tool(
+            &workspace(),
+            "edit",
+            json!({ "id": "W-0000002", "summary": "Moved." })
+        )),
+    );
+}
+
 /// `under` lists what sits below a page, indented from it, and names a page
 /// that isn't there rather than matching nothing.
 #[test]

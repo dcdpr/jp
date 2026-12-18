@@ -102,6 +102,7 @@ next. Nothing survives past the call.
 
 [conversation.tools.bash.parameters.envs]
 type = "array"
+default = []
 items = { type = "string" }
 summary = "Environment variables to expose inside the container."
 description = """
@@ -117,6 +118,7 @@ forwarded empty.
 
 [conversation.tools.bash.parameters.mounts]
 type = "array"
+default = []
 items = { type = "string" }
 summary = "Workspace-relative paths to mount read-only inside the container."
 description = """

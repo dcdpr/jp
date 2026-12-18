@@ -893,9 +893,9 @@ async fn command_tool_runs_its_plugin_with_the_call_on_stdin() {
             "tool": {
                 "action": "run",
                 "name": "create",
-                // The configured default is applied before the plugin sees the
-                // call, as it is for a local tool.
-                "arguments": {"title": "Fix it", "kind": "bug"},
+                // `kind` is optional, so it reaches the plugin omitted and the
+                // plugin applies its default, as a local tool does.
+                "arguments": {"title": "Fix it"},
                 "answers": {"confirm": true},
                 "options": {"mode": "strict"},
                 "conversation": "jp-c17000000000"

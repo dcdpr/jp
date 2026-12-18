@@ -25,3 +25,4 @@ parameters = "function_call"
 [conversation.tools.swift_format.parameters.check]
 summary = "Report formatting and lint violations instead of rewriting files. Defaults to `false`."
 type = "boolean"
+default = false

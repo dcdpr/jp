@@ -42,6 +42,7 @@ results_file_link = "off"
 
 [conversation.tools.wiki_list.parameters.under]
 type = "string"
+default = ""
 required = false
 summary = "Only the pages below this one: `W-0a1b2c3`."
 
@@ -53,16 +54,19 @@ summary = "Only pages at this status; `archived` lists the retired pages."
 
 [conversation.tools.wiki_list.parameters.query]
 type = "string"
+default = ""
 required = false
 summary = "Only pages whose title, summary, or text contains this text, ignoring case."
 
 [conversation.tools.wiki_list.parameters.full]
 type = "boolean"
 required = false
+default = false
 summary = "Add each page's one-sentence summary."
 
 [conversation.tools.wiki_list.parameters.labels]
 type = "array"
+default = []
 required = false
 summary = "Only pages carrying every one of these labels."
 description = """

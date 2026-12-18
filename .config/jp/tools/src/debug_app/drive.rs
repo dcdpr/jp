@@ -62,7 +62,7 @@ const MAX_BLOCK_LINES: usize = 200;
 #[allow(clippy::unused_async, reason = "awaited by the debug_app dispatcher")]
 pub(crate) async fn debug_app_drive(ctx: &Context, t: &Tool) -> ToolResult {
     let steps = steps::parse(&t.req::<Value>("steps")?)?;
-    let reads = Reads::parse(t.opt::<String>("reads")?.as_deref())?;
+    let reads = Reads::parse(t.opt_or_empty::<String>("reads")?.as_deref())?;
     let opts = tree::Options {
         identifier: t.opt("identifier")?,
         max_matches: t.opt("max_matches")?,
@@ -93,7 +93,7 @@ fn format_preview(steps: &[Step], opts: &tree::Options, reads: Reads) -> String 
 
     format!(
         "`debug_app_drive`\n\nWill run these steps against the app recorded in \
-         `tmp/debug-app/session.json`:\n\n{listing}\n\nEach step is a `jpdrive act` call, \
+         `tmp/debug-app/<slot>/session.json`:\n\n{listing}\n\nEach step is a `jpdrive act` call, \
          followed by a reading of the accessibility tree\nand of the console. {}\n\nChanges the \
          app's state. Stops at the first failing step.\n",
         scope(opts, reads)

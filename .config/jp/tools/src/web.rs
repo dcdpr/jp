@@ -13,7 +13,7 @@ pub async fn run(_: Context, t: Tool) -> ToolResult {
             web_fetch(
                 t.req("url")?,
                 t.opt("list_sections")?.unwrap_or(false),
-                t.opt("sections")?,
+                t.opt_or_empty("sections")?,
                 t.opt("headless")?.unwrap_or(false),
                 &t.options,
             )
