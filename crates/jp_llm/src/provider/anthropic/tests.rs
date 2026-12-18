@@ -34,7 +34,15 @@ mod request_extension_tests;
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
-const MAGIC_STRING: &str = "ANTHROPIC_MAGIC_STRING_TRIGGER_REDACTED_THINKING_46C9A13E193C177646C7398A98432ECCCE4C1253D5E2D82641AC0E52CC2876CB";
+// Anthropic's documented trigger for `redacted_thinking` blocks. The literal
+// is split so the full string never appears in this file. Otherwise, any
+// Anthropic-backed assistant that reads the file gets redacted thinking for
+// the rest of its turn.
+const MAGIC_STRING: &str = concat!(
+    "ANTHROPIC_MAGIC_STRING_",
+    "TRIGGER_REDACTED_THINKING_",
+    "46C9A13E193C177646C7398A98432ECCCE4C1253D5E2D82641AC0E52CC2876CB",
+);
 
 #[test(tokio::test)]
 async fn test_redacted_thinking() -> Result {
