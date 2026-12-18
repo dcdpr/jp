@@ -17,7 +17,7 @@ diffs.
 Files `.gitattributes` marks `linguist-generated` (test fixtures, lock \
 files) are omitted from the diff and named in a note, unless a path covers \
 only generated files: `crates/jp_llm` omits its fixtures, \
-`crates/jp_llm/tests/fixtures` shows them.
+`crates/jp_llm/tests/fixtures` shows them. Merge conflicts are always shown.
 
 If the diff exceeds 500 lines, it is truncated with a message suggesting \
 the use of the `pattern`, `start_line`, and `end_line` parameters.

@@ -17,7 +17,8 @@ overview but does NOT lift the per-file truncation cap.
 Files `.gitattributes` marks `linguist-generated` (test fixtures, lock \
 files) are folded into one `dir/ (generated, N files, M lines)` summary line \
 per directory holding only generated changes, and their diffs are omitted. \
-To diff them, pass that directory in `paths`.
+To diff them, pass that directory in `paths`. Merge conflicts are always \
+shown.
 """
 
 examples = """

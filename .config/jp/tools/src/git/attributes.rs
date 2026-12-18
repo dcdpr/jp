@@ -14,7 +14,8 @@ const GENERATED: &str = "linguist-generated";
 /// Return the paths among `paths` that `.gitattributes` marks
 /// `linguist-generated`.
 ///
-/// `paths` are relative to the repository root.
+/// `paths` are relative to the repository root, and an empty one is never
+/// generated.
 /// Attributes come from the `.gitattributes` files in the working tree, so a
 /// path from an older commit is classified by the rules as they are today.
 ///
@@ -26,6 +27,11 @@ pub(super) fn generated_paths<R: ProcessRunner>(
     runner: &R,
     env: &[(&str, &str)],
 ) -> Result<std::result::Result<HashSet<String>, String>> {
+    let paths: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|path| !path.is_empty())
+        .collect();
     if paths.is_empty() {
         return Ok(Ok(HashSet::new()));
     }

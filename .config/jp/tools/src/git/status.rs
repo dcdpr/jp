@@ -194,17 +194,43 @@ fn format_status(
     out
 }
 
-/// The line for generated files folded into one entry, naming their status when
-/// they all share one.
+/// The line for generated files folded into one entry: their status when they
+/// all share one, and otherwise how many are staged, unstaged, and untracked.
 fn summarize_generated(files: &[&StatusEntry]) -> String {
     let (label, mut notes) = generated_label(files);
-    if let Some(first) = files.first()
-        && files.iter().all(|e| e.code == first.code)
-    {
-        notes.push(describe(&first.code));
+    match files {
+        [first, rest @ ..] if rest.iter().all(|e| e.code == first.code) => {
+            notes.push(describe(&first.code));
+        }
+        _ => notes.extend(status_counts(files)),
     }
 
     format!("{label} ({})", notes.join(", "))
+}
+
+/// `N staged`, `N unstaged`, and `N untracked` for `files`, leaving out the
+/// counts that are zero.
+///
+/// An entry changed in both the index and the working tree counts as both
+/// staged and unstaged.
+fn status_counts(files: &[&StatusEntry]) -> Vec<String> {
+    let tracked = || files.iter().filter(|e| e.code != "??");
+    let changed_in = |column: usize| {
+        tracked()
+            .filter(|e| e.code.as_bytes().get(column).is_some_and(|c| *c != b' '))
+            .count()
+    };
+    let untracked = files.len() - tracked().count();
+
+    [
+        (changed_in(0), "staged"),
+        (changed_in(1), "unstaged"),
+        (untracked, "untracked"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, state)| format!("{count} {state}"))
+    .collect()
 }
 
 /// Decode a porcelain XY status code into a human-readable description.

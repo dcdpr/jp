@@ -105,6 +105,76 @@ fn split_two_files() {
 }
 
 #[test]
+fn combined_sections_and_unmerged_notes_are_sections_of_their_own() {
+    let diff = concat!(
+        "diff --cc src/lib.rs\n",
+        "@@@ -1,1 -1,1 +1,5 @@@\n",
+        "++<<<<<<< HEAD\n",
+        "diff --git a/fixtures/a.snap b/fixtures/a.snap\n",
+        "@@ -1 +1 @@\n",
+        "-1\n",
+        "+2\n",
+        "* Unmerged path src/main.rs",
+    );
+
+    let files = split_into_files(diff);
+
+    let sections: Vec<(&str, bool, usize)> = files
+        .iter()
+        .map(|file| (file.path.as_str(), file.foldable, file.line_count))
+        .collect();
+    assert_eq!(sections, [
+        ("src/lib.rs", false, 3),
+        ("fixtures/a.snap", true, 4),
+        ("src/main.rs", false, 1),
+    ]);
+}
+
+#[test]
+fn text_before_any_header_is_a_section_of_its_own() {
+    let files = split_into_files("stray\ndiff --git a/a.rs b/a.rs\n+x");
+
+    let sections: Vec<(&str, bool, &str)> = files
+        .iter()
+        .map(|file| (file.path.as_str(), file.foldable, file.text.as_str()))
+        .collect();
+    assert_eq!(sections, [
+        ("", false, "stray"),
+        ("a.rs", true, "diff --git a/a.rs b/a.rs\n+x"),
+    ]);
+}
+
+#[test]
+fn a_generated_file_in_conflict_is_not_folded() {
+    let diff = concat!(
+        "diff --cc fixtures/a.snap\n",
+        "@@@ -1,1 -1,1 +1,5 @@@\n",
+        "diff --git a/fixtures/b.snap b/fixtures/b.snap\n",
+        "@@ -1 +1 @@\n",
+        "-1\n",
+        "+2",
+    );
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(&["diff-files", "-p", "--"])
+        .returns_success(diff)
+        .expect("git")
+        .args(CHECK_ATTR)
+        .returns_success(concat!(
+            "fixtures/a.snap\0linguist-generated\0set\0",
+            "fixtures/b.snap\0linguist-generated\0set\0",
+        ));
+
+    let content = unstaged(&[], &runner);
+
+    let summary = content.split("\n\n").next().unwrap();
+    assert_eq!(summary, indoc::indoc! {"
+        Changed files:
+          fixtures/a.snap (2 lines)
+          fixtures/b.snap (generated, 4 lines)"});
+}
+
+#[test]
 fn split_empty_diff() {
     let files = split_into_files("");
     assert!(files.is_empty());

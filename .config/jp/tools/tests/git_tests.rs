@@ -1530,11 +1530,84 @@ async fn diff_commit_keeps_a_rename_out_of_a_hand_maintained_path() {
             "rename to fixtures/x.yml\n",
             "```\n",
             "\n",
-            "[Omitted generated files: fixtures/y.snap (generated, 7 lines). Pass a path \
-             covering only generated files to see their diff.]\n",
+            "[Omitted generated files: fixtures/y.snap (generated, 7 lines). Pass a path covering \
+             only generated files to see their diff.]\n",
             "\n",
         )
     );
+}
+
+/// Leave `src.rs` in a merge conflict and change the generated
+/// `fixtures/one.snap` in the working tree.
+fn conflict_beside_a_fixture(root: &Utf8Path) {
+    fs::write(
+        root.join(".gitattributes"),
+        "fixtures/** linguist-generated\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("fixtures")).unwrap();
+    fs::write(root.join("fixtures/one.snap"), "1\n").unwrap();
+    fs::write(root.join("src.rs"), "a\n").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-m", "base"]);
+
+    git(root, &["checkout", "-b", "other"]);
+    fs::write(root.join("src.rs"), "b\n").unwrap();
+    git(root, &["commit", "-am", "other"]);
+    git(root, &["checkout", "-"]);
+    fs::write(root.join("src.rs"), "c\n").unwrap();
+    git(root, &["commit", "-am", "ours"]);
+
+    // Exits non-zero on the conflict, which `git` would treat as a failure.
+    let merge = Command::new("git")
+        .args(["merge", "other"])
+        .current_dir(root)
+        .env("GIT_CONFIG_GLOBAL", "")
+        .env("GIT_CONFIG_SYSTEM", "")
+        .output()
+        .unwrap();
+    assert!(!merge.status.success(), "expected a merge conflict");
+
+    fs::write(root.join("fixtures/one.snap"), "2\n").unwrap();
+}
+
+#[tokio::test]
+async fn diff_shows_a_conflict_beside_a_folded_fixture() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    conflict_beside_a_fixture(&root);
+
+    let content = run_ok(ctx(&root), tool("git_diff", &json!({"status": "unstaged"}))).await;
+
+    let summary = content.split("\n\n").next().unwrap();
+    assert_eq!(summary, indoc::indoc! {"
+        Changed files:
+          src.rs (10 lines)
+          fixtures/one.snap (generated, 7 lines)"});
+    assert!(content.contains("diff --cc src.rs\n"), "{content}");
+}
+
+#[tokio::test]
+async fn staged_diff_shows_an_unmerged_path_beside_a_folded_fixture() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    conflict_beside_a_fixture(&root);
+    git(&root, &["add", "fixtures/one.snap"]);
+
+    let content = run_ok(ctx(&root), tool("git_diff", &json!({"status": "staged"}))).await;
+
+    let summary = content.split("\n\n").next().unwrap();
+    assert_eq!(summary, indoc::indoc! {"
+        Changed files:
+          fixtures/one.snap (generated, 7 lines)
+          src.rs (1 lines)"});
+    assert!(content.contains("* Unmerged path src.rs"), "{content}");
 }
 
 #[tokio::test]

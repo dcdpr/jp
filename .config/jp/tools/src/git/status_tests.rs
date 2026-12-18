@@ -97,13 +97,37 @@ fn folds_generated_entries_naming_a_shared_status() {
     .collect();
 
     // Tracked entries sort first, so the `gen/` fold sits where `gen/two.snap`
-    // is, and with mixed statuses it names none.
+    // is, and with mixed statuses it counts them.
     assert_eq!(format_status(entries, &generated, false), indoc::indoc! {"
         <git_status>
         - src/lib.rs (modified, unstaged)
         - fixtures/ (generated, 2 files, modified, unstaged)
-        - gen/ (generated, 2 files)
+        - gen/ (generated, 2 files, 1 staged, 1 untracked)
         - Cargo.lock (generated, untracked)
+        </git_status>"});
+}
+
+#[test]
+fn a_fold_with_mixed_statuses_counts_staged_and_unstaged() {
+    let entries = vec![
+        entry("M ", "fixtures/a.snap"),
+        entry(" M", "fixtures/b.snap"),
+        entry(" D", "fixtures/c.snap"),
+        entry("MM", "fixtures/d.snap"),
+    ];
+    let generated: HashSet<String> = [
+        "fixtures/a.snap",
+        "fixtures/b.snap",
+        "fixtures/c.snap",
+        "fixtures/d.snap",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+
+    assert_eq!(format_status(entries, &generated, false), indoc::indoc! {"
+        <git_status>
+        - fixtures/ (generated, 4 files, 2 staged, 3 unstaged)
         </git_status>"});
 }
 
@@ -255,7 +279,7 @@ fn a_rename_between_generated_paths_is_folded() {
 
     assert_eq!(content, indoc::indoc! {"
         <git_status>
-        - fixtures/ (generated, 2 files)
+        - fixtures/ (generated, 2 files, 2 staged)
         </git_status>"});
 }
 

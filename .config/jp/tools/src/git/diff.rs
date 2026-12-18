@@ -47,8 +47,35 @@ struct FileDiff {
     /// The path a renamed or copied file came from.
     source: Option<String>,
 
+    /// Whether the section may be folded when its file is generated.
+    ///
+    /// `false` for a combined (`diff --cc`) section, an `* Unmerged path` note,
+    /// and text before any header: in a working tree the first two are
+    /// conflicts, which need resolving whatever the file is.
+    foldable: bool,
+
     text: String,
     line_count: usize,
+}
+
+impl FileDiff {
+    fn new(path: String, source: Option<String>, foldable: bool) -> Self {
+        Self {
+            path,
+            source,
+            foldable,
+            text: String::new(),
+            line_count: 0,
+        }
+    }
+
+    fn push_line(&mut self, line: &str) {
+        if self.line_count > 0 {
+            self.text.push('\n');
+        }
+        self.text.push_str(line);
+        self.line_count += 1;
+    }
 }
 
 impl ChangedFile for FileDiff {
@@ -102,13 +129,10 @@ fn git_diff_impl<R: ProcessRunner>(
     }
 
     let files = split_into_files(diff);
-    let changed: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
-    let mut generated = match generated_paths(root, &attribute_paths(&files), runner, env)? {
+    let generated = match foldable_paths(root, &files, paths, runner, env)? {
         Ok(generated) => generated,
         Err(message) => return error(message),
     };
-    keep_renames_from_visible(&files, &mut generated);
-    unfold_requested(paths, &changed, &mut generated);
 
     Ok(format_diff(&files, &generated, MAX_LINES_PER_FILE).into())
 }
@@ -224,8 +248,7 @@ impl Omitted {
 /// Remove from `diff` the files `.gitattributes` marks generated, except the
 /// ones `requested` asks for (see [`unfold_requested`]).
 ///
-/// A diff without `diff --git` headers, such as a merge's combined diff, is
-/// returned whole.
+/// Combined (`diff --cc`) sections and `* Unmerged path` notes are always kept.
 ///
 /// Returns `Err` when invoking git fails, and `Ok(Err(message))` when the
 /// attribute lookup does.
@@ -237,13 +260,10 @@ pub(super) fn omit_generated<R: ProcessRunner>(
     env: &[(&str, &str)],
 ) -> Result<std::result::Result<Omitted, String>> {
     let files = split_into_files(diff);
-    let changed: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
-    let mut generated = match generated_paths(root, &attribute_paths(&files), runner, env)? {
+    let generated = match foldable_paths(root, &files, requested, runner, env)? {
         Ok(generated) => generated,
         Err(message) => return Ok(Err(message)),
     };
-    keep_renames_from_visible(&files, &mut generated);
-    unfold_requested(requested, &changed, &mut generated);
 
     if generated.is_empty() {
         return Ok(Ok(Omitted {
@@ -267,42 +287,74 @@ pub(super) fn omit_generated<R: ProcessRunner>(
     }))
 }
 
-/// Split a unified diff into per-file sections.
-fn split_into_files(diff: &str) -> Vec<FileDiff> {
-    let mut files = Vec::new();
-    let mut current_path = String::new();
-    let mut current_source = None;
-    let mut current_lines: Vec<&str> = Vec::new();
+/// The paths of `files` to fold: the ones `.gitattributes` marks generated,
+/// except renames out of visible paths, files `requested` asks for (see
+/// [`unfold_requested`]), and sections that are not foldable.
+///
+/// Returns `Err` when invoking git fails, and `Ok(Err(message))` when `git
+/// check-attr` does.
+fn foldable_paths<R: ProcessRunner>(
+    root: &Utf8Path,
+    files: &[FileDiff],
+    requested: &[impl AsRef<str>],
+    runner: &R,
+    env: &[(&str, &str)],
+) -> Result<std::result::Result<HashSet<String>, String>> {
+    let changed: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    let mut generated = match generated_paths(root, &attribute_paths(files), runner, env)? {
+        Ok(generated) => generated,
+        Err(message) => return Ok(Err(message)),
+    };
+    keep_renames_from_visible(files, &mut generated);
+    unfold_requested(requested, &changed, &mut generated);
 
-    for line in diff.lines() {
-        if line.starts_with("diff --git ") {
-            if !current_path.is_empty() {
-                let line_count = current_lines.len();
-                files.push(FileDiff {
-                    path: std::mem::take(&mut current_path),
-                    source: current_source.take(),
-                    text: current_lines.join("\n"),
-                    line_count,
-                });
-                current_lines.clear();
-            }
-            current_path = extract_path(line);
-            current_source = extract_source(line);
-        }
-        current_lines.push(line);
+    for file in files.iter().filter(|file| !file.foldable) {
+        generated.remove(&file.path);
     }
 
-    if !current_path.is_empty() {
-        let line_count = current_lines.len();
-        files.push(FileDiff {
-            path: current_path,
-            source: current_source,
-            text: current_lines.join("\n"),
-            line_count,
-        });
+    Ok(Ok(generated))
+}
+
+/// Split a unified diff into per-file sections.
+///
+/// A section starts at a `diff --git`, `diff --cc`, or `diff --combined`
+/// header, or at an `* Unmerged path` note.
+fn split_into_files(diff: &str) -> Vec<FileDiff> {
+    let mut files: Vec<FileDiff> = Vec::new();
+
+    for line in diff.lines() {
+        if let Some(file) = section_start(line) {
+            files.push(file);
+        } else if files.is_empty() {
+            // Text before any header names no file, so it is a section of its
+            // own rather than part of the first file's.
+            files.push(FileDiff::new(String::new(), None, false));
+        }
+
+        if let Some(file) = files.last_mut() {
+            file.push_line(line);
+        }
     }
 
     files
+}
+
+/// The section a line starts, or `None` when it continues the current one.
+fn section_start(line: &str) -> Option<FileDiff> {
+    if line.starts_with("diff --git ") {
+        return Some(FileDiff::new(
+            extract_path(line),
+            extract_source(line),
+            true,
+        ));
+    }
+
+    let path = line
+        .strip_prefix("diff --cc ")
+        .or_else(|| line.strip_prefix("diff --combined "))
+        .or_else(|| line.strip_prefix("* Unmerged path "))?;
+
+    Some(FileDiff::new(path.to_owned(), None, false))
 }
 
 /// Extract the `a/` side of a `diff --git a/old b/new` line, when it names a
