@@ -91,6 +91,10 @@ pub struct EditRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
 
+    /// Whether the draft comment asks a question; a question suggests nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<bool>,
+
     /// Target draft kind (`comment` or `reply`).
     /// If the comment no longer holds this draft kind, the edit is rejected.
     /// When `None`, edits whichever draft the comment currently holds.

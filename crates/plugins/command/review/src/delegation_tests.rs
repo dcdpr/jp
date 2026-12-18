@@ -85,6 +85,7 @@ fn note(body: &str, minute: u32) -> Reply {
         verdict: None,
         pass: None,
         change: None,
+        reference: None,
         proposed: None,
     }
 }

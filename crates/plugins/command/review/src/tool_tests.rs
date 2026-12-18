@@ -227,6 +227,57 @@ fn a_reply_says_where_it_made_its_change() {
     );
 }
 
+/// An answer changes nothing, so the lines it names are the passage it refers
+/// to, not a change.
+#[test]
+fn an_answer_refers_to_its_lines_without_a_change() {
+    let (root, id, _pass) = reviewed();
+
+    let outcome = run_call(
+        root.path(),
+        "reply",
+        json!({
+            "comment": format!("{id}#1"),
+            "verdict": "answered",
+            "body": "Here.",
+            "lines": "3",
+            "quote": "every interface"
+        }),
+    );
+
+    assert_eq!(
+        outcome,
+        success(&format!(
+            "Replied to {id}#1, answered; it refers to docs/a.md:3:21-3:36."
+        ))
+    );
+    let review = stored(root.path(), id);
+    let reply = &comment_of(&review, 1).replies[0];
+    assert_eq!(reply.change, None);
+    assert_eq!(
+        reply.reference,
+        Some(Anchor {
+            version: 1,
+            target: Target::Range("docs/a.md".to_owned(), "3:21-3:36".parse().unwrap()),
+        })
+    );
+
+    let shown = run_call(
+        root.path(),
+        "show",
+        json!({ "review": id.to_string(), "comment": format!("{id}#1") }),
+    );
+    // The reply's heading carries the time it was written, from the clock, so
+    // only the quoted reference under it is matched.
+    let Outcome::Success { content } = shown else {
+        panic!("{shown:?}");
+    };
+    assert!(
+        content.contains("\nHere.\n\nRefers to docs/a.md:3:21-3:36:\n\n> every interface\n"),
+        "{content}"
+    );
+}
+
 #[test]
 fn a_change_is_placed_by_its_lines() {
     let (root, id, _pass) = reviewed();
@@ -235,7 +286,10 @@ fn a_change_is_placed_by_its_lines() {
 
     assert_eq!(
         reply(json!({ "comment": comment, "verdict": "accept", "body": "x", "quote": "By" })),
-        error("`path` and `quote` say where the change is along with `lines`; give `lines` too.")
+        error(
+            "`path` and `quote` say where the change or the passage referred to is along with \
+             `lines`; give `lines` too."
+        )
     );
     assert_eq!(
         reply(

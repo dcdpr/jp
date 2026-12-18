@@ -65,21 +65,7 @@ impl Writer<'_> {
             args.body.as_deref().unwrap_or(APPLIED),
             self.options.max_chars,
         )?;
-        let mut named: Vec<CommentRef> = vec![];
-        for comment in &args.comments {
-            let comment: CommentRef = comment.parse()?;
-            if !named.contains(&comment) {
-                named.push(comment);
-            }
-        }
-        let Some(id) = named.first().map(|comment| comment.review) else {
-            return Err("`comments` must list at least one suggestion to apply.".to_owned());
-        };
-        if let Some(other) = named.iter().find(|comment| comment.review != id) {
-            return Err(format!(
-                "{other} is not in {id}; apply one review's suggestions at a time."
-            ));
-        }
+        let (id, named) = named(&args.comments)?;
         let at = now();
 
         let outcomes = self.store.update(id, |review, blobs| {
@@ -95,6 +81,7 @@ impl Writer<'_> {
                 verdict: Some(Verdict::Accept),
                 pass: None,
                 change: None,
+                reference: None,
                 proposed: None,
             };
 
@@ -120,6 +107,28 @@ impl Writer<'_> {
 
         Err(text)
     }
+}
+
+/// The suggestions `comments` names, each once in the order first named, and
+/// the review they are all in.
+fn named(comments: &[String]) -> Result<(ReviewId, Vec<CommentRef>), String> {
+    let mut named: Vec<CommentRef> = vec![];
+    for comment in comments {
+        let comment: CommentRef = comment.parse()?;
+        if !named.contains(&comment) {
+            named.push(comment);
+        }
+    }
+    let Some(id) = named.first().map(|comment| comment.review) else {
+        return Err("`comments` must list at least one suggestion to apply.".to_owned());
+    };
+    if let Some(other) = named.iter().find(|comment| comment.review != id) {
+        return Err(format!(
+            "{other} is not in {id}; apply one review's suggestions at a time."
+        ));
+    }
+
+    Ok((id, named))
 }
 
 /// The suggestions of one `review_apply` call, spliced into their files' text

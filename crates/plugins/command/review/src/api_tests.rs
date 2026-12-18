@@ -1071,6 +1071,7 @@ fn a_reply_carries_where_its_change_was_made() {
                         version: 2,
                         target: Target::Range("docs/a.md".to_owned(), "5:5-5:11".parse().unwrap()),
                     }),
+                    reference: None,
                     proposed: None,
                 })
                 .map_err(|refusal| refusal.message(id))

@@ -242,10 +242,10 @@ pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
         out.push_str(&format!("\n{}\n", view.body));
     }
     for sent in &view.replies {
-        out.push_str(&reply(sent, ""));
+        out.push_str(&reply(sent, "", shown));
     }
     if let Some(draft) = &view.draft_reply {
-        out.push_str(&reply(draft, "Draft reply from "));
+        out.push_str(&reply(draft, "Draft reply from ", shown));
     }
     if let Some(at) = view.resolved_at {
         out.push_str(&format!("\nResolved {}.\n", time(at)));
@@ -316,8 +316,9 @@ fn changed(excerpt: &str, replacement: &str) -> String {
 }
 
 /// A reply under a comment, its heading opening with `lead`; a delegated
-/// review's names the run that proposed it.
-fn reply(reply: &ReplyView, lead: &str) -> String {
+/// review's names the run that proposed it, and one that refers to a passage
+/// quotes it, placed in version `shown`.
+fn reply(reply: &ReplyView, lead: &str, shown: u32) -> String {
     let verdict = reply
         .verdict
         .map_or_else(String::new, |verdict| format!(", {verdict}"));
@@ -328,8 +329,13 @@ fn reply(reply: &ReplyView, lead: &str) -> String {
             format!(", from delegated review {}", proposal.delegation)
         });
 
+    let reference = reply.reference.as_ref().map_or_else(String::new, |site| {
+        let text = site.excerpt.as_deref().map_or_else(String::new, quote);
+        format!("\nRefers to {}:\n\n{text}", place(&site.anchor, shown))
+    });
+
     format!(
-        "\n### {lead}{}{verdict}{proposed}, {}\n\n{}\n",
+        "\n### {lead}{}{verdict}{proposed}, {}\n\n{}\n{reference}",
         reply.author,
         time(reply.created_at),
         reply.body

@@ -242,8 +242,8 @@ struct ReplyArguments {
 
     body: String,
 
-    /// Tracked file containing the change; defaults to the comment's file when
-    /// omitted.
+    /// Tracked file containing the change, or the passage referred to; defaults
+    /// to the comment's file when omitted.
     #[serde(default)]
     path: Option<String>,
 
@@ -252,6 +252,29 @@ struct ReplyArguments {
 
     #[serde(default)]
     quote: Option<String>,
+}
+
+/// Where a reply points, as `review_reply` names it: nothing without `lines`.
+///
+/// The path defaults to the comment's file, which the review names, so it is
+/// left unset here, to be read once the review is.
+fn reply_place(
+    lines: Option<&str>,
+    path: Option<String>,
+    quote: Option<String>,
+) -> Result<Option<Place>, String> {
+    match lines {
+        Some(lines) => Ok(Some(Place {
+            path,
+            lines: Some(whole_lines(lines)?),
+            quote,
+        })),
+        None if path.is_some() || quote.is_some() => Err("`path` and `quote` say where the \
+                                                          change or the passage referred to is \
+                                                          along with `lines`; give `lines` too."
+            .to_owned()),
+        None => Ok(None),
+    }
 }
 
 /// What `review_start` takes.
@@ -349,36 +372,29 @@ impl Writer<'_> {
     /// Record the assistant's reply to a comment.
     ///
     /// When `lines` is provided, snapshots the working tree as a new version if
-    /// it differs from the latest version and anchors the reply's change to
-    /// those lines.
+    /// it differs from the latest version and anchors the reply to those lines:
+    /// as the change it made, or, with a verdict that makes no change, as the
+    /// passage it refers to.
     fn reply(&self, args: ReplyArguments) -> Result<String, String> {
         let comment: CommentRef = args.comment.parse()?;
         let body = bounded(&args.body, self.options.max_chars)?;
-        // The path defaults to the comment's file, which the review names, so
-        // the place is read once the review is.
-        let place = match args.lines.as_deref() {
-            Some(lines) => Some(Place {
-                path: args.path,
-                lines: Some(whole_lines(lines)?),
-                quote: args.quote,
-            }),
-            None if args.path.is_some() || args.quote.is_some() => {
-                return Err(
-                    "`path` and `quote` say where the change is along with `lines`; give `lines` \
-                     too."
-                        .to_owned(),
-                );
-            }
-            None => None,
-        };
+        let place = reply_place(args.lines.as_deref(), args.path, args.quote)?;
+        // A reply without a verdict, to a comment the assistant opened, may
+        // well have changed the files for it.
+        let refers = args.verdict.is_some_and(|verdict| !verdict.changes());
         let at = now();
 
         let id = comment.review;
-        let change = self.store.update(id, |review, blobs| {
+        let anchor = self.store.update(id, |review, blobs| {
             admit(review, id, self.conversation)?;
-            let change = place
-                .map(|place| self.change_at(review, blobs, comment, place, at))
+            let anchor = place
+                .map(|place| self.place_at(review, blobs, comment, place, at))
                 .transpose()?;
+            let (change, reference) = if refers {
+                (None, anchor.clone())
+            } else {
+                (anchor.clone(), None)
+            };
             let reply = Reply {
                 role: Role::Assistant,
                 author: self.options.assistant.clone(),
@@ -386,30 +402,36 @@ impl Writer<'_> {
                 body,
                 verdict: args.verdict,
                 pass: None,
-                change: change.clone(),
+                change,
+                reference,
                 proposed: None,
             };
             review
                 .answer(comment.number, reply)
                 .map_err(|refusal| refusal.message(id))?;
 
-            Ok::<_, String>(change)
+            Ok::<_, String>(anchor)
         })?;
 
         let verdict = args
             .verdict
             .map_or_else(String::new, |verdict| format!(", {verdict}"));
-        let change = change.map_or_else(String::new, |anchor| {
-            format!("; the change is at {}", render::written(&anchor))
+        let at = anchor.map_or_else(String::new, |anchor| {
+            let what = if refers {
+                "it refers to"
+            } else {
+                "the change is at"
+            };
+            format!("; {what} {}", render::written(&anchor))
         });
-        Ok(format!("Replied to {comment}{verdict}{change}."))
+        Ok(format!("Replied to {comment}{verdict}{at}."))
     }
 
     /// Snapshot the working tree (if modified) and resolve `place` to an
-    /// [`Anchor`] for the change made by a reply to `comment`.
+    /// [`Anchor`] for the passage a reply to `comment` points at.
     ///
     /// Defaults `place.path` to `comment`'s file when omitted.
-    fn change_at(
+    fn place_at(
         &self,
         review: &mut Review,
         blobs: &Blobs,
@@ -425,8 +447,7 @@ impl Writer<'_> {
                 Target::File(path) | Target::Range(path, _) => Some(path.clone()),
                 Target::Review => {
                     return Err(format!(
-                        "{comment} is on the review as a whole; name the file the change is in \
-                         with `path`."
+                        "{comment} is on the review as a whole; name the file with `path`."
                     ));
                 }
             };

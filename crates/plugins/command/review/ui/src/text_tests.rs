@@ -109,6 +109,15 @@ fn a_change_in_another_file_says_where() {
 }
 
 #[test]
+fn a_passage_a_reply_refers_to_says_where() {
+    assert_eq!(
+        refers_to("docs/b.md", Some("3:2-5:4")),
+        "Refers to docs/b.md, lines 3-5"
+    );
+    assert_eq!(refers_to("docs/b.md", None), "Refers to docs/b.md");
+}
+
+#[test]
 fn the_conversation_a_review_is_bound_to_is_named() {
     assert_eq!(
         conversation("jp-c17629384710"),

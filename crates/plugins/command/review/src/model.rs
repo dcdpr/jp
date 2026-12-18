@@ -23,6 +23,9 @@ use crate::{
 };
 
 /// Current `review.json` schema version.
+///
+/// Not raised for format changes while `jp-review` is in beta: older builds
+/// aren't expected to read what a newer one wrote (see the crate docs).
 pub const FORMAT: u32 = 1;
 
 /// Label assigned to the base version when a review is started with a `base`
@@ -165,6 +168,11 @@ pub struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<Anchor>,
 
+    /// Anchor in the version recorded when the assistant replied, pointing to a
+    /// passage the reply refers to without changing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<Anchor>,
+
     /// For a reply a delegated review proposed, the proposal it was and how the
     /// reviewer answered it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -186,10 +194,24 @@ pub struct Edit {
     pub anchor: Option<Anchor>,
     pub suggestion: Option<String>,
     pub body: Option<String>,
+    pub question: Option<bool>,
 
     /// Expected draft target (`Comment` or `Reply`).
     /// When `None`, edits whichever draft the comment currently holds.
     pub expects: Option<Draft>,
+}
+
+impl Edit {
+    /// Whether the edit names nothing to change.
+    fn is_empty(&self) -> bool {
+        self.body.is_none() && !self.changes_more_than_body()
+    }
+
+    /// Whether the edit changes more than the body, which only a draft comment
+    /// has to change: its anchor, its suggestion, or whether it is a question.
+    fn changes_more_than_body(&self) -> bool {
+        self.anchor.is_some() || self.suggestion.is_some() || self.question.is_some()
+    }
 }
 
 /// What a reply did to the comment's draft reply.
@@ -567,6 +589,7 @@ impl Review {
             verdict: None,
             pass: None,
             change: None,
+            reference: None,
             proposed: None,
         });
 
@@ -608,7 +631,7 @@ impl Review {
     /// Refused when the comment no longer holds the draft `edit` expects.
     pub fn edit(&mut self, number: u32, edit: Edit) -> Result<Draft, Refusal> {
         self.writable()?;
-        if edit.anchor.is_none() && edit.suggestion.is_none() && edit.body.is_none() {
+        if edit.is_empty() {
             return Err(Refusal::NothingToChange);
         }
 
@@ -629,7 +652,7 @@ impl Review {
             .draft_reply
             .as_mut()
             .ok_or(Refusal::Comment(number, Why::Sent))?;
-        if edit.anchor.is_some() || edit.suggestion.is_some() {
+        if edit.changes_more_than_body() {
             return Err(Refusal::Comment(number, Why::ReplyAnchor));
         }
         let body = edit.body.unwrap_or_default();
@@ -885,7 +908,7 @@ impl Content {
             anchor: edit.anchor.unwrap_or_else(|| self.anchor.clone()),
             body: edit.body.unwrap_or_else(|| self.body.clone()),
             suggestion: edit.suggestion.or_else(|| self.suggestion.clone()),
-            question: self.question,
+            question: edit.question.unwrap_or(self.question),
         }
     }
 }

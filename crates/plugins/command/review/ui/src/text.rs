@@ -185,6 +185,18 @@ pub fn changed(replaced: &Replaced) -> String {
 /// `range` uses anchor range syntax (`"3"`, `"3-5"`, or `"3:21-5:4"`).
 #[must_use]
 pub fn change_at(path: &str, range: Option<&str>) -> String {
+    format!("Changed in {}", passage(path, range))
+}
+
+/// Format the label of the passage a reply refers to: `"Refers to docs/b.md,
+/// line 3"`, or `"Refers to docs/b.md"` when `range` is `None`.
+#[must_use]
+pub fn refers_to(path: &str, range: Option<&str>) -> String {
+    format!("Refers to {}", passage(path, range))
+}
+
+/// `path` and the lines `range` covers: `docs/b.md, lines 3-5`.
+fn passage(path: &str, range: Option<&str>) -> String {
     let line = |end: &str| end.split(':').next().unwrap_or(end).to_owned();
     let lines = range.map(|range| match range.split_once('-') {
         Some((first, last)) if line(first) != line(last) => {
@@ -194,7 +206,7 @@ pub fn change_at(path: &str, range: Option<&str>) -> String {
         None => format!(", line {}", line(range)),
     });
 
-    format!("Changed in {path}{}", lines.unwrap_or_default())
+    format!("{path}{}", lines.unwrap_or_default())
 }
 
 /// Format the header badge naming the conversation a review's passes run in.

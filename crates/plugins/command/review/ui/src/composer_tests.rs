@@ -44,6 +44,7 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
             verdict: None,
             pass: None,
             change: None,
+            reference: None,
             proposal: None,
         }),
         resolved_at: None,
@@ -128,7 +129,8 @@ fn comments_on_the_review_and_a_file_carry_no_suggestion() {
     );
 }
 
-/// A question draft never exposes an excerpt or sends a stray `replacement`.
+/// A question suggests nothing: a replacement left in the draft from before it
+/// was made one isn't sent.
 #[test]
 fn a_question_on_a_range_suggests_nothing() {
     let draft = Draft {
@@ -137,7 +139,6 @@ fn a_question_on_a_range_suggests_nothing() {
         ..Draft::question(range())
     };
 
-    assert_eq!(draft.kind.excerpt(), None);
     assert_eq!(call("R-1h4k2m9", &draft), Call {
         method: Method::Post,
         url: "/api/reviews/R-1h4k2m9/comments".to_owned(),
@@ -148,14 +149,44 @@ fn a_question_on_a_range_suggests_nothing() {
     });
 }
 
+/// An edit starts from what the comment is, and says whether it is a question
+/// either way, which is how one is made a comment again.
 #[test]
-fn an_edit_of_a_question_cannot_suggest() {
+fn an_edit_keeps_or_changes_whether_it_is_a_question() {
     let question = Comment {
         question: true,
         ..comment(Some("4"), None, None)
     };
+    let asked = Draft::edit(&question).unwrap();
+    let unasked = Draft {
+        question: false,
+        ..asked.clone()
+    };
 
-    assert_eq!(Draft::edit(&question).unwrap().kind.excerpt(), None);
+    assert!(asked.question);
+    assert_eq!(
+        call("R-1h4k2m9", &asked).body.as_deref(),
+        Some(r#"{"body":"Name it.","question":true,"draft":"comment"}"#)
+    );
+    assert_eq!(
+        call("R-1h4k2m9", &unasked).body.as_deref(),
+        Some(r#"{"body":"Name it.","question":false,"draft":"comment"}"#)
+    );
+}
+
+/// The composer offers to make a comment a question, or an edit of one, while
+/// it suggests no change: a question suggests nothing.
+#[test]
+fn only_a_comment_suggesting_nothing_can_be_a_question() {
+    assert!(Draft::comment(range()).can_ask());
+    assert!(Draft::edit(&comment(None, None, None)).unwrap().can_ask());
+    assert!(!Draft::suggestion(range()).can_ask());
+    assert!(
+        !Draft::edit(&comment(Some("4"), Some("is bold"), None))
+            .unwrap()
+            .can_ask()
+    );
+    assert!(!Draft::reply(&comment(None, None, None)).unwrap().can_ask());
 }
 
 #[test]
@@ -169,7 +200,10 @@ fn an_edit_patches_the_draft_comment() {
     assert_eq!(call("R-1h4k2m9", &draft), Call {
         method: Method::Patch,
         url: "/api/reviews/R-1h4k2m9/comments/3".to_owned(),
-        body: Some(r#"{"body":"Name it.","suggestion":"is bold","draft":"comment"}"#.to_owned()),
+        body: Some(
+            r#"{"body":"Name it.","suggestion":"is bold","question":false,"draft":"comment"}"#
+                .to_owned()
+        ),
     });
 }
 
@@ -265,7 +299,7 @@ fn a_draft_round_trips_through_storage() {
     let stored = encode(&question);
     assert_eq!(
         stored,
-        r#"{"kind":{"comment":{"on":"review","question":true}},"body":"Why?"}"#
+        r#"{"kind":{"comment":{"on":"review"}},"body":"Why?","question":true}"#
     );
     assert_eq!(decode(&stored), Some(question));
     assert_eq!(key("R-1h4k2m9"), "jp-review:composer:R-1h4k2m9");
@@ -367,16 +401,20 @@ fn only_a_draft_something_was_written_in_is_kept() {
 #[test]
 fn the_composer_says_what_it_writes() {
     assert_eq!(
-        Draft::comment(range()).kind.title(),
+        Draft::comment(range()).title(),
         "Comment on a passage of docs/a.md, version 2"
     );
     assert_eq!(
-        Draft::question(range()).kind.title(),
+        Draft::question(range()).title(),
         "Ask about a passage of docs/a.md, version 2"
+    );
+    assert_eq!(
+        Draft::question(Target::Review).title(),
+        "Ask about the review"
     );
     assert_eq!(Kind::Reply { number: 3 }.title(), "Reply to #3");
     assert_eq!(Kind::Pass.save(), "Send");
-    assert!(Draft::comment(range()).kind.can_unsuggest());
+    assert!(Kind::Comment { on: range() }.can_unsuggest());
     assert!(
         !Kind::Edit {
             number: 3,

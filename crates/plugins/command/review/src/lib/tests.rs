@@ -781,6 +781,16 @@ fn a_question_is_asked_about_a_range() {
         shown.contains(&format!("## {id}#1 (draft question)\n")),
         "{shown}"
     );
+
+    let edited = run_args(root.path(), &[
+        "edit",
+        &format!("{id}#1"),
+        "--question",
+        "false",
+    ]);
+    assert_eq!(edited.text, format!("Edited {id}#1.\n"));
+    let shown = run_args(root.path(), &["show", &id]).text;
+    assert!(shown.contains(&format!("## {id}#1 (draft)\n")), "{shown}");
 }
 
 #[test]

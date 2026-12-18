@@ -561,6 +561,7 @@ pub(crate) fn edit(
             anchor,
             suggestion: request.suggestion,
             body: request.body.map(|body| body.trim().to_owned()),
+            question: request.question,
             expects: request.draft,
         };
         review

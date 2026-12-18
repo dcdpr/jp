@@ -30,7 +30,7 @@
 
 use std::ops::RangeInclusive;
 
-use jp_review_api::{Approval, ChangeSite, Comment, Heading, ReadUntil, Status};
+use jp_review_api::{Approval, Comment, Heading, ReadUntil, ReplySite, Status};
 
 use crate::{
     actions,
@@ -140,7 +140,7 @@ pub fn reply_change<'a>(comment: &'a Comment, file: &str) -> Option<([usize; 2],
 /// the comment card can render a cross-file link; returns `None` when `change`
 /// has no path or targets the same file as `comment`.
 #[must_use]
-pub fn changed_elsewhere<'a>(comment: &Comment, change: &'a ChangeSite) -> Option<&'a str> {
+pub fn changed_elsewhere<'a>(comment: &Comment, change: &'a ReplySite) -> Option<&'a str> {
     let path = change.anchor.path.as_deref()?;
 
     (comment.anchor.path.as_deref() != Some(path)).then_some(path)
@@ -342,7 +342,6 @@ pub fn inline(
                     bytes,
                     ..
                 },
-            ..
         }) => (path == file && *version == shown).then_some(Inline::Composer(*bytes)),
         Some(Kind::Edit { number, .. }) => passage_of(*number).map(Inline::Composer),
         Some(Kind::Reply { number } | Kind::Answer { number, .. }) => thread(*number, true),

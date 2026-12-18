@@ -216,8 +216,7 @@ impl Compose {
         // The file marks the range from here on, and the browser's selection
         // of it would only be drawn over that.
         if matches!(draft.kind, Kind::Comment {
-            on: Target::Range { .. },
-            ..
+            on: Target::Range { .. }
         }) {
             capture::clear();
         }
@@ -305,7 +304,6 @@ fn marked(draft: RwSignal<Option<Draft>>) -> Option<Marked> {
                     bytes,
                     ..
                 },
-            ..
         } => Some((path.clone(), *version, *bytes)),
         Kind::Comment { .. }
         | Kind::Edit { .. }
@@ -530,17 +528,17 @@ pub(crate) fn at(compose: Compose, site: Memo<Option<Site>>, here: Site) -> impl
 /// over it says so.
 fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
     let in_file = site == Site::File;
-    let title = kind.title();
-    let suggest = kind
-        .excerpt()
-        .map(|excerpt| suggestion(compose, excerpt.to_owned(), kind.can_unsuggest()));
+    let asking = asking(compose);
+    let title = title(compose);
+    let suggest = suggest(compose, kind, asking);
+    let ask = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. }).then(|| question(compose));
     let discard = move || widget::action(Tone::Quiet, "Discard", move || compose.close());
     let head = (!in_file).then(|| {
         header()
             .class("flex items-start justify-between gap-2")
             .child((
                 h2().class("min-w-0 pt-1.5 text-sm font-semibold wrap-anywhere")
-                    .child(title.clone()),
+                    .child(move || title.get()),
                 discard(),
             ))
     });
@@ -556,11 +554,12 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
         .node_ref(compose.form)
         .class(class)
         .attr("role", if in_file { "group" } else { "dialog" })
-        .attr("aria-label", title)
+        .attr("aria-label", move || title.get())
         .child((
             head,
+            ask,
             suggest,
-            body(compose, kind),
+            body(compose, kind, asking),
             matches!(
                 kind,
                 Kind::Answer { endorse: false, .. } | Kind::Settle { endorse: false, .. }
@@ -593,10 +592,40 @@ fn save_on_enter(compose: Compose, event: &KeyboardEvent) {
     }
 }
 
-/// The field the draft's body is written in.
-fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
+/// The open draft's heading, which changes as it is made a question or a
+/// comment again.
+fn title(compose: Compose) -> Memo<String> {
+    Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().map(Draft::title))
+            .unwrap_or_default()
+    })
+}
+
+/// The suggestion a draft of `kind` can make, offered while it isn't a
+/// question, which suggests nothing; `None` for a draft on no range.
+fn suggest(compose: Compose, kind: &Kind, asking: Memo<bool>) -> Option<impl RenderHtml + use<>> {
+    let removable = kind.can_unsuggest();
+    let excerpt = kind.excerpt()?.to_owned();
+
+    Some(move || (!asking.get()).then(|| suggestion(compose, excerpt.clone(), removable)))
+}
+
+/// Whether the open draft asks a question.
+fn asking(compose: Compose) -> Memo<bool> {
+    Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().is_some_and(|draft| draft.question))
+    })
+}
+
+/// The field the draft's body is written in, which says it is a question while
+/// `asking`.
+fn body(compose: Compose, kind: &Kind, asking: Memo<bool>) -> impl RenderHtml + use<> {
+    let commenting = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. });
     let hint = match kind {
-        Kind::Comment { question: true, .. } => "Question, in Markdown",
         Kind::Comment { .. } | Kind::Edit { .. } => "Comment, in Markdown",
         Kind::Reply { .. } => "Reply, in Markdown",
         Kind::Answer { endorse: true, .. } => {
@@ -620,6 +649,13 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
     let rows = match kind {
         Kind::Answer { .. } | Kind::Settle { .. } | Kind::Delegate { .. } => "4",
         Kind::Comment { .. } | Kind::Edit { .. } | Kind::Reply { .. } | Kind::Pass => "10",
+    };
+
+    let hint = move || {
+        if commenting && asking.get() {
+            return "Question, in Markdown";
+        }
+        hint
     };
 
     label().class(widget::FIELD).child((
@@ -646,6 +682,40 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
                 });
             }),
     ))
+}
+
+/// Whether a comment asks the assistant a question, which it answers without
+/// changing the files; offered while the draft suggests no change.
+fn question(compose: Compose) -> impl RenderHtml {
+    let offered = Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().is_some_and(Draft::can_ask))
+    });
+
+    move || {
+        offered.get().then(|| {
+            label().class("flex items-center gap-2 text-sm").child((
+                input()
+                    .attr("type", "checkbox")
+                    .prop("checked", move || {
+                        compose
+                            .draft
+                            .with(|draft| draft.as_ref().is_some_and(|draft| draft.question))
+                    })
+                    .prop("disabled", move || compose.saving.get())
+                    .on(ev::change, move |event| {
+                        let checked = event_target_checked(&event);
+                        compose.draft.update(|draft| {
+                            if let Some(draft) = draft {
+                                draft.question = checked;
+                            }
+                        });
+                    }),
+                span().child("Ask a question, which the assistant answers without changes"),
+            ))
+        })
+    }
 }
 
 /// Whether a dismissal is shown to the assistant all the same: the next pass

@@ -1,6 +1,14 @@
 //! `jp-review`: review workspace files with the assistant using range-anchored
 //! comments and suggestions.
 //!
+//! `jp-review` is in beta, and promises no compatibility between builds:
+//! `review.json`, the HTTP API, and the files `jp review init` and `jp review
+//! tools init` write change as the plugin does.
+//! A review a newer build wrote may not open in an older one, and a workspace
+//! re-runs both `init` commands after an upgrade to pick up the current
+//! instructions and tool definitions.
+//! [`model::FORMAT`] stays at `1` until that changes.
+//!
 //! Provides `jp review` and its subcommands, plus the `review_reply`,
 //! `review_comment`, `review_start`, `review_propose`, `review_show`, and
 //! `review_diff` tools.
@@ -270,6 +278,11 @@ enum Command {
         /// The text the suggestion replaces its range with.
         #[arg(long, value_name = "TEXT")]
         replace: Option<String>,
+
+        /// Make the draft comment a question (`true`), or a comment again
+        /// (`false`).
+        #[arg(long, value_name = "BOOL")]
+        question: Option<bool>,
 
         /// The new body, in Markdown.
         body: Option<String>,
@@ -899,8 +912,9 @@ fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result
             comment,
             at,
             replace,
+            question,
             body,
-        } => comments::edit(ctx, comment, at.as_deref(), replace, body),
+        } => comments::edit(ctx, comment, at.as_deref(), replace, question, body),
         Command::Withdraw { comment } => comments::withdraw(ctx, comment),
         Command::Endorse(answer) => answer.run(ctx, Answer::Endorse),
         Command::Dismiss { answer, share } => answer.run(ctx, Answer::Dismiss { share }),

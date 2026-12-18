@@ -142,12 +142,14 @@ pub(crate) fn reply(ctx: &Context<'_>, comment: CommentRef, body: &str) -> Resul
     .into())
 }
 
-/// Change the draft comment `comment`, or the draft reply on it.
+/// Change the draft comment `comment`, or the draft reply on it; `question`
+/// makes the draft comment a question, or a comment again.
 pub(crate) fn edit(
     ctx: &Context<'_>,
     comment: CommentRef,
     at: Option<&str>,
     replace: Option<String>,
+    question: Option<bool>,
     body: Option<String>,
 ) -> Result<Output, String> {
     let written = now();
@@ -163,6 +165,7 @@ pub(crate) fn edit(
             anchor,
             suggestion: replace,
             body: body.map(|body| body.trim().to_owned()),
+            question,
             expects: None,
         };
         review

@@ -1,4 +1,4 @@
-use jp_review_api::{AnchorView, ChangeSite, Placed, Replaced, Reply, Role};
+use jp_review_api::{AnchorView, Placed, Replaced, Reply, ReplySite, Role};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -227,7 +227,7 @@ fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
         body_html: String::new(),
         verdict: None,
         pass: Some(1),
-        change: Some(ChangeSite {
+        change: Some(ReplySite {
             anchor: AnchorView {
                 version: 2,
                 path: Some("a.md".to_owned()),
@@ -243,6 +243,7 @@ fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
             },
             excerpt: Some("word".to_owned()),
         }),
+        reference: None,
         proposal: None,
     });
 
@@ -330,7 +331,6 @@ fn range(path: &str, version: u32) -> Kind {
             bytes: [30, 40],
             excerpt: "selected".to_owned(),
         },
-        question: false,
     }
 }
 
@@ -550,16 +550,12 @@ fn the_composer_sits_in_the_file_when_it_writes_about_a_passage_shown() {
 
 #[test]
 fn a_wide_screen_opens_the_composer_under_the_button_that_asked_for_it() {
-    let on_review = Kind::Comment {
-        on: Target::Review,
-        question: false,
-    };
+    let on_review = Kind::Comment { on: Target::Review };
     let on_file = Kind::Comment {
         on: Target::File {
             path: "a.md".to_owned(),
             version: 2,
         },
-        question: false,
     };
     // On a comment with no passage in the file shown.
     let edit = Kind::Edit {
@@ -584,14 +580,7 @@ fn a_narrow_screen_keeps_the_composer_in_a_sheet() {
     assert_eq!(site(&Kind::Pass, false, false), Site::Sheet);
     assert_eq!(site(&range("a.md", 2), false, false), Site::Sheet);
     assert_eq!(
-        site(
-            &Kind::Comment {
-                on: Target::Review,
-                question: false,
-            },
-            false,
-            false
-        ),
+        site(&Kind::Comment { on: Target::Review }, false, false),
         Site::Sheet
     );
 }

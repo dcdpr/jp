@@ -13,6 +13,7 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
         verdict: None,
         pass: None,
         change: None,
+        reference: None,
         proposal: None,
     };
 

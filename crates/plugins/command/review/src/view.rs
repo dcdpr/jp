@@ -355,9 +355,14 @@ fn read_line(
     })
 }
 
-/// Convert `found` into a [`wire::Reply`], projecting its change anchor onto
-/// version `shown`.
+/// Convert `found` into a [`wire::Reply`], projecting its change and reference
+/// anchors onto version `shown`.
 fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Reply {
+    let site = |anchor: &Anchor| wire::ReplySite {
+        anchor: anchor_view(review, anchor, shown, texts),
+        excerpt: excerpt(review, anchor, texts).map(ToOwned::to_owned),
+    };
+
     wire::Reply {
         role: found.role,
         author: found.author.clone(),
@@ -366,10 +371,8 @@ fn reply(review: &Review, found: &Reply, shown: u32, texts: &Texts) -> wire::Rep
         body_html: html(&found.body),
         verdict: found.verdict,
         pass: found.pass,
-        change: found.change.as_ref().map(|change| wire::ChangeSite {
-            anchor: anchor_view(review, change, shown, texts),
-            excerpt: excerpt(review, change, texts).map(ToOwned::to_owned),
-        }),
+        change: found.change.as_ref().map(site),
+        reference: found.reference.as_ref().map(site),
         proposal: found
             .proposed
             .as_ref()
@@ -394,13 +397,13 @@ pub(crate) fn blobs_needed(review: &Review, shown: u32) -> BTreeSet<&str> {
 }
 
 /// Return the blob hashes required by [`comment`] to project `found` and its
-/// replies' change anchors onto version `shown`.
+/// replies' change and reference anchors onto version `shown`.
 pub(crate) fn blobs_of<'a>(review: &'a Review, found: &Comment, shown: u32) -> Vec<&'a str> {
     let changes = found
         .replies
         .iter()
-        .filter_map(|reply| reply.change.as_ref())
-        .flat_map(|change| anchor_blobs(review, change, shown));
+        .flat_map(|reply| reply.change.iter().chain(&reply.reference))
+        .flat_map(|anchor| anchor_blobs(review, anchor, shown));
 
     anchor_blobs(review, &found.content.anchor, shown)
         .into_iter()

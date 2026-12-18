@@ -70,6 +70,7 @@ fn reply_from(role: Role, verdict: Option<Verdict>) -> Reply {
         verdict,
         pass: None,
         change: None,
+        reference: None,
         proposed: None,
     }
 }
@@ -177,6 +178,41 @@ fn a_question_needs_a_body_and_suggests_nothing() {
     assert!(review.comment(1).unwrap().content.question);
 }
 
+/// An edit makes a draft a question, or a comment again; a suggestion can't be
+/// made a question, since an edit can't take its suggestion away.
+#[test]
+fn an_edit_makes_a_draft_a_question_or_a_comment_again() {
+    let mut review = review();
+    let mut suggested = on_range("2", Some("Two"));
+    suggested.content.body = "Shorter.".to_owned();
+    review.add_comment(suggested).unwrap();
+    review.add_comment(on_review("Why?")).unwrap();
+
+    assert_eq!(
+        review.edit(1, Edit {
+            question: Some(true),
+            ..Edit::default()
+        }),
+        Err(Refusal::QuestionWithSuggestion)
+    );
+    assert_eq!(
+        review.edit(2, Edit {
+            question: Some(true),
+            ..Edit::default()
+        }),
+        Ok(Draft::Comment)
+    );
+    assert!(review.comment(2).unwrap().content.question);
+    assert_eq!(
+        review.edit(2, Edit {
+            question: Some(false),
+            ..Edit::default()
+        }),
+        Ok(Draft::Comment)
+    );
+    assert!(!review.comment(2).unwrap().content.question);
+}
+
 #[test]
 fn a_draft_takes_no_reply_and_is_not_resolved() {
     let mut review = review();
@@ -229,6 +265,7 @@ fn editing_changes_a_draft_comment() {
         anchor: Some(anchor.clone()),
         suggestion: Some("three".to_owned()),
         body: Some("Better.".to_owned()),
+        question: None,
         expects: Some(Draft::Comment),
     });
 

@@ -33,24 +33,24 @@ pub struct Draft {
     /// the same, for its view.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub share: bool,
+
+    /// For a comment or an edit of one: it asks the assistant a question, which
+    /// it answers without changing the files, and suggests nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub question: bool,
 }
 
 /// What a draft is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
-    /// A new comment on `on`, or a question when `question` is `true`.
-    Comment {
-        on: Target,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        question: bool,
-    },
+    /// A new comment on `on`.
+    Comment { on: Target },
 
     /// Edits to draft comment `number`.
     ///
-    /// `excerpt` holds the anchored range text when the draft can carry a
-    /// suggestion, and `None` for whole-file comments, review-level comments,
-    /// and questions.
+    /// `excerpt` holds the anchored range text, which a suggestion replaces,
+    /// and is `None` for whole-file and review-level comments.
     Edit {
         number: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -102,24 +102,21 @@ impl Draft {
     #[must_use]
     pub fn comment(on: Target) -> Self {
         Self {
-            kind: Kind::Comment {
-                on,
-                question: false,
-            },
+            kind: Kind::Comment { on },
             body: String::new(),
             replacement: None,
             share: false,
+            question: false,
         }
     }
 
-    /// Start a new question draft targeting `on`.
+    /// A new question about `on`, which the assistant answers without changing
+    /// the files.
     #[must_use]
     pub fn question(on: Target) -> Self {
         Self {
-            kind: Kind::Comment { on, question: true },
-            body: String::new(),
-            replacement: None,
-            share: false,
+            question: true,
+            ..Self::comment(on)
         }
     }
 
@@ -145,7 +142,6 @@ impl Draft {
             .anchor
             .range
             .as_ref()
-            .filter(|_| !comment.question)
             .map(|_| comment.excerpt.clone().unwrap_or_default());
 
         Some(Self {
@@ -156,6 +152,7 @@ impl Draft {
             body: comment.body.clone(),
             replacement: comment.suggestion.clone(),
             share: false,
+            question: comment.question,
         })
     }
 
@@ -172,6 +169,7 @@ impl Draft {
                 .map_or_default(|reply| reply.body.clone()),
             replacement: None,
             share: false,
+            question: false,
         })
     }
 
@@ -187,6 +185,7 @@ impl Draft {
             body: String::new(),
             replacement: None,
             share: false,
+            question: false,
         })
     }
 
@@ -199,6 +198,7 @@ impl Draft {
             body: String::new(),
             replacement: None,
             share: false,
+            question: false,
         }
     }
 
@@ -210,7 +210,24 @@ impl Draft {
             body: String::new(),
             replacement: None,
             share: false,
+            question: false,
         }
+    }
+
+    /// The composer's heading, which names a question as one.
+    #[must_use]
+    pub fn title(&self) -> String {
+        match &self.kind {
+            Kind::Comment { on } if self.question => format!("Ask about {}", on.description()),
+            kind => kind.title(),
+        }
+    }
+
+    /// Whether the draft can be made a question, or back: a comment, or an edit
+    /// of one, that suggests no change.
+    #[must_use]
+    pub fn can_ask(&self) -> bool {
+        matches!(self.kind, Kind::Comment { .. } | Kind::Edit { .. }) && self.replacement.is_none()
     }
 
     /// A message for a delegated review under the profile `profile`, which
@@ -222,19 +239,19 @@ impl Draft {
             body: String::new(),
             replacement: None,
             share: false,
+            question: false,
         }
     }
 }
 
 impl Kind {
-    /// Return the anchored range text when the draft can carry a suggestion
-    /// (targeted at a range and not a question).
+    /// The text a suggestion replaces, when the draft is on a range and so can
+    /// be one.
     #[must_use]
     pub fn excerpt(&self) -> Option<&str> {
         match self {
             Self::Comment {
                 on: Target::Range { excerpt, .. },
-                question: false,
             } => Some(excerpt),
             Self::Edit { excerpt, .. } => excerpt.as_deref(),
             Self::Comment { .. }
@@ -253,14 +270,11 @@ impl Kind {
         matches!(self, Self::Comment { .. })
     }
 
-    /// The composer's heading.
+    /// The composer's heading, for any draft but a question ([`Draft::title`]).
     #[must_use]
     pub fn title(&self) -> String {
         match self {
-            Self::Comment { on, question } => {
-                let verb = if *question { "Ask about" } else { "Comment on" };
-                format!("{verb} {}", on.description())
-            }
+            Self::Comment { on } => format!("Comment on {}", on.description()),
             Self::Edit { number, .. } => format!("Edit #{number}"),
             Self::Reply { number } => format!("Reply to #{number}"),
             Self::Answer {
@@ -321,7 +335,9 @@ impl Target {
 pub fn problem(draft: &Draft) -> Option<&'static str> {
     let empty = draft.body.trim().is_empty();
     match draft.kind {
-        Kind::Comment { question: true, .. } if empty => Some("Write a question."),
+        Kind::Comment { .. } | Kind::Edit { .. } if draft.question && empty => {
+            Some("Write a question.")
+        }
         Kind::Comment { .. } | Kind::Edit { .. } if empty && draft.replacement.is_none() => {
             Some("Write a comment, or suggest a change.")
         }
@@ -335,16 +351,16 @@ pub fn problem(draft: &Draft) -> Option<&'static str> {
 pub fn call(id: &str, draft: &Draft) -> Call {
     let body = draft.body.clone();
     match &draft.kind {
-        Kind::Comment { on, question } => {
+        Kind::Comment { on } => {
             let suggestion = match on {
-                Target::Range { .. } if !question => draft.replacement.clone(),
-                Target::Range { .. } | Target::Review | Target::File { .. } => None,
+                Target::Range { .. } => suggestion(draft),
+                Target::Review | Target::File { .. } => None,
             };
             Call::post(client::comments_url(id), &NewCommentRequest {
                 anchor: anchor(on),
                 body,
                 suggestion,
-                question: *question,
+                question: draft.question,
             })
         }
         // Constrain the edit to a draft comment so a draft restored after the
@@ -353,7 +369,8 @@ pub fn call(id: &str, draft: &Draft) -> Call {
         Kind::Edit { number, .. } => Call::patch(client::comment_url(id, *number), &EditRequest {
             anchor: None,
             body: Some(body),
-            suggestion: draft.replacement.clone(),
+            suggestion: suggestion(draft),
+            question: Some(draft.question),
             draft: Some(Drafted::Comment),
         }),
         Kind::Reply { number } => {
@@ -384,6 +401,11 @@ pub fn call(id: &str, draft: &Draft) -> Call {
             })
         }
     }
+}
+
+/// The suggestion `draft` makes: none for a question, which suggests nothing.
+fn suggestion(draft: &Draft) -> Option<String> {
+    draft.replacement.clone().filter(|_| !draft.question)
 }
 
 /// What a request says a new comment on `on` is on.
