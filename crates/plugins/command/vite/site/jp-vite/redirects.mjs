@@ -21,10 +21,10 @@ import { readSettings } from './settings.mjs'
 //   where it maps to, a route or a wiki page id, so a page renamed later
 //   doesn't break the redirect.
 //
-// The prefix of a short link (`rfd-`, `T-`, `W-`) is accepted in lower and in
-// upper case, since prose spells an RFD `RFD 101` and a link typed from it
-// follows. The static host matches paths case-sensitively, so those two
-// spellings are the ones that resolve: `/Rfd-101` does not.
+// Short-link prefixes (`rfd-`, `T-`, `W-`) are accepted in both lowercase and
+// uppercase, matching how prose writes `RFD 101`, `T-005zd00`, and `W-0a1b2c3`.
+// Because static hosts match paths case-sensitively, only those two spellings
+// resolve; mixed case such as `/Rfd-101` does not.
 //
 // Uses the same document set returned by `knownDocuments` for inline prose
 // links.
@@ -39,9 +39,9 @@ import { readSettings } from './settings.mjs'
 // `cleanUrls` means a request for `/rfd/101` is answered with `rfd/101.html`,
 // the same way every other page on the site is served.
 //
-// A link preview (a chat app's card for a pasted link) reads the stub without
-// following its refresh, so the stub carries the target page's `<title>` and
-// description tags, and the card shows the page rather than the redirect.
+// Link previews (such as a chat app's card for a pasted URL) read the stub
+// without following its refresh, so the stub copies the target page's `<title>`,
+// description, Open Graph, and Twitter meta tags.
 
 // Return all site redirects as a map from source route to target route.
 // `srcDir` is the VitePress source directory.
@@ -82,26 +82,26 @@ function shortLinks(label, settings) {
         const tickets = settings.ticket.route
         return [
             `/${tickets}/${id}`,
-            ...cases('T-').flatMap(p => [`/${tickets}/${p}${id}`, `/${p}${id}`]),
+            ...caseVariants('T-').flatMap(p => [`/${tickets}/${p}${id}`, `/${p}${id}`]),
         ]
     }
     if (prefix === 'W') {
         const wiki = settings.wiki.route
         return [
             `/${wiki}/${id}`,
-            ...cases('W-').flatMap(p => [`/${wiki}/${p}${id}`, `/${p}${id}`]),
+            ...caseVariants('W-').flatMap(p => [`/${wiki}/${p}${id}`, `/${p}${id}`]),
         ]
     }
     if (/^\d{3}$/.test(label)) {
         const rfds = settings.rfd.route
-        return [`/${rfds}/${label}`, ...cases(`${rfds}-`).map(p => `/${p}${label}`)]
+        return [`/${rfds}/${label}`, ...caseVariants(`${rfds}-`).map(p => `/${p}${label}`)]
     }
 
     return []
 }
 
-// `prefix` as written, in lower case, and in upper case, without repeats.
-function cases(prefix) {
+// Return unique original, lowercase, and uppercase variants of `prefix`.
+function caseVariants(prefix) {
     return [...new Set([prefix, prefix.toLowerCase(), prefix.toUpperCase()])]
 }
 
@@ -129,8 +129,8 @@ export function writeRedirects(siteConfig, settings = readSettings()) {
         const dest = stubPath(siteConfig.outDir, from)
         const page = redirectPage(base + to, previewTags(siteConfig.outDir, to))
         if (existsSync(dest)) {
-            // On a case-insensitive filesystem `/rfd-101` and `/RFD-101` are one
-            // file, already holding this stub.
+            // On a case-insensitive filesystem, `/rfd-101` and `/RFD-101` map to
+            // the same file; skip if it already holds this stub.
             if (readFileSync(dest, 'utf-8') === page) continue
             throw new Error(
                 `The redirect from \`${from}\` would replace the page the site has there; drop ` +
@@ -142,8 +142,8 @@ export function writeRedirects(siteConfig, settings = readSettings()) {
     }
 }
 
-// The `<title>`, description, and Open Graph tags of the built page at
-// `route`, verbatim, or `null` when the build wrote no page there.
+// Extract the `<title>`, description, Open Graph, and Twitter meta tags from
+// the built page at `route`, or return `null` if no page exists there.
 function previewTags(outDir, route) {
     const path = route.replace(/[?#].*$/, '')
     if (!path.startsWith('/')) return null
@@ -161,8 +161,8 @@ function previewTags(outDir, route) {
 // The script carries the query string and fragment across, which the meta
 // refresh drops; the meta refresh is the fallback when scripts are off.
 //
-// `preview` holds the target page's title and description tags; without them
-// the stub is titled as a redirect.
+// `preview` holds the target page's `<title>` and preview meta tags; when
+// `null`, the stub falls back to a `Redirecting to <url>` title.
 function redirectPage(url, preview) {
     return `<!doctype html>
 <html lang="en-US">

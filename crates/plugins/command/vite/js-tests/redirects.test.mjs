@@ -32,8 +32,9 @@ function site() {
 
 const SETTINGS = { rfd: { route: 'rfd' }, ticket: { route: 'ticket' }, wiki: { route: 'wiki' } }
 
-// Under its workflow's route by id, and at the site root by its prefixed id,
-// with the prefix in either case. Neither the template nor the draft gets one.
+// Under its workflow's route by ID, and at the site root by its prefixed ID,
+// with the prefix in lowercase or uppercase. Neither the template nor the draft
+// gets one.
 test('an RFD, a ticket, and a wiki page are reached by their ids', () => {
     assert.deepEqual(Object.fromEntries(siteRedirects(site(), SETTINGS)), {
         '/rfd/101': '/rfd/101-conversation-labels',
@@ -65,9 +66,9 @@ test('an RFD\'s root short link follows its route', () => {
     })
 })
 
-// A chat app's link preview reads the stub without following its refresh, so
-// the stub carries the page's own title and description.
-test('a stub carries the title and description of the page it redirects to', () => {
+// Link previews read the stub without following its refresh, so the stub copies
+// the target page's `<title>`, description, and Open Graph tags.
+test('a stub copies preview tags from the target page', () => {
     const srcDir = site()
     const outDir = mkdtempSync(join(tmpdir(), 'jp-vite-redirects-out-'))
     mkdirSync(join(outDir, 'rfd'))
@@ -130,10 +131,9 @@ test('a stub carries the title and description of the page it redirects to', () 
     )
 })
 
-// A page at the upper-case spelling of a short link is not a stub, whatever the
-// filesystem's case sensitivity: the build stops rather than serve the page in
-// one place and redirect it in another.
-test('a stub never takes the place of a page at another spelling', () => {
+// An existing page at an uppercase short-link path must not be overwritten,
+// regardless of filesystem case sensitivity.
+test('a stub does not overwrite an existing page at an uppercase short-link path', () => {
     const srcDir = site()
     const outDir = mkdtempSync(join(tmpdir(), 'jp-vite-redirects-out-'))
     writeFileSync(join(outDir, 'RFD-101.html'), '<!DOCTYPE html>\n<p>A page.</p>\n')
