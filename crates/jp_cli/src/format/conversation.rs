@@ -81,10 +81,10 @@ pub struct DetailsFmt {
     /// Pretty-print the output.
     pub pretty: bool,
 
-    /// Width of the terminal the details are rendered on, in columns.
+    /// Target terminal width in columns.
     ///
-    /// Bounds the lists laid out in columns.
-    /// `None` leaves them at their maximum width.
+    /// Caps the width of multi-column lists.
+    /// When `None`, each list uses its configured maximum width.
     pub width: Option<usize>,
 }
 
@@ -237,8 +237,8 @@ impl DetailsFmt {
         Self { pretty, ..self }
     }
 
-    /// Set the width of the terminal the [`Display`] form is written to, in
-    /// columns, or `None` when it is unknown.
+    /// Set the target terminal width in columns for [`Display`], or `None` when
+    /// unknown.
     ///
     /// [`Display`]: fmt::Display
     #[must_use]

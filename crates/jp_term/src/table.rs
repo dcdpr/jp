@@ -84,11 +84,11 @@ pub enum ListFlow {
 
     /// Fill columns top to bottom, then left to right.
     ///
-    /// Starting from one line, each line count is tried with the fewest columns
-    /// that hold every item in that many lines, and the first that fits the
-    /// available width is used.
-    /// A layout with more columns at the same line count is not tried, so the
-    /// result can take more lines than the shortest layout that fits.
+    /// Tries increasing line counts starting from 1, using the fewest columns
+    /// needed to hold all items in that many lines, and picks the first layout
+    /// that fits the available width.
+    /// Layouts with more columns at the same line count are not tried, so the
+    /// result can take more lines than the fewest that could fit.
     ///
     /// Uses the terminal width capped at `max_width`, or `max_width` when the
     /// terminal width is unknown.

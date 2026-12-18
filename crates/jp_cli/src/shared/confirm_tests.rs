@@ -214,8 +214,8 @@ fn details_show_the_title_as_a_row_beneath_the_heading() {
     );
 }
 
-/// Labels that share one line at the default maximum width take one line each
-/// on a terminal too narrow for both.
+/// Labels that fit on one line at the default maximum width wrap to separate
+/// lines on a narrower terminal.
 #[test]
 fn details_lay_the_labels_out_against_the_terminal_width() {
     let id = make_id(1000);
