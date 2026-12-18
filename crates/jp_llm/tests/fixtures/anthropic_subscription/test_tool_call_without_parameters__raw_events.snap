@@ -14,7 +14,7 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
+        ResponseStart,
         KeepAlive,
         ToolCallPending {
             id: "toolu_01656d3atoJJVKG2sXXY1Xmf",
@@ -62,7 +62,7 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        KeepAlive,
+        ResponseStart,
         KeepAlive,
         KeepAlive,
         Part {

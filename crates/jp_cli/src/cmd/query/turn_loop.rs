@@ -175,7 +175,7 @@ fn event_keeps_waiting_indicator(event: &StreamingLoopEvent) -> bool {
     match event {
         StreamingLoopEvent::Llm(result) => matches!(
             result.as_ref(),
-            Ok(Event::KeepAlive | Event::Patch(_) | Event::Flush { .. })
+            Ok(Event::KeepAlive | Event::ResponseStart | Event::Patch(_) | Event::Flush { .. })
         ),
         StreamingLoopEvent::Interrupt(_)
         | StreamingLoopEvent::ClientInterrupt(_)
@@ -875,6 +875,7 @@ async fn drive_turn(
                                 Event::Flush { .. }
                                 | Event::Patch(_)
                                 | Event::KeepAlive
+                                | Event::ResponseStart
                                 | Event::ToolCallPending { .. }
                                 | Event::ToolCallPendingEnd { .. }
                                 | Event::Notice(_) => false,

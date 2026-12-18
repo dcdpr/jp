@@ -1,4 +1,4 @@
-use std::str::FromStr as _;
+use std::{future, str::FromStr as _};
 
 use base64::Engine as _;
 use futures::{StreamExt as _, TryStreamExt as _, stream};
@@ -87,7 +87,7 @@ impl Provider for Ollama {
             Err(error) => return Err(error.into()),
         };
 
-        Ok(response
+        let events = response
             .map(|v| v.map_err(|()| StreamError::other("Ollama stream error")))
             .map_ok({
                 let mut reasoning_flushed = false;
@@ -99,7 +99,10 @@ impl Provider for Ollama {
                     )
                 }
             })
-            .try_flatten()
+            .try_flatten();
+
+        Ok(stream::once(future::ready(Ok(Event::ResponseStart)))
+            .chain(events)
             .boxed())
     }
 }

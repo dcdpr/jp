@@ -262,6 +262,46 @@ impl jp_llm::Provider for RunawayProvider {
     }
 }
 
+/// A provider that streams three model responses in one stream, the way an
+/// agent-loop provider such as Claude Code over ACP does, each 40 bytes long
+/// and marked by [`Event::ResponseStart`].
+#[derive(Debug, Default)]
+struct AgentLoopProvider;
+
+impl jp_llm::Provider for AgentLoopProvider {
+    async fn model_details(&self, name: &id::Name) -> Result<ModelDetails, LlmError> {
+        Ok(ModelDetails::empty(id::ModelIdConfig {
+            provider: ProviderId::Test,
+            name: name.clone(),
+        }))
+    }
+
+    async fn models(&self) -> Result<Vec<ModelDetails>, LlmError> {
+        Ok(vec![])
+    }
+
+    async fn chat_completion_stream(
+        &self,
+        _model: &ModelDetails,
+        _query: ChatQuery,
+    ) -> Result<EventStream, LlmError> {
+        let events = vec![
+            Event::ResponseStart,
+            Event::message(0, "first-response-of-forty-bytes-0123456789"),
+            Event::flush(0),
+            Event::ResponseStart,
+            Event::message(1, "second-response-of-forty-bytes-012345678"),
+            Event::flush(1),
+            Event::ResponseStart,
+            Event::message(2, "third-response-of-forty-bytes-0123456789"),
+            Event::flush(2),
+            Event::Finished(FinishReason::Completed),
+        ];
+
+        Ok(Box::pin(stream::iter(events.into_iter().map(Ok))))
+    }
+}
+
 /// Test provider that rejects `glm-5.3` with [`StreamErrorKind::UnknownModel`]
 /// and succeeds for any other model.
 ///
@@ -2458,6 +2498,79 @@ async fn output_ceiling_ends_turn_without_re_requesting() {
     assert!(
         content.contains("runaway"),
         "content streamed before the ceiling must be persisted.\nFile contents:\n{content}"
+    );
+}
+
+/// `assistant.request.max_response_bytes` bounds each model response, not the
+/// whole stream: a provider that streams several responses in one stream can
+/// exceed the ceiling in total without any single response reaching it.
+#[tokio::test]
+async fn output_ceiling_applies_to_each_response_of_an_agent_loop_stream() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let storage = root.join(".jp");
+
+    let mut config = AppConfig::new_test();
+    // 40 bytes per response, 120 in total.
+    config.assistant.request.max_response_bytes = MaxResponseBytes::Bytes(64);
+    config.assistant.request.stream_idle_timeout_secs = 0;
+
+    let fs = Arc::new(FsStorageBackend::new(&storage).expect("failed to create backend"));
+    let mut workspace = Workspace::in_memory(root).with_backend(fs.clone());
+
+    let lock = workspace
+        .create_and_lock_conversation(Conversation::default(), config.clone().into(), None)
+        .unwrap();
+    let conv_id = lock.id();
+
+    let dyn_provider: Arc<dyn DynProvider> = Arc::new(AgentLoopProvider);
+    let model = dyn_provider
+        .model_details(&"test-model".parse().unwrap())
+        .await
+        .unwrap();
+
+    let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = Arc::new(printer);
+    let router = detached_router();
+
+    let result = timeout(
+        Duration::from_secs(5),
+        run_turn_loop(
+            dyn_provider,
+            &model,
+            &config,
+            &router,
+            Utf8Path::new("/tmp"),
+            InvocationContext::default(),
+            false, // interactive
+            &[],
+            &lock,
+            ToolChoice::Auto,
+            &[],
+            printer.clone(),
+            Arc::new(MockPromptBackend::new()),
+            ToolCoordinator::new(config.conversation.tools.clone(), empty_executor_source()),
+            ChatRequest::from("hi"),
+            PendingStreamTrim::default(),
+            router.turn_interrupt(),
+            TurnInterrupts::none(),
+            ReplyDraft::none(),
+        ),
+    )
+    .await
+    .expect("the turn should complete");
+
+    assert!(
+        result.is_ok(),
+        "no single response reached the ceiling, got: {result:?}"
+    );
+
+    let content = fs
+        .read_test_events_raw(&conv_id)
+        .expect("events should be persisted");
+    assert!(
+        content.contains("third-response-of-forty-bytes-0123456789"),
+        "the last response must be streamed in full.\nFile contents:\n{content}"
     );
 }
 

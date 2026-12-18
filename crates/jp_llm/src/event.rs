@@ -71,6 +71,21 @@ pub enum Event {
     /// The response was finished.
     Finished(FinishReason),
 
+    /// A model response starts.
+    ///
+    /// Every provider emits one once it has accepted a request, before any of
+    /// that response's content.
+    /// A stream that carries several model responses, such as one from a
+    /// provider that runs its own agent loop or one that retries a forced tool
+    /// call, emits one before each of them.
+    /// A response assembled from several requests that continue it, such as a
+    /// response cut off at the output token limit, is one response and starts
+    /// once.
+    /// A request that fails before the provider accepts it emits none.
+    ///
+    /// Carries no content and is never persisted or rendered.
+    ResponseStart,
+
     /// A liveness signal from the provider, such as an SSE keep-alive ping.
     ///
     /// Carries no content and is never persisted or rendered.

@@ -4,6 +4,7 @@ expression: v
 ---
 [
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Reasoning(
@@ -185,6 +186,7 @@ expression: v
         ),
     ],
     [
+        ResponseStart,
         KeepAlive,
         Part {
             index: 0,

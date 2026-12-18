@@ -4,6 +4,7 @@ expression: v
 ---
 [
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Reasoning(
@@ -562,6 +563,7 @@ expression: v
         ),
     ],
     [
+        ResponseStart,
         Part {
             index: 0,
             part: Message(

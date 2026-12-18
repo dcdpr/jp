@@ -26,7 +26,7 @@
 
 use std::{
     collections::VecDeque,
-    future,
+    future, iter,
     sync::{Arc, Mutex},
 };
 
@@ -48,7 +48,13 @@ use crate::{
 /// Returns predetermined events from [`chat_completion_stream`], allowing tests
 /// to simulate various LLM behaviors without making real API calls.
 ///
+/// Every stream opens with [`Event::ResponseStart`], as a real provider's does
+/// once it accepts a request; the scripted events follow it.
+/// A stream configured with [`with_stream_error`] fails at admission instead,
+/// so it carries only the error.
+///
 /// [`chat_completion_stream`]: Provider::chat_completion_stream
+/// [`with_stream_error`]: Self::with_stream_error
 #[derive(Debug, Clone)]
 pub struct MockProvider {
     /// Events to return from the stream.
@@ -262,7 +268,9 @@ impl Provider for MockProvider {
                 .expect("MockProvider received more requests than it has scripted batches"),
         };
 
-        let events: EventStream = Box::pin(stream::iter(events.into_iter().map(Ok)));
+        let events: EventStream = Box::pin(stream::iter(
+            iter::once(Event::ResponseStart).chain(events).map(Ok),
+        ));
         future::ready(Ok(events))
     }
 }

@@ -427,6 +427,7 @@ impl TurnCoordinator {
             // these events contributes content to the conversation.
             Event::Patch(_)
             | Event::KeepAlive
+            | Event::ResponseStart
             | Event::ToolCallPending { .. }
             | Event::ToolCallPendingEnd { .. } => HandleEventOutcome::new(Action::Continue),
 

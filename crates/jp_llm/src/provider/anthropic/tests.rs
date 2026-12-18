@@ -604,6 +604,147 @@ async fn a_spent_window_stops_the_forced_tool_retry() {
     );
 }
 
+/// A response assembled from continuation requests is one response, so it
+/// starts once however many requests the chain sends.
+///
+/// The output ceiling resets at every `ResponseStart`, so a boundary per link
+/// would let a model that keeps truncating stream the ceiling's worth of bytes
+/// once per continuation.
+#[test(tokio::test)]
+async fn a_continuation_chain_starts_one_response() {
+    let server = MockServer::start_async().await;
+    let endpoint = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/v1/messages");
+            then.status(200)
+                .header("content-type", "text/event-stream; charset=utf-8")
+                .body(max_tokens_sse_body());
+        })
+        .await;
+
+    let mut builder = Client::builder();
+    builder
+        .api_key("test-key")
+        .base_url(server.base_url())
+        .version("2023-06-01");
+    let client = builder.build().expect("a client for the mock server");
+
+    let request = types::CreateMessagesRequestBuilder::default()
+        .model("claude-test".to_owned())
+        .messages(vec![types::Message {
+            role: types::MessageRole::User,
+            content: types::MessageContentList(vec![types::MessageContent::Text(
+                "go on then".into(),
+            )]),
+        }])
+        .max_tokens(16)
+        .stream(true)
+        .build()
+        .expect("a valid request");
+
+    let events: Vec<Event> = call(
+        client,
+        request,
+        MAX_CHAIN_DEPTH,
+        false,
+        None,
+        quota::QuotaWatch::new(None, None),
+    )
+    .collect::<Vec<_>>()
+    .await
+    .into_iter()
+    .collect::<std::result::Result<_, _>>()
+    .expect("the chain should end cleanly");
+
+    // The chain must actually have sent continuations, or a single boundary
+    // proves nothing.
+    assert_eq!(
+        endpoint.calls_async().await,
+        usize::from(MAX_CHAIN_DEPTH) + 1
+    );
+    assert_eq!(events.first(), Some(&Event::ResponseStart));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| **event == Event::ResponseStart)
+            .count(),
+        1,
+        "got: {events:?}"
+    );
+}
+
+/// A forced-tool retry is a new generation, not a continuation of the response
+/// that failed to call the tool, so each retry starts a response of its own.
+#[test(tokio::test)]
+async fn each_forced_tool_retry_starts_a_new_response() {
+    // The trailing blank line dispatches `message_stop`, which is what finishes
+    // a turn that did not stop on `max_tokens`.
+    let completed_without_tool = max_tokens_sse_body().replace("max_tokens", "end_turn") + "\n";
+
+    let server = MockServer::start_async().await;
+    let endpoint = server
+        .mock_async(|when, then| {
+            when.method(POST).path("/v1/messages");
+            then.status(200)
+                .header("content-type", "text/event-stream; charset=utf-8")
+                .body(completed_without_tool);
+        })
+        .await;
+
+    let mut builder = Client::builder();
+    builder
+        .api_key("test-key")
+        .base_url(server.base_url())
+        .version("2023-06-01");
+    let client = builder.build().expect("a client for the mock server");
+
+    let request = types::CreateMessagesRequestBuilder::default()
+        .model("claude-test".to_owned())
+        .messages(vec![types::Message {
+            role: types::MessageRole::User,
+            content: types::MessageContentList(vec![types::MessageContent::Text(
+                "call the tool".into(),
+            )]),
+        }])
+        .max_tokens(16)
+        .stream(true)
+        .build()
+        .expect("a valid request");
+
+    let fallback = ForcedToolFallback {
+        tool_choice: types::ToolChoice::any(),
+        strategy: ForceStrategy::EscalatingNudge {
+            remaining: SOFT_FORCE_MAX_RETRIES,
+        },
+    };
+
+    let events: Vec<Event> = call(
+        client,
+        request,
+        0,
+        false,
+        Some(fallback),
+        quota::QuotaWatch::new(None, None),
+    )
+    .collect::<Vec<_>>()
+    .await
+    .into_iter()
+    .collect::<std::result::Result<_, _>>()
+    .expect("the turn should end cleanly");
+
+    let requests = usize::from(SOFT_FORCE_MAX_RETRIES) + 1;
+    assert_eq!(endpoint.calls_async().await, requests);
+    assert_eq!(events.first(), Some(&Event::ResponseStart));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| **event == Event::ResponseStart)
+            .count(),
+        requests,
+        "got: {events:?}"
+    );
+}
+
 /// A thinking block the API refuses is a request-validation failure, so it is
 /// answered at admission rather than on the stream.
 ///

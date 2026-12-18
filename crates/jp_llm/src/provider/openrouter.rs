@@ -1,4 +1,4 @@
-use std::{future, time::Duration};
+use std::{future, mem, time::Duration};
 
 use async_stream::try_stream;
 use futures::{StreamExt as _, TryStreamExt as _, pin_mut, stream};
@@ -182,10 +182,18 @@ fn call(
         let mut events = vec![];
         let mut tool_names_called = vec![];
 
+        // The client admits the request inside its stream, so the first chunk
+        // is the first sign that a response started. A forced-tool retry calls
+        // this function again, and is a new response with a boundary of its own.
+        let mut started = false;
         let raw_stream = client
             .chat_completion_stream(request.clone())
             .map_err(StreamError::from)
-            .map_ok(move |value| stream::iter(map_completion(value, &mut state)))
+            .map_ok(move |value| {
+                let start =
+                    (!mem::replace(&mut started, true)).then_some(Ok(Event::ResponseStart));
+                stream::iter(start.into_iter().chain(map_completion(value, &mut state)))
+            })
             .try_flatten()
             .boxed();
         let event_stream = with_tool_call_keepalive(raw_stream, TOOL_CALL_KEEPALIVE_INTERVAL);
@@ -235,7 +243,7 @@ fn call(
                     yield flush;
                 }
                 patch @ Event::Patch(_) => yield patch,
-                progress @ (Event::KeepAlive | Event::ToolCallPending { .. } | Event::ToolCallPendingEnd { .. }) => yield progress,
+                progress @ (Event::KeepAlive | Event::ResponseStart | Event::ToolCallPending { .. } | Event::ToolCallPendingEnd { .. }) => yield progress,
                 notice @ Event::Notice(_) => yield notice,
             }
         }

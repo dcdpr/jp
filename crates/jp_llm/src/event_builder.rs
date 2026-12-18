@@ -78,6 +78,7 @@ pub fn structured_data(events: Vec<Event>) -> Option<Value> {
             // Control and progress events carry no structured payload.
             Event::Patch(_)
             | Event::KeepAlive
+            | Event::ResponseStart
             | Event::ToolCallPending { .. }
             | Event::ToolCallPendingEnd { .. }
             | Event::Notice(_) => {}

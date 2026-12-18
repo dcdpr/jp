@@ -129,8 +129,19 @@ fn call(
             .map_err(StreamError::from)?
             .map_err(StreamError::from);
 
+        // The client sends the request only once its stream is polled, so the
+        // first chunk is the first sign that a response started. A retry after
+        // `UNEXPECTED_TOOL_CALL` re-enters this function, and is a new response
+        // with a boundary of its own.
+        let mut started = false;
+
         tokio::pin!(stream);
         while let Some(event) = stream.next().await {
+            if !started && event.is_ok() {
+                started = true;
+                yield Ok(Event::ResponseStart);
+            }
+
             // Google rejects requests with stale thought signatures as a
             // 400 "Corrupted thought signature." Emit a patch to strip one from
             // the current turn and ask the caller to retry.

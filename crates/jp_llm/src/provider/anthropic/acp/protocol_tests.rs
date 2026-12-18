@@ -405,14 +405,30 @@ fn a_late_sdk_start_cannot_restore_a_delegated_call_to_pending() {
     assert_eq!(events, vec![]);
 }
 
+/// Claude Code streams every model response of its tool loop in one ACP prompt,
+/// so each response has to be marked for per-response limits to apply to it.
+#[test]
+fn each_model_response_starts_with_a_response_boundary() {
+    let mut state = state();
+
+    let first = state.sdk(message_start("msg-first", 8_002, 1_293)).unwrap();
+    let second = state.sdk(message_start("msg-second", 9_295, 62)).unwrap();
+
+    assert_eq!(first, vec![Event::ResponseStart]);
+    assert_eq!(second, vec![Event::ResponseStart]);
+}
+
 #[test]
 fn a_new_response_retracts_abandoned_pending_calls() {
     let mut state = state();
     state.sdk(notification(json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"abandoned","name":"mcp__jp__lookup","input":{}}}}))).unwrap();
     let events = state.sdk(notification(json!({"type":"stream_event","event":{"type":"message_start","message":{"id":"retry-response","model":"claude-opus-5","role":"assistant","content":[]}}}))).unwrap();
-    assert_eq!(events, vec![Event::ToolCallPendingEnd {
-        id: "abandoned".into()
-    }]);
+    assert_eq!(events, vec![
+        Event::ToolCallPendingEnd {
+            id: "abandoned".into()
+        },
+        Event::ResponseStart,
+    ]);
     let events = state.sdk(notification(json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"replacement","name":"mcp__jp__lookup","input":{}}}}))).unwrap();
     assert_eq!(events, vec![Event::ToolCallPending {
         id: "replacement".into(),

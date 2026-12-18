@@ -120,6 +120,7 @@ impl EventChain {
             // Pass through immediately — not part of the content stream.
             Event::Patch(_)
             | Event::KeepAlive
+            | Event::ResponseStart
             | Event::ToolCallPending { .. }
             | Event::ToolCallPendingEnd { .. }
             | Event::Notice(_) => vec![event],
@@ -171,6 +172,7 @@ impl EventChain {
             // Pass through immediately — not part of the content stream.
             Event::Patch(_)
             | Event::KeepAlive
+            | Event::ResponseStart
             | Event::ToolCallPending { .. }
             | Event::ToolCallPendingEnd { .. }
             | Event::Notice(_) => vec![event],

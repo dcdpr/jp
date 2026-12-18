@@ -116,6 +116,11 @@ fn with_idle_timeout_at(
 ///
 /// Patches and keep-alives carry nothing generated and do not count.
 ///
+/// The ceiling applies per model response: each [`Event::ResponseStart`] resets
+/// the count to zero.
+/// A response assembled from continuation requests starts once, so all of its
+/// links count against one ceiling.
+///
 /// The count covers bytes delivered downstream, which is not the same as bytes
 /// the provider billed for.
 /// A provider that assembles a response from several requests may discard some
@@ -132,6 +137,9 @@ pub fn with_output_limit(stream: EventStream, max_bytes: u64) -> EventStream {
         let mut stream = stream;
         let mut total: u64 = 0;
         while let Some(item) = stream.next().await {
+            if matches!(item, Ok(Event::ResponseStart)) {
+                total = 0;
+            }
             total = total.saturating_add(content_byte_size(&item));
             yield item;
 

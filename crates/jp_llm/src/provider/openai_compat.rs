@@ -426,7 +426,8 @@ pub(crate) fn handle_sse_event_sync(
     state: &mut StreamState,
 ) -> SseResult {
     match event {
-        Ok(SseEvent::Open) => Ok(vec![]),
+        // The event source opens only once the server has accepted the request.
+        Ok(SseEvent::Open) => Ok(vec![Ok(Event::ResponseStart)]),
         Ok(SseEvent::Message(msg)) => {
             trace!(provider = state.provider, event = %msg.data, "Received event.");
 
