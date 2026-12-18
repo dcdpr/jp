@@ -80,6 +80,12 @@ pub struct DetailsFmt {
 
     /// Pretty-print the output.
     pub pretty: bool,
+
+    /// Width of the terminal the details are rendered on, in columns.
+    ///
+    /// Bounds the lists laid out in columns.
+    /// `None` leaves them at their maximum width.
+    pub width: Option<usize>,
 }
 
 impl DetailsFmt {
@@ -106,6 +112,7 @@ impl DetailsFmt {
             status: None,
             locations: vec![],
             pretty: true,
+            width: None,
         }
     }
 
@@ -228,6 +235,15 @@ impl DetailsFmt {
     #[must_use]
     pub fn with_pretty_printing(self, pretty: bool) -> Self {
         Self { pretty, ..self }
+    }
+
+    /// Set the width of the terminal the [`Display`] form is written to, in
+    /// columns, or `None` when it is unknown.
+    ///
+    /// [`Display`]: fmt::Display
+    #[must_use]
+    pub fn with_width(self, width: Option<usize>) -> Self {
+        Self { width, ..self }
     }
 
     /// The line rendered above the rows, if any.
@@ -428,7 +444,7 @@ impl DetailsFmt {
 
 impl fmt::Display for DetailsFmt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", details(self.heading(), self.rows(), None))
+        write!(f, "{}", details(self.heading(), self.rows(), self.width))
     }
 }
 

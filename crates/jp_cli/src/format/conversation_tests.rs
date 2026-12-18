@@ -1,5 +1,6 @@
 use jp_conversation::Labels;
 use jp_storage::validate::{ConversationPart, StorageLocation, ValidationError};
+use jp_term::table::details_markdown;
 use serde_json::json;
 
 use super::*;
@@ -60,6 +61,24 @@ fn details_lay_the_labels_out_in_columns() {
         "         branch=main    crate=jp_config    crate=jp_llm",
     ];
     assert_eq!(details.to_string(), expected.join("\n"));
+}
+
+/// The markdown view gives each label value its own row, so no cell spans lines
+/// and the table stays one row per line.
+#[test]
+fn markdown_details_list_one_label_value_per_row() {
+    let labels = Labels::from_iter([("crate", vec!["jp_config", "jp_llm"])]);
+    let details = DetailsFmt::new(make_id(1000))
+        .with_labels(label_word_items(&labels))
+        .with_pretty_printing(false);
+
+    assert_eq!(
+        details_markdown(None, details.rows()),
+        "| ID     | jp-c10000       |
+| Labels | crate=jp_config |
+|        | crate=jp_llm    |
+"
+    );
 }
 
 #[test]

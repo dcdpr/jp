@@ -214,6 +214,33 @@ fn details_show_the_title_as_a_row_beneath_the_heading() {
     );
 }
 
+/// Labels that share one line at the default maximum width take one line each
+/// on a terminal too narrow for both.
+#[test]
+fn details_lay_the_labels_out_against_the_terminal_width() {
+    let id = make_id(1000);
+    let workspace = workspace_with(id, Conversation {
+        labels: Labels::from_iter([
+            ("branch", vec!["attachments-and-mid-conv-directives"]),
+            ("commit", vec!["7cafb309d"]),
+        ]),
+        ..titled_conversation()
+    });
+    let lock = lock_for(&workspace, id);
+
+    let details = action_details(&lock, Some(id), false)
+        .with_heading("Removing conversation jp-c10000")
+        .with_width(Some(60));
+
+    assert_eq!(
+        details.to_string(),
+        "Removing conversation jp-c10000\n\n             ID  jp-c10000\n          Title  Rework \
+         the config pipeline\n Last Activated  Currently Active\n         Pinned  Yes\n          \
+         Local  No\n         Labels\n                 \
+         branch=attachments-and-mid-conv-directives\n                 commit=7cafb309d"
+    );
+}
+
 /// The block is written by the prompt widget, which draws without the printer's
 /// filter, so the title is filtered on its way in.
 /// The `ESC` that opens each sequence goes, and what follows it is left as

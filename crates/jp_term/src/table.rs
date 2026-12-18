@@ -61,7 +61,7 @@ impl DetailList {
         self
     }
 
-    /// Lay out items in as many columns as fit within `max_width` columns.
+    /// Lay out items in columns, on lines of at most `max_width` columns.
     #[must_use]
     pub const fn in_columns(mut self, max_width: usize) -> Self {
         self.flow = ListFlow::Columns { max_width };
@@ -82,8 +82,13 @@ pub enum ListFlow {
     #[default]
     Single,
 
-    /// Fill columns top to bottom, then left to right, using the fewest lines
-    /// that fit the available width.
+    /// Fill columns top to bottom, then left to right.
+    ///
+    /// Starting from one line, each line count is tried with the fewest columns
+    /// that hold every item in that many lines, and the first that fits the
+    /// available width is used.
+    /// A layout with more columns at the same line count is not tried, so the
+    /// result can take more lines than the shortest layout that fits.
     ///
     /// Uses the terminal width capped at `max_width`, or `max_width` when the
     /// terminal width is unknown.
@@ -393,8 +398,8 @@ fn pretty_list(list: DetailList, offset: usize, width: Option<usize>) -> String 
     }
 }
 
-/// Lay out `cells` in columns filled top to bottom, using the fewest rows that
-/// fit within `width`.
+/// Lay out `cells` in columns filled top to bottom, choosing the layout as
+/// [`ListFlow::Columns`] describes.
 ///
 /// Falls back to one cell per line when two columns do not fit, or when any
 /// cell contains a newline.

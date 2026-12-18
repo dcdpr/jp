@@ -289,11 +289,12 @@ pub(crate) fn confirm_conversation_action(
     ensure_answerable(ctx, action, id)?;
 
     let pretty = ctx.printer.pretty_printing_enabled();
-    let details = action_details(lock, active_id, pretty).with_heading(heading(
-        action.progressive(),
-        id,
-        pretty,
-    ));
+    // The prompt widget writes the details to stderr, so they are laid out
+    // against its terminal rather than stdout's.
+    let width = ctx.printer.chrome_columns().map(usize::from);
+    let details = action_details(lock, active_id, pretty)
+        .with_heading(heading(action.progressive(), id, pretty))
+        .with_width(width);
 
     ask(&ctx.printer, &action.prompt(), &details.to_string(), more)
 }
@@ -312,7 +313,8 @@ pub(crate) fn confirm_unloaded_removal(
     ensure_answerable(ctx, action, stored.id)?;
 
     let pretty = ctx.printer.pretty_printing_enabled();
-    let details = unloaded_details(stored, pretty);
+    let width = ctx.printer.chrome_columns().map(usize::from);
+    let details = unloaded_details(stored, pretty).with_width(width);
     ask(&ctx.printer, &action.prompt(), &details.to_string(), more)
 }
 
