@@ -78,7 +78,7 @@ The open tickets due soonest, undated ones last:
 
 [conversation.tools.ticket_list.style]
 parameters = "function_call"
-inline_results = "full"
+inline_results = false
 results_file_link = "off"
 
 [conversation.tools.ticket_list.parameters.status]

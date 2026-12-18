@@ -41,7 +41,7 @@ fan_out = true
 
 [conversation.tools.ticket_show.style]
 parameters = "function_call"
-inline_results = "full"
+inline_results = false
 results_file_link = "off"
 
 [conversation.tools.ticket_show.parameters.id]
