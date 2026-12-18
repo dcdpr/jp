@@ -24,12 +24,12 @@ use std::time::Duration;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use datetime_literal::datetime;
-use jp_attachment::Attachment;
 use jp_config::{
     AppConfig,
     assistant::request::CachePolicy,
     model::{id::ModelIdOrAliasConfig, parameters::ReasoningConfig},
 };
+use jp_content::Resource;
 use jp_conversation::{
     ConversationStream,
     event::{ChatRequest, ChatResponse, ConversationEvent},
@@ -362,10 +362,17 @@ async fn cache_reconstruction() {
 
 const ASK_INVOICE: &str = "What is the active invoice ID? Answer with the ID only.";
 const ASK_AGAIN: &str = "Repeat the ID.";
+const NOTES: &str = "The active invoice is INV-1042.";
 
-/// Build a Sonnet 5.5 query with attached notes, interleaving `requests` and
-/// `answers`.
-fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
+/// Build a Sonnet 5.5 query that interleaves `requests` and `answers`, with
+/// `notes` attached to the request at index `attached`.
+fn notes_query(
+    tag: &str,
+    attached: usize,
+    notes: &str,
+    requests: &[&str],
+    answers: &[&str],
+) -> ChatQuery {
     let mut config = AppConfig::new_test();
     config.assistant.model.id = "anthropic/claude-sonnet-5-5"
         .parse::<ModelIdOrAliasConfig>()
@@ -377,10 +384,14 @@ fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
     let timestamp = datetime!(2026-09-11 12:00:00 Z);
     let mut events = ConversationStream::new(config.into()).with_created_at(timestamp);
     for (index, request) in requests.iter().enumerate() {
-        events.extend([ConversationEvent::new(
-            ChatRequest::from(*request),
-            timestamp,
-        )]);
+        let mut request = ChatRequest::from(*request);
+        if index == attached {
+            request.attach(
+                "file:///notes.md",
+                Resource::text("file:///notes.md", notes),
+            );
+        }
+        events.extend([ConversationEvent::new(request, timestamp)]);
         if let Some(answer) = answers.get(index) {
             events.extend([ConversationEvent::new(
                 ChatResponse::message(*answer),
@@ -392,10 +403,6 @@ fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
         .with_system_prompt(format!(
             "Qualification {tag}. Answer from the attached notes."
         ))
-        .with_attachments(vec![Attachment::text(
-            "file:///notes.md",
-            "The active invoice is INV-1042.",
-        )])
         .with_events(events)
         .build()
         .unwrap()
@@ -444,14 +451,15 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     };
     let model = model_details(&"claude-sonnet-5-5".parse().unwrap());
 
-    let first = PreparedRequest::new(&model, notes_query(&tag, &[ASK_INVOICE], &[])).unwrap();
+    let first =
+        PreparedRequest::new(&model, notes_query(&tag, 0, NOTES, &[ASK_INVOICE], &[])).unwrap();
     let connection = connect(&first, scripts.next());
     let (answer, first_usage) = exchange(first, connection).await;
     assert_eq!(answer.trim(), "INV-1042");
 
     let second = PreparedRequest::new(
         &model,
-        notes_query(&tag, &[ASK_INVOICE, ASK_AGAIN], &[answer.trim()]),
+        notes_query(&tag, 0, NOTES, &[ASK_INVOICE, ASK_AGAIN], &[answer.trim()]),
     )
     .unwrap();
     let connection = connect(&second, scripts.next());
@@ -474,6 +482,76 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
         read >= cached,
         "the follow-up turn read {read} cached tokens; the turn before it cached {cached}"
     );
+}
+
+const ASK_READY: &str = "Reply with the word ready, and nothing else.";
+const ASK_AMOUNT: &str = "What is the amount of that invoice? Answer with the number only.";
+const INVOICE_NOTES: &str = "The active invoice is INV-1042. Its amount is 125.";
+
+/// Three turns of one conversation, with the notes attached on the second.
+///
+/// The second turn sends the notes with the prompt it asks, after a first
+/// prompt that attached nothing.
+/// The third resumes from the transcript JP writes, in which the notes sit with
+/// the second prompt, and asks for a fact no earlier answer stated.
+/// Claude Code has to read the document in both positions for the two answers
+/// to come out right.
+#[tokio::test]
+async fn a_resource_attached_on_a_later_prompt_reaches_the_model() {
+    let recording = cassette::recording();
+    let login = recording.then(recording_login).flatten();
+    if recording {
+        inspect(login.as_deref())
+            .await
+            .expect("a qualified adapter and an active login");
+    }
+    let scripts = if recording {
+        Vec::new()
+    } else {
+        let read = replay::read("later_attachment").unwrap_or_else(|error| panic!("{error}"));
+        let scripts = replay::connections(read);
+        assert_eq!(
+            scripts.len(),
+            3,
+            "the recording should hold one connection per turn"
+        );
+        scripts
+    };
+    let tag = tag(&scripts);
+    let mut scripts = scripts.into_iter();
+    let connect = |prepared: &PreparedRequest, script: Option<Vec<Framed>>| match script {
+        Some(script) => replayed(script, CachePolicy::Short)(prepared),
+        None => live("later_attachment", CachePolicy::Short, login.clone())(prepared),
+    };
+    let model = model_details(&"claude-sonnet-5-5".parse().unwrap());
+    let query = |requests: &[&str], answers: &[&str]| {
+        PreparedRequest::new(
+            &model,
+            notes_query(&tag, 1, INVOICE_NOTES, requests, answers),
+        )
+        .unwrap()
+    };
+
+    let first = query(&[ASK_READY], &[]);
+    let connection = connect(&first, scripts.next());
+    let (ready, _) = exchange(first, connection).await;
+
+    let second = query(&[ASK_READY, ASK_INVOICE], &[ready.trim()]);
+    let connection = connect(&second, scripts.next());
+    let (invoice, _) = exchange(second, connection).await;
+    assert_eq!(invoice.trim(), "INV-1042");
+
+    let third = query(&[ASK_READY, ASK_INVOICE, ASK_AMOUNT], &[
+        ready.trim(),
+        invoice.trim(),
+    ]);
+    let connection = connect(&third, scripts.next());
+    let (amount, _) = exchange(third, connection).await;
+    assert_eq!(amount.trim(), "125");
+
+    if recording {
+        assert_no_private_paths(&fixtures_dir().join("acp"), "later_attachment");
+    }
 }
 
 /// Under `RECORD=1`, opens a session against the installed adapter without

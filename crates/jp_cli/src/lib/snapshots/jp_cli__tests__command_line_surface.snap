@@ -926,7 +926,7 @@ default_values: []
 help_heading: None
 conflicts: []
 set: []
-help: Some("Add attachment to the configuration")
+help: Some("Attach content to the conversation, reading it again if already attached")
 long_help: None
 
 ### edit

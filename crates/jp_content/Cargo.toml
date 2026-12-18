@@ -1,0 +1,23 @@
+[package]
+description = "Content types shared by tool results, the conversation stream, and attachments."
+name = "jp_content"
+
+authors.workspace = true
+documentation.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+readme.workspace = true
+repository.workspace = true
+version.workspace = true
+
+[dependencies]
+base64 = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["std", "derive"] }
+serde_json = { workspace = true, features = ["std", "preserve_order"] }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

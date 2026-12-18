@@ -24,17 +24,13 @@ when:
           "content": [
             {
               "type": "input_text",
-              "text": "<documents>\n  <document>\n    <index>0</index>\n    <source>file:///notes.txt</source>\n    <content>The magic number is 42.</content>\n  </document>\n</documents>",
-              "prompt_cache_breakpoint": {
-                "mode": "explicit"
-              }
+              "text": "<documents>\n  <document>\n    <index>0</index>\n    <source>file:///notes.txt</source>\n    <content>The magic number is 42.</content>\n  </document>\n</documents>"
+            },
+            {
+              "type": "input_text",
+              "text": "What is 7 * 191? Reason it through step by step."
             }
           ]
-        },
-        {
-          "type": "message",
-          "role": "user",
-          "content": "What is 7 * 191? Reason it through step by step."
         }
       ],
       "include": [
@@ -59,295 +55,280 @@ then:
       value: text/event-stream; charset=utf-8
   body: |+
     event: response.created
-    data: {"type":"response.created","response":{"id":"resp_042a8752e6de9dcb016ab3b829c95087d28cd2f244be223c9a","object":"response","created_at":1790162985,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":null,"user":null,"metadata":{}},"sequence_number":0}
+    data: {"type":"response.created","response":{"id":"resp_01b31fe4047e8642016b255196aa4c87d292c94ab7c838a726","object":"response","created_at":1797607830,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"image":{"context_compression":"disabled"},"incomplete_details":null,"input_transformations":[],"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":null,"user":null,"metadata":{}},"sequence_number":0}
     
     event: response.in_progress
-    data: {"type":"response.in_progress","response":{"id":"resp_042a8752e6de9dcb016ab3b829c95087d28cd2f244be223c9a","object":"response","created_at":1790162985,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":null,"user":null,"metadata":{}},"sequence_number":1}
+    data: {"type":"response.in_progress","response":{"id":"resp_01b31fe4047e8642016b255196aa4c87d292c94ab7c838a726","object":"response","created_at":1797607830,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"image":{"context_compression":"disabled"},"incomplete_details":null,"input_transformations":[],"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":null,"user":null,"metadata":{}},"sequence_number":1}
     
     event: response.output_item.added
-    data: {"type":"response.output_item.added","item":{"id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","type":"reasoning","content":[],"encrypted_content":"gAAAAABqs7guRJcbjD07oUVjJQhGxXy3BAoikjUs9SYLLha8d3lurUEG5-X4QOhWrawfxfVDnbD9zRBpu20MmaY9in94BTo63Mdgncu2FnQsyXR4CiLKQyyaPDFOXzyYH-J0SlfmgQ34GyhQavJBTDyECzKBwrl5jf6lXUJ0M8KWdwHZL7-ZKxOJwE9AQ-rPq_8GjkTgHMGGziGBGKc4bcx0EEEDw3f9MKiwLZJRxLOChuQC_NkcUwDVPQIpxg5rS5ommFpTyAqCvTMvNC8uLcCKiPhjddoQLkECmS9T5UYtYadHxqXuLX4DYiEAhYyQRdCXFewmxK_mFUSc673SDgaZh7sXtbdNEQGSVIAXS2Bi2KZevYGtgR7Znn2Sn2Q9io-K08X_79jTPnmSYuPRu26xn0Ndzmxf_yK6CRvlAYDWZ1INFWzD-8DBdSVzmKGd1dyS8rL6HnAnyLaKtEA5mmbfbx2mbVMfx43rJ5CDBDurWOb7ghEuKi4YNesq2b6WHjWmY5LVcPXOigR0jXWtCeJaaihPTUzqsYavVRnMEHs6QgJpz5bhlTRrTYPsNUdj1bZaOYXBC9AdtAxUP7q88IDT5--znzHFqwiougrsPvW1idR4WzBAw4m4Sx9VFYPXym7BqKK4fNG9wmgvMwkh5yJd1g0UD1DvwteLhvvg86kP-S20wx7Z_O2cfOpsXSZkewuzq4BxFP6ntjBDyqIXzAZdJtjf62aJaAT-CKt9tazdzAfL6kRZQjWWGWOiUM4sdlR5fwMF6YKQjpFTO1O-5sWTiwBy2CB4pkbBwSNTY5fU8vgVKCT_uQPvmDCPA-PcfnLYfrsaF8YhU4nu4kN7VUyX5Q0SgJLneUar0yYEri23mL8aVRoMiRvdCNHr7r6J6psZUTJkOJBPE0h08YzpUldnVVSnmdQxhTLpnzz6rP44fSystFscsMXzr9nk18AMV2RDe8cXRfuC6DJlv2XBNym-JlveuE6y4V8s7hZC91U2DSxq5qLcdkx0Mswc3buRcCCVKMkFsrG659r4GDi0laMQblO2ZS-DcEVtYPou-xifo0IGF167umWK-qbdBCQe4E_EJiAbMXdD6c2q4WqU_AxshRzakUpM3QJJLZBHy9FgETsozLELRaKed47dYrLs5wu4MK41JrGDyX8LRKZFFziIOd0PIDaf7PfEqZjtvZe383mPzKVQrzH6Mmoorzo9PG56g5d1OPLGEhPiDKhZlbFhcOBzz_7W9ryPbFlybGuxttfXUySdF9gMMzgWURuZbog3yWo7XnoUZ1WFcieEYgA1YuXqxESnwQ==","summary":[]},"output_index":0,"sequence_number":2}
+    data: {"type":"response.output_item.added","item":{"id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","type":"reasoning","content":[],"encrypted_content":"gAAAAABrJVGZRIHGSYYirWInZfcPat4hip5ZXdpBBucrP4QbddtQTkKyBPbnRxGGGTFO0FoxHCrWGPVE7lXfS-DA0fLXsALvuGcOhJO7kHf92REw7JQF9Frf1o01mGv5uTN-CR0JgvhgsLjK2krhCUTORGfh_HsK3-OmkKY4kXD5LRzf5D_yn5aZ9Sjhm7i_ph_nIRtcpD-zBJu52v2gJgAOsEYXGQSX5rAdeXXI3VJiVHexQ-4FwK9lY7BSqyRQRu09C6zDsCjhASLI9NX5sodiHEjxAqOsRteac2pIUeh2dkNaS6R7cj0zgXN45zvjLhMqsMYP_gWb7DigdtyeGV41w1gDx-ooyFEA7TDG5K9PAJAUNnq3mPZUcA7SFrAp_G3Nxx9KqnHEWkva4eKZ2JSnhEhcBSE9unBBH_xkrTZ8bR4GcplcQuu_Pmp-VJtACqNxJJ34o8RYeNXcO2CQLjtrMfDiJ3gkYX75zIDSoIxJkOkAxrnyih7IPJN0ZMS0H3_pIkFQB8cgy6wTRAShLnS09HkaNDcJCTT_1Vl9tbxpbO0g2X9tJ5YMmb2eSjYvJpYIcxoYs1k2qz9GjzyCumIkg1RImKqHhs74sRx7mLbUiywI3cvl6ZlmMQIoqS6VgeAi_Dx_x59YG5BWP5uTUOxVkG6wKPU23ZOnLDWhXb6OKBcZwgTtIS60z1HbbCVjZbnIzobFm8o8sxFFrZgRlTBJ81zFBYGpODTFl43zRGus9L4joahpY9TTHs3IHqeYXeeWFAKLySRtTfLmYEH5jZQoTe37POm4v34-ygSZFbOBDl4kpn5ZBDAojnDJuRnLtFaVF0gckJrShJK2g97b0n-HS1lh2itKEAFUIYC6R68UJ70biV-OtNzLrWoWtg7s5Kt9npu4rXsRug5ietJgMlpwhtFyr2jEQrbHiTMHd1RVBwvY3wibiRKyzgw9ECnChziEkc7HnvFsOuZ27Bn3lHI6KaTEdzCn5Bu0kJnPsCAQjqm35tFrBlwHaw5jpAVrxKz0KKhbaXfGN7himMDrKfol9kP_vwisEnavil3dKJ2NoCD8gW-KXZNYv0IdgPfX9DD43MknKQYJ2ZXTCJXzSdU1VtDGIGLEKDP7cENXPksPscUkhE6XEtBS2vsf0ZOe8aTN5RcSJ5QK9foR7TiKZKaKcavyzRLhbeLiAns-lU9ir6qyBIlXsEa0mYbXGkOsiOvL20aGLBuDzqpvDvw1L-WBB0M8vjHMAf2pDiBeAlDcopo_p1uYQ0weRRMiXHLyNsXIEswRSapmfHE1xl93_m8qDZMkR9PJM472nK5CW7gQwgnlN04eDfGjtnt7MPOrlDuVzmMV-FJtF3XgOHZxC9tMxRH1IuNohT0uaRRy31yeJAo_fvVRjS5S4KK7pq04ul3Ctn36DrTVtp_ppP8gvkX389VOnbQ7zk-2ekJMCO_0A47Dvr2BpwbF_IG-4LCVIeJP2K6h9rWZqFJg1qrpnvL1H76AuhjYHjPCkm7NoEcvv5Fs5AOoNyIRNCt4jDFOcvMpoQpHhnOwKyXPWaHH6Dee2Yx5bP7zbuRV1rDtnAABCqTld8mgf02jFKHyNEamLbUTNCppyKMrJox_yabm7UM9JJkVy2OkUqhwGHKJmn-zgqO00UNGE1yYDWw5tToFhtfZbBOitARVL7dTIls1-vpCogfUSMRGKBbUaFgjeKZMjdbv7BexW7jwOn6S6FcWPe_R9P0IQM78uAPRO_T9lKVZ8TCS5b3Q_C8iY2ibwUit50XdZ5EBgTq283zvSpoZcRzB5Ry08iz98MQFkNDGVasMn_Yb37xfUKRK8DmdeqRFOpjyk8B44uQXRmo3LIx_-LHJAbxwDuLEAipQw8VDe6x_7cBM1l5ikVKzghSvlpeT7xv5R6lRtwljRntEmmKfQQ1UB0cTCazBsMqj6DAKRCpI1aNADqFLhFAzW1vq7Lmac2CnkzrvaQ_jUfBulvXx1HjDQ-hr4U8EdAC8k7DRgrbqTpYyyrs0gMaTk_ONtMu6X40K9e0osqs=","summary":[]},"output_index":0,"sequence_number":2}
     
     event: response.reasoning_summary_part.added
-    data: {"type":"response.reasoning_summary_part.added","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","output_index":0,"part":{"type":"summary_text","text":""},"sequence_number":3,"summary_index":0}
+    data: {"type":"response.reasoning_summary_part.added","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","output_index":0,"part":{"type":"summary_text","text":""},"sequence_number":3,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":"**Calculating step by step**\n\nI","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"V","output_index":0,"sequence_number":4,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":"**Calculating stepwise**\n\nI","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"EbeAX","output_index":0,"sequence_number":4,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" need","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"kHh58CmK82Z","output_index":0,"sequence_number":5,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" need","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"PI6bd13FJRy","output_index":0,"sequence_number":5,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" to","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"IO1CDvJu4gC56","output_index":0,"sequence_number":6,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" to","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"ma4NQkAA0sM3D","output_index":0,"sequence_number":6,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" tackle","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"kFFG5CXTB","output_index":0,"sequence_number":7,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" calculate","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"Y3wInU","output_index":0,"sequence_number":7,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" this","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"EWnvyoazpfp","output_index":0,"sequence_number":8,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" something","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"0SzxpL","output_index":0,"sequence_number":8,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" calculation","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"KSx7","output_index":0,"sequence_number":9,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" here","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"9IQOZC53yPF","output_index":0,"sequence_number":9,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" step","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"TUOticqkceI","output_index":0,"sequence_number":10,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":".","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"gG2QMAwVCTDxVQu","output_index":0,"sequence_number":10,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" by","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"qhvddS9KCqB0k","output_index":0,"sequence_number":11,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" It's","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"9NyZdnhu0cl","output_index":0,"sequence_number":11,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" step","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"gHi2LTOh83A","output_index":0,"sequence_number":12,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" important","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"fGKzRI","output_index":0,"sequence_number":12,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":".","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"i7kb6W3Xkr1Wc2o","output_index":0,"sequence_number":13,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" to","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"FFK380bChhGqW","output_index":0,"sequence_number":13,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" I","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"I559lLjG9lWjHq","output_index":0,"sequence_number":14,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" make","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"tLDL4t2a8qr","output_index":0,"sequence_number":14,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":"’ll","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"rNpJfvIkvh3xk","output_index":0,"sequence_number":15,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" note","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"NLtJZD9ZNF2","output_index":0,"sequence_number":15,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" compute","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"FWOrs4gu","output_index":0,"sequence_number":16,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" of","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"YzNuYvGZdB5mh","output_index":0,"sequence_number":16,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 191","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"MFIIyvUR3RWD","output_index":0,"sequence_number":17,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" the","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"izblvxhlWFni","output_index":0,"sequence_number":17,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" multiplied","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"ziYPM","output_index":0,"sequence_number":18,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" irrelevant","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"9tAxh","output_index":0,"sequence_number":18,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" by","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"25tWqgHQRhnux","output_index":0,"sequence_number":19,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" \"","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"A1O9sKs3wv8tu9","output_index":0,"sequence_number":19,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 7","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"hQ8WZZjuBvtmGo","output_index":0,"sequence_number":20,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":"magic","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"DW6Q03tu0LY","output_index":0,"sequence_number":20,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":".","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"40cCjks7CKUpR16","output_index":0,"sequence_number":21,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" number","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"UElO7yuDN","output_index":0,"sequence_number":21,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" A","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"GTZsX2vnjQX34T","output_index":0,"sequence_number":22,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":"\"","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"NAqgX42UkvvjWxW","output_index":0,"sequence_number":22,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" quick","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"YlzsbEUUjN","output_index":0,"sequence_number":23,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" for","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"l8OcneRtChRI","output_index":0,"sequence_number":23,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" way","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"gK0VAzN7rI4w","output_index":0,"sequence_number":24,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" clarity","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"3dKoUphL","output_index":0,"sequence_number":24,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" to","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"zALC8fHDwf8j9","output_index":0,"sequence_number":25,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":".","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"RIpVCnVgYl7u8e0","output_index":0,"sequence_number":25,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" do","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"9ELt1S2qAU6il","output_index":0,"sequence_number":26,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" The","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"AShSG2UvlTvk","output_index":0,"sequence_number":26,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" this","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"21sDBhLp87n","output_index":0,"sequence_number":27,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" calculation","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"leBB","output_index":0,"sequence_number":27,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" is","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"IJtJqF2kCcj0y","output_index":0,"sequence_number":28,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" goes","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"9UdbWZBaZGr","output_index":0,"sequence_number":28,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" by","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"jJS42bdJTMnYF","output_index":0,"sequence_number":29,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" like","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"9FKcXqHM19n","output_index":0,"sequence_number":29,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" breaking","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"8O227Jg","output_index":0,"sequence_number":30,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" this","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"9s6jI17jFNH","output_index":0,"sequence_number":30,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" it","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"WkxGTqRxFgTjN","output_index":0,"sequence_number":31,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":":","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"JlkDHlvzjsB2RBi","output_index":0,"sequence_number":31,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" down","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"2uFqmADL3u4","output_index":0,"sequence_number":32,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" 191","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"HOsBGbM39OXi","output_index":0,"sequence_number":32,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":":","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"olx7kBHBWItLoX2","output_index":0,"sequence_number":33,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" times","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"CgsDQMFVd4","output_index":0,"sequence_number":33,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" I","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"iawKH2pTPA6r3g","output_index":0,"sequence_number":34,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" 7","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"rx7VgXqyG77HWJ","output_index":0,"sequence_number":34,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" can","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"4NuWxHu4DZMc","output_index":0,"sequence_number":35,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" equals","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"pJ6Bv6dOo","output_index":0,"sequence_number":35,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" think","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"hcUCCS0yeN","output_index":0,"sequence_number":36,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" 1","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"GCwAQAGgLCULyM","output_index":0,"sequence_number":36,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" of","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"5aM8dZgozb9i1","output_index":0,"sequence_number":37,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":",","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"fGVM7Q2SHJlGulD","output_index":0,"sequence_number":37,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" it","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"WYaKwdjgIkXcL","output_index":0,"sequence_number":38,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":"337","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"rUnlR5ImCCcAU","output_index":0,"sequence_number":38,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" as","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"pkgPE1XtQ988F","output_index":0,"sequence_number":39,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" after","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"tVZbG9U4FV","output_index":0,"sequence_number":39,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" (","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"Nl7mPmzXqQOihm","output_index":0,"sequence_number":40,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" subtract","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"XaXAzUM","output_index":0,"sequence_number":40,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":"200","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"As0C8PLQkTr6A","output_index":0,"sequence_number":41,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":"ing","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"q3a33Gus7VSkv","output_index":0,"sequence_number":41,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" -","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"MNRX9tvlZ86dYU","output_index":0,"sequence_number":42,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" 63","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"9eyJvGrITtpXY","output_index":0,"sequence_number":42,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 9","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"ujbr7V7Ceuec9W","output_index":0,"sequence_number":43,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" from","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"otklpriDjpN","output_index":0,"sequence_number":43,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":")","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"6FXmtwiRpkH9tkN","output_index":0,"sequence_number":44,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" 1","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"FB82Dpvpzo6A2t","output_index":0,"sequence_number":44,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" multiplied","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"e83fb","output_index":0,"sequence_number":45,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":",","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"cEvbEPvu2fQFYuQ","output_index":0,"sequence_number":45,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" by","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"G9XFLnkMSGTW0","output_index":0,"sequence_number":46,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":"400","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"bXq8uq0I5IivG","output_index":0,"sequence_number":46,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 7","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"oPZZA9eIvWWcCp","output_index":0,"sequence_number":47,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":".","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"JFkp6F7nsKCfdCl","output_index":0,"sequence_number":47,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":".","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"Fn398cGQaJaYnZG","output_index":0,"sequence_number":48,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" I","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"rh6ysLHhPHXVz1","output_index":0,"sequence_number":48,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" So","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"L7zcKlojyF2TE","output_index":0,"sequence_number":49,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" might","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"4f5YEXIks1","output_index":0,"sequence_number":49,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" that","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"YiZbqgcv22e","output_index":0,"sequence_number":50,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" also","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"u1rlNBU15xh","output_index":0,"sequence_number":50,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" gives","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"AxTNbzYuhJ","output_index":0,"sequence_number":51,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" look","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"Ai2dO5BERXe","output_index":0,"sequence_number":51,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" me","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"uRZlHWnpWtdG7","output_index":0,"sequence_number":52,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" into","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"lsCzRsiKNBh","output_index":0,"sequence_number":52,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 200","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"EPJZUQcbFKPJ","output_index":0,"sequence_number":53,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" using","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"S4hsLhFohP","output_index":0,"sequence_number":53,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" times","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"UY0wEtgeTv","output_index":0,"sequence_number":54,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" the","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"wRCKZYUqydVF","output_index":0,"sequence_number":54,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 7","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"ppc2gPZSKDBAwh","output_index":0,"sequence_number":55,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" distribut","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"weMvky","output_index":0,"sequence_number":55,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":",","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"erClrE1WeqPZ40z","output_index":0,"sequence_number":56,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":"ive","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"yhbSPLJwcXH2e","output_index":0,"sequence_number":56,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" which","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"bBenmbDl7f","output_index":0,"sequence_number":57,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" property","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"kx1QkpH","output_index":0,"sequence_number":57,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" is","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"HMXh7jQKbwhvy","output_index":0,"sequence_number":58,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" here","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"YSLnLbvp8cy","output_index":0,"sequence_number":58,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 140","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"EhLhbGaP50qz","output_index":0,"sequence_number":59,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":",","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"biE13THAPXKLuLt","output_index":0,"sequence_number":59,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":"0","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"STC5F3EZCejjQHq","output_index":0,"sequence_number":60,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" but","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"V1SPvlGJlUaY","output_index":0,"sequence_number":60,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":",","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"z4zlFQblrFrBQcw","output_index":0,"sequence_number":61,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" for","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"iDUbc3uKVJn3","output_index":0,"sequence_number":61,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" and","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"pI1EBai0JYG9","output_index":0,"sequence_number":62,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" now","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"K7zkQwiOtSea","output_index":0,"sequence_number":62,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" then","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"8ZBIMb8uQPC","output_index":0,"sequence_number":63,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":",","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"x1W2zmHwGfhBMIt","output_index":0,"sequence_number":63,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" I","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"PRU34Hbk31MM0G","output_index":0,"sequence_number":64,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" I'll","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"m2B4rL4yfWj","output_index":0,"sequence_number":64,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" subtract","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"61esgau","output_index":0,"sequence_number":65,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" keep","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"1jwfuW5UJoY","output_index":0,"sequence_number":65,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 63","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"N322khBJ4VwG4","output_index":0,"sequence_number":66,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" it","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"VcRS1JMMma1El","output_index":0,"sequence_number":66,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" (","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"nVqE8JayXUdwD2","output_index":0,"sequence_number":67,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" straightforward","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"","output_index":0,"sequence_number":67,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":"which","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"YsdIJOIOGd3","output_index":0,"sequence_number":68,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" and","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"HVRmNNNvT2jm","output_index":0,"sequence_number":68,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" is","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"AbhMFiB9ONQ6c","output_index":0,"sequence_number":69,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" concise","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"OjxehhPU","output_index":0,"sequence_number":69,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 9","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"g0G4nLeVW2wPWs","output_index":0,"sequence_number":70,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":".","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"VgpQjlROqobbkxJ","output_index":0,"sequence_number":70,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" times","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"CqDJdI6ciL","output_index":0,"sequence_number":71,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" Making","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"upm0RdHYM","output_index":0,"sequence_number":71,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 7","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"rZl3MtZegZ14m3","output_index":0,"sequence_number":72,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" things","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"aSBLQd9GB","output_index":0,"sequence_number":72,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":")","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"1BkGtjHrnM2CGJE","output_index":0,"sequence_number":73,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" clear","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"XrgUsDj146","output_index":0,"sequence_number":73,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" from","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"HJBffJhDNd7","output_index":0,"sequence_number":74,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" is","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"zhMXvWF3y6q8c","output_index":0,"sequence_number":74,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" that","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"KUNhB6GCDpZ","output_index":0,"sequence_number":75,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" important","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"BdaJk7","output_index":0,"sequence_number":75,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":".","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"nrLxMtSnAq0s0ai","output_index":0,"sequence_number":76,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":",","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"DAF6XJdn8jHlJ3u","output_index":0,"sequence_number":76,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" This","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"4KzSncdRPFk","output_index":0,"sequence_number":77,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" so","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"lZPrvuFEzg5I0","output_index":0,"sequence_number":77,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" brings","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"h3ki2wt0j","output_index":0,"sequence_number":78,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" this","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"zYVKnnhhQfc","output_index":0,"sequence_number":78,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" me","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"EnnB83Km9onVu","output_index":0,"sequence_number":79,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" should","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"HSVAeEAxI","output_index":0,"sequence_number":79,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" to","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"Gii4xuH7O0C8n","output_index":0,"sequence_number":80,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":" help","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"ajUmh2CHv0r","output_index":0,"sequence_number":80,"summary_index":0}
     
     event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" a","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"KXhc5k2hot0Pjm","output_index":0,"sequence_number":81,"summary_index":0}
-    
-    event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" total","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"eSiw3FrLvN","output_index":0,"sequence_number":82,"summary_index":0}
-    
-    event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" of","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"Gex5H8K3VCYis","output_index":0,"sequence_number":83,"summary_index":0}
-    
-    event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":" 133","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"zdicwWEQ81Ym","output_index":0,"sequence_number":84,"summary_index":0}
-    
-    event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":"7","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"UtWj4ZLzMX5pADm","output_index":0,"sequence_number":85,"summary_index":0}
-    
-    event: response.reasoning_summary_text.delta
-    data: {"type":"response.reasoning_summary_text.delta","delta":".","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","obfuscation":"W8ASDnJFApJywZC","output_index":0,"sequence_number":86,"summary_index":0}
+    data: {"type":"response.reasoning_summary_text.delta","delta":"!","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","obfuscation":"eNL2l63qvapSOkI","output_index":0,"sequence_number":81,"summary_index":0}
     
     event: response.reasoning_summary_text.done
-    data: {"type":"response.reasoning_summary_text.done","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","output_index":0,"sequence_number":87,"summary_index":0,"text":"**Calculating step by step**\n\nI need to tackle this calculation step by step. I’ll compute 191 multiplied by 7. A quick way to do this is by breaking it down: I can think of it as (200 - 9) multiplied by 7. So that gives me 200 times 7, which is 1400, and then I subtract 63 (which is 9 times 7) from that. This brings me to a total of 1337."}
+    data: {"type":"response.reasoning_summary_text.done","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","output_index":0,"sequence_number":82,"summary_index":0,"text":"**Calculating stepwise**\n\nI need to calculate something here. It's important to make note of the irrelevant \"magic number\" for clarity. The calculation goes like this: 191 times 7 equals 1,337 after subtracting 63 from 1,400. I might also look into using the distributive property here, but for now, I'll keep it straightforward and concise. Making things clear is important, so this should help!"}
     
     event: response.reasoning_summary_part.done
-    data: {"type":"response.reasoning_summary_part.done","item_id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","output_index":0,"part":{"type":"summary_text","text":"**Calculating step by step**\n\nI need to tackle this calculation step by step. I’ll compute 191 multiplied by 7. A quick way to do this is by breaking it down: I can think of it as (200 - 9) multiplied by 7. So that gives me 200 times 7, which is 1400, and then I subtract 63 (which is 9 times 7) from that. This brings me to a total of 1337."},"sequence_number":88,"summary_index":0}
+    data: {"type":"response.reasoning_summary_part.done","item_id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","output_index":0,"part":{"type":"summary_text","text":"**Calculating stepwise**\n\nI need to calculate something here. It's important to make note of the irrelevant \"magic number\" for clarity. The calculation goes like this: 191 times 7 equals 1,337 after subtracting 63 from 1,400. I might also look into using the distributive property here, but for now, I'll keep it straightforward and concise. Making things clear is important, so this should help!"},"sequence_number":83,"summary_index":0}
     
     event: response.output_item.done
-    data: {"type":"response.output_item.done","item":{"id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","type":"reasoning","content":[],"encrypted_content":"gAAAAABqs7gv7mflhv9KtueBXTir4R-qvDG1vGwN26TTq_6mAUr4vtHAkDcaI4uSNXKNuaKm5IOchMBPazeqv_67ezkRZNcod6ar59wmC2MlxoZyOn_bj9H5Nii--npZOut8biVKbxaCQeEzjg7ZvbsRczGO6KhQg_JTCGVI4kgO7c8ZPxq2uZQubCQ5CkOB8W70ACVvD2eKSPp8oIm4omvMlreAp3X0L3RTzmLXFXh2WPG5658MGvpNbAeQSiQMsQxjj90CCwnPhaKuwP_A-Q5aRzxrQuMIn2xybxRK2K9WmEP-adelLLH_pj9c0SFcb6wq2quikudMqJGlTn6CFzGNeuLzjsdOwIx0WMfTMsBV-PCdRfI0M_4ASU4xh45hYjmqphpBnfuyltE4Isp2sCKMQD5L28E46zXzWsXiczT7VzmHaYpBJeQLZoyw2lPkgTG95d-5_yf3cqLMDMGhE4hogPMb9ZqIJiYR-k1WXIedm--Ax1LdClCRWXfbbjt4831j5fcYnIhzulOAQogqOj_9BptVJWV9PSbFbLRWkTmIrpa0sfyCVcRSOpYLOyL4HDDIA85m7Ks5OFwGjLloss29Dp8qWywC3r1zbGtHAPqLyWWx8XIO5PL5YkxYahF9sUXQday06oDgxnw638xSsTbDKp2QQQCfsHUekSHj2tRN2N7ERGSyjb9QF2FrtTBOPKx3tfWUIgABrOJeQ7egKVnFEeIDF9myxg_tNysZMYGRKnevGJNUyYk-T_azh2PLUszzuMlhdZtZGyAFiNav1GNdfVxcc6dglmr6fN5N_Zwga8FHKm29mxNp7KUcwmDDHOgfWFH9W7ynvfn7w1pZZZDyQ_jJGXTGaKiPLU2ZKU2ADrZx7Ey0J1sLnZrW4AdXs77nodxK-ruXUTod_w3jveaFwKgB3tqVNkyQMiFmAt4Jg-keM0Yl-jTr0p6lD5msE1OZBx0xBqMhPLM1XwLKkHzy0shXbiR3oHRlBsRFu-lXzHr35A8QXKTed1XhSsOq3WtjtsfkNP3EtAsuRC-9rPT97-j3s-0D3XKUPTxLYgaLKXu0bpkbLtn8jSPxWSYPoTs5zFaHq-n4zIhWUQ_8u3Wtxe6cy9_hkkFWwp7bk1F6iUY9O8462BnCKb8N4IXumi5UsB_IZuB9k44gNqjBg_ysxrr-BR5z6HpOLf6boILHrfbgdLV3vmqoST095DRUq13FndpGpQ2WCrJL_jhao9jFAd0gDUUelUJ3Go8Cxpjc0-ZXlias8vSM-zR59d85--Sv47fVkspn3m0eeeu7rfyQsuxzx40oJA==","summary":[{"type":"summary_text","text":"**Calculating step by step**\n\nI need to tackle this calculation step by step. I’ll compute 191 multiplied by 7. A quick way to do this is by breaking it down: I can think of it as (200 - 9) multiplied by 7. So that gives me 200 times 7, which is 1400, and then I subtract 63 (which is 9 times 7) from that. This brings me to a total of 1337."}]},"output_index":0,"sequence_number":89}
+    data: {"type":"response.output_item.done","item":{"id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","type":"reasoning","content":[],"encrypted_content":"gAAAAABrJVGaceZO8Travc3gcMDu2OOtbflMNUoV0kz5C3eVTLrBf52HmmJeYrQvrhs9cerVnzTPDD94PCFM9ysieDT2kVyolzBVxv_xfIrDiNcdH5C1eN4s8VBIcR4_GGsb6d9UZ-qZ4_Qi7Fm1hySP2J1uw9M_-5PyY5wuLN3hzKXDBEvz1b-aM7Abb6GXs0Ue8zrTxfUhseTQumV79eiL28D6iGn4LGxbXOfBoLVpLiQFDwSUKoRQLvB2rYQxZTDoDLmRZtVUPbaDNJ3tCkt7qgFMYtpRCklusnWJ-K-or2DnBnqiYMwR4e994rXI_O-FuJcjBIzIkh3VjzM_XVYt5v0kOW71uziUJtxkAr77cFjRLRoVbS24ZpqfxArbjPx0FOfzDY4p4RfrKGhrXK3275SXvEX0dUeX7IyAcZe7c54x7G8bjP8eSibYH4TSMYT3SPHOTLExOVFUbbYQ6fWLKtSsP4lzZdT3MiA2_tBu-co-IxLK9vfQABwQV58ZlHT-jU0A73uxD2tI_W3Ar2XtpqmFzMSedlM32YKW2AVDepER8Z2rBUEPRrDpTteARZXus-lgLyCT42yN-4NQ5l4CkQ8RjG2NvMXbOQKhaehyGNQGoLNHgpbwkIJsfHyYBMjsQFTcLCpEK-i8-FnLlcIJcgUCN08QM9AVXsUw_YMiPJOWhqiAOSYABBjALLhKqOnmaoDjk-vkAPiQ2PGI6WYIoXXhRfAPyxJhEV9_nkmDp7HN2pj-e9-LGMfNqmPDK4lr3pmqqA39BMpsZ5SlHDiSWTqRc40WaNWrHHwk0V3olhBIqcCPA2TT2x-ZWtp7i09Oqydv2ZqBI0mbV7yY024U7h5hRwrIr1Qyc_QT8XhqCsz-YZa98uIj3OlVPUl6mYtQldyv7i5MEoFRwMKunubyl0L8nsKTjBpnpOB532Q3j9roatkiUFrRmYUR7i1Bll76KPdQpiluPOXevviBrM6NTEFWS51auBnuZdkeTANDB0PZeqSP3HpFd8CP98V6kGP3RL7eJK55dNflxjBgjyyY5sOgKEKoXE5jZwNyfFn4puMJjQzKPfieF26_vaAPKTDGc0tDZH2cfKoySpn6pNUDF_jFF8FhdI7ife8mJeqQDcNtUKaBTkD4BOZ8tPQKAJZ99ZwuE7S5K0mBJyg2CLLzrGmvm4Be4TXGcGtQQ-Zcar07-wghG4IDAczZGCRjiL0AnVz14xa3llE8o2mlN-8ppsANJLbs3pyDEgoQAGLoiLeOOWIsRan7t6wcTrGuxgVjSBg0M8AOCjtVwCdGL06fpVkpuZLWqpVEy3eHac2SMSVIEMsF-bz9lC7LoPFwa65AmeFdZdVLtEpruE0wBAHNuYEkg0AkJq7JOG6lMNd61bvhniwCxnzpHlNAEgC39wKL02KfIpcqmAQoPPZgr1d-GYG5WfIE7XA_Xu0uaF8GWb37fhZW0uR3y6QzGUe1eZ5kSHujgoa7wJgCrq7dWHhlliw027GaYzhC275YUYzo669Ml-pIPxCwUiUGSx0_YLLMkDRNo4OkBH4KgTVgLHMCjdO4t3GmpX_FJvCKHbKlG9VsY84P2xW0DiCAHHozYiNCmjVghKtYaEmwIZS8GR3AOz0zkIr6JIqOKjuFk59CNw7T94wFT_ENVz6iRhX7TFsOn6nIhC551-5hKw9ywQ4vP09hp_R-D2yFdAVBThitk14s-vjCcpfbG9ouPy00oEzQd71oRveUqdeH7chPp2E84rhTN4bvxJ7vJMrg0sZQn13dJCbY1UX4T-lx5FrX6ua_RsAxtnu5lxBGomMdVct6rgQM8AYOzWfDiq_vA4NAbqSYd1o8khbLSNAqZwayB4QUJxDaMpcy6eYeDVcJFYQIk1CYpdCTATYKcEBGOGSvTc_pDqsbFgB97L8BR8R_UpDj4fRhzwACwzcRZdcx1CkN1AmSSoQSM3W7aa5tYvwi0m1pxCEivXP4gF4-CEpnpCAgiRiKozXliSw1UHNkb_G8UmvMpgbmRxfzQj-tiNiHSlnAqgnttUOm2o6flwQSpvlZcRXtGdGmjg4krdkZUXSK6MpWnsMs2-8c_MxWC11XZFzq7ovIK_yoMX26-w3oR_G8gyKlBUo2VjKz3A6l6yP4mXvUOzal52gpFF9Fpf8qADMVBqjtrcgvS43ErQZSZgWxnfCkraclUTci1fDcHe6jWHpwsle2OUjNINUoy551XXMa5FU1egw9W4gDlw9T1-4lTRyQGxov3WtmQKqEqEk_ta2VhWf7AYGY6isfah0gAHXDavDLdjHeFgzhxNL90qcKA-XKKkxaqX7EeQv1OKzBusZOhhiEx9d7tRaF3-QohdooxwO3jKhkWmh2PxlVmxvDKcnz3cFhF1_TK82yOV6amqOHMJHRRPt4hfuoY73zAdBdSddntgSzNkz9KaG2iJu7QUX00fC1IdOBNKhxCgzDBDk-uyPUJm_1twBNUhAGRW2ffD0OMiYasZpsNXvrD4gn8MlFZSIb3gHjsDpVVF2X5KTAUkcqpv0-PCwdUyYqAUScIvctITESxl2k9pdvsn9X4T8gm3PBZQS97a0AQzSyEQIR4-yJnr-UA0fFvXp1vU_kog064LkG1OR9iM-Tg841erXn2kuP5HQ-LWEP1W1V5ecBDsx5_g_NSgz576f7jezo5D0NHh8fn80sU6QhGh4LMCltjxLdAzDMZL42CTIks4su-vwJ-SgBCh80mZAYUSmgPgg_SWBzqTNnD5C5Pqj2WtoeS-drbneBCFGuQfpeIqnHeyq1Wbut5LLXD_opSlWmrVFu1xVtc9d0uBEucS8mMgJQEOM6bxXag1MLOv-71CZRWiI7wpYtB4cM9FVRXonrHHGPEOGOTsbThcMAxfi5O-MPBY3OqlkCKpq77VJMhT9TzQwpA-Im1WnWxp0Fn09H-7R9XunTxZqcw__1-z3b-OnPIktU","summary":[{"type":"summary_text","text":"**Calculating stepwise**\n\nI need to calculate something here. It's important to make note of the irrelevant \"magic number\" for clarity. The calculation goes like this: 191 times 7 equals 1,337 after subtracting 63 from 1,400. I might also look into using the distributive property here, but for now, I'll keep it straightforward and concise. Making things clear is important, so this should help!"}]},"output_index":0,"sequence_number":84}
     
     event: response.output_item.added
-    data: {"type":"response.output_item.added","item":{"id":"msg_042a8752e6de9dcb016ab3b82f53f087d2a73746ab1fc9020a","type":"message","status":"completed","content":[],"phase":"final_answer","role":"assistant"},"output_index":1,"sequence_number":90}
+    data: {"type":"response.output_item.added","item":{"id":"msg_01b31fe4047e8642016b25519ab5d487d281488e3580b2f1d9","type":"message","status":"completed","content":[],"phase":"final_answer","role":"assistant"},"output_index":1,"sequence_number":85}
     
     event: response.content_part.added
-    data: {"type":"response.content_part.added","content_index":0,"item_id":"msg_042a8752e6de9dcb016ab3b82f53f087d2a73746ab1fc9020a","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""},"sequence_number":91}
+    data: {"type":"response.content_part.added","content_index":0,"item_id":"msg_01b31fe4047e8642016b25519ab5d487d281488e3580b2f1d9","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""},"sequence_number":86}
     
     event: response.output_text.delta
-    data: {"type":"response.output_text.delta","content_index":0,"delta":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\).","item_id":"msg_042a8752e6de9dcb016ab3b82f53f087d2a73746ab1fc9020a","logprobs":[],"obfuscation":"SC7q74k8vnjkGVP","output_index":1,"sequence_number":92}
+    data: {"type":"response.output_text.delta","content_index":0,"delta":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\).","item_id":"msg_01b31fe4047e8642016b25519ab5d487d281488e3580b2f1d9","logprobs":[],"obfuscation":"ssgzG","output_index":1,"sequence_number":87}
     
     event: response.output_text.done
-    data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_042a8752e6de9dcb016ab3b82f53f087d2a73746ab1fc9020a","logprobs":[],"output_index":1,"sequence_number":93,"text":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\)."}
+    data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_01b31fe4047e8642016b25519ab5d487d281488e3580b2f1d9","logprobs":[],"output_index":1,"sequence_number":88,"text":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\)."}
     
     event: response.content_part.done
-    data: {"type":"response.content_part.done","content_index":0,"item_id":"msg_042a8752e6de9dcb016ab3b82f53f087d2a73746ab1fc9020a","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\)."},"sequence_number":94}
+    data: {"type":"response.content_part.done","content_index":0,"item_id":"msg_01b31fe4047e8642016b25519ab5d487d281488e3580b2f1d9","output_index":1,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\)."},"sequence_number":89}
     
     event: response.output_item.done
-    data: {"type":"response.output_item.done","item":{"id":"msg_042a8752e6de9dcb016ab3b82f53f087d2a73746ab1fc9020a","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\)."}],"phase":"final_answer","role":"assistant"},"output_index":1,"sequence_number":95}
+    data: {"type":"response.output_item.done","item":{"id":"msg_01b31fe4047e8642016b25519ab5d487d281488e3580b2f1d9","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\)."}],"phase":"final_answer","role":"assistant"},"output_index":1,"sequence_number":90}
     
     event: response.completed
-    data: {"type":"response.completed","response":{"id":"resp_042a8752e6de9dcb016ab3b829c95087d28cd2f244be223c9a","object":"response","created_at":1790162985,"status":"completed","access_programs":null,"background":false,"completed_at":1790162991,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[{"id":"rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0","type":"reasoning","content":[],"encrypted_content":"gAAAAABqs7gvrSjmi327nKmxhc0DrXKSSXZXGsSepWsPxXPIb1-LOe6_Y0h3vRK6jC1UDUKSMCjfX8AmkA4yVKENc7CBR8J3SZxhjtGmtxPOvacQ192p6s6_Ib2mf8IZIjHyDhrYlxgG9HlgPcWxT07TMdoGzaT_VW5zjVG3eFEp7tk3bkSMTG_8R0wcJQuH58mh1uZpWnfGmkNRfN88pcALmkrcv0bV5A9IOcMUVGfLwyheMkLJdH8TeyuaAartfg-gYQfUBMYDIqCvooJlcLvKQsK1csWnUsQ44zxWyN_MZ-gMNPQ6poqlOcBK5Umt9n-vY38AYQo2mfYZLOFF98mJMg_PVej8flTEIbz5a51J4DB7TuXFEZ0JwVQmdwHQ1pYF8raNRb3QrMUZHP_DIk8A2vZJecID-EEFCutgXRm3_3qqjcOV01O4Asl-aK3PsZUlfspmX95eAE7uvfxHBGXyWoABasExveGks8LvF2TheeR7ngLwvMS3BjGqBOmDA7Cs-i69I2U22iu3AjLAMyt3Ty7c1QNZTJZas46smqKnxUhvi4ZXlRy7eAoY83Q_uRbwf4Xg5sVe_JPNZEqmIK76kM55J8CDNVhLSKjavkfcZtRI5gGBRM7BPNLiUGay2uFBWoZWKKpZ0FhhD5G2Ak4tNiWhFl7dYhuS_3Jit_dIDqGWTnsmFUiMbt8fqKjBbHgMhaYpww-nIyJPOiJbYnV9StNuVeaWuAaZFgZzt2raJtvwiTVa_IFP-2lnXwnLqq4y8xyIjs86V6fIHGlc-u4JQMURfiJv_ijhhT01HwDMY_-KY6FVCuCZEZ-1aX7hxPuyPP1XTbV-61rsy6Fd519lundINsO1vHq6617EsovxsIImeJ_wEpR7EyXbIbLHVFwLzkOdme1i_-SU3hwC1NZ_8rpIhLPktcmJfZOgoOFyEsS4KZ1t-UaYRPYRuS9kLW6YBspw3vIzw-oXMNlkx7os2S_IHtlaDT08DpX3w9wwZt37brZkJfik-7jSa-XuzndHAHWTF92WCDOFsLS1GmE91tvF5sB2Da5Ru_Hf6FsK8J1gnzXZBMAIirkFTk0Fg3Ubb0ft5Ce98W5z7t6fgDkWKlV8N3aoj2lf3NWq-9kmDdcR5wNd9wiGARmVQzNcwDWNpOWXBjPsRTuX5lVcjP7uoRYtTdlbpcTqhBsF8cn-lIHg2p1IGiA3cg03YOeVpYrnywhVJX7T9mCTuFCyd-0P_6hBhcUaVkstYARiYt3_ssT6Kz9m_ygABlwm7AJcJftN265QXuK6u0UNNlCW6gjr2K6uYJjzAA==","summary":[{"type":"summary_text","text":"**Calculating step by step**\n\nI need to tackle this calculation step by step. I’ll compute 191 multiplied by 7. A quick way to do this is by breaking it down: I can think of it as (200 - 9) multiplied by 7. So that gives me 200 times 7, which is 1400, and then I subtract 63 (which is 9 times 7) from that. This brings me to a total of 1337."}]},{"id":"msg_042a8752e6de9dcb016ab3b82f53f087d2a73746ab1fc9020a","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\)."}],"phase":"final_answer","role":"assistant"}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":{"input_tokens":2062,"input_tokens_details":{"cache_write_tokens":0,"cached_tokens":0},"output_tokens":399,"output_tokens_details":{"reasoning_tokens":193},"total_tokens":2461},"user":null,"metadata":{}},"sequence_number":96}
+    data: {"type":"response.completed","response":{"id":"resp_01b31fe4047e8642016b255196aa4c87d292c94ab7c838a726","object":"response","created_at":1797607830,"status":"completed","access_programs":null,"background":false,"completed_at":1797607834,"error":null,"frequency_penalty":0.0,"image":{"context_compression":"disabled"},"incomplete_details":null,"input_transformations":[],"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[{"id":"rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13","type":"reasoning","content":[],"encrypted_content":"gAAAAABrJVGaXU_238DBn285g3QJwEm408Qi1AGGn1a6OwrCTbiL2vv5B236-RhpFGyRh4aOKtjz0hc2K81NsDylf2I72t6sgUueyPCnuhyt4W5oLSMkJdo6DDPByqS9p6A0A5OX0p2f3veSG-8MziEOJc_CzJTwLzgiRU30SQqUb6XSUFjqqIBYYfv87-wGbjZhH-7swuPyYmNKpUiBEDoZGKPjpcp-onR_jQ-EYhTRjFAHyVFaXySCxAC8bVZpp9BtoP66hNug8hIzB-q-x1PrkQlL8YvMXVic4TOqIIhMHLmYuaPz-p0yV4ClefouEgTXMNFUJIj7W9BCYrpxAtaz3UBZF7QjHN3fLEIL3KO_ZQzftzWIkD183vr1Y1Qrt6ls0YJss4OVBjC7UYf_N8pbZ13timdm_IO34_GRVWLaVfs4YH1IwwdCF_eXEBn2eLZKd1Sj8DZld1oNXTxBhNN7EcQraXxkvw3RjrwoPx_oJZOgwKR0oOyFrMkk-rxMM_Dmfw3RuELJNDpRB179DXzUxMXdViptOT7MCKyyD2cHZSOCT4MhpynuEwT8XtH02SkYuo_zH23uoXrPIhRAEsOsb12GG1P674qBfcNMityxWzheGUMQitN1PUs_5_IvhW32cjX8vE8rXofzD4ViBahOYpLTxglFu22Ud5aosfTp-2KrGLVBOZRfUM5bPEXYBOO3CTrpzPJQxWIu_-YoBo5JFvgOFXClxm_0YNKnRi9jZFYR2sPTWKz3RbKAnQ3J-gHyAy7lA4vquivFYO4oRHnaok2Jlfsd8inEiMocclq7qQbaQQ8ngq8zLr0k9fHZUQPlMjB5B5MPEVhWTI-zslSHcigPROmBGTGiB7RrlkNVKAbep_xvAKgSuAC40lS2I5Y-wqFu4DIsOrPsmP5VJgeh61WijEHDffbyuLEy11No6ETufWJ4l4pwCmUqgY03Yr-4R2Xbcjs35XbFiA9Loq4MDH8_3JQjtPL57PtEkDoVi9U5kcZMfZ6FLDuUkm9SfCfrjCRR16cTvZrjRQ5bOdR4QAP7gyIsmOlv9PmG_A5qQyNWeFkoJzSQ8f0gE3z7L-3axyVO8xBdAH48utrNAPHE-tnFSYO-_KT5mH58A1bS1kBSTcJ6dIxDAxTBJTlST9BgxdIMlxfv5ELzvUJJ3R1TsxJ2ncPm_LHhK9cJj-ComTcEdVc62S8awCczD2NmiYRZOYAPdtOs974ls6b5lWgrEjhbAOP9dQOCUQNnbq-Shh6_ZhSYUlQ_nugSUxCvRfCfYsIiGXhRMy8RGK3DB84sG3w8iVUMG3EShzWQyTwZHkt1D9kFg_24WdR5v7z0Er6wpp2SduR0gCLG23UhT7LPcqkeuniZ4e_Jh4tvQ_P-GLIXG3cANs6HTEX-p8ETj415wUBZ4KtSn5-zuc3q5SIMYfzHpksUbzJF-7Bo_-A8O-zudL_pjJl9zDG6QIvLFm9X27KUNYwf6Nk5clecJ4yRY5YpneoklO7lqga7o8EUyvZTrxBhnrZQqDg136Jxtu1n2ZxnKSr7w5SQf3pe_e1H7vv7w2TGlniks_CoLwSNRGXulwAPEFbnscY569LSLthO57P4JVwSr0k3Scdjrp5nW7aAggeWnl2oikVNrfnS6fdtxb4m8-38l5Vu74ny5NyrLsEgFErxDeMCl_a1mNRraMGSfnN4FikZBoiT08EZohDalWeZ8j_llvYuvwnSVDGmCzzL_HJ3MhmX3luQcXDRIJVvkNVRD72WQQZpULAHRVnfKsmst0qHG55kRlIVfn4hls9nAFDIFHWqHQ4_y-DPHQuBoMMCnFtG54s4pINTVOCO7tncP0HKmr9ikQxknkKKoNU8NZWPaKjdKFho_cGgHM_6V84ai4WKnK02Sai-ebYIfZNhayWBGvf_1pcB4hMHP3DZdE24Wo5w8eF80A24Cx3mItHuTAhPksV2RwSxDiOMLa9IrTetYAW4-Xuji3NtRpffNWHZmCR6-N3FqguZ0zGb_Vb-VhKEojzY16YDXi5uCVDrLd5f83-Z-6Dlq8WKn3IPAraBzBVs8DY3E97R05QWysSO3DQbFY1ij2kXU9CRYQ4NvS_5gA7cem82BltrwnS4cbdd_GQU27e1W6FVaspUDrM8YKM7hTmJwzllXAlAE8eqJf3-fy3gwqiiER1x4jGlI9p1vtmGJ-tZEVUimmGJOV4Hnw8rEcWeAl7MtWgQ0dhI5W-9-1_G57YcSPY7g_YeF0pChVz3g8jyxp1fQ-GLJHOuBksPfIT-kkYS9tvViJHcik7V_yFM4L5EejyWTlMmZRFdhrbwaJpGNw4qc9Igw9wiM45oLRSyY0GoazsX4Ke5XVIJm2pguEw14zDHiY1E1NUTpjuEJrc7yiHJ-s0Ol9D2z6KS8MEW1sC05_RPVJw86iC9eMTjae2oF83KpduicwTj-XB8j3wCc_Ww5E4Js0LKvQNKzXh_KgC9tOMUwFzuoPznt0MfELRChrWcdx1xSi2v7HxUCCZC0md2uLkxeCUPDK9vJEX0eXESSZkHSY1ZwFmSeGMLErxo5eg5wLCChy5SVND87BPldjNnFLUkm2xz7VweY_GySrboP1DsHk5Awy77HV0Nt7htRTd4BtmAAkh0CwmZM3t7TB8l7NgBQfXhzoGsMvQgISXYxVhV_W85LXpXoEh4ESaNKDVDgIRvmqT2sdp8qr0AzgHlXQ571IFdJyp89IGd0CyO6nFZ4TI9k5r-EZci_dovxbuYleUH-x3cpdaBqb4k2nNg6yEX25tNDyQ6ec0wxmFvh0E_22uentsA_zfZaU4vZaJM5gqdtltjJg2IrEpkgGlyDE26GpEzn8O6H3eaNSAx5TjgAMkFf3x_H77oc22ysjayfoAeBc_HVH8FV20W5Dt50tHld2pMWr1ywSr66phryYLGFv__wJO4UYNFPKaYBN03sA9IOc8-","summary":[{"type":"summary_text","text":"**Calculating stepwise**\n\nI need to calculate something here. It's important to make note of the irrelevant \"magic number\" for clarity. The calculation goes like this: 191 times 7 equals 1,337 after subtracting 63 from 1,400. I might also look into using the distributive property here, but for now, I'll keep it straightforward and concise. Making things clear is important, so this should help!"}]},{"id":"msg_01b31fe4047e8642016b25519ab5d487d281488e3580b2f1d9","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\)."}],"phase":"final_answer","role":"assistant"}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":{"input_tokens":1974,"input_tokens_details":{"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":0,"ttl_30m_tokens":0},"cached_tokens":0},"output_tokens":234,"output_tokens_details":{"reasoning_tokens":95},"total_tokens":2208},"user":null,"metadata":{}},"sequence_number":91}
     
 ---
 when:
@@ -376,39 +357,35 @@ when:
           "content": [
             {
               "type": "input_text",
-              "text": "<documents>\n  <document>\n    <index>0</index>\n    <source>file:///notes.txt</source>\n    <content>The magic number is 42.</content>\n  </document>\n</documents>",
-              "prompt_cache_breakpoint": {
-                "mode": "explicit"
-              }
+              "text": "<documents>\n  <document>\n    <index>0</index>\n    <source>file:///notes.txt</source>\n    <content>The magic number is 42.</content>\n  </document>\n</documents>"
+            },
+            {
+              "type": "input_text",
+              "text": "What is 7 * 191? Reason it through step by step."
             }
           ]
         },
         {
-          "type": "message",
-          "role": "user",
-          "content": "What is 7 * 191? Reason it through step by step."
-        },
-        {
           "type": "reasoning",
-          "id": "rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0",
+          "id": "rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13",
           "summary": [
             {
               "type": "summary_text",
-              "text": "**Calculating step by step**\n\nI need to tackle this calculation step by step. I’ll compute 191 multiplied by 7. A quick way to do this is by breaking it down: I can think of it as (200 - 9) multiplied by 7. So that gives me 200 times 7, which is 1400, and then I subtract 63 (which is 9 times 7) from that. This brings me to a total of 1337."
+              "text": "**Calculating stepwise**\n\nI need to calculate something here. It's important to make note of the irrelevant \"magic number\" for clarity. The calculation goes like this: 191 times 7 equals 1,337 after subtracting 63 from 1,400. I might also look into using the distributive property here, but for now, I'll keep it straightforward and concise. Making things clear is important, so this should help!"
             }
           ],
-          "encrypted_content": "gAAAAABqs7gv7mflhv9KtueBXTir4R-qvDG1vGwN26TTq_6mAUr4vtHAkDcaI4uSNXKNuaKm5IOchMBPazeqv_67ezkRZNcod6ar59wmC2MlxoZyOn_bj9H5Nii--npZOut8biVKbxaCQeEzjg7ZvbsRczGO6KhQg_JTCGVI4kgO7c8ZPxq2uZQubCQ5CkOB8W70ACVvD2eKSPp8oIm4omvMlreAp3X0L3RTzmLXFXh2WPG5658MGvpNbAeQSiQMsQxjj90CCwnPhaKuwP_A-Q5aRzxrQuMIn2xybxRK2K9WmEP-adelLLH_pj9c0SFcb6wq2quikudMqJGlTn6CFzGNeuLzjsdOwIx0WMfTMsBV-PCdRfI0M_4ASU4xh45hYjmqphpBnfuyltE4Isp2sCKMQD5L28E46zXzWsXiczT7VzmHaYpBJeQLZoyw2lPkgTG95d-5_yf3cqLMDMGhE4hogPMb9ZqIJiYR-k1WXIedm--Ax1LdClCRWXfbbjt4831j5fcYnIhzulOAQogqOj_9BptVJWV9PSbFbLRWkTmIrpa0sfyCVcRSOpYLOyL4HDDIA85m7Ks5OFwGjLloss29Dp8qWywC3r1zbGtHAPqLyWWx8XIO5PL5YkxYahF9sUXQday06oDgxnw638xSsTbDKp2QQQCfsHUekSHj2tRN2N7ERGSyjb9QF2FrtTBOPKx3tfWUIgABrOJeQ7egKVnFEeIDF9myxg_tNysZMYGRKnevGJNUyYk-T_azh2PLUszzuMlhdZtZGyAFiNav1GNdfVxcc6dglmr6fN5N_Zwga8FHKm29mxNp7KUcwmDDHOgfWFH9W7ynvfn7w1pZZZDyQ_jJGXTGaKiPLU2ZKU2ADrZx7Ey0J1sLnZrW4AdXs77nodxK-ruXUTod_w3jveaFwKgB3tqVNkyQMiFmAt4Jg-keM0Yl-jTr0p6lD5msE1OZBx0xBqMhPLM1XwLKkHzy0shXbiR3oHRlBsRFu-lXzHr35A8QXKTed1XhSsOq3WtjtsfkNP3EtAsuRC-9rPT97-j3s-0D3XKUPTxLYgaLKXu0bpkbLtn8jSPxWSYPoTs5zFaHq-n4zIhWUQ_8u3Wtxe6cy9_hkkFWwp7bk1F6iUY9O8462BnCKb8N4IXumi5UsB_IZuB9k44gNqjBg_ysxrr-BR5z6HpOLf6boILHrfbgdLV3vmqoST095DRUq13FndpGpQ2WCrJL_jhao9jFAd0gDUUelUJ3Go8Cxpjc0-ZXlias8vSM-zR59d85--Sv47fVkspn3m0eeeu7rfyQsuxzx40oJA=="
+          "encrypted_content": "gAAAAABrJVGaceZO8Travc3gcMDu2OOtbflMNUoV0kz5C3eVTLrBf52HmmJeYrQvrhs9cerVnzTPDD94PCFM9ysieDT2kVyolzBVxv_xfIrDiNcdH5C1eN4s8VBIcR4_GGsb6d9UZ-qZ4_Qi7Fm1hySP2J1uw9M_-5PyY5wuLN3hzKXDBEvz1b-aM7Abb6GXs0Ue8zrTxfUhseTQumV79eiL28D6iGn4LGxbXOfBoLVpLiQFDwSUKoRQLvB2rYQxZTDoDLmRZtVUPbaDNJ3tCkt7qgFMYtpRCklusnWJ-K-or2DnBnqiYMwR4e994rXI_O-FuJcjBIzIkh3VjzM_XVYt5v0kOW71uziUJtxkAr77cFjRLRoVbS24ZpqfxArbjPx0FOfzDY4p4RfrKGhrXK3275SXvEX0dUeX7IyAcZe7c54x7G8bjP8eSibYH4TSMYT3SPHOTLExOVFUbbYQ6fWLKtSsP4lzZdT3MiA2_tBu-co-IxLK9vfQABwQV58ZlHT-jU0A73uxD2tI_W3Ar2XtpqmFzMSedlM32YKW2AVDepER8Z2rBUEPRrDpTteARZXus-lgLyCT42yN-4NQ5l4CkQ8RjG2NvMXbOQKhaehyGNQGoLNHgpbwkIJsfHyYBMjsQFTcLCpEK-i8-FnLlcIJcgUCN08QM9AVXsUw_YMiPJOWhqiAOSYABBjALLhKqOnmaoDjk-vkAPiQ2PGI6WYIoXXhRfAPyxJhEV9_nkmDp7HN2pj-e9-LGMfNqmPDK4lr3pmqqA39BMpsZ5SlHDiSWTqRc40WaNWrHHwk0V3olhBIqcCPA2TT2x-ZWtp7i09Oqydv2ZqBI0mbV7yY024U7h5hRwrIr1Qyc_QT8XhqCsz-YZa98uIj3OlVPUl6mYtQldyv7i5MEoFRwMKunubyl0L8nsKTjBpnpOB532Q3j9roatkiUFrRmYUR7i1Bll76KPdQpiluPOXevviBrM6NTEFWS51auBnuZdkeTANDB0PZeqSP3HpFd8CP98V6kGP3RL7eJK55dNflxjBgjyyY5sOgKEKoXE5jZwNyfFn4puMJjQzKPfieF26_vaAPKTDGc0tDZH2cfKoySpn6pNUDF_jFF8FhdI7ife8mJeqQDcNtUKaBTkD4BOZ8tPQKAJZ99ZwuE7S5K0mBJyg2CLLzrGmvm4Be4TXGcGtQQ-Zcar07-wghG4IDAczZGCRjiL0AnVz14xa3llE8o2mlN-8ppsANJLbs3pyDEgoQAGLoiLeOOWIsRan7t6wcTrGuxgVjSBg0M8AOCjtVwCdGL06fpVkpuZLWqpVEy3eHac2SMSVIEMsF-bz9lC7LoPFwa65AmeFdZdVLtEpruE0wBAHNuYEkg0AkJq7JOG6lMNd61bvhniwCxnzpHlNAEgC39wKL02KfIpcqmAQoPPZgr1d-GYG5WfIE7XA_Xu0uaF8GWb37fhZW0uR3y6QzGUe1eZ5kSHujgoa7wJgCrq7dWHhlliw027GaYzhC275YUYzo669Ml-pIPxCwUiUGSx0_YLLMkDRNo4OkBH4KgTVgLHMCjdO4t3GmpX_FJvCKHbKlG9VsY84P2xW0DiCAHHozYiNCmjVghKtYaEmwIZS8GR3AOz0zkIr6JIqOKjuFk59CNw7T94wFT_ENVz6iRhX7TFsOn6nIhC551-5hKw9ywQ4vP09hp_R-D2yFdAVBThitk14s-vjCcpfbG9ouPy00oEzQd71oRveUqdeH7chPp2E84rhTN4bvxJ7vJMrg0sZQn13dJCbY1UX4T-lx5FrX6ua_RsAxtnu5lxBGomMdVct6rgQM8AYOzWfDiq_vA4NAbqSYd1o8khbLSNAqZwayB4QUJxDaMpcy6eYeDVcJFYQIk1CYpdCTATYKcEBGOGSvTc_pDqsbFgB97L8BR8R_UpDj4fRhzwACwzcRZdcx1CkN1AmSSoQSM3W7aa5tYvwi0m1pxCEivXP4gF4-CEpnpCAgiRiKozXliSw1UHNkb_G8UmvMpgbmRxfzQj-tiNiHSlnAqgnttUOm2o6flwQSpvlZcRXtGdGmjg4krdkZUXSK6MpWnsMs2-8c_MxWC11XZFzq7ovIK_yoMX26-w3oR_G8gyKlBUo2VjKz3A6l6yP4mXvUOzal52gpFF9Fpf8qADMVBqjtrcgvS43ErQZSZgWxnfCkraclUTci1fDcHe6jWHpwsle2OUjNINUoy551XXMa5FU1egw9W4gDlw9T1-4lTRyQGxov3WtmQKqEqEk_ta2VhWf7AYGY6isfah0gAHXDavDLdjHeFgzhxNL90qcKA-XKKkxaqX7EeQv1OKzBusZOhhiEx9d7tRaF3-QohdooxwO3jKhkWmh2PxlVmxvDKcnz3cFhF1_TK82yOV6amqOHMJHRRPt4hfuoY73zAdBdSddntgSzNkz9KaG2iJu7QUX00fC1IdOBNKhxCgzDBDk-uyPUJm_1twBNUhAGRW2ffD0OMiYasZpsNXvrD4gn8MlFZSIb3gHjsDpVVF2X5KTAUkcqpv0-PCwdUyYqAUScIvctITESxl2k9pdvsn9X4T8gm3PBZQS97a0AQzSyEQIR4-yJnr-UA0fFvXp1vU_kog064LkG1OR9iM-Tg841erXn2kuP5HQ-LWEP1W1V5ecBDsx5_g_NSgz576f7jezo5D0NHh8fn80sU6QhGh4LMCltjxLdAzDMZL42CTIks4su-vwJ-SgBCh80mZAYUSmgPgg_SWBzqTNnD5C5Pqj2WtoeS-drbneBCFGuQfpeIqnHeyq1Wbut5LLXD_opSlWmrVFu1xVtc9d0uBEucS8mMgJQEOM6bxXag1MLOv-71CZRWiI7wpYtB4cM9FVRXonrHHGPEOGOTsbThcMAxfi5O-MPBY3OqlkCKpq77VJMhT9TzQwpA-Im1WnWxp0Fn09H-7R9XunTxZqcw__1-z3b-OnPIktU"
         },
         {
           "type": "message",
           "content": [
             {
               "type": "output_text",
-              "text": "\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\).",
+              "text": "\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\).",
               "annotations": []
             }
           ],
-          "id": "msg_042a8752e6de9dcb016ab3b82f53f087d2a73746ab1fc9020a",
+          "id": "msg_01b31fe4047e8642016b25519ab5d487d281488e3580b2f1d9",
           "role": "assistant",
           "status": "completed",
           "phase": "final_answer"
@@ -441,29 +418,29 @@ then:
       value: text/event-stream; charset=utf-8
   body: |+
     event: response.created
-    data: {"type":"response.created","response":{"id":"resp_042a8752e6de9dcb016ab3b82fb0bc87d2b6e4f777adb04f7e","object":"response","created_at":1790162991,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":null,"user":null,"metadata":{}},"sequence_number":0}
+    data: {"type":"response.created","response":{"id":"resp_01b31fe4047e8642016b25519af42887d2895aa28768e4550e","object":"response","created_at":1797607834,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"image":{"context_compression":"disabled"},"incomplete_details":null,"input_transformations":[],"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":null,"user":null,"metadata":{}},"sequence_number":0}
     
     event: response.in_progress
-    data: {"type":"response.in_progress","response":{"id":"resp_042a8752e6de9dcb016ab3b82fb0bc87d2b6e4f777adb04f7e","object":"response","created_at":1790162991,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":null,"user":null,"metadata":{}},"sequence_number":1}
+    data: {"type":"response.in_progress","response":{"id":"resp_01b31fe4047e8642016b25519af42887d2895aa28768e4550e","object":"response","created_at":1797607834,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"image":{"context_compression":"disabled"},"incomplete_details":null,"input_transformations":[],"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"auto","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":null,"user":null,"metadata":{}},"sequence_number":1}
     
     event: response.output_item.added
-    data: {"type":"response.output_item.added","item":{"id":"msg_042a8752e6de9dcb016ab3b83272ac87d297670ed53a75f64b","type":"message","status":"completed","content":[],"phase":"final_answer","role":"assistant"},"output_index":0,"sequence_number":2}
+    data: {"type":"response.output_item.added","item":{"id":"msg_01b31fe4047e8642016b25519e3d8887d2a76daafcd914eeda","type":"message","status":"completed","content":[],"phase":"final_answer","role":"assistant"},"output_index":0,"sequence_number":2}
     
     event: response.content_part.added
-    data: {"type":"response.content_part.added","content_index":0,"item_id":"msg_042a8752e6de9dcb016ab3b83272ac87d297670ed53a75f64b","output_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""},"sequence_number":3}
+    data: {"type":"response.content_part.added","content_index":0,"item_id":"msg_01b31fe4047e8642016b25519e3d8887d2a76daafcd914eeda","output_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""},"sequence_number":3}
     
     event: response.output_text.delta
-    data: {"type":"response.output_text.delta","content_index":0,"delta":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\).","item_id":"msg_042a8752e6de9dcb016ab3b83272ac87d297670ed53a75f64b","logprobs":[],"obfuscation":"jMs7V2T37H7udic","output_index":0,"sequence_number":4}
+    data: {"type":"response.output_text.delta","content_index":0,"delta":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\).","item_id":"msg_01b31fe4047e8642016b25519e3d8887d2a76daafcd914eeda","logprobs":[],"obfuscation":"9DMaH","output_index":0,"sequence_number":4}
     
     event: response.output_text.done
-    data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_042a8752e6de9dcb016ab3b83272ac87d297670ed53a75f64b","logprobs":[],"output_index":0,"sequence_number":5,"text":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\)."}
+    data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_01b31fe4047e8642016b25519e3d8887d2a76daafcd914eeda","logprobs":[],"output_index":0,"sequence_number":5,"text":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\)."}
     
     event: response.content_part.done
-    data: {"type":"response.content_part.done","content_index":0,"item_id":"msg_042a8752e6de9dcb016ab3b83272ac87d297670ed53a75f64b","output_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\)."},"sequence_number":6}
+    data: {"type":"response.content_part.done","content_index":0,"item_id":"msg_01b31fe4047e8642016b25519e3d8887d2a76daafcd914eeda","output_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\)."},"sequence_number":6}
     
     event: response.output_item.done
-    data: {"type":"response.output_item.done","item":{"id":"msg_042a8752e6de9dcb016ab3b83272ac87d297670ed53a75f64b","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\)."}],"phase":"final_answer","role":"assistant"},"output_index":0,"sequence_number":7}
+    data: {"type":"response.output_item.done","item":{"id":"msg_01b31fe4047e8642016b25519e3d8887d2a76daafcd914eeda","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\)."}],"phase":"final_answer","role":"assistant"},"output_index":0,"sequence_number":7}
     
     event: response.completed
-    data: {"type":"response.completed","response":{"id":"resp_042a8752e6de9dcb016ab3b82fb0bc87d2b6e4f777adb04f7e","object":"response","created_at":1790162991,"status":"completed","access_programs":null,"background":false,"completed_at":1790162994,"error":null,"frequency_penalty":0.0,"incomplete_details":null,"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[{"id":"msg_042a8752e6de9dcb016ab3b83272ac87d297670ed53a75f64b","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\)."}],"phase":"final_answer","role":"assistant"}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":{"input_tokens":2264,"input_tokens_details":{"cache_write_tokens":0,"cached_tokens":0},"output_tokens":123,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":2387},"user":null,"metadata":{}},"sequence_number":8}
+    data: {"type":"response.completed","response":{"id":"resp_01b31fe4047e8642016b25519af42887d2895aa28768e4550e","object":"response","created_at":1797607834,"status":"completed","access_programs":null,"background":false,"completed_at":1797607838,"error":null,"frequency_penalty":0.0,"image":{"context_compression":"disabled"},"incomplete_details":null,"input_transformations":[],"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.6-sol","moderation":null,"output":[{"id":"msg_01b31fe4047e8642016b25519e3d8887d2a76daafcd914eeda","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":"\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\)."}],"phase":"final_answer","role":"assistant"}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_options":{"mode":"implicit","ttl":"30m"},"prompt_cache_retention":"24h","reasoning":{"context":"all_turns","effort":"low","mode":"pro","summary":"detailed"},"safety_identifier":null,"service_tier":"default","store":false,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[],"top_logprobs":0,"top_p":0.98,"truncation":"auto","usage":{"input_tokens":2288,"input_tokens_details":{"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":0,"ttl_30m_tokens":0},"cached_tokens":1200},"output_tokens":138,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":2426},"user":null,"metadata":{}},"sequence_number":8}
     

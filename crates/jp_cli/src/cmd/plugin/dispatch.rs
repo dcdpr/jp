@@ -1156,6 +1156,7 @@ async fn run_query(
         content: request.content,
         author: config.user.name.clone(),
         schema: request.schema,
+        resources: vec![],
     };
     let schema = chat_request.schema.clone();
 
@@ -1207,7 +1208,7 @@ async fn run_query(
         // requests, and whoever is looking at a list of conversations wants a
         // name for this one long before the answer arrives.
         let (outcome, outstanding) = Box::pin(beside_title(
-            inputs.run(&lock, stream, turn_interrupt),
+            inputs.run(&lock, turn_interrupt),
             title,
             |title| write_title(&lock, title),
         ))
@@ -1517,6 +1518,10 @@ async fn prepare_turn(
         ctx,
         Arc::new(config),
         chat_request,
+        &stream,
+        // A delegated query declares its attachments in the configuration it
+        // names, and has no way to ask for one to be resolved again.
+        &[],
         PendingStreamTrim::default(),
         mcp_servers,
         // A sink, because this turn has no reader at this terminal. Nobody typed

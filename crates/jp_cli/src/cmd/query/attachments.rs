@@ -1,0 +1,180 @@
+//! Record a turn's attached resources on its [`ChatRequest`].
+//!
+//! [`attach_declared`] is the entry point.
+//! It resolves entries in `conversation.attachments` that are not yet recorded
+//! in the conversation (plus any attached explicitly in this invocation) and
+//! records every resolved [`Resource`] on the turn's opening request.
+//! Already-recorded entries keep their existing resources.
+
+use std::collections::HashSet;
+
+use camino::Utf8Path;
+use futures::future::try_join_all;
+use jp_attachment::Resource;
+use jp_config::AppConfig;
+use jp_conversation::{ConversationEvent, ConversationStream, event::ChatRequest};
+use tracing::{debug, warn};
+use url::Url;
+
+use super::Query;
+use crate::{
+    cmd::attachment::{attachment_identity, attachment_url, register_attachment},
+    ctx::Ctx,
+    error::{Error, Result},
+};
+
+impl Query {
+    /// The attachment URLs this invocation names with `--attach`.
+    ///
+    /// A file path resolves against `root` as it does when `--attach` adds it
+    /// to `conversation.attachments`, so each URL equals its entry there.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a file path cannot be made relative to `root`.
+    pub(super) fn attached_urls(&self, root: &Utf8Path) -> Result<Vec<Url>> {
+        self.attachments
+            .iter()
+            .map(|attachment| attachment.parse_unchecked(Some(root)))
+            .collect()
+    }
+}
+
+/// An entry of `conversation.attachments` to resolve for a turn.
+struct Declaration {
+    /// The entry's canonical URL ([`attachment_identity`]), which the resources
+    /// resolved for the entry list.
+    identity: Url,
+
+    /// The URL as declared, which the attachment handler resolves.
+    url: Url,
+}
+
+/// Resolve the declared attachments of a turn and record their resources on
+/// `request`, the request that starts the turn.
+///
+/// `config.conversation.attachments` holds the declarations.
+/// A declaration is resolved when no resource recorded in `stream` lists it, or
+/// when `attached`, the URLs this invocation attaches explicitly, holds it.
+/// Declarations are compared by [`attachment_identity`].
+/// A declaration that is not resolved is not read at all: the conversation
+/// keeps the resources recorded for it.
+///
+/// `stream` must be the uncompacted conversation stream so resources in
+/// summarized turns still count as recorded.
+///
+/// On `--replay`, `request` arrives carrying the replaced turn's resources.
+/// Their declarations are re-resolved as if attached explicitly, and the
+/// previous resources are replaced.
+///
+/// A `jp://` declaration whose conversation was archived or removed logs a
+/// warning and resolves to an empty list.
+///
+/// # Errors
+///
+/// Returns an error if a declaration is not a valid attachment URL, or if
+/// resolving one fails.
+/// `request` is unchanged in both cases.
+pub(crate) async fn attach_declared(
+    ctx: &Ctx,
+    config: &AppConfig,
+    stream: &ConversationStream,
+    attached: &[Url],
+    request: &mut ChatRequest,
+) -> Result<()> {
+    let declared = config
+        .conversation
+        .attachments
+        .iter()
+        .map(attachment_url)
+        .collect::<Result<Vec<_>>>()?;
+
+    let recorded: HashSet<&str> = stream
+        .iter()
+        .filter_map(ConversationEvent::as_chat_request)
+        .flat_map(ChatRequest::attached_declarations)
+        .collect();
+
+    let attached: HashSet<String> = attached
+        .iter()
+        .map(|url| attachment_identity(url).into())
+        .chain(request.attached_declarations().map(str::to_owned))
+        .collect();
+
+    let unresolved = unresolved(declared, &recorded, &attached);
+
+    debug!(
+        declarations = unresolved.len(),
+        recorded = recorded.len(),
+        "Resolving attachments."
+    );
+
+    // Each future handles its own skipped declaration, so `try_join_all` still
+    // fails fast on a real error instead of waiting for slow HTTP or GitHub
+    // handlers to finish.
+    let resolved = try_join_all(unresolved.into_iter().map(|d| resolve(ctx, d))).await?;
+
+    request.resources.clear();
+    for (declaration, resources) in resolved {
+        for resource in resources {
+            request.attach(declaration.as_str(), resource);
+        }
+    }
+
+    Ok(())
+}
+
+/// Select the declarations to resolve from `declared`, in declaration order.
+///
+/// Selects each declaration whose [`attachment_identity`] is either absent from
+/// `recorded` or present in `attached`.
+/// A declaration repeated in `declared`, under the same or an equivalent
+/// spelling, is selected once, at its first position.
+fn unresolved(
+    declared: Vec<Url>,
+    recorded: &HashSet<&str>,
+    attached: &HashSet<String>,
+) -> Vec<Declaration> {
+    let mut seen = HashSet::new();
+
+    declared
+        .into_iter()
+        .filter_map(|url| {
+            let identity = attachment_identity(&url);
+            if !seen.insert(identity.clone()) {
+                debug!(uri = %url, "Skipping attachment: URL is attached more than once.");
+                return None;
+            }
+
+            let resolves =
+                attached.contains(identity.as_str()) || !recorded.contains(identity.as_str());
+            resolves.then_some(Declaration { identity, url })
+        })
+        .collect()
+}
+
+/// Resolve `declaration` into its resources, returned with its identity.
+///
+/// A `jp://` declaration whose conversation is missing from the workspace logs
+/// a warning and resolves to an empty list.
+/// All other errors are propagated.
+async fn resolve(ctx: &Ctx, declaration: Declaration) -> Result<(Url, Vec<Resource>)> {
+    let Declaration { identity, url } = declaration;
+
+    match register_attachment(ctx, url).await {
+        Ok(resources) => Ok((identity, resources)),
+        Err(Error::AttachmentConversationMissing { id, uri }) => {
+            warn!(
+                %id,
+                %uri,
+                "Skipping attachment: referenced conversation is unavailable."
+            );
+            Ok((identity, vec![]))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+#[path = "attachments_tests.rs"]
+mod tests;

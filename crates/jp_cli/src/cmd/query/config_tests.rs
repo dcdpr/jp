@@ -163,7 +163,6 @@ async fn run_mock_turn(
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         lock,
         jp_config::assistant::tool_choice::ToolChoice::Auto,
         &[],

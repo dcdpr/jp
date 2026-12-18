@@ -361,11 +361,14 @@ See [RFD 097] for the rules a consumer of these IDs is held to.
 ```rust
 pub struct Thread {
     pub system_prompt: Option<String>,
-    pub instructions: Vec<InstructionsConfig>,
-    pub attachments: Vec<Attachment>,
+    pub sections: Vec<SectionConfig>,
     pub events: ConversationStream,
 }
 ```
+
+Attached resources are part of the events.
+Each `ChatRequest` holds the resources attached with it, and a provider renders
+them in the message it builds for that request.
 
 The pipeline builds `ConversationEvent` instances and pushes them to
 `ConversationStream`.

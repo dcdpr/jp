@@ -78,9 +78,8 @@ fn backend(
         model,
         ..test_inquiry_config(MockProvider::new(vec![]))
     };
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices())
-            .with_fallback(fallback);
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices())
+        .with_fallback(fallback);
 
     (backend, main_requests)
 }
@@ -180,9 +179,8 @@ async fn response_exceeding_byte_limit_does_not_fall_back() {
         max_response_bytes: Some(10),
         ..test_inquiry_config(MockProvider::new(vec![]))
     };
-    let backend =
-        LlmInquiryBackend::new(config, IndexMap::new(), vec![], vec![], discard_notices())
-            .with_fallback(Some(fallback));
+    let backend = LlmInquiryBackend::new(config, IndexMap::new(), vec![], discard_notices())
+        .with_fallback(Some(fallback));
 
     let error = ask(&backend, 1).await.unwrap_err();
 

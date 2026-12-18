@@ -7,8 +7,9 @@ id = "sonnet"
 parameters.reasoning.effort = "auto"
 
 [conversation]
-# `+%Y-%m-%d` -> daily granularity; encoded as `%2B%25Y-%25m-%25d`.
-# Keeping seconds in the timestamp would bust the prompt cache on every query.
+# The date of the conversation's first query. An attachment is read once, so a
+# conversation continued on a later day still sends this date (T-24ypcm2).
+# `+%Y-%m-%d` is encoded as `%2B%25Y-%25m-%25d`.
 attachments = [
     "cmd://date?arg=%2B%25Y-%25m-%25d&description=Current Date",
 ]

@@ -2,11 +2,9 @@
 use std::{collections::HashMap, future, time::Duration};
 
 use async_stream::stream;
-use base64::Engine as _;
 use futures::{StreamExt as _, TryStreamExt as _};
 use gemini_client_rs::{GeminiClient, GeminiError, types};
 use indexmap::IndexMap;
-use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::tool_choice::ToolChoice,
     model::{
@@ -17,7 +15,7 @@ use jp_config::{
 };
 use jp_conversation::{
     ConversationStream,
-    event::{ChatResponse, ConversationEvent, EventKind},
+    event::{ChatRequest, ChatResponse, ConversationEvent, EventKind},
     thread::{ThreadParts, text_attachments_to_xml},
 };
 use jp_tool::ToolDefinition;
@@ -25,7 +23,10 @@ use serde_json::{Map, Value};
 use tracing::{debug, trace, warn};
 
 use self::models::{map_model, table_details};
-use super::{CONTINUE_MESSAGE, EventStream, Provider, lookup::find_listed, trace_to_tmpfile};
+use super::{
+    CONTINUE_MESSAGE, EventStream, Provider, lookup::find_listed, resources::binary_resources,
+    trace_to_tmpfile,
+};
 use crate::{
     StreamErrorKind,
     error::{
@@ -390,7 +391,6 @@ fn create_request(
 
     let ThreadParts {
         system_parts,
-        attachments,
         events,
     } = thread.into_parts();
 
@@ -404,45 +404,7 @@ fn create_request(
         })
         .collect();
 
-    // All attachments go in a user message before conversation events.
-    // Google's system instruction only supports text.
-    let mut attachment_parts = vec![];
-
-    // Text attachments are serialized to XML to preserve source metadata.
-    if let Some(xml) = text_attachments_to_xml(&attachments)? {
-        attachment_parts.push(types::ContentPart {
-            data: types::ContentData::Text(xml),
-            thought: false,
-            metadata: None,
-            thought_signature: None,
-        });
-    }
-
-    // Binary attachments as inline data, each preceded by a label.
-    for attachment in &attachments {
-        if let AttachmentContent::Binary { data, media_type } = &attachment.content {
-            attachment_parts.push(types::ContentPart {
-                data: types::ContentData::Text(format!("[Attached file: {}]", attachment.source)),
-                thought: false,
-                metadata: None,
-                thought_signature: None,
-            });
-            attachment_parts.push(types::ContentPart::new_inline_data(
-                media_type,
-                &base64::engine::general_purpose::STANDARD.encode(data),
-                false,
-            ));
-        }
-    }
-
-    let mut contents = vec![];
-    if !attachment_parts.is_empty() {
-        contents.push(types::Content {
-            parts: attachment_parts,
-            role: Some(types::Role::User),
-        });
-    }
-    contents.extend(convert_events(events));
+    let mut contents = convert_events(events)?;
 
     // A retry or interrupt that committed partial output leaves the request
     // ending with a model turn, which Gemini rejects with "Requests ending with
@@ -1020,7 +982,46 @@ fn sign_first_function_calls(contents: &mut [types::Content]) {
     }
 }
 
-fn convert_events(events: ConversationStream) -> Vec<types::Content> {
+/// Build the parts of the user message for a chat request and its attached
+/// resources.
+///
+/// A request without resources is one text part.
+/// Otherwise the parts are, in order: the text resources as one XML
+/// `<documents>` block, each binary resource as inline data preceded by a label
+/// naming it, and the message text.
+fn user_parts(request: ChatRequest) -> Result<Vec<types::ContentPart>> {
+    let ChatRequest {
+        content, resources, ..
+    } = request;
+
+    if resources.is_empty() {
+        return Ok(vec![types::ContentData::Text(content).into()]);
+    }
+
+    let mut parts = vec![];
+
+    // Text resources are serialized to XML to preserve source metadata.
+    if let Some(xml) = text_attachments_to_xml(&resources)? {
+        parts.push(types::ContentData::Text(xml).into());
+    }
+
+    for resource in binary_resources(&resources) {
+        parts.push(types::ContentData::Text(format!("[Attached file: {}]", resource.name)).into());
+        parts.push(types::ContentPart::new_inline_data(
+            resource.mime_type,
+            &resource.data,
+            false,
+        ));
+    }
+
+    if !content.is_empty() {
+        parts.push(types::ContentData::Text(content).into());
+    }
+
+    Ok(parts)
+}
+
+fn convert_events(events: ConversationStream) -> Result<Vec<types::Content>> {
     // Google requires the `ToolCallResponse` to contain the name of the tool
     // call from the `ToolCallRequest`, even though they also share the same ID.
     //
@@ -1039,11 +1040,11 @@ fn convert_events(events: ConversationStream) -> Vec<types::Content> {
                 kind, mut metadata, ..
             } = event.event;
 
-            let (role, mut part) = match kind {
-                EventKind::ChatRequest(request) => (
-                    types::Role::User,
-                    types::ContentData::Text(request.content).into(),
-                ),
+            let (role, mut parts) = match kind {
+                EventKind::ChatRequest(request) => match user_parts(request) {
+                    Ok(parts) => (types::Role::User, parts),
+                    Err(error) => return Some(Err(error)),
+                },
                 EventKind::ChatResponse(response) => {
                     let is_reasoning = response.is_reasoning();
                     let text = match response {
@@ -1056,29 +1057,30 @@ fn convert_events(events: ConversationStream) -> Vec<types::Content> {
                     // as that part.
                     let thought = is_reasoning
                         && !(text.is_empty() && metadata.contains_key(THOUGHT_SIGNATURE_KEY));
-                    (types::Role::Model, types::ContentPart {
+                    (types::Role::Model, vec![types::ContentPart {
                         thought,
                         data: types::ContentData::Text(text),
                         metadata: None,
                         thought_signature: None,
-                    })
+                    }])
                 }
-                EventKind::ToolCallRequest(request) => (types::Role::Model, types::ContentPart {
-                    data: types::ContentData::FunctionCall(types::FunctionCall {
-                        name: {
-                            tool_call_names.insert(request.id.clone(), request.name.clone());
-                            request.name
-                        },
-                        id: Some(request.id),
-                        arguments: Value::Object(request.arguments),
-                    }),
+                EventKind::ToolCallRequest(request) => {
+                    (types::Role::Model, vec![types::ContentPart {
+                        data: types::ContentData::FunctionCall(types::FunctionCall {
+                            name: {
+                                tool_call_names.insert(request.id.clone(), request.name.clone());
+                                request.name
+                            },
+                            id: Some(request.id),
+                            arguments: Value::Object(request.arguments),
+                        }),
 
-                    thought_signature: None,
-                    thought: false,
-                    metadata: None,
-                }),
-                EventKind::ToolCallResponse(response) => (
-                    types::Role::User,
+                        thought_signature: None,
+                        thought: false,
+                        metadata: None,
+                    }])
+                }
+                EventKind::ToolCallResponse(response) => (types::Role::User, vec![
                     types::ContentData::FunctionResponse(types::FunctionResponse {
                         name: tool_call_names.remove(&response.id).unwrap_or_default(),
                         id: Some(response.id),
@@ -1090,26 +1092,32 @@ fn convert_events(events: ConversationStream) -> Vec<types::Content> {
                         },
                     })
                     .into(),
-                ),
+                ]),
                 _ => return None,
             };
 
-            if part.thought_signature.is_none() {
+            // A signature belongs to the one part an assistant event becomes.
+            // A chat request can become several parts and carries none.
+            if let Some(part) = parts.last_mut()
+                && part.thought_signature.is_none()
+            {
                 part.thought_signature = metadata
                     .shift_remove(THOUGHT_SIGNATURE_KEY)
                     .and_then(|v| v.as_str().map(str::to_owned));
             }
 
-            Some((role, part))
+            Some(Ok((role, parts)))
         })
-        .fold(vec![], |mut messages, (role, part)| {
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .fold(vec![], |mut messages, (role, parts)| {
             match messages.last_mut() {
-                // If the last message has the same role, append part to it
-                Some(last) if last.role == Some(role) => last.parts.push(part),
+                // If the last message has the same role, append parts to it
+                Some(last) if last.role == Some(role) => last.parts.extend(parts),
                 // Different role or no messages yet, start a new message
                 _ => messages.push(types::Content {
                     role: Some(role),
-                    parts: vec![part],
+                    parts,
                 }),
             }
 
@@ -1117,7 +1125,7 @@ fn convert_events(events: ConversationStream) -> Vec<types::Content> {
         });
 
     sign_first_function_calls(&mut contents);
-    contents
+    Ok(contents)
 }
 
 /// The `google.rpc.Status` details of a failed API call, empty if the response

@@ -1,6 +1,5 @@
-use std::collections::HashSet;
-
 use clap::{ArgMatches, Command};
+use jp_attachment::Resource;
 use jp_attachment_agentic_shepherd as _;
 use jp_attachment_bear_note as _;
 use jp_attachment_cmd_output as _;
@@ -15,7 +14,7 @@ use jp_attachment_mcp_resources as _;
 use jp_config::{Config as _, PartialAppConfig, conversation::attachment::AttachmentConfig};
 use jp_conversation::stream::ApplyDelta;
 use jp_workspace::{ConversationHandle, ConversationLock};
-use tracing::{debug, trace, warn};
+use tracing::trace;
 use url::Url;
 
 use super::{
@@ -262,17 +261,26 @@ pub(crate) fn attach_urls(
     Ok(())
 }
 
-pub(crate) async fn register_attachment(
-    ctx: &Ctx,
-    uri: Url,
-) -> Result<Vec<jp_attachment::Attachment>> {
+/// Resolve the attachment `uri` into its resources, with the handler for its
+/// scheme.
+///
+/// One URL can resolve to several resources (a glob pattern, a search) or to
+/// none.
+///
+/// # Errors
+///
+/// Returns [`Error::AttachmentConversationMissing`] for a `jp://` URL whose
+/// conversation is not in the workspace, [`Error::NotFound`] when no handler is
+/// registered for the scheme, and [`Error::AttachmentFailed`] when the handler
+/// rejects or fails to resolve `uri`.
+pub(crate) async fn register_attachment(ctx: &Ctx, uri: Url) -> Result<Vec<Resource>> {
     trace!(uri = uri.as_str(), "Registering attachment.");
 
     let scheme = attachment_scheme(&uri);
 
     if scheme == "jp" {
         return match resolve_internal_attachment(&ctx.workspace, &uri) {
-            Ok(attachments) => Ok(attachments),
+            Ok(resources) => Ok(resources),
             Err(ResolveError::ConversationMissing(id)) => {
                 Err(Error::AttachmentConversationMissing { id, uri })
             }
@@ -296,58 +304,6 @@ pub(crate) async fn register_attachment(
         .get(ctx.workspace.root())
         .await
         .map_err(|source| Error::AttachmentFailed { uri, source })
-}
-
-/// Resolve a list of attachment URLs for the current query.
-///
-/// Unlike [`register_attachment`], this loader is tolerant of `jp://`
-/// attachments whose target conversation has been archived or removed since the
-/// attachment was registered: those references are warned about and skipped
-/// rather than aborting the whole query.
-/// Every other failure (invalid URI, real I/O error, etc.) is propagated.
-///
-/// Duplicate URLs (including equivalent spellings that normalize to the same
-/// [`attachment_identity`]) are resolved once, at their first position.
-///
-/// Returns one group per input URL in order; a skipped reference or duplicate
-/// URL yields an empty group to keep the output aligned with `urls`.
-pub(crate) async fn load_conversation_attachments(
-    ctx: &Ctx,
-    urls: Vec<Url>,
-) -> Result<Vec<Vec<jp_attachment::Attachment>>> {
-    // Stored conversation configs can contain duplicate URLs, and each URL
-    // instantiates its own handler in `register_attachment`, so deduplicate
-    // across the batch here.
-    let mut seen = HashSet::new();
-
-    // Handle the missing-conversation case inside each future so the outer
-    // `try_join_all` keeps its fail-fast behavior for real errors: a
-    // structural failure aborts the batch immediately instead of waiting
-    // for slow HTTP/GitHub handlers to finish.
-    let futs = urls.into_iter().map(|url| {
-        let repeated = !seen.insert(attachment_identity(&url));
-
-        async move {
-            if repeated {
-                debug!(uri = %url, "Skipping attachment: URL is attached more than once.");
-                return Ok(Vec::new());
-            }
-
-            match register_attachment(ctx, url).await {
-                Ok(atts) => Ok(atts),
-                Err(Error::AttachmentConversationMissing { id, uri }) => {
-                    warn!(
-                        %id,
-                        %uri,
-                        "Skipping attachment: referenced conversation is unavailable."
-                    );
-                    Ok(Vec::new())
-                }
-                Err(error) => Err(error),
-            }
-        }
-    });
-    futures::future::try_join_all(futs).await
 }
 
 #[cfg(test)]
