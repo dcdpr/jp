@@ -1,11 +1,11 @@
 use super::EventChain;
 use crate::event::{Event, FinishReason};
 
-/// A response merged from a continuation stream is one response, so the
-/// continuation's `ResponseStart` is dropped.
+/// A response merged from a continuation stream is one response, so
+/// `ResponseStart` from the continuation is dropped.
 ///
-/// Forwarding it would place the marker ahead of the first stream's buffered
-/// tail, and reset any per-response limit in the middle of the response.
+/// Forwarding `ResponseStart` would place it ahead of the buffered tail from
+/// the first stream and reset per-response limits mid-response.
 #[test]
 fn a_merged_continuation_starts_one_response() {
     let mut chain = EventChain::new().with_min_overlap(5);

@@ -169,7 +169,8 @@ impl EventChain {
                 self.attempt_merge(self.min_overlap)
             }
 
-            // The next stream continues the response already started.
+            // Continuation streams extend the original response rather than
+            // starting a new one.
             Event::ResponseStart => vec![],
 
             // Pass through immediately — not part of the content stream.
