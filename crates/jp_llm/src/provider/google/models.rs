@@ -1,8 +1,10 @@
 //! The Gemini model catalog.
 //!
-//! [`map_model`] turns a model the API lists into its [`ModelDetails`], and
-//! [`table_details`] builds them for a model the API did not list.
-//! Both read the facts the API does not report from [`MODEL_OVERRIDES`].
+//! [`map_model`] builds [`ModelDetails`] from an API model entry, and
+//! [`table_details`] builds [`ModelDetails`] for a model ID not returned by the
+//! API.
+//! Both merge static metadata from [`MODEL_OVERRIDES`] for fields the API
+//! omits.
 
 use std::sync::LazyLock;
 
@@ -38,7 +40,7 @@ pub(super) fn map_model(model: types::Model) -> ModelDetails {
         ModelDetails::empty(id.clone())
     });
 
-    // Reported under the id the API named, which may be an alias.
+    // Use the model ID returned by the API, which may be an alias.
     details.id = id;
     details.display_name = Some(model.display_name);
     details.context_window = Some(model.input_token_limit);
@@ -65,9 +67,9 @@ pub(super) fn table_details(id: ModelIdConfig) -> ModelDetails {
     details
 }
 
-/// Look up the details for `id`, under its canonical id or an alias.
+/// Look up model details by canonical ID or alias.
 ///
-/// `None` for a model absent from [`MODEL_OVERRIDES`].
+/// Returns `None` if `id` is absent from [`MODEL_OVERRIDES`].
 fn model_overrides(id: &str) -> Option<&'static ModelDetails> {
     MODEL_OVERRIDES.get(id)
 }
@@ -85,9 +87,11 @@ fn model_overrides(id: &str) -> Option<&'static ModelDetails> {
 /// Ids confirmed to return 404 are removed; the rest keep their documented
 /// date.
 ///
-/// See: <https://ai.google.dev/gemini-api/docs/models> See:
-/// <https://ai.google.dev/gemini-api/docs/deprecations> See:
-/// <https://ai.google.dev/gemini-api/docs/thinking#levels-budgets>
+/// References:
+///
+/// - <https://ai.google.dev/gemini-api/docs/models>
+/// - <https://ai.google.dev/gemini-api/docs/deprecations>
+/// - <https://ai.google.dev/gemini-api/docs/thinking#levels-budgets>
 pub(super) static MODEL_OVERRIDES: LazyLock<Catalog<ModelDetails>> = LazyLock::new(|| {
     let date = |year, month, day| NaiveDate::from_ymd_opt(year, month, day).unwrap();
     let id = |name: &str| ModelIdConfig::try_from((PROVIDER, name)).unwrap();
@@ -309,14 +313,13 @@ pub(super) static MODEL_OVERRIDES: LazyLock<Catalog<ModelDetails>> = LazyLock::n
     ])
 });
 
-/// Reconcile the table's reasoning entry with the API's answer on whether the
-/// model thinks at all.
+/// Reconcile the catalog reasoning entry with the API's `thinking` flag.
 ///
-/// The API is authoritative here: sending a thinking budget to a model that
-/// does not think configures a mode it does not have.
-/// It does not report effort levels though, so a thinking model with no table
-/// entry stays `None`, leaving the ladder unknown so the request still asks for
-/// its thoughts.
+/// When `thinks` is `false`, returns [`ReasoningDetails::unsupported`] so
+/// requests do not send a thinking configuration to a non-thinking model.
+/// When `thinks` is `true`, preserves `reasoning` as-is (including `None` when
+/// the model is absent from the catalog, since the API does not report effort
+/// levels).
 pub(super) fn apply_thinking_support(
     reasoning: Option<ReasoningDetails>,
     thinks: bool,

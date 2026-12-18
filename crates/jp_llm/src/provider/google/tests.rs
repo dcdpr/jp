@@ -370,8 +370,8 @@ fn test_map_model_gemini_helium() {
     assert_eq!(details.prefill, None);
 }
 
-/// Helium rejects `thinking_budget` but accepts `MINIMAL`, so reasoning off
-/// asks for `MINIMAL` with the thoughts withheld.
+/// Helium rejects `thinking_budget` but accepts `MINIMAL`, so disabling
+/// reasoning requests `MINIMAL` with `include_thoughts` set to `false`.
 #[test]
 fn test_off_on_gemini_helium_requests_minimal_level() {
     let model = table_details((PROVIDER, "gemini-helium").try_into().unwrap());
@@ -400,7 +400,7 @@ fn test_off_on_gemini_helium_requests_minimal_level() {
         .and_then(|c| c.thinking_config)
         .expect("an always-on model still gets a thinking config");
 
-    assert!(!thinking.include_thoughts, "thoughts are withheld");
+    assert!(!thinking.include_thoughts, "thoughts should be omitted");
     assert_eq!(thinking.thinking_budget, None);
     assert_eq!(thinking.thinking_level, Some(types::ThinkingLevel::Minimal));
 }
