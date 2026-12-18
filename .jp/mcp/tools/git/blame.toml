@@ -77,8 +77,10 @@ summary = "1-based end line of the range to blame (inclusive). The range is capp
 
 [conversation.tools.git_blame.parameters.revision]
 type = "string"
+default = ""
 summary = "Revision to blame at (commit hash, tag, branch, or revspec). Defaults to the working tree."
 
 [conversation.tools.git_blame.parameters.ignore_whitespace]
 type = "boolean"
+default = false
 summary = "Ignore whitespace-only changes when assigning blame (passes `-w` to git blame)."

@@ -56,22 +56,17 @@ fn explicit_paths_replace_the_workspace_scope() {
     assert_eq!(result.unwrap_content(), "No files to format.");
 }
 
-// An empty list is the caller selecting nothing, which must not widen into
-// the whole workspace the way an omitted `paths` does.
 #[test]
-fn an_empty_path_list_is_refused_without_running_comfort() {
+fn an_empty_path_list_formats_the_whole_workspace() {
     let (_dir, ctx) = temp_context();
-    let runner = MockProcessRunner::never_called();
+    let expected_args = [BASE_ARGS, &["--workspace"]].concat();
+    let runner = MockProcessRunner::builder()
+        .expect("comfort")
+        .args(&expected_args)
+        .returns_success("");
 
     let result = markdown_format_impl(&ctx, Some(paths(&[])), &runner).unwrap();
-    match result {
-        Outcome::Error { message, .. } => assert_eq!(
-            message,
-            "`paths` is empty. Name the files or directories to format, or omit `paths` entirely \
-             to format every Markdown file in the workspace."
-        ),
-        _ => panic!("Expected Outcome::Error, got: {result:?}"),
-    }
+    assert_eq!(result.unwrap_content(), "No files to format.");
 }
 
 #[test]

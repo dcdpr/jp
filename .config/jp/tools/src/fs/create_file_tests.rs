@@ -88,6 +88,28 @@ async fn format_without_content() {
 }
 
 #[tokio::test]
+async fn format_with_empty_content_matches_format_without_content() {
+    let dir = tempdir().unwrap();
+    let answers = Map::new();
+
+    let empty = fs_create_file(
+        format_ctx(&dir),
+        &answers,
+        "src/empty.rs".to_owned(),
+        Some(String::new()),
+    )
+    .await
+    .unwrap()
+    .unwrap_content();
+    let missing = fs_create_file(format_ctx(&dir), &answers, "src/empty.rs".to_owned(), None)
+        .await
+        .unwrap()
+        .unwrap_content();
+
+    assert_eq!(empty, missing);
+}
+
+#[tokio::test]
 async fn run_creates_file() {
     let dir = tempdir().unwrap();
     let ctx = context(dir.path());

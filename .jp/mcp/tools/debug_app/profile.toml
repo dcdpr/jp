@@ -148,6 +148,7 @@ wrong mode is refused rather than ignored.
 
 [conversation.tools.debug_app_profile.parameters.capture]
 type = "array"
+default = []
 items.type = "string"
 summary = "Extra instruments to record, on top of the time profile every recording holds. The only value is `allocations`. Applies to `mode: \"start\"`."
 description = """
@@ -180,6 +181,7 @@ run.
 
 [conversation.tools.debug_app_profile.parameters.discard]
 type = "boolean"
+default = false
 summary = "Throw the recording away unread instead of summarizing it. Defaults to false. Applies to `mode: \"stop\"`."
 description = """
 For a bracket that went wrong — the wrong operation, or one that never ran. \

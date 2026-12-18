@@ -60,10 +60,12 @@ Combine filters:
 
 [conversation.tools.git_log.parameters.query]
 type = "string"
+default = ""
 summary = "Search string matched against commit *messages* (substring match). Does NOT search file contents; use `content` for that."
 
 [conversation.tools.git_log.parameters.content]
 type = "string"
+default = ""
 summary = "Find commits whose diff adds or removes this exact string (git pickaxe, `-S`)."
 
 [conversation.tools.git_log.parameters.content_regex]
@@ -73,13 +75,16 @@ summary = "Treat `content` as a POSIX extended regex matched against added/remov
 
 [conversation.tools.git_log.parameters.paths]
 type = "array"
+default = []
 items.type = "string"
 summary = "Restrict to commits touching these file paths."
 
 [conversation.tools.git_log.parameters.count]
 type = "integer"
+default = 20
 summary = "Maximum number of commits to return. Defaults to 20, capped at 50."
 
 [conversation.tools.git_log.parameters.since]
 type = "string"
+default = ""
 summary = "Only return commits after this date. Accepts relative dates like `\"2 weeks ago\"` or absolute dates like `\"2024-01-01\"`."

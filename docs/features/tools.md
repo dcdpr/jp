@@ -88,13 +88,35 @@ The available settings are:
 | ------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `type`        | Accepted JSON type, or an array of accepted types.                                                                 |
 | `required`    | Whether the argument must be present.                                                                              |
-| `default`     | Default advertised to the model. JP fills omitted local-tool arguments; MCP servers handle omitted MCP arguments.  |
+| `default`     | The value the tool uses when the argument is omitted. See [Defaults](#defaults).                                   |
 | `enum`        | Complete values accepted by this schema node.                                                                      |
 | `summary`     | Short description included in the schema sent to the model.                                                        |
 | `description` | Detailed documentation available through `describe_tools`. Used as the schema description when `summary` is unset. |
 | `examples`    | Usage examples available through `describe_tools`.                                                                 |
 | `items`       | Schema applied to every element of an array.                                                                       |
 | `properties`  | Schemas for fields of an object.                                                                                   |
+
+### Defaults
+
+A `default` documents the value a tool uses when the model omits the argument.
+JP advertises the `default` to the model, and the `json` and `function_call`
+parameter styles omit arguments whose value equals `default` from the call
+header.
+
+For optional parameters, JP leaves omitted arguments absent so the tool applies
+its own default.
+For `required` parameters with a `default`, JP fills in the `default` when the
+model omits the argument instead of failing the call.
+
+Set `default` only to a value the tool treats identically to an omitted
+argument.
+If the tool does not apply that default on its own, either mark the parameter
+`required = true` so JP fills it in, or update the tool to handle omission.
+
+Only a `default` configured in JP hides arguments from the call header.
+A default declared in an MCP server's schema is forwarded to the model but does
+not hide arguments in the header, because JP cannot verify whether the server
+applies it.
 
 ### Arrays
 

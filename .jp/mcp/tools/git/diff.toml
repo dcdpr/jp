@@ -45,6 +45,7 @@ parameters = "function_call"
 
 [conversation.tools.git_diff.parameters.paths]
 type = "array"
+default = []
 items.type = "string"
 summary = "Optional list of paths to restrict the overview to. If omitted, diffs the entire repository. A path containing only generated files diffs them instead of folding them. Does NOT bypass per-file truncation; use `git_diff_file` for full per-file diffs."
 

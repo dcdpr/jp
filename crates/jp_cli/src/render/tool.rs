@@ -12,8 +12,12 @@ use std::{
 };
 
 use crossterm::style::Stylize as _;
+use indexmap::IndexMap;
 use jp_config::{
-    conversation::tool::style::{InlineResults, LinkStyle, ParametersStyle, TruncateLines},
+    conversation::tool::{
+        ToolParameterConfig,
+        style::{InlineResults, LinkStyle, ParametersStyle, TruncateLines},
+    },
     style::{StyleConfig, window_rows::WindowRows},
 };
 use jp_conversation::event::ToolCallResponse;
@@ -742,8 +746,6 @@ fn write_tool_output(w: &mut dyn fmt::Write, output: &str) -> fmt::Result {
 
 /// Formats tool call arguments for display based on the configured style.
 ///
-/// Arguments with empty values (`{}`, `[]`, `null`) are stripped before
-/// formatting.
 /// The arguments are model output, filtered under `mode`: values are shown as
 /// JSON, which escapes C0 characters in a string but leaves DEL and C1 as they
 /// are, and a `FunctionCall` name is shown bare.
@@ -756,9 +758,7 @@ fn format_args(
     style: &ParametersStyle,
     mode: SanitizeMode,
 ) -> String {
-    let filtered = filter_display_args(arguments);
-
-    if filtered.is_empty() {
+    if arguments.is_empty() {
         return String::new();
     }
 
@@ -767,12 +767,12 @@ fn format_args(
         // separately via render_approved.
         ParametersStyle::Off | ParametersStyle::Custom(_) | ParametersStyle::Tool => String::new(),
 
-        ParametersStyle::Json => format_args_json(filtered, mode),
+        ParametersStyle::Json => format_args_json(arguments, mode),
 
         ParametersStyle::FunctionCall => {
             let mut buf = String::new();
             buf.push('(');
-            for (i, (key, value)) in filtered.iter().enumerate() {
+            for (i, (key, value)) in arguments.iter().enumerate() {
                 if i > 0 {
                     buf.push_str(", ");
                 }
@@ -786,22 +786,25 @@ fn format_args(
     }
 }
 
-/// Filters out visually empty arguments before display.
-fn filter_display_args(arguments: &Map<String, Value>) -> Map<String, Value> {
+/// Omit arguments whose value equals their parameter's declared `default`.
+///
+/// Omitting such an argument does not change the call, so showing it is noise.
+/// Parameters without a declared `default` are kept, as are all arguments when
+/// `parameters` is `None`.
+pub(crate) fn omit_default_arguments(
+    arguments: &Map<String, Value>,
+    parameters: Option<&IndexMap<String, ToolParameterConfig>>,
+) -> Map<String, Value> {
     arguments
         .iter()
-        .filter(|(_, value)| !is_display_empty(value))
+        .filter(|(key, value)| {
+            parameters
+                .and_then(|parameters| parameters.get(key.as_str()))
+                .and_then(|parameter| parameter.default.as_ref())
+                != Some(*value)
+        })
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
-}
-
-fn is_display_empty(value: &Value) -> bool {
-    match value {
-        Value::Null => true,
-        Value::Object(m) => m.is_empty(),
-        Value::Array(a) => a.is_empty(),
-        _ => false,
-    }
 }
 
 /// Returns `true` when the content is wrapped in a matching pair of root tags
@@ -844,9 +847,9 @@ fn has_xml_envelope(content: &str) -> bool {
 }
 
 /// Render a JSON representation of the arguments, filtered under `mode`.
-fn format_args_json(arguments: Map<String, Value>, mode: SanitizeMode) -> String {
+fn format_args_json(arguments: &Map<String, Value>, mode: SanitizeMode) -> String {
     let pretty = sanitize_str(
-        &format!("{:#}", Value::Object(arguments)),
+        &format!("{:#}", Value::Object(arguments.clone())),
         ContentClass::ModelOutput,
         mode,
     );

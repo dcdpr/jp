@@ -35,6 +35,7 @@ parameters = "function_call"
 
 [conversation.tools.github_code_search.parameters.repository]
 type = "string"
+default = ""
 summary = "Repository to search for code."
 description = """
 If unspecified, it defaults to the current project's GitHub repository.

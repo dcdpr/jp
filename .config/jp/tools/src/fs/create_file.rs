@@ -20,6 +20,9 @@ pub(crate) async fn fs_create_file(
     path: String,
     content: Option<String>,
 ) -> ToolResult {
+    // Treat empty content the same as omitted content; both create an empty file.
+    let content = content.filter(|content| !content.is_empty());
+
     let resolved = match resolve_workspace_entry(&ctx.root, &path, ctx.access.as_ref()) {
         Ok(r) => r,
         Err(msg) => return error(msg),

@@ -67,7 +67,7 @@ pub(crate) fn parse_repo(repository: Option<String>) -> Result<(String, String)>
 pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     match t.name.trim_start_matches("github_") {
         "issues" => github_issues(
-            t.opt("repository")?,
+            t.opt_or_empty("repository")?,
             t.opt_or_empty("number")?,
             t.opt("state")?,
             t.opt("page")?,
@@ -86,7 +86,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             t.opt("tasks")?,
             t.opt("resource_links")?,
             t.opt("labels")?,
-            t.opt("assignees")?,
+            t.opt_or_empty("assignees")?,
         )
         .await
         .map(Into::into),
@@ -101,7 +101,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             t.opt("tasks")?,
             t.opt("resource_links")?,
             t.opt("labels")?,
-            t.opt("assignees")?,
+            t.opt_or_empty("assignees")?,
         )
         .await
         .map(Into::into),
@@ -116,7 +116,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .map(Into::into),
 
         "pulls" => github_pulls(
-            t.opt("repository")?,
+            t.opt_or_empty("repository")?,
             t.opt("number")?,
             t.opt("state")?,
             t.opt("page")?,
@@ -125,7 +125,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .map(Into::into),
 
         "pr_diff" => github_pr_diff(
-            t.opt("repository")?,
+            t.opt_or_empty("repository")?,
             t.req("number")?,
             t.opt("files")?,
             t.opt("page")?,
@@ -143,16 +143,24 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             .await
         }
 
-        "pr_commits" => github_pr_commits(t.opt("repository")?, t.req("number")?, t.opt("page")?)
-            .await
-            .map(Into::into),
+        "pr_commits" => github_pr_commits(
+            t.opt_or_empty("repository")?,
+            t.req("number")?,
+            t.opt("page")?,
+        )
+        .await
+        .map(Into::into),
 
-        "pr_checks" => github_pr_checks(t.opt("repository")?, t.req("number")?, t.opt("job")?)
-            .await
-            .map(Into::into),
+        "pr_checks" => github_pr_checks(
+            t.opt_or_empty("repository")?,
+            t.req("number")?,
+            t.opt_or_empty("job")?,
+        )
+        .await
+        .map(Into::into),
 
         "commit" => github_commit(
-            t.opt("repository")?,
+            t.opt_or_empty("repository")?,
             t.req("ref")?,
             t.opt("files")?,
             t.opt("page")?,
@@ -184,13 +192,13 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             .await
         }
 
-        "code_search" => github_code_search(t.opt("repository")?, t.req("query")?)
+        "code_search" => github_code_search(t.opt_or_empty("repository")?, t.req("query")?)
             .await
             .map(Into::into),
 
         "read_file" => github_read_file(
-            t.opt("repository")?,
-            t.opt("ref")?,
+            t.opt_or_empty("repository")?,
+            t.opt_or_empty("ref")?,
             t.req("path")?,
             t.opt("start_line")?,
             t.opt("end_line")?,
@@ -198,9 +206,13 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .await
         .map(Into::into),
 
-        "list_files" => github_list_files(t.opt("repository")?, t.opt("ref")?, t.opt("path")?)
-            .await
-            .map(Into::into),
+        "list_files" => github_list_files(
+            t.opt_or_empty("repository")?,
+            t.opt_or_empty("ref")?,
+            t.opt_or_empty("path")?,
+        )
+        .await
+        .map(Into::into),
 
         _ => unknown_tool(t),
     }

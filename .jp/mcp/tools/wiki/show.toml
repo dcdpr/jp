@@ -65,9 +65,11 @@ summary = "Only this section, by its `#anchor` from the outline or by its title.
 [conversation.tools.wiki_show.parameters.body]
 type = "boolean"
 required = false
+default = false
 summary = "The page's whole text, in place of its outline."
 
 [conversation.tools.wiki_show.parameters.expand_embeds]
 type = "boolean"
 required = false
+default = false
 summary = "Show what the text embeds in place, between markers; not for text you will edit."

@@ -33,10 +33,14 @@ impl ProcessRunner for SystemProcessRunner {
             .args(&spec.args)
             .current_dir(&spec.dir)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if spec.stdin.is_some() {
-            command.stdin(Stdio::piped());
-        }
+            .stderr(Stdio::piped())
+            // Non-interactive child processes must not inherit the parent's
+            // stdin, which may be an interactive terminal.
+            .stdin(if spec.stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            });
         if spec.clean_env {
             command.env_clear();
         }

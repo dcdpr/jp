@@ -93,6 +93,7 @@ items = { type = "object" }
 
 [conversation.tools.debug_app_drive.parameters.reads]
 type = "string"
+default = "every_step"
 summary = "Whether to read the tree between steps: `every_step` (the default) or `none`."
 description = """
 `none` is for measuring the app rather than watching it. A reading is the \
@@ -121,6 +122,7 @@ is about one region.
 
 [conversation.tools.debug_app_drive.parameters.max_matches]
 type = "integer"
+default = 5
 summary = "How many matches each reading stops at. Defaults to 5. Only applies with `identifier`."
 description = """
 Identifiers sit on leaves, so a prefix search cannot prune on the way down and \

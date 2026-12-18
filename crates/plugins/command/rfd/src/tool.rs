@@ -288,6 +288,15 @@ impl Arguments<'_> {
         }
     }
 
+    /// Deserialize an optional argument, treating an empty string (`""`) as
+    /// omitted.
+    fn optional_or_empty<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>, Error> {
+        match self.0.get(key) {
+            Some(Value::String(text)) if text.is_empty() => Ok(None),
+            _ => self.optional(key),
+        }
+    }
+
     /// Deserialize a boolean flag, defaulting to `false` when absent.
     fn flag(&self, key: &str) -> Result<bool, Error> {
         Ok(self.optional(key)?.unwrap_or(false))
@@ -348,7 +357,7 @@ fn list(place: &Place<'_>, args: &Arguments<'_>) -> Reply {
     place.require(Dir::Rfds, &[Capability::Read])?;
     place.require_tickets(&[Capability::Read])?;
 
-    let category = args.optional::<String>("category")?;
+    let category = args.optional_or_empty::<String>("category")?;
     let sections = Sections::from_flags(
         args.flag("planned")?,
         args.flag("backlog")?,
@@ -417,7 +426,7 @@ fn fenced(text: &str) -> String {
 fn draft(place: &Place<'_>, args: &Arguments<'_>, options: &Options) -> Reply {
     let category = args.required::<String>("category")?;
     let ticket = args
-        .optional::<String>("ticket")?
+        .optional_or_empty::<String>("ticket")?
         .map(|ticket| ticket.parse::<TicketId>())
         .transpose()
         .map_err(|error| Refusal(error.to_string()))?;
@@ -512,7 +521,7 @@ const MOVE: [Capability; 4] = [
 
 fn renumber(place: &Place<'_>, args: &Arguments<'_>) -> Reply {
     let id = args.id_text("id")?;
-    let new = match args.optional::<Value>("new")? {
+    let new = match args.optional_or_empty::<Value>("new")? {
         None => None,
         Some(Value::String(new)) => Some(new),
         Some(Value::Number(number)) => Some(number.to_string()),

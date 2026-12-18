@@ -61,11 +61,13 @@ summary = "Target column; `done` closes the ticket. Omit to keep the current col
 
 [conversation.tools.ticket_move.parameters.before]
 type = "string"
+default = ""
 required = false
 summary = "Place the ticket directly above this ticket (must be in the target column)."
 
 [conversation.tools.ticket_move.parameters.after]
 type = "string"
+default = ""
 required = false
 summary = "Place the ticket directly below this ticket (must be in the target column)."
 

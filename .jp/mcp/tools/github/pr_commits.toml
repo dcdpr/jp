@@ -35,6 +35,7 @@ parameters = "function_call"
 
 [conversation.tools.github_pr_commits.parameters.repository]
 type = "string"
+default = ""
 summary = "Repository to read the pull request from, in `owner/repo` form."
 description = """
 If unspecified, defaults to the current project's GitHub repository.
@@ -50,6 +51,7 @@ discover available PR numbers.
 
 [conversation.tools.github_pr_commits.parameters.page]
 type = "integer"
+default = 1
 summary = "1-indexed page of commits. Defaults to 1."
 description = """
 Selects a page of commits (100 per page). For PRs with more than 100

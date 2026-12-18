@@ -44,4 +44,5 @@ type = "string"
 [conversation.tools.review_apply.parameters.body]
 type = "string"
 required = false
+default = "Applied as suggested."
 summary = "The reply each applied suggestion gets; `Applied as suggested.` when omitted."

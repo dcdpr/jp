@@ -41,5 +41,6 @@ List patches for specific files:
 
 [conversation.tools.git_list_patches.parameters.files]
 type = "array"
+default = []
 items.type = "string"
 summary = "Files to list patches for. If omitted, lists every file with unstaged changes except generated ones, which are summarized in `<generated>` entries."

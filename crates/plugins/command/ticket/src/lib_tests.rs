@@ -2977,10 +2977,27 @@ fn a_broken_vocabulary_fails_what_labels_or_files() {
     .unwrap_err();
     assert!(error.starts_with(broken), "{error}");
 
-    run_with_options(
+    // `board` and `filed` do not depend on labels, so they succeed without a
+    // valid vocabulary.
+    for order in [None, Some("board"), Some("filed"), Some("filed:desc")] {
+        run_with_options(
+            dir.path(),
+            Command::List {
+                order: order.map(str::to_owned),
+                under: None,
+                status: None,
+                labels: vec![],
+                query: None,
+            },
+            &options,
+        )
+        .unwrap_or_else(|error| panic!("{order:?}: {error}"));
+    }
+
+    let error = run_with_options(
         dir.path(),
         Command::List {
-            order: None,
+            order: Some("due".to_owned()),
             under: None,
             status: None,
             labels: vec![],
@@ -2988,7 +3005,8 @@ fn a_broken_vocabulary_fails_what_labels_or_files() {
         },
         &options,
     )
-    .unwrap();
+    .unwrap_err();
+    assert!(error.starts_with(broken), "{error}");
 }
 
 /// A board where every ticket carries exactly one `type`.
