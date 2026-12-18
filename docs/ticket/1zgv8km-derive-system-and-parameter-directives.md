@@ -17,7 +17,8 @@ system content of a request depends on the config alone.
 
 **Not at the same time as** RFD 065 phase 3 or RFD 105 phase 2: all three
 rewrite `ThreadParts` and the request building of the eight providers.
-This one goes first.
+RFD 065 phase 3 goes first, as part of T-24t2b2p; this one starts after that
+branch merges.
 
 Add `SystemUnit`, `OperatorState`, `Directive`, `ThreadItem`, and
 `ThreadParts::current()` to `jp_conversation`, and derive system and parameter

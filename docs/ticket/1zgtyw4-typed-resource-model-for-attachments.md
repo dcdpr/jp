@@ -12,8 +12,8 @@
 - **Label**: type=tracking
 
 Tracks RFD 065.
-Filed before the RFD is accepted, so its phases are ready to hand off; work
-starts once RFD 065 is Accepted.
+Filed before the RFD is accepted, so its phases are ready to hand off.
+T-24t2b2p carries out phases 1 to 3 in one branch, without waiting for that.
 
 Phases 1 to 3 have tickets under this one.
 They remove the most frequent cause of rejected requests on Claude Fable 5.2:

@@ -871,7 +871,9 @@ Composable rules with per-type policies handle both.
   and checks the stored stream.
   A resource that a compaction summarized or stripped is therefore not resolved
   again, although the LLM no longer sees it.
-  Checking the compacted view instead is the intended end state.
+  That is intended: the user chose to compact that turn.
+  Removing the compaction puts the resource back in the view, and an explicit
+  `--attach` records a new snapshot.
 
 - **Replayed reasoning in kept turns.** Claude models with preserved thinking
   check each replayed `thinking` block against the content before it ([prefix

@@ -13,12 +13,13 @@
 
 RFD 065, phase 3.
 
-**Starts**: after the handler change (phases 1 and 2) and after `format` entries
-are read (RFD 144 step 1).
+**Starts**: as step 3 of T-24t2b2p, in that ticket's branch, after the handler
+change (T-1zgv8kj).
+It does not wait for `format` entries (RFD 144): no `format` entry is written.
 
 **Not at the same time as** RFD 105 phases 1 and 2: all three rewrite
 `ThreadParts` and the request building of the eight providers.
-RFD 105 phase 1 goes first.
+This one goes first.
 
 Attached resources are recorded once, on the `ChatRequest` of the turn that
 attached them, and each provider renders them in that request's message.
@@ -34,8 +35,6 @@ canonical URLs (`Handler::canonical`), in `_meta` under
       `content`
 - [ ] Add fixtures of requests as stored today, loaded and written back byte for
       byte
-- [ ] Write the `request-blocks` requirement with the first request that has
-      resources
 - [ ] Write the declarations a resource was resolved for on its block; two
       declarations that resolve to one resource in the same invocation give one
       snapshot that names both

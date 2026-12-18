@@ -83,12 +83,16 @@ The items of an RFD start once that RFD is Accepted.
 | Thinking off: only the current turn's thinking      | T-0q1k0j4 | T-1xtdncy                                  |
 | Forced tool call (RFD D71 phase 5)                  | T-1zha805 | T-1zgv8kp, T-1zgv8kq                       |
 | Handlers return `Resource` (RFD 065 phases 1 and 2) | T-1zgv8kj | T-1zgv72v                                  |
-| System and parameter directives (RFD 105 phase 1)   | T-1zgv8km | T-1zgv8kv                                  |
-| Resources on the chat request (RFD 065 phase 3)     | T-1zgv8kk | T-1zgv72t, T-1zgv8kj, T-1zgv8km            |
+| Resources on the chat request (RFD 065 phase 3)     | T-1zgv8kk | T-1zgv8kj                                  |
+| System and parameter directives (RFD 105 phase 1)   | T-1zgv8km | T-1zgv8kv, T-1zgv8kk                       |
 | Tool directives and the catalogue (RFD 105 phase 2) | T-1zgv8kn | T-1zgv8km                                  |
 | Appended system text (RFD D71 phase 3)              | T-1zgv8kr | T-1zgv8kt, T-1zgv8km, T-1zgv8kp, T-1zgv8kq |
 | Appended tool changes (RFD D71 phase 4)             | T-1zgv8ks | T-1zgv8kn, T-1zgv8kr                       |
 | Record the end-to-end scenario on Fable 5.2         | T-1zgv8kw | T-1xtdncy, T-1zgv8kk, T-1zgv8kr, T-1zgv8ks |
+
+T-24t2b2p carries out T-1zgv72v, T-1zgv8kj, and T-1zgv8kk in one branch.
+It starts now, without waiting for RFDs 149, 065, and 144 to be accepted, and it
+leaves `format` entries (T-1zgv72t) off the attachment path.
 
 The RFD items sit under their RFD's tracking ticket: T-1zgtyw2 (RFD 144),
 T-1zgtyw3 (RFD 149), T-1zgtyw4 (RFD 065), T-1zgtyw5 (RFD 105), and T-1zgtyw6
@@ -98,7 +102,8 @@ T-1zgtyw3 (RFD 149), T-1zgtyw4 (RFD 065), T-1zgtyw5 (RFD 105), and T-1zgtyw6
 
 - **T-1zgv8km, T-1zgv8kk, and T-1zgv8kn** all rewrite `ThreadParts` and the
   request building of the eight providers.
-  T-1zgv8km goes first, and the other two follow one at a time.
+  T-1zgv8kk goes first, as part of T-24t2b2p; the other two follow one at a
+  time.
 - **T-1xtdncy, T-1zha804, T-0q1k0j4, T-1zgv8kk, T-1zgv8kq, T-1zha805, T-1zgv8kr,
   and T-1zgv8ks** all edit `anthropic.rs`, which is pinned at 2,250 lines
   (T-1hb8d4j).
