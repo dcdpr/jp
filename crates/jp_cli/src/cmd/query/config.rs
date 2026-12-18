@@ -42,6 +42,13 @@ use crate::{
 
 pub(super) type BoxedResult<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+/// Minimum `stream_idle_timeout_secs` applied by `--tier flex`.
+///
+/// A flex request can wait in the provider's queue without sending data for
+/// longer than the default 60s timeout: Gemini targets 1 to 15 minutes, and
+/// Azure OpenAI suggests a 15-minute client timeout.
+const FLEX_STREAM_IDLE_TIMEOUT_SECS: u32 = 900;
+
 /// Append a `--cfg` reset keyword's events to a conversation stream.
 ///
 /// Persists the reset-then-layer sequence from [RFD 038]: a [`ResetDelta`]
@@ -149,16 +156,7 @@ impl IntoPartialAppConfig for Query {
         apply_attachments(&mut partial, attachments, workspace)?;
         apply_mounts(&mut partial, mount, workspace, merged_config)?;
         apply_reasoning(&mut partial, reasoning.as_ref(), *no_reasoning);
-
-        // `off` rather than `None`: a partial's `None` means "no opinion", so
-        // it would leave a tier an earlier layer asked for standing, and the
-        // conversation layer is gap-filled from the file layer on later turns.
-        if let Some(tier) = no_service_tier
-            .then_some(ServiceTier::Off)
-            .or(*service_tier)
-        {
-            partial.assistant.model.parameters.service_tier = Some(tier);
-        }
+        apply_service_tier(&mut partial, *service_tier, *no_service_tier);
 
         for kv in parameters.clone() {
             partial.assistant.model.parameters.assign(kv)?;
@@ -525,6 +523,37 @@ fn apply_attachments(
         .collect::<Result<Vec<_>>>()?;
 
     attach_urls(partial, attachments)
+}
+
+/// Apply `--tier` and `--no-tier` to the partial configuration.
+///
+/// `--tier flex` also raises `assistant.request.stream_idle_timeout_secs` to at
+/// least [`FLEX_STREAM_IDLE_TIMEOUT_SECS`].
+/// Longer timeouts and `0` (disabled) are preserved.
+/// Other tiers leave the timeout unchanged.
+fn apply_service_tier(
+    partial: &mut PartialAppConfig,
+    service_tier: Option<ServiceTier>,
+    no_service_tier: bool,
+) {
+    // Write `ServiceTier::Off` rather than `None`: in a partial config, `None`
+    // leaves any tier from an earlier layer intact and allows the file layer to
+    // gap-fill the conversation on later turns.
+    let Some(tier) = no_service_tier.then_some(ServiceTier::Off).or(service_tier) else {
+        return;
+    };
+
+    partial.assistant.model.parameters.service_tier = Some(tier);
+
+    if tier != ServiceTier::Flex {
+        return;
+    }
+
+    // `None` resolves to the schema default (60s), so it is raised too.
+    let timeout = &mut partial.assistant.request.stream_idle_timeout_secs;
+    if timeout.is_none_or(|secs| secs != 0 && secs < FLEX_STREAM_IDLE_TIMEOUT_SECS) {
+        *timeout = Some(FLEX_STREAM_IDLE_TIMEOUT_SECS);
+    }
 }
 
 /// Apply the CLI reasoning configuration to the partial configuration.

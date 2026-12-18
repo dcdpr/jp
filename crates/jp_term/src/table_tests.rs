@@ -3,9 +3,13 @@ use comfy_table::Cell;
 use super::*;
 
 /// The pretty details view of a two-item list, exactly as it reaches the
-/// terminal: the label on the first line, items numbered and indented into the
-/// value column.
+/// terminal: the label on the first line, items indented into the value column.
 const PRETTY_LIST_TWO_ITEMS: &str = " Attachments
+              a://x
+              b://y";
+
+/// The same view with the items numbered.
+const PRETTY_NUMBERED_LIST_TWO_ITEMS: &str = " Attachments
               1. a://x
               2. b://y";
 
@@ -90,16 +94,29 @@ fn markdown_details_no_title() {
 }
 
 #[test]
-fn pretty_details_list_puts_label_above_numbered_items() {
+fn pretty_details_list_puts_label_above_items() {
     let output = details(
         None,
         Details::Fields(vec![DetailRow::list("Attachments", vec![
             DetailItem::plain("a://x"),
             DetailItem::plain("b://y"),
         ])]),
+        None,
     );
 
     assert_eq!(output, PRETTY_LIST_TWO_ITEMS);
+}
+
+#[test]
+fn pretty_details_numbered_list_prefixes_each_item_with_its_position() {
+    let list = DetailList::new(vec![DetailItem::plain("a://x"), DetailItem::plain("b://y")]);
+    let output = details(
+        None,
+        Details::Fields(vec![DetailRow::list("Attachments", list.numbered())]),
+        None,
+    );
+
+    assert_eq!(output, PRETTY_NUMBERED_LIST_TWO_ITEMS);
 }
 
 #[test]
@@ -109,9 +126,136 @@ fn pretty_details_list_right_aligns_numbers_past_the_tenth_item() {
     let items = (1..=10)
         .map(|n| DetailItem::plain(format!("item-{n}")))
         .collect();
-    let output = details(None, Details::Fields(vec![DetailRow::list("Items", items)]));
+    let output = details(
+        None,
+        Details::Fields(vec![DetailRow::list(
+            "Items",
+            DetailList::new(items).numbered(),
+        )]),
+        None,
+    );
 
     assert_eq!(output, PRETTY_LIST_TEN_ITEMS);
+}
+
+fn phonetic_tools(max_width: usize) -> Details {
+    let items = [
+        "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf",
+    ]
+    .into_iter()
+    .map(DetailItem::plain)
+    .collect();
+
+    Details::Fields(vec![DetailRow::list(
+        "Tools",
+        DetailList::new(items).in_columns(max_width),
+    )])
+}
+
+/// With an 8-column label offset, a 40-column terminal leaves 32 columns for
+/// the list.
+/// Seven items require 61 columns on 1 line and 35 on 2 lines, so they wrap
+/// into 3 lines (columns of 3, 2, and 2 items).
+const TOOLS_IN_THREE_COLUMNS: &str = " Tools
+        alpha      delta    foxtrot
+        bravo      echo     golf
+        charlie";
+
+#[test]
+fn columns_fill_top_to_bottom_using_the_fewest_lines_that_fit() {
+    let output = details(None, phonetic_tools(40), Some(40));
+
+    assert_eq!(output, TOOLS_IN_THREE_COLUMNS);
+}
+
+#[test]
+fn columns_stay_within_the_maximum_width_on_a_wider_terminal() {
+    let output = details(None, phonetic_tools(40), Some(200));
+
+    assert_eq!(output, TOOLS_IN_THREE_COLUMNS);
+}
+
+#[test]
+fn columns_use_the_maximum_width_when_the_terminal_width_is_unknown() {
+    let output = details(None, phonetic_tools(40), None);
+
+    assert_eq!(output, TOOLS_IN_THREE_COLUMNS);
+}
+
+/// A 30-column terminal leaves 22 columns after the 8-column offset, which fits
+/// 2 columns (4 and 3 items) but not 3.
+#[test]
+fn columns_stay_within_a_terminal_narrower_than_the_maximum() {
+    let output = details(None, phonetic_tools(120), Some(30));
+
+    assert_eq!(
+        output,
+        " Tools
+        alpha      echo
+        bravo      foxtrot
+        charlie    golf
+        delta"
+    );
+}
+
+#[test]
+fn columns_fall_back_to_one_item_per_line_when_two_columns_do_not_fit() {
+    let output = details(None, phonetic_tools(120), Some(20));
+
+    assert_eq!(
+        output,
+        " Tools
+        alpha
+        bravo
+        charlie
+        delta
+        echo
+        foxtrot
+        golf"
+    );
+}
+
+#[test]
+fn columns_fall_back_to_one_item_per_line_when_an_item_spans_lines() {
+    let items = vec![
+        DetailItem::plain("crate\n    jp_config"),
+        DetailItem::plain("draft"),
+    ];
+    let output = details(
+        None,
+        Details::Fields(vec![DetailRow::list(
+            "Labels",
+            DetailList::new(items).in_columns(120),
+        )]),
+        None,
+    );
+
+    assert_eq!(
+        output,
+        " Labels
+         crate
+             jp_config
+         draft"
+    );
+}
+
+#[test]
+fn numbered_columns_carry_the_numbers_into_each_column() {
+    let items = vec![
+        DetailItem::plain("a"),
+        DetailItem::plain("b"),
+        DetailItem::plain("c"),
+    ];
+    let output = details(
+        None,
+        Details::Fields(vec![DetailRow::list(
+            "X",
+            DetailList::new(items).numbered().in_columns(60),
+        )]),
+        None,
+    );
+
+    assert_eq!(output, " X\n    1. a    2. b    3. c");
 }
 
 #[test]
@@ -160,7 +304,7 @@ fn list_item_text_and_json_forms_can_differ() {
     // Pretty uses the text form; the structured form rides along for callers
     // assembling machine-readable payloads.
     assert!(
-        details(None, rows.clone()).contains("1. cmd (Desc): cmd://x"),
+        details(None, rows.clone(), None).contains("cmd (Desc): cmd://x"),
         "text form should drive the pretty view"
     );
 
@@ -200,6 +344,7 @@ fn pretty_details_items_have_no_key_column() {
     let output = details(
         Some("Attachments"),
         Details::Items(vec![DetailItem::plain("a://x"), DetailItem::plain("b://y")]),
+        None,
     );
 
     assert_eq!(output, "Attachments\n\n a://x\n b://y");

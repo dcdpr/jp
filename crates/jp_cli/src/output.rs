@@ -76,12 +76,16 @@ pub fn print_table(printer: &Printer, header: Row, rows: Vec<Row>, footer: bool,
 
 /// Print a key-value details view in the format dictated by the printer.
 ///
-/// - `TextPretty` → borderless aligned table with optional title
+/// - `TextPretty` → borderless aligned table with optional title, laid out
+///   against the printer's output width
 /// - `Text` → pipe-delimited markdown table with optional title
 /// - `Json` / `JsonPretty` → JSON object
 pub fn print_details(printer: &Printer, title: Option<&str>, body: Details) {
     let output = match printer.format() {
-        OutputFormat::TextPretty => details(title, body),
+        OutputFormat::TextPretty => {
+            let width = printer.output_width().columns().map(usize::from);
+            details(title, body, width)
+        }
         OutputFormat::Text => details_markdown(title, body),
         OutputFormat::Json => {
             let json = details_json(title, body);
