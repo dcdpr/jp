@@ -11,18 +11,18 @@
 - **Parent**: T-1xt7t6v
 
 On the subscription route, `PreparedRequest::new` (`acp/transcript.rs`) calls
-`create_request` and discards the `Continuation` it returns.
-The two fixes for a response that left an assistant message at the end of the
-conversation therefore apply only to the API route:
+`create_request` and discards the returned `Continuation`.
+As a result, the two fixes for a trailing assistant message apply only to the
+API route:
 
-- **Resume** (T-1zha804): the continued response's reasoning should be stored
+- **Resume** (T-1zha804): reasoning from the continued response should be stored
   without its signature.
-- **Restart** (T-23tak9m): the failed attempt's thinking should be unsigned once
-  the restarted response produces content.
+- **Restart** (T-23tak9m): thinking from the failed attempt should be unsigned
+  once the restarted response produces content.
 
 ACP maps Claude Code's stream events through the same `map_event` as the API
 route (`acp/protocol.rs`), so thinking signatures reach the stored events, and
-the transcript JP writes replays them as native blocks.
+JP's transcript replays them as native blocks.
 A restart is allowed on this route when the failed response stored only thinking
 (`agent_restart_is_safe` blocks only on a tool call without a result).
 Later turns then replay thinking that fails Anthropic's prefix check.
@@ -30,7 +30,7 @@ Later turns then replay thinking that fails Anthropic's prefix check.
 `Continuation::apply` runs in `Anthropic::send`, which the ACP route does not
 reach, so the fix belongs where JP turns ACP events into stored events.
 
-RFD D71 lists the subscription route as a non-goal for appended directives; this
-ticket covers only the continuation case.
+RFD D71 lists the subscription route as a non-goal for appended directives.
+This ticket covers only the continuation case.
 
 Found in review of #1496.
