@@ -45,15 +45,18 @@ not list `color-mix()`.
   entry 3 in every config written so far, so it keeps that meaning.
   The CSS named color needs a prefix; `css:yellow` (and `term:yellow` as an
   explicit spelling of the palette entry) is the leading option.
+- **An RFD of its own.** [RFD 154], the theming decision that came out of
+  T-1xfj8xb, defines no palettes or roles and does not change what a color value
+  accepts.
 
 ## Open questions
 
 - **Fallback when the terminal does not answer.** An expression naming
   `terminal-background`, or blending with alpha (terminals have no transparency,
   so `/ 50%` has to be blended into something), needs a fallback color.
-  Candidates: a user-configured `style.terminal.background` (D57 already has
-  this key as an override for detection), or black for a dark scheme and white
-  for a light one.
+  Candidates: a user-configured `style.terminal.background` (the since-deleted
+  theming drafts had this key as an override for detection), or black for a dark
+  scheme and white for a light one.
   The second needs the scheme, which is also unknown when the terminal does not
   answer.
 - **Where the parser lives.** `jp_config` stores and validates the expression;
@@ -65,11 +68,28 @@ not list `color-mix()`.
   `terminal-background` on a terminal that did not answer, and there is no
   fallback) needs a defined outcome: the fallback, the element's default, or no
   color.
-- **Relation to D48/D57.** The merged theming draft (T-1xfj8xb) defines theme
-  palettes and roles; this could be part of it or its own RFD that the merged
-  draft builds on.
 
 ## Done when
 
-An RFD draft exists that answers the open questions, or this is folded into the
-merged theming draft.
+An RFD draft exists that answers the open questions.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-17T08:52:45Z
+
+T-1xfj8xb ended without a merged theming draft: [RFD 154] and a set of tickets
+replace the two drafts it was to merge.
+For this ticket:
+
+- **No palettes or roles.** RFD 154 adds no role names to color values, so
+  `terminal-background`, `terminal-foreground`, and the prefixes above are the
+  only names this has to define.
+- **No `style.terminal.background`.** That key came from those drafts and is not
+  being added, which leaves the fallback question with one candidate fewer.
+  RFD 154 omits shaded backgrounds when the terminal reports no colors, which is
+  one possible fallback for an unresolvable expression.
+
+[RFD 154]: ../rfd/154-markdown-colors-follow-the-terminal-by-default.md
