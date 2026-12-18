@@ -34,9 +34,10 @@ mod request_extension_tests;
 #[path = "test_support.rs"]
 pub(crate) mod test_support;
 
-// Anthropic's documented trigger for `redacted_thinking` blocks. It is split so
-// the full string never appears in this file: an agent that reads the file
-// would otherwise get redacted thinking for the rest of its turn.
+// Anthropic's documented trigger for `redacted_thinking` blocks. The literal
+// is split so the full string never appears in this file. Otherwise, any
+// Anthropic-backed assistant that reads the file gets redacted thinking for
+// the rest of its turn.
 const MAGIC_STRING: &str = concat!(
     "ANTHROPIC_MAGIC_STRING_",
     "TRIGGER_REDACTED_THINKING_",
