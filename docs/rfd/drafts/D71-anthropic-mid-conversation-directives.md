@@ -255,6 +255,42 @@ Checked against `claude-fable-5-2` on 2026-12-08, with `prefix_mismatch_behavior
 | The same turn, without it                                             | 200                                     |
 | The next turn, in both cases                                          | 200, with thinking, and nothing dropped |
 
+### A response that starts over
+
+A stream can fail after a `thinking` block is complete and before the response
+stores anything else, for example while tool call arguments are streaming.
+The conversation then ends with an assistant message that holds only that
+thinking.
+Anthropic rejects thinking in a message that is being continued, so JP omits the
+message, and the retry sends the same input as the request that failed.
+No text is added, and the response starts over.
+
+The new response is produced without the thinking of the failed attempt before
+it.
+A later request that replays both sends the thinking of the new response after a
+block that did not precede it, so that thinking fails the check from then on.
+
+When the new response produces its first content, JP removes the signature from
+the thinking of the failed attempt with a patch overlay, as the repair does.
+Later requests then replay the new response alone, which is what they would have
+sent had the first attempt never happened.
+The reasoning of the failed attempt is still stored and shown.
+A retry that fails before it produces content leaves the signature in place.
+
+Checked against `claude-fable-5-2` on 2026-12-18, with `prefix_mismatch_behavior
+= "error"`:
+
+| Request                                                   | Answer                                  |
+| --------------------------------------------------------- | --------------------------------------- |
+| The retry, without the thinking of the failed attempt     | 200, with thinking                      |
+| The next turn, with only the thinking of the new response | 200, with thinking, and nothing dropped |
+| The turn after that                                       | 200, and nothing dropped                |
+
+A request that replays the thinking of both attempts was not sent.
+Anthropic documents the rule it breaks: each thinking block in a request, apart
+from the first, must follow the same thinking block as when it was produced
+([prefix checks][anthropic-prefix]).
+
 ### What still changes an earlier part of the request
 
 | Change                                                              | Effect on Fable 5.2                            |
@@ -347,6 +383,13 @@ rest of the conversation.
 Rejected: later requests would also have to omit the reasoning the interrupted
 response completed, as the continuation request does, so the marker trades one
 block for another.
+
+**Record the reasoning of a response that starts over without its signature**,
+as for a continued response.
+Rejected: later requests would replay the reasoning of the attempt that failed,
+not the reasoning behind the answer, before a tool call or text it did not lead
+to.
+Whether the API accepts a thinking block there is not known.
 
 **Define every tool by value in a `tool_addition` block.** Rejected for tools
 known at the first request: Anthropic recommends declaring them up front.
@@ -448,8 +491,8 @@ model with the flag, and the reasoning of the answer and of its retries recorded
 without a signature.
 Depends on phases 1 and 2.
 
-The same rule for a continued response needs none of these phases, and is fixed
-as a bug of its own.
+The same rule for a continued response, and the patch for a response that starts
+over, need none of these phases, and each is fixed as a bug of its own.
 
 ## References
 

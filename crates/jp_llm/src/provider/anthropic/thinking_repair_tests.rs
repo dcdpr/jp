@@ -448,10 +448,10 @@ fn rejected_block_downgrades_every_thinking_block_in_its_turn() {
 /// The rejected block often sits in the middle of the final turn rather than in
 /// its last assistant message: Anthropic reports a position in the turn, and
 /// the trailing assistant message has already had its thinking dropped by
-/// [`drop_trailing_thinking`].
+/// [`continue_trailing_assistant`].
 /// Every thinking block in the named message still has to go.
 ///
-/// [`drop_trailing_thinking`]: super::super::drop_trailing_thinking
+/// [`continue_trailing_assistant`]: super::super::continuation::continue_trailing_assistant
 #[test]
 fn mid_turn_message_downgrades_every_thinking_block() {
     let request = request(vec![

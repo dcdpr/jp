@@ -108,7 +108,7 @@ impl PreparedRequest {
                 .beta_headers
                 .clone(),
         );
-        let (mut request, _, _) = create_request(model, query, true, &beta)?;
+        let (mut request, ..) = create_request(model, query, true, &beta)?;
         // Claude Code does not support `tool_choice`, so enforce forced tool
         // calls via the system prompt (the same fallback used when thinking is
         // active).
