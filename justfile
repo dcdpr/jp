@@ -1070,6 +1070,84 @@ commit-this *ARGS: _install-jp
 
     jp query --cfg=skill/git-reading --cfg=skill/git-stage --cfg=skill/git-commit-writing $args
 
+# Evaluate and refactor prose in an RFD, pull request, branch, or file.
+#
+# Examples:
+#   just prose                     # audit prose touched in the working tree or current branch
+#   just prose branch              # same as above
+#   just prose rfd 150             # evaluate and refactor prose and structure in RFD 150
+#   just prose pr 1234             # audit prose in PR #1234, including title and description
+#   just prose docs/wiki/foo.md    # evaluate and refactor prose in a specific file or directory
+#
+# Extra flags or notes are forwarded to `jp query` (e.g. `just prose rfd 150 -m opus`).
+[group('jp')]
+[positional-arguments]
+prose *ARGS: _install-jp _install-tools
+    #!/usr/bin/env sh
+    set -eu
+
+    target="${1:-branch}"
+    case "$target" in
+        rfd)
+            if [ $# -lt 2 ]; then
+                echo "Usage: just prose rfd <ID> [jp query args...]" >&2
+                exit 1
+            fi
+            id="$2"
+            shift 2
+            title="prose:rfd-$id"
+            msg="Evaluate and refactor RFD $id. Tighten both sentence-level prose and document \
+            structure: cut cross-section repetition, convert standalone bolded topic-sentence \
+            paragraphs or multi-sentence bullet walls to subheadings, and trim implementation-spec \
+            trivia while preserving every technical decision and contract."
+            ;;
+        pr)
+            if [ $# -lt 2 ]; then
+                echo "Usage: just prose pr <NNN> [jp query args...]" >&2
+                exit 1
+            fi
+            num="${2#\#}"
+            case "$num" in
+                ''|*[!0-9]*)
+                    echo "Invalid PR number '$2'. Pass a positive integer." >&2
+                    exit 1 ;;
+            esac
+            shift 2
+            title="prose:pr-$num"
+            msg="Evaluate and fix all prose added or updated in pull request #$num (product \
+            prose, identifiers, comments, docs, and the PR title and description) without \
+            changing program logic."
+            ;;
+        branch)
+            if [ $# -ge 1 ]; then
+                shift
+            fi
+            branch=$(git rev-parse --abbrev-ref HEAD)
+            title="prose:$branch"
+            msg="Evaluate and fix all prose added or updated in the working tree or current \
+            branch relative to main (product prose, identifiers, comments, and docs) without \
+            changing program logic."
+            ;;
+        -*)
+            branch=$(git rev-parse --abbrev-ref HEAD)
+            title="prose:$branch"
+            msg="Evaluate and fix all prose added or updated in the working tree or current \
+            branch relative to main (product prose, identifiers, comments, and docs) without \
+            changing program logic."
+            ;;
+        *)
+            path="$1"
+            shift
+            title="prose:$path"
+            msg="Evaluate and refactor the prose in $path. Tighten both sentence-level prose and \
+            document structure while preserving technical accuracy and all decisions."
+            ;;
+    esac
+
+    args=$(just _shape-args "$msg" "$@")
+
+    jp query --new --title "$title" --cfg=personas/prose $args
+
 # Review a GitHub pull request, queueing inline comments to a draft review.
 #
 # Each comment is added one at a time, without prompting, to the draft
