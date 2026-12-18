@@ -14,10 +14,12 @@
 
 RFD 065, phases 1 and 2.
 
-**Starts**: after `jp_content` exists (RFD 149 phase 1).
+**Starts**: as step 2 on the T-24t2b2p branch, after `jp_content` exists
+(T-1zgv72v).
 
 Handlers return `Vec<Resource>` in place of `Vec<Attachment>`, with a resource
-URI and a MIME type.
+URI and any MIME type the handler already detects.
+Text MIME type inference and populating `annotations` are deferred (T-24t2b2p).
 Providers keep reading `ThreadParts::attachments`, filled from the resources, so
 no request changes.
 
@@ -38,12 +40,12 @@ RFD 065 separates two identifiers:
 - [ ] Keep file resource URIs rooted at the workspace (`file:///src/main.rs`),
       as file declarations are, with `.` and `..` resolved
 
-- [ ] Resolve only the declarations a caller names (`resolve_one`), returning
-      every resource each one resolves to; the file handler's exclude patterns
-      still apply
-
 - [ ] Test a glob pattern, a Bear search, and a declaration that resolves to
       nothing
+
+The handler trait does not add `resolve_one` because `register_attachment`
+already resolves each declaration with its own handler instance, so the caller
+already gets the resources for each declaration.
 
 T-1vczgz9 (a missing `--attach` file is skipped) touches the same handler code;
 its fix has to hold through this change.

@@ -12,8 +12,8 @@
 
 RFD 149, phase 1.
 
-**Starts**: once RFD 149 is Accepted.
-Needs nothing else, and can run in parallel with any other item of T-1xt7t6v.
+**Starts**: now, as step 1 on the T-24t2b2p branch.
+It does not wait for RFD 149 to be accepted.
 
 Create the leaf crate `jp_content`, and move the content types that do not
 depend on `jp_tool` out of `jp_tool::content` into it.

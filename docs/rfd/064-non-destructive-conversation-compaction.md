@@ -866,12 +866,14 @@ Composable rules with per-type policies handle both.
   conversations, turns without tool calls, and interrupted turns, following the
   existing `fork --last` implementation.
 
-- **Attached resources and the compacted view.** [RFD 065] resolves a declared
-  attachment only if no resource recorded in the conversation stream names it,
-  and checks the stored stream.
-  A resource that a compaction summarized or stripped is therefore not resolved
-  again, although the LLM no longer sees it.
-  Checking the compacted view instead is the intended end state.
+- **Attached resources and the compacted view.** [RFD 065] checks the stored
+  stream and resolves a declared attachment only if no recorded resource names
+  it.
+  A resource that a compaction summarized or stripped is not resolved again,
+  even though the LLM no longer sees it.
+  That is intended because the user chose to compact that turn.
+  Removing the compaction puts the resource back in the view, and an explicit
+  `--attach` records a new snapshot.
 
 - **Replayed reasoning in kept turns.** Claude models with preserved thinking
   check each replayed `thinking` block against the content before it ([prefix
