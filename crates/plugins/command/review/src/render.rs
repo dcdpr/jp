@@ -15,9 +15,9 @@ use crate::{
     view::PassReport,
 };
 
-/// The width the label of a line `jp review submit` prints is padded to: the
-/// longest verdict, `decline`.
-const LABEL_WIDTH: usize = 7;
+/// Column width for verdict labels in `jp review submit` output, matching the
+/// longest verdict (`answered`).
+const LABEL_WIDTH: usize = 8;
 
 /// The maximum number of characters [`opening`] quotes of a passage.
 const OPENING_CHARS: usize = 60;
@@ -209,6 +209,8 @@ pub(crate) fn read_through(read: &ReadUntil, shown: u32) -> String {
 pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
     let kind = if view.suggestion.is_some() {
         " suggestion"
+    } else if view.question {
+        " question"
     } else {
         ""
     };
@@ -240,10 +242,10 @@ pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
         out.push_str(&format!("\n{}\n", view.body));
     }
     for sent in &view.replies {
-        out.push_str(&reply(sent, ""));
+        out.push_str(&reply(sent, "", shown));
     }
     if let Some(draft) = &view.draft_reply {
-        out.push_str(&reply(draft, "Draft reply from "));
+        out.push_str(&reply(draft, "Draft reply from ", shown));
     }
     if let Some(at) = view.resolved_at {
         out.push_str(&format!("\nResolved {}.\n", time(at)));
@@ -313,9 +315,11 @@ fn changed(excerpt: &str, replacement: &str) -> String {
     removed.chain(added).collect()
 }
 
-/// A reply under a comment, its heading opening with `lead`; a delegated
-/// review's names the run that proposed it.
-fn reply(reply: &ReplyView, lead: &str) -> String {
+/// Render a reply under a comment with `lead` before the author name.
+///
+/// Includes the delegation ID for proposed replies and quotes any referenced
+/// passage projected onto version `shown`.
+fn reply(reply: &ReplyView, lead: &str, shown: u32) -> String {
     let verdict = reply
         .verdict
         .map_or_else(String::new, |verdict| format!(", {verdict}"));
@@ -326,8 +330,13 @@ fn reply(reply: &ReplyView, lead: &str) -> String {
             format!(", from delegated review {}", proposal.delegation)
         });
 
+    let reference = reply.reference.as_ref().map_or_else(String::new, |site| {
+        let text = site.excerpt.as_deref().map_or_else(String::new, quote);
+        format!("\nRefers to {}:\n\n{text}", place(&site.anchor, shown))
+    });
+
     format!(
-        "\n### {lead}{}{verdict}{proposed}, {}\n\n{}\n",
+        "\n### {lead}{}{verdict}{proposed}, {}\n\n{}\n{reference}",
         reply.author,
         time(reply.created_at),
         reply.body
@@ -344,7 +353,7 @@ pub(crate) fn counted(count: usize, one: &str, many: &str) -> String {
 }
 
 /// The line `jp review submit` prints for the assistant's reply to comment
-/// `number`: `#2  decline  The longer wording names the failure case.`
+/// `number`: `#2  decline   The longer wording names the failure case.`
 pub(crate) fn reply_line(number: u32, reply: &Reply) -> String {
     let label = reply
         .verdict

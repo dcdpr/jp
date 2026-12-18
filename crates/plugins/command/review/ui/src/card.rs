@@ -7,7 +7,7 @@
 //! Bodies are the HTML the server rendered with `md-html`, which escapes raw
 //! HTML in them.
 
-use jp_review_api::{Comment, Reply, Role, Status, Verdict};
+use jp_review_api::{AnchorView, Comment, Reply, Role, Status, Verdict};
 use reactive_graph::{prelude::*, signal::RwSignal};
 use tachys::{
     html::{
@@ -86,12 +86,15 @@ fn status_mark(status: Status) -> &'static str {
     }
 }
 
+/// CSS classes for the `question` badge on a comment card.
+const QUESTION_MARK: &str = "rounded bg-raised px-1.5 py-px text-xs font-medium text-muted";
+
 /// The classes of the mark saying what the assistant made of a comment.
 fn verdict_mark(verdict: Verdict) -> &'static str {
     match verdict {
         Verdict::Accept => "rounded bg-added/15 px-1.5 py-px text-xs font-medium text-added",
         Verdict::Decline => "rounded bg-removed/15 px-1.5 py-px text-xs font-medium text-removed",
-        Verdict::Amend | Verdict::Defer | Verdict::Ask => {
+        Verdict::Amend | Verdict::Defer | Verdict::Ask | Verdict::Answered => {
             "rounded bg-raised px-1.5 py-px text-xs font-medium text-muted"
         }
     }
@@ -224,6 +227,9 @@ where
                 .class("text-sm font-semibold text-ink")
                 .child(comment.author.clone()),
             span().class(status_mark(status)).child(status.to_string()),
+            comment
+                .question
+                .then(|| span().class(QUESTION_MARK).child("question")),
             number.map(|number| span().class("ml-auto").child(format!("#{number}"))),
             close,
         ));
@@ -261,7 +267,8 @@ fn whole(nav: Nav, comment: &Comment, here: &ReviewView, listed: bool) -> impl R
         .iter()
         .map(|sent| {
             let change = change_link(nav, here, comment, sent);
-            reply(sent.clone(), false, change)
+            let reference = reference(nav, here, sent);
+            reply(sent.clone(), false, change, reference)
         })
         .collect::<Vec<_>>();
 
@@ -273,7 +280,7 @@ fn whole(nav: Nav, comment: &Comment, here: &ReviewView, listed: bool) -> impl R
         comment
             .draft_reply
             .clone()
-            .map(|draft| reply(draft, true, None)),
+            .map(|draft| reply(draft, true, None, None)),
         resolved,
     )
 }
@@ -411,16 +418,7 @@ fn on(comment: &Comment, quoted: bool) -> Option<AnyView> {
 fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> Option<AnyView> {
     let change = sent.change.as_ref()?;
     let path = layout::changed_elsewhere(comment, change)?;
-    let placed = change.anchor.projected.as_ref();
-    let range = placed
-        .and_then(|placed| placed.range.as_deref())
-        .or(change.anchor.range.as_deref());
-    let to = Route::Review(ReviewView {
-        file: Some(path.to_owned()),
-        version: Some(placed.map_or(change.anchor.version, |placed| placed.version)),
-        changes: None,
-        ..here.clone()
-    });
+    let (to, range) = site_route(here, path, &change.anchor);
 
     Some(
         p().class("mt-1 text-xs text-muted")
@@ -429,9 +427,70 @@ fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> 
     )
 }
 
-/// Render a reply under a comment with its optional cross-file `change` link;
-/// `draft` marks an unsent reviewer reply.
-fn reply(reply: Reply, draft: bool, change: Option<AnyView>) -> impl RenderHtml {
+/// Render the passage referenced by `sent` (a link to its file and version,
+/// plus its quoted excerpt), or `None` when the reply has no reference.
+fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
+    let site = sent.reference.as_ref()?;
+    let path = site.anchor.path.as_deref()?;
+    let (to, range) = site_route(here, path, &site.anchor);
+    let quoted = site
+        .excerpt
+        .as_ref()
+        .filter(|excerpt| !excerpt.trim().is_empty())
+        .map(|excerpt| {
+            blockquote()
+                .class(
+                    "mt-1 line-clamp-4 border-l-2 border-line pl-2 font-mono text-xs/5 \
+                     whitespace-pre-wrap text-muted",
+                )
+                .child(excerpt.clone())
+        });
+
+    Some(
+        div()
+            .class("mt-1.5")
+            .child((
+                p().class("text-xs text-muted").child(link(
+                    nav,
+                    to,
+                    widget::LINK,
+                    text::refers_to(path, range),
+                )),
+                quoted,
+            ))
+            .into_any(),
+    )
+}
+
+/// Build the route to `path` at the version `anchor` projects onto, along with
+/// its displayed line range.
+fn site_route<'a>(
+    here: &ReviewView,
+    path: &str,
+    anchor: &'a AnchorView,
+) -> (Route, Option<&'a str>) {
+    let placed = anchor.projected.as_ref();
+    let range = placed
+        .and_then(|placed| placed.range.as_deref())
+        .or(anchor.range.as_deref());
+    let to = Route::Review(ReviewView {
+        file: Some(path.to_owned()),
+        version: Some(placed.map_or(anchor.version, |placed| placed.version)),
+        changes: None,
+        ..here.clone()
+    });
+
+    (to, range)
+}
+
+/// Render a reply under a comment with its optional cross-file `change` link
+/// and `reference` quote; `draft` marks an unsent reviewer reply.
+fn reply(
+    reply: Reply,
+    draft: bool,
+    change: Option<AnyView>,
+    reference: Option<AnyView>,
+) -> impl RenderHtml {
     let role = match reply.role {
         Role::Reviewer => "reviewer",
         Role::Assistant => "assistant",
@@ -460,6 +519,7 @@ fn reply(reply: Reply, draft: bool, change: Option<AnyView>) -> impl RenderHtml 
                 )),
             div().class("jp-body").inner_html(reply.body_html),
             change,
+            reference,
         ))
 }
 

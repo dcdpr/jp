@@ -13,6 +13,7 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
         verdict: None,
         pass: None,
         change: None,
+        reference: None,
         proposal: None,
     };
 
@@ -35,6 +36,7 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
         body: "Body.".to_owned(),
         body_html: "<p>Body.</p>\n".to_owned(),
         suggestion: None,
+        question: false,
         replies: replies.iter().copied().map(reply).collect(),
         draft_reply: draft_reply.then(|| reply(Role::Reviewer)),
         resolved_at: None,

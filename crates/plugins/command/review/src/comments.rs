@@ -23,13 +23,16 @@ use crate::{
     view,
 };
 
-/// Add a draft comment to the review `id`, on what `at` names, or on the review
-/// as a whole.
+/// Add a draft comment, suggestion, or question to review `id`.
+///
+/// Anchors to the target specified by `at`, or to the review as a whole when
+/// `at` is `None`.
 pub(crate) fn comment(
     ctx: &Context<'_>,
     id: ReviewId,
     at: Option<&str>,
     replace: Option<String>,
+    question: bool,
     body: Option<&str>,
 ) -> Result<Output, String> {
     let author = author::resolve(&ctx.root, ctx.config)?;
@@ -47,6 +50,7 @@ pub(crate) fn comment(
                     anchor,
                     body: body.map_or_default(str::trim).to_owned(),
                     suggestion: replace,
+                    question,
                 },
             })
             .map_err(|refusal| refusal.message(id))
@@ -138,12 +142,16 @@ pub(crate) fn reply(ctx: &Context<'_>, comment: CommentRef, body: &str) -> Resul
     .into())
 }
 
-/// Change the draft comment `comment`, or the draft reply on it.
+/// Edit draft comment `comment` or its draft reply.
+///
+/// Pass `question` to mark a draft comment as a question (`Some(true)`) or a
+/// regular comment (`Some(false)`).
 pub(crate) fn edit(
     ctx: &Context<'_>,
     comment: CommentRef,
     at: Option<&str>,
     replace: Option<String>,
+    question: Option<bool>,
     body: Option<String>,
 ) -> Result<Output, String> {
     let written = now();
@@ -159,6 +167,7 @@ pub(crate) fn edit(
             anchor,
             suggestion: replace,
             body: body.map(|body| body.trim().to_owned()),
+            question,
             expects: None,
         };
         review

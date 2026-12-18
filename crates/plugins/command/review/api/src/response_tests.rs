@@ -113,6 +113,7 @@ fn draft_thanks() -> Reply {
         verdict: None,
         pass: None,
         change: None,
+        reference: None,
         proposal: None,
     }
 }
@@ -138,12 +139,54 @@ fn a_delegates_reply_says_where_it_came_from() {
             verdict: None,
             pass: Some(2),
             change: None,
+            reference: None,
             proposal: Some(proposal),
         },
         concat!(
             r#"{"role":"reviewer","author":"RFD review","created_at":"2026-12-08T10:00:00Z","#,
             r#""body":"Still wrong.","body_html":"<p>Still wrong.</p>\n","pass":2,"#,
             r#""proposal":{"delegation":2,"profile":"rfd","endorsed_at":"2026-12-08T10:05:00Z"}}"#,
+        ),
+    );
+}
+
+#[test]
+fn a_reply_carries_the_passage_it_refers_to() {
+    pinned(
+        &Reply {
+            role: Role::Assistant,
+            author: "jp".to_owned(),
+            created_at: at("2026-11-17T10:04:00Z"),
+            body: "It binds there.".to_owned(),
+            body_html: "<p>It binds there.</p>\n".to_owned(),
+            verdict: Some(Verdict::Answered),
+            pass: Some(1),
+            change: None,
+            reference: Some(ReplySite {
+                anchor: AnchorView {
+                    version: 3,
+                    path: Some("docs/notes.md".to_owned()),
+                    range: Some("7".to_owned()),
+                    projected: Some(Placed {
+                        version: 3,
+                        range: Some("7".to_owned()),
+                        bytes: Some([80, 120]),
+                    }),
+                    outdated: false,
+                    resolved: None,
+                    replaced: None,
+                },
+                excerpt: Some("bind = \"127.0.0.1\"".to_owned()),
+            }),
+            proposal: None,
+        },
+        concat!(
+            r#"{"role":"assistant","author":"jp","created_at":"2026-11-17T10:04:00Z","#,
+            r#""body":"It binds there.","body_html":"<p>It binds there.</p>\n","#,
+            r#""verdict":"answered","pass":1,"#,
+            r#""reference":{"anchor":{"version":3,"path":"docs/notes.md","range":"7","#,
+            r#""projected":{"version":3,"range":"7","bytes":[80,120]},"outdated":false},"#,
+            r#""excerpt":"bind = \"127.0.0.1\""}}"#,
         ),
     );
 }
@@ -159,7 +202,7 @@ fn a_reply_carries_where_it_says_the_change_was_made() {
             body_html: "<p>Done.</p>\n".to_owned(),
             verdict: Some(Verdict::Accept),
             pass: Some(1),
-            change: Some(ChangeSite {
+            change: Some(ReplySite {
                 anchor: AnchorView {
                     version: 3,
                     path: Some("docs/notes.md".to_owned()),
@@ -175,6 +218,7 @@ fn a_reply_carries_where_it_says_the_change_was_made() {
                 },
                 excerpt: Some("every interface".to_owned()),
             }),
+            reference: None,
             proposal: None,
         },
         concat!(
@@ -248,6 +292,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                 body: "Name it.".to_owned(),
                 body_html: "<p>Name it.</p>\n".to_owned(),
                 suggestion: Some("Opening".to_owned()),
+                question: false,
                 replies: vec![Reply {
                     role: Role::Assistant,
                     author: "jp".to_owned(),
@@ -257,6 +302,7 @@ fn a_detail_carries_versions_passes_and_placed_comments() {
                     verdict: Some(Verdict::Accept),
                     pass: Some(1),
                     change: None,
+                    reference: None,
                     proposal: None,
                 }],
                 draft_reply: Some(draft_thanks()),
@@ -652,6 +698,7 @@ fn the_vocabulary_is_written_in_snake_case() {
     pinned(&RunKind::Delegation, r#""delegation""#);
     pinned(&Role::Assistant, r#""assistant""#);
     pinned(&Verdict::Defer, r#""defer""#);
+    pinned(&Verdict::Answered, r#""answered""#);
     pinned(&Outcome::Interrupted, r#""interrupted""#);
     pinned(&Change::Deleted, r#""deleted""#);
     pinned(&Draft::Comment, r#""comment""#);

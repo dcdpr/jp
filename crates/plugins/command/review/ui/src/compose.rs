@@ -354,15 +354,14 @@ fn save(compose: Compose) {
     });
 }
 
-/// What a selection in the file is offered, beside it: commenting on it,
-/// suggesting a change to it, approving it, or saying the file was read to it;
-/// or why none of that can be done.
-/// A click on an approved passage is offered taking the approval back.
-/// Nothing is offered while the composer sits in the file's text, which `site`
-/// says; a composer drawn elsewhere leaves the file open to comment on.
+/// Render the floating action toolbar next to a file selection: comment, ask a
+/// question, suggest a change, approve, mark as read, or explain why the
+/// selection cannot be acted on.
 ///
-/// `mark` does what isn't a comment.
-/// Deselecting, or pressing Escape, takes the offer away.
+/// Clicking an approved passage offers removing the approval.
+/// The toolbar is hidden while an inline composer is open in the file (`site`),
+/// and closes when the selection clears or the user presses Escape.
+/// Non-comment actions are dispatched through `mark`.
 pub(crate) fn offer<M>(compose: Compose, site: Memo<Option<Site>>, mark: M) -> impl RenderHtml
 where
     M: Fn(Mark) + Copy + Send + Sync + 'static,
@@ -455,13 +454,18 @@ where
         ))
 }
 
-/// What to do with a selection that covers `target`: comment on it, suggest a
-/// change to it, or mark it, which `mark` does.
+/// Render toolbar buttons for `target`: comment, ask a question, suggest a
+/// change, or dispatch a [`Mark`] action via `mark`.
 fn actions<M>(compose: Compose, target: Target, mark: M) -> impl RenderHtml
 where
     M: Fn(Mark) + Copy + Send + Sync + 'static,
 {
-    let (suggested, passage, read_to) = (target.clone(), target.clone(), target.clone());
+    let (asked, suggested, passage, read_to) = (
+        target.clone(),
+        target.clone(),
+        target.clone(),
+        target.clone(),
+    );
 
     div()
         .class(ACTIONS)
@@ -478,6 +482,9 @@ where
         .child((
             widget::small_action(Tone::Primary, "Comment", move || {
                 compose.open(Draft::comment(target.clone()));
+            }),
+            widget::small_action(Tone::Quiet, "Ask", move || {
+                compose.open(Draft::question(asked.clone()));
             }),
             widget::small_action(Tone::Quiet, "Suggest", move || {
                 compose.open(Draft::suggestion(suggested.clone()));
@@ -521,17 +528,17 @@ pub(crate) fn at(compose: Compose, site: Memo<Option<Site>>, here: Site) -> impl
 /// over it says so.
 fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
     let in_file = site == Site::File;
-    let title = kind.title();
-    let suggest = kind
-        .excerpt()
-        .map(|excerpt| suggestion(compose, excerpt.to_owned(), kind.can_unsuggest()));
+    let asking = asking(compose);
+    let title = title(compose);
+    let suggest = suggest(compose, kind, asking);
+    let ask = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. }).then(|| question(compose));
     let discard = move || widget::action(Tone::Quiet, "Discard", move || compose.close());
     let head = (!in_file).then(|| {
         header()
             .class("flex items-start justify-between gap-2")
             .child((
                 h2().class("min-w-0 pt-1.5 text-sm font-semibold wrap-anywhere")
-                    .child(title.clone()),
+                    .child(move || title.get()),
                 discard(),
             ))
     });
@@ -547,11 +554,12 @@ fn form(compose: Compose, kind: &Kind, site: Site) -> impl RenderHtml + use<> {
         .node_ref(compose.form)
         .class(class)
         .attr("role", if in_file { "group" } else { "dialog" })
-        .attr("aria-label", title)
+        .attr("aria-label", move || title.get())
         .child((
             head,
+            ask,
             suggest,
-            body(compose, kind),
+            body(compose, kind, asking),
             matches!(
                 kind,
                 Kind::Answer { endorse: false, .. } | Kind::Settle { endorse: false, .. }
@@ -584,8 +592,38 @@ fn save_on_enter(compose: Compose, event: &KeyboardEvent) {
     }
 }
 
-/// The field the draft's body is written in.
-fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
+/// Reactive heading for the open draft, updating when the question toggle
+/// changes.
+fn title(compose: Compose) -> Memo<String> {
+    Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().map(Draft::title))
+            .unwrap_or_default()
+    })
+}
+
+/// Render the suggestion editor for range drafts while `asking` is `false`.
+fn suggest(compose: Compose, kind: &Kind, asking: Memo<bool>) -> Option<impl RenderHtml + use<>> {
+    let removable = kind.can_unsuggest();
+    let excerpt = kind.excerpt()?.to_owned();
+
+    Some(move || (!asking.get()).then(|| suggestion(compose, excerpt.clone(), removable)))
+}
+
+/// Reactive signal for whether the open draft is marked as a question.
+fn asking(compose: Compose) -> Memo<bool> {
+    Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().is_some_and(|draft| draft.question))
+    })
+}
+
+/// Render the draft body textarea, switching its label to `"Question, in
+/// Markdown"` while `asking` is `true`.
+fn body(compose: Compose, kind: &Kind, asking: Memo<bool>) -> impl RenderHtml + use<> {
+    let commenting = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. });
     let hint = match kind {
         Kind::Comment { .. } | Kind::Edit { .. } => "Comment, in Markdown",
         Kind::Reply { .. } => "Reply, in Markdown",
@@ -612,6 +650,13 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
         Kind::Comment { .. } | Kind::Edit { .. } | Kind::Reply { .. } | Kind::Pass => "10",
     };
 
+    let hint = move || {
+        if commenting && asking.get() {
+            return "Question, in Markdown";
+        }
+        hint
+    };
+
     label().class(widget::FIELD).child((
         span().child(hint),
         textarea()
@@ -636,6 +681,40 @@ fn body(compose: Compose, kind: &Kind) -> impl RenderHtml + use<> {
                 });
             }),
     ))
+}
+
+/// Render the question checkbox for comment and edit drafts that do not carry a
+/// suggestion.
+fn question(compose: Compose) -> impl RenderHtml {
+    let offered = Memo::new(move |_| {
+        compose
+            .draft
+            .with(|draft| draft.as_ref().is_some_and(Draft::can_ask))
+    });
+
+    move || {
+        offered.get().then(|| {
+            label().class("flex items-center gap-2 text-sm").child((
+                input()
+                    .attr("type", "checkbox")
+                    .prop("checked", move || {
+                        compose
+                            .draft
+                            .with(|draft| draft.as_ref().is_some_and(|draft| draft.question))
+                    })
+                    .prop("disabled", move || compose.saving.get())
+                    .on(ev::change, move |event| {
+                        let checked = event_target_checked(&event);
+                        compose.draft.update(|draft| {
+                            if let Some(draft) = draft {
+                                draft.question = checked;
+                            }
+                        });
+                    }),
+                span().child("Ask a question (answer without editing files)"),
+            ))
+        })
+    }
 }
 
 /// Whether a dismissal is shown to the assistant all the same: the next pass

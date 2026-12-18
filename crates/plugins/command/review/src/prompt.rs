@@ -503,9 +503,10 @@ fn thread(prompt: &DelegationPrompt<'_>, comment: &Comment) -> String {
     out
 }
 
-/// A comment's heading: `R-1h4k2m9#2 at docs/a.md:60-64, suggestion`, with its
-/// status after the place when `status` says so: `R-1h4k2m9#2 at
-/// docs/a.md:60-64, draft, suggestion`.
+/// Format a comment heading such as `R-1h4k2m9#2 at docs/a.md:60-64,
+/// suggestion`, including the status when `status` is true (for example,
+/// `R-1h4k2m9#2 at docs/a.md:60-64, draft, suggestion`) and `, question` for
+/// question comments.
 fn heading(view: &CommentView, shown: u32, status: bool) -> String {
     let on = if view.anchor.range.is_some() {
         "at"
@@ -518,6 +519,9 @@ fn heading(view: &CommentView, shown: u32, status: bool) -> String {
     }
     if view.suggestion.is_some() {
         heading.push_str(", suggestion");
+    }
+    if view.question {
+        heading.push_str(", question");
     }
     if view.role == Role::Assistant {
         heading.push_str(", opened by the assistant");

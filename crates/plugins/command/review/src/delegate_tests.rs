@@ -40,6 +40,7 @@ fn review() -> Review {
             },
             body: body.to_owned(),
             suggestion: None,
+            question: false,
         },
     };
     review.propose(1, comment("One.")).unwrap();
