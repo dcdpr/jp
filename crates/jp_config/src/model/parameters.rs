@@ -560,8 +560,8 @@ impl From<PartialCustomReasoningConfig> for PartialReasoningConfig {
 pub enum ReasoningEffort {
     /// Disable reasoning entirely.
     ///
-    /// Providers map this to their native "off" mechanism (e.g. OpenAI
-    /// `none`/`minimal`, Anthropic budget 0).
+    /// Providers map this to their native "off" mechanism (e.g. OpenAI `none`,
+    /// Anthropic budget 0).
     /// If a provider doesn't support fully disabling reasoning, it uses the
     /// lowest available effort level.
     None,
@@ -595,6 +595,10 @@ pub enum ReasoningEffort {
 
     /// Allocates an extremely small portion of tokens (approximately 10% of
     /// `max_tokens`)
+    ///
+    /// Also accepted as `minimal`, the name OpenAI and Google use for this
+    /// level.
+    #[serde(alias = "minimal")]
     Xlow,
 
     /// Allocate a specific number of tokens for reasoning.
