@@ -4,14 +4,14 @@
 //! end of the conversation, so the next request finds an assistant message
 //! where it expects a user message.
 //! [`continue_trailing_assistant`] is the entry point: it removes the thinking
-//! from that message, and returns the [`Continuation`] the request performs.
+//! from that message and returns the [`Continuation`] to apply to the response.
 //!
 //! Neither the removal nor the continue message is persisted.
 //! A model with preserved thinking checks each replayed `thinking` block
 //! against the content that preceded it when it was produced, and rejects or
 //! drops a block replayed after different content.
-//! [`Continuation::apply`] changes the events of the response so that later
-//! requests replay only thinking that passes that check.
+//! [`Continuation::apply`] transforms the response event stream so that later
+//! requests replay only thinking that passes Anthropic's prefix check.
 
 use async_anthropic::types::{Message, MessageContent, MessageContentList, MessageRole};
 use async_stream::try_stream;
@@ -33,38 +33,37 @@ use crate::{
 /// of the conversation.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Continuation {
-    /// The assistant message held only thinking and is removed, so the request
-    /// repeats the request whose response produced that thinking, and the
-    /// response starts over.
+    /// The trailing assistant message held only thinking and was removed, so
+    /// the request repeats the previous prompt and the response starts over.
     ///
-    /// The new response is produced without the removed thinking before it, so
-    /// later requests must replay the new response without that thinking.
+    /// Because the new response is generated without the removed thinking
+    /// before it, later requests must replay only the new response.
     Restart {
-        /// Patches that strip the provider metadata from the stored events of
-        /// the removed thinking blocks.
+        /// Patches that remove provider metadata from the stored events for the
+        /// removed thinking blocks.
         superseded: Vec<EventPatch>,
     },
 
-    /// The assistant message is sent without its thinking, followed by
-    /// [`CONTINUE_MESSAGE`] as a user message, and the response resumes it.
+    /// The trailing assistant message is sent without its thinking, followed by
+    /// [`CONTINUE_MESSAGE`] as a user message, so the model resumes its
+    /// response.
     ///
-    /// The thinking of the response follows the continue message, which later
-    /// requests do not carry.
+    /// Thinking in the resumed response is generated after the unpersisted
+    /// continue message, so later requests cannot replay it.
     Resume,
 }
 
 impl Continuation {
-    /// Transform the `events` of the response to a request that performs this
-    /// continuation, so that later requests replay only thinking that passes
-    /// Anthropic's prefix check.
+    /// Transform the response `events` for this continuation so that later
+    /// requests replay only thinking that passes Anthropic's prefix check.
     ///
     /// - [`Self::Restart`] yields an [`Event::Patch`] with the `superseded`
     ///   patches directly before the first [`Event::Part`].
     ///   A response that ends without a part yields no patch.
     /// - [`Self::Resume`] removes the thinking signature and redacted-thinking
     ///   payload from every event.
-    ///   The reasoning of the response is then stored and displayed, and
-    ///   omitted from later requests.
+    ///   Response reasoning is still stored and displayed, but omitted from
+    ///   later requests.
     pub(super) fn apply(self, events: EventStream) -> EventStream {
         match self {
             Self::Restart { superseded } => supersede(events, superseded),
@@ -85,7 +84,7 @@ impl Continuation {
 /// Thinking in earlier messages is kept, as the API requires for tool-use
 /// reasoning continuity.
 ///
-/// What remains of the message decides the continuation:
+/// The remaining content determines the continuation:
 ///
 /// - No content: the message is removed, and the result is
 ///   [`Continuation::Restart`].
@@ -94,8 +93,8 @@ impl Continuation {
 /// - Content, and `model` supports prefill: the message stays last, the model
 ///   continues it directly, and the result is `None`.
 ///
-/// Returns `None` and leaves `messages` unchanged when they do not end with an
-/// assistant message.
+/// Returns `None` and leaves `messages` unchanged when `messages` does not end
+/// with an assistant message.
 pub(super) fn continue_trailing_assistant(
     messages: &mut Vec<Message>,
     model: &ModelDetails,
@@ -138,9 +137,9 @@ pub(super) fn continue_trailing_assistant(
 /// Yield `patches` as one [`Event::Patch`] directly before the first
 /// [`Event::Part`] of `events`.
 fn supersede(events: EventStream, patches: Vec<EventPatch>) -> EventStream {
-    // The patch waits for the first part. A restarted request that is rejected,
-    // or that fails before any content arrives, produces nothing to replace the
-    // removed thinking, which stays valid where it is stored.
+    // Wait for the first content part before emitting the patch. If the
+    // restarted request is rejected or fails before producing content, nothing
+    // replaces the removed thinking, so its stored signature stays intact.
     let mut pending = Some(patches);
 
     Box::pin(try_stream!({
@@ -151,8 +150,7 @@ fn supersede(events: EventStream, patches: Vec<EventPatch>) -> EventStream {
             {
                 debug!(
                     patches = patches.len(),
-                    "Unsigning the thinking of the failed attempt, which the restarted response \
-                     replaces."
+                    "Unsigning superseded thinking blocks from the failed attempt."
                 );
                 yield Event::Patch(patches);
             }

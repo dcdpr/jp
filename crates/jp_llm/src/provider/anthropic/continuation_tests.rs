@@ -48,8 +48,6 @@ fn redacted_thinking(data: &str) -> MessageContent {
     }
 }
 
-/// A patch that removes `key` from the event whose metadata holds `value` under
-/// it.
 fn unsign_patch(key: &str, value: &str) -> EventPatch {
     EventPatch {
         matcher: EventMatcher::MetadataValue {
@@ -180,8 +178,7 @@ fn a_model_with_prefill_restarts_a_trailing_assistant_message_of_only_thinking()
     )])]);
 }
 
-/// Collect the items `continuation` yields for a response of `events`.
-async fn applied(
+async fn apply_continuation(
     continuation: Continuation,
     events: Vec<Result<Event, StreamError>>,
 ) -> Vec<Result<Event, StreamError>> {
@@ -197,7 +194,7 @@ async fn a_restart_yields_its_patches_before_the_first_part() {
         superseded: vec![unsign_patch(THINKING_SIGNATURE_KEY, "sig_1")],
     };
 
-    let events = applied(restart, vec![
+    let events = apply_continuation(restart, vec![
         Ok(Event::KeepAlive),
         Ok(Event::reasoning(0, "Second attempt.")),
         Ok(Event::flush(0)),
@@ -219,15 +216,15 @@ async fn a_restart_yields_its_patches_before_the_first_part() {
     ]);
 }
 
-/// The removed thinking is the only stored content of a response whose restart
-/// produced nothing, so it keeps its signature.
+/// When a restart fails before producing content, thinking from the failed
+/// attempt is still the only stored content and keeps its signature.
 #[test(tokio::test)]
 async fn a_restart_that_fails_before_any_part_yields_no_patch() {
     let restart = Continuation::Restart {
         superseded: vec![unsign_patch(THINKING_SIGNATURE_KEY, "sig_1")],
     };
 
-    let events = applied(restart, vec![
+    let events = apply_continuation(restart, vec![
         Ok(Event::KeepAlive),
         Err(StreamError::transient("connection reset")),
     ])
@@ -242,7 +239,8 @@ async fn a_restart_that_completes_without_a_part_yields_no_patch() {
         superseded: vec![unsign_patch(THINKING_SIGNATURE_KEY, "sig_1")],
     };
 
-    let events = applied(restart, vec![Ok(Event::Finished(FinishReason::Completed))]).await;
+    let events =
+        apply_continuation(restart, vec![Ok(Event::Finished(FinishReason::Completed))]).await;
 
     assert_matches!(events.as_slice(), [Ok(Event::Finished(
         FinishReason::Completed
@@ -470,10 +468,10 @@ fn restarted_sse_body() -> String {
 }
 
 /// A stream that fails after a completed thinking block leaves that block as
-/// the only assistant content, so the next request repeats the failed one and
-/// the response starts over.
-/// The restarted response was produced without the failed attempt's thinking
-/// before it, so later requests replay the restarted response alone.
+/// the only assistant content, so the next request repeats the failed request
+/// and the response starts over.
+/// The restarted response was produced without thinking from the failed attempt
+/// before it, so later requests replay only the restarted response.
 #[test(tokio::test)]
 async fn the_next_request_replays_the_restarted_thinking_but_not_the_failed_attempt() {
     let server = MockServer::start_async().await;

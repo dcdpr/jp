@@ -10860,15 +10860,15 @@ async fn test_refused_rebuild_persists_streamed_content() {
     );
 }
 
-/// A patch that arrives directly before content cannot authorize a rebuild.
+/// A patch that arrives directly before content does not authorize a later
+/// rebuild.
 ///
-/// A provider can patch the conversation without asking for a rebuild.
-/// Anthropic does so when a restarted response replaces the thinking of a
-/// failed attempt, and yields the patch directly before the first part of the
-/// response.
-/// The request that produced the response is unaffected by that patch, so the
-/// patch is no progress toward a rebuild the provider asks for later.
-/// The first part resets the retry state, which drops the record of the patch.
+/// A provider can patch the conversation without requesting a rebuild:
+/// Anthropic yields a patch directly before the first part of a restarted
+/// response to unsign thinking from the failed attempt.
+/// Because that patch did not change the current request, it does not count as
+/// progress toward a rebuild requested later in the same response.
+/// The first part resets the retry state, clearing the recorded patch.
 #[tokio::test]
 async fn test_a_patch_followed_by_content_does_not_authorize_a_rebuild() {
     let tmp = tempdir().unwrap();

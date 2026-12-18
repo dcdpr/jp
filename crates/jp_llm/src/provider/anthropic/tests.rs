@@ -1833,12 +1833,13 @@ mod prefix_mismatch {
     /// Records a restarted response on Claude Fable 5.2 with
     /// `prefix_mismatch_behavior = "error"`, followed by two more turns.
     ///
-    /// The failed attempt's thinking is the only stored content of the first
+    /// Thinking from the failed attempt is the only stored content of the first
     /// response, so the next request repeats the first request and the response
     /// starts over.
-    /// The restarted response was produced without the failed attempt's
-    /// thinking before it, so the provider's patch removes that thinking's
-    /// signature and later requests replay the restarted response alone.
+    /// The restarted response was produced without thinking from the failed
+    /// attempt before it, so the provider's patch removes the signature from
+    /// that thinking block, and later requests replay only the restarted
+    /// response.
     /// Every request must succeed without repair, and the API must report no
     /// dropped blocks.
     #[test(tokio::test)]
@@ -1852,11 +1853,11 @@ mod prefix_mismatch {
             let failed_attempt = ask(provider, &model, &prefix, &mut stream, FIRST_PROMPT).await;
             truncate_last_answer_to_thinking(&mut stream);
 
-            // The restarted request repeats the first request, and replay
-            // answers byte-identical requests with the first response recorded
-            // for them. An output limit tells the two requests apart. It stays
-            // set for the rest of the conversation, so every thinking block a
-            // later request replays was produced under it.
+            // The restarted request repeats the first request, and cassette
+            // replay matches byte-identical requests to the first recorded
+            // response. Setting `max_tokens` distinguishes the two requests.
+            // It stays set for the rest of the conversation so every replayed
+            // thinking block is produced under the same limit.
             let mut limit = jp_config::PartialAppConfig::empty();
             limit.assistant.model.parameters.max_tokens = Some(32_000);
             stream.add_config_delta(limit);
