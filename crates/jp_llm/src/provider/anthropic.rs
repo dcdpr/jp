@@ -46,11 +46,12 @@ use tracing::{debug, info, trace, warn};
 
 use self::{
     block_binding::{PRESERVED_THINKING, block_binding, log_input_transformations},
+    continuation::{Continuation, continue_trailing_assistant},
     resolve::Route,
     thinking_repair::thinking_repair,
 };
 use super::{
-    CONTINUE_MESSAGE, Provider,
+    Provider,
     lookup::{self, MODEL_LOOKUP_TIMEOUT},
     notices::SeenNotices,
     output_schema_is_open, trace_to_tmpfile,
@@ -304,11 +305,8 @@ impl Anthropic {
     ///
     /// `max_tokens` is the configured output limit; when set, a response that
     /// reaches it is not chained with another request.
-    /// When the request ends with [`CONTINUE_MESSAGE`], reasoning events in the
-    /// response are stripped of their thinking signatures and redacted-thinking
-    /// payloads.
-    /// Because the continue message is not persisted, replaying that reasoning
-    /// would fail Anthropic's prefix check on later requests.
+    /// When the conversation ends with an assistant message, the response
+    /// stream is transformed by [`Continuation::apply`].
     fn send(
         &self,
         client: Client,
@@ -317,12 +315,11 @@ impl Anthropic {
         max_tokens: Option<u32>,
         attempt: &resolve::Attempt,
     ) -> std::result::Result<EventStream, StreamError> {
-        let (mut request, is_structured, forced_tool) =
+        let (mut request, is_structured, forced_tool, continuation) =
             create_request(model, query, true, &self.beta)
                 .map_err(|e| StreamError::other(e.to_string()))?;
         block_binding::set_prefix_mismatch_behavior(&mut request, self.prefix_mismatch);
         thinking_off::omit_earlier_thinking(&mut request, model);
-        let is_continuation = continuation::is_continuation(&request);
 
         // Chaining is disabled for structured output: the provider
         // guarantees schema compliance so the response won't hit
@@ -354,11 +351,10 @@ impl Anthropic {
                 .with_seen(self.seen_notices.clone()),
         );
 
-        if !is_continuation {
-            return Ok(events);
-        }
-
-        Ok(Box::pin(events.map_ok(continuation::unsign)))
+        Ok(match continuation {
+            Some(continuation) => continuation.apply(events),
+            None => events,
+        })
     }
 
     /// Record why the attempt's credential is out and move to the next one.
@@ -1471,6 +1467,7 @@ fn create_request(
     types::CreateMessagesRequest,
     bool,
     Option<ForcedToolFallback>,
+    Option<Continuation>,
 )> {
     let ChatQuery {
         thread,
@@ -1617,34 +1614,9 @@ fn create_request(
         }
     }
 
-    // The trailing assistant message, if any, is the continuation target.
-    // Anthropic rejects native thinking blocks there once the turn has been
-    // resumed, so drop them before deciding how to continue.
-    let dropped = drop_trailing_thinking(&mut messages);
-    if dropped > 0 {
-        debug!(
-            dropped,
-            "Dropped thinking from the continued assistant message."
-        );
-    }
-
-    // Models that don't support assistant prefill require the conversation to
-    // end with a user message. When the last message is from the assistant
-    // (e.g. after an interrupt or retry that flushed partial content), inject a
-    // synthetic "continue" message so the model picks up where it left off.
-    if messages
-        .last()
-        .is_some_and(|m| m.role == types::MessageRole::Assistant)
-        && !model.supports_prefill()
-    {
-        debug!("Injecting synthetic continue message (model does not support prefill).");
-        messages.push(types::Message {
-            role: types::MessageRole::User,
-            content: types::MessageContentList(vec![types::MessageContent::Text(
-                CONTINUE_MESSAGE.into(),
-            )]),
-        });
-    }
+    // The last message is from the assistant after an interrupt or a retry
+    // that flushed partial content.
+    let continuation = continue_trailing_assistant(&mut messages, model);
 
     builder.model(model.id.name.clone()).messages(messages);
 
@@ -1997,7 +1969,7 @@ fn create_request(
     let mut request = builder.build()?;
     block_binding::require_beta(&mut request);
 
-    Ok((request, is_structured, forced_tool_fallback))
+    Ok((request, is_structured, forced_tool_fallback, continuation))
 }
 
 /// Derive reasoning support from the API-reported model capabilities.
@@ -2895,43 +2867,6 @@ fn apply_cache_control(content: &mut types::MessageContent, cache: types::CacheC
         }
         _ => {}
     }
-}
-
-/// Drop thinking blocks from the trailing assistant message, and remove the
-/// message if no content blocks remain.
-///
-/// When the conversation ends with an assistant message, that turn is being
-/// continued rather than answered with a tool result.
-/// Anthropic rejects native `thinking`/`redacted_thinking` blocks there: once a
-/// turn has been resumed or replayed, the block sequence no longer matches a
-/// single original generation and the API fails with `thinking blocks ...
-/// cannot be modified`.
-/// The reasoning cannot be sent as text either (see [`convert_event`]), so the
-/// model continues from its visible output alone.
-///
-/// Only the final assistant message is affected.
-/// Thinking that precedes a tool result in an earlier turn stays native, as the
-/// API requires for tool-use reasoning continuity.
-///
-/// Returns the number of blocks dropped.
-fn drop_trailing_thinking(messages: &mut Vec<types::Message>) -> usize {
-    let Some(last) = messages.last_mut() else {
-        return 0;
-    };
-
-    if last.role != types::MessageRole::Assistant {
-        return 0;
-    }
-
-    let count = last.content.0.len();
-    last.content.0.retain(|content| !is_thinking_block(content));
-    let dropped = count - last.content.0.len();
-
-    if last.content.0.is_empty() {
-        messages.pop();
-    }
-
-    dropped
 }
 
 fn convert_event(
