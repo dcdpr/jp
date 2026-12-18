@@ -437,10 +437,10 @@ server's `validate_arguments`, after validating the model's arguments, inject
 the configured `default` of each disabled parameter to produce the effective
 argument map, and let the validation that follows a `run = "edit"` accept
 disabled parameters.
-Make `omit_default_arguments` (`crates/jp_cli/src/render/tool.rs`) keep
-disabled parameters, so the call header shows their injected defaults; the
-approval prompt needs no change, since the Host builds it from the arguments
-the tool server prepared.
+Make `omit_default_arguments` (`crates/jp_cli/src/render/tool.rs`) keep disabled
+parameters, so the call header shows their injected defaults; the approval
+prompt needs no change, since the Host builds it from the arguments the tool
+server prepared.
 Depends on Phase 1.
 
 `apply_parameter_defaults`, which handles enabled parameters, requires no
