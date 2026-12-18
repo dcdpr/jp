@@ -1,4 +1,4 @@
-use jp_review_api::{AnchorView, ChangeSite, Placed, Replaced, Reply, Role};
+use jp_review_api::{AnchorView, Placed, Replaced, Reply, ReplySite, Role};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -38,6 +38,7 @@ fn comment_with(
         body: "Body.".to_owned(),
         body_html: "<p>Body.</p>\n".to_owned(),
         suggestion: None,
+        question: false,
         replies: vec![],
         draft_reply: None,
         resolved_at: None,
@@ -226,7 +227,7 @@ fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
         body_html: String::new(),
         verdict: None,
         pass: Some(1),
-        change: Some(ChangeSite {
+        change: Some(ReplySite {
             anchor: AnchorView {
                 version: 2,
                 path: Some("a.md".to_owned()),
@@ -242,6 +243,7 @@ fn pointing(mut comment: Comment, bytes: Option<[usize; 2]>) -> Comment {
             },
             excerpt: Some("word".to_owned()),
         }),
+        reference: None,
         proposal: None,
     });
 

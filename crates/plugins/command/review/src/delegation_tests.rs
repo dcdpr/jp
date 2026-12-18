@@ -50,6 +50,7 @@ fn finding(body: &str) -> NewComment {
             },
             body: body.to_owned(),
             suggestion: None,
+            question: false,
         },
     }
 }
@@ -84,6 +85,7 @@ fn note(body: &str, minute: u32) -> Reply {
         verdict: None,
         pass: None,
         change: None,
+        reference: None,
         proposed: None,
     }
 }

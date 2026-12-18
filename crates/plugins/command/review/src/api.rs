@@ -130,6 +130,7 @@ impl ApiError {
             }
             Refusal::EmptyBody
             | Refusal::SuggestionWithoutRange
+            | Refusal::QuestionWithSuggestion
             | Refusal::ApprovalWithoutRange
             | Refusal::NothingToChange
             | Refusal::Comment(_, Why::VerdictRequired | Why::VerdictRefused) => {
@@ -501,7 +502,8 @@ fn span(id: ReviewId, review: &Review, query: &DiffQuery) -> Result<[u32; 2], Ap
     }
 }
 
-/// `POST /api/reviews/{id}/comments`: add a draft comment, or a suggestion.
+/// `POST /api/reviews/{id}/comments`: add a draft comment, a suggestion, or a
+/// question.
 pub(crate) fn comment(
     ctx: &Context<'_>,
     id: ReviewId,
@@ -525,6 +527,7 @@ pub(crate) fn comment(
                     anchor,
                     body: request.body.trim().to_owned(),
                     suggestion: request.suggestion,
+                    question: request.question,
                 },
             })
             .map_err(|refusal| ApiError::refused(id, &refusal))
@@ -558,6 +561,7 @@ pub(crate) fn edit(
             anchor,
             suggestion: request.suggestion,
             body: request.body.map(|body| body.trim().to_owned()),
+            question: request.question,
             expects: request.draft,
         };
         review

@@ -632,6 +632,7 @@ async fn proposals_are_endorsed_and_dismissed_before_a_pass() {
             },
             body: body.to_owned(),
             suggestion: None,
+            question: false,
         },
     };
     // What a delegated review that proposed twice leaves.
