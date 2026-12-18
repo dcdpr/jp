@@ -290,7 +290,8 @@ async fn the_summarizer_is_sent_the_resources_attached_in_the_range() {
     .await
     .unwrap();
 
-    // Each request the summarizer was sent, with the text of its resources.
+    // Each request sent to the summarizer, paired with the text of its
+    // resources.
     let sent = requests.lock().unwrap();
     let sent: Vec<(&str, Vec<&str>)> = sent[0]
         .thread

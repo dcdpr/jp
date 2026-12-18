@@ -37,10 +37,10 @@ pub struct Resource {
     /// The URI identifying this resource.
     pub uri: String,
 
-    /// The resource's content.
+    /// Embedded text or binary content.
     pub content: ResourceContent,
 
-    /// The content's media type, such as `text/rust` or `image/png`.
+    /// Media type of the content, such as `text/rust` or `image/png`.
     pub mime_type: Option<String>,
 
     /// MCP annotations, carried but not acted on.
@@ -98,14 +98,14 @@ impl Resource {
         }
     }
 
-    /// Set the resource's short name.
+    /// Set the short display name.
     #[must_use]
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
     }
 
-    /// Set the resource's description.
+    /// Set the description.
     #[must_use]
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
@@ -119,7 +119,7 @@ impl Resource {
     }
 }
 
-/// A resource's content, matching MCP's text-or-blob model.
+/// Content of a resource, matching MCP's text-or-blob model.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResourceContent {
     /// UTF-8 text.

@@ -130,7 +130,7 @@ fn snapshots(request: &ChatRequest) -> Vec<(&str, &str)> {
     snapshots
 }
 
-/// The declarations `unresolved` selects from `declared`, as declared.
+/// The declarations `select_unresolved` selects from `declared`, as declared.
 fn selected(declared: &[&str], recorded: &[&str], attached: &[&str]) -> Vec<String> {
     let declared = declared
         .iter()
@@ -139,7 +139,7 @@ fn selected(declared: &[&str], recorded: &[&str], attached: &[&str]) -> Vec<Stri
     let recorded = recorded.iter().copied().collect();
     let attached = attached.iter().map(|&url| url.to_owned()).collect();
 
-    unresolved(declared, &recorded, &attached)
+    select_unresolved(declared, &recorded, &attached)
         .into_iter()
         .map(|declaration| declaration.url.into())
         .collect()
@@ -354,9 +354,9 @@ fn a_conversation_continued_from_a_second_checkout_reads_no_file() {
     assert_eq!(request.resources, vec![]);
 }
 
-/// A summary that stands in for a turn hides the resources attached with it
-/// from the assistant, and the declaration stays recorded: the next request
-/// holds neither the recorded resource nor a new one.
+/// A turn summary hides that turn's attached resources from the assistant,
+/// while the declaration stays recorded so the next request neither resends nor
+/// re-resolves it.
 #[test]
 fn a_summarized_turn_keeps_its_attachment_out_of_later_requests() {
     let checkout = Checkout::new();
@@ -489,8 +489,8 @@ fn a_declaration_that_fails_to_resolve_fails_the_turn() {
     assert_eq!(request, ChatRequest::from("hello"));
 }
 
-/// A request as a provider was sent it: its message, and the [`snapshots`] of
-/// its resources.
+/// A request received by the provider: its message text and resource
+/// [`snapshots`].
 type Sent<'a> = (&'a str, Vec<(&'a str, &'a str)>);
 
 /// Run `jp query <args>` on `ctx`, continuing `conversation` when one is given.
@@ -505,9 +505,9 @@ fn run_query(ctx: &mut Ctx, conversation: Option<ConversationId>, args: &[&str])
 }
 
 /// The attached file changes between queries.
-/// Every request the provider is sent still opens with the message and the
-/// resource the first query sent, and `--attach` records the file's new content
-/// on the turn that asks for it.
+/// Every request sent to the provider keeps the first query's message and
+/// resource snapshot, while `--attach` records the updated file on the new
+/// turn.
 #[test]
 fn a_changed_attachment_leaves_the_messages_already_sent_unchanged() {
     let dir = tempdir().unwrap();
@@ -687,8 +687,8 @@ fn a_search_records_each_item_it_finds_under_the_items_own_uri() {
     ]);
 }
 
-/// None of the recorded resources has the search's URL as its URI.
-/// They list the search, which is what keeps the search from running again.
+/// Recorded resources carry their item URIs rather than the search URL, and
+/// list the search declaration in metadata so the search is not run again.
 #[test]
 fn a_recorded_search_is_not_run_again() {
     let checkout = Checkout::new();

@@ -89,8 +89,8 @@ impl ChatRequest {
         self.resources.push(resource);
     }
 
-    /// The attachment declarations this request's resources were resolved for,
-    /// as listed under [`ATTACHMENTS_META_KEY`].
+    /// Attachment declarations listed under [`ATTACHMENTS_META_KEY`] across
+    /// this request's resources.
     pub fn attached_declarations(&self) -> impl Iterator<Item = &str> {
         self.resources
             .iter()
@@ -101,8 +101,8 @@ impl ChatRequest {
     }
 }
 
-/// Add `declaration` to the declarations `resource` lists under
-/// [`ATTACHMENTS_META_KEY`], unless it is already listed.
+/// Append `declaration` to `resource`'s [`ATTACHMENTS_META_KEY`] list if not
+/// already present.
 fn list_declaration(resource: &mut Resource, declaration: &str) {
     let declarations = resource
         .metadata

@@ -1096,8 +1096,8 @@ fn convert_events(events: ConversationStream) -> Result<Vec<types::Content>> {
                 _ => return None,
             };
 
-            // A signature belongs to the one part an assistant event becomes.
-            // A chat request can become several parts and carries none.
+            // A thought signature belongs to the single part produced by an
+            // assistant event; chat requests carry none.
             if let Some(part) = parts.last_mut()
                 && part.thought_signature.is_none()
             {

@@ -282,7 +282,7 @@ async fn generate_keeps_a_summary_when_the_window_is_unknown() {
 /// far larger than the messages around it, so the title request omits attached
 /// resources.
 #[tokio::test]
-async fn generate_leaves_out_attached_resources() {
+async fn generate_omits_attached_resources() {
     let (provider, requests) = title_provider(None);
     let details = details(&provider).await;
 

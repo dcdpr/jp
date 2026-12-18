@@ -26,8 +26,8 @@ pub(super) fn request_blocks(request: ChatRequest) -> Vec<types::MessageContent>
 /// Convert the resources attached to one chat request into `document` blocks,
 /// in order.
 ///
-/// Each block is titled with the resource's `name` (or its URI when it has
-/// none) and carries the resource's description as its context.
+/// Each block is titled with the resource's `name` (or its URI when `name` is
+/// unset) and carries the resource's description as its context.
 /// A text resource is a plain-text document, a PDF is a base64 document, and an
 /// image is a document holding one image block.
 /// A binary resource of any other type, or without a MIME type, is skipped with
@@ -64,8 +64,8 @@ fn document_block(resource: Resource) -> Option<types::MessageContent> {
 
 /// Build the document source for binary `content` of type `media_type`.
 ///
-/// Returns `None`, after logging a warning that names the resource `name`, when
-/// Anthropic accepts no document of that type.
+/// Returns `None`, after logging a warning naming `name`, when Anthropic does
+/// not accept a document of that media type.
 fn binary_source(
     content: &ResourceContent,
     media_type: &str,

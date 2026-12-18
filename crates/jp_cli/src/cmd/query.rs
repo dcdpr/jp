@@ -627,9 +627,8 @@ impl Query {
         // leaves that turn in place.
         let before = lock.with_events(last_request_id);
 
-        // `--attach` asks for an attachment's current content, so the ones it
-        // names are resolved even when the conversation already holds a
-        // resource for them.
+        // `--attach` requests current content, so its URLs are re-resolved even
+        // when already recorded in the conversation.
         let attached = self.attached_urls(ctx.workspace.root())?;
 
         let inputs = TurnInputs::collect(

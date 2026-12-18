@@ -167,7 +167,7 @@ impl Thread {
 /// `<documents>` block.
 ///
 /// Each document is numbered by the position of its resource in `resources` and
-/// names the resource by its `name`, or by its URI when it has none.
+/// names the resource by its `name`, or by its URI when `name` is unset.
 /// Binary resources are skipped; a provider that supports binary content
 /// delivers those in its own format.
 ///

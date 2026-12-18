@@ -89,8 +89,8 @@ fn an_image_is_a_document_holding_one_image_block() {
     );
 }
 
-/// Anthropic accepts no document of this type, so the resource is left out and
-/// the ones around it keep their order.
+/// Anthropic does not accept this media type, so the resource is omitted and
+/// the remaining resources keep their order.
 #[test]
 fn an_unsupported_binary_resource_is_skipped() {
     let resources = vec![

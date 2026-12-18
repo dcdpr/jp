@@ -1519,8 +1519,8 @@ async fn prepare_turn(
         Arc::new(config),
         chat_request,
         &stream,
-        // A delegated query declares its attachments in the configuration it
-        // names, and has no way to ask for one to be resolved again.
+        // Delegated queries declare attachments via configuration and cannot
+        // re-attach URLs explicitly.
         &[],
         PendingStreamTrim::default(),
         mcp_servers,

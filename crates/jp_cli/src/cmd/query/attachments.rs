@@ -24,7 +24,7 @@ use crate::{
 };
 
 impl Query {
-    /// The attachment URLs this invocation names with `--attach`.
+    /// Attachment URLs passed to this invocation via `--attach`.
     ///
     /// A file path resolves against `root` as it does when `--attach` adds it
     /// to `conversation.attachments`, so each URL equals its entry there.
@@ -42,11 +42,11 @@ impl Query {
 
 /// An entry of `conversation.attachments` to resolve for a turn.
 struct Declaration {
-    /// The entry's canonical URL ([`attachment_identity`]), which the resources
-    /// resolved for the entry list.
+    /// Canonical URL ([`attachment_identity`]), recorded in each resolved
+    /// resource's metadata.
     identity: Url,
 
-    /// The URL as declared, which the attachment handler resolves.
+    /// Original declared URL passed to the attachment handler.
     url: Url,
 }
 
@@ -55,7 +55,8 @@ struct Declaration {
 ///
 /// `config.conversation.attachments` holds the declarations.
 /// A declaration is resolved when no resource recorded in `stream` lists it, or
-/// when `attached`, the URLs this invocation attaches explicitly, holds it.
+/// when it appears in `attached` (the URLs passed explicitly to this
+/// invocation).
 /// Declarations are compared by [`attachment_identity`].
 /// A declaration that is not resolved is not read at all: the conversation
 /// keeps the resources recorded for it.
@@ -101,7 +102,7 @@ pub(crate) async fn attach_declared(
         .chain(request.attached_declarations().map(str::to_owned))
         .collect();
 
-    let unresolved = unresolved(declared, &recorded, &attached);
+    let unresolved = select_unresolved(declared, &recorded, &attached);
 
     debug!(
         declarations = unresolved.len(),
@@ -130,7 +131,7 @@ pub(crate) async fn attach_declared(
 /// `recorded` or present in `attached`.
 /// A declaration repeated in `declared`, under the same or an equivalent
 /// spelling, is selected once, at its first position.
-fn unresolved(
+fn select_unresolved(
     declared: Vec<Url>,
     recorded: &HashSet<&str>,
     attached: &HashSet<String>,
