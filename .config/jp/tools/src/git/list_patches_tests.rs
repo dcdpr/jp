@@ -87,6 +87,67 @@ fn multiple_hunks() {
 }
 
 #[test]
+fn discovered_generated_files_are_omitted_and_summarized() {
+    let temp_dir = tempdir().unwrap();
+    let root = temp_dir.path();
+
+    let mock_diff = indoc::indoc! {r"
+        diff --git a/lib.rs b/lib.rs
+        --- a/lib.rs
+        +++ b/lib.rs
+        @@ -1 +1 @@
+        -old
+        +new
+    "};
+
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(&["diff-files", "--name-only"])
+        .returns_success("lib.rs\nfixtures/a.snap\nfixtures/b.snap\n")
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success(concat!(
+            "lib.rs\0linguist-generated\0unspecified\0",
+            "fixtures/a.snap\0linguist-generated\0set\0",
+            "fixtures/b.snap\0linguist-generated\0set\0",
+        ))
+        .expect("git")
+        .args(&[
+            "diff-files",
+            "-p",
+            "--minimal",
+            "--unified=0",
+            "--",
+            "lib.rs",
+        ])
+        .returns_success(mock_diff)
+        .expect("git")
+        .args(&["show", ":lib.rs"])
+        .returns_success("old\n");
+
+    let content = git_list_patches_impl(root, None, &runner, &[])
+        .unwrap()
+        .unwrap_content();
+
+    let id = id_for("@@ -1 +1 @@\n-old\n+new");
+    let expected = format!(
+        "<patches>
+    <generated>fixtures/ (generated, 2 files)</generated>
+    <patch>
+        <path>lib.rs</path>
+        <id>{id}</id>
+        <diff>
+            [0] -old
+            [1] +new
+        </diff>
+    </patch>
+</patches>"
+    );
+
+    assert_eq!(content, expected);
+}
+
+#[test]
 fn single_hunk() {
     let temp_dir = tempdir().unwrap();
     let root = temp_dir.path();

@@ -14,12 +14,14 @@ use crate::{
 
 mod add_intent;
 mod apply;
+mod attributes;
 mod blame;
 mod commit;
 mod diff;
 mod diff_commit;
 mod diff_file;
 mod diff_filter;
+mod fold;
 mod hunk;
 mod list_patches;
 mod log;
@@ -127,9 +129,9 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
             .await
         }
 
-        "show" => git_show(&root, t.req("revision")?, opts).await,
+        "show" => git_show(&root, t.req("revision")?, t.opt("paths")?, opts).await,
 
-        "status" => git_status(&root, opts).await,
+        "status" => git_status(&root, t.opt("paths")?, opts).await,
 
         "blame" => {
             git_blame(
