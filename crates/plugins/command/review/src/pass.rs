@@ -469,6 +469,7 @@ impl Review {
             verdict: None,
             pass: Some(number),
             change: None,
+            reference: None,
             proposed: proposal.proposal.map(|found| Proposed {
                 number: sent,
                 proposal: found,

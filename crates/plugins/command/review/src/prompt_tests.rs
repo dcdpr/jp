@@ -52,6 +52,7 @@ fn on(
             anchor: Anchor { version, target },
             body: body.to_owned(),
             suggestion: suggestion.map(ToOwned::to_owned),
+            question: false,
         },
     }
 }
@@ -80,6 +81,7 @@ fn reply(role: Role, verdict: Option<Verdict>, body: &str) -> Reply {
         verdict,
         pass: None,
         change: None,
+        reference: None,
         proposed: None,
     }
 }
@@ -227,6 +229,50 @@ Name it.
 ### R-1h4k2m9#3 on the review
 
 Too long.
+"
+    );
+}
+
+#[test]
+fn a_question_includes_question_in_its_heading() {
+    let mut review = Review::new(
+        "Review".to_owned(),
+        "Jane Doe <jane@example.com>".to_owned(),
+        at(0),
+        vec!["docs/a.md".to_owned()],
+    );
+    review.record(version("first"), None, at(0));
+    let mut question = on(
+        Role::Reviewer,
+        1,
+        range("docs/a.md", "3:1-3:6"),
+        "Why first?",
+        None,
+    );
+    question.content.question = true;
+    review.add_comment(question).unwrap();
+    review.submit(new_pass(1, None)).unwrap();
+
+    assert_eq!(
+        message_of(&review, 1),
+        "# Review R-1h4k2m9, pass 1
+
+## docs/a.md (version 1)
+
+```
+1 | # Title
+2 |
+3 | First line.
+4 | Second line.
+```
+
+## Comments
+
+### R-1h4k2m9#1 at docs/a.md:3:1-3:6, question
+
+> First
+
+Why first?
 "
     );
 }

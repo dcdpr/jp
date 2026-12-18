@@ -23,6 +23,9 @@ use crate::{
 };
 
 /// Current `review.json` schema version.
+///
+/// Kept at `1` while `jp-review` is in beta; older builds are not expected to
+/// read files written by newer builds (see the crate docs).
 pub const FORMAT: u32 = 1;
 
 /// Label assigned to the base version when a review is started with a `base`
@@ -136,6 +139,11 @@ pub struct Content {
     /// suggestion; empty to suggest deleting the range.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
+
+    /// Whether this comment is a question for the assistant to answer without
+    /// editing files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub question: bool,
 }
 
 /// A reply to a comment.
@@ -160,6 +168,11 @@ pub struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<Anchor>,
 
+    /// Anchor in the version recorded when the assistant replied, pointing to a
+    /// passage the reply refers to without changing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<Anchor>,
+
     /// For a reply a delegated review proposed, the proposal it was and how the
     /// reviewer answered it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -181,10 +194,24 @@ pub struct Edit {
     pub anchor: Option<Anchor>,
     pub suggestion: Option<String>,
     pub body: Option<String>,
+    pub question: Option<bool>,
 
     /// Expected draft target (`Comment` or `Reply`).
     /// When `None`, edits whichever draft the comment currently holds.
     pub expects: Option<Draft>,
+}
+
+impl Edit {
+    /// Return whether the edit specifies no fields to update.
+    fn is_empty(&self) -> bool {
+        self.body.is_none() && !self.changes_more_than_body()
+    }
+
+    /// Return whether the edit modifies fields that only a draft comment has
+    /// (`anchor`, `suggestion`, or `question`).
+    fn changes_more_than_body(&self) -> bool {
+        self.anchor.is_some() || self.suggestion.is_some() || self.question.is_some()
+    }
 }
 
 /// What a reply did to the comment's draft reply.
@@ -208,6 +235,9 @@ pub enum Refusal {
 
     /// A suggestion replaces a range, and the comment is on none.
     SuggestionWithoutRange,
+
+    /// A question cannot include a suggestion.
+    QuestionWithSuggestion,
 
     /// An edit that changes nothing.
     NothingToChange,
@@ -306,6 +336,7 @@ impl Refusal {
             Self::SuggestionWithoutRange => {
                 "A suggestion replaces a range of a file, and the comment is on none.".to_owned()
             }
+            Self::QuestionWithSuggestion => "A question cannot include a suggestion.".to_owned(),
             Self::NothingToChange => "The edit changes nothing.".to_owned(),
             Self::NothingToSend => format!(
                 "{id} has nothing to send: no draft, and no comment waiting on the assistant. \
@@ -389,7 +420,7 @@ impl Why {
             }
             Self::VerdictRequired => format!(
                 "A reply to {comment}, the reviewer's comment, needs a verdict: accept, amend, \
-                 decline, defer, or ask."
+                 decline, defer, ask, or answered."
             ),
             Self::VerdictRefused => {
                 format!("{comment} was opened by the assistant, so a reply to it takes no verdict.")
@@ -558,6 +589,7 @@ impl Review {
             verdict: None,
             pass: None,
             change: None,
+            reference: None,
             proposed: None,
         });
 
@@ -599,7 +631,7 @@ impl Review {
     /// Refused when the comment no longer holds the draft `edit` expects.
     pub fn edit(&mut self, number: u32, edit: Edit) -> Result<Draft, Refusal> {
         self.writable()?;
-        if edit.anchor.is_none() && edit.suggestion.is_none() && edit.body.is_none() {
+        if edit.is_empty() {
             return Err(Refusal::NothingToChange);
         }
 
@@ -620,7 +652,7 @@ impl Review {
             .draft_reply
             .as_mut()
             .ok_or(Refusal::Comment(number, Why::Sent))?;
-        if edit.anchor.is_some() || edit.suggestion.is_some() {
+        if edit.changes_more_than_body() {
             return Err(Refusal::Comment(number, Why::ReplyAnchor));
         }
         let body = edit.body.unwrap_or_default();
@@ -858,12 +890,13 @@ impl Comment {
 }
 
 impl Content {
-    /// Refuse what no comment can say: a comment needs a body or a suggestion,
-    /// and a suggestion needs a range to replace.
+    /// Validate that the comment has a body or suggestion, that any suggestion
+    /// targets a range, and that a question does not include a suggestion.
     pub fn check(&self) -> Result<(), Refusal> {
         let range = matches!(self.anchor.target, Target::Range(..));
         match &self.suggestion {
             Some(_) if !range => Err(Refusal::SuggestionWithoutRange),
+            Some(_) if self.question => Err(Refusal::QuestionWithSuggestion),
             None if self.body.trim().is_empty() => Err(Refusal::EmptyBody),
             _ => Ok(()),
         }
@@ -875,6 +908,7 @@ impl Content {
             anchor: edit.anchor.unwrap_or_else(|| self.anchor.clone()),
             body: edit.body.unwrap_or_else(|| self.body.clone()),
             suggestion: edit.suggestion.or_else(|| self.suggestion.clone()),
+            question: edit.question.unwrap_or(self.question),
         }
     }
 }

@@ -151,6 +151,7 @@ async fn a_first_pass_starts_a_conversation_and_records_how_it_ended() {
                     verdict: Some(Verdict::Accept),
                     pass: None,
                     change: None,
+                    reference: None,
                     proposed: None,
                 })
                 .map_err(|refusal| refusal.message(f.id))
