@@ -161,7 +161,7 @@ impl Arguments<'_> {
 
     /// The `status` argument, read without case.
     fn status(&self) -> Result<Option<Status>, String> {
-        self.optional_or_empty::<String>("status")?
+        self.optional::<String>("status")?
             .map(|status| status.parse())
             .transpose()
     }

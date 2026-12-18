@@ -2826,7 +2826,7 @@ fn move_treats_empty_arguments_as_omitted() {
         Outcome::unwrap_content(run_tool(
             &dir,
             "move",
-            json!({ "id": "T-02wt0k3", "status": "", "before": "", "after": "", "position": "top" })
+            json!({ "id": "T-02wt0k3", "before": "", "after": "", "position": "top" })
         )),
         "Moved T-02wt0k3:\n- place: 1 of 3 in Todo, at the top\n"
     );
@@ -2838,11 +2838,7 @@ fn list_treats_empty_filters_as_omitted() {
     three_in_todo(&dir);
 
     assert_eq!(
-        Outcome::unwrap_content(run_tool(
-            &dir,
-            "list",
-            json!({ "status": "", "under": "", "query": "", "order": "" })
-        )),
+        Outcome::unwrap_content(run_tool(&dir, "list", json!({ "under": "", "query": "" }))),
         Outcome::unwrap_content(run_tool(&dir, "list", json!({}))),
     );
 }

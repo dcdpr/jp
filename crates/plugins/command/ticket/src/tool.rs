@@ -584,7 +584,7 @@ fn edit(tickets: &Tickets<'_>, args: &Arguments<'_>) -> Answer {
     let title = args.optional::<String>("title")?;
     let description = args.optional::<String>("description")?;
     let status = match args
-        .optional_or_empty::<String>("status")?
+        .optional::<String>("status")?
         .map(|status| status.parse::<Status>())
     {
         Some(Err(_)) => return refuse("`status` must be one of: todo, in progress, done."),
@@ -947,7 +947,7 @@ fn move_(tickets: &Tickets<'_>, args: &Arguments<'_>) -> Answer {
         Err(refusal) => return refuse(refusal),
     };
     let status = match args
-        .optional_or_empty::<String>("status")?
+        .optional::<String>("status")?
         .map(|status| status.parse::<Status>())
     {
         Some(Err(_)) => return refuse("`status` must be one of: todo, in progress, done."),
@@ -1031,7 +1031,7 @@ fn describe_move(
 fn placement(args: &Arguments<'_>) -> Result<Result<Option<Placement>, String>, Error> {
     let before = args.optional_or_empty::<Value>("before")?;
     let after = args.optional_or_empty::<Value>("after")?;
-    let position = args.optional_or_empty::<String>("position")?;
+    let position = args.optional::<String>("position")?;
 
     let named = [before.is_some(), after.is_some(), position.is_some()]
         .into_iter()
@@ -1148,7 +1148,7 @@ fn show(tickets: &Tickets<'_>, args: &Arguments<'_>) -> Answer {
 /// found.
 fn list(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall) -> Answer {
     let status = match args
-        .optional_or_empty::<String>("status")?
+        .optional::<String>("status")?
         .map(|s| s.parse::<Status>())
     {
         Some(Err(_)) => return refuse("`status` must be one of: todo, in progress, done."),
@@ -1170,7 +1170,7 @@ fn list(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall) -> Answer 
         None => None,
     };
     let order_text = args
-        .optional_or_empty::<String>("order")?
+        .optional::<String>("order")?
         .unwrap_or_else(|| BOARD.to_owned());
     // Only a label-key order uses the vocabulary, so `board` and `filed` still
     // work when the label configuration is invalid.

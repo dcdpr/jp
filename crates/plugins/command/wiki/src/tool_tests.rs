@@ -182,11 +182,7 @@ fn list_treats_empty_filters_as_omitted() {
     let root = workspace();
 
     assert_eq!(
-        Outcome::unwrap_content(run_tool(
-            &root,
-            "list",
-            json!({ "under": "", "status": "", "query": "" })
-        )),
+        Outcome::unwrap_content(run_tool(&root, "list", json!({ "under": "", "query": "" }))),
         concat!(
             "W-0000001  Reference  Glossary [domain=llm]\n",
             "  W-0000002  Reference  Child\n",
@@ -206,7 +202,6 @@ fn edit_treats_empty_arguments_as_omitted() {
                 "id": "W-0000002",
                 "summary": "Moved.",
                 "parent": "",
-                "status": "",
                 "before": "",
                 "after": "",
             })
