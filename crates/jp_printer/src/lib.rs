@@ -28,11 +28,13 @@
 )]
 
 mod ansi;
+mod pacing;
 mod printer;
 mod region;
 mod reveal;
 mod typewriter;
 
+pub use pacing::PacingLimits;
 pub use printer::*;
 pub use region::{
     LineSink, OutputLines, RegionStyle, RowBackground, StatusDetail, StatusRegion, SuspendGuard,

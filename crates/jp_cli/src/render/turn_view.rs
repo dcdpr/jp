@@ -13,9 +13,12 @@
 //!
 //! [`TurnRenderer`]: super::TurnRenderer
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 use jp_config::style::StyleConfig;
@@ -306,6 +309,12 @@ impl TurnView {
         self.structured.flush();
     }
 
+    /// Returns `true` if the chat renderer has an active status row that will
+    /// appear within `max_delay`.
+    pub fn shows_status(&self, max_delay: Duration) -> bool {
+        self.chat.shows_status(max_delay)
+    }
+
     /// Flush pending output at a streaming-cycle boundary the same response
     /// continues across.
     ///
@@ -315,16 +324,6 @@ impl TurnView {
     pub fn flush_for_continuation(&mut self) {
         self.chat.flush_for_continuation();
         self.structured.flush();
-    }
-
-    /// Signal to the printer that the current streaming cycle has ended.
-    ///
-    /// Forwards to the chat renderer, which switches the printer's
-    /// bounded-latency controller into drain mode so its per-character delay
-    /// holds its current pace as the queue empties (instead of slowing back
-    /// toward the configured cap).
-    pub fn signal_typewriter_drain(&self) {
-        self.chat.signal_typewriter_drain();
     }
 
     /// Reset internal renderer state, discarding partial buffers.
