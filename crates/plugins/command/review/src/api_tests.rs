@@ -669,6 +669,42 @@ fn a_comment_the_review_refuses_answers_with_the_status_that_fits() {
 }
 
 #[test]
+fn a_question_is_persisted_and_rejects_a_suggestion() {
+    let (_tmp, workspace) = workspace();
+    let id = started(&workspace);
+    let anchor = json!({ "version": 1, "path": "docs/a.md", "range": "3" });
+
+    let asked = comment(
+        &workspace.context(),
+        id,
+        serde_json::from_value(json!({
+            "anchor": anchor,
+            "body": "Why this line?",
+            "question": true
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let suggested = comment(
+        &workspace.context(),
+        id,
+        serde_json::from_value(json!({
+            "anchor": anchor,
+            "body": "Why this line?",
+            "suggestion": "Line one.",
+            "question": true
+        }))
+        .unwrap(),
+    );
+
+    assert_eq!(body(&asked)["question"], true);
+    assert_eq!(
+        suggested,
+        Err(ApiError::invalid("A question cannot include a suggestion."))
+    );
+}
+
+#[test]
 fn a_draft_is_edited_and_withdrawn() {
     let (_tmp, workspace) = workspace();
     let id = started(&workspace);
@@ -1035,6 +1071,7 @@ fn a_reply_carries_where_its_change_was_made() {
                         version: 2,
                         target: Target::Range("docs/a.md".to_owned(), "5:5-5:11".parse().unwrap()),
                     }),
+                    reference: None,
                     proposed: None,
                 })
                 .map_err(|refusal| refusal.message(id))
@@ -1286,6 +1323,10 @@ fn a_refusal_answers_with_the_status_that_fits_it() {
     assert_eq!(status(Refusal::NothingToChange), StatusCode::BAD_REQUEST);
     assert_eq!(
         status(Refusal::SuggestionWithoutRange),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        status(Refusal::QuestionWithSuggestion),
         StatusCode::BAD_REQUEST
     );
     assert_eq!(

@@ -57,6 +57,7 @@ fn reviewed() -> (Utf8TempDir, ReviewId, File) {
                         },
                         body: "Loopback only.".to_owned(),
                         suggestion: None,
+                        question: false,
                     },
                 })
                 .map_err(|refusal| refusal.message(id))?;
@@ -227,6 +228,55 @@ fn a_reply_says_where_it_made_its_change() {
 }
 
 #[test]
+fn an_answer_refers_to_its_lines_without_a_change() {
+    let (root, id, _pass) = reviewed();
+
+    let outcome = run_call(
+        root.path(),
+        "reply",
+        json!({
+            "comment": format!("{id}#1"),
+            "verdict": "answered",
+            "body": "Here.",
+            "lines": "3",
+            "quote": "every interface"
+        }),
+    );
+
+    assert_eq!(
+        outcome,
+        success(&format!(
+            "Replied to {id}#1, answered; it refers to docs/a.md:3:21-3:36."
+        ))
+    );
+    let review = stored(root.path(), id);
+    let reply = &comment_of(&review, 1).replies[0];
+    assert_eq!(reply.change, None);
+    assert_eq!(
+        reply.reference,
+        Some(Anchor {
+            version: 1,
+            target: Target::Range("docs/a.md".to_owned(), "3:21-3:36".parse().unwrap()),
+        })
+    );
+
+    let shown = run_call(
+        root.path(),
+        "show",
+        json!({ "review": id.to_string(), "comment": format!("{id}#1") }),
+    );
+    // The reply's heading carries the time it was written, from the clock, so
+    // only the quoted reference under it is matched.
+    let Outcome::Success { content } = shown else {
+        panic!("{shown:?}");
+    };
+    assert!(
+        content.contains("\nHere.\n\nRefers to docs/a.md:3:21-3:36:\n\n> every interface\n"),
+        "{content}"
+    );
+}
+
+#[test]
 fn a_change_is_placed_by_its_lines() {
     let (root, id, _pass) = reviewed();
     let reply = |arguments: Value| run_call(root.path(), "reply", arguments);
@@ -234,7 +284,7 @@ fn a_change_is_placed_by_its_lines() {
 
     assert_eq!(
         reply(json!({ "comment": comment, "verdict": "accept", "body": "x", "quote": "By" })),
-        error("`path` and `quote` say where the change is along with `lines`; give `lines` too.")
+        error("`path` and `quote` require `lines` to anchor the change or referenced passage.")
     );
     assert_eq!(
         reply(
@@ -263,7 +313,7 @@ fn a_reply_to_the_reviewers_comment_needs_a_verdict() {
         outcome,
         error(&format!(
             "A reply to {id}#1, the reviewer's comment, needs a verdict: accept, amend, decline, \
-             defer, or ask."
+             defer, ask, or answered."
         ))
     );
 }
@@ -285,6 +335,7 @@ fn a_reply_is_refused_on_a_draft_or_a_missing_comment() {
                         },
                         body: "Later.".to_owned(),
                         suggestion: None,
+                        question: false,
                     },
                 })
                 .map_err(|refusal| refusal.message(id))
@@ -606,6 +657,7 @@ fn the_authors_conversation_reads_only_what_was_sent() {
             },
             body: body.to_owned(),
             suggestion: None,
+            question: false,
         },
     };
     store
@@ -733,6 +785,7 @@ fn suggested() -> (Utf8TempDir, ReviewId, File) {
             },
             body: String::new(),
             suggestion: Some(replacement.to_owned()),
+            question: false,
         },
     };
 

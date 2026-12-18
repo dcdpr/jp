@@ -353,6 +353,11 @@ pub struct Comment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
 
+    /// Whether this comment is a question for the assistant to answer without
+    /// editing files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub question: bool,
+
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<Reply>,
 
@@ -399,7 +404,13 @@ pub struct Reply {
     /// Anchor for the change made by the assistant's reply, projected onto the
     /// displayed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub change: Option<ChangeSite>,
+    pub change: Option<ReplySite>,
+
+    /// Anchor for a passage the assistant's reply refers to without editing it
+    /// (such as code that answers a question), projected onto the displayed
+    /// version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<ReplySite>,
 
     /// For a reply a delegated review proposed, where it came from and how the
     /// reviewer answered it; its `author` is the delegate.
@@ -407,13 +418,13 @@ pub struct Reply {
     pub proposal: Option<Proposal>,
 }
 
-/// Anchor and excerpt for a change made by an assistant's reply, projected onto
-/// the displayed version.
+/// Anchor and excerpt for a passage referenced or changed by an assistant's
+/// reply, projected onto the displayed version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChangeSite {
+pub struct ReplySite {
     pub anchor: AnchorView,
 
-    /// Excerpt of the change from the version in which the reply was recorded.
+    /// Excerpt of the passage from the version in which the reply was recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
 }
@@ -751,6 +762,20 @@ pub enum Verdict {
     Defer,
     /// Asks a question before changing anything.
     Ask,
+    /// Answers the comment without making a change.
+    Answered,
+}
+
+impl Verdict {
+    /// Return whether a reply with this verdict modified files (`accept` and
+    /// `amend`).
+    #[must_use]
+    pub fn changes(self) -> bool {
+        match self {
+            Self::Accept | Self::Amend => true,
+            Self::Decline | Self::Defer | Self::Ask | Self::Answered => false,
+        }
+    }
 }
 
 /// How the turn of a pass ended.
@@ -826,6 +851,7 @@ impl fmt::Display for Verdict {
             Self::Decline => "decline",
             Self::Defer => "defer",
             Self::Ask => "ask",
+            Self::Answered => "answered",
         })
     }
 }
