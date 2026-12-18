@@ -29,3 +29,18 @@ the new file didn't define it at the base commit.
 Move a function whole.
 A function left behind under its old name, or moved into a file that already had
 an item of that name, has its findings reported as new.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-18T18:50:07Z
+
+The model catalog moved to `provider/google/models.rs` (`MODEL_OVERRIDES`,
+`map_model`, `table_details`, `model_overrides`, `apply_thinking_support`) when
+Gemini Helium was added, since the new entry pushed `google.rs` past its
+1,200-line pin.
+`google.rs` is at 951 production lines with the pin tightened to 1,000.
+The catalog alone was not enough to reach 800; request construction, stream
+mapping, or error mapping still has to move.

@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use jp_config::model::parameters::{
     PartialCustomReasoningConfig, PartialReasoningConfig, ReasoningEffort,
 };
@@ -6,8 +7,12 @@ use jp_test::function_name;
 use serde_json::json;
 use test_log::test;
 
-use super::*;
+use super::{
+    models::{MODEL_OVERRIDES, apply_thinking_support},
+    *,
+};
 use crate::{
+    model::{ModelDeprecation, ReasoningDetails},
     query::Truncation,
     tests::test_support::{TestRequest, run_test},
 };
@@ -333,6 +338,71 @@ fn test_map_model_gemini_4_neon() {
     assert_eq!(details.deprecated, Some(ModelDeprecation::Active));
     assert_eq!(details.structured_output, Some(true));
     assert_eq!(details.prefill, None);
+}
+
+#[test]
+fn test_map_model_gemini_helium() {
+    let model = types::Model {
+        base_model_id: "gemini-helium".to_owned(),
+        display_name: "Gemini Helium".to_owned(),
+        input_token_limit: 1_048_576,
+        output_token_limit: 65_536,
+        thinking: true,
+        ..Default::default()
+    };
+
+    let details = map_model(model);
+
+    assert_eq!(details.id, (PROVIDER, "gemini-helium").try_into().unwrap());
+    assert_eq!(details.display_name, Some("Gemini Helium".to_owned()));
+    assert_eq!(details.context_window, Some(1_048_576));
+    assert_eq!(details.max_output_tokens, Some(65_536));
+    assert_eq!(
+        details.reasoning,
+        Some(ReasoningDetails::leveled(true, true, true, true, true, false).always_on())
+    );
+    assert_eq!(
+        details.knowledge_cutoff,
+        Some(NaiveDate::from_ymd_opt(2026, 3, 1).unwrap())
+    );
+    assert_eq!(details.deprecated, Some(ModelDeprecation::Active));
+    assert_eq!(details.structured_output, Some(true));
+    assert_eq!(details.prefill, None);
+}
+
+/// Helium rejects `thinking_budget` but accepts `MINIMAL`, so disabling
+/// reasoning requests `MINIMAL` with `include_thoughts` set to `false`.
+#[test]
+fn test_off_on_gemini_helium_requests_minimal_level() {
+    let model = table_details((PROVIDER, "gemini-helium").try_into().unwrap());
+
+    let mut events = jp_conversation::ConversationStream::new_test().with_turn("test");
+    let mut delta = jp_config::PartialAppConfig::empty();
+    delta.assistant.model.parameters.reasoning = Some(PartialReasoningConfig::Off);
+    events.add_config_delta(delta);
+
+    let query = ChatQuery {
+        thread: jp_conversation::thread::Thread {
+            system_prompt: None,
+            sections: vec![],
+            attachments: vec![],
+            events,
+        },
+        tools: vec![],
+        tool_choice: ToolChoice::Auto,
+        truncation: Truncation::default(),
+    };
+
+    let (request, _) = create_request(&model, query).unwrap();
+
+    let thinking = request
+        .generation_config
+        .and_then(|c| c.thinking_config)
+        .expect("an always-on model still gets a thinking config");
+
+    assert!(!thinking.include_thoughts, "thoughts should be omitted");
+    assert_eq!(thinking.thinking_budget, None);
+    assert_eq!(thinking.thinking_level, Some(types::ThinkingLevel::Minimal));
 }
 
 /// A model whose ladder is unknown still honours the caller's effort.
