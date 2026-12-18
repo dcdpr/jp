@@ -402,7 +402,7 @@ fn deserialize_reads_service_tier_from_the_parameter_block() {
 
 /// `minimal` is OpenAI's and Google's name for the level JP calls `xlow`.
 #[test]
-fn reasoning_flag_accepts_minimal_as_xlow() {
+fn reasoning_config_from_str_accepts_minimal_as_xlow() {
     assert_eq!(
         ReasoningConfig::from_str("minimal").unwrap(),
         ReasoningConfig::Custom(CustomReasoningConfig {
@@ -453,7 +453,7 @@ fn deserialize_reads_minimal_reasoning_effort_as_xlow() {
 /// The alias is accepted on input only, so stored configs keep the canonical
 /// spelling.
 #[test]
-fn minimal_reasoning_effort_is_written_as_xlow() {
+fn minimal_reasoning_effort_formats_and_serializes_as_xlow() {
     let effort = ReasoningEffort::from_str("minimal").unwrap();
 
     assert_eq!(effort.to_string(), "xlow");
