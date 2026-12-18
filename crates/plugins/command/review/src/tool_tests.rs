@@ -227,8 +227,6 @@ fn a_reply_says_where_it_made_its_change() {
     );
 }
 
-/// An answer changes nothing, so the lines it names are the passage it refers
-/// to, not a change.
 #[test]
 fn an_answer_refers_to_its_lines_without_a_change() {
     let (root, id, _pass) = reviewed();
@@ -286,10 +284,7 @@ fn a_change_is_placed_by_its_lines() {
 
     assert_eq!(
         reply(json!({ "comment": comment, "verdict": "accept", "body": "x", "quote": "By" })),
-        error(
-            "`path` and `quote` say where the change or the passage referred to is along with \
-             `lines`; give `lines` too."
-        )
+        error("`path` and `quote` require `lines` to anchor the change or referenced passage.")
     );
     assert_eq!(
         reply(

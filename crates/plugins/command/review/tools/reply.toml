@@ -88,12 +88,12 @@ summary = "Markdown reply body explaining what you changed or why not."
 [conversation.tools.review_reply.parameters.path]
 type = "string"
 required = false
-summary = "Tracked file containing the change, or the passage referred to; defaults to the comment's file when omitted."
+summary = "Tracked file containing the change or referenced passage; defaults to the comment's file when omitted."
 
 [conversation.tools.review_reply.parameters.lines]
 type = "string"
 required = false
-summary = "Line (`42`) or line range (`42-45`) of the change, or the passage referred to, in the current working-tree file."
+summary = "Line (`42`) or line range (`42-45`) of the change or referenced passage in the current working-tree file."
 
 [conversation.tools.review_reply.parameters.quote]
 type = "string"

@@ -188,14 +188,15 @@ pub fn change_at(path: &str, range: Option<&str>) -> String {
     format!("Changed in {}", passage(path, range))
 }
 
-/// Format the label of the passage a reply refers to: `"Refers to docs/b.md,
+/// Format the label for a passage referenced by a reply: `"Refers to docs/b.md,
 /// line 3"`, or `"Refers to docs/b.md"` when `range` is `None`.
 #[must_use]
 pub fn refers_to(path: &str, range: Option<&str>) -> String {
     format!("Refers to {}", passage(path, range))
 }
 
-/// `path` and the lines `range` covers: `docs/b.md, lines 3-5`.
+/// Format `path` with optional line numbers from `range` (for example,
+/// `"docs/b.md, lines 3-5"`).
 fn passage(path: &str, range: Option<&str>) -> String {
     let line = |end: &str| end.split(':').next().unwrap_or(end).to_owned();
     let lines = range.map(|range| match range.split_once('-') {

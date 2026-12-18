@@ -91,7 +91,8 @@ pub struct EditRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
 
-    /// Whether the draft comment asks a question; a question suggests nothing.
+    /// Set or clear the draft comment's question flag.
+    /// Cannot be `true` when the comment has a `suggestion`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<bool>,
 

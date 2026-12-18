@@ -315,9 +315,10 @@ fn changed(excerpt: &str, replacement: &str) -> String {
     removed.chain(added).collect()
 }
 
-/// A reply under a comment, its heading opening with `lead`; a delegated
-/// review's names the run that proposed it, and one that refers to a passage
-/// quotes it, placed in version `shown`.
+/// Render a reply under a comment with `lead` before the author name.
+///
+/// Includes the delegation ID for proposed replies and quotes any referenced
+/// passage projected onto version `shown`.
 fn reply(reply: &ReplyView, lead: &str, shown: u32) -> String {
     let verdict = reply
         .verdict

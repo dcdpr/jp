@@ -24,8 +24,8 @@ use crate::{
 
 /// Current `review.json` schema version.
 ///
-/// Not raised for format changes while `jp-review` is in beta: older builds
-/// aren't expected to read what a newer one wrote (see the crate docs).
+/// Kept at `1` while `jp-review` is in beta; older builds are not expected to
+/// read files written by newer builds (see the crate docs).
 pub const FORMAT: u32 = 1;
 
 /// Label assigned to the base version when a review is started with a `base`
@@ -202,13 +202,13 @@ pub struct Edit {
 }
 
 impl Edit {
-    /// Whether the edit names nothing to change.
+    /// Return whether the edit specifies no fields to update.
     fn is_empty(&self) -> bool {
         self.body.is_none() && !self.changes_more_than_body()
     }
 
-    /// Whether the edit changes more than the body, which only a draft comment
-    /// has to change: its anchor, its suggestion, or whether it is a question.
+    /// Return whether the edit modifies fields that only a draft comment has
+    /// (`anchor`, `suggestion`, or `question`).
     fn changes_more_than_body(&self) -> bool {
         self.anchor.is_some() || self.suggestion.is_some() || self.question.is_some()
     }

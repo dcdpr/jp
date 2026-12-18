@@ -129,8 +129,7 @@ fn comments_on_the_review_and_a_file_carry_no_suggestion() {
     );
 }
 
-/// A question suggests nothing: a replacement left in the draft from before it
-/// was made one isn't sent.
+/// A question draft omits any stray `replacement` when serialized.
 #[test]
 fn a_question_on_a_range_suggests_nothing() {
     let draft = Draft {
@@ -149,8 +148,8 @@ fn a_question_on_a_range_suggests_nothing() {
     });
 }
 
-/// An edit starts from what the comment is, and says whether it is a question
-/// either way, which is how one is made a comment again.
+/// Editing a draft always sends `question` so a question can be toggled back to
+/// a regular comment.
 #[test]
 fn an_edit_keeps_or_changes_whether_it_is_a_question() {
     let question = Comment {
@@ -174,8 +173,6 @@ fn an_edit_keeps_or_changes_whether_it_is_a_question() {
     );
 }
 
-/// The composer offers to make a comment a question, or an edit of one, while
-/// it suggests no change: a question suggests nothing.
 #[test]
 fn only_a_comment_suggesting_nothing_can_be_a_question() {
     assert!(Draft::comment(range()).can_ask());

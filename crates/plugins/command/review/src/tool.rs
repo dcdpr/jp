@@ -242,8 +242,8 @@ struct ReplyArguments {
 
     body: String,
 
-    /// Tracked file containing the change, or the passage referred to; defaults
-    /// to the comment's file when omitted.
+    /// Tracked file containing the change or referenced passage; defaults to
+    /// the comment's file when omitted.
     #[serde(default)]
     path: Option<String>,
 
@@ -254,10 +254,10 @@ struct ReplyArguments {
     quote: Option<String>,
 }
 
-/// Where a reply points, as `review_reply` names it: nothing without `lines`.
+/// Parse `lines`, `path`, and `quote` from `review_reply` into a [`Place`].
 ///
-/// The path defaults to the comment's file, which the review names, so it is
-/// left unset here, to be read once the review is.
+/// Leaves `path` unset when omitted so the caller can default it to the
+/// comment's file after loading the review.
 fn reply_place(
     lines: Option<&str>,
     path: Option<String>,
@@ -269,9 +269,9 @@ fn reply_place(
             lines: Some(whole_lines(lines)?),
             quote,
         })),
-        None if path.is_some() || quote.is_some() => Err("`path` and `quote` say where the \
-                                                          change or the passage referred to is \
-                                                          along with `lines`; give `lines` too."
+        None if path.is_some() || quote.is_some() => Err("`path` and `quote` require `lines` to \
+                                                          anchor the change or referenced \
+                                                          passage."
             .to_owned()),
         None => Ok(None),
     }
@@ -372,15 +372,16 @@ impl Writer<'_> {
     /// Record the assistant's reply to a comment.
     ///
     /// When `lines` is provided, snapshots the working tree as a new version if
-    /// it differs from the latest version and anchors the reply to those lines:
-    /// as the change it made, or, with a verdict that makes no change, as the
-    /// passage it refers to.
+    /// it differs from the latest version and anchors the reply to those lines
+    /// as a change (for `accept`/`amend` or verdictless replies) or as a
+    /// reference (for verdicts that make no change).
     fn reply(&self, args: ReplyArguments) -> Result<String, String> {
         let comment: CommentRef = args.comment.parse()?;
         let body = bounded(&args.body, self.options.max_chars)?;
         let place = reply_place(args.lines.as_deref(), args.path, args.quote)?;
-        // A reply without a verdict, to a comment the assistant opened, may
-        // well have changed the files for it.
+        // A verdictless reply (to an assistant-opened comment) may still record
+        // a file change, so only explicit non-mutating verdicts store a
+        // reference.
         let refers = args.verdict.is_some_and(|verdict| !verdict.changes());
         let at = now();
 
@@ -428,7 +429,8 @@ impl Writer<'_> {
     }
 
     /// Snapshot the working tree (if modified) and resolve `place` to an
-    /// [`Anchor`] for the passage a reply to `comment` points at.
+    /// [`Anchor`] for the passage referenced or changed by a reply to
+    /// `comment`.
     ///
     /// Defaults `place.path` to `comment`'s file when omitted.
     fn place_at(

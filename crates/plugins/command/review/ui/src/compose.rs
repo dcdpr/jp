@@ -592,8 +592,8 @@ fn save_on_enter(compose: Compose, event: &KeyboardEvent) {
     }
 }
 
-/// The open draft's heading, which changes as it is made a question or a
-/// comment again.
+/// Reactive heading for the open draft, updating when the question toggle
+/// changes.
 fn title(compose: Compose) -> Memo<String> {
     Memo::new(move |_| {
         compose
@@ -603,8 +603,7 @@ fn title(compose: Compose) -> Memo<String> {
     })
 }
 
-/// The suggestion a draft of `kind` can make, offered while it isn't a
-/// question, which suggests nothing; `None` for a draft on no range.
+/// Render the suggestion editor for range drafts while `asking` is `false`.
 fn suggest(compose: Compose, kind: &Kind, asking: Memo<bool>) -> Option<impl RenderHtml + use<>> {
     let removable = kind.can_unsuggest();
     let excerpt = kind.excerpt()?.to_owned();
@@ -612,7 +611,7 @@ fn suggest(compose: Compose, kind: &Kind, asking: Memo<bool>) -> Option<impl Ren
     Some(move || (!asking.get()).then(|| suggestion(compose, excerpt.clone(), removable)))
 }
 
-/// Whether the open draft asks a question.
+/// Reactive signal for whether the open draft is marked as a question.
 fn asking(compose: Compose) -> Memo<bool> {
     Memo::new(move |_| {
         compose
@@ -621,8 +620,8 @@ fn asking(compose: Compose) -> Memo<bool> {
     })
 }
 
-/// The field the draft's body is written in, which says it is a question while
-/// `asking`.
+/// Render the draft body textarea, switching its label to `"Question, in
+/// Markdown"` while `asking` is `true`.
 fn body(compose: Compose, kind: &Kind, asking: Memo<bool>) -> impl RenderHtml + use<> {
     let commenting = matches!(kind, Kind::Comment { .. } | Kind::Edit { .. });
     let hint = match kind {
@@ -684,8 +683,8 @@ fn body(compose: Compose, kind: &Kind, asking: Memo<bool>) -> impl RenderHtml + 
     ))
 }
 
-/// Whether a comment asks the assistant a question, which it answers without
-/// changing the files; offered while the draft suggests no change.
+/// Render the question checkbox for comment and edit drafts that do not carry a
+/// suggestion.
 fn question(compose: Compose) -> impl RenderHtml {
     let offered = Memo::new(move |_| {
         compose
@@ -712,7 +711,7 @@ fn question(compose: Compose) -> impl RenderHtml {
                             }
                         });
                     }),
-                span().child("Ask a question, which the assistant answers without changes"),
+                span().child("Ask a question (answer without editing files)"),
             ))
         })
     }

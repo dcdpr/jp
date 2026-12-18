@@ -109,8 +109,8 @@ impl Writer<'_> {
     }
 }
 
-/// The suggestions `comments` names, each once in the order first named, and
-/// the review they are all in.
+/// Parse and deduplicate `comments` in order, verifying that all belong to the
+/// same review.
 fn named(comments: &[String]) -> Result<(ReviewId, Vec<CommentRef>), String> {
     let mut named: Vec<CommentRef> = vec![];
     for comment in comments {

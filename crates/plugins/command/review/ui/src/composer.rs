@@ -34,8 +34,9 @@ pub struct Draft {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub share: bool,
 
-    /// For a comment or an edit of one: it asks the assistant a question, which
-    /// it answers without changing the files, and suggests nothing.
+    /// Whether a comment or edit draft is a question for the assistant to
+    /// answer without editing files.
+    /// Cannot be combined with a suggestion.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub question: bool,
 }
@@ -110,8 +111,7 @@ impl Draft {
         }
     }
 
-    /// A new question about `on`, which the assistant answers without changing
-    /// the files.
+    /// Start a new question draft targeting `on`.
     #[must_use]
     pub fn question(on: Target) -> Self {
         Self {
@@ -214,7 +214,8 @@ impl Draft {
         }
     }
 
-    /// The composer's heading, which names a question as one.
+    /// Return the composer heading for this draft, using `"Ask about ..."` for
+    /// question drafts.
     #[must_use]
     pub fn title(&self) -> String {
         match &self.kind {
@@ -223,8 +224,8 @@ impl Draft {
         }
     }
 
-    /// Whether the draft can be made a question, or back: a comment, or an edit
-    /// of one, that suggests no change.
+    /// Return whether this draft can toggle the question flag (a comment or
+    /// edit without a suggestion).
     #[must_use]
     pub fn can_ask(&self) -> bool {
         matches!(self.kind, Kind::Comment { .. } | Kind::Edit { .. }) && self.replacement.is_none()
@@ -245,8 +246,8 @@ impl Draft {
 }
 
 impl Kind {
-    /// The text a suggestion replaces, when the draft is on a range and so can
-    /// be one.
+    /// Return the anchored range text that a suggestion can replace, or `None`
+    /// if the draft does not target a range.
     #[must_use]
     pub fn excerpt(&self) -> Option<&str> {
         match self {
@@ -270,7 +271,8 @@ impl Kind {
         matches!(self, Self::Comment { .. })
     }
 
-    /// The composer's heading, for any draft but a question ([`Draft::title`]).
+    /// Return the composer heading for non-question drafts (see
+    /// [`Draft::title`]).
     #[must_use]
     pub fn title(&self) -> String {
         match self {
@@ -403,7 +405,7 @@ pub fn call(id: &str, draft: &Draft) -> Call {
     }
 }
 
-/// The suggestion `draft` makes: none for a question, which suggests nothing.
+/// Return `draft.replacement`, or `None` when `draft.question` is `true`.
 fn suggestion(draft: &Draft) -> Option<String> {
     draft.replacement.clone().filter(|_| !draft.question)
 }

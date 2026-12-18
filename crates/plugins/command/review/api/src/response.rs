@@ -406,8 +406,9 @@ pub struct Reply {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<ReplySite>,
 
-    /// A passage the assistant's reply refers to without changing it, such as
-    /// the code that answers a question, projected onto the displayed version.
+    /// Anchor for a passage the assistant's reply refers to without editing it
+    /// (such as code that answers a question), projected onto the displayed
+    /// version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<ReplySite>,
 
@@ -417,13 +418,13 @@ pub struct Reply {
     pub proposal: Option<Proposal>,
 }
 
-/// A passage an assistant's reply points at, projected onto the displayed
-/// version: the change it made, or text it refers to.
+/// Anchor and excerpt for a passage referenced or changed by an assistant's
+/// reply, projected onto the displayed version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplySite {
     pub anchor: AnchorView,
 
-    /// The passage's text in the version in which the reply was recorded.
+    /// Excerpt of the passage from the version in which the reply was recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excerpt: Option<String>,
 }
@@ -766,8 +767,8 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    /// Whether a reply with this verdict changed the files: `accept` and
-    /// `amend` did, and the others made no change for the comment.
+    /// Return whether a reply with this verdict modified files (`accept` and
+    /// `amend`).
     #[must_use]
     pub fn changes(self) -> bool {
         match self {

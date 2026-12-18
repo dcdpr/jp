@@ -427,9 +427,8 @@ fn change_link(nav: Nav, here: &ReviewView, comment: &Comment, sent: &Reply) -> 
     )
 }
 
-/// Render the passage `sent` refers to, without changing it: a link to the file
-/// and version it is placed in, and its text quoted; `None` when it refers to
-/// none.
+/// Render the passage referenced by `sent` (a link to its file and version,
+/// plus its quoted excerpt), or `None` when the reply has no reference.
 fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
     let site = sent.reference.as_ref()?;
     let path = site.anchor.path.as_deref()?;
@@ -463,8 +462,8 @@ fn reference(nav: Nav, here: &ReviewView, sent: &Reply) -> Option<AnyView> {
     )
 }
 
-/// The page showing `path` in the version a reply's passage, `anchor`, is
-/// placed in, and the lines it covers there.
+/// Build the route to `path` at the version `anchor` projects onto, along with
+/// its displayed line range.
 fn site_route<'a>(
     here: &ReviewView,
     path: &str,
@@ -485,7 +484,7 @@ fn site_route<'a>(
 }
 
 /// Render a reply under a comment with its optional cross-file `change` link
-/// and the passage it refers to; `draft` marks an unsent reviewer reply.
+/// and `reference` quote; `draft` marks an unsent reviewer reply.
 fn reply(
     reply: Reply,
     draft: bool,

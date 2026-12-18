@@ -142,8 +142,10 @@ pub(crate) fn reply(ctx: &Context<'_>, comment: CommentRef, body: &str) -> Resul
     .into())
 }
 
-/// Change the draft comment `comment`, or the draft reply on it; `question`
-/// makes the draft comment a question, or a comment again.
+/// Edit draft comment `comment` or its draft reply.
+///
+/// Pass `question` to mark a draft comment as a question (`Some(true)`) or a
+/// regular comment (`Some(false)`).
 pub(crate) fn edit(
     ctx: &Context<'_>,
     comment: CommentRef,

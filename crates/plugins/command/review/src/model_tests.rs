@@ -178,8 +178,7 @@ fn a_question_needs_a_body_and_suggests_nothing() {
     assert!(review.comment(1).unwrap().content.question);
 }
 
-/// An edit makes a draft a question, or a comment again; a suggestion can't be
-/// made a question, since an edit can't take its suggestion away.
+/// Toggling `question` on a draft succeeds unless the draft has a suggestion.
 #[test]
 fn an_edit_makes_a_draft_a_question_or_a_comment_again() {
     let mut review = review();
