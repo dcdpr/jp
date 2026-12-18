@@ -45,14 +45,14 @@ struct ShowOutput {
 struct FileStat {
     path: String,
 
-    /// The path the file was renamed or copied from.
+    /// Source path for a renamed or copied file.
     source: Option<String>,
 
     /// `None` for a binary file.
     lines: Option<LineCounts>,
 }
 
-/// Lines a change added to and removed from a text file.
+/// Insertion and deletion line counts for a text file.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct LineCounts {
     insertions: u64,
@@ -71,7 +71,7 @@ impl Add for LineCounts {
 }
 
 impl fmt::Display for LineCounts {
-    /// `+3,-1`, `+3`, `-1`, or nothing when both counts are zero.
+    /// Format as `+3,-1`, `+3`, `-1`, or empty when both counts are zero.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (self.insertions, self.deletions) {
             (0, 0) => Ok(()),
@@ -110,7 +110,8 @@ impl fmt::Display for Folded<'_, FileStat> {
                     write!(f, "{}/", common_dir(files))?;
                     notes.push(format!("{} files", files.len()));
 
-                    // A binary file counts toward the files but adds no lines.
+                    // Binary files count toward the file total but have no line
+                    // counts.
                     Some(
                         files
                             .iter()
@@ -174,8 +175,8 @@ fn git_show_impl<R: ProcessRunner>(
     let commit = format!("{object}^{{commit}}");
     let mut args = vec!["show", format_arg.as_str(), "--numstat", "-z"];
     if !paths.is_empty() {
-        // A pathspec makes `git show` drop a commit that changed nothing under
-        // it, header and all. `--sparse` keeps every commit walked.
+        // With a pathspec, `git show` omits commits that have no matching
+        // changes. `--sparse` keeps the commit header even when no files match.
         args.push("--sparse");
     }
     args.extend(["--end-of-options", commit.as_str(), "--"]);
@@ -256,11 +257,11 @@ fn resolve_object<R: ProcessRunner>(
     })
 }
 
-/// Render `show`, folding the files in `generated`.
+/// Render `show` as XML, folding paths in `generated`.
 ///
-/// `filtered` says the files were limited to the caller's paths, which turns a
-/// commit without files from an empty commit into one that changed nothing
-/// under those paths.
+/// When `filtered` is `true` and `show.files` is empty, renders a message
+/// noting that no files changed under the requested paths instead of omitting
+/// `<files>`.
 fn format_show_output(
     show: &ShowOutput,
     generated: &HashSet<String>,
@@ -328,8 +329,8 @@ fn parse_show_output(stdout: &str) -> Result<ShowOutput> {
 /// A rename or copy leaves the path empty and follows it with `source\0path\0`.
 /// Paths are written verbatim, without git's quoting.
 fn parse_numstat(stat_section: &str) -> Vec<FileStat> {
-    // The header ends in a terminator git writes before the stats, `\n` or
-    // `\0` depending on the version.
+    // Git writes a leading `\n` or `\0` between the format header and
+    // `--numstat -z` output.
     let mut fields = stat_section.trim_start_matches(['\n', '\0']).split('\0');
     let mut files = Vec::new();
 

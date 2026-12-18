@@ -1,4 +1,4 @@
-//! Attributes `.gitattributes` assigns to paths.
+//! File attributes read from `.gitattributes`.
 
 use std::collections::HashSet;
 
@@ -7,17 +7,16 @@ use jp_process::ProcessRunner;
 
 use crate::Result;
 
-/// The attribute GitHub reads to collapse a file in review, and that the git
-/// tools read to fold a file out of a listing.
+/// Git attribute marking generated files (collapsed by GitHub in review and
+/// folded by git tools).
 const GENERATED: &str = "linguist-generated";
 
-/// Return the paths among `paths` that `.gitattributes` marks
-/// `linguist-generated`.
+/// Return the subset of `paths` marked `linguist-generated` in
+/// `.gitattributes`.
 ///
-/// `paths` are relative to the repository root, and an empty one is never
-/// generated.
-/// Attributes come from the `.gitattributes` files in the working tree, so a
-/// path from an older commit is classified by the rules as they are today.
+/// `paths` are relative to the repository root; empty paths are ignored.
+/// Attributes are read from the working tree's `.gitattributes` files, so paths
+/// from older commits are classified using the current rules.
 ///
 /// Returns `Err` when invoking git fails, and `Ok(Err(message))` when `git
 /// check-attr` exits non-zero.

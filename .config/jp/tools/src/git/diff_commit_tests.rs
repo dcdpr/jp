@@ -21,7 +21,6 @@ fn answering(diff: impl Into<String>) -> MockProcessRunner {
     })
 }
 
-/// A diff of a source file and a fixture.
 fn diff_with_fixture() -> &'static str {
     "\
 diff --git a/src/lib.rs b/src/lib.rs

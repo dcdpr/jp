@@ -1412,7 +1412,7 @@ async fn show_folds_files_gitattributes_marks_generated() {
 }
 
 #[tokio::test]
-async fn show_lists_the_generated_files_a_path_asks_for() {
+async fn show_lists_requested_generated_files() {
     if !has_git() {
         return;
     }
@@ -1463,7 +1463,7 @@ async fn show_says_when_no_file_changed_under_the_paths() {
 }
 
 /// Commit a move of the hand-maintained `testdata/x.yml` into `fixtures/`,
-/// beside a change to a generated fixture.
+/// alongside a change to a generated fixture.
 fn commit_move_into_fixtures(root: &Utf8Path) {
     fs::write(
         root.join(".gitattributes"),

@@ -187,7 +187,6 @@ fn format(diff: &str, max_lines_per_file: usize) -> String {
     format_diff(&split_into_files(diff), &HashSet::new(), max_lines_per_file)
 }
 
-/// A diff of a source file and two fixtures, the fixtures generated.
 fn diff_with_fixtures() -> &'static str {
     "\
 diff --git a/src/lib.rs b/src/lib.rs

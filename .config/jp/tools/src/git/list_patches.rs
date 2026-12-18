@@ -32,7 +32,7 @@ struct Output {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<Warning>,
 
-    /// A summary per group of generated files left out of `patches`.
+    /// One summary line per group of generated files omitted from `patches`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     generated: Vec<String>,
 
@@ -71,8 +71,8 @@ fn git_list_patches_impl<R: ProcessRunner>(
     runner: &R,
     env: &[(&str, &str)],
 ) -> ToolResult {
-    // Files named outright are listed whatever they are; only discovered ones
-    // are checked for generated files.
+    // Explicitly requested files are always listed; only auto-discovered files
+    // are filtered for generated attributes.
     let (files, generated) = if let Some(files) = files {
         (files.into_vec(), vec![])
     } else {
@@ -154,8 +154,8 @@ fn git_list_patches_impl<R: ProcessRunner>(
     }
 }
 
-/// Split `changed` into the files to list and a summary per folded group of the
-/// files in `generated`.
+/// Partition `changed` into files to list and summary lines for folded groups
+/// in `generated`.
 fn split_generated(changed: &[String], generated: &HashSet<String>) -> (Vec<String>, Vec<String>) {
     let mut listed = Vec::new();
     let mut folded = Vec::new();

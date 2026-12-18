@@ -206,8 +206,8 @@ fn requests_all_untracked_files() {
     let _outcome = git_status_impl(dir.path(), &[], &runner, &[]).unwrap();
 }
 
-/// Run `git_status_impl` over `porcelain`, with `generated` the `git
-/// check-attr` answer.
+/// Run `git_status_impl` with the given porcelain status output and `git
+/// check-attr` response.
 fn status_of(porcelain: &str, generated: &str) -> (String, MockProcessRunner) {
     let dir = tempdir().unwrap();
     let runner = MockProcessRunner::builder()

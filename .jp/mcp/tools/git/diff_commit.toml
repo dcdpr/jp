@@ -16,9 +16,9 @@ description = """
 Returns the diff content for the given files in a commit. The `paths` \
 parameter is required to prevent accidentally dumping massive diffs.
 
-Files `.gitattributes` marks `linguist-generated` (test fixtures, lock \
-files) are omitted from the diff and named in a note, unless a path covers \
-only generated files: `crates/jp_llm` omits its fixtures, \
+Files marked `linguist-generated` in `.gitattributes` (such as test fixtures \
+and lock files) are omitted from the diff and listed in a note, unless a path \
+matches only generated files: `crates/jp_llm` omits its fixtures, while \
 `crates/jp_llm/tests/fixtures` shows them.
 
 If the diff exceeds 500 lines, it is truncated with a message suggesting \
@@ -76,7 +76,7 @@ summary = "The commit hash or any git revision specifier."
 type = "array"
 items.type = "string"
 required = true
-summary = "Files to show the diff for. Required to prevent accidental full-commit diff dumps. A path holding only generated files shows them instead of omitting them."
+summary = "Files to show the diff for. Required to prevent accidental full-commit diff dumps. A path containing only generated files shows them instead of omitting them."
 
 [conversation.tools.git_diff_commit.parameters.pattern]
 type = "string"

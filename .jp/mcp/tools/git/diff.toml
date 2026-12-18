@@ -14,11 +14,11 @@ within it).
 The `paths` parameter on this tool narrows which files appear in the \
 overview but does NOT lift the per-file truncation cap.
 
-Files `.gitattributes` marks `linguist-generated` (test fixtures, lock \
-files) are folded into one `dir/ (generated, N files, M lines)` summary line \
-per directory holding only generated changes, and their diffs are omitted. \
-To diff them, pass that directory in `paths`. Merge conflicts are always \
-shown.
+Files marked `linguist-generated` in `.gitattributes` (such as test fixtures \
+and lock files) are folded into one `dir/ (generated, N files, M lines)` \
+summary line per directory containing only generated changes, and their diffs \
+are omitted. Pass that directory in `paths` to diff them. Merge conflicts are \
+always shown.
 """
 
 examples = """
@@ -46,7 +46,7 @@ parameters = "function_call"
 [conversation.tools.git_diff.parameters.paths]
 type = "array"
 items.type = "string"
-summary = "Optional list of paths to restrict the overview to. If omitted, diffs the entire repository. A path holding only generated files diffs them instead of folding them. Does NOT bypass per-file truncation — use `git_diff_file` for full per-file diffs."
+summary = "Optional list of paths to restrict the overview to. If omitted, diffs the entire repository. A path containing only generated files diffs them instead of folding them. Does NOT bypass per-file truncation; use `git_diff_file` for full per-file diffs."
 
 [conversation.tools.git_diff.parameters.status]
 type = "string"

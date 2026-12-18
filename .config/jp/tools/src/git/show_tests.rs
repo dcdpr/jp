@@ -143,11 +143,11 @@ fn resolving_to(kind: &str) -> MockProcessRunner {
         ))
 }
 
-/// A runner for a commit touching `src/lib.rs` and two fixtures, which
-/// `.gitattributes` marks generated.
+/// A runner for a commit touching `src/lib.rs` and two fixtures marked
+/// generated in `.gitattributes`.
 ///
 /// `git show` is expected to receive `paths`, and answers with all three files
-/// whatever they are.
+/// regardless of `paths`.
 fn showing_fixtures(paths: &[&str]) -> MockProcessRunner {
     let args = show_args("abc123full", paths);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -229,7 +229,7 @@ fn generated_files_are_folded_into_their_directory() {
 }
 
 #[test]
-fn requested_paths_reach_git_and_unfold_what_they_name() {
+fn requested_paths_reach_git_and_unfold_matching_files() {
     let dir = tempdir().unwrap();
     let paths = ["src/lib.rs".to_owned(), "tests/fixtures/".to_owned()];
     let runner = showing_fixtures(&["src/lib.rs", "tests/fixtures/"]);

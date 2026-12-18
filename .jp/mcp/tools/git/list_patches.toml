@@ -19,10 +19,10 @@ already staged), its ID disappears from the next listing rather than \
 shifting position. Stale IDs passed to staging tools fail loudly instead \
 of silently aliasing to a different hunk.
 
-Without `files`, files `.gitattributes` marks `linguist-generated` (test \
-fixtures, lock files) are left out, and each group is named in a \
-`<generated>` entry. To stage them, pass their paths in `files`: files named \
-there are always listed.
+When `files` is omitted, files marked `linguist-generated` in `.gitattributes` \
+(such as test fixtures and lock files) are omitted from the patch list and \
+summarized in `<generated>` entries. Pass their paths in `files` to list \
+their patches for staging.
 """
 
 examples = """

@@ -14,12 +14,12 @@ expanded to individual files; a very large untracked listing is truncated. \
 Reports, per file, whether the change is staged, unstaged, or the file is \
 untracked. Use `git_diff` or `git_diff_file` to see the actual content changes.
 
-Files `.gitattributes` marks `linguist-generated` (test fixtures, lock \
-files) are folded into one `dir/ (generated, N files)` line per directory \
-holding only generated changes, with their status when they share one and \
-how many are staged, unstaged, and untracked when they do not. To list them \
-file by file, pass that directory in `paths`. Unmerged files are always \
-listed by path.
+Files marked `linguist-generated` in `.gitattributes` (such as test fixtures \
+and lock files) are folded into one `dir/ (generated, N files)` line per \
+directory containing only generated changes. When all files in a group share \
+a status, that status is shown; otherwise, the counts of staged, unstaged, \
+and untracked files are shown. Pass that directory in `paths` to list them \
+individually. Unmerged files are always listed by path.
 """
 
 examples = """
@@ -37,4 +37,4 @@ List the changed files under a directory:
 [conversation.tools.git_status.parameters.paths]
 type = "array"
 items.type = "string"
-summary = "Only list changed files under these paths. A path holding only generated files lists them individually."
+summary = "Only list changed files under these paths. A path containing only generated files lists them individually."

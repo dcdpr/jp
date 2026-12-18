@@ -34,7 +34,7 @@ struct StatusEntry {
 }
 
 impl StatusEntry {
-    /// Whether the entry is a merge conflict still to be resolved.
+    /// Return `true` if this entry represents an unmerged conflict.
     fn is_unmerged(&self) -> bool {
         matches!(
             self.code.as_str(),
@@ -44,7 +44,8 @@ impl StatusEntry {
 }
 
 impl ChangedFile for StatusEntry {
-    /// The new path of a rename or copy.
+    /// Return the destination path for a rename or copy, or the entry's path
+    /// otherwise.
     fn path(&self) -> &str {
         self.path
             .rsplit_once(" -> ")
@@ -103,7 +104,8 @@ fn git_status_impl<R: ProcessRunner>(
     keep_renames_from_visible(&entries, &mut generated);
     unfold_requested(paths, &changed, &mut generated);
 
-    // A conflict needs resolving whatever the file is, so it is never folded.
+    // Never fold unmerged conflict entries, even if the file is marked
+    // generated.
     for entry in entries.iter().filter(|e| e.is_unmerged()) {
         generated.remove(entry.path());
     }
@@ -134,12 +136,12 @@ fn parse_status(stdout: &str) -> Vec<StatusEntry> {
         .collect()
 }
 
-/// Render `entries`, folding the ones in `generated`.
+/// Render `entries` as XML, folding paths in `generated`.
 ///
-/// Tracked changes are listed first and in full.
-/// Entries holding only untracked files are capped at [`MAX_UNTRACKED`].
-/// `filtered` says the entries were limited to the caller's paths, so no
-/// entries means nothing changed under those paths rather than a clean tree.
+/// Tracked changes are listed first in full.
+/// Entries containing only untracked files are capped at [`MAX_UNTRACKED`].
+/// When `filtered` is `true` and `entries` is empty, reports that no files
+/// changed under the requested paths instead of reporting a clean working tree.
 fn format_status(
     mut entries: Vec<StatusEntry>,
     generated: &HashSet<String>,
@@ -194,8 +196,10 @@ fn format_status(
     out
 }
 
-/// The line for generated files folded into one entry: their status when they
-/// all share one, and otherwise how many are staged, unstaged, and untracked.
+/// Format the summary line for a group of folded generated files.
+///
+/// Shows the shared status when all files have the same status code; otherwise
+/// shows the counts of staged, unstaged, and untracked files.
 fn summarize_generated(files: &[&StatusEntry]) -> String {
     let (label, mut notes) = generated_label(files);
     match files {
@@ -208,8 +212,8 @@ fn summarize_generated(files: &[&StatusEntry]) -> String {
     format!("{label} ({})", notes.join(", "))
 }
 
-/// `N staged`, `N unstaged`, and `N untracked` for `files`, leaving out the
-/// counts that are zero.
+/// Format non-zero `N staged`, `N unstaged`, and `N untracked` counts for
+/// `files`.
 ///
 /// An entry changed in both the index and the working tree counts as both
 /// staged and unstaged.

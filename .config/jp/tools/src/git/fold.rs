@@ -1,10 +1,10 @@
 //! Folding generated files out of a list of changed files.
 //!
-//! [`fold_generated`] groups the files `.gitattributes` marks generated (see
+//! [`fold_generated`] groups files marked generated in `.gitattributes` (see
 //! [`generated_paths`]) into one entry per directory.
-//! Before folding, [`keep_renames_from_visible`] keeps a file moved out of a
-//! hand-maintained path listed, and [`unfold_requested`] exempts the files a
-//! caller asked for by path.
+//! Before folding, [`keep_renames_from_visible`] keeps files renamed from
+//! non-generated paths visible, and [`unfold_requested`] exempts files the
+//! caller requested by path.
 //!
 //! [`generated_paths`]: super::attributes::generated_paths
 
@@ -18,8 +18,7 @@ pub(super) trait ChangedFile {
     /// The file's path relative to the repository root, with `/` separators.
     fn path(&self) -> &str;
 
-    /// The path a renamed or copied file came from, in the same form as
-    /// [`path`].
+    /// Source path of a renamed or copied file, formatted like [`path`].
     ///
     /// [`path`]: Self::path
     fn source(&self) -> Option<&str> {
@@ -33,23 +32,22 @@ impl ChangedFile for String {
     }
 }
 
-/// One entry of a listing of changed files.
+/// One entry in a folded file listing.
 #[derive(Debug)]
 pub(super) enum Folded<'a, T> {
     File(&'a T),
 
-    /// Generated files listed as one entry: a lone file under its own path,
-    /// several under [`common_dir`].
+    /// Generated files collapsed into one entry: a single file keeps its own
+    /// path, while multiple files are grouped under [`common_dir`].
     Generated(Vec<&'a T>),
 }
 
-/// List `files` in their order, folding the ones in `generated`.
+/// Group generated files from `files` into folded entries, preserving order.
 ///
-/// A generated file is folded into the shallowest directory whose changed files
-/// are all generated, and that directory's entry is listed where its first file
-/// would be.
-/// A generated file without such a directory, because every directory above it
-/// also holds a change that is not generated, is listed on its own.
+/// Each generated file is folded into the shallowest ancestor directory whose
+/// changed files are all generated, placed at the position of its first file.
+/// A generated file whose ancestor directories all contain non-generated
+/// changes is emitted as a single-file [`Folded::Generated`] entry.
 pub(super) fn fold_generated<'a, T: ChangedFile>(
     files: &'a [T],
     generated: &HashSet<String>,
@@ -86,8 +84,8 @@ pub(super) fn fold_generated<'a, T: ChangedFile>(
     listed
 }
 
-/// The paths whose attributes decide which of `files` are generated: each
-/// file's path, and the path a renamed or copied file came from.
+/// Collect every path and rename/copy source path from `files` for attribute
+/// lookup.
 pub(super) fn attribute_paths<T: ChangedFile>(files: &[T]) -> Vec<&str> {
     files
         .iter()
@@ -95,11 +93,11 @@ pub(super) fn attribute_paths<T: ChangedFile>(files: &[T]) -> Vec<&str> {
         .collect()
 }
 
-/// Remove from `generated` every renamed or copied file whose source is not
+/// Remove from `generated` any renamed or copied file whose source path is not
 /// generated.
 ///
-/// Such a file stays listed with its source, so a hand-maintained path moved
-/// into a generated directory is not folded away with it.
+/// This keeps files moved out of hand-maintained paths visible instead of
+/// folding them into the destination directory.
 pub(super) fn keep_renames_from_visible<T: ChangedFile>(
     files: &[T],
     generated: &mut HashSet<String>,
@@ -118,20 +116,19 @@ pub(super) fn keep_renames_from_visible<T: ChangedFile>(
     }
 }
 
-/// Remove from `generated` the files a requested path asks for.
+/// Remove from `generated` any files explicitly matched by `requested`.
 ///
-/// A requested path asks for the changed files it covers (the file it names, or
-/// every file in the directory it names) when all of them are generated.
-/// A directory that also holds changes that are not generated asks for nothing,
-/// so its generated files stay folded.
-/// Only a plain path covers files: a glob or other pathspec magic asks for
-/// nothing.
+/// A requested path unfolds its matching changed files (an exact file match, or
+/// every changed file under a requested directory) only when all matched files
+/// are generated.
+/// A directory that also contains non-generated changes unfolds nothing.
+/// Only literal paths match; globs and git pathspec magic are ignored.
 pub(super) fn unfold_requested(
     requested: &[impl AsRef<str>],
     changed: &[&str],
     generated: &mut HashSet<String>,
 ) {
-    let mut asked_for = Vec::new();
+    let mut to_unfold = Vec::new();
     for request in requested {
         let request = request
             .as_ref()
@@ -145,23 +142,25 @@ pub(super) fn unfold_requested(
             .filter(|path| *path == request || is_under(path, request))
             .collect();
 
-        // Decided against the full set, so a request covering files an
-        // earlier request already asked for still sees them as generated.
+        // Evaluate every request against the unmodified `generated` set so that
+        // overlapping requests still see files unfolded by an earlier request
+        // as generated.
         if !covered.is_empty() && covered.iter().all(|path| generated.contains(*path)) {
-            asked_for.extend(covered);
+            to_unfold.extend(covered);
         }
     }
 
-    for path in asked_for {
+    for path in to_unfold {
         generated.remove(path);
     }
 }
 
-/// The path generated files folded into one entry are listed under, and the
-/// notes that describe them.
+/// Return the display label and base notes for a group of folded generated
+/// files.
 ///
-/// A lone file is listed under its own path, and several under the deepest
-/// directory they share, with a trailing slash and their count in the notes.
+/// A single file uses its own path with `["generated"]`.
+/// Multiple files use their deepest shared directory with a trailing `/` and
+/// `["generated", "<N> files"]`.
 pub(super) fn generated_label<T: ChangedFile>(files: &[&T]) -> (String, Vec<String>) {
     match files {
         [file] => (file.path().to_owned(), vec!["generated".to_owned()]),
@@ -172,7 +171,7 @@ pub(super) fn generated_label<T: ChangedFile>(files: &[&T]) -> (String, Vec<Stri
     }
 }
 
-/// The deepest directory holding every one of `files`, without a trailing
+/// Return the deepest shared ancestor directory of `files`, without a trailing
 /// slash.
 pub(super) fn common_dir<'a, T: ChangedFile>(files: &[&'a T]) -> &'a str {
     let Some(first) = files.first() else {
@@ -200,7 +199,7 @@ fn is_under(path: &str, dir: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// Every directory above `path`, shallowest first.
+/// Yield each ancestor directory of `path`, shallowest first.
 fn ancestors(path: &str) -> impl Iterator<Item = &str> {
     path.match_indices('/').map(|(index, _)| &path[..index])
 }

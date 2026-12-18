@@ -87,7 +87,7 @@ fn multiple_hunks() {
 }
 
 #[test]
-fn discovered_generated_files_are_left_out_and_named() {
+fn discovered_generated_files_are_omitted_and_summarized() {
     let temp_dir = tempdir().unwrap();
     let root = temp_dir.path();
 

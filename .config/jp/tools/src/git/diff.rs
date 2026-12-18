@@ -44,14 +44,14 @@ impl DiffStatus {
 struct FileDiff {
     path: String,
 
-    /// The path a renamed or copied file came from.
+    /// Source path for a renamed or copied file.
     source: Option<String>,
 
-    /// Whether the section may be folded when its file is generated.
+    /// Whether this section can be folded when its file is generated.
     ///
-    /// `false` for a combined (`diff --cc`) section, an `* Unmerged path` note,
-    /// and text before any header: in a working tree the first two are
-    /// conflicts, which need resolving whatever the file is.
+    /// `false` for combined diffs (`diff --cc`, `diff --combined`), `* Unmerged
+    /// path` notes, and leading text before any diff header.
+    /// Merge conflicts are never folded.
     foldable: bool,
 
     text: String,
@@ -176,7 +176,7 @@ fn format_diff(
         }
     }
 
-    // Per-file diffs, for the files not folded.
+    // Per-file diffs for non-folded files.
     for entry in &listed {
         let Folded::File(f) = entry else {
             continue;
@@ -213,7 +213,7 @@ fn format_diff(
     result
 }
 
-/// The summary line for generated files folded into one entry.
+/// Format the summary line for a group of folded generated files.
 fn summarize_generated(files: &[&FileDiff]) -> String {
     let (label, mut notes) = generated_label(files);
     let line_count: usize = files.iter().map(|file| file.line_count).sum();
@@ -222,16 +222,17 @@ fn summarize_generated(files: &[&FileDiff]) -> String {
     format!("{label} ({})", notes.join(", "))
 }
 
-/// A diff with the generated files the caller did not ask for removed.
-pub(super) struct Omitted {
+/// Diff output with unrequested generated files removed.
+pub(super) struct FilteredDiff {
     pub diff: String,
 
-    /// A summary line per folded entry, empty when nothing was removed.
+    /// One summary line per folded entry, empty when nothing was removed.
     pub summaries: Vec<String>,
 }
 
-impl Omitted {
-    /// The note listing what was removed, or `None` when nothing was.
+impl FilteredDiff {
+    /// Format the note listing omitted generated files, or `None` if none were
+    /// omitted.
     pub fn note(&self) -> Option<String> {
         if self.summaries.is_empty() {
             return None;
@@ -245,20 +246,21 @@ impl Omitted {
     }
 }
 
-/// Remove from `diff` the files `.gitattributes` marks generated, except the
-/// ones `requested` asks for (see [`unfold_requested`]).
+/// Remove generated files marked in `.gitattributes` from `diff`, keeping files
+/// explicitly matched by `requested` (see [`unfold_requested`]).
 ///
-/// Combined (`diff --cc`) sections and `* Unmerged path` notes are always kept.
+/// Combined diff sections (`diff --cc`, `diff --combined`) and `* Unmerged
+/// path` notes are always kept.
 ///
-/// Returns `Err` when invoking git fails, and `Ok(Err(message))` when the
-/// attribute lookup does.
+/// Returns `Err` when invoking git fails, and `Ok(Err(message))` when `git
+/// check-attr` exits non-zero.
 pub(super) fn omit_generated<R: ProcessRunner>(
     root: &Utf8Path,
     diff: &str,
     requested: &[impl AsRef<str>],
     runner: &R,
     env: &[(&str, &str)],
-) -> Result<std::result::Result<Omitted, String>> {
+) -> Result<std::result::Result<FilteredDiff, String>> {
     let files = split_into_files(diff);
     let generated = match foldable_paths(root, &files, requested, runner, env)? {
         Ok(generated) => generated,
@@ -266,7 +268,7 @@ pub(super) fn omit_generated<R: ProcessRunner>(
     };
 
     if generated.is_empty() {
-        return Ok(Ok(Omitted {
+        return Ok(Ok(FilteredDiff {
             diff: diff.to_owned(),
             summaries: vec![],
         }));
@@ -281,18 +283,20 @@ pub(super) fn omit_generated<R: ProcessRunner>(
         }
     }
 
-    Ok(Ok(Omitted {
+    Ok(Ok(FilteredDiff {
         diff: kept.join("\n"),
         summaries,
     }))
 }
 
-/// The paths of `files` to fold: the ones `.gitattributes` marks generated,
-/// except renames out of visible paths, files `requested` asks for (see
-/// [`unfold_requested`]), and sections that are not foldable.
+/// Return the subset of `files` eligible for folding.
+///
+/// Starts with paths marked `linguist-generated` in `.gitattributes`, then
+/// excludes renames from non-generated paths, paths explicitly matched by
+/// `requested` (see [`unfold_requested`]), and non-foldable sections.
 ///
 /// Returns `Err` when invoking git fails, and `Ok(Err(message))` when `git
-/// check-attr` does.
+/// check-attr` exits non-zero.
 fn foldable_paths<R: ProcessRunner>(
     root: &Utf8Path,
     files: &[FileDiff],
@@ -326,8 +330,8 @@ fn split_into_files(diff: &str) -> Vec<FileDiff> {
         if let Some(file) = section_start(line) {
             files.push(file);
         } else if files.is_empty() {
-            // Text before any header names no file, so it is a section of its
-            // own rather than part of the first file's.
+            // Keep text before the first diff header in its own non-foldable
+            // section.
             files.push(FileDiff::new(String::new(), None, false));
         }
 
@@ -339,7 +343,8 @@ fn split_into_files(diff: &str) -> Vec<FileDiff> {
     files
 }
 
-/// The section a line starts, or `None` when it continues the current one.
+/// Start a new [`FileDiff`] if `line` begins a diff section, or return `None`
+/// if it continues the current section.
 fn section_start(line: &str) -> Option<FileDiff> {
     if line.starts_with("diff --git ") {
         return Some(FileDiff::new(
@@ -357,8 +362,8 @@ fn section_start(line: &str) -> Option<FileDiff> {
     Some(FileDiff::new(path.to_owned(), None, false))
 }
 
-/// Extract the `a/` side of a `diff --git a/old b/new` line, when it names a
-/// different path from the `b/` side, as a rename or copy does.
+/// Return the `a/` source path from a `diff --git a/old b/new` header when it
+/// differs from the `b/` destination path.
 fn extract_source(diff_header: &str) -> Option<String> {
     let (old, new) = diff_header
         .strip_prefix("diff --git a/")?

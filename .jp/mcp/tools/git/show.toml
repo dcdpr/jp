@@ -17,10 +17,10 @@ Shows the full commit message and a list of changed files with their \
 insertion/deletion counts. Does NOT include the actual diff. Use \
 `git_diff_commit` to view the diff for specific files.
 
-Files `.gitattributes` marks `linguist-generated` (test fixtures, lock \
-files) are folded into one `dir/ (generated, N files, +X,-Y)` line per \
-directory holding only generated changes. To list them file by file, pass \
-that directory in `paths`.
+Files marked `linguist-generated` in `.gitattributes` (such as test fixtures \
+and lock files) are folded into one `dir/ (generated, N files, +X,-Y)` line \
+per directory containing only generated changes. Pass that directory in \
+`paths` to list them individually.
 """
 
 examples = """
@@ -34,7 +34,7 @@ Show the previous commit:
 {"revision": "HEAD~1"}
 ```
 
-List the files a commit changed under a directory:
+List the files changed by a commit under a directory:
 ```json
 {"revision": "abc1234", "paths": ["crates/jp_llm/tests/fixtures/"]}
 ```
@@ -48,4 +48,4 @@ summary = "The commit hash or any git revision specifier (e.g. `HEAD~1`, a tag n
 [conversation.tools.git_show.parameters.paths]
 type = "array"
 items.type = "string"
-summary = "Only list changed files under these paths. A path holding only generated files lists them individually."
+summary = "Only list changed files under these paths. A path containing only generated files lists them individually."
