@@ -51,7 +51,7 @@ impl CommandArgs for Attachment {
             )
             .subcommand(
                 rm::Rm::augment(Command::new("rm"))
-                    .about("Remove attachments from a conversation")
+                    .about("Stop attaching content to later queries of a conversation")
                     .alias("r"),
             )
             .subcommand(
@@ -274,6 +274,26 @@ pub(crate) fn attach_urls(
 /// registered for the scheme, and [`Error::AttachmentFailed`] when the handler
 /// rejects or fails to resolve `uri`.
 pub(crate) async fn register_attachment(ctx: &Ctx, uri: Url) -> Result<Vec<Resource>> {
+    register_narrowed_attachment(ctx, uri, &[]).await
+}
+
+/// Resolve the attachment `uri` like [`register_attachment`], with the URLs in
+/// `narrowing` added to its handler first.
+///
+/// `narrowing` holds URLs that add no resource of their own and change what
+/// `uri` resolves to, such as the exclude patterns of a `file` handler.
+/// It is ignored for a `jp://` URL.
+///
+/// # Errors
+///
+/// See [`register_attachment`].
+/// A URL in `narrowing` that the handler rejects is reported as
+/// [`Error::AttachmentFailed`] for that URL.
+pub(crate) async fn register_narrowed_attachment(
+    ctx: &Ctx,
+    uri: Url,
+    narrowing: &[Url],
+) -> Result<Vec<Resource>> {
     trace!(uri = uri.as_str(), "Registering attachment.");
 
     let scheme = attachment_scheme(&uri);
@@ -291,6 +311,16 @@ pub(crate) async fn register_attachment(ctx: &Ctx, uri: Url) -> Result<Vec<Resou
     let Some(mut handler) = jp_attachment::find_handler_by_scheme(scheme) else {
         return Err(Error::NotFound("Attachment handler", scheme.to_string()));
     };
+
+    for url in narrowing {
+        handler
+            .add(url, ctx.workspace.root())
+            .await
+            .map_err(|source| Error::AttachmentFailed {
+                uri: url.clone(),
+                source,
+            })?;
+    }
 
     handler
         .add(&uri, ctx.workspace.root())

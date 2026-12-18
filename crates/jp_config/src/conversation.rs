@@ -75,6 +75,8 @@ pub struct ConversationConfig {
     /// is not read again.
     /// To read an attachment again, pass it to `jp query --attach`, which
     /// stores its current content with the new message.
+    /// Removing an entry stops it from being read again, and the content it
+    /// already attached stays in the conversation and is still sent.
     ///
     /// ```toml
     /// [conversation]

@@ -18,7 +18,7 @@ use url::Url;
 
 use super::Query;
 use crate::{
-    cmd::attachment::{attachment_identity, attachment_url, register_attachment},
+    cmd::attachment::{attachment_identity, attachment_url, register_narrowed_attachment},
     ctx::Ctx,
     error::{Error, Result},
 };
@@ -64,9 +64,14 @@ struct Declaration {
 /// `stream` must be the uncompacted conversation stream so resources in
 /// summarized turns still count as recorded.
 ///
-/// On `--replay`, `request` arrives carrying the replaced turn's resources.
+/// A request sent again (`--replay`, or `--no-edit` re-sending the trailing
+/// request) arrives carrying the resources of the request it replaces.
 /// Their declarations are re-resolved as if attached explicitly, and the
 /// previous resources are replaced.
+///
+/// A `file` declaration with an `exclude` parameter adds no resource of its
+/// own: it is applied to every other `file` declaration this function resolves,
+/// so a pattern declared beside it leaves the excluded files out.
 ///
 /// A `jp://` declaration whose conversation was archived or removed logs a
 /// warning and resolves to an empty list.
@@ -102,6 +107,7 @@ pub(crate) async fn attach_declared(
         .chain(request.attached_declarations().map(str::to_owned))
         .collect();
 
+    let excludes = file_excludes(&declared);
     let unresolved = select_unresolved(declared, &recorded, &attached);
 
     debug!(
@@ -113,7 +119,12 @@ pub(crate) async fn attach_declared(
     // Each future handles its own skipped declaration, so `try_join_all` still
     // fails fast on a real error instead of waiting for slow HTTP or GitHub
     // handlers to finish.
-    let resolved = try_join_all(unresolved.into_iter().map(|d| resolve(ctx, d))).await?;
+    let resolved = try_join_all(
+        unresolved
+            .into_iter()
+            .map(|declaration| resolve(ctx, declaration, &excludes)),
+    )
+    .await?;
 
     request.resources.clear();
     for (declaration, resources) in resolved {
@@ -154,15 +165,46 @@ fn select_unresolved(
         .collect()
 }
 
+/// The `file` declarations among `declared` that exclude files rather than add
+/// them.
+///
+/// The file handler applies an exclude only to the patterns added to the same
+/// handler, and each declaration is resolved with a handler of its own, so the
+/// excludes are collected here and passed to each `file` declaration.
+fn file_excludes(declared: &[Url]) -> Vec<Url> {
+    declared
+        .iter()
+        .filter(|url| is_file_exclude(url))
+        .cloned()
+        .collect()
+}
+
+/// Whether `url` is a `file` declaration with an `exclude` parameter.
+fn is_file_exclude(url: &Url) -> bool {
+    url.scheme() == "file" && url.query_pairs().any(|(key, _)| key == "exclude")
+}
+
 /// Resolve `declaration` into its resources, returned with its identity.
 ///
+/// A `file` declaration that is not itself an exclude is resolved with
+/// `excludes` applied.
 /// A `jp://` declaration whose conversation is missing from the workspace logs
 /// a warning and resolves to an empty list.
 /// All other errors are propagated.
-async fn resolve(ctx: &Ctx, declaration: Declaration) -> Result<(Url, Vec<Resource>)> {
+async fn resolve(
+    ctx: &Ctx,
+    declaration: Declaration,
+    excludes: &[Url],
+) -> Result<(Url, Vec<Resource>)> {
     let Declaration { identity, url } = declaration;
 
-    match register_attachment(ctx, url).await {
+    let narrowing = if url.scheme() == "file" && !is_file_exclude(&url) {
+        excludes
+    } else {
+        &[]
+    };
+
+    match register_narrowed_attachment(ctx, url, narrowing).await {
         Ok(resources) => Ok((identity, resources)),
         Err(Error::AttachmentConversationMissing { id, uri }) => {
             warn!(

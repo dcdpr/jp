@@ -2,6 +2,7 @@ use std::{fs, sync::Arc};
 
 use camino_tempfile::{Utf8TempDir, tempdir};
 use indexmap::IndexMap;
+use jp_attachment::Resource;
 use jp_clock::ManualClock;
 use jp_config::{
     AppConfig, PartialAppConfig,
@@ -9,7 +10,7 @@ use jp_config::{
     types::json_value::JsonValue,
     util::build,
 };
-use jp_conversation::{Conversation, ConversationId};
+use jp_conversation::{Conversation, ConversationId, event::ChatRequest};
 use jp_printer::{OutputFormat, Printer, SharedBuffer};
 use jp_storage::backend::FsStorageBackend;
 use jp_workspace::Workspace;
@@ -611,6 +612,56 @@ fn rm_removes_another_spelling_of_the_url() {
         format!("Removed {DIFF_URL} from conversation {id}\n")
     );
     assert_eq!(*err.lock(), "");
+}
+
+/// Removing a declaration leaves the content it already attached in the
+/// conversation, and the message says so rather than implying it is gone.
+#[test]
+fn rm_of_an_attachment_with_recorded_content_says_the_content_stays() {
+    let id = make_id(1_700_000_036);
+    let mut config = AppConfig::new_test();
+    config.conversation.attachments = vec![
+        AttachmentConfig::Url(Url::parse(DIFF_URL).unwrap()),
+        AttachmentConfig::Url(Url::parse(REVIEWS_URL).unwrap()),
+    ];
+    let (mut ctx, out, err, _tmp) = persisted_ctx(id, config);
+    let rt = ctx.handle().clone();
+
+    // Only the diff was ever resolved into a resource.
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let lock = ctx.workspace.test_lock(handle);
+    let mut request = ChatRequest::from("Review this.");
+    request.attach(
+        attachment_identity(&Url::parse(DIFF_URL).unwrap()).as_str(),
+        Resource::text(DIFF_URL, "diff --git a/x b/x"),
+    );
+    lock.as_mut()
+        .update_events(|events| events.start_turn(request));
+    drop(lock);
+
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let rm = rm::Rm {
+        attachments: vec![url_arg(DIFF_URL), url_arg(REVIEWS_URL)],
+        target: FlagIds::default(),
+    };
+    rt.block_on(rm.run(&mut ctx, vec![handle])).unwrap();
+    ctx.printer.flush();
+
+    assert_eq!(stored_urls(&ctx, &id), Vec::<String>::new());
+    assert_eq!(
+        *out.lock(),
+        format!(
+            "Removed {DIFF_URL} from conversation {id}\nRemoved {REVIEWS_URL} from conversation \
+             {id}\n"
+        )
+    );
+    assert_eq!(
+        *err.lock(),
+        format!(
+            "Content attached earlier from {DIFF_URL} stays in conversation {id} and is still \
+             sent.\n"
+        )
+    );
 }
 
 const RETIRED_MCP_URL: &str = "mcp+github-mcp-server+repo://owner/name";

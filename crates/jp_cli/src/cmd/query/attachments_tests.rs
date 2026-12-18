@@ -17,7 +17,7 @@ use jp_config::{
     util::build,
 };
 use jp_conversation::{Compaction, ConversationId, SummaryPolicy, event::ChatResponse};
-use jp_llm::provider::mock::MockProvider;
+use jp_llm::{provider::mock::MockProvider, query::ChatQuery};
 use jp_printer::{OutputFormat, Printer};
 use jp_storage::backend::FsStorageBackend;
 use jp_workspace::Workspace;
@@ -504,16 +504,9 @@ fn run_query(ctx: &mut Ctx, conversation: Option<ConversationId>, args: &[&str])
         .unwrap();
 }
 
-/// The attached file changes between queries.
-/// Every request sent to the provider keeps the first query's message and
-/// resource snapshot, while `--attach` records the updated file on the new
-/// turn.
-#[test]
-fn a_changed_attachment_leaves_the_messages_already_sent_unchanged() {
-    let dir = tempdir().unwrap();
-    let root = dir.path();
-    fs::write(root.join("notes.md"), "day one").unwrap();
-
+/// A context for running `jp query` in the workspace at `root`, declaring
+/// `attachments`, with a provider that records every request it receives.
+fn query_ctx(root: &Utf8Path, attachments: &[&str]) -> (Ctx, Arc<Mutex<Vec<ChatQuery>>>) {
     let storage = Arc::new(
         FsStorageBackend::new(&root.join(".jp"))
             .unwrap()
@@ -529,8 +522,7 @@ fn a_changed_attachment_leaves_the_messages_already_sent_unchanged() {
     }
     .into();
     let mut config = build(partial).unwrap();
-    config.conversation.attachments =
-        vec![AttachmentConfig::Url(Url::parse("file:notes.md").unwrap())];
+    config.conversation.attachments = declaring(attachments).conversation.attachments;
 
     let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
     let mut ctx = Ctx::new(
@@ -547,6 +539,36 @@ fn a_changed_attachment_leaves_the_messages_already_sent_unchanged() {
     let (provider, requests) = MockProvider::with_message("Noted.").capturing_requests();
     ctx.providers = Arc::new(FixedProvider(Arc::new(provider)));
 
+    (ctx, requests)
+}
+
+/// Each request the provider received, as the chat requests of its thread.
+fn sent(requests: &[ChatQuery]) -> Vec<Vec<Sent<'_>>> {
+    requests
+        .iter()
+        .map(|query| {
+            query
+                .thread
+                .events
+                .iter()
+                .filter_map(ConversationEvent::as_chat_request)
+                .map(|request| (request.content.as_str(), snapshots(request)))
+                .collect()
+        })
+        .collect()
+}
+
+/// The attached file changes between queries.
+/// Every request sent to the provider keeps the first query's message and
+/// resource snapshot, while `--attach` records the updated file on the new
+/// turn.
+#[test]
+fn a_changed_attachment_leaves_the_messages_already_sent_unchanged() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("notes.md"), "day one").unwrap();
+    let (mut ctx, requests) = query_ctx(root, &["file:notes.md"]);
+
     run_query(&mut ctx, None, &["--new", "What day is it?"]);
     let id = *ctx.workspace.conversations().next().unwrap().0;
     fs::write(root.join("notes.md"), "day two").unwrap();
@@ -558,20 +580,8 @@ fn a_changed_attachment_leaves_the_messages_already_sent_unchanged() {
     ]);
 
     let requests = requests.lock().unwrap();
-    let sent: Vec<Vec<Sent<'_>>> = requests
-        .iter()
-        .map(|query| {
-            query
-                .thread
-                .events
-                .iter()
-                .filter_map(ConversationEvent::as_chat_request)
-                .map(|request| (request.content.as_str(), snapshots(request)))
-                .collect()
-        })
-        .collect();
 
-    assert_eq!(sent, vec![
+    assert_eq!(sent(&requests), vec![
         vec![("What day is it?", vec![("file:///notes.md", "day one")])],
         vec![
             ("What day is it?", vec![("file:///notes.md", "day one")]),
@@ -583,6 +593,39 @@ fn a_changed_attachment_leaves_the_messages_already_sent_unchanged() {
             ("Read it again.", vec![("file:///notes.md", "day two")]),
         ],
     ]);
+}
+
+/// An excluded file is left out of every pattern declared beside it, so it is
+/// neither sent nor stored in the conversation.
+#[test]
+fn an_excluded_file_is_neither_sent_nor_stored() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("docs")).unwrap();
+    fs::write(root.join("docs/public.md"), "public").unwrap();
+    fs::write(root.join("docs/private.md"), "private").unwrap();
+    let (mut ctx, requests) = query_ctx(root, &[
+        "file:docs/*.md",
+        "file:docs/private.md?exclude=true",
+    ]);
+
+    run_query(&mut ctx, None, &["--new", "Summarize the docs."]);
+
+    assert_eq!(sent(&requests.lock().unwrap()), vec![vec![(
+        "Summarize the docs.",
+        vec![("file:///docs/public.md", "public")]
+    )]]);
+
+    let id = *ctx.workspace.conversations().next().unwrap().0;
+    let handle = ctx.workspace.acquire_conversation(&id).unwrap();
+    let stored = ctx.workspace.events(&handle).unwrap();
+    let stored: Vec<_> = stored
+        .iter()
+        .filter_map(ConversationEvent::as_chat_request)
+        .map(snapshots)
+        .collect();
+
+    assert_eq!(stored, vec![vec![("file:///docs/public.md", "public")]]);
 }
 
 /// The number of times each `lookup` search ran, by its URL.
