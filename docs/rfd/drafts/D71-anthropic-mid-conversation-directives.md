@@ -265,17 +265,17 @@ Anthropic rejects thinking in a message that is being continued, so JP omits the
 message, and the retry sends the same input as the request that failed.
 No text is added, and the response starts over.
 
-The new response is produced without the thinking of the failed attempt before
-it.
-A later request that replays both sends the thinking of the new response after a
-block that did not precede it, so that thinking fails the check from then on.
+The new response is generated without thinking from the failed attempt.
+A later request that replays both attempts sends the new thinking after a block
+that did not precede it, so that thinking fails the prefix check from then on.
 
 When the new response produces its first content, JP removes the signature from
-the thinking of the failed attempt with a patch overlay, as the repair does.
-Later requests then replay the new response alone, which is what they would have
+thinking in the failed attempt with a patch overlay, the same mechanism thinking
+repair uses.
+Later requests then replay only the new response, which is what they would have
 sent had the first attempt never happened.
-The reasoning of the failed attempt is still stored and shown.
-A retry that fails before it produces content leaves the signature in place.
+Reasoning from the failed attempt is still stored and displayed.
+A retry that fails before producing content leaves the signature in place.
 
 Checked against `claude-fable-5-2` on 2026-12-18, with `prefix_mismatch_behavior
 = "error"`:
@@ -384,12 +384,12 @@ Rejected: later requests would also have to omit the reasoning the interrupted
 response completed, as the continuation request does, so the marker trades one
 block for another.
 
-**Record the reasoning of a response that starts over without its signature**,
-as for a continued response.
-Rejected: later requests would replay the reasoning of the attempt that failed,
-not the reasoning behind the answer, before a tool call or text it did not lead
-to.
-Whether the API accepts a thinking block there is not known.
+**Record the reasoning of a restarted response without its signature**, as for a
+continued response.
+Rejected: later requests would replay reasoning from the failed attempt instead
+of reasoning behind the actual answer, right before a tool call or text it did
+not produce.
+Whether the API accepts that thinking block is unknown.
 
 **Define every tool by value in a `tool_addition` block.** Rejected for tools
 known at the first request: Anthropic recommends declaring them up front.

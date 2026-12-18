@@ -305,8 +305,8 @@ impl Anthropic {
     ///
     /// `max_tokens` is the configured output limit; when set, a response that
     /// reaches it is not chained with another request.
-    /// When the conversation ends with an assistant message, the events of the
-    /// response are changed by [`Continuation::apply`].
+    /// When the conversation ends with an assistant message, the response
+    /// stream is transformed by [`Continuation::apply`].
     fn send(
         &self,
         client: Client,
