@@ -1914,7 +1914,7 @@ mod prefix_mismatch {
         .await?;
 
         // The first turn, its restart, the second turn, and the third turn.
-        assert_eq!(recorded_input_transformations(name), vec![vec![]; 4]);
+        assert_eq!(reported_input_transformations(name), vec![Some(vec![]); 4]);
 
         Ok(())
     }
