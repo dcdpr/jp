@@ -21,12 +21,14 @@ of silently aliasing to a different hunk.
 
 When `files` is omitted, files marked `linguist-generated` in `.gitattributes` \
 (such as test fixtures and lock files) are omitted from the patch list and \
-summarized in `<generated>` entries. Pass their paths in `files` to list \
-their patches for staging.
+summarized in `<generated>` entries. To stage generated files, get their \
+names with `git_status` and the reported directory in `paths`, then pass \
+those files in `files`. Pass files, not a directory: each patch is labeled \
+with the path it was requested under.
 """
 
 examples = """
-List all unstaged patches across the entire repository:
+List unstaged patches, leaving out generated files:
 ```json
 {}
 ```
@@ -40,4 +42,4 @@ List patches for specific files:
 [conversation.tools.git_list_patches.parameters.files]
 type = "array"
 items.type = "string"
-summary = "Optional list of files to list patches for. If omitted, lists patches for all files with unstaged changes."
+summary = "Files to list patches for. If omitted, lists every file with unstaged changes except generated ones, which are summarized in `<generated>` entries."
