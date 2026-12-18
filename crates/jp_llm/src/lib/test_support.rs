@@ -1342,6 +1342,7 @@ impl Recorder<'_> {
                 }
                 Event::Patch(_)
                 | Event::KeepAlive
+                | Event::ResponseStart
                 | Event::ToolCallPending { .. }
                 | Event::ToolCallPendingEnd { .. }
                 | Event::Notice(_) => {}

@@ -144,6 +144,7 @@ async fn test_a_repeated_removal_is_reported_once_per_provider() {
     server.abort();
 
     assert_eq!(first, vec![
+        Event::ResponseStart,
         Event::Notice(
             "OpenAI dropped 1 reasoning item from earlier turns because the conversation before \
              them changed (prefix_mismatch); the model may redo that reasoning."
@@ -151,8 +152,12 @@ async fn test_a_repeated_removal_is_reported_once_per_provider() {
         ),
         Event::Finished(FinishReason::Completed),
     ]);
-    assert_eq!(second, vec![Event::Finished(FinishReason::Completed)]);
+    assert_eq!(second, vec![
+        Event::ResponseStart,
+        Event::Finished(FinishReason::Completed)
+    ]);
     assert_eq!(third, vec![
+        Event::ResponseStart,
         Event::Notice(
             "OpenAI dropped 1 reasoning item from earlier turns because the conversation before \
              them changed (prefix_mismatch); the model may redo that reasoning."
@@ -183,6 +188,7 @@ async fn test_only_newly_removed_reasoning_is_reported() {
     server.abort();
 
     assert_eq!(first, vec![
+        Event::ResponseStart,
         Event::Notice(
             "OpenAI dropped 2 reasoning items from earlier turns because the conversation before \
              them changed (prefix_mismatch); the model may redo that reasoning."
@@ -191,6 +197,7 @@ async fn test_only_newly_removed_reasoning_is_reported() {
         Event::Finished(FinishReason::Completed),
     ]);
     assert_eq!(second, vec![
+        Event::ResponseStart,
         Event::Notice(
             "OpenAI dropped 1 reasoning item from earlier turns because the conversation before \
              them changed (prefix_mismatch); the model may redo that reasoning."
@@ -219,9 +226,13 @@ async fn test_a_skipped_credential_is_reported_once_per_provider() {
              set"
             .to_owned()
         ),
+        Event::ResponseStart,
         Event::Finished(FinishReason::Completed),
     ]);
-    assert_eq!(second, vec![Event::Finished(FinishReason::Completed)]);
+    assert_eq!(second, vec![
+        Event::ResponseStart,
+        Event::Finished(FinishReason::Completed)
+    ]);
 }
 
 /// An API key the host refuses leaves no record behind, so every request tries
@@ -249,12 +260,15 @@ async fn test_a_credential_switch_is_reported_every_time() {
     let second = request(&provider).await;
     server.abort();
 
+    // The switch happens at admission, so its notice precedes the response.
     assert_eq!(first, vec![
         Event::Notice("api key (work) rejected, continuing with api key (personal)".to_owned()),
+        Event::ResponseStart,
         Event::Finished(FinishReason::Completed),
     ]);
     assert_eq!(second, vec![
         Event::Notice("api key (work) rejected, continuing with api key (personal)".to_owned()),
+        Event::ResponseStart,
         Event::Finished(FinishReason::Completed),
     ]);
 }

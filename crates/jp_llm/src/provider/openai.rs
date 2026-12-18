@@ -635,6 +635,7 @@ impl Provider for Openai {
                         // Admitted, so any credit spent on this entry reached
                         // the host.
                         this.settle_redemption(&attempt);
+                        yield Ok(Event::ResponseStart);
                         while let Some(event) = response.next().await {
                             yield event;
                         }

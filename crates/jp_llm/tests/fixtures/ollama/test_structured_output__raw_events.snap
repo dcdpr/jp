@@ -4,6 +4,7 @@ expression: v
 ---
 [
     [
+        ResponseStart,
         Flush {
             index: 0,
             metadata: {},

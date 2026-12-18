@@ -266,6 +266,7 @@ async fn collect_with_retry_delivers_notices_from_an_attempt_that_failed() {
     // The failed attempt's content is discarded, and the notices went to the
     // sink rather than into the events.
     assert_eq!(events, [
+        Event::ResponseStart,
         Event::message(0, "done"),
         Event::Finished(FinishReason::Completed),
     ]);

@@ -691,6 +691,7 @@ impl Provider for Anthropic {
                                 || !matches!(
                                     event,
                                     Event::KeepAlive
+                                        | Event::ResponseStart
                                         | Event::ToolCallPending { .. }
                                         | Event::ToolCallPendingEnd { .. }
                                         | Event::Notice(_)
@@ -1026,6 +1027,7 @@ fn call(
                 }
                 patch @ Event::Patch(_) => yield patch,
                 progress @ (Event::KeepAlive
+                | Event::ResponseStart
                 | Event::ToolCallPending { .. }
                 | Event::ToolCallPendingEnd { .. }) => yield progress,
                 notice @ Event::Notice(_) => yield notice,
@@ -1100,6 +1102,12 @@ fn chain(
             watch,
         ) {
             let mut event = event?;
+
+            // Continuation requests extend the original response rather than
+            // starting a new one.
+            if event == Event::ResponseStart {
+                continue;
+            }
 
             // When chaining new events, the reasoning content is irrelevant, as
             // it will contain text such as "the user asked me to continue
@@ -2512,7 +2520,9 @@ fn map_event(
         // incomplete by the consumer and retried, rather than being mistaken
         // for a clean completion.
         MessageStop => vec![Ok(Event::Finished(FinishReason::Completed))],
-        MessageStart { .. } => vec![],
+        // Continuation requests also open with `message_start`; `chain` drops
+        // `ResponseStart` for those because they extend the original response.
+        MessageStart { .. } => vec![Ok(Event::ResponseStart)],
         // Keep-alive heartbeat: surface it so the idle-timeout layer treats the
         // connection as live, but it carries no content.
         Ping => vec![Ok(Event::KeepAlive)],
