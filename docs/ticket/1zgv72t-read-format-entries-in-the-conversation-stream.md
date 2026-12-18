@@ -25,7 +25,7 @@ alone and as early as possible.
 - [ ] Add a fixture of a stream with a `format` entry, and one with an unknown
       requirement
 
-Nothing waits for this.
-RFD 065 phase 3 stores its resources without a `format` entry (T-24t2b2p): a
-build from before it fails on the array form of `content`, and every build that
-reads `format` entries also reads that form.
+No other ticket waits for this.
+RFD 065 phase 3 stores resources without a `format` entry (T-24t2b2p).
+Older versions of `jp` fail on the array form of `content`, and every version
+that reads `format` entries also reads that array form.

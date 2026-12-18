@@ -12,7 +12,7 @@
 
 RFD 149, phase 1.
 
-**Starts**: now, as step 1 of T-24t2b2p, in that ticket's branch.
+**Starts**: now, as step 1 on the T-24t2b2p branch.
 It does not wait for RFD 149 to be accepted.
 
 Create the leaf crate `jp_content`, and move the content types that do not

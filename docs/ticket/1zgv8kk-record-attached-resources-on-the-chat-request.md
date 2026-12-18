@@ -13,9 +13,10 @@
 
 RFD 065, phase 3.
 
-**Starts**: as step 3 of T-24t2b2p, in that ticket's branch, after the handler
-change (T-1zgv8kj).
-It does not wait for `format` entries (RFD 144): no `format` entry is written.
+**Starts**: as step 3 on the T-24t2b2p branch, after the handler change
+(T-1zgv8kj).
+It does not wait for `format` entries (RFD 144) because no `format` entry is
+written.
 
 **Not at the same time as** RFD 105 phases 1 and 2: all three rewrite
 `ThreadParts` and the request building of the eight providers.

@@ -634,9 +634,9 @@ layer.
   declared attachment with its last snapshot at the start of a turn and tell the
   assistant that it changed ([RFD 011]), leaving the decision to attach again to
   the assistant.
-- **Keeping attachments through a summary.** An option of `jp conversation
-  compact` could summarize a range and keep the resources attached in it in the
-  LLM's view.
+- **Keeping attachments through a summary.** An option on `jp conversation
+  compact` could summarize a range of turns while keeping its attached resources
+  in the LLM's view.
 
 ## Risks and Open Questions
 
@@ -652,14 +652,14 @@ declaration is resolved on every invocation because of it, and none is skipped.
 
 ### Interaction with conversation compaction
 
-A compaction can remove an attached resource from the LLM's view: a summary
+Compaction can remove an attached resource from the LLM's view when a summary
 replaces the turn that holds it ([RFD 064]).
 The summarizer reads the resource as part of that turn, and the LLM then reads
 the summary.
 
 The resource still names its declaration in the stored stream, so the
 declaration is not resolved again.
-This is intended: the user chose to compact that turn.
+This is intended because the user chose to compact that turn.
 Removing the compaction puts the resource back in the view, and an explicit
 `--attach` records a new snapshot.
 

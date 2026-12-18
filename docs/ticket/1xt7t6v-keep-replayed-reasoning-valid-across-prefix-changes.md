@@ -90,9 +90,9 @@ The items of an RFD start once that RFD is Accepted.
 | Appended tool changes (RFD D71 phase 4)             | T-1zgv8ks | T-1zgv8kn, T-1zgv8kr                       |
 | Record the end-to-end scenario on Fable 5.2         | T-1zgv8kw | T-1xtdncy, T-1zgv8kk, T-1zgv8kr, T-1zgv8ks |
 
-T-24t2b2p carries out T-1zgv72v, T-1zgv8kj, and T-1zgv8kk in one branch.
-It starts now, without waiting for RFDs 149, 065, and 144 to be accepted, and it
-leaves `format` entries (T-1zgv72t) off the attachment path.
+T-24t2b2p implements T-1zgv72v, T-1zgv8kj, and T-1zgv8kk in one branch.
+It starts now, without waiting for RFDs 149, 065, and 144 to be accepted, and
+omits `format` entries (T-1zgv72t) from the attachment path.
 
 The RFD items sit under their RFD's tracking ticket: T-1zgtyw2 (RFD 144),
 T-1zgtyw3 (RFD 149), T-1zgtyw4 (RFD 065), T-1zgtyw5 (RFD 105), and T-1zgtyw6
@@ -102,7 +102,7 @@ T-1zgtyw3 (RFD 149), T-1zgtyw4 (RFD 065), T-1zgtyw5 (RFD 105), and T-1zgtyw6
 
 - **T-1zgv8km, T-1zgv8kk, and T-1zgv8kn** all rewrite `ThreadParts` and the
   request building of the eight providers.
-  T-1zgv8kk goes first, as part of T-24t2b2p; the other two follow one at a
+  T-1zgv8kk goes first as part of T-24t2b2p, and the other two follow one at a
   time.
 - **T-1xtdncy, T-1zha804, T-0q1k0j4, T-1zgv8kk, T-1zgv8kq, T-1zha805, T-1zgv8kr,
   and T-1zgv8ks** all edit `anthropic.rs`, which is pinned at 2,250 lines
