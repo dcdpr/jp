@@ -110,6 +110,14 @@ default when the model leaves it out, rather than failing the call.
 
 Set `default` only to the value the tool treats exactly like an omitted
 argument.
+If the tool does not apply that value itself when the argument is omitted, mark
+the parameter `required = true`, so JP fills the default in, or change the tool
+to apply it.
+
+Only a `default` set in JP's configuration hides an argument.
+A default an MCP server declares in its own schema is passed on to the model but
+not used for the call header, since JP cannot tell whether the server applies
+it.
 
 ### Arrays
 

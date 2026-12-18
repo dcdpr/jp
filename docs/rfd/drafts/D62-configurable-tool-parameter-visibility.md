@@ -263,7 +263,7 @@ stage that inspects or executes the call:
 **Injection runs before the tool server asks the Host to admit the call.** The
 Host builds its approval prompt (`permission_info`) and the call header from the
 arguments that request carries (`Interaction::Prepare`), not from the stored
-`ToolCallRequest`, so both show the injected default with no change to the Host.
+`ToolCallRequest`, so the prompt shows the injected default.
 A prompt built from the model's arguments would never show it, because the model
 never emits a disabled parameter.
 
@@ -271,6 +271,11 @@ For example, a tool configured with `run = "ask"` and a disabled `root`
 parameter defaulting to a second build directory would otherwise prompt the user
 to approve a call with no `root` argument (implying the workspace root) and then
 execute in the second directory.
+
+The call header hides arguments equal to their parameter's `default`
+(`omit_default_arguments` in `crates/jp_cli/src/render/tool.rs`), which would
+hide every injected one, so it keeps the arguments of disabled parameters: the
+model did not choose them, and the user should see what was chosen for it.
 
 If the user modifies arguments via `run = "edit"`, the tool server validates the
 edited map again before running the call, so the final prompt and the executed
@@ -432,8 +437,10 @@ server's `validate_arguments`, after validating the model's arguments, inject
 the configured `default` of each disabled parameter to produce the effective
 argument map, and let the validation that follows a `run = "edit"` accept
 disabled parameters.
-The approval prompt and call header show the injected defaults without a Host
-change, since the Host builds them from the arguments the tool server prepared.
+Make `omit_default_arguments` (`crates/jp_cli/src/render/tool.rs`) keep
+disabled parameters, so the call header shows their injected defaults; the
+approval prompt needs no change, since the Host builds it from the arguments
+the tool server prepared.
 Depends on Phase 1.
 
 `apply_parameter_defaults`, which handles enabled parameters, requires no
@@ -456,6 +463,8 @@ payloads across all tool sources remain unchanged.
   prepared.
 - `crates/jp_cli/src/cmd/query/turn_start.rs`: Sends the provider the
   definitions the tool server advertises.
+- `crates/jp_cli/src/render/tool.rs`: Defines `omit_default_arguments`, which
+  must keep disabled parameters.
 - `crates/jp_cli/src/cmd/config/show.rs`: Implements `jp config show`.
 - [RFD 109]: The in-process tool server every tool call passes through.
 - [RFD D10]: Unified tool execution model, which moves parameter defaults and
