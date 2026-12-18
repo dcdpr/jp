@@ -98,10 +98,10 @@ and checking an item off is `ticket_edit`'s `check`.
 """
 
 [conversation.tools]
-ticket_list = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
-ticket_show = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
+ticket_list = { enable = true, run = "allow", result = "allow" }
+ticket_show = { enable = true, run = "allow", result = "allow" }
 
-ticket_create = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
-ticket_comment = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
-ticket_edit = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
-ticket_move = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
+ticket_create = { enable = true, run = "allow", result = "allow" }
+ticket_comment = { enable = true, run = "allow", result = "allow" }
+ticket_edit = { enable = true, run = "allow", result = "allow" }
+ticket_move = { enable = true, run = "allow", result = "allow" }

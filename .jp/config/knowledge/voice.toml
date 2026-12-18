@@ -107,6 +107,51 @@ items = [
     each time. Rotating through "the method", "the routine", "the helper" to \
     dodge repetition just confuses the reader.\
     """,
+    """\
+    **No epigrammatic openers.** Do not open a paragraph or section with a \
+    punchy abstract maxim that only previews the concrete sentence after it \
+    ("A conversation's files outlive the build that wrote them."). Lead with \
+    the concrete fact directly.\
+    """,
+    """\
+    **Avoid generic inanimate `'s` possessives.** Prefer plain compound nouns \
+    ("conversation files", "stream entries", "key set") over generic \
+    `a/the <inanimate noun>'s <part>` ("a conversation's files", "a key's \
+    set"). Proper names for people, organizations, tools, and projects \
+    (`JP's`, `comrak's`, `Git's`) are fine.\
+    """,
+    """\
+    **No colon or semicolon splicing.** An occasional colon or semicolon is \
+    fine, but do not use them repeatedly as an em-dash substitute between \
+    independent clauses ("Position does not matter: the required features are \
+    the union..."). Prefer two sentences or a conjunction (`because`, `so`, \
+    `and`), and reserve colons for lists, examples, or definitions.\
+    """,
+    """\
+    **No spec-speak.** Prefer plain verbs and concrete nouns over legalistic \
+    or abstract phrasing (`predating`, `satisfy the rule`, `representation`, \
+    `conversion`). If you would not say the phrase out loud to a colleague, \
+    rewrite it.\
+    """,
+    """\
+    **Name the actual actor.** Give verbs to the person, program, or code \
+    change that acts rather than to documents or artifacts ("any format \
+    change must include a test fixture", not "an RFD must add a test \
+    fixture"; "different versions of `jp`", not "the build that wrote them").\
+    """,
+    """\
+    **No compressed riddle prose.** Do not over-correct for brevity by \
+    dropping concrete nouns or standard technical terms ("yields none", \
+    "where it accepts less", "hands changes in position"). Name the concrete \
+    subject and use the standard technical term.\
+    """,
+    """\
+    **No bolded topic-sentence paragraphs.** Do not open standalone prose \
+    paragraphs with a bold full sentence (`**Claim.** Next sentence...`) or \
+    write multi-sentence bolded bullet walls. Use `###` subheadings or plain \
+    prose instead. Short bold-label bullets (`- **Term.** One or two \
+    sentences.`) are fine for compact lists.\
+    """,
 ]
 
 [[assistant.instructions.examples]]
@@ -193,4 +238,5 @@ precise word is genuinely needed, and never pile several into one paragraph:
 - showcase (use "show"), underscore / highlight (use "show", "point out")
 - foster, garner
 - tapestry, landscape, ecosystem (as abstract metaphors)
+- mid-sentence `therefore`, `accordingly`, `likewise` (use "so", "because", or two sentences)
 """
