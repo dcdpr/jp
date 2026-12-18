@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { redirectFor, siteRedirects } from '../site/jp-vite/redirects.mjs'
+import { redirectFor, siteRedirects, writeRedirects } from '../site/jp-vite/redirects.mjs'
 
 // A site with an RFD, its template, a draft, a ticket, and a wiki page, each
 // workflow's index pages beside them.
@@ -32,18 +32,24 @@ function site() {
 
 const SETTINGS = { rfd: { route: 'rfd' }, ticket: { route: 'ticket' }, wiki: { route: 'wiki' } }
 
-// Under its workflow's route by id, and at the site root by its prefixed id.
-// Neither the template nor the draft gets one.
+// Under its workflow's route by ID, and at the site root by its prefixed ID,
+// with the prefix in lowercase or uppercase. Neither the template nor the draft
+// gets one.
 test('an RFD, a ticket, and a wiki page are reached by their ids', () => {
     assert.deepEqual(Object.fromEntries(siteRedirects(site(), SETTINGS)), {
         '/rfd/101': '/rfd/101-conversation-labels',
         '/rfd-101': '/rfd/101-conversation-labels',
+        '/RFD-101': '/rfd/101-conversation-labels',
         '/ticket/005zd00': '/ticket/005zd00-prepare-ticket-board',
         '/ticket/T-005zd00': '/ticket/005zd00-prepare-ticket-board',
+        '/ticket/t-005zd00': '/ticket/005zd00-prepare-ticket-board',
         '/T-005zd00': '/ticket/005zd00-prepare-ticket-board',
+        '/t-005zd00': '/ticket/005zd00-prepare-ticket-board',
         '/wiki/0a1b2c3': '/wiki/0a1b2c3-glossary',
         '/wiki/W-0a1b2c3': '/wiki/0a1b2c3-glossary',
+        '/wiki/w-0a1b2c3': '/wiki/0a1b2c3-glossary',
         '/W-0a1b2c3': '/wiki/0a1b2c3-glossary',
+        '/w-0a1b2c3': '/wiki/0a1b2c3-glossary',
     })
 })
 
@@ -56,7 +62,86 @@ test('an RFD\'s root short link follows its route', () => {
     assert.deepEqual(Object.fromEntries(siteRedirects(dir, { rfd: { route: 'design' } })), {
         '/design/007': '/design/007-a-design',
         '/design-007': '/design/007-a-design',
+        '/DESIGN-007': '/design/007-a-design',
     })
+})
+
+// Link previews read the stub without following its refresh, so the stub copies
+// the target page's `<title>`, description, and Open Graph tags.
+test('a stub copies preview tags from the target page', () => {
+    const srcDir = site()
+    const outDir = mkdtempSync(join(tmpdir(), 'jp-vite-redirects-out-'))
+    mkdirSync(join(outDir, 'rfd'))
+    writeFileSync(
+        join(outDir, 'rfd/101-conversation-labels.html'),
+        `<!DOCTYPE html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8">
+    <title>Conversation Labels | Jean-Pierre</title>
+    <meta name="description" content="An LLM-based Programming Assistant">
+    <meta name="generator" content="VitePress">
+    <meta content="https://example.com/card.png" property="og:image">
+  </head>
+  <body><p>The page.</p></body>
+</html>
+`,
+    )
+
+    writeRedirects(
+        { site: { base: '/' }, srcDir, outDir },
+        { rfd: { route: 'rfd' }, redirects: { '/old': '/gone' } },
+    )
+
+    const stub = `<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<title>Conversation Labels | Jean-Pierre</title>
+<meta name="description" content="An LLM-based Programming Assistant">
+<meta content="https://example.com/card.png" property="og:image">
+<link rel="canonical" href="/rfd/101-conversation-labels">
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="0; url=/rfd/101-conversation-labels">
+<script>location.replace("/rfd/101-conversation-labels" + location.search + location.hash)</script>
+</head>
+<body><a href="/rfd/101-conversation-labels">Redirecting to /rfd/101-conversation-labels</a></body>
+</html>
+`
+    assert.equal(readFileSync(join(outDir, 'rfd/101.html'), 'utf-8'), stub)
+    assert.equal(readFileSync(join(outDir, 'rfd-101.html'), 'utf-8'), stub)
+    assert.equal(readFileSync(join(outDir, 'RFD-101.html'), 'utf-8'), stub)
+
+    // No page was built at `/gone`, so its stub is titled as a redirect.
+    assert.equal(
+        readFileSync(join(outDir, 'old.html'), 'utf-8'),
+        `<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<title>Redirecting to /gone</title>
+<link rel="canonical" href="/gone">
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="0; url=/gone">
+<script>location.replace("/gone" + location.search + location.hash)</script>
+</head>
+<body><a href="/gone">Redirecting to /gone</a></body>
+</html>
+`,
+    )
+})
+
+// An existing page at an uppercase short-link path must not be overwritten,
+// regardless of filesystem case sensitivity.
+test('a stub does not overwrite an existing page at an uppercase short-link path', () => {
+    const srcDir = site()
+    const outDir = mkdtempSync(join(tmpdir(), 'jp-vite-redirects-out-'))
+    writeFileSync(join(outDir, 'RFD-101.html'), '<!DOCTYPE html>\n<p>A page.</p>\n')
+
+    assert.throws(
+        () => writeRedirects({ site: { base: '/' }, srcDir, outDir }, { rfd: { route: 'rfd' } }),
+        /would replace the page the site has there/,
+    )
 })
 
 // A redirect naming a wiki page by id keeps working when the page is renamed.

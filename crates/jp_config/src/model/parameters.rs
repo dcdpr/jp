@@ -86,6 +86,13 @@ pub struct ParametersConfig {
     ///
     /// Providers serve each tier from separate capacity, so changing this value
     /// discards the prompt cache built up by earlier turns.
+    ///
+    /// Setting `flex` here does not change request timeouts.
+    /// Because a flex request can wait in the provider's queue for several
+    /// minutes before the response starts, raise
+    /// `assistant.request.stream_idle_timeout_secs` to match (for example to
+    /// `"15m"`).
+    /// Otherwise JP times out and retries the request while it is still queued.
     pub service_tier: Option<ServiceTier>,
 
     /// Temperature of the model.

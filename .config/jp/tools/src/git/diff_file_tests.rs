@@ -1,7 +1,85 @@
 use camino_tempfile::tempdir;
-use jp_process::MockProcessRunner;
+use jp_process::{ExitCode, MockProcessRunner, ProcessOutput};
 
 use super::*;
+
+/// A runner answering the diff command with `diff`, and `git check-attr` with
+/// no generated files.
+fn answering(diff: impl Into<String>) -> MockProcessRunner {
+    let diff = diff.into();
+    MockProcessRunner::responding(move |spec| {
+        let stdout = if spec.args.first().is_some_and(|arg| arg == "check-attr") {
+            String::new()
+        } else {
+            diff.clone()
+        };
+        Ok(ProcessOutput {
+            stdout,
+            stderr: String::new(),
+            status: ExitCode::success(),
+        })
+    })
+}
+
+#[test]
+fn generated_files_under_a_mixed_path_are_omitted_with_a_note() {
+    let dir = tempdir().unwrap();
+    let diff = concat!(
+        "diff --git a/src/lib.rs b/src/lib.rs\n",
+        "@@ -1 +1 @@\n",
+        "-old\n",
+        "+new\n",
+        "diff --git a/fixtures/a.snap b/fixtures/a.snap\n",
+        "@@ -1 +1 @@\n",
+        "-1\n",
+        "+2\n",
+        "diff --git a/fixtures/b.snap b/fixtures/b.snap\n",
+        "@@ -1 +1 @@\n",
+        "-3\n",
+        "+4",
+    );
+    let runner = MockProcessRunner::builder()
+        .expect("git")
+        .args(&["diff-files", "-p", "--", "."])
+        .returns_success(diff)
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success(concat!(
+            "src/lib.rs\0linguist-generated\0unspecified\0",
+            "fixtures/a.snap\0linguist-generated\0set\0",
+            "fixtures/b.snap\0linguist-generated\0set\0",
+        ));
+
+    let content = git_diff_file_impl(
+        dir.path(),
+        DiffStatus::Unstaged,
+        &["."],
+        None,
+        None,
+        None,
+        None,
+        &runner,
+        &[],
+    )
+    .unwrap()
+    .unwrap_content();
+
+    assert_eq!(
+        content,
+        concat!(
+            "```diff\n",
+            "diff --git a/src/lib.rs b/src/lib.rs\n",
+            "@@ -1 +1 @@\n",
+            "-old\n",
+            "+new\n",
+            "```\n",
+            "\n",
+            "[Omitted generated files: fixtures/ (generated, 2 files, 8 lines). Pass a path \
+             covering only generated files to see their diff.]\n",
+            "\n",
+        )
+    );
+}
 
 fn small_diff() -> &'static str {
     "\
@@ -37,7 +115,10 @@ fn unstaged_basic() {
     let runner = MockProcessRunner::builder()
         .expect("git")
         .args(&["diff-files", "-p", "--", "src/main.rs"])
-        .returns_success(small_diff());
+        .returns_success(small_diff())
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success("");
 
     let content = git_diff_file_impl(
         dir.path(),
@@ -72,7 +153,10 @@ fn staged_basic() {
             "--",
             "src/main.rs",
         ])
-        .returns_success(small_diff());
+        .returns_success(small_diff())
+        .expect("git")
+        .args(&["check-attr", "--stdin", "-z", "linguist-generated"])
+        .returns_success("");
 
     let content = git_diff_file_impl(
         dir.path(),
@@ -94,7 +178,7 @@ fn staged_basic() {
 #[test]
 fn truncates_large_output() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(large_diff(600));
+    let runner = answering(large_diff(600));
 
     let content = git_diff_file_impl(
         dir.path(),
@@ -119,7 +203,7 @@ fn truncates_large_output() {
 #[test]
 fn pattern_filters_large_output() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(large_diff(600));
+    let runner = answering(large_diff(600));
 
     let content = git_diff_file_impl(
         dir.path(),
@@ -145,7 +229,7 @@ fn pattern_filters_large_output() {
 fn range_bypasses_truncation_cap() {
     let dir = tempdir().unwrap();
     // 600 content lines + 4 header lines = 604 total. Cap is 500.
-    let runner = MockProcessRunner::success(large_diff(600));
+    let runner = answering(large_diff(600));
 
     // Ask for a window that extends past the 500-line cap.
     let content = git_diff_file_impl(
@@ -174,7 +258,7 @@ fn range_bypasses_truncation_cap() {
 #[test]
 fn range_only_start_line() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(large_diff(600));
+    let runner = answering(large_diff(600));
 
     let content = git_diff_file_impl(
         dir.path(),
@@ -200,7 +284,7 @@ fn range_only_start_line() {
 #[test]
 fn range_with_pattern_filters_within_window() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(large_diff(600));
+    let runner = answering(large_diff(600));
 
     // `large_diff(600)` layout (1-based):
     //   1  diff --git a/big.rs b/big.rs
@@ -251,7 +335,7 @@ fn range_with_pattern_filters_within_window() {
 #[test]
 fn range_start_beyond_total_errors() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success(large_diff(10));
+    let runner = answering(large_diff(10));
 
     // Diff has only 14 lines (4 header + 10 content); start_line=999 is past
     // the end.
@@ -274,7 +358,7 @@ fn range_start_beyond_total_errors() {
 #[test]
 fn empty_diff() {
     let dir = tempdir().unwrap();
-    let runner = MockProcessRunner::success("");
+    let runner = answering("");
 
     let content = git_diff_file_impl(
         dir.path(),

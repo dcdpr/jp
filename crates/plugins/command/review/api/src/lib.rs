@@ -3,6 +3,8 @@
 //!
 //! The server serializes these types and a browser client deserializes the same
 //! ones, so the two can't disagree on a field name or an enum variant.
+//! While `jp-review` is in beta, the API, like `review.json`, changes without
+//! regard for older builds.
 //! The crate holds plain data and `serde` derives only: no I/O, nothing that
 //! keeps it from compiling for `wasm32-unknown-unknown`.
 //!

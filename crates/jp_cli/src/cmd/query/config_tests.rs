@@ -1477,6 +1477,118 @@ fn off_is_not_refilled_from_the_file_layer() {
     );
 }
 
+/// A flex request can wait in the provider's queue without sending data for
+/// longer than the default idle timeout, which would abandon and retry it.
+/// `--tier flex` raises the timeout alongside the tier and persists both on the
+/// conversation.
+#[test]
+fn flex_tier_flag_raises_the_idle_timeout_and_persists_it() {
+    let base_config = Arc::new(config_with_model(ProviderId::Google, "base-model"));
+    assert_eq!(
+        base_config.assistant.request.stream_idle_timeout_secs, 60,
+        "the fixture must start from the default timeout"
+    );
+
+    let conversation_id = make_id(1300);
+    let mut workspace = Workspace::in_memory("/tmp/test");
+    workspace.create_conversation_with_id(
+        conversation_id,
+        Conversation::default(),
+        Arc::clone(&base_config),
+    );
+    let handle = workspace.acquire_conversation(&conversation_id).unwrap();
+    let lock = workspace.test_lock(handle);
+
+    let query = Query {
+        service_tier: Some(ServiceTier::Flex),
+        ..Default::default()
+    };
+    let partial = query
+        .apply_cli_config(None, base_config.to_partial(), None)
+        .unwrap();
+    let runtime_config = build(partial).unwrap();
+
+    assert_eq!(
+        runtime_config.assistant.request.stream_idle_timeout_secs,
+        900
+    );
+
+    let delta = turn_config_delta(&runtime_config, &lock)
+        .unwrap()
+        .expect("expected --tier flex to produce a config delta");
+    lock.as_mut()
+        .update_events(|events| events.add_config_delta(delta));
+
+    let merged = lock.events().config().unwrap();
+    assert_eq!(
+        merged.assistant.request.stream_idle_timeout_secs, 900,
+        "the raised timeout must still apply on the next turn, without the flag"
+    );
+}
+
+#[test]
+fn flex_tier_flag_keeps_a_longer_idle_timeout() {
+    let mut partial = config_with_model(ProviderId::Google, "base-model").to_partial();
+    partial.assistant.request.stream_idle_timeout_secs = Some(1200);
+
+    let query = Query {
+        service_tier: Some(ServiceTier::Flex),
+        ..Default::default()
+    };
+    let partial = query.apply_cli_config(None, partial, None).unwrap();
+
+    assert_eq!(
+        partial.assistant.request.stream_idle_timeout_secs,
+        Some(1200)
+    );
+}
+
+/// `0` disables the idle timeout, which already waits as long as flex needs.
+#[test]
+fn flex_tier_flag_keeps_a_disabled_idle_timeout() {
+    let mut partial = config_with_model(ProviderId::Google, "base-model").to_partial();
+    partial.assistant.request.stream_idle_timeout_secs = Some(0);
+
+    let query = Query {
+        service_tier: Some(ServiceTier::Flex),
+        ..Default::default()
+    };
+    let partial = query.apply_cli_config(None, partial, None).unwrap();
+
+    assert_eq!(partial.assistant.request.stream_idle_timeout_secs, Some(0));
+}
+
+#[test]
+fn priority_tier_flag_leaves_the_idle_timeout_alone() {
+    let partial = config_with_model(ProviderId::Google, "base-model").to_partial();
+
+    let query = Query {
+        service_tier: Some(ServiceTier::Priority),
+        ..Default::default()
+    };
+    let partial = query.apply_cli_config(None, partial, None).unwrap();
+
+    assert_eq!(partial.assistant.request.stream_idle_timeout_secs, Some(60));
+}
+
+/// Only the flag raises the timeout: `service_tier = "flex"` in a config file
+/// asks for the tier and nothing else.
+#[test]
+fn flex_tier_in_config_leaves_the_idle_timeout_alone() {
+    let mut partial = config_with_model(ProviderId::Google, "base-model").to_partial();
+    partial.assistant.model.parameters.service_tier = Some(ServiceTier::Flex);
+
+    let partial = Query::default()
+        .apply_cli_config(None, partial, None)
+        .unwrap();
+
+    assert_eq!(
+        partial.assistant.model.parameters.service_tier,
+        Some(ServiceTier::Flex)
+    );
+    assert_eq!(partial.assistant.request.stream_idle_timeout_secs, Some(60));
+}
+
 #[test]
 fn query_cfg_sourced_compaction_persists_as_config_delta() {
     // Compaction config that arrives through the config layers (e.g. `-c

@@ -11,8 +11,7 @@ use crate::{
     },
     ctx::Ctx,
     format::{
-        attachment_detail_item, compaction_detail_item, conversation::DetailsFmt,
-        label_detail_items,
+        attachment_detail_item, compaction_detail_item, conversation::DetailsFmt, label_word_items,
     },
     output::{print_details, print_json},
 };
@@ -83,7 +82,7 @@ fn build_details(
         attachments.push(attachment_detail_item(&attachment_url(attachment)?));
     }
 
-    let labels = label_detail_items(&conversation.labels);
+    let labels = label_word_items(&conversation.labels);
 
     let mut tools: Vec<String> = config
         .conversation
