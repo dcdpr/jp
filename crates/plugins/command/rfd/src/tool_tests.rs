@@ -101,9 +101,8 @@ fn list_prints_the_planned_rfds() {
     );
 }
 
-/// An empty `category` reads as left out, listing every category.
 #[test]
-fn list_reads_an_empty_category_as_left_out() {
+fn list_treats_empty_category_as_omitted() {
     let root = workspace();
 
     assert_eq!(
@@ -112,10 +111,8 @@ fn list_reads_an_empty_category_as_left_out() {
     );
 }
 
-/// An empty `ticket` reads as left out, so the draft is a fresh one and takes
-/// its title.
 #[test]
-fn draft_reads_an_empty_ticket_as_left_out() {
+fn draft_treats_empty_ticket_as_omitted() {
     let root = workspace();
     with_template(&root);
 

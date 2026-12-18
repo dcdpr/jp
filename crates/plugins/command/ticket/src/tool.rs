@@ -281,8 +281,8 @@ impl Arguments<'_> {
         }
     }
 
-    /// An argument the call can do without, for which `""` means the same as
-    /// leaving it out: a ticket, a status, a placement, or a filter.
+    /// Deserialize an optional argument, treating an empty string (`""`) as
+    /// omitted.
     fn optional_or_empty<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>, Error> {
         match self.0.get(key) {
             Some(Value::String(text)) if text.is_empty() => Ok(None),
@@ -1173,7 +1173,7 @@ fn list(tickets: &Tickets<'_>, args: &Arguments<'_>, call: &ToolCall) -> Answer 
         .optional_or_empty::<String>("order")?
         .unwrap_or_else(|| BOARD.to_owned());
     // Only a label-key order uses the vocabulary, so `board` and `filed` still
-    // list when the label configuration is invalid.
+    // work when the label configuration is invalid.
     let vocabulary = if order::needs_vocabulary(&order_text) {
         tickets.options.vocabulary()?
     } else {

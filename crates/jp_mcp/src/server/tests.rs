@@ -893,8 +893,8 @@ async fn command_tool_runs_its_plugin_with_the_call_on_stdin() {
             "tool": {
                 "action": "run",
                 "name": "create",
-                // `kind` is optional, so it reaches the plugin omitted and the
-                // plugin applies its default, as a local tool does.
+                // `kind` is optional, so it stays omitted and the plugin
+                // applies its own default, matching local tools.
                 "arguments": {"title": "Fix it"},
                 "answers": {"confirm": true},
                 "options": {"mode": "strict"},

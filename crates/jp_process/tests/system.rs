@@ -63,14 +63,10 @@ fn writes_stdin_and_closes_it() {
     assert!(output.success());
 }
 
-/// A process given no input reads none, rather than reading whatever this
-/// process's own standard input holds: a command run to completion has no use
-/// for the terminal, and reading it would take keystrokes meant for JP.
-///
-/// The outer probe holds input on its stdin and runs the inner one through the
-/// runner without any, so an inherited stdin shows up as that input.
+/// The outer probe receives stdin data and spawns an inner probe with `stdin:
+/// None`; if stdin were inherited, the inner probe would echo that data.
 #[test]
-fn a_process_given_no_input_reads_none() {
+fn does_not_inherit_parent_stdin_when_none() {
     let output = SystemProcessRunner
         .run_with_env_and_stdin(PROBE, &["nested-stdin"], &here(), &[], Some("not yours"))
         .unwrap();

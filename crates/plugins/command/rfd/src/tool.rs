@@ -288,8 +288,8 @@ impl Arguments<'_> {
         }
     }
 
-    /// Deserialize an optional argument for which `""` means the same as
-    /// leaving it out: an RFD, a ticket, or a category.
+    /// Deserialize an optional argument, treating an empty string (`""`) as
+    /// omitted.
     fn optional_or_empty<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>, Error> {
         match self.0.get(key) {
             Some(Value::String(text)) if text.is_empty() => Ok(None),

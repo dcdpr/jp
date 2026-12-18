@@ -67,8 +67,10 @@ impl<'v> ListOrder<'v> {
     }
 }
 
-/// Whether parsing `text` needs the board's vocabulary: only a label-key order
-/// does, so `board` and `filed` parse without reading the label configuration.
+/// Returns `true` if parsing `text` requires the board's label vocabulary.
+///
+/// Built-in orders (`board`, `filed`) parse without reading the label
+/// configuration.
 pub(crate) fn needs_vocabulary(text: &str) -> bool {
     ListOrder::parse(text, &Vocabulary::default()).is_none()
 }

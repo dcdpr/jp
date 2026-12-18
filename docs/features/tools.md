@@ -98,26 +98,25 @@ The available settings are:
 
 ### Defaults
 
-A `default` states what the tool does when the model leaves the argument out.
-It is advertised to the model, and the `json` and `function_call` parameter
-styles leave an argument equal to it out of the call header, since leaving it
-out of the call would change nothing.
+A `default` documents the value a tool uses when the model omits the argument.
+JP advertises the `default` to the model, and the `json` and `function_call`
+parameter styles omit arguments whose value equals `default` from the call
+header.
 
-JP passes an omitted argument to the tool as omitted, so the tool applies the
-default itself.
-The exception is a `required` parameter with a `default`: JP fills in the
-default when the model leaves it out, rather than failing the call.
+For optional parameters, JP leaves omitted arguments absent so the tool applies
+its own default.
+For `required` parameters with a `default`, JP fills in the `default` when the
+model omits the argument instead of failing the call.
 
-Set `default` only to the value the tool treats exactly like an omitted
+Set `default` only to a value the tool treats identically to an omitted
 argument.
-If the tool does not apply that value itself when the argument is omitted, mark
-the parameter `required = true`, so JP fills the default in, or change the tool
-to apply it.
+If the tool does not apply that default on its own, either mark the parameter
+`required = true` so JP fills it in, or update the tool to handle omission.
 
-Only a `default` set in JP's configuration hides an argument.
-A default an MCP server declares in its own schema is passed on to the model but
-not used for the call header, since JP cannot tell whether the server applies
-it.
+Only a `default` configured in JP hides arguments from the call header.
+A default declared in an MCP server's schema is forwarded to the model but does
+not hide arguments in the header, because JP cannot verify whether the server
+applies it.
 
 ### Arrays
 

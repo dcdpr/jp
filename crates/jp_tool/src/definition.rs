@@ -215,7 +215,7 @@ fn coerce_value(value: &mut Value, node: &Node<'_>) {
     }
 }
 
-/// Fill in the default of each required parameter the call left out.
+/// Fill in configured defaults for omitted required parameters.
 ///
 /// LLMs commonly omit parameters that have a `default` in the JSON schema, even
 /// when those parameters are marked `required`.
@@ -223,9 +223,8 @@ fn coerce_value(value: &mut Value, node: &Node<'_>) {
 /// omissions don't cause spurious "missing argument" errors and unnecessary LLM
 /// retries.
 ///
-/// An optional parameter is left absent: its `default` describes what the tool
-/// does without it, and the tool can tell an omitted argument from one that was
-/// sent.
+/// Optional parameters are left omitted so the tool applies its own default and
+/// can distinguish omitted arguments from explicitly supplied ones.
 pub fn apply_parameter_defaults(arguments: &mut Map<String, Value>, schema: &Value) {
     apply_defaults_to(arguments, &Node::root(schema));
 }

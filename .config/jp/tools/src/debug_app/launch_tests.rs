@@ -389,8 +389,6 @@ fn preview_names_the_workspace_and_the_state_handling() {
     assert!(kept.contains("State directory is kept"));
 }
 
-/// Every path a run writes is under its slot's directory, so the preview names
-/// them there.
 #[test]
 fn preview_names_the_slot_directory() {
     let preview = format_preview(None, "Debug", true, false, None);

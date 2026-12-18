@@ -56,7 +56,6 @@ fn explicit_paths_replace_the_workspace_scope() {
     assert_eq!(result.unwrap_content(), "No files to format.");
 }
 
-/// An empty list is the same call as no `paths`.
 #[test]
 fn an_empty_path_list_formats_the_whole_workspace() {
     let (_dir, ctx) = temp_context();

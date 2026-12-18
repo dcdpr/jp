@@ -34,8 +34,8 @@ impl ProcessRunner for SystemProcessRunner {
             .current_dir(&spec.dir)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            // A process run to completion has no use for this one's input,
-            // which is often the terminal JP is reading keystrokes from.
+            // Non-interactive child processes must not inherit the parent's
+            // stdin, which may be an interactive terminal.
             .stdin(if spec.stdin.is_some() {
                 Stdio::piped()
             } else {

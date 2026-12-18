@@ -6,8 +6,8 @@
 //! - `out:TEXT` / `err:TEXT`: print `TEXT` and a newline to stdout / stderr.
 //! - `bytes`: print a byte that is not UTF-8 to stdout.
 //! - `stdin`: copy stdin to stdout.
-//! - `nested-stdin`: run a copy of this program with `stdin` through
-//!   `SystemProcessRunner`, giving it no input, and print what it printed.
+//! - `nested-stdin`: run this binary with `stdin` via `SystemProcessRunner`
+//!   without stdin data, and forward its stdout.
 //! - `env:NAME`: print the variable's value, or `<unset>`.
 //! - `cwd`: print the working directory.
 //! - `group`: print the process id, then the process group id (unix only).

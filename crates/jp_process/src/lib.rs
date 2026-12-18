@@ -49,7 +49,8 @@ pub struct ProcessSpec {
 
     /// Written to the process's standard input, which is then closed.
     ///
-    /// `None` gives the process an empty standard input, never this process's.
+    /// `None` connects standard input to `Stdio::null` rather than inheriting
+    /// the parent process's stdin.
     pub stdin: Option<String>,
 
     /// Whether the process leads a process group of its own.

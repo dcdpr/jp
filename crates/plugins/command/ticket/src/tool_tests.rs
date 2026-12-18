@@ -1596,8 +1596,8 @@ fn a_date_order_ignores_an_unreadable_board_order() {
     );
 }
 
-/// `board` and `filed` sort without labels, so naming one lists the tickets
-/// when the label configuration is broken, as leaving `order` out does.
+/// Built-in orders (`board`, `filed`) do not depend on labels, so they still
+/// work when the label configuration is invalid.
 #[test]
 fn a_built_in_order_ignores_a_broken_label_configuration() {
     let dir = Utf8TempDir::new().unwrap();
@@ -2817,10 +2817,8 @@ fn move_to_the_top_and_the_bottom_of_a_column() {
     );
 }
 
-/// An empty `status`, `before`, or `after` reads as left out, so the one
-/// argument that is given decides the move.
 #[test]
-fn move_reads_empty_arguments_as_left_out() {
+fn move_treats_empty_arguments_as_omitted() {
     let dir = Utf8TempDir::new().unwrap();
     three_in_todo(&dir);
 
@@ -2834,9 +2832,8 @@ fn move_reads_empty_arguments_as_left_out() {
     );
 }
 
-/// An empty filter reads as left out, listing what no filter lists.
 #[test]
-fn list_reads_empty_filters_as_left_out() {
+fn list_treats_empty_filters_as_omitted() {
     let dir = Utf8TempDir::new().unwrap();
     three_in_todo(&dir);
 

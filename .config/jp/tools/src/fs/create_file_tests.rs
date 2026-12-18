@@ -87,8 +87,6 @@ async fn format_without_content() {
     );
 }
 
-/// `content: ""` creates the same empty file as no `content`, so the preview is
-/// the same too.
 #[tokio::test]
 async fn format_with_empty_content_matches_format_without_content() {
     let dir = tempdir().unwrap();

@@ -45,7 +45,7 @@ fn markdown_format_impl<R: ProcessRunner>(
     paths: Option<OneOrMany<String>>,
     runner: &R,
 ) -> ToolResult {
-    // No paths, omitted or an empty list, formats the whole workspace.
+    // Both omitted and empty `paths` format the whole workspace.
     let selected = match paths {
         None => vec![],
         Some(paths) => match select_paths(ctx, paths.as_slice()) {

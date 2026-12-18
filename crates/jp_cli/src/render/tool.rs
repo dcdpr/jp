@@ -786,11 +786,11 @@ fn format_args(
     }
 }
 
-/// Drop the arguments whose value equals their parameter's declared `default`.
+/// Omit arguments whose value equals their parameter's declared `default`.
 ///
-/// Omitting such an argument would not change the call, so showing it is noise.
-/// A parameter without a declared default, or a tool without parameter config
-/// (`parameters` is `None`), keeps its arguments.
+/// Omitting such an argument does not change the call, so showing it is noise.
+/// Parameters without a declared `default` are kept, as are all arguments when
+/// `parameters` is `None`.
 pub(crate) fn omit_default_arguments(
     arguments: &Map<String, Value>,
     parameters: Option<&IndexMap<String, ToolParameterConfig>>,

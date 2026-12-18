@@ -76,8 +76,6 @@ async fn an_unparseable_suppress_pattern_fails_the_invocation() {
     );
 }
 
-/// Run the read tool `name` against `root` with `arguments`, returning what it
-/// printed.
 async fn read_tool(root: &camino::Utf8Path, name: &str, arguments: Value) -> String {
     let ctx = Context {
         root: root.to_path_buf(),
@@ -99,9 +97,8 @@ async fn read_tool(root: &camino::Utf8Path, name: &str, arguments: Value) -> Str
     run(ctx, tool).await.unwrap().unwrap_content()
 }
 
-/// An empty selector reads as the model leaving it out, not as selecting
-/// nothing: a listing or search of nothing comes back empty, which reads as the
-/// workspace having no such files.
+/// Empty selector arrays are treated as omitted so they search the whole
+/// workspace rather than returning misleading empty results.
 #[tokio::test]
 async fn an_empty_selector_selects_the_whole_workspace() {
     let tmp = tempdir().unwrap();

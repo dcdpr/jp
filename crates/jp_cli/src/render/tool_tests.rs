@@ -888,10 +888,11 @@ fn test_format_args_custom_returns_empty() {
     assert_eq!(result, "");
 }
 
-/// An empty value can mean something to the tool (`tests: []` asks
-/// `swift_test_ui` to list the tests), so it is shown as sent.
-/// Values that mean the same as leaving the argument out are dropped by
-/// `omit_default_arguments`, from the parameter's declared `default`.
+/// Empty values can carry meaning for a tool (for example, `tests: []` asks
+/// `swift_test_ui` to list available tests), so `format_args` displays them as
+/// sent.
+/// Arguments equal to a parameter's declared `default` are filtered separately
+/// by `omit_default_arguments`.
 #[test]
 fn test_format_args_shows_empty_values() {
     let Value::Object(args) = json!({

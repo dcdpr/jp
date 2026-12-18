@@ -2977,7 +2977,8 @@ fn a_broken_vocabulary_fails_what_labels_or_files() {
     .unwrap_err();
     assert!(error.starts_with(broken), "{error}");
 
-    // `board` and `filed` sort without labels, so they list as no order does.
+    // `board` and `filed` do not depend on labels, so they succeed without a
+    // valid vocabulary.
     for order in [None, Some("board"), Some("filed"), Some("filed:desc")] {
         run_with_options(
             dir.path(),

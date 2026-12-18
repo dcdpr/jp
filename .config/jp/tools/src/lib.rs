@@ -77,8 +77,8 @@ impl Tool {
         }
     }
 
-    /// Read an optional argument for which an empty string or an empty array
-    /// means the same as leaving it out.
+    /// Read an optional argument, treating an empty string (`""`) or empty
+    /// array (`[]`) as omitted.
     ///
     /// Absent, `null`, `""`, and `[]` all return `None`.
     fn opt_or_empty<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {

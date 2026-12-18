@@ -762,11 +762,11 @@ pub async fn execute(
     }
 }
 
-/// The name the tool's implementation answers to, and `arguments` with the
-/// defaults of missing required parameters filled in, then validated.
+/// Resolve the invoked tool name, fill defaults for missing required
+/// parameters, and validate `arguments` against the tool's schema.
 ///
-/// The error is the result to hand back to the model, which can correct its
-/// arguments and call again.
+/// Validation failures are returned as a `ToolResult` error for the model to
+/// correct and retry.
 fn prepare_arguments<'a>(
     execution: &'a Execution<'_>,
     mut arguments: Value,

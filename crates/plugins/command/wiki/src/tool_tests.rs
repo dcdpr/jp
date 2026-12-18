@@ -177,9 +177,8 @@ fn list_says_when_nothing_matches() {
     );
 }
 
-/// An empty filter reads as left out, listing what no filter lists.
 #[test]
-fn list_reads_empty_filters_as_left_out() {
+fn list_treats_empty_filters_as_omitted() {
     let root = workspace();
 
     assert_eq!(
@@ -195,10 +194,8 @@ fn list_reads_empty_filters_as_left_out() {
     );
 }
 
-/// An empty `parent`, `status`, `before`, or `after` reads as left out, so the
-/// edit changes only what it is given.
 #[test]
-fn edit_reads_empty_arguments_as_left_out() {
+fn edit_treats_empty_arguments_as_omitted() {
     let root = workspace();
 
     assert_eq!(

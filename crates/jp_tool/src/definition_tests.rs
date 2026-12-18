@@ -421,8 +421,8 @@ fn test_apply_defaults_does_not_overwrite_provided_values() {
     assert_eq!(args.get("use_regex"), Some(&json!(true)));
 }
 
-/// An optional parameter's default describes what the tool does without it; the
-/// tool applies it, so the argument stays absent.
+/// Optional parameter defaults are applied by the tool, so
+/// `apply_parameter_defaults` leaves omitted optional arguments absent.
 #[test]
 fn test_apply_defaults_leaves_optional_param_absent() {
     let parameters = schema([(
