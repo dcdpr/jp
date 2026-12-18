@@ -152,9 +152,10 @@ fn phonetic_tools(max_width: usize) -> Details {
     )])
 }
 
-/// Seven items need 61 columns past the 8-column offset on one line and 35 on
-/// two, both more than the 32 left of a 40-column line, so they take three
-/// lines: three columns of three, two, and two items.
+/// With an 8-column label offset, a 40-column terminal leaves 32 columns for
+/// the list.
+/// Seven items require 61 columns on 1 line and 35 on 2 lines, so they wrap
+/// into 3 lines (columns of 3, 2, and 2 items).
 const TOOLS_IN_THREE_COLUMNS: &str = " Tools
         alpha      delta    foxtrot
         bravo      echo     golf
@@ -167,7 +168,6 @@ fn columns_fill_top_to_bottom_using_the_fewest_lines_that_fit() {
     assert_eq!(output, TOOLS_IN_THREE_COLUMNS);
 }
 
-/// A terminal wider than the configured maximum does not widen the layout.
 #[test]
 fn columns_stay_within_the_maximum_width_on_a_wider_terminal() {
     let output = details(None, phonetic_tools(40), Some(200));
@@ -175,7 +175,6 @@ fn columns_stay_within_the_maximum_width_on_a_wider_terminal() {
     assert_eq!(output, TOOLS_IN_THREE_COLUMNS);
 }
 
-/// Without a terminal width, the configured maximum is the width.
 #[test]
 fn columns_use_the_maximum_width_when_the_terminal_width_is_unknown() {
     let output = details(None, phonetic_tools(40), None);
@@ -183,9 +182,8 @@ fn columns_use_the_maximum_width_when_the_terminal_width_is_unknown() {
     assert_eq!(output, TOOLS_IN_THREE_COLUMNS);
 }
 
-/// A terminal narrower than the maximum bounds the layout: 22 columns are left
-/// of a 30-column line, which fits two columns of four and three items but not
-/// three columns.
+/// A 30-column terminal leaves 22 columns after the 8-column offset, which fits
+/// 2 columns (4 and 3 items) but not 3.
 #[test]
 fn columns_stay_within_a_terminal_narrower_than_the_maximum() {
     let output = details(None, phonetic_tools(120), Some(30));
@@ -217,7 +215,6 @@ fn columns_fall_back_to_one_item_per_line_when_two_columns_do_not_fit() {
     );
 }
 
-/// An item spanning lines has no single width to align a column to.
 #[test]
 fn columns_fall_back_to_one_item_per_line_when_an_item_spans_lines() {
     let items = vec![

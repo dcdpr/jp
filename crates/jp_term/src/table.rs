@@ -7,12 +7,12 @@ use crate::width::display_width;
 pub const EMPTY: &str = "                   ";
 pub const UTF8_FULL: &str = "││──├──┤     ──╭╮╰╯";
 
-/// Columns the [`EMPTY`] preset puts on a line before the value column, beyond
-/// the width of the label column: one of padding before the label, one after
-/// it, and one before the value.
+/// Extra columns added by the [`EMPTY`] preset before the value column, beyond
+/// the label column's width: one space before the label, one after the label,
+/// and one before the value.
 const VALUE_COLUMN_OFFSET: usize = 3;
 
-/// Spaces between two columns of a list's items.
+/// Number of spaces between adjacent columns in a multi-column list.
 const LIST_COLUMN_GAP: usize = 4;
 
 /// A value rendered in a key-value details view.
@@ -26,25 +26,25 @@ pub enum DetailValue {
     List(DetailList),
 }
 
-/// The items of a [`DetailValue::List`] and how the pretty view lays them out.
+/// The items of a [`DetailValue::List`] and their pretty-view layout.
 ///
-/// The layout only affects the pretty view: markdown always renders one row per
-/// item, and JSON an array of each item's [`DetailItem::json`].
+/// Layout only affects the pretty view: markdown always renders one row per
+/// item, and JSON renders an array of each item's [`DetailItem::json`].
 #[derive(Debug, Clone)]
 pub struct DetailList {
     pub items: Vec<DetailItem>,
 
-    /// Prefix each item with its position, counted from 1.
+    /// Prefix each item with its 1-based index.
     ///
-    /// Use this when the position addresses the item elsewhere, such as an
-    /// argument that selects items by number.
+    /// Use this when items are addressed by number elsewhere (for example, by a
+    /// CLI flag).
     pub numbered: bool,
 
     pub flow: ListFlow,
 }
 
 impl DetailList {
-    /// An unnumbered list with one item per line.
+    /// Create an unnumbered list with one item per line.
     #[must_use]
     pub const fn new(items: Vec<DetailItem>) -> Self {
         Self {
@@ -54,15 +54,14 @@ impl DetailList {
         }
     }
 
-    /// Prefix each item with its position, counted from 1.
+    /// Prefix each item with its 1-based index.
     #[must_use]
     pub const fn numbered(mut self) -> Self {
         self.numbered = true;
         self
     }
 
-    /// Lay the items out in as many columns as fit a line of at most
-    /// `max_width` columns.
+    /// Lay out items in as many columns as fit within `max_width` columns.
     #[must_use]
     pub const fn in_columns(mut self, max_width: usize) -> Self {
         self.flow = ListFlow::Columns { max_width };
@@ -76,20 +75,20 @@ impl From<Vec<DetailItem>> for DetailList {
     }
 }
 
-/// How the pretty view spreads a list's items over lines.
+/// How the pretty view lays out a list's items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ListFlow {
     /// One item per line.
     #[default]
     Single,
 
-    /// Items fill columns top to bottom, then left to right, using the fewest
-    /// lines that fit the width.
+    /// Fill columns top to bottom, then left to right, using the fewest lines
+    /// that fit the available width.
     ///
-    /// The width is the terminal's, capped at `max_width`, or `max_width` when
-    /// the terminal's width is unknown.
-    /// Columns differ in length by at most one item, the shorter ones last.
-    /// A list with an item spanning several lines renders one item per line.
+    /// Uses the terminal width capped at `max_width`, or `max_width` when the
+    /// terminal width is unknown.
+    /// Columns differ in item count by at most one, with shorter columns last.
+    /// Falls back to one item per line if any item contains a newline.
     Columns { max_width: usize },
 }
 
@@ -306,8 +305,8 @@ pub fn list_json(header: Row, rows: Vec<Row>) -> serde_json::Value {
 
 /// Render a details view as a borderless table.
 ///
-/// `width` is the terminal's width in columns, or `None` when it is unknown.
-/// Only a list laid out in [`ListFlow::Columns`] reads it.
+/// `width` is the terminal width in columns, or `None` when unknown.
+/// Only lists using [`ListFlow::Columns`] use `width`.
 #[must_use]
 pub fn details(title: Option<&str>, body: Details, width: Option<usize>) -> String {
     let mut buf = String::new();
@@ -365,11 +364,11 @@ fn detail_pretty_row(row: DetailRow, value_offset: usize, width: Option<usize>) 
     r
 }
 
-/// Render a list's items for a value column starting `offset` columns into a
-/// line, on a terminal `width` columns wide.
+/// Render a list for a value column starting at `offset` columns, with an
+/// optional terminal `width`.
 ///
-/// Numbers are right-aligned, so the item text stays in one column past the
-/// tenth item.
+/// Numbers are right-aligned so item text stays in one column past the tenth
+/// item.
 fn pretty_list(list: DetailList, offset: usize, width: Option<usize>) -> String {
     let number_width = list.items.len().to_string().len();
     let cells: Vec<String> = list
@@ -394,13 +393,13 @@ fn pretty_list(list: DetailList, offset: usize, width: Option<usize>) -> String 
     }
 }
 
-/// Lay `cells` out in columns filled top to bottom, using the fewest lines
-/// whose columns fit in `width`.
+/// Lay out `cells` in columns filled top to bottom, using the fewest rows that
+/// fit within `width`.
 ///
-/// Falls back to one cell per line when no layout of two or more columns fits,
-/// or when a cell spans several lines.
+/// Falls back to one cell per line when two columns do not fit, or when any
+/// cell contains a newline.
 fn in_columns(cells: &[String], width: usize) -> String {
-    // A cell spanning lines has no single width to align a column to.
+    // Multi-line cells have no single column width to align against.
     if cells.iter().any(|cell| cell.contains('\n')) {
         return cells.join("\n");
     }
@@ -424,8 +423,8 @@ fn in_columns(cells: &[String], width: usize) -> String {
     cells.join("\n")
 }
 
-/// Split `count` items into `columns` consecutive ranges whose lengths differ
-/// by at most one, the longer ranges first.
+/// Partition `count` items into `columns` consecutive ranges that differ in
+/// item count by at most one, with the larger ranges first.
 fn split_evenly(count: usize, columns: usize) -> Vec<Range<usize>> {
     let base = count / columns;
     let extra = count % columns;
@@ -441,12 +440,11 @@ fn split_evenly(count: usize, columns: usize) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// Write `cells` line by line, taking the cell at each line's index from every
-/// column, and padding each cell to its column's width when another follows it
-/// on the line.
+/// Render `cells` row by row across `columns`, padding each cell to its column
+/// width plus [`LIST_COLUMN_GAP`] when another cell follows on the same row.
 ///
-/// `widths` holds the display width of each cell, `column_widths` the width of
-/// each column.
+/// `widths` holds each cell's display width, and `column_widths` holds each
+/// column's maximum display width.
 fn render_columns(
     cells: &[String],
     widths: &[usize],

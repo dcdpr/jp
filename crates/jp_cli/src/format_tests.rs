@@ -56,10 +56,10 @@ fn label_detail_item_skips_the_empty_value_among_others() {
     );
 }
 
-/// A listing is the labels themselves, with nothing in front of them, so a line
-/// pastes into `--label` and matches `grep '^key='` as it is.
+/// Lines have no leading prefix, so each line pastes into `--label` and matches
+/// `grep '^key='`.
 #[test]
-fn label_lines_are_the_labels_alone() {
+fn label_lines_omit_leading_prefix() {
     let labels = Labels::from_iter([("crate", vec!["jp_config", "jp_llm"]), ("draft", vec![""])]);
 
     assert_eq!(label_lines(&labels), [
@@ -86,26 +86,26 @@ fn label_word_renders_a_bare_label_as_the_key_alone() {
 }
 
 #[test]
-fn label_word_leaves_a_value_a_shell_reads_as_written_unquoted() {
+fn label_word_leaves_shell_safe_value_unquoted() {
     assert_eq!(
         label_word("branch", "attachments-and-mid-conv-directives"),
         "branch=attachments-and-mid-conv-directives"
     );
 }
 
-/// Pasted into a shell, each word arrives as one `--label` argument holding the
-/// stored value.
+/// Values containing shell metacharacters are quoted so each word pastes as a
+/// single `--label` argument.
 #[test]
-fn label_word_quotes_a_value_a_shell_would_interpret() {
+fn label_word_quotes_shell_special_values() {
     assert_eq!(label_word("note", "needs review"), "note='needs review'");
     assert_eq!(label_word("cost", "$5"), "cost='$5'");
     assert_eq!(label_word("title", "it's"), "title=\"it's\"");
 }
 
-/// A key holding several values appears once per value, so every item stands on
-/// its own as a selector.
+/// A multi-value key expands into one item per value so each item is a
+/// standalone `--label` selector.
 #[test]
-fn label_word_items_list_each_value_as_its_own_item() {
+fn label_word_items_emit_one_item_per_value() {
     let labels = Labels::from_iter([("crate", vec!["jp_config", "jp_llm"]), ("draft", vec![""])]);
 
     let items = label_word_items(&labels);
@@ -128,7 +128,7 @@ fn label_word_items_list_each_value_as_its_own_item() {
 /// `jp conversation label ls` and `jp conversation show` print the same words,
 /// in the same order.
 #[test]
-fn label_lines_print_the_words_label_word_items_list() {
+fn label_lines_match_label_word_items() {
     let labels = Labels::from_iter([
         ("crate", vec!["jp_config", "jp_llm"]),
         ("draft", vec![""]),

@@ -52,27 +52,28 @@ pub(crate) fn label_text(key: &str, value: &str) -> String {
     }
 }
 
-/// Render a label as one shell word that `--label` accepts: `key=value`, or the
-/// bare key when the value is empty.
+/// Render a label as a single shell word accepted by `--label`: `key=value`, or
+/// the bare key when `value` is empty.
 ///
-/// The value is quoted when it holds characters a shell would interpret, such
-/// as spaces, `$`, or quotes, so the word pastes into a command line as it is.
-/// The key needs no quoting: its grammar admits only ASCII letters, digits,
-/// `_`, and `-`.
+/// Shell-quotes `value` when it contains characters a shell would interpret
+/// (such as spaces, `$`, or quotes), so the output can be pasted directly into
+/// a command line.
+/// The key never needs quoting because its grammar allows only ASCII letters,
+/// digits, `_`, and `-`.
 pub(crate) fn label_word(key: &str, value: &str) -> String {
     if value.is_empty() {
         return key.to_owned();
     }
 
-    // `try_quote` only fails on a NUL byte, which a label value cannot hold.
+    // `shlex::try_quote` only fails on NUL bytes, which label values cannot contain.
     let value = shlex::try_quote(value).unwrap_or(Cow::Borrowed(value));
     format!("{key}={value}")
 }
 
-/// Every `(key, value)` pair of `labels`, sorted by key, a key holding several
-/// values once per value.
+/// Yield every `(key, value)` pair in `labels`, sorted by key.
 ///
-/// A bare label is the pair with the empty value.
+/// A key with multiple values yields one pair per value.
+/// A bare label yields `(key, "")`.
 fn label_pairs(labels: &Labels) -> impl Iterator<Item = (&str, &str)> {
     labels.iter().flat_map(|(key, values)| {
         values
@@ -81,10 +82,10 @@ fn label_pairs(labels: &Labels) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
-/// Build one list item per label value, each reading as the shell word
-/// [`label_word`] renders, in the order [`label_lines`] prints them.
+/// Build one [`DetailItem`] per label value, sorted by key.
 ///
-/// The JSON form is an object with `key` and `value`, the empty string for a
+/// Each item's display text is formatted with [`label_word`].
+/// Its JSON form is `{"key": ..., "value": ...}`, with an empty `value` for a
 /// bare label.
 pub(crate) fn label_word_items(labels: &Labels) -> Vec<DetailItem> {
     label_pairs(labels)
@@ -97,11 +98,10 @@ pub(crate) fn label_word_items(labels: &Labels) -> Vec<DetailItem> {
         .collect()
 }
 
-/// Render one label as a diff line: `marker`, then the label as the shell word
-/// [`label_word`] renders.
+/// Render one label as a diff line: `marker` followed by [`label_word`].
 ///
-/// A label key starts with a letter, so the marker is never mistaken for part
-/// of the label.
+/// Because a label key starts with a letter, the marker is never ambiguous with
+/// the key.
 pub(crate) fn label_line(marker: char, key: &str, value: &str) -> String {
     format!("{marker}{}", label_word(key, value))
 }
@@ -150,12 +150,10 @@ pub(crate) fn label_detail_items(labels: &Labels) -> Vec<DetailItem> {
         .collect()
 }
 
-/// Render labels as one line per value, each the shell word [`label_word`]
-/// renders, in the order [`label_word_items`] lists them.
+/// Render labels as one line per value, sorted by key, using [`label_word`].
 ///
-/// Every line stands alone, so a reader needs no context from the lines around
-/// it: a bare label is the key by itself, and a key holding several values
-/// repeats across lines.
+/// Each line stands alone: a bare label renders as the key alone, and a key
+/// with multiple values repeats once per value.
 pub(crate) fn label_lines(labels: &Labels) -> Vec<String> {
     label_pairs(labels)
         .map(|(key, value)| label_word(key, value))

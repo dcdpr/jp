@@ -446,14 +446,15 @@ fn changed(changes: &[Change]) -> bool {
     changes.iter().any(Change::changed)
 }
 
-/// Render what a mutation did as diff lines, one label per line.
+/// Render label changes as diff lines, one label per line.
 ///
-/// `-` marks a value the key lost, `+` one it gained, and a space one it kept.
-/// Reading the same event the same way whatever the verb was means a line can
-/// be understood without knowing which verb produced it.
+/// `-` marks a removed value, `+` an added value, and a space an unchanged
+/// value.
+/// Using the same markers regardless of subcommand means each line is
+/// self-explanatory without knowing which command produced it.
 ///
-/// An invocation that changed nothing renders nothing: with no marked line to
-/// carry it, the context alone would read as a change that never happened.
+/// Returns an empty vector if nothing changed, so unchanged context lines are
+/// not printed on their own.
 fn diff_lines(changes: &[Change]) -> Vec<String> {
     if !changed(changes) {
         return vec![];

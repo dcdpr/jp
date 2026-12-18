@@ -10,8 +10,8 @@ use serde_json::json;
 use super::datetime::DateTimeFmt;
 use crate::load_failure::failure_json;
 
-/// The widest line a list laid out in columns spreads across, however wide the
-/// terminal is.
+/// Maximum line width (in columns) for multi-column lists, regardless of
+/// terminal width.
 const LIST_MAX_WIDTH: usize = 120;
 
 pub struct DetailsFmt {
