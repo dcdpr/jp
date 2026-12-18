@@ -117,6 +117,13 @@ pub struct RequestConfig {
     /// The default allows long responses assembled from several continuation
     /// requests while bounding the cost of a runaway response.
     ///
+    /// The ceiling applies to each model response separately.
+    /// When one turn holds several responses (for example when Claude Code runs
+    /// its own tool loop on the Anthropic subscription route), each response
+    /// has its own ceiling and the turn as a whole is not bounded by it.
+    /// A response the provider assembles from several continuation requests
+    /// counts as one response and shares a single ceiling.
+    ///
     /// During a query, content streamed before the ceiling is reached stays in
     /// the conversation and only the turn ends, with an error.
     /// Background requests that collect a whole response before using it (title
