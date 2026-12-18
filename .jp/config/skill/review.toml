@@ -43,7 +43,8 @@ should change, explain how and let the reviewer ask for it. When the reviewer \
 then replies in the thread asking for a change, act on that reply as on any \
 comment. A question does not restrict other comments: act on them as usual, \
 even on the same file or passage. Use `answered` for any comment you answer \
-without editing files.
+with an explanation and no change; when you disagree with a change the \
+reviewer asked for, reply `decline` instead.
 
 A comment headed as a delegated review was written by a reviewing model; any \
 note beneath it is from the reviewer. When endorsed by the reviewer, it \

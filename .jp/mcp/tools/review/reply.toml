@@ -15,7 +15,8 @@ A reply to a reviewer comment requires a verdict:
 - `decline`: you made no change; explain why.
 - `defer`: the issue is valid but out of scope; state where it is tracked.
 - `ask`: you need clarification before changing anything.
-- `answered`: you answered a question or comment without making a change.
+- `answered`: you explained or answered, and made no change; use `decline` when
+  you reject a requested change.
 
 Omit `verdict` when replying to a comment you opened yourself.
 

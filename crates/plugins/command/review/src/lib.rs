@@ -7,6 +7,11 @@
 //! A review a newer build wrote may not open in an older one, and a workspace
 //! re-runs both `init` commands after an upgrade to pick up the current
 //! instructions and tool definitions.
+//! A review in progress keeps the tool definitions its conversation was started
+//! with.
+//! To give each pass the current ones, have the configuration in
+//! `plugins.command.review.options.cfg` extend the tool files `jp review tools
+//! init` wrote, as this repository's `skill/review` does.
 //! [`model::FORMAT`] stays at `1` until that changes.
 //!
 //! Provides `jp review` and its subcommands, plus the `review_reply`,
