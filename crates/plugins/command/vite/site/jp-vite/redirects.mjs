@@ -125,21 +125,20 @@ function stubPath(outDir, route) {
 // still has a page is a mistake, and the build stops on it.
 export function writeRedirects(siteConfig, settings = readSettings()) {
     const base = siteConfig.site.base.replace(/\/$/, '')
-    const written = new Map()
     for (const [from, to] of siteRedirects(siteConfig.srcDir, settings)) {
         const dest = stubPath(siteConfig.outDir, from)
+        const page = redirectPage(base + to, previewTags(siteConfig.outDir, to))
         if (existsSync(dest)) {
             // On a case-insensitive filesystem `/rfd-101` and `/RFD-101` are one
-            // file, already written as the stub for the same page.
-            if (written.get(dest.toLowerCase()) === to) continue
+            // file, already holding this stub.
+            if (readFileSync(dest, 'utf-8') === page) continue
             throw new Error(
                 `The redirect from \`${from}\` would replace the page the site has there; drop ` +
                     `it from \`plugins.command.vite.options.redirects\`.`,
             )
         }
         mkdirSync(dirname(dest), { recursive: true })
-        writeFileSync(dest, redirectPage(base + to, previewTags(siteConfig.outDir, to)))
-        written.set(dest.toLowerCase(), to)
+        writeFileSync(dest, page)
     }
 }
 
@@ -153,7 +152,7 @@ function previewTags(outDir, route) {
 
     const head = readFileSync(file, 'utf-8').match(/<head>([\s\S]*?)<\/head>/)?.[1] ?? ''
     const tags = head.match(
-        /<title>[\s\S]*?<\/title>|<meta (?:name="description"|property="og:[^"]*"|name="twitter:[^"]*")[^>]*>/g,
+        /<title>[\s\S]*?<\/title>|<meta\b[^>]*\b(?:name="description"|property="og:[^"]*"|name="twitter:[^"]*")[^>]*>/g,
     )
 
     return tags ? tags.join('\n') : null

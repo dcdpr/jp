@@ -80,6 +80,7 @@ test('a stub carries the title and description of the page it redirects to', () 
     <title>Conversation Labels | Jean-Pierre</title>
     <meta name="description" content="An LLM-based Programming Assistant">
     <meta name="generator" content="VitePress">
+    <meta content="https://example.com/card.png" property="og:image">
   </head>
   <body><p>The page.</p></body>
 </html>
@@ -97,6 +98,7 @@ test('a stub carries the title and description of the page it redirects to', () 
 <meta charset="utf-8">
 <title>Conversation Labels | Jean-Pierre</title>
 <meta name="description" content="An LLM-based Programming Assistant">
+<meta content="https://example.com/card.png" property="og:image">
 <link rel="canonical" href="/rfd/101-conversation-labels">
 <meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="0; url=/rfd/101-conversation-labels">
@@ -125,6 +127,20 @@ test('a stub carries the title and description of the page it redirects to', () 
 <body><a href="/gone">Redirecting to /gone</a></body>
 </html>
 `,
+    )
+})
+
+// A page at the upper-case spelling of a short link is not a stub, whatever the
+// filesystem's case sensitivity: the build stops rather than serve the page in
+// one place and redirect it in another.
+test('a stub never takes the place of a page at another spelling', () => {
+    const srcDir = site()
+    const outDir = mkdtempSync(join(tmpdir(), 'jp-vite-redirects-out-'))
+    writeFileSync(join(outDir, 'RFD-101.html'), '<!DOCTYPE html>\n<p>A page.</p>\n')
+
+    assert.throws(
+        () => writeRedirects({ site: { base: '/' }, srcDir, outDir }, { rfd: { route: 'rfd' } }),
+        /would replace the page the site has there/,
     )
 })
 
