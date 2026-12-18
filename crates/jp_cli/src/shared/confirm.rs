@@ -23,7 +23,7 @@ use crate::{
     cmd::Error as CmdError,
     ctx::Ctx,
     error::Result,
-    format::{conversation::DetailsFmt, label_detail_items},
+    format::{conversation::DetailsFmt, label_word_items},
 };
 
 /// Confirmation-prompt preference shared by mutating commands.
@@ -289,11 +289,12 @@ pub(crate) fn confirm_conversation_action(
     ensure_answerable(ctx, action, id)?;
 
     let pretty = ctx.printer.pretty_printing_enabled();
-    let details = action_details(lock, active_id, pretty).with_heading(heading(
-        action.progressive(),
-        id,
-        pretty,
-    ));
+    // The prompt widget renders to stderr, so use stderr's width rather than
+    // stdout's.
+    let width = ctx.printer.chrome_columns().map(usize::from);
+    let details = action_details(lock, active_id, pretty)
+        .with_heading(heading(action.progressive(), id, pretty))
+        .with_width(width);
 
     ask(&ctx.printer, &action.prompt(), &details.to_string(), more)
 }
@@ -312,7 +313,8 @@ pub(crate) fn confirm_unloaded_removal(
     ensure_answerable(ctx, action, stored.id)?;
 
     let pretty = ctx.printer.pretty_printing_enabled();
-    let details = unloaded_details(stored, pretty);
+    let width = ctx.printer.chrome_columns().map(usize::from);
+    let details = unloaded_details(stored, pretty).with_width(width);
     ask(&ctx.printer, &action.prompt(), &details.to_string(), more)
 }
 
@@ -440,7 +442,7 @@ fn action_details(
         .with_last_activated_at(Some(meta.last_activated_at))
         .with_pinned_flag(meta.is_pinned())
         .with_local_flag(matches!(lock.projection(), Projection::LocalOnly))
-        .with_labels(label_detail_items(&meta.labels))
+        .with_labels(label_word_items(&meta.labels))
         .with_active_conversation(active_id)
         .with_pretty_printing(pretty)
 }

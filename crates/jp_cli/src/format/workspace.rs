@@ -194,7 +194,11 @@ impl DetailsFmt {
 
 impl fmt::Display for DetailsFmt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", details(self.title(), Details::Fields(self.rows())))
+        write!(
+            f,
+            "{}",
+            details(self.title(), Details::Fields(self.rows()), None)
+        )
     }
 }
 
