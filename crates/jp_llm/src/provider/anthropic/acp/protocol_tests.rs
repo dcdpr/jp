@@ -406,7 +406,7 @@ fn a_late_sdk_start_cannot_restore_a_delegated_call_to_pending() {
 }
 
 /// Claude Code streams every model response of its tool loop in one ACP prompt,
-/// so each response has to be marked for per-response limits to apply to it.
+/// so each response emits `ResponseStart` to reset per-response limits.
 #[test]
 fn each_model_response_starts_with_a_response_boundary() {
     let mut state = state();

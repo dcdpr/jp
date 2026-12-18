@@ -130,9 +130,9 @@ fn call(
             .map_err(StreamError::from);
 
         // The client sends the request only once its stream is polled, so the
-        // first chunk is the first sign that a response started. A retry after
-        // `UNEXPECTED_TOOL_CALL` re-enters this function, and is a new response
-        // with a boundary of its own.
+        // first chunk is the first sign that the server accepted it. A retry
+        // after `UNEXPECTED_TOOL_CALL` re-enters this function, starting a new
+        // response with its own `ResponseStart`.
         let mut started = false;
 
         tokio::pin!(stream);

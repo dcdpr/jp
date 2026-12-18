@@ -143,8 +143,8 @@ async fn non_content_events_do_not_count_toward_the_ceiling() {
 #[tokio::test]
 async fn output_limit_counts_each_response_of_a_multi_response_stream_separately() {
     // An agent-loop provider streams several model responses in one stream.
-    // Three 20-byte responses against a 25-byte ceiling: each one is under the
-    // ceiling, while together they cross it twice over.
+    // Each 20-byte response is under the 25-byte limit, while their combined
+    // 60 bytes exceed it.
     let inner = stream::iter(vec![
         Ok(Event::ResponseStart),
         Ok(Event::reasoning(0, "01234567890123456789")),
@@ -164,8 +164,8 @@ async fn output_limit_counts_each_response_of_a_multi_response_stream_separately
 
 #[tokio::test]
 async fn output_limit_still_ends_a_single_runaway_response_of_a_multi_response_stream() {
-    // The count starts again at a response boundary, so the response that
-    // crosses the ceiling on its own still ends the stream.
+    // The byte count resets at `ResponseStart`, so a single response that
+    // exceeds the limit still terminates the stream.
     let inner = stream::iter(vec![
         Ok(Event::ResponseStart),
         Ok(Event::reasoning(0, "01234567890123456789")),

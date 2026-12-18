@@ -116,10 +116,11 @@ fn with_idle_timeout_at(
 ///
 /// Patches and keep-alives carry nothing generated and do not count.
 ///
-/// The ceiling applies per model response: each [`Event::ResponseStart`] resets
-/// the count to zero.
-/// A response assembled from continuation requests starts once, so all of its
-/// links count against one ceiling.
+/// The ceiling applies per model response.
+/// Each [`Event::ResponseStart`] resets the byte count to zero.
+/// A response assembled from continuation requests emits
+/// [`Event::ResponseStart`] once, so all of its continuations share a single
+/// ceiling.
 ///
 /// The count covers bytes delivered downstream, which is not the same as bytes
 /// the provider billed for.

@@ -604,12 +604,12 @@ async fn a_spent_window_stops_the_forced_tool_retry() {
     );
 }
 
-/// A response assembled from continuation requests is one response, so it
-/// starts once however many requests the chain sends.
+/// A response assembled from continuation requests emits `ResponseStart` only
+/// once, regardless of how many requests the chain sends.
 ///
-/// The output ceiling resets at every `ResponseStart`, so a boundary per link
-/// would let a model that keeps truncating stream the ceiling's worth of bytes
-/// once per continuation.
+/// The output limit resets at each `ResponseStart`, so emitting one per
+/// continuation would allow a truncating model to stream up to the limit on
+/// every continuation.
 #[test(tokio::test)]
 async fn a_continuation_chain_starts_one_response() {
     let server = MockServer::start_async().await;
@@ -656,8 +656,8 @@ async fn a_continuation_chain_starts_one_response() {
     .collect::<std::result::Result<_, _>>()
     .expect("the chain should end cleanly");
 
-    // The chain must actually have sent continuations, or a single boundary
-    // proves nothing.
+    // The chain must actually have sent continuations, or a single
+    // `ResponseStart` proves nothing.
     assert_eq!(
         endpoint.calls_async().await,
         usize::from(MAX_CHAIN_DEPTH) + 1

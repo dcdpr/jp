@@ -1103,7 +1103,8 @@ fn chain(
         ) {
             let mut event = event?;
 
-            // The link continues the response that the first request started.
+            // Continuation requests extend the original response rather than
+            // starting a new one.
             if event == Event::ResponseStart {
                 continue;
             }
@@ -2519,9 +2520,8 @@ fn map_event(
         // incomplete by the consumer and retried, rather than being mistaken
         // for a clean completion.
         MessageStop => vec![Ok(Event::Finished(FinishReason::Completed))],
-        // A continuation link also opens with `message_start`; `chain` drops
-        // the boundary there, since the link extends the response already
-        // started.
+        // Continuation requests also open with `message_start`; `chain` drops
+        // `ResponseStart` for those because they extend the original response.
         MessageStart { .. } => vec![Ok(Event::ResponseStart)],
         // Keep-alive heartbeat: surface it so the idle-timeout layer treats the
         // connection as live, but it carries no content.

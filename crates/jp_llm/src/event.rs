@@ -71,19 +71,19 @@ pub enum Event {
     /// The response was finished.
     Finished(FinishReason),
 
-    /// A model response starts.
+    /// Marks the start of a model response.
     ///
-    /// Every provider emits one once it has accepted a request, before any of
-    /// that response's content.
-    /// A stream that carries several model responses, such as one from a
-    /// provider that runs its own agent loop or one that retries a forced tool
-    /// call, emits one before each of them.
-    /// A response assembled from several requests that continue it, such as a
-    /// response cut off at the output token limit, is one response and starts
-    /// once.
-    /// A request that fails before the provider accepts it emits none.
+    /// Every provider emits `ResponseStart` once it has accepted a request,
+    /// before any content for that response.
+    /// A stream carrying multiple model responses (such as from an agent-loop
+    /// provider or a forced-tool retry) emits `ResponseStart` before each
+    /// response.
+    /// A response assembled from continuation requests (for example, after
+    /// hitting the output token limit) emits `ResponseStart` only once.
+    /// A request that fails before the provider accepts it does not emit
+    /// `ResponseStart`.
     ///
-    /// Carries no content and is never persisted or rendered.
+    /// This event carries no content and is never persisted or rendered.
     ResponseStart,
 
     /// A liveness signal from the provider, such as an SSE keep-alive ping.

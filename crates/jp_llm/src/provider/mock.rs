@@ -48,10 +48,10 @@ use crate::{
 /// Returns predetermined events from [`chat_completion_stream`], allowing tests
 /// to simulate various LLM behaviors without making real API calls.
 ///
-/// Every stream opens with [`Event::ResponseStart`], as a real provider's does
-/// once it accepts a request; the scripted events follow it.
-/// A stream configured with [`with_stream_error`] fails at admission instead,
-/// so it carries only the error.
+/// Every stream opens with [`Event::ResponseStart`], followed by the scripted
+/// events, matching real providers after they accept a request.
+/// A stream configured with [`with_stream_error`] fails before acceptance and
+/// yields only the error.
 ///
 /// [`chat_completion_stream`]: Provider::chat_completion_stream
 /// [`with_stream_error`]: Self::with_stream_error

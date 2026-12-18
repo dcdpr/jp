@@ -182,9 +182,10 @@ fn call(
         let mut events = vec![];
         let mut tool_names_called = vec![];
 
-        // The client admits the request inside its stream, so the first chunk
-        // is the first sign that a response started. A forced-tool retry calls
-        // this function again, and is a new response with a boundary of its own.
+        // The client initiates the request when the stream is polled, so the
+        // first chunk is the first signal that the server accepted it. A
+        // forced-tool retry re-enters this function, starting a new response
+        // with its own `ResponseStart`.
         let mut started = false;
         let raw_stream = client
             .chat_completion_stream(request.clone())

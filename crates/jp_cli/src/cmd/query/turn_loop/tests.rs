@@ -262,9 +262,9 @@ impl jp_llm::Provider for RunawayProvider {
     }
 }
 
-/// A provider that streams three model responses in one stream, the way an
-/// agent-loop provider such as Claude Code over ACP does, each 40 bytes long
-/// and marked by [`Event::ResponseStart`].
+/// Test provider that simulates an agent-loop provider (such as Claude Code
+/// over ACP) by streaming three 40-byte model responses in one stream, each
+/// preceded by [`Event::ResponseStart`].
 #[derive(Debug, Default)]
 struct AgentLoopProvider;
 
@@ -2501,9 +2501,10 @@ async fn output_ceiling_ends_turn_without_re_requesting() {
     );
 }
 
-/// `assistant.request.max_response_bytes` bounds each model response, not the
-/// whole stream: a provider that streams several responses in one stream can
-/// exceed the ceiling in total without any single response reaching it.
+/// `assistant.request.max_response_bytes` bounds each model response rather
+/// than the entire stream.
+/// A provider that emits multiple responses in a single stream may exceed the
+/// limit in total as long as no individual response does.
 #[tokio::test]
 async fn output_ceiling_applies_to_each_response_of_an_agent_loop_stream() {
     let tmp = tempdir().unwrap();
