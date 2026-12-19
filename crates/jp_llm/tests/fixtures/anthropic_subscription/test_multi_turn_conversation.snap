@@ -9,7 +9,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "Hello! I'm running in the environment at `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). The message came through fine.\n\nWhat would you like to do? I can help with files in that directory, write or run scripts, or work on something else you have in mind.",
+                        message: "Hello! I received your test message. I'm working in `/private/tmp/jp-agent-recording` on macOS, and I'm ready to help. What would you like to do?",
                     },
                 ),
                 metadata: {},
@@ -25,7 +25,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "Your previous message was \"Test message.\"",
+                        message: "Your previous message was: \"Test message\"",
                     },
                 ),
                 metadata: {},
@@ -45,7 +45,7 @@ expression: v
                     },
                 ),
                 metadata: {
-                    "anthropic_thinking_signature": String("CAQSnAkKEAgUGAI4AUIIdGhpbmtpbmcSDOJlmH+qM1PUsYO4nRoMzhNRd54ypcg3kj14IjDnmGXTEzM61eqiOIHNgNky0lquYbx8Os9zxSm1dOJawodzQ1UnJq+HYmQjx9g5JfYquQg7KyOCC3ZjnNHIezynkKiMfmSBmDXcLqk4E6ZooNNJj0f9yp62eFZUWrh9UM5cp2/adgJgqCX9Byx+tE3Oa6+j9VhnqrGJVVC+HhZksUpdO5/N0KX6Zc4mF9/hBGrgraU5AttP8h03+9Nd/D7WZVybFkYKcTc0LfDXNvvQ1uRKAyg1R7aJCbSmYeQFaA0K4TU5/7yMDM6Kh+JbIP/OZ66A6XrwLlzD3BJNqcG7eCx/Dr/XYNg4FoKpY8E+DPieEYMNbP3wzzIMF4DrqI7GA4MiEU7kWyjaXXhdVEhoYMRZIANDW3s/SgY0pCeuYUcKAPDvTt79cukHc9jigEo+S6XYue1rzgvRWiA2fVyNFl8yzIdG3UdsUWTVJMMpBTVmefnelj063gChtkIInuep7mc9hYwllkVCcQpsXS51AxU1evz9/4oAzAblV/zZpIeL/T1xyrH39z7i7z+U91PZ6WYUbhg/qurTsnB/qT7syP9Ckcoer0GOUsgWdapwpk9PaEGwDxM1PDj/YMg7X2uRnANmfdBWJk1P8pXVBkIOX8PxZTFKeE8IV5sa5S16qEGnqFYhhGHET6FSt+Kq1EMr/0Z4yNhl5cCkDd2eR1cKKyJaUrJ8IqyTNy+LQfzkF7p5vfqI2Nlz9ya02OOPHBpOoDpf/zZli/avyeKrmsMss2ys7oo2BLg+jZwRPgxWIGrP68NEmtoVJpRxXQD0iic9vlVd0NFCDkm1j2d8smx6Q/ElQ5fYEE5mAHOVd+unoQxqEABIGR4DI6aL5DBKIA07edLOC2verSrsBs//giuXDX06GGAgcL6Tq0jEN4qkQRW9UYifk7ZZWgOJvfcMe1kcHANyAnAJb+Ki6m7rQJKB7NKR2Kxr1uRMtB9c4wryYXxYcCVilEFR5/lkiSH04ILGUblh/8rFAQ+mfHt2Z76otFE+u9WZDErjZCK+BSSGsndwdo9arpbBWqkjkB8yh18eE9IZ6ZHCNiCuJ0SjyGxr2oAkh93dTb09w7V7JJ7oCR4iZ4jIw4XYaQH7smdf//URrL/nritmiV0HZjMgpwvbmDTABRX+NKis8vhK973RhNwt7OI/4DheXlIofmRgST0edHqe9g1Lglx/eyOM3EzdLQPH/LQk3LK3nTZm9JaEkLrn0c8DTXJ83LIivW/vCL+JR8lyZ6AETDsxjKncoDMskLGL72YQ35mJM+PrW5C6zJQqQCWPPa08TEqRyUBfeuNCr2XRCQY+rYaaQBuUgxz+Y1Koia+w2bhTsj4DU3Nw08K7PWS36KD++v3C5sCPFPeo7nvMn0moHv2gGvuUHtTN/08Iadd8NBqBKU8zZGjSqfT9fXVpjoKknQUlzrHxlyMdwR6u36hkdkLZu7Ne1b55DmbsHTeAkY3rqAUZDW9N4xdcADjxlCw3qSGTIfUjU5S2eeJbdkp7vdgle4fZGAE="),
+                    "anthropic_thinking_signature": String("CAQSygcKEAgkGAI4AUIIdGhpbmtpbmcSDO0rb9Zc9DyP00pMXxoMKKOIiajPTwn+6YJnIjC/V32SapRA4uQ7nvGhd05f6s5qLtEc1Lt+Cz7ir7xF2OZEAE2KWTJ169ro8vqoPhQq5wb+1cSCwK3svwa8iiHvwLsh+qLRyw56LWu9N6kdZlkWRYsEfSqfhS5N4QMEYWIMrt5Ya8p2c86jIGfVeKwY0jjmdCDHuQMB8zscM7Ibh1xnSYPnCVZ9zrumEJQBQlSEnveXeEW0liNL7YG34EVo0MVDLhDXHEx+vzMh269HUcxRqoiVi9F7+l1lVSHvmo5YUAYQhwENworZZujAr0svfjfaFUAQqSil8osBSUPX/MtKgiiXIFnYt2sAh0eckICzOLonJaq9EJi3P9k/i9QMFXs8DsOujGturJdmI4OX8IrZkQMNSCjQmM6Og/Mh9iqgrK6gwOiip7p9AA5cdJrC8px2EQt3JFW0LYlFM7k+7zenDzMgDgYnT94shLTD/KlEu8koGvx3mynHdGhTve9mMPz9QxeHIOM+Dl02jXqP/cwCEnDsFtpy1WDS9YnRKc71FHuiFR/F8Q7OrbJ/Bt1UaTzql6UJKXygxZdTLQQer1C83D2Kh5yk5dUeFJZqo1PH/e1j4IOhphNrwPcQWnc6tHfU4XwPJ72yrb1BfvHn+ZEWJV5HqLNGftnXJVsw3yLblWA7+188TV5LjzPRB4/Cs3uO934luFL/SSreNHNKsXiJWNh7S9b0eAi8iQFsNL3sUO289eAiGm00s//oq7uYqC5ApMaqd+vyQpo8aealpsncp+1x6HNa9rrEvAtrO5QSbrvlos3LWOy5+aCp90CnrDtOTunn0qiZbK7h9To/8iIxZs2DmOZKi2bCi05Zw+4dtLG9BxtEcoZ8AYfm4S/fS8NKeirY5h0GMkYXUYYg56zefeEf8y6+Iv/fEv9FfPVUGRr/nOSIqEcwyHFozmksyGviXdVjjDkpBKUbN9GPz2NWa9gLwtkiGtvMfOtxN7L6aB2WxSchJocoB0/Op8dEmQw1HCYOts9p5po5rMsF2mOshJRGNRLgX/FFLcUuYJlTGJ8mqaTiOTyw0R0e3OQlZk3T+vNIodN9NWlc9f2EpX+wh7ZwsxfL44ousYGj+eaQGo0dWGmdZWDSOsuhKzjgdJ4oapdFhGniJhAjDApXJH/DYaMAbSi4vA8XgFr5Hm8wFVJ68Rz1jpSydTQ0hsZ0CETMyz7n7r/9j8uBdoM8U7GzzQWJcnWRjxMLTQa7izI2GEFmgYHe/pEmGAE="),
                 },
             },
         ),
@@ -54,7 +54,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01MHTAHR5Thud2WUfZvtNZkT",
+                        id: "toolu_01Q5R1Q5qfvuQs8gCsvS1hZm",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
@@ -72,7 +72,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "The tool ran with `bar` set to `\"foo\"` and returned: \"The secret code is: 42.\"",
+                        message: "The tool ran with `bar` set to `\"foo\"` and returned: \"The secret code is: 42\"",
                     },
                 ),
                 metadata: {},
@@ -88,7 +88,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "The previous tool call (`mcp__jp__run_me` with `bar` set to `\"foo\"`) returned: \"The secret code is: 42.\"",
+                        message: "The previous tool call returned: \"The secret code is: 42\"",
                     },
                 ),
                 metadata: {},

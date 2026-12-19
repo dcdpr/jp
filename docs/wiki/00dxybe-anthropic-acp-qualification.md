@@ -139,12 +139,20 @@ The live test does not qualify arbitrary tool inventories or tool-result sizes.
 JP launches Claude Code with environment variables that keep Claude Code's own
 additions out of the model request (`CONTEXT_SWITCHES` in
 `crates/jp_llm/src/provider/anthropic/acp/options.rs`).
-Some are undocumented, so a newer runtime can stop honoring them silently.
-Verify each undocumented switch when updating the pinned runtime:
+`CLAUDE_CODE_SILENT_TURN_REMINDER=0` is undocumented, so a newer runtime can
+stop honoring it silently.
+Verify it manually when updating the pinned runtime, using the steps below.
 
-- `CLAUDE_CODE_MODEL_CAPABILITIES=-mid_conv_system`: run
-  `a_follow_up_turn_reads_the_previous_turn_from_cache` with `RECORD=1`.
-- `CLAUDE_CODE_SILENT_TURN_REMINDER=0`: verify manually using the steps below.
+Claude Code sends a session's environment, model, and date as a `# Environment`
+system message after the first prompt, and JP writes the records that message is
+rendered from into the transcript (`acp/context.rs`).
+When updating the pinned runtime, run
+`a_follow_up_turn_reads_the_previous_turn_from_cache` with `RECORD=1`.
+Its first turn makes one request, which ends on that system message, and the
+test fails when the second turn does not read that request back from the cache.
+The API counts a request that ends on a system message one token longer than the
+same messages followed by an assistant text block, so the test allows one unread
+token.
 
 The silent-turn reminder fires only after consecutive tool calls with no visible
 text.

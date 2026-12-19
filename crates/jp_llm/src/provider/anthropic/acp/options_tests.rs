@@ -51,6 +51,28 @@ fn a_new_session_is_titled_up_front() {
     assert_eq!(metadata["claudeCode"]["options"]["title"], json!("JP"));
 }
 
+/// The adapter turns prompt suggestions on for a client that omits the option.
+#[test]
+fn prompt_suggestions_are_turned_off() {
+    let timestamp = datetime!(2026-09-30 12:00:00 Z);
+    let mut events =
+        ConversationStream::new(AppConfig::new_test().into()).with_created_at(timestamp);
+    events.extend([ConversationEvent::new(
+        ChatRequest::from("Hello."),
+        timestamp,
+    )]);
+    let thread = ThreadBuilder::new().with_events(events).build().unwrap();
+    let model = super::super::model_details(&"claude-opus-5".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, thread.into()).unwrap();
+
+    let metadata = metadata(&prepared, &BTreeMap::new()).unwrap();
+
+    assert_eq!(
+        metadata["claudeCode"]["options"]["promptSuggestions"],
+        json!(false)
+    );
+}
+
 /// Sonnet 5.5 rejects `thinking: disabled`; `between_tools` is the lowest
 /// setting it accepts.
 #[test]

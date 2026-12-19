@@ -381,14 +381,16 @@ conversation whose catalogue tools are all enabled, before choosing.
 
 ### A system message that ends a request
 
-An open report ([anthropics/anthropic-sdk-python#2080]) shows that a `role:
-system` message that ends a request right after a user text message is not read
-back from the cache on the next request.
-The same report shows the entry is reused when the system message follows a
-`tool_result`.
-A change made with a new chat request is in that position, so the next request
-writes that message and the messages after it to the cache again.
-The miss covers one turn, not the conversation; Phase 3 measures it.
+A change made with a new chat request puts a `role: system` message at the end
+of the request, right after a user text message.
+In November 2026 JP measured, on the subscription route, that the turn after
+such a request did not read it back from the cache (T-1s7kt7k).
+Runs on 2026-12-18 and 2026-12-19, with an API key and on the subscription
+route, read it back, one token short when the reply starts with text
+(T-1va4c21).
+If the miss returns, the next request writes that message and the messages after
+it to the cache again.
+That covers one turn, not the conversation; Phase 3 measures it.
 
 ### A system message after a tool result
 
@@ -463,8 +465,6 @@ as a bug of its own.
 - [RFD 065]: attachments recorded on the turn that attached them
 - [RFD 078]: tool config mutation, a source of config changes inside a turn
 - [RFD 105]: operator directives and the provider boundary
-- [anthropics/anthropic-sdk-python#2080]: a system message that ends a request
-  is not read back on the next turn
 
 [RFD 064]: ../064-non-destructive-conversation-compaction.md
 [RFD 065]: ../065-typed-resource-model-for-attachments.md
@@ -474,4 +474,3 @@ as a bug of its own.
 [anthropic-fix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/fix-bound-to-a-different-conversation
 [anthropic-midconv]: https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
 [anthropic-prefix]: https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks
-[anthropics/anthropic-sdk-python#2080]: https://github.com/anthropics/anthropic-sdk-python/issues/2080

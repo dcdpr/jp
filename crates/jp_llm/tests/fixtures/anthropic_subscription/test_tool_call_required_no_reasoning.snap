@@ -13,7 +13,7 @@ expression: v
                     },
                 ),
                 metadata: {
-                    "anthropic_thinking_signature": String("CAQSiQYKEAgUGAI4AUIIdGhpbmtpbmcSDMI5kaAA2f69vXimAhoMtxC1f64acp6elVfGIjAlRCFce24KmC7wp2dlpn3+wonjtRHa/FIIgb4qu0dtUZiyQpv+etRN2Ckmhz3cZb0qpgWlHuSb1TqzSjyFt0LFCqB6PERi0X/lshwnCs79g1G+8zO6su5kAe/sDSgwzGznc7EIxYdW/Ng3Rp9a7ouGe/2citM1zLBIIB5tFnr2jEGzmjBnzNR5RFxDDLwNMnfNMB1cFl9bSRg0PCGxDPvZf3HEqxJ+By274ACdKrD59KZqbx4gDepYu4EN0phXLAoDcz75or/QU3/A1qBEHnkUIlhEX35sIBfipdzMafwk33rtnSHHGyJUyhUkw/WwjR+iooR7QsvtRyQBDdZpUgTpTRJZKuX5nKCvvwDgp3iVOtO8CNBVZgMizapdf33Z+OY5yAsK2cZrcwlMGnIDe8HNQKLi4ZRCwxsqWrU8PuaGWIzVLfhDcp/Qc7OtnMu7e7+2YqgoDdIpcHWKBsU87Z8lyK1UFljpladD23ZG7tfvysfH0AqQbReRagf96cZ0GHcaa9/gyruyKXza3SUGzQesGQQ3K/LO5szq5gxeumev7Atxm59xUofWNwRJGqUp7LZIFTdhmbS7+avfxqeNTEhZ99vr56AhmfFgDrJ8wniBz1p5RirH8BPE3jXA5ybN4QXMSs0NmDtDkvKOaLlAfQrAcW03f5MLxcNVO+olJ44qvffHtK9/5dzO8WFZHln5oc+U9ECpn0slxT95oj/GvXesrRIiUxoValRzTusqrdTLKRtMQdz7j0HjQwyXU2WKt9pj19WktrcHl87asUFRprfL31MwlrSHor0EsMGf6YaK42u+dmkQ4lfZLMOfmFnGbltxWtoYlaaJ2jzgsoAtE61iHIfn1+1q6TI1UZk+OJ+HLouMAybYGrbDglA5Nkxmq7H6/eOxBK9wDtX4Kki+q831mGt/TDp4xkhzqq7mlooWJGd/k5aydKbxGNt83FqZQ5cpqtDjT9fL8vIYAQ=="),
+                    "anthropic_thinking_signature": String("CAQSwAYKEAgkGAI4AUIIdGhpbmtpbmcSDBf6yMH8FD4OVRe5ZxoMEFzV4OzePnOHtrLkIjBnWJpt4u1J5qaQPPdi8b/lAapfo8pXyAK4IYINXV+1PYgPtFKA5pG49i4UWp5eVhQq3QXhYMLV6j2owlx3CBLqbN6fIA30yW8XM6KVMq3aUoW9/2FKQEewjlvniCmjbgQ/S6U0chdTabTVkIB/L6NJG1M3Umt6lateadPFcs3E/3tdjowJdeDwsuKxErVky+BxzyRN39tjslN2fVfhQKDhnjjEGWhWGe9WbeTFV/YjgsF7MfrTTBrNLzDgjr83ImpUUNRF4N5LdWtd2t6GYL+YZwYL6Mdmn52aIZF/BzViscMTcwOO6/IkIdZAcFkoR/oRpbaG8DjVQhPwgfgIEGsO3VG/y2Cao82wb9sGUSv39DFaE+KBcXBFhuy70OLkVzG1MZxXbX5ZjSpOeSU6rq2DAL1/V3ZxxETZVCBtJKPW5eTCj6pxLTmJNJ9KNrSOI2C317nJb+yHnHZ7MXiMaABvfam0kV32isYLuZDS1wJ5czS7LuMVbN+SgN4Xxahm2/VSntzAHFoBZrzAfBCDwj5pIIWOOxWJjOXaNbwvvmMqRNiJPXupnrHE+NPrElXWY1P/FThNFlGsoCxTQ72tofIXNEn3NlY0Pe4D78Lzc61WTUvow7E9C0j4OZTCX7SYVLo/btDHYAvixGWD6fmuQxIeTC+FHb4/Ilm0ByHRZx6JuzSjwNwVA+VJlKp8H19+sCQnUxQtG34v8B48tonKhIUo2KC7nX5a69Louba88v8/iPFX0JGGE/hgxNLk5/wyApdSEwAMaOFb0xNPBDSKvGBouNORM3dvqdEMPO5fUg9MGnWglUby5zn3qwn0fL4OGtmDDwlj4w/jIsjNU9PnnvNIR0j6rLqwUbtOQdT0EVaH5KxOBZS+T9qItRA0wz5VUFNietrB2aVuw2rDpgqZ3tFRq7y2EwODU4GsDcS1Ax9mNMqzo7BnMVEET8qlJjSzLgi+nqsbNJktkQAuA+wIQOWSCPxWraSQBpsciDZRf2QwkNZZpkZ9IgjS4vYGe3ZwDpA99vofgETsi7ds2jUJRh2hGAE="),
                 },
             },
         ),
@@ -22,7 +22,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01Uu7L9Lv5KRFYfb65cKFfea",
+                        id: "toolu_01Sz2yZNYAsRdwEmkSGjaMkJ",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
@@ -40,7 +40,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "I ran the tool with `bar=\"foo\"` and left `foo` at its default. It returned \"working!\".",
+                        message: "I ran the tool with `bar` set to `\"foo\"` and left `foo` at its default. It returned `working!`.",
                     },
                 ),
                 metadata: {},

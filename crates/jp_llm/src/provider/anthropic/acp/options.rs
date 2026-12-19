@@ -40,6 +40,10 @@ struct Options<'a> {
     setting_sources: [(); 0],
     settings: Settings,
     persist_session: bool,
+    /// The adapter turns this on unless the client sends `false`.
+    /// With it on, Claude Code predicts the user's next prompt with a model
+    /// request after a turn's result, which JP never reads.
+    prompt_suggestions: bool,
     env: &'a BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     output_format: Option<&'a JsonOutputFormat>,
@@ -162,6 +166,7 @@ pub(super) fn metadata(
                     },
                 },
                 persist_session: !prepared.history.is_empty(),
+                prompt_suggestions: false,
                 env,
                 output_format: prepared.schema.as_ref(),
                 title: SESSION_TITLE,
@@ -188,16 +193,6 @@ const CONTEXT_SWITCHES: &[(&str, &str)] = &[
     // Disabling attachments sends the prompt as written while keeping the
     // session's context records.
     ("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1"),
-    // Without this, Claude Code sends a session's environment, model, and date
-    // context as a mid-conversation system message. When a turn makes a single
-    // request, its last cache breakpoint lands on that message, and the API
-    // does not reuse that cache entry on the next turn
-    // (anthropics/anthropic-sdk-python#2080). With the capability off, the
-    // context goes into the first prompt's user message as `<system-reminder>`
-    // blocks, and the breakpoint lands on the prompt.
-    // The variable is undocumented; the recorded cross-turn test fails if a
-    // Claude Code release stops honoring it.
-    ("CLAUDE_CODE_MODEL_CAPABILITIES", "-mid_conv_system"),
     // Without this, Claude Code appends "The user hasn't heard from you in a
     // while..." after the tool results of consecutive tool calls with no
     // visible text. JP's transcript omits that reminder, so on the next turn
