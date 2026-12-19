@@ -426,14 +426,15 @@ conversation whose catalogue tools are all enabled, before choosing.
 
 A change made with a new chat request puts a `role: system` message at the end
 of the request, right after a user text message.
-In November 2026 JP measured, on the subscription route, that the turn after
-such a request did not read it back from the cache (T-1s7kt7k).
-Runs on 2026-12-18 and 2026-12-19, with an API key and on the subscription
-route, read it back, one token short when the reply starts with text
-(T-1va4c21).
-If the miss returns, the next request writes that message and the messages after
-it to the cache again.
-That covers one turn, not the conversation; Phase 3 measures it.
+In November 2026, subscription-route measurements showed that the next turn did
+not read such a request back from the cache (T-1s7kt7k).
+Later runs on 2026-12-18 and 2026-12-19, using both an API key and the
+subscription route, did read it back, losing at most one token when the reply
+starts with text (T-1va4c21).
+If the miss returns, the next request rewrites that message and the messages
+after it to the cache.
+The miss affects one turn rather than the whole conversation, and Phase 3
+measures it.
 
 ### A system message after a tool result
 

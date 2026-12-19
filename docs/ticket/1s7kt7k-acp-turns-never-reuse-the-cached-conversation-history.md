@@ -289,12 +289,12 @@ requires it), which JP does not use: a JP ACP connection's tool set is fixed.
 - **From**: jp
 - **Date**: 2026-12-18T21:31:56Z
 
-The `-mid_conv_system` switch from the 2026-11-30 comment is removed again
+The `-mid_conv_system` switch from the 2026-11-30 comment has been removed
 (T-1va4c21).
 
-The miss it worked around has not been measured since.
+The cache miss it worked around has not reproduced since.
 On 2026-12-18 and 2026-12-19, every run without the switch read a single-request
-first turn back on the next turn:
+first turn back from the cache on the next turn:
 
 - ten conversations on Sonnet 5.5, Fable 5.2, Opus 5.5, and Haiku 5.5
   (T-1va4c21#7)
@@ -309,6 +309,6 @@ Why the runs of 2026-11-26 to 2026-11-28 missed is not known.
 The report cited in the 2026-11-28 comment is unverified, and none of these runs
 show what it describes.
 JP does not rely on it.
-The workaround is gone, and the recorded test measures the read itself: its
-first turn is one request that ends on Claude Code's `# Environment` system
-message, so a recording fails if the miss returns.
+The workaround is removed, and the recorded test verifies cache reuse directly.
+Its first turn makes one request ending with Claude Code's `# Environment`
+system message, so recording fails if the miss returns.

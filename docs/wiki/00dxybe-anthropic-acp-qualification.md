@@ -143,16 +143,16 @@ additions out of the model request (`CONTEXT_SWITCHES` in
 stop honoring it silently.
 Verify it manually when updating the pinned runtime, using the steps below.
 
-Claude Code sends a session's environment, model, and date as a `# Environment`
-system message after the first prompt, and JP writes the records that message is
-rendered from into the transcript (`acp/context.rs`).
+Claude Code sends the session environment, model, and date as a `# Environment`
+system message after the first prompt, and JP writes the source records for that
+message into the transcript (`acp/context.rs`).
 When updating the pinned runtime, run
 `a_follow_up_turn_reads_the_previous_turn_from_cache` with `RECORD=1`.
-Its first turn makes one request, which ends on that system message, and the
-test fails when the second turn does not read that request back from the cache.
-The API counts a request that ends on a system message one token longer than the
-same messages followed by an assistant text block, so the test allows one unread
-token.
+Its first turn makes one request ending with that system message, and the test
+fails if the second turn does not read that request back from the cache.
+The API counts a request ending with a system message as one token longer than
+the same prefix followed by an assistant text block, so the test allows one
+unread token.
 
 The silent-turn reminder fires only after consecutive tool calls with no visible
 text.

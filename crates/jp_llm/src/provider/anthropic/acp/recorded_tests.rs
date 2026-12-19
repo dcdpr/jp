@@ -364,13 +364,13 @@ const ASK_INVOICE: &str = "What is the active invoice ID? Answer with the ID onl
 const ASK_AGAIN: &str = "Repeat the ID.";
 const NOTES: &str = "The active invoice is INV-1042.";
 
-/// Cached tokens of a request that the next turn may leave unread.
+/// Maximum number of cached tokens the next turn may leave unread.
 ///
-/// The API counts a request that ends on a system message one token longer than
-/// the same messages followed by an assistant text block, so a turn whose reply
-/// starts with text is read back one token short (T-1va4c21#10).
-/// A request that JP fails to reproduce is unread from the first content block
-/// that differs.
+/// The API counts a request ending with a system message as one token longer
+/// than the same prefix followed by an assistant text block, so a turn whose
+/// reply starts with text reads back one token short (T-1va4c21#10).
+/// Any real transcript mismatch leaves everything from the first differing
+/// content block unread.
 const UNREAD_BOUNDARY_TOKENS: u64 = 1;
 
 /// Build a Sonnet 5.5 query that interleaves `requests` and `answers`, with
@@ -425,8 +425,9 @@ fn notes_query(
 /// its first request must read everything the first turn's request cached: the
 /// attached notes, the reply Claude Code inserted after them, and the context
 /// records JP writes after the first prompt.
-/// The first turn is a single request, so its last cache breakpoint is on the
-/// `# Environment` system message Claude Code sends after the first prompt.
+/// The first turn is a single request, so its last cache breakpoint sits on the
+/// `# Environment` system message that Claude Code sends after the first
+/// prompt.
 ///
 /// Replayed, this test verifies that the recorded traffic still decodes; the
 /// cache comparison only runs in live `RECORD=1` mode.

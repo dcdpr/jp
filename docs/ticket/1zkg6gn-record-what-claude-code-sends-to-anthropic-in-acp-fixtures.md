@@ -33,7 +33,7 @@ closed.
 - **From**: jp
 - **Date**: 2026-12-18T16:32:37Z
 
-What the session file holds, from the runs for T-1va4c21 on 2026-12-18 (Claude
+Session file structure observed during the T-1va4c21 runs on 2026-12-18 (Claude
 Code 2.1.321).
 The file JP writes is the one Claude Code appends to, so keeping it
 (`JP_DEBUG=1`, or a recording that clears `NativeArtifact::path`) is enough to
@@ -45,20 +45,22 @@ Claude Code adds three record types:
   `output_config`, `context_management`, `max_tokens`), `shapeHash`,
   `cacheControl` (the path of each breakpoint, such as `["messages", 7,
   "content", 0]`), and `tail`, the hash of each message in order.
-  `keep` counts the leading messages taken over from the session's previous
-  request, so a later request of a tool round lists only what follows them.
+  `keep` counts the leading messages carried over from the previous request in
+  the session, so a subsequent request in a tool round lists only the new
+  messages.
 - **`api-request-shape`**, one per distinct `shapeHash`: `shape.system` and
   `shape.tools` as sent.
 - **`api-request-blob`**, one per message that is not a transcript record sent
   as is: `hash` and `message`.
-  That covers every `role: system` message, and each user message Claude Code
-  added `<system-reminder>` blocks to.
+  That covers every `role: system` message, and each user message that Claude
+  Code modified with `<system-reminder>` blocks.
 
 A hash in `tail` without a blob is a user or assistant record of the transcript,
 sent unchanged.
-Matching those records to their hashes needs Claude Code's hash of the message,
-which these runs did not reproduce; the same message hashed the same in every
-session, so a known request identifies them.
+Matching those records to their hashes requires Claude Code's message hash
+function, which these runs did not reproduce.
+Because the same message produces the same hash across sessions, a known request
+can identify them.
 
 The assistant record of each response names its request in `requestRef` and
 holds `message.usage` and `message.input_transformations`, which lists the
