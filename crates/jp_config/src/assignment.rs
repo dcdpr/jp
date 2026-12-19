@@ -81,7 +81,7 @@ where
 
 impl<T> AssignKeyValue for Option<T>
 where
-    T: AssignKeyValue + Default,
+    T: AssignKeyValue + Default + Clone + PartialEq,
 {
     fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         // `null` naming the field itself clears it. A key naming something
@@ -92,7 +92,18 @@ where
             return Ok(());
         }
 
-        self.get_or_insert_default().assign(kv, unknown)
+        if let Some(value) = self {
+            return value.assign(kv, unknown);
+        }
+
+        // A key no field accepts sets nothing, so it must not create the block
+        // either: an empty block fails the build for what it lacks, which hides
+        // the typo behind an unrelated error.
+        if let Some(value) = assign_switching_form(&T::default(), kv, unknown)? {
+            *self = Some(value);
+        }
+
+        Ok(())
     }
 }
 

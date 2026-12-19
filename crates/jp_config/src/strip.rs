@@ -11,7 +11,7 @@ use schematic::{
     Schema, SchemaType,
     schema::{LiteralValue, ReferenceType, SchemaField, StructType, UnionType},
 };
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Recursively strip JSON object keys that don't exist in the schema.
 ///
@@ -407,32 +407,17 @@ fn strip_struct_fields<'a>(
     // entries otherwise sit: `value` holds the map, and the metadata beside it
     // says how it merges rather than naming an entry. Walking those keys as
     // entries would take the map for a single one and delete every key in it.
-    let wrapped = has_flatten && is_strategy_wrapper(obj);
+    if has_flatten && is_strategy_wrapper(obj) {
+        let wrapper = flattened.and_then(|schema| wrapper_struct(schema, enclosing));
+        strip_flattened_wrapper(obj, struct_type, wrapper, entry_schema, enclosing, stripped);
+        return;
+    }
 
     for (key, child) in obj.iter_mut() {
-        // The entries are named at the struct's own path: `value` is how the
-        // strategy is written, not a part of the path.
-        if wrapped && key == "value" {
-            if let Some(entry_schema) = entry_schema {
-                strip_map_values(child, entry_schema, enclosing, stripped);
-            }
-            continue;
-        }
-
         // The flattened field's own name is not a key in the serialized form,
         // so a key matching it is an entry of the map it flattens, not that
-        // field. The struct's own fields, such as the `"*"` defaults, still sit
-        // beside a wrapper, where any other key is the wrapper's metadata.
-        let field = struct_type
-            .fields
-            .get(key)
-            .filter(|field| !field.flatten)
-            .map(|field| &field.schema);
-        let schema = if wrapped {
-            field
-        } else {
-            field.or(entry_schema)
-        };
+        // field.
+        let schema = own_field_schema(struct_type, key).or(entry_schema);
         let Some(schema) = schema else {
             continue;
         };
@@ -440,6 +425,86 @@ fn strip_struct_fields<'a>(
         stripped.path.push(key.clone());
         strip_schema(child, schema, enclosing, stripped);
         stripped.path.pop();
+    }
+}
+
+/// Walk a struct whose flattened map is written as a `{ value, strategy }`
+/// wrapper, holding the map's entries under `value`.
+///
+/// The entries are walked at the struct's own path: `value` is how the strategy
+/// is written, not a part of the path.
+/// Beside the wrapper's keys sit the struct's own fields, such as the `"*"`
+/// defaults; any other key is checked against `wrapper`, the wrapper's struct,
+/// and removed when it names none of its fields.
+fn strip_flattened_wrapper<'a>(
+    obj: &mut Map<String, Value>,
+    struct_type: &'a StructType,
+    wrapper: Option<&'a StructType>,
+    entry_schema: Option<&'a Schema>,
+    enclosing: &mut Enclosing<'a>,
+    stripped: &mut Stripped,
+) {
+    let mut unknown = vec![];
+
+    for (key, child) in obj.iter_mut() {
+        if key == "value" {
+            if let Some(entry_schema) = entry_schema {
+                strip_map_values(child, entry_schema, enclosing, stripped);
+            }
+            continue;
+        }
+
+        let schema = own_field_schema(struct_type, key).or_else(|| {
+            let schema = wrapper?.fields.get(key).map(|field| &field.schema);
+            if schema.is_none() {
+                unknown.push(key.clone());
+            }
+            schema
+        });
+        let Some(schema) = schema else {
+            continue;
+        };
+
+        stripped.path.push(key.clone());
+        strip_schema(child, schema, enclosing, stripped);
+        stripped.path.pop();
+    }
+
+    for key in unknown {
+        stripped.record(&key);
+        obj.remove(&key);
+    }
+}
+
+/// The schema of the field `key` names on `struct_type`, unless that field is
+/// flattened: a flattened field's own name is not a key in the serialized form.
+fn own_field_schema<'a>(struct_type: &'a StructType, key: &str) -> Option<&'a Schema> {
+    struct_type
+        .fields
+        .get(key)
+        .filter(|field| !field.flatten)
+        .map(|field| &field.schema)
+}
+
+/// The struct a flattened map's `{ value, strategy }` wrapper is, if `schema`
+/// is a map that can state its strategy.
+///
+/// The wrapper is often a reference to a type described further up, so it is
+/// resolved against the schemas enclosing the walk.
+fn wrapper_struct<'a>(schema: &'a Schema, enclosing: &Enclosing<'a>) -> Option<&'a StructType> {
+    let SchemaType::Union(union_type) = &schema.ty else {
+        return None;
+    };
+    let wrapper = StrategyPair::of(union_type)?.wrapper;
+
+    let ty = match &wrapper.ty {
+        SchemaType::Reference(reference) => resolve(reference, enclosing)?,
+        ty => ty,
+    };
+
+    match ty {
+        SchemaType::Struct(struct_type) => Some(struct_type),
+        _ => None,
     }
 }
 

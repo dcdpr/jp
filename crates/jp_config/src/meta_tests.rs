@@ -221,10 +221,7 @@ fn an_environment_key_cannot_name_an_override_path() {
          name; set the whole table instead, e.g. \
          `JP_CFG_CONFIG_UNKNOWN_FIELDS_OVERRIDES=:{\"providers.llm\":\"error\"}`"
     );
-    assert_eq!(
-        partial.config.unknown_fields.overrides,
-        Some(overrides(&[]))
-    );
+    assert_eq!(partial.config.unknown_fields.overrides, None);
 }
 
 /// A later layer adds its entries to an earlier one's, and replaces the entry

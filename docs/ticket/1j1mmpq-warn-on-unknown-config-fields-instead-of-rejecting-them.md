@@ -155,8 +155,12 @@ The section is a setting of each run, not of a conversation: listed in
 supply it.
 `jp config set --id` and a query draft's config block refuse it with
 `"config.unknown_fields.default" is a global configuration field and cannot be
-embedded in a conversation`, and a plugin continuing a conversation checks its
-request `cfg` against the host's own settings.
+embedded in a conversation`.
+A query a plugin host starts, new or continuing, reads the section from the
+config files, the environment, and the request's own `cfg`, never from the
+conversation's stored copy.
+The host's own invocation `--cfg` does not apply to those queries, for this
+section or any other (T-24a2j5s).
 
 **`--cfg` and `JP_CFG_*`.** `AssignKeyValue::assign` takes a `&mut UnknownKeys`.
 The arm that matches no field calls `missing_key(&kv, unknown)`, which records

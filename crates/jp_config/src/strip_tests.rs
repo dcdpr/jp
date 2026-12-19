@@ -96,6 +96,25 @@ fn fields_beside_a_flattened_strategy_wrapper_are_walked() {
     ]);
 }
 
+/// A misspelled key of the wrapper itself is reported where the wrapper sits,
+/// while its known keys and the struct's own fields beside it are not.
+#[test]
+fn a_typo_in_a_flattened_strategy_wrapper_is_reported() {
+    let mut value = json!({
+        "conversation": { "tools": {
+            "value": {},
+            "strategy": "replace",
+            "discard_when_mergd": true,
+            "*": { "run": "ask" }
+        } }
+    });
+
+    let stripped = strip_unknown_fields(&mut value, &AppConfig::schema());
+
+    let paths: Vec<_> = stripped.paths().iter().map(|path| path.join(".")).collect();
+    assert_eq!(paths, ["conversation.tools.discard_when_mergd"]);
+}
+
 /// The wrapper stating a collection's merge strategy is not part of the path: a
 /// key inside it is reported where the plain form puts it, for a flattened map,
 /// a map, and a list.

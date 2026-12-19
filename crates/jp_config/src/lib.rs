@@ -829,6 +829,22 @@ impl PartialAppConfig {
         self.assign_strict(KvAssignment::unset(path))
     }
 
+    /// This partial without the fields a conversation never stores, listed in
+    /// [`LOAD_TIME_ONLY`].
+    ///
+    /// Each describes how one run reads its own config files, so a partial
+    /// recorded in a conversation stream carries config values only.
+    #[must_use]
+    pub fn without_load_time_only(self) -> Self {
+        Self {
+            extends: None,
+            inherit: None,
+            loader: PartialLoaderConfig::default(),
+            config: PartialMetaConfig::default(),
+            ..self
+        }
+    }
+
     /// Assign a key-value pair from `source`.
     ///
     /// Unrecognized keys are skipped and appended to `unknown` for the caller

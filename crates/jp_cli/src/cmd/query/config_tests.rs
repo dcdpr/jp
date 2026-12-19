@@ -4,12 +4,13 @@ use camino::Utf8Path;
 use camino_tempfile::Utf8TempDir;
 use indexmap::IndexMap;
 use jp_config::{
-    ToPartial,
+    LOAD_TIME_ONLY, ToPartial,
     assistant::sections::PartialSectionConfig,
     conversation::{
         attachment::PartialAttachmentConfig,
         tool::{AllowToggle, PartialCommandConfigOrString, ResultMode, RunMode, ToolSource},
     },
+    meta::UnknownFieldAction,
     model::id::{MissingModelError, ModelIdConfig, PartialModelIdConfig},
     plugins::command::RunPolicy,
     types::vec::MergeableVec,
@@ -1727,6 +1728,51 @@ fn cfg_reset_workspace_appends_reset_then_workspace_apply() {
     );
     assert_eq!(deltas[0].get("op").and_then(Value::as_str), Some("reset"));
     assert!(deltas[1].get("op").is_none());
+}
+
+/// The workspace layer a `WORKSPACE` reset records holds config values only.
+///
+/// `[config]`, `extends`, `inherit`, and `[loader]` describe how one run reads
+/// its own files, and the workspace layer is read from those files, including
+/// the user's own.
+/// A conversation stream can be committed, so storing them would carry one
+/// user's settings to everyone who reads it.
+#[test]
+fn cfg_reset_workspace_records_no_load_time_only_fields() {
+    let conversation_id = make_id(3003);
+    let mut workspace = Workspace::in_memory("/tmp/test");
+    workspace.create_conversation_with_id(
+        conversation_id,
+        Conversation::default(),
+        Arc::new(config_with_model(ProviderId::Anthropic, "base-model")),
+    );
+    let handle = workspace.acquire_conversation(&conversation_id).unwrap();
+    let lock = workspace.test_lock(handle);
+
+    let mut workspace_partial = config_with_model(ProviderId::Openai, "ws-model").to_partial();
+    workspace_partial.config.unknown_fields.default = Some(UnknownFieldAction::Reject);
+    workspace_partial.inherit = Some(false);
+    let reset = ConfigResetEvents {
+        reset: ConfigReset::Workspace(Box::new(workspace_partial)),
+        post: Box::new(PartialAppConfig::default()),
+    };
+
+    lock.as_mut()
+        .update_events(|events| persist_config_reset(events, reset, DateTime::<Utc>::UNIX_EPOCH));
+
+    let deltas = serialized_config_deltas(&lock.events().clone());
+    let workspace_layer = &deltas[1];
+    for field in LOAD_TIME_ONLY {
+        assert_eq!(
+            workspace_layer.pointer(&format!("/delta/{field}")),
+            None,
+            "`{field}` recorded in the workspace layer: {workspace_layer}"
+        );
+    }
+    assert_eq!(
+        workspace_layer.pointer("/delta/assistant/model/id/name"),
+        Some(&Value::String("ws-model".to_owned()))
+    );
 }
 
 #[test]

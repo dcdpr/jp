@@ -57,7 +57,12 @@ const FLEX_STREAM_IDLE_TIMEOUT_SECS: u32 = 900;
 /// Layers carrying nothing are skipped by
 /// [`ConversationStream::add_config_reset`].
 ///
+/// The workspace partial is recorded without the fields a conversation never
+/// stores ([`LOAD_TIME_ONLY`]): it is read from the config files, the user's
+/// own among them, and a stream can be committed.
+///
 /// [RFD 038]: https://jp.computer/rfd/038
+/// [`LOAD_TIME_ONLY`]: jp_config::LOAD_TIME_ONLY
 pub(super) fn persist_config_reset(
     events: &mut ConversationStream,
     reset: ConfigResetEvents,
@@ -66,7 +71,7 @@ pub(super) fn persist_config_reset(
     let mut layers = Vec::with_capacity(2);
 
     if let ConfigReset::Workspace(delta) = reset.reset {
-        layers.push(ApplyDelta::new(timestamp, delta));
+        layers.push(ApplyDelta::new(timestamp, delta.without_load_time_only()));
     }
 
     layers.push(ApplyDelta::new(timestamp, reset.post));

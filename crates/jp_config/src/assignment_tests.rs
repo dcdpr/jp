@@ -61,6 +61,36 @@ fn assign_records_an_assignment_whose_own_key_is_unknown() {
     assert_eq!(partial, PartialAppConfig::empty());
 }
 
+/// A key no field accepts sets nothing, so it leaves an absent block absent:
+/// creating it would hand the build an empty block, and report what that block
+/// is missing instead of the typo.
+#[test]
+fn an_unknown_key_leaves_an_absent_block_absent() {
+    let mut partial = PartialAppConfig::empty();
+
+    let unknown =
+        assign_recording(&mut partial, "conversation.title.generate.model.nmae", "x").unwrap();
+
+    assert_eq!(unknown, ["conversation.title.generate.model.nmae"]);
+    assert_eq!(partial.conversation.title.generate.model, None);
+}
+
+/// A key a field does accept still creates the absent block holding it.
+#[test]
+fn a_known_key_creates_the_absent_block_holding_it() {
+    let mut partial = PartialAppConfig::empty();
+
+    let unknown = assign_recording(
+        &mut partial,
+        "conversation.title.generate.model.id",
+        "anthropic/claude",
+    )
+    .unwrap();
+
+    assert_eq!(unknown, Vec::<String>::new());
+    assert!(partial.conversation.title.generate.model.is_some());
+}
+
 /// The first segment no field accepts is the unknown key: what follows it names
 /// keys inside it, the way a table under an unknown key does in a file.
 #[test]
