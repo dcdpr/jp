@@ -42,8 +42,8 @@ struct Options<'a> {
     persist_session: bool,
     /// Whether Claude Code predicts the next user prompt after a turn.
     ///
-    /// The adapter enables this by default, triggering an extra model request
-    /// after each turn whose output JP never reads.
+    /// The adapter enables this by default and sends an extra model request
+    /// after each turn for a suggestion JP never reads.
     prompt_suggestions: bool,
     env: &'a BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -61,7 +61,7 @@ fn a_request_that_reads_less_than_the_previous_one_cached_raises_a_notice() {
     );
 }
 
-// A request that ends on a system message is read back one token short when
+// A request that ends with a system message is read back one token short when
 // the reply starts with text, as in a tool round that opens with "I'll look
 // that up".
 #[test]

@@ -195,9 +195,9 @@ async fn tool_call_reasoning(
 ) -> Result {
     let mut request = tool_call_base(provider).enable_reasoning();
     // No other recording on the subscription route streams reasoning text
-    // before a tool call, so a take without it must fail rather than be
+    // before a tool call, so a recording without it must fail rather than be
     // committed. At low effort, Haiku 5.5 skipped thinking on this prompt in
-    // two takes in a row.
+    // two consecutive runs.
     if provider == ProviderId::Anthropic && mode == ProviderTestMode::Subscription {
         request = request
             .reasoning(Some(PartialReasoningConfig::Custom(
@@ -206,7 +206,7 @@ async fn tool_call_reasoning(
                     exclude: Some(false),
                 },
             )))
-            .assert_chat(|responses| assert_reasons_before_calling(last_response(responses)));
+            .assert_chat(|responses| assert_reasoning_before_tool_call(last_response(responses)));
     }
     let requests = vec![
         request,
@@ -218,7 +218,7 @@ async fn tool_call_reasoning(
 
 /// Assert that `response` flushes non-empty reasoning before its first tool
 /// call.
-fn assert_reasons_before_calling(response: &[TestEvent]) {
+fn assert_reasoning_before_tool_call(response: &[TestEvent]) {
     let flushed = || {
         response.iter().filter_map(|event| match event {
             TestEvent::Flushed(event) => Some(&event.kind),

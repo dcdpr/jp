@@ -413,14 +413,14 @@ fn notes_query(tag: &str, requests: &[&str], answers: &[&str]) -> ChatQuery {
 /// The first turn is a single request, so with Claude Code 2.1.321 its last
 /// cache breakpoint sits on the `# Environment` system message sent after the
 /// first prompt.
-/// The test measures the cache read and not that shape: if a runtime update
-/// moves the message, the test still passes without covering a request that
-/// ends on a system message.
-/// W-00dxybe#context-switches describes how to check the shape.
+/// This test measures the cache read, not the request layout.
+/// If a runtime update moves `# Environment`, the test still passes without
+/// covering a request that ends with a system message.
+/// See W-00dxybe#context-switches for how to verify the request layout.
 ///
-/// Replayed, this test verifies that the recorded traffic still decodes and
-/// that each turn made one request; the cache comparison only runs in live
-/// `RECORD=1` mode.
+/// In replay mode, this test verifies that the recorded traffic still decodes
+/// and that each turn makes one request.
+/// The cache comparison runs only in live `RECORD=1` mode.
 #[tokio::test]
 async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     let recording = cassette::recording();
