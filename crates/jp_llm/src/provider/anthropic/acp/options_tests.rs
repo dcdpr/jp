@@ -51,9 +51,10 @@ fn a_new_session_is_titled_up_front() {
     assert_eq!(metadata["claudeCode"]["options"]["title"], json!("JP"));
 }
 
-/// The adapter turns prompt suggestions on for a client that omits the option.
+/// The adapter enables prompt suggestions unless the client sets the option to
+/// `false`.
 #[test]
-fn prompt_suggestions_are_turned_off() {
+fn prompt_suggestions_are_disabled() {
     let timestamp = datetime!(2026-09-30 12:00:00 Z);
     let mut events =
         ConversationStream::new(AppConfig::new_test().into()).with_created_at(timestamp);

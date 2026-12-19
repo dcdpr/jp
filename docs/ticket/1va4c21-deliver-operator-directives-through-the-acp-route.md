@@ -11,21 +11,21 @@
 - **Label**: type=task
 - **Parent**: T-1xt7t6v
 
-RFD 105 hands system prompt and tool changes to providers in position, and the
-Anthropic provider appends them to its requests, so earlier reasoning and the
-prompt cache survive them.
+RFD 105 passes system prompt and tool changes to providers at their position in
+the conversation, and the Anthropic provider appends them to its requests so
+earlier reasoning and the prompt cache remain valid.
 On the ACP subscription route Claude Code builds the request from the transcript
 JP writes, so a change only reaches the model as a record Claude Code renders.
-Until this ticket is done, that route keeps sending the current state.
+Until this ticket is complete, the ACP route sends the current state instead.
 
 JP launched Claude Code with `CLAUDE_CODE_MODEL_CAPABILITIES=-mid_conv_system`
 (T-1s7kt7k), which avoided a cache miss after a single-request first turn.
 It also turned off Claude Code's mid-conversation system messages, which
 directives on this route need.
-The variable is removed (T-1va4c21#9), because the miss no longer occurs
-(T-1va4c21#7).
+The variable has been removed (T-1va4c21#9) because the miss no longer
+reproduces (T-1va4c21#7).
 
-What is left is to write system text changes into the transcript as
+The remaining work is to write system text changes into the transcript as
 `prefix_delta` records (T-1va4c21#8).
 Tool changes have no carrier on this route (T-1va4c21#6).
 
@@ -86,9 +86,10 @@ A data point for the third checklist item, measured on 2026-12-18 against
 `claude-fable-5-2` with an API key and automatic caching.
 One run.
 
-A `role: system` message that ended a conversation's second request, right after
-a user text message, was read back from the cache by the third request: 14,421
-tokens read, against 14,407 in the same conversation without the system message.
+A `role: system` message at the end of the second request in a conversation,
+right after a user text message, was read back from the cache by the third
+request: 14,421 tokens read, against 14,407 in the same conversation without the
+system message.
 No cache miss occurred in that position.
 
 Not tested: a system message in a conversation's first request, which is the
@@ -101,8 +102,8 @@ and the request Claude Code builds.
 - **Date**: 2026-12-18T15:54:39Z
 - **Re**: #3
 
-The first-request position is measured too, on 2026-12-18 against
-`claude-fable-5-2` with an API key.
+Measured the first-request position on 2026-12-18 against `claude-fable-5-2`
+with an API key.
 One run.
 
 Four conversations of two requests.
@@ -171,8 +172,8 @@ Where the text lands depends on what the record follows:
 | The last reply, with the prompt sent by `session/prompt` | A text block ahead of the prompt, in its user message | A system message directly after the prompt, with the cache breakpoint |
 | A user record                                            | A text block ahead of that record's text              | The system message after that user message                            |
 
-A request extends the one before it when JP writes the record at the same place
-again, between the reply and the record of the next prompt.
+Each request extends the previous one when JP writes the record in the same
+position, between the reply and the next prompt record.
 The record entered these conversations with turn 2:
 
 | Model               | Switch  | Record                   | Turn 1 wrote | Turn 2 read, wrote | Turn 3 read, wrote |
@@ -246,18 +247,19 @@ With the switch set, Sonnet 5.5 wrote 8,513 and read 8,513, and Fable 5.2 wrote
 Turn 1's request ended with the prompt and Claude Code's `# Environment` system
 message, which carried the cache breakpoint.
 Turn 2 sent the same system message, followed by the reply.
-The second turn read the first in full, one token short at most, here and in the
-six other conversations run without the switch for T-1va4c21#5.
-The miss that T-1s7kt7k measured on 2026-11-26 (Sonnet 5.5 read 7,131 of 7,702)
-occurred in none of the ten.
+The second turn read the first turn back in full (at most one token short) in
+all four runs above and in the six other conversations run without the switch
+for T-1va4c21#5.
+None of the ten runs reproduced the miss measured in T-1s7kt7k on 2026-11-26
+(where Sonnet 5.5 read 7,131 of 7,702 tokens).
 
 A conversation that crosses the removal, on Fable 5.2 with thinking: turns 1 and
 2 ran with the switch, turns 3 and 4 without.
 Turn 3 returned no error.
 It read 0 tokens and wrote 8,687, and the API dropped the thinking of turns 1
 and 2 (`prefix_binding_mismatch`).
-Turn 4 read 8,687, kept turn 3's thinking, and dropped the same two blocks
-again.
+Turn 4 read 8,687 tokens, kept the thinking from turn 3, and dropped the same
+two earlier blocks again.
 
 -----
 
@@ -267,15 +269,15 @@ again.
 Decision (fourth checklist item): remove `-mid_conv_system`, in the change that
 makes this route write directive records.
 
-- **The miss it avoids no longer occurs.** Ten conversations without the switch
-  read their first turn back in full, on four models (T-1va4c21#7), and the API
-  measurements agree (T-1va4c21#3, T-1va4c21#4).
+- **The cache miss it worked around no longer reproduces.** Ten conversations
+  without the switch read their first turn back in full, on four models
+  (T-1va4c21#7), and the API measurements agree (T-1va4c21#3, T-1va4c21#4).
   Why T-1s7kt7k measured the miss in November is not known, so it can return.
   It would cost the first turn's messages once, in a conversation whose first
   turn makes one request.
-- **The switch decides the role a directive arrives in.** Without it a directive
-  is a `role: system` message, with it a `<system-reminder>` block in the user's
-  message (T-1va4c21#5).
+- **The switch controls the message role used for directives.** Without it, a
+  directive is sent as a `role: system` message; with it, as a
+  `<system-reminder>` block in the user message (T-1va4c21#5).
   Both are cached and both were followed.
   Anthropic gives a system message the operator's priority and reads text in a
   user message as the end user's ([mid-conversation system messages]), and the
@@ -286,8 +288,9 @@ makes this route write directive records.
   The removal also means recording 21 cassettes again, which hold the variable
   in the session options JP sent: six in `tests/fixtures/acp` and fifteen in
   `tests/fixtures/anthropic_subscription`.
-- **A conversation that crosses the removal keeps working**, at the cost of one
-  cache miss and the reasoning from before it (T-1va4c21#7).
+- **An existing conversation that crosses the removal continues working**, at
+  the cost of one cache miss and dropping earlier reasoning blocks
+  (T-1va4c21#7).
 
 What the route can carry (fifth checklist item):
 
@@ -368,8 +371,8 @@ only in what follows the system message.
 - **Only the kind of block after the system message matters.** Text leaves one
   token unread, whatever it starts with: 14 of 14, counting seven runs on
   2026-12-18 (T-1va4c21#5, T-1va4c21#7) and the recording above.
-  A tool call leaves none (one run), and neither does thinking (six of six on
-  2026-12-18, on Fable 5.2, Opus 5.5, and Sonnet 5.5).
+  A tool call leaves zero tokens unread (one run), as does a thinking block (six
+  of six on 2026-12-18 across Fable 5.2, Opus 5.5, and Sonnet 5.5).
 - **The token is not counted elsewhere.** The reply `INV-1042` and a prompt are
   written as 17 tokens here, and as 17 after a request that ends on a user
   message (2026-12-18, switch set: 8,513 read, 17 written).
@@ -386,17 +389,17 @@ A request that JP fails to reproduce leaves at least one content block unread.
 In a run on 2026-12-18 whose record changed the text of the `# Environment`
 message, the next turn read 8,159 of 8,474 tokens.
 
-## A cut connection is recovered from as before
+## Connection drops recover as before
 
 The three cut-off recordings passed their assertions.
-`turn_after_a_cut_off_reasoned_text` produced the outline it had.
-The other two differ in the model's wording and in one added message at the end,
-a `prompt_suggestion`.
+`turn_after_a_cut_off_reasoned_text` matched its previous outline.
+The other two differed in wording and included an extra `prompt_suggestion`
+message at the end.
 
 That message does not come from the switch.
-The adapter turns on Claude Code's `promptSuggestions` unless the client passes
-`false`, and Claude Code then predicts the user's next prompt with a model
-request after a turn's result.
+The adapter enables Claude Code's `promptSuggestions` unless the client passes
+`false`, which causes Claude Code to spend a model request after each turn
+predicting the next user prompt.
 It skips the prediction while the account's limit status is anything but
 `allowed`.
 The earlier recordings were made at `allowed_warning` (98% of the weekly limit),

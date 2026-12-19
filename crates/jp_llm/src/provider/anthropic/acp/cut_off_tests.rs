@@ -152,8 +152,8 @@ const TOOL_CALL: Scenario = Scenario {
 /// dropped while its text streams.
 const TEXT: Scenario = Scenario {
     fixture: "cut_off_text",
-    // Asked only for the integers, the model opened its answer with the result
-    // of `lookup` in two of four takes, which the replay test rejects.
+    // Without the explicit exclusion, the model often prefixed its answer with
+    // the `lookup` result, which the replay test rejects.
     prompt: "Call `lookup` with no arguments. Its result is not part of your answer: do not \
              repeat or mention it. Once it arrives, reply with only the integers from 1 to 100 \
              separated by single spaces, and start your reply with `1 2 3`.",
@@ -908,8 +908,8 @@ async fn turn_after_a_cut_off_response() {
          error; got them at {lookup:?}, {cut:?}, {error:?}: {turn:#?}"
     );
 
-    // The replay test returns early under `RECORD`, so a take it rejects has to
-    // fail here.
+    // The replay test returns early under `RECORD`, so validate the recording
+    // here before writing the snapshot.
     if cassette::recording() {
         assert_dispatches_both_tools_and_completes(&driven(&TOOL_CALL).await);
     }
@@ -979,8 +979,8 @@ async fn turn_after_a_cut_off_text_block() {
          {turn:#?}"
     );
 
-    // The replay test returns early under `RECORD`, so a take it rejects has to
-    // fail here.
+    // The replay test returns early under `RECORD`, so validate the recording
+    // here before writing the snapshot.
     if cassette::recording() {
         assert_keeps_the_text_of_both_attempts(driven(&TEXT).await);
     }
@@ -1049,8 +1049,8 @@ async fn turn_after_a_cut_off_reasoned_text() {
          {thinking:?}, {cut:?}, {resume:?}: {turn:#?}"
     );
 
-    // The replay test returns early under `RECORD`, so a take it rejects has to
-    // fail here.
+    // The replay test returns early under `RECORD`, so validate the recording
+    // here before writing the snapshot.
     if cassette::recording() {
         assert_keeps_the_text_of_both_attempts(driven(&REASONED_TEXT).await);
     }

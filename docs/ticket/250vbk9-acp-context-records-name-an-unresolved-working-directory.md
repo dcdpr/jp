@@ -29,9 +29,9 @@ conversation run from `agent_root()` on macOS, where `/tmp` is a symlink to
 
 JP rebuilds the transcript from the conversation on the next request, without
 that block.
-The prompt the block was added to then differs from what Claude Code sent.
-The turn after it should read the cache only up to that prompt, and the
-reasoning of the reply to that prompt should fail Anthropic's prefix check.
+The prompt that received the block then differs from what Claude Code sent.
+The following turn should read the cache only up to that prompt, and the
+reasoning in the reply should fail Anthropic's prefix check.
 Neither effect was measured: the conversation was too short to cache, and its
 replies held no thinking.
 
@@ -47,28 +47,28 @@ replies held no thinking.
 - **A workspace selected by path.** `jp -w <path>` joins the path to the launch
   directory and uses the result as written (`cmd/workspace/target.rs`,
   `Workspace::find_root`).
-  A path through a symlink, or one that holds `..`, then reaches
-  `QueryContext::root` unresolved.
+  A path containing a symlink or `..` then reaches `QueryContext::root`
+  unresolved.
   Read from the code, not run.
 
 A root found from the launch directory comes from `getcwd`, and a root from the
 registry is resolved when it is registered (`upsert_root`), so those two match
 what Claude Code reports.
-A session's active workspace is the root that was selected (`record_selection`),
-so it keeps the spelling of a `-w <path>` selection.
+The session's active workspace stores the selected root as given
+(`record_selection`), preserving the unresolved `-w <path>` spelling.
 
 ## Fix
 
-Resolve the path where it enters, so that every workspace root is canonical:
+Canonicalize the path at entry so every workspace root is canonical:
 
 - `jp -w <path>` canonicalizes the joined path before it looks for the workspace
   root.
-  The launch directory and the registry give canonical roots already, and a
-  session records the resolved root from then on.
+  The launch directory and registry already produce canonical roots, and
+  sessions will record the resolved root going forward.
   `same_dir` in `bootstrap.rs` exists to compare two spellings of one checkout.
 - `agent_root()` returns the canonical path of its directory.
 
-Resolving before `Workspace::find_root` changes two more things:
+Canonicalizing before `Workspace::find_root` has two side effects:
 
 - `find_root` walks up by removing the last component, so for `sub/..` it
   returns `sub/..` as the root, or goes on to look in `sub`.
@@ -79,8 +79,8 @@ Resolving before `Workspace::find_root` changes two more things:
 On Windows `canonicalize` returns a verbatim path (`\\?\C:\...`).
 The registry stores its roots that way already, so `-w <path>` and `-w <id>`
 then agree.
-Whether a verbatim path is what Claude Code reports there is not checked, and JP
-writes no context records on Windows yet (T-1trdd0j).
+Whether Claude Code reports verbatim paths on Windows is untested, and JP does
+not write context records on Windows yet (T-1trdd0j).
 
 ## Done when
 
