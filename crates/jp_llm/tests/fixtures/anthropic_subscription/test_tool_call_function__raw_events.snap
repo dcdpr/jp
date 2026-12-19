@@ -102,8 +102,8 @@ expression: v
         KeepAlive,
         KeepAlive,
         KeepAlive,
-        ResponseStart,
         KeepAlive,
+        ResponseStart,
         KeepAlive,
         KeepAlive,
         Part {
