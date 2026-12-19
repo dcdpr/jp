@@ -16,8 +16,156 @@ expression: v
         KeepAlive,
         ResponseStart,
         KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "I need",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                " to run the tool with what",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "ever arguments the user w",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "ants. The schema mak",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "es \"bar\" required",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                " and",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                " limits it",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                " to \"",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "foo\", so I'll set",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                " bar to \"foo\" and",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                " le",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "ave foo at its default of",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                " \"foo\".",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "\n\n",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        KeepAlive,
+        Part {
+            index: 0,
+            part: Reasoning(
+                "",
+            ),
+            metadata: {
+                "anthropic_thinking_signature": String("CAQSpwYKEAgkGAI4AUIIdGhpbmtpbmcSDPFFZ3QtkjmAfIQfLxoML2AxL4H06WtFSHMbIjAGAAdD0PCMFrBlmTHTkLhZ5gLx2K16NEuWeZKafU+/h13SO//5yiqzJOcS6CDUw1UqxAUuFymqSPSySsq1S7+czXvUrLrmhttZs04ep2g94ZOTPPEzJodzRQoN6QrvcyV0Tz5J4Z9MLpySx9rc0ViBSutqPLs7egCh47A3ju8Dv7Fw+hO9YSc/0TS5nHxK0hMy7bnCkriNINtM7T8vlRG4HQ09+L7Ix+3NjRzs7STTqubxzZjEMm0QfnzDmaoZb0XNBDC7jKEeBoQkVsZ6BX/ZVVa6yp0/CbJ5vM5uBgySfRBcARZS+iNbeXi9w+SXWfeei6gXIKbP+vIhfr6rqukYP2J+CUq+53rkqEM3nEmUNn6UE68fsDnLAuv1ugMudjKzI5Vl1LDgUPXP8FAGbe4QvYwVf+FzJmjSL53LbZ6Fy0xwNEp2fMjl/DFugTKzR88pyRNw7qWzcKuv8VCZ9g0cBJfAlOInCTTmpdHM39uU0qJ3o1Qc9K9/jQvdIeM3pMPBujUd+V6Q2GoLysCywEhZBZro5V+L36GCN69JIXeliV09eMyfgY+B6BnjWomZp6fO64TBCMpkmMSK5evhzZirt9PU8fmKUZDQBAS47lwTWMapRgWm1xnPwy+HRtAHQEQAUx6Q7VelsOTbZgVKb8nX4H2M/pydvGFO0xsM426SJy0S2NTPTdsChi98L+2sovxwkvNMCtvGr8dYUcF4R1dP1Z589YEG2lNeXW5D6A1aK8MhucIVVyv5vUX1A818jegG0fYt4UY58/v9/D4fbdTWibzdRZAkyxvmRX4q292zfJ9Qw3M7crzCuZ6vWWn8ABH3Xt6FNLjAq2Ps6oV5eF91Bgj1Co/xIH/pNOMsmMLBszR4tB8G5XsplIMN/mv/EYnz4JhjDV49cFTvo3UMuGrKcRxzMpYhC3XunJjz7VOHMXTFMNhg7JopXZqimKs9uNKG5d6XOaNmNxPlUE0pmre8FtVnmIQxzS7NyG4zEsqCvMP7Zz93NZwYAQ=="),
+            },
+        },
+        KeepAlive,
+        Flush {
+            index: 0,
+            metadata: {},
+        },
         ToolCallPending {
-            id: "toolu_01CHuQv6Q5aJiZgPysxdgmKh",
+            id: "toolu_01Uy9S486WwLPCusPA8Pvn8W",
             name: "run_me",
         },
         KeepAlive,
@@ -28,10 +176,10 @@ expression: v
         KeepAlive,
         KeepAlive,
         Part {
-            index: 1,
+            index: 2,
             part: ToolCall(
                 Start {
-                    id: "toolu_01CHuQv6Q5aJiZgPysxdgmKh",
+                    id: "toolu_01Uy9S486WwLPCusPA8Pvn8W",
                     name: "run_me",
                     decoding: None,
                 },
@@ -39,7 +187,7 @@ expression: v
             metadata: {},
         },
         Part {
-            index: 1,
+            index: 2,
             part: ToolCall(
                 ArgumentChunk(
                     "{\"bar\":\"foo\"}",
@@ -48,7 +196,7 @@ expression: v
             metadata: {},
         },
         Flush {
-            index: 1,
+            index: 2,
             metadata: {},
         },
         Finished(
@@ -69,23 +217,23 @@ expression: v
         KeepAlive,
         KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
-                "I ran the tool with",
+                "I ran the t",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
-                " `bar` set to `\"",
+                "ool with `bar=\"",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
                 "foo\"` and left",
             ),
@@ -93,24 +241,40 @@ expression: v
         },
         KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
-                " `foo` at its default.",
+                " `",
             ),
             metadata: {},
         },
         KeepAlive,
         Part {
-            index: 2,
+            index: 3,
             part: Message(
-                " It returned \"working!\".",
+                "foo` at its default value",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                ". It",
+            ),
+            metadata: {},
+        },
+        KeepAlive,
+        Part {
+            index: 3,
+            part: Message(
+                " returned \"working!\".",
             ),
             metadata: {},
         },
         KeepAlive,
         KeepAlive,
         Flush {
-            index: 2,
+            index: 3,
             metadata: {},
         },
         KeepAlive,

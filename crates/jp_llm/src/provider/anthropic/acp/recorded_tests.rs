@@ -55,6 +55,7 @@ use crate::{
         tests::test_support::{UsageCapture, context, only_connection, recording_login},
         transcript::PreparedRequest,
         transport::{self, Connection, NativeArtifact},
+        usage::UNREAD_BOUNDARY_TOKENS,
     },
     query::ChatQuery,
     tests::test_support::assert_no_private_paths,
@@ -364,15 +365,6 @@ const ASK_INVOICE: &str = "What is the active invoice ID? Answer with the ID onl
 const ASK_AGAIN: &str = "Repeat the ID.";
 const NOTES: &str = "The active invoice is INV-1042.";
 
-/// Maximum number of cached tokens the next turn may leave unread.
-///
-/// The API counts a request ending with a system message as one token longer
-/// than the same prefix followed by an assistant text block, so a turn whose
-/// reply starts with text reads back one token short (T-1va4c21#10).
-/// Any real transcript mismatch leaves everything from the first differing
-/// content block unread.
-const UNREAD_BOUNDARY_TOKENS: u64 = 1;
-
 /// Build a Sonnet 5.5 query that interleaves `requests` and `answers`, with
 /// `notes` attached to the request at index `attached`.
 fn notes_query(
@@ -425,12 +417,17 @@ fn notes_query(
 /// its first request must read everything the first turn's request cached: the
 /// attached notes, the reply Claude Code inserted after them, and the context
 /// records JP writes after the first prompt.
-/// The first turn is a single request, so its last cache breakpoint sits on the
-/// `# Environment` system message that Claude Code sends after the first
-/// prompt.
+/// The first turn is a single request, so with Claude Code 2.1.321 its last
+/// cache breakpoint sits on the `# Environment` system message sent after the
+/// first prompt.
+/// The test measures the cache read and not that shape: if a runtime update
+/// moves the message, the test still passes without covering a request that
+/// ends on a system message.
+/// W-00dxybe#context-switches describes how to check the shape.
 ///
-/// Replayed, this test verifies that the recorded traffic still decodes; the
-/// cache comparison only runs in live `RECORD=1` mode.
+/// Replayed, this test verifies that the recorded traffic still decodes and
+/// that each turn made one request; the cache comparison only runs in live
+/// `RECORD=1` mode.
 #[tokio::test]
 async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     let recording = cassette::recording();
@@ -473,6 +470,16 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     .unwrap();
     let connection = connect(&second, scripts.next());
     let (_, second_usage) = exchange(second, connection).await;
+
+    // A second request in a turn would add its reads and writes to the sums
+    // compared below.
+    for (turn, usage) in [(1, &first_usage), (2, &second_usage)] {
+        assert_eq!(
+            usage["requests"].as_object().map(serde_json::Map::len),
+            Some(1),
+            "turn {turn} should make one request: {usage}"
+        );
+    }
 
     if !recording {
         return;

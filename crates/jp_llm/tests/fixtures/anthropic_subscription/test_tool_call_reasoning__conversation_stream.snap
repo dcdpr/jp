@@ -29,7 +29,7 @@ expression: v
         },
         "parameters": {
           "reasoning": {
-            "effort": "low",
+            "effort": "high",
             "exclude": false
           },
           "stop_words": []
@@ -271,8 +271,16 @@ expression: v
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
+      "type": "chat_response",
+      "reasoning": "I need to run the tool with whatever arguments the user wants. The schema makes \"bar\" required and limits it to \"foo\", so I'll set bar to \"foo\" and leave foo at its default of \"foo\".\n\n",
+      "metadata": {
+        "anthropic_thinking_signature": "Q0FRU3B3WUtFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NEUEZGWjNRdGtqbUFmSVFmTHhvTUwyQXhMNEgwNld0RlNITWJJakFHQUFkRDBQQ01GckJsbVRIVGtMaFo1Z0x4MksxNk5FdVdlWkthZlUrL2gxM1NPLy81eWlxekpPY1M2Q0RVdzFVcXhBVXVGeW1xU1BTeVNzcTFTNytjelh2VXJMcm1odHRaczA0ZXAyZzk0Wk9UUFBFekpvZHpSUW9ONlFydmN5VjBUejVKNFo5TUxweVN4OXJjMFZpQlN1dHFQTHM3ZWdDaDQ3QTNqdThEdjdGdytoTzlZU2MvMFRTNW5IeEswaE15N2JuQ2tyaU5JTnRNN1Q4dmxSRzRIUTA5K0w3SXgrM05qUnpzN1NUVHF1Ynh6WmpFTW0wUWZuekRtYW9aYjBYTkJEQzdqS0VlQm9Ra1ZzWjZCWC9aVlZhNnlwMC9DYko1dk01dUJneVNmUkJjQVJaUytpTmJlWGk5dytTWFdmZWVpNmdYSUtiUCt2SWhmcjZycXVrWVAySitDVXErNTNya3FFTTNuRW1VTm42VUU2OGZzRG5MQXV2MXVnTXVkakt6STVWbDFMRGdVUFhQOEZBR2JlNFF2WXdWZitGekptalNMNTNMYlo2RnkweHdORXAyZk1qbC9ERnVnVEt6Ujg4cHlSTnc3cVd6Y0t1djhWQ1o5ZzBjQkpmQWxPSW5DVFRtcGRITTM5dVUwcUozbzFRYzlLOS9qUXZkSWVNM3BNUEJ1alVkK1Y2UTJHb0x5c0N5d0VoWkJacm81VitMMzZHQ042OUpJWGVsaVYwOWVNeWZnWStCNkJualdvbVpwNmZPNjRUQkNNcGttTVNLNWV2aHpaaXJ0OVBVOGZtS1VaRFFCQVM0N2x3VFdNYXBSZ1dtMXhuUHd5K0hSdEFIUUVRQVV4NlE3VmVsc09UYlpnVktiOG5YNEgyTS9weWR2R0ZPMHhzTTQyNlNKeTBTMk5UUFRkc0NoaTk4TCsyc292eHdrdk5NQ3R2R3I4ZFlVY0Y0UjFkUDFaNTg5WUVHMmxOZVhXNUQ2QTFhSzhNaHVjSVZWeXY1dlVYMUE4MThqZWdHMGZZdDRVWTU4L3Y5L0Q0ZmJkVFdpYnpkUlpBa3l4dm1SWDRxMjkyemZKOVF3M003Y3J6Q3VaNnZXV244QUJIM1h0NkZOTGpBcTJQczZvVjVlRjkxQmdqMUNvL3hJSC9wTk9Nc21NTEJzelI0dEI4RzVYc3BsSU1OL212L0VZbno0SmhqRFY0OWNGVHZvM1VNdUdyS2NSeHpNcFloQzNYdW5Kano3Vk9ITVhURk1OaGc3Sm9wWFpxaW1Lczl1TktHNWQ2WE9hTm1OeFBsVUUwcG1yZThGdFZubUlReHpTN055RzR6RXNxQ3ZNUDdaejkzTlp3WUFRPT0="
+      }
+    },
+    {
+      "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01CHuQv6Q5aJiZgPysxdgmKh",
+      "id": "toolu_01Uy9S486WwLPCusPA8Pvn8W",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -281,14 +289,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01CHuQv6Q5aJiZgPysxdgmKh",
+      "id": "toolu_01Uy9S486WwLPCusPA8Pvn8W",
       "content": "d29ya2luZyE=",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "I ran the tool with `bar` set to `\"foo\"` and left `foo` at its default. It returned \"working!\"."
+      "message": "I ran the tool with `bar=\"foo\"` and left `foo` at its default value. It returned \"working!\"."
     }
   ]
 }
