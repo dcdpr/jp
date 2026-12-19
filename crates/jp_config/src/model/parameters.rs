@@ -563,7 +563,7 @@ pub enum ReasoningEffort {
     /// Providers map this to their native "off" mechanism (e.g. OpenAI `none`).
     /// If a provider doesn't support fully disabling reasoning, it uses the
     /// lowest available effort level.
-    /// Set `reasoning = "off"` to turn reasoning off on every model that allows
+    /// Set `reasoning = "off"` to disable reasoning on every model that allows
     /// it.
     None,
 
@@ -599,7 +599,8 @@ pub enum ReasoningEffort {
     ///
     /// Also accepted as `minimal`, the name OpenAI and Google use for this
     /// level.
-    /// Models without this level use their nearest one, usually `low`.
+    /// Models without this level fall back to the nearest supported level,
+    /// usually `low`.
     #[serde(alias = "minimal")]
     Xlow,
 
