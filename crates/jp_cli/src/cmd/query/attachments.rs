@@ -69,9 +69,10 @@ struct Declaration {
 /// Their declarations are re-resolved as if attached explicitly, and the
 /// previous resources are replaced.
 ///
-/// A `file` declaration with an `exclude` parameter adds no resource of its
-/// own: it is applied to every other `file` declaration this function resolves,
-/// so a pattern declared beside it leaves the excluded files out.
+/// A `file` declaration with an `exclude` parameter produces no resources of
+/// its own.
+/// It is passed to every other `file` declaration resolved here so matching
+/// files are excluded.
 ///
 /// A `jp://` declaration whose conversation was archived or removed logs a
 /// warning and resolves to an empty list.
@@ -165,12 +166,11 @@ fn select_unresolved(
         .collect()
 }
 
-/// The `file` declarations among `declared` that exclude files rather than add
-/// them.
+/// Return the `file` exclude declarations in `declared`.
 ///
-/// The file handler applies an exclude only to the patterns added to the same
-/// handler, and each declaration is resolved with a handler of its own, so the
-/// excludes are collected here and passed to each `file` declaration.
+/// The file handler only applies excludes to patterns added to the same handler
+/// instance, and each declaration uses its own handler, so excludes are
+/// collected here and passed to each `file` declaration.
 fn file_excludes(declared: &[Url]) -> Vec<Url> {
     declared
         .iter()

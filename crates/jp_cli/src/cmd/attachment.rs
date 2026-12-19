@@ -277,18 +277,19 @@ pub(crate) async fn register_attachment(ctx: &Ctx, uri: Url) -> Result<Vec<Resou
     register_narrowed_attachment(ctx, uri, &[]).await
 }
 
-/// Resolve the attachment `uri` like [`register_attachment`], with the URLs in
-/// `narrowing` added to its handler first.
+/// Resolve `uri` into its resources, adding `narrowing` URLs to the handler
+/// first.
 ///
-/// `narrowing` holds URLs that add no resource of their own and change what
-/// `uri` resolves to, such as the exclude patterns of a `file` handler.
-/// It is ignored for a `jp://` URL.
+/// `narrowing` holds URLs that produce no resources of their own (such as
+/// `file` exclude patterns) and filter what `uri` resolves to.
+/// Ignored for `jp://` URLs.
 ///
 /// # Errors
 ///
-/// See [`register_attachment`].
-/// A URL in `narrowing` that the handler rejects is reported as
-/// [`Error::AttachmentFailed`] for that URL.
+/// Returns [`Error::AttachmentConversationMissing`] for a `jp://` URL whose
+/// conversation is not in the workspace, [`Error::NotFound`] when no handler is
+/// registered for the scheme, and [`Error::AttachmentFailed`] when the handler
+/// rejects or fails to resolve `uri` or any URL in `narrowing`.
 pub(crate) async fn register_narrowed_attachment(
     ctx: &Ctx,
     uri: Url,

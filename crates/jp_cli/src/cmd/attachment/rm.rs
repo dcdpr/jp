@@ -132,8 +132,8 @@ impl Rm {
     }
 }
 
-/// The URLs among `removed` whose declarations resources in `events` were
-/// resolved for.
+/// Subset of `removed` whose declarations already have recorded resources in
+/// `events`.
 ///
 /// Removing a declaration leaves those resources in the conversation.
 fn with_recorded_content<'a>(removed: &'a [Url], events: &ConversationStream) -> Vec<&'a Url> {

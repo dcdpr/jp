@@ -595,7 +595,7 @@ fn a_changed_attachment_leaves_the_messages_already_sent_unchanged() {
     ]);
 }
 
-/// An excluded file is left out of every pattern declared beside it, so it is
+/// An excluded file is omitted from every sibling file pattern, so it is
 /// neither sent nor stored in the conversation.
 #[test]
 fn an_excluded_file_is_neither_sent_nor_stored() {
