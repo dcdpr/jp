@@ -116,6 +116,17 @@ impl UsageLedger {
     }
 }
 
+/// Maximum number of cached tokens a request may leave unread without the
+/// prefix having changed.
+///
+/// The API counts a request ending with a system message as one token longer
+/// than the same prefix followed by an assistant text block, so the request
+/// after it reads back one token short when the reply starts with text
+/// (T-1va4c21#10).
+/// A changed prefix leaves everything from the first differing content block
+/// unread.
+pub(super) const UNREAD_BOUNDARY_TOKENS: u64 = 1;
+
 /// Shortest prompt cache TTL requested by Claude Code.
 ///
 /// If the gap between two requests reaches this duration, the earlier cache
@@ -129,7 +140,8 @@ const SHORTEST_CACHE_LIFETIME: Duration = Duration::from_mins(5);
 /// the connection opens, and compaction, edits, and forks happen between
 /// connections.
 /// So a request reading less than its predecessor cached means a changed
-/// prefix, unless the model changed or the entry may have expired.
+/// prefix, unless the model changed, the entry may have expired, or the
+/// difference is within [`UNREAD_BOUNDARY_TOKENS`].
 #[derive(Debug, Default)]
 pub(super) struct CacheContinuity {
     previous: Option<CachedRequest>,
@@ -165,7 +177,7 @@ impl CacheContinuity {
         let previous = self.previous.replace(current)?;
         let comparable = previous.model == model
             && at.saturating_duration_since(previous.at) < SHORTEST_CACHE_LIFETIME;
-        (comparable && read < previous.cached).then(|| {
+        (comparable && read + UNREAD_BOUNDARY_TOKENS < previous.cached).then(|| {
             format!(
                 "prompt cache not reused within the turn: read {read} cached tokens, the previous \
                  request cached {}; please report this to JP",

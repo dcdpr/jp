@@ -13,7 +13,7 @@ expression: v
                     },
                 ),
                 metadata: {
-                    "anthropic_thinking_signature": String("CAQSiwYKEAgUGAI4AUIIdGhpbmtpbmcSDOc69S4TP6TmGn8dqhoMVU6S/6IxqKBlTmKBIjDmnYEbkoi/xqc+ak0br1ad+XH9nRCHnY23BnJA/9zAyTEWgumRLFQZZB4RPQfnt4gqqAU9fWPPH8Eb0eLP7gZqTd9jPRUpA6/Cs+xqky3eKDuocGxgZHsn7JdzjFcMydw4pkv/MUlIFxeWDviZEolLt9A8FSJCB8NowAoVTguiNI1SIBdFBuL22Gfx3TbotXR0ZkFQV+gbEhyP8PO5UA9o35E9TRbHjvNISfL72qycLuRQxDRsnn1QK7n9bMv8Jm5Sh5qUBYMhwVpUBydJ2oE2FPhXdSR9EgBF4OdZS85AUKsKc/exF8z+iH/wE4nrUQR1T5UFAb3xPHmor0SILNKNZV9VrQzaR/jcMMgK5KZZ2SCh+Wdx4t+XVz7vgsDmNarRqbnCiCDoYvVr+ybGSNFnIDH0/eiE0ZgkC5+hHWNnbBawo6S5aFxw7bUQLsSVEBM0SkY54W7zlCrCSkI4Tq0LaxKFRIH6rF2mcepkI8F30a152AWfWtFeBcDC4+/sD6DbQkVGElYVpB1ZzdIEw/2dgdJvCJM8KgbcI84UQCCRhrUuTbb54nQUxqAWc/ETwnGda8T4p3AgIxoK9RAWJXA2x0IOWyAmJQyRHj0nOKx5n/6vk86ht7vRfinse8+HiLDbhcoratTcGZAZz/r9q2lQNcsQ39WMRy5Q7D4le9ZiE0mVvvK9UlUXZDOJrEDVpsA3GsEOpiHbB1S6gb3y1JqHKLXeVpFySYC4E2Hp/9odxmNFAYtNMpV1zNfF9DsaMNdirFImgYwNtH0y48PxtjvsPk4u/QicJeC44tvja8kd5DskgjRm36+zIwgCxyFhSwaNA4ZUW9Guy2JQpK5nhBLTS3Kik1FHIdpN1L2qC8b2VBpTT/k8R3UtQXwUHt6Uv1AwUo7DurgEDCqKcSDoj7ULyzJv4PbwvcAd6xwrdxuOJKD6A59yOTV4CrOYeusn6+ZuPNodbRp5SnJuOBgB"),
+                    "anthropic_thinking_signature": String("CAQS0QYKEAgkGAI4AUIIdGhpbmtpbmcSDC5nGOK9mWlZ65291xoMX+VuCkJKXKQAzvHGIjDFar6tyTKpSnADkipex6G/+FA0ffOYJuJOpJZbZCEyWBT8lnHO+khMJ4a4czxoEBQq7gXFk4pvNqxCjh1PILcLi+lLwce8giW4S05FfBX0MXDcKNtlLW0nYXIAt3bQeZv4gReYFORx+VagmhECS6xLYVTFkOuSG9rMn3zFIiP0gCmnnmnZhVr7wyYqUKQz/Fg1cCyW7i6A3qG0L2VamQUqVuMhiCor9BOdHnP7CiHUWFwxHwTFX2dEI0lTzYJt8lJstdWWROwv7LeQV0KSvqj/UixRK8cBaOBPmXkK/lIlgj/b49qlvNSU3N7nt2TiDZimCvAD1quNhcl6T00SRFztWvU6onN+8FQCRUd3cM1TD0Dgr9mVwHr9KPU+hD6Ku+cNSwcEekzjp1wpM6dI6x8lyWlcvUD9nSk1yUfvYXYdMPUsO/Tq96E3PVLG87F3TrcAf0kNMFHzg6Clz+78kqN43xoILrzV/GR4E5lt1FytcMYUX2qTAY0h9UwWy4hL+PxrbJW06YAcgrQWv6WZ4cFhppEpnIyJx4RbzWnG9G0lAObK7tHJz6IyfU1MyuL6YtCpMcR7IySTYPYT6Hr7e5oTlXHshLY+AOa2UBff8Navf18IaI8DxqAMxqAjoYRrkgxF09u2Lrs+QRu7J9QWhNr2RVyKkmeAIWz5oVH2lV5TsRUkE4mRb8BHUeFxen44sja7j4ZBo99uXcjvy49Pu5g2s2BBl2ZSyDFlTxOlSPpnz5WY8kgY564wS7EOXfTHUCA4vwm3qV+30cjQDfNZ/8tdHeYXD1PtWOhxGMwUiO1LfrDi+Pklqd3OHnKuJE6a3sL9fpN4C5+4U+yAuLovGqHINE/fifDWJnAhF11FkaO38bGoCqVWX1a+vmju3m9EtIKcSJYS+4u9xucxhBsOmQiNBHNPhzzA5HS/qWw0DepsVU2msyGUro0g81MDIGQArumWv9zk5zXv+K2ugGa4B+sr3fCQDvvTQ2ocn6xP5LKvRqmmxhgPjoN3dGhGONHpqbyo6O+hRCh5hj5L/LpyUrpLajUgwXsUgAmUmCVPk2ZpWaMYAQ=="),
                 },
             },
         ),
@@ -22,7 +22,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_01DzZxdXLLMFUpcCi71p1QUd",
+                        id: "toolu_01Q3TCnri5oY5DdnyDF5M86Q",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
@@ -39,8 +39,21 @@ expression: v
             ConversationEvent {
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
+                    Reasoning {
+                        reasoning: "",
+                    },
+                ),
+                metadata: {
+                    "anthropic_thinking_signature": String("CAQSjwcKEAgkGAI4AUIIdGhpbmtpbmcSDE3c8a08oNAeIEQctBoMPItpbiC0g2AThuS6IjBscuncOT/jRlxXtuAFh3/Xrh1eC4icdNPiHJWbQoaROqtk+B0yURto+F5Nap3AhoQqrAYj8j78LCGc4lkqx/IwGGOIEzeZP/tIbZFAFC4lWle4UdJvo6T7/mfJ3MP8hXZ4U24cyfaXCls4469jDtjuKt61SnJ+tO+H0bIevW1WYbtP6Oalt+ATbxiOUbqwwSH6SHh9NFL0+v4Mdvwp1HUgNtx3nkP+MPiDArteEeQpujYbeCmzSYyuoDZWFc+7YDLvn3o2++aO1dxbftCJavZzfJJDvl3dd6T6lVIcFBdB32DVkGmk1e1aKVVUxMWajmMq6vho7NZy/BHPExVulsLZv9J9iik/5JS2o3IMoYGi6giVtZBPFZe5sTSvgf+rISdoxS1J9oF/ZxGz9YoFlbInVKVvM4cRBkuROocKemR+gRe/hRNZhqmQpBVigEpzke1b5sYrUQrga6RkPxC0BSiRR2gug95HCcZDcTtow337faE4dTvd3p4513hpea6VDuMZU6JYSVqd5fgZXRdYUPvRf27ehiUKCDjIQBzzG1YidX0nANen7/EWmQFud7TYdNn7dukV2J3aTFb+3A/IweEcTswlfWRuLTLVbsD++ZqWJXO75MoVNjXUhxWqoSPXjGjfNIOSsXMRy2KXerWBW/rSyW4bwLjZhnWCgKh1aGnOURbiHe8t5IrHdfsm1QG9IoBVHG4PL0wAGv5ZtCPhwq/pgaxwOZBYsp9+y0UftMippzcUYT2t9O4K9Vc6DIxS3NvYuWwYtNiQWbI60uxtUSinmwhC7vC/arqa9B9C3l79jf0naRlnTOOski/HMiXrVBfGKgQIQNm6/a7K5Xorlz+78xLLzOO4Wd2JFXnNNeSJazXGER+CCsfHx/4CLJC8tnMjgbNStJ7OI15SRSg6GwsWfsh3aajr6UoNacSfEM95iUsI0h/T6s35ZmZO7DE9uo4CPFG5fjASNJDWu0crhQZe7I4Un/ul7kEAzDHK7CuwzUWlWmZf+zFUwV2TccUebscYLAQoLDaJtW1+CXktqeZes7IyOZyVUCdxct4fOPhuA0JWbwyIGBH70q/HxULMGTnwxvZB2dxHPiEMnBRAek5hCV/gx+P5R0wp/u5PB4BuhhQtG4yM8XnC4Zgo3yS1xBgB"),
+                },
+            },
+        ),
+        Flushed(
+            ConversationEvent {
+                timestamp: 2020-01-01 0:00:00.0 +00,
+                kind: ChatResponse(
                     Message {
-                        message: "I ran the tool with `bar` set to `\"foo\"`, the only allowed value, and left `foo` at its default. It failed with the error: \"the disk is full.\" Nothing ran, so I have no output to report.\n\nThe disk on this Mac is out of space. If you free some up, I can run the tool again. I haven't tried any other arguments, since the failure came from the environment and not from the input.",
+                        message: "The tool ran but failed. I called `run_me` with `bar` set to `\"foo\"` and left `foo` at its default. The server returned an error: `run_me` failed because the disk is full.\n\nNothing was produced, so there is no output to show. Once disk space is freed, I can run it again.",
                     },
                 ),
                 metadata: {},

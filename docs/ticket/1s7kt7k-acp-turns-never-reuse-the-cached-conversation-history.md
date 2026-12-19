@@ -240,8 +240,7 @@ Two findings from recording
   connections once: a single-request first turn with attachments, Sonnet 5.5,
   whose reply had a thinking block; the next turn read 7,713 of 7,713.
   In acp6 the same shape read 7,132 of 7,703.
-  Whether the thinking block is the difference (one of the four #2080 lists) is
-  not isolated.
+  Whether the thinking block is the difference is not isolated.
 
 -----
 
@@ -271,7 +270,7 @@ Three Claude Code switches tried against the single-request first-turn miss
 - `CLAUDE_CODE_SESSION_START_ANNOUNCEMENTS_BEFORE_PROMPT=1`: moves `#
   Environment` before the prompt, but puts the date in its own system message at
   the end, where the breakpoint lands.
-  Still the #2080 shape.
+  The request still ends on a system message.
   Rejected.
 - `CLAUDE_CODE_MODEL_CAPABILITIES=-mid_conv_system` (undocumented; `ww()` reads
   it under the capability `mid_conv_system`): the environment, model and date
@@ -284,3 +283,32 @@ Three Claude Code switches tried against the single-request first-turn miss
 
 Turning the capability off also turns off mid-conversation tool changes (`Pde`
 requires it), which JP does not use: a JP ACP connection's tool set is fixed.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-18T21:31:56Z
+
+The `-mid_conv_system` switch from the 2026-11-30 comment has been removed
+(T-1va4c21).
+
+The cache miss it worked around has not reproduced since.
+On 2026-12-18 and 2026-12-19, every run without the switch read a single-request
+first turn back from the cache on the next turn:
+
+- ten conversations on Sonnet 5.5, Fable 5.2, Opus 5.5, and Haiku 5.5
+  (T-1va4c21#7)
+- eight probe requests on Sonnet 5.5 (T-1va4c21#10)
+- two recordings of `a_follow_up_turn_reads_the_previous_turn_from_cache`
+- the API-key requests of T-1va4c21#3 and T-1va4c21#4
+
+A turn whose reply starts with text reads one token less than was written
+(T-1va4c21#10).
+Why the runs of 2026-11-26 to 2026-11-28 missed is not known.
+
+The report cited in the 2026-11-28 comment is unverified, and none of these runs
+show what it describes.
+JP does not rely on it.
+The workaround is removed, and the recorded test verifies cache reuse directly.
+Its first turn makes one request ending with Claude Code's `# Environment`
+system message, so recording fails if the miss returns.
