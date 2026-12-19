@@ -3,19 +3,27 @@
 use std::{
     collections::HashMap,
     ffi::OsStr,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
 use camino::Utf8Path;
 use glob::{Pattern, glob};
 use relative_path::RelativePath;
-use schematic::{ConfigLoader, PartialConfig as _};
+use schematic::{
+    ConfigError, ConfigLoader, JsonFormat, PartialConfig as _, Source as FileSource, SourceFormat,
+    TomlFormat, YamlFormat, helpers::strip_bom,
+};
+use serde_json::Value;
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
-    AppConfig, BoxedError, PartialAppConfig, error::Error, fs::CONFIG_FILE_EXTENSIONS,
-    loader::PartialLoaderConfig, types::extending_path::ExtendingRelativePath,
+    AppConfig, BoxedError, PartialAppConfig,
+    error::Error,
+    fs::CONFIG_FILE_EXTENSIONS,
+    loader::PartialLoaderConfig,
+    types::extending_path::ExtendingRelativePath,
+    unknown::{Source, UnknownField, unknown_fields},
 };
 
 /// Maximum `extends` recursion depth.
@@ -107,13 +115,19 @@ pub fn load_partials_with_inheritance(
 
 /// Load environment variables into a partial configuration.
 ///
+/// A variable naming a key no field accepts is skipped and appended to
+/// `unknown`.
+///
 /// # Errors
 ///
 /// Returns an error if merging the partials fails, which returns a
 /// [`schematic::MergeError`].
-pub fn load_envs(mut base: PartialAppConfig) -> Result<PartialAppConfig, BoxedError> {
+pub fn load_envs(
+    mut base: PartialAppConfig,
+    unknown: &mut Vec<UnknownField>,
+) -> Result<PartialAppConfig, BoxedError> {
     trace!("Loading environment variable configuration.");
-    let envs = PartialAppConfig::from_envs()?;
+    let envs = PartialAppConfig::from_envs(unknown)?;
     base.merge(&(), envs)?;
 
     Ok(base)
@@ -453,11 +467,21 @@ fn config_segment(relative: &Path) -> Option<String> {
 /// This loads either the file directly, or tries the same name with each
 /// supported extension appended, then substituted.
 ///
+/// Unrecognized keys are ignored and appended to `unknown` with their source
+/// file, whether from `path` or an extended file.
+/// Callers pass those keys to [`unknown::check`] to apply
+/// `config.unknown_fields`.
+///
 /// # Errors
 ///
 /// See [`resolve_extends_graph`].
-pub fn load_partial_at_path<P: Into<PathBuf>>(path: P) -> Result<Option<PartialAppConfig>, Error> {
-    load_partial_at_path_with_max_depth(path, MAX_EXTENDS_DEPTH)
+///
+/// [`unknown::check`]: crate::unknown::check
+pub fn load_partial_at_path<P: Into<PathBuf>>(
+    path: P,
+    unknown: &mut Vec<UnknownField>,
+) -> Result<Option<PartialAppConfig>, Error> {
+    load_partial_at_path_with_max_depth(path, MAX_EXTENDS_DEPTH, unknown)
 }
 
 /// Testable variant of [`load_partial_at_path`] that takes the `extends` depth
@@ -469,26 +493,77 @@ pub fn load_partial_at_path<P: Into<PathBuf>>(path: P) -> Result<Option<PartialA
 fn load_partial_at_path_with_max_depth<P: Into<PathBuf>>(
     path: P,
     max_depth: u8,
+    unknown: &mut Vec<UnknownField>,
 ) -> Result<Option<PartialAppConfig>, Error> {
     let mut stack = ExtendsStack::new(max_depth);
     let mut entries = Vec::new();
 
-    match resolve_extends_graph(path, false, &mut stack, &mut entries) {
+    match resolve_extends_graph(path, &mut stack, &mut entries) {
         Ok(()) => {}
         Err(Error::Schematic(schematic::ConfigError::MissingFile(_))) => return Ok(None),
         Err(error) => return Err(error),
     }
 
+    // Each file is parsed from the contents the walk read, so the `extends` it
+    // followed, the unknown keys reported, and the values loaded all come from
+    // the same revision of the file, even when it is saved during the load.
     let mut loader = ConfigLoader::<AppConfig>::new();
     for entry in dedup_keep_last(entries) {
-        if entry.optional {
-            loader.file_optional(&entry.path)?;
-        } else {
-            loader.file(&entry.path)?;
-        }
+        unknown.extend(unknown_fields_in(&entry.path, &entry.content)?);
+        loader.code(entry.content, entry.path)?;
     }
 
     loader.load_partial(&()).map(Some).map_err(Into::into)
+}
+
+/// Return unknown keys found in `content` (the config file at `path`).
+///
+/// Returns an empty list for formats the loader does not parse.
+fn unknown_fields_in(path: &Path, content: &str) -> Result<Vec<UnknownField>, Error> {
+    let Some(value) = parse_untyped(path, content)? else {
+        return Ok(vec![]);
+    };
+
+    Ok(unknown_fields(&value, &Source::File(path.to_path_buf())))
+}
+
+/// Parse `content` (the config file at `path`) into an untyped JSON value using
+/// the format indicated by its extension.
+///
+/// Typed deserialization ignores unknown keys, so detecting them requires the
+/// raw parsed value.
+fn parse_untyped(path: &Path, content: &str) -> Result<Option<Value>, Error> {
+    let source = FileSource::file(path, true)?;
+
+    let (json, toml, yaml) = (
+        JsonFormat::default(),
+        TomlFormat::default(),
+        YamlFormat::default(),
+    );
+    let formats: &[&dyn SourceFormat<Value>] = &[&json, &toml, &yaml];
+    let Some(format) = formats.iter().find(|f| f.should_parse(&source)) else {
+        return Ok(None);
+    };
+
+    Ok(Some(format.parse(&source, strip_bom(content), None)?))
+}
+
+/// Read the config file at `path`.
+///
+/// A file that went missing since it was found is a
+/// [`ConfigError::MissingFile`], as one that was never there is.
+fn read_config(path: &Path) -> Result<String, Error> {
+    fs::read_to_string(path).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            return ConfigError::MissingFile(path.to_path_buf()).into();
+        }
+
+        ConfigError::ReadFileFailed {
+            path: path.to_path_buf(),
+            error: Box::new(error),
+        }
+        .into()
+    })
 }
 
 /// Read the `[loader]` section from the config file at `path`, without
@@ -518,19 +593,23 @@ pub fn load_loader_directives<P: AsRef<Path>>(path: P) -> Result<PartialLoaderCo
 /// All found configs are merged together, with deeper (more specific) paths
 /// taking precedence over shallower ones.
 ///
+/// Keys no field accepts are appended to `unknown`, as [`load_partial_at_path`]
+/// does for a single file.
+///
 /// # Errors
 ///
 /// Can error if file parsing fails, or if partial validation fails.
 pub fn load_partial_at_path_recursive<P: Into<PathBuf>>(
     path: P,
     root: Option<&Utf8Path>,
+    unknown: &mut Vec<UnknownField>,
 ) -> Result<Option<PartialAppConfig>, Error> {
     let path: PathBuf = path.into();
 
     // Extract the file name component (e.g. `config.toml`) that we'll look
     // for at every ancestor directory.
     let Some(file_name) = path.file_name().map(OsStr::to_os_string) else {
-        return load_partial_at_path(&path).map(|p| p.filter(|_| path.is_file()));
+        return load_partial_at_path(&path, unknown).map(|p| p.filter(|_| path.is_file()));
     };
 
     // Collect candidate paths from deepest to shallowest.
@@ -562,7 +641,7 @@ pub fn load_partial_at_path_recursive<P: Into<PathBuf>>(
     let mut result: Option<PartialAppConfig> = None;
 
     for candidate in candidates.into_iter().rev() {
-        let partial = load_partial_at_path(&candidate)?;
+        let partial = load_partial_at_path(&candidate, unknown)?;
 
         result = match (result, partial) {
             (Some(mut base), Some(specific)) => {
@@ -635,11 +714,8 @@ struct ExtendsEntry {
     /// than one `extends` branch.
     canonical: PathBuf,
 
-    /// Whether the loader tolerates the file going missing.
-    ///
-    /// True for every file reached through `extends`, false for the file the
-    /// walk started from.
-    optional: bool,
+    /// The file's contents, read once when the walk reached it.
+    content: String,
 }
 
 /// Walk the `extends` graph rooted at `path`, collecting every file to load in
@@ -660,7 +736,6 @@ struct ExtendsEntry {
 /// Parse failures in any visited file propagate.
 fn resolve_extends_graph<P: Into<PathBuf>>(
     path: P,
-    optional: bool,
     stack: &mut ExtendsStack,
     entries: &mut Vec<ExtendsEntry>,
 ) -> Result<(), Error> {
@@ -681,24 +756,26 @@ fn resolve_extends_graph<P: Into<PathBuf>>(
     // `ExtendsStack` protects against cycles slipping through in that case.
     let canonical = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
     stack.try_push(canonical.clone())?;
-    let result = resolve_extends_of(&path, canonical, optional, stack, entries);
+    let result = resolve_extends_of(&path, canonical, stack, entries);
     stack.pop();
     result
 }
 
 /// Resolve the `extends` declarations of the file at `path`, then record the
 /// file itself between its `before` and `after` extensions.
+///
+/// The file is read once here, and the entry carries what was read.
 fn resolve_extends_of(
     path: &Path,
     canonical: PathBuf,
-    optional: bool,
     stack: &mut ExtendsStack,
     entries: &mut Vec<ExtendsEntry>,
 ) -> Result<(), Error> {
     let root = path.parent().map(Path::to_path_buf);
+    let content = read_config(path)?;
 
     let (before, after): (Vec<_>, Vec<_>) = ConfigLoader::<AppConfig>::new()
-        .file(path)?
+        .code(content.as_str(), path)?
         .load_partial(&())?
         .extends
         .into_iter()
@@ -710,7 +787,7 @@ fn resolve_extends_of(
     entries.push(ExtendsEntry {
         path: path.to_path_buf(),
         canonical,
-        optional,
+        content,
     });
 
     resolve_extended_paths(after, root.as_deref(), stack, entries)?;
@@ -750,7 +827,14 @@ fn resolve_extended_paths(
         }
 
         for path in glob_files(path_str)? {
-            resolve_extends_graph(&path, true, stack, entries)?;
+            // An extended file deleted between finding it and reading it is
+            // skipped, as one that was never there is.
+            match resolve_extends_graph(&path, stack, entries) {
+                Err(Error::Schematic(ConfigError::MissingFile(_))) => {
+                    warn!(path = %path.display(), "Unable to extend with non-existing file");
+                }
+                result => result?,
+            }
         }
     }
 

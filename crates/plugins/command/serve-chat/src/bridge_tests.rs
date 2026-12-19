@@ -1721,14 +1721,15 @@ async fn a_shutdown_stops_the_running_turn_and_waits_for_it() {
 #[test]
 fn the_planner_persona_enables_only_its_own_tools_over_a_permissive_base() {
     let root = Utf8PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../../..");
-    let mut base = load_partial_at_path(root.join(".jp/config.toml").as_std_path())
+    let mut base = load_partial_at_path(root.join(".jp/config.toml").as_std_path(), &mut vec![])
         .unwrap()
         .unwrap();
     for key in [
         "conversation.tools.fs_modify_file.enable=true",
         "conversation.tools.bash.enable=true",
     ] {
-        base.assign(key.parse::<KvAssignment>().unwrap()).unwrap();
+        base.assign_strict(key.parse::<KvAssignment>().unwrap())
+            .unwrap();
     }
 
     let tools = tool_names(
@@ -1742,15 +1743,20 @@ fn the_planner_persona_enables_only_its_own_tools_over_a_permissive_base() {
         for entry in cfg {
             if entry.starts_with('{') {
                 let value = serde_json::from_str(&entry).unwrap();
-                partial.assign(KvAssignment::root_json(value)).unwrap();
+                partial
+                    .assign_strict(KvAssignment::root_json(value))
+                    .unwrap();
             } else if entry.contains('=') {
                 partial
-                    .assign(entry.parse::<KvAssignment>().unwrap())
+                    .assign_strict(entry.parse::<KvAssignment>().unwrap())
                     .unwrap();
             } else {
-                let file = load_partial_at_path(root.join(".jp/config").join(&entry).as_std_path())
-                    .unwrap()
-                    .unwrap();
+                let file = load_partial_at_path(
+                    root.join(".jp/config").join(&entry).as_std_path(),
+                    &mut vec![],
+                )
+                .unwrap()
+                .unwrap();
                 partial.merge(&(), file).unwrap();
             }
         }

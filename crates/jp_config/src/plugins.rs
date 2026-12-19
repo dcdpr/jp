@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     FillDefaults,
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key, moved_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key, moved_key},
     delta::{PartialConfigDelta, path},
     partial::ToPartial,
     plugins::command::{CommandPluginsConfig, PartialCommandPluginsConfig},
@@ -49,14 +49,14 @@ impl PluginsConfig {
 }
 
 impl AssignKeyValue for PartialPluginsConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "shutdown_timeout_secs" => {
                 return moved_key(&kv, "plugins.command.*.shutdown_timeout_secs");
             }
-            _ if kv.p("command") => self.command.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("command") => self.command.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

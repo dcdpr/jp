@@ -1,6 +1,51 @@
 use serde_json::{Value, json};
 
 use super::*;
+use crate::assignment::KvAssignment;
+
+/// Half an id replaces an alias, as a table written over it in a later file
+/// does, so the other half can come from the next `--cfg`.
+#[test]
+fn an_id_assigned_half_at_a_time_replaces_an_alias() {
+    let mut p = PartialModelIdOrAliasConfig::Alias("fast".to_owned());
+
+    p.assign_strict(KvAssignment::try_from_cli("provider", "openai").unwrap())
+        .unwrap();
+    p.assign_strict(KvAssignment::try_from_cli("name", "gpt-5").unwrap())
+        .unwrap();
+
+    assert_eq!(
+        p,
+        PartialModelIdOrAliasConfig::Id(PartialModelIdConfig {
+            provider: Some(ProviderId::Openai),
+            name: Some("gpt-5".parse().unwrap()),
+        })
+    );
+}
+
+/// Half an id that nothing completes fails when the configuration is built, as
+/// the same half written in a file does, naming the half that was set and the
+/// one to add.
+#[test]
+fn half_an_id_fails_when_the_configuration_is_built() {
+    let mut partial = crate::PartialAppConfig::new_test();
+    for (key, value) in [
+        ("assistant.model.id", "fast"),
+        ("assistant.model.id.provider", "openai"),
+    ] {
+        partial
+            .assign_strict(KvAssignment::try_from_cli(key, value).unwrap())
+            .unwrap();
+    }
+
+    let error = crate::util::build(partial).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "assistant.model.id.provider: cannot set `provider` without `name`, use `{ provider, name \
+         }`"
+    );
+}
 
 /// A model id reads the same whether it is written as a string or a table.
 ///

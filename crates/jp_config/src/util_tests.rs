@@ -23,6 +23,15 @@ fn write_config(path: &Utf8Path, content: &str) {
     fs::write(path, content).unwrap();
 }
 
+/// The unknown key at the dot-delimited `path`, written in `source`.
+fn unknown_field(path: &str, source: Source) -> UnknownField {
+    UnknownField {
+        path: path.split('.').map(str::to_owned).collect(),
+        unsplit_tail: false,
+        source,
+    }
+}
+
 #[test]
 fn test_load_partials_with_inheritance() {
     struct TestCase {
@@ -89,7 +98,7 @@ fn test_load_partials_with_inheritance() {
 fn test_load_envs() {
     let _env = EnvVarGuard::set("JP_CFG_PROVIDERS_LLM_OPENROUTER_API_KEY_ENV", "ENV1");
 
-    let partial = load_envs(PartialAppConfig::empty()).unwrap();
+    let partial = load_envs(PartialAppConfig::empty(), &mut vec![]).unwrap();
     assert_eq!(
         partial.providers.llm.openrouter.api_key_env,
         Some("ENV1".into())
@@ -104,7 +113,7 @@ fn test_load_envs_overrides_file_config() {
     let mut file_config = PartialAppConfig::empty();
     file_config.providers.llm.openrouter.api_key_env = Some("FROM_FILE".into());
 
-    let merged = load_envs(file_config).unwrap();
+    let merged = load_envs(file_config, &mut vec![]).unwrap();
     assert_eq!(
         merged.providers.llm.openrouter.api_key_env,
         Some("FROM_ENV".into()),
@@ -132,7 +141,7 @@ fn test_build() {
 
 #[test]
 fn test_build_without_required_fields() {
-    use schematic::ConfigError::MissingRequired;
+    use schematic::ConfigError::MissingSibling;
 
     let mut partial = PartialAppConfig::default_values(&()).unwrap().unwrap();
 
@@ -142,14 +151,21 @@ fn test_build_without_required_fields() {
     assert_eq!(config.conversation.tools.defaults.run, RunMode::Ask);
     assert_eq!(config.assistant.model.id.resolved(), Err(MissingModelError));
 
-    // Half a model id is still an error.
+    // Half a model id is still an error, naming the half to add.
     partial.assistant.model.id = PartialModelIdConfig {
         provider: Some(ProviderId::Openrouter),
         name: None,
     }
     .into();
     let error = build(partial).unwrap_err();
-    assert_matches!(error, Error::Schematic(MissingRequired { fields }) if fields == vec!["assistant", "model", "id", "name"]);
+    assert_matches!(
+        error,
+        Error::Schematic(MissingSibling { fields, message })
+            if fields == vec!["assistant", "model", "id", "name"]
+                && message
+                    == "assistant.model.id.provider: cannot set `provider` without `name`, use \
+                        `{ provider, name }`"
+    );
 }
 
 #[test]
@@ -269,7 +285,7 @@ fn test_load_partial_at_path() {
         let root = tmp.path();
         write_config(&root.join(case.file), case.data);
 
-        let partial = load_partial_at_path(root.join(case.arg));
+        let partial = load_partial_at_path(root.join(case.arg), &mut vec![]);
         if let Err(err) = &case.want {
             assert!(partial.is_err(), "failed case: {name}");
             let actual = partial.unwrap_err().to_string();
@@ -590,7 +606,8 @@ fn test_load_partial_at_path_recursive() {
         }
         let root_arg = case.root.map(|r| root.join(r));
 
-        let got = load_partial_at_path_recursive(root.join(case.path), root_arg.as_deref());
+        let got =
+            load_partial_at_path_recursive(root.join(case.path), root_arg.as_deref(), &mut vec![]);
 
         match (got, case.want) {
             (Err(got), Err(want)) => assert_eq!(got.to_string(), want.to_owned()),
@@ -747,7 +764,7 @@ fn test_load_partial_at_path_extends_brace_alternatives_in_written_order() {
     write_config(&root.join("copy.toml"), "assistant.name = \"copy\"");
     write_config(&root.join("config.toml"), "extends = [\"{run,copy}.toml\"]");
 
-    let partial = load_partial_at_path(root.join("config.toml"))
+    let partial = load_partial_at_path(root.join("config.toml"), &mut vec![])
         .unwrap()
         .unwrap();
 
@@ -877,7 +894,7 @@ fn test_load_partial_at_path_yaml_merge_key() {
     let root = tmp.path();
     write_config(&root.join("config.yaml"), yaml);
 
-    let partial = load_partial_at_path(root.join("config.yaml"))
+    let partial = load_partial_at_path(root.join("config.yaml"), &mut vec![])
         .unwrap()
         .unwrap();
     let json = serde_json::to_value(&partial).unwrap();
@@ -905,14 +922,14 @@ fn test_load_partial_at_path_empty_yaml() {
     let root = tmp.path();
     write_config(&root.join("config.yaml"), "");
 
-    let partial = load_partial_at_path(root.join("config.yaml"))
+    let partial = load_partial_at_path(root.join("config.yaml"), &mut vec![])
         .unwrap()
         .unwrap();
 
     assert_eq!(partial, PartialAppConfig::empty());
 }
 
-/// A type error in a YAML file names the offending key.
+/// A type error in a YAML file names the file and the offending key.
 #[test]
 fn test_load_partial_at_path_yaml_type_error() {
     let tmp = tempdir().unwrap();
@@ -929,11 +946,12 @@ fn test_load_partial_at_path_yaml_type_error() {
         ),
     );
 
-    let error = load_partial_at_path(root.join("config.yaml")).unwrap_err();
-    let Error::Schematic(schematic::ConfigError::Parser { error, .. }) = error else {
+    let error = load_partial_at_path(root.join("config.yaml"), &mut vec![]).unwrap_err();
+    let Error::Schematic(schematic::ConfigError::Parser { location, error }) = error else {
         panic!("expected a parser error, got {error:?}");
     };
 
+    assert_eq!(location, root.join("config.yaml").as_str());
     assert_eq!(error.message, "expected string scalar at line 4, column 17");
     assert_eq!(error.path, "providers.llm.google.base_url");
 }
@@ -951,7 +969,7 @@ fn test_load_partial_at_path_self_extending_cycle() {
         ),
     );
 
-    let err = load_partial_at_path(root.join("config.toml")).unwrap_err();
+    let err = load_partial_at_path(root.join("config.toml"), &mut vec![]).unwrap_err();
     assert_matches!(err, Error::ExtendsCycle { chain } if chain.len() == 2);
 }
 
@@ -976,7 +994,7 @@ fn test_load_partial_at_path_two_node_cycle() {
         ),
     );
 
-    let err = load_partial_at_path(root.join("a.toml")).unwrap_err();
+    let err = load_partial_at_path(root.join("a.toml"), &mut vec![]).unwrap_err();
     assert_matches!(err, Error::ExtendsCycle { chain } if chain.len() == 3);
 }
 
@@ -1012,14 +1030,14 @@ fn test_load_partial_at_path_depth_cap() {
     );
     write_config(&root.join("d.toml"), "");
 
-    let err = load_partial_at_path_with_max_depth(root.join("a.toml"), 3).unwrap_err();
+    let err = load_partial_at_path_with_max_depth(root.join("a.toml"), 3, &mut vec![]).unwrap_err();
     assert_matches!(
         err,
         Error::ExtendsDepthExceeded { limit: 3, chain } if chain.len() == 4
     );
 
     // With the cap raised to 4, the same chain loads cleanly.
-    load_partial_at_path_with_max_depth(root.join("a.toml"), 4).unwrap();
+    load_partial_at_path_with_max_depth(root.join("a.toml"), 4, &mut vec![]).unwrap();
 }
 
 #[test]
@@ -1057,7 +1075,9 @@ fn test_load_partial_at_path_diamond_is_not_a_cycle() {
     );
     write_config(&root.join("d.toml"), "assistant.system_prompt = \"d\"");
 
-    let partial = load_partial_at_path(root.join("a.toml")).unwrap().unwrap();
+    let partial = load_partial_at_path(root.join("a.toml"), &mut vec![])
+        .unwrap()
+        .unwrap();
     assert_eq!(partial.assistant.system_prompt.as_deref(), Some("d"));
 }
 
@@ -1112,7 +1132,7 @@ fn test_load_loader_directives_ignores_extends() {
 
     // The full load, by contrast, merges the fragment's section into the
     // resolved partial; the pipeline strips it after reading directives.
-    let partial = load_partial_at_path(root.join("entry.toml"))
+    let partial = load_partial_at_path(root.join("entry.toml"), &mut vec![])
         .unwrap()
         .unwrap();
     assert_eq!(partial.loader.reset, Some(crate::loader::LoaderReset::None));
@@ -1143,7 +1163,9 @@ fn test_load_partial_at_path_diamond_applies_shared_file_once() {
         ),
     );
 
-    let partial = load_partial_at_path(root.join("a.toml")).unwrap().unwrap();
+    let partial = load_partial_at_path(root.join("a.toml"), &mut vec![])
+        .unwrap()
+        .unwrap();
     assert_eq!(partial.assistant.system_prompt.as_deref(), Some("d"));
 }
 
@@ -1180,7 +1202,7 @@ fn an_extends_tree_keeps_its_replacing_arguments_when_layered() {
         ),
     );
 
-    let tree = load_partial_at_path(root.join("verbose.toml"))
+    let tree = load_partial_at_path(root.join("verbose.toml"), &mut vec![])
         .unwrap()
         .unwrap();
     let mut workspace: PartialAppConfig = toml::from_str(indoc::indoc!(
@@ -1229,7 +1251,9 @@ fn test_load_partial_at_path_diamond_keeps_shared_file_last() {
     write_config(&root.join("c.toml"), r#"extends = ["d.toml"]"#);
     write_config(&root.join("d.toml"), r#"assistant.name = "d""#);
 
-    let partial = load_partial_at_path(root.join("a.toml")).unwrap().unwrap();
+    let partial = load_partial_at_path(root.join("a.toml"), &mut vec![])
+        .unwrap()
+        .unwrap();
     assert_eq!(partial.assistant.name.as_deref(), Some("d"));
 }
 
@@ -1255,7 +1279,9 @@ fn test_load_partial_at_path_repeat_visit_keeps_last_position() {
     );
     write_config(&root.join("d.toml"), r#"assistant.name = "d""#);
 
-    let partial = load_partial_at_path(root.join("a.toml")).unwrap().unwrap();
+    let partial = load_partial_at_path(root.join("a.toml"), &mut vec![])
+        .unwrap()
+        .unwrap();
     assert_eq!(partial.assistant.name.as_deref(), Some("d"));
 }
 
@@ -1290,7 +1316,9 @@ fn test_load_partial_at_path_dedups_load_paths_across_files() {
         r#"config_load_paths = ["shared", "b-only"]"#,
     );
 
-    let partial = load_partial_at_path(root.join("a.toml")).unwrap().unwrap();
+    let partial = load_partial_at_path(root.join("a.toml"), &mut vec![])
+        .unwrap()
+        .unwrap();
 
     assert_eq!(load_paths(&partial), ["shared", "b-only", "a-only"]);
 }
@@ -1356,10 +1384,10 @@ fn test_shared_extends_file_across_config_layers_applies_once() {
         ),
     );
 
-    let base = load_partial_at_path(root.join("config.toml"))
+    let base = load_partial_at_path(root.join("config.toml"), &mut vec![])
         .unwrap()
         .unwrap();
-    let dev = load_partial_at_path(root.join("personas/dev.toml"))
+    let dev = load_partial_at_path(root.join("personas/dev.toml"), &mut vec![])
         .unwrap()
         .unwrap();
     let merged = crate::fs::load_partial(base, dev).unwrap();
@@ -1390,6 +1418,177 @@ fn test_shared_extends_file_across_config_layers_applies_once() {
     );
 }
 
+/// A key no field accepts does not fail the load: it is ignored, and reported
+/// with the file that wrote it, whether that is the file asked for or one it
+/// extends.
+#[test]
+fn test_load_partial_at_path_reports_unknown_keys_with_their_file() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    write_config(
+        &root.join("config.toml"),
+        indoc::indoc!(
+            r#"
+            extends = ["extra.toml"]
+
+            [assistant]
+            name = "kept"
+            nmae = "typo"
+        "#
+        ),
+    );
+    write_config(
+        &root.join("extra.toml"),
+        indoc::indoc!(
+            r"
+            [style.code]
+            color = false
+            gone = 1
+        "
+        ),
+    );
+
+    let mut unknown = vec![];
+    let partial = load_partial_at_path(root.join("config.toml"), &mut unknown)
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
+    assert_eq!(partial.style.code.color, Some(false));
+    assert_eq!(unknown, [
+        unknown_field(
+            "style.code.gone",
+            Source::File(root.join("extra.toml").into())
+        ),
+        unknown_field(
+            "assistant.nmae",
+            Source::File(root.join("config.toml").into())
+        ),
+    ]);
+}
+
+#[test]
+fn test_load_partial_at_path_reports_unknown_keys_in_yaml_and_json() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    write_config(
+        &root.join("config.yaml"),
+        "assistant:\n  name: kept\n  nmae: typo\n",
+    );
+    write_config(
+        &root.join("other.json"),
+        r#"{ "assistant": { "name": "kept", "nmae": "typo" } }"#,
+    );
+
+    for file in ["config.yaml", "other.json"] {
+        let mut unknown = vec![];
+        let partial = load_partial_at_path(root.join(file), &mut unknown)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(partial.assistant.name.as_deref(), Some("kept"), "{file}");
+        assert_eq!(unknown, [unknown_field(
+            "assistant.nmae",
+            Source::File(root.join(file).into())
+        )]);
+    }
+}
+
+#[test]
+fn test_load_partial_at_path_reports_no_unknown_keys_for_a_known_config() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    write_config(
+        &root.join("config.toml"),
+        indoc::indoc!(
+            r#"
+            [assistant.model.parameters]
+            provider_specific = 1
+
+            [conversation.tools.bash]
+            run = "ask"
+            options = { anything = [1, 2] }
+
+            [[conversation.tools.bash.access.fs]]
+            path = "."
+            read = true
+        "#
+        ),
+    );
+
+    let mut unknown = vec![];
+    load_partial_at_path(root.join("config.toml"), &mut unknown)
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(unknown, []);
+}
+
+/// A tool's access rules, and the wrapper stating how a rule list merges, read
+/// a key they do not know like any other type: the load succeeds, and the key
+/// is reported.
+#[test]
+fn test_load_partial_at_path_reports_unknown_keys_in_access_rules() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    write_config(
+        &root.join("config.toml"),
+        indoc::indoc!(
+            r#"
+            [[conversation.tools.bash.access.fs]]
+            path = "."
+            raed = true
+
+            [conversation.tools.cargo.access.fs]
+            value = []
+            strategy = "replace"
+            dedpu = true
+        "#
+        ),
+    );
+
+    let mut unknown = vec![];
+    let partial = load_partial_at_path(root.join("config.toml"), &mut unknown)
+        .unwrap()
+        .unwrap();
+
+    let source = || Source::File(root.join("config.toml").into());
+    assert_eq!(unknown, [
+        unknown_field("conversation.tools.bash.access.fs.0.raed", source()),
+        unknown_field("conversation.tools.cargo.access.fs.dedpu", source()),
+    ]);
+    assert_eq!(
+        serde_json::to_value(&partial.conversation.tools)
+            .unwrap()
+            .pointer("/bash/access/fs"),
+        Some(&json!([{ "path": "." }]))
+    );
+}
+
+#[test]
+#[serial(env_vars)]
+fn test_load_envs_reports_a_variable_naming_an_unknown_key() {
+    let _known = EnvVarGuard::set("JP_CFG_ASSISTANT_NAME", "kept");
+    let _unknown = EnvVarGuard::set("JP_CFG_ASSISTANT_NMAE", "typo");
+    let _nested = EnvVarGuard::set("JP_CFG_STYLE_CODE", r#":{"color":false,"gone":1}"#);
+
+    let mut unknown = vec![];
+    let partial = load_envs(PartialAppConfig::empty(), &mut unknown).unwrap();
+
+    assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
+    assert_eq!(partial.style.code.color, Some(false));
+    assert_eq!(unknown, [
+        unknown_field(
+            "assistant.nmae",
+            Source::Env("JP_CFG_ASSISTANT_NMAE".to_owned())
+        ),
+        unknown_field(
+            "style.code.gone",
+            Source::Env("JP_CFG_STYLE_CODE".to_owned())
+        ),
+    ]);
+}
+
 #[test]
 fn test_load_partial_at_path_keeps_repeats_from_a_single_file() {
     // One file, so nothing is combined and the list is stored as written.
@@ -1403,7 +1602,9 @@ fn test_load_partial_at_path_keeps_repeats_from_a_single_file() {
         r#"config_load_paths = ["dupe", "dupe"]"#,
     );
 
-    let partial = load_partial_at_path(root.join("a.toml")).unwrap().unwrap();
+    let partial = load_partial_at_path(root.join("a.toml"), &mut vec![])
+        .unwrap()
+        .unwrap();
 
     assert_eq!(load_paths(&partial), ["dupe", "dupe"]);
 }

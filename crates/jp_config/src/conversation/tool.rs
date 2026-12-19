@@ -11,7 +11,7 @@ pub use crate::types::command::{
     CommandConfig, CommandConfigOrString, PartialCommandConfig, PartialCommandConfigOrString,
 };
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     assistant::PartialAssistantConfig,
     conversation::tool::{
         access::{AccessConfig, PartialAccessConfig},
@@ -39,7 +39,7 @@ pub mod style;
 
 /// Tools configuration.
 #[derive(Debug, Clone, PartialEq, Config)]
-#[config(rename_all = "snake_case", allow_unknown_fields)]
+#[config(rename_all = "snake_case")]
 pub struct ToolsConfig {
     /// Global config
     ///
@@ -57,17 +57,19 @@ pub struct ToolsConfig {
 }
 
 impl AssignKeyValue for PartialToolsConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
             // The tools map is flattened, so a wrapper stating how it merges
             // arrives with no key of its own — where an object naming several
             // tools also arrives. Its `value` and `strategy` are the wrapper's
             // keys, not tool names, so it goes to the map rather than being
             // dispatched key by key.
-            "" if kv.states_map_strategy() => kv.assign_to_mergeable_entry(&mut self.tools)?,
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("*") => self.defaults.assign(kv)?,
-            _ => kv.assign_to_mergeable_entry(&mut self.tools)?,
+            "" if kv.states_map_strategy() => {
+                kv.assign_to_mergeable_entry(&mut self.tools, unknown)?;
+            }
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("*") => self.defaults.assign(kv, unknown)?,
+            _ => kv.assign_to_mergeable_entry(&mut self.tools, unknown)?,
         }
 
         Ok(())
@@ -479,19 +481,19 @@ fn default_cancellation_response(_: &()) -> schematic::TransformResult<Option<St
 
 impl AssignKeyValue for PartialToolsDefaultsConfig {
     // qual:allow(complexity, max_cyclomatic=11) reason: "flat match mapping each config key to its field"
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            "enable" => self.enable = kv.try_some_object_bool_or_from_str()?,
-            _ if kv.p("enable") => self.enable.assign(kv)?,
+            "" => kv.try_merge_object(self, unknown)?,
+            "enable" => self.enable = kv.try_some_object_bool_or_from_str(unknown)?,
+            _ if kv.p("enable") => self.enable.assign(kv, unknown)?,
             "run" => self.run = kv.try_some_from_str()?,
             "format" => self.format = kv.try_some_from_str()?,
             "result" => self.result = kv.try_some_from_str()?,
             "cancellation_response" => self.cancellation_response = kv.try_some_string()?,
             "size_threshold" => self.size_threshold = kv.try_some_number_or_from_str()?,
-            _ if kv.p("style") => self.style.assign(kv)?,
-            _ if kv.p("access") => self.access.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("style") => self.style.assign(kv, unknown)?,
+            _ if kv.p("access") => self.access.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -759,29 +761,31 @@ pub struct ToolConfig {
 }
 
 impl AssignKeyValue for PartialToolConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "source" => self.source = kv.try_some_from_str()?,
-            "enable" => self.enable = kv.try_some_object_bool_or_from_str()?,
-            _ if kv.p("enable") => self.enable.assign(kv)?,
-            _ if kv.p("command") => self.command.assign(kv)?,
+            "enable" => self.enable = kv.try_some_object_bool_or_from_str(unknown)?,
+            _ if kv.p("enable") => self.enable.assign(kv, unknown)?,
+            _ if kv.p("command") => self.command.assign(kv, unknown)?,
             "summary" => self.summary = kv.try_some_string()?,
             "description" => self.description = kv.try_some_string()?,
             "examples" => self.examples = kv.try_some_string()?,
-            _ if kv.p("parameters") => kv.assign_to_mergeable_entry(&mut self.parameters)?,
+            _ if kv.p("parameters") => {
+                kv.assign_to_mergeable_entry(&mut self.parameters, unknown)?;
+            }
             "run" => self.run = kv.try_some_from_str()?,
             "format" => self.format = kv.try_some_from_str()?,
             "result" => self.result = kv.try_some_from_str()?,
             "cancellation_response" => self.cancellation_response = kv.try_some_string()?,
             "size_threshold" => self.size_threshold = kv.try_some_number_or_from_str()?,
-            _ if kv.p("style") => self.style.assign(kv)?,
-            "questions" => self.questions = kv.try_object()?,
-            _ if kv.p("options") => kv.assign_to_mergeable_entry(&mut self.options)?,
-            _ if kv.p("access") => self.access.assign(kv)?,
-            "fan_out" => self.fan_out = kv.try_some_object_bool_or_from_str()?,
-            _ if kv.p("fan_out") => self.fan_out.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("style") => self.style.assign(kv, unknown)?,
+            "questions" => self.questions = kv.try_object(unknown)?,
+            _ if kv.p("options") => kv.assign_to_mergeable_entry(&mut self.options, unknown)?,
+            _ if kv.p("access") => self.access.assign(kv, unknown)?,
+            "fan_out" => self.fan_out = kv.try_some_object_bool_or_from_str(unknown)?,
+            _ if kv.p("fan_out") => self.fan_out.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -1011,11 +1015,11 @@ pub struct ToolParameterConfig {
 }
 
 impl AssignKeyValue for PartialToolParameterConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            "type" => self.kind = kv.try_some_value()?,
-            "default" => self.default = kv.try_some_value()?,
+            "" => kv.try_merge_object(self, unknown)?,
+            "type" => self.kind = kv.try_some_value(unknown)?,
+            "default" => self.default = kv.try_some_value(unknown)?,
             "required" => self.required = kv.try_some_bool()?,
             "summary" => self.summary = kv.try_some_string()?,
             "description" => self.description = kv.try_some_string()?,
@@ -1025,9 +1029,11 @@ impl AssignKeyValue for PartialToolParameterConfig {
             _ if kv.p("enum") => {
                 kv.try_some_vec(&mut self.enumeration, |kv| Ok(kv.value.into_value()))?;
             }
-            _ if kv.p("items") => self.items.assign(kv)?,
-            _ if kv.p("properties") => kv.assign_to_mergeable_entry(&mut self.properties)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("items") => self.items.assign(kv, unknown)?,
+            _ if kv.p("properties") => {
+                kv.assign_to_mergeable_entry(&mut self.properties, unknown)?;
+            }
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -2087,12 +2093,12 @@ impl FromStr for PartialEnableConfig {
 }
 
 impl AssignKeyValue for PartialEnableConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_bool_or_from_str()?,
+            "" => *self = kv.try_object_bool_or_from_str(unknown)?,
             "state" => self.state = kv.try_some_bool()?,
             "allow_toggle" => self.allow_toggle = kv.try_some_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -2307,13 +2313,13 @@ impl FromStr for PartialFanOutConfig {
 }
 
 impl AssignKeyValue for PartialFanOutConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => *self = kv.try_object_bool_or_from_str()?,
+            "" => *self = kv.try_object_bool_or_from_str(unknown)?,
             "enabled" => self.enabled = kv.try_some_bool()?,
             "concurrency" => self.concurrency = kv.try_some_number_or_from_str()?,
             "on_error" => self.on_error = kv.try_some_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -2393,12 +2399,10 @@ impl<'de> Deserialize<'de> for PartialFanOutConfig {
                             }
                             on_error = Some(map.next_value()?);
                         }
-                        other => {
-                            return Err(serde::de::Error::unknown_field(other, &[
-                                "enabled",
-                                "concurrency",
-                                "on_error",
-                            ]));
+                        // Ignored like any other key the config does not
+                        // define; the schema walk reports it to the loader.
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -2467,11 +2471,10 @@ impl<'de> Deserialize<'de> for PartialEnableConfig {
                             }
                             allow_toggle = Some(map.next_value()?);
                         }
-                        other => {
-                            return Err(serde::de::Error::unknown_field(other, &[
-                                "state",
-                                "allow_toggle",
-                            ]));
+                        // Ignored like any other key the config does not
+                        // define; the schema walk reports it to the loader.
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }

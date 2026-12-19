@@ -2207,9 +2207,6 @@ fn test_from_parts_drops_removed_plugin_install_keys_and_keeps_the_rest() {
     assert!(base_config.contains("\"install\":true,\"run\":\"deny\""));
     assert!(events.contains("\"install\":false,\"run\":\"allow\""));
 
-    // The config types refuse unknown keys, so loading goes through recovery.
-    assert!(serde_json::from_str::<PartialAppConfig>(&base_config).is_err());
-
     let result = ConversationStream::from_parts(
         serde_json::from_str(&base_config).unwrap(),
         serde_json::from_str(&events).unwrap(),

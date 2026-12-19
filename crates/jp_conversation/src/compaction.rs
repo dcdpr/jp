@@ -11,6 +11,7 @@
 //! [RFD 064]: https://jp.computer/rfd/064
 
 use chrono::{DateTime, Utc};
+use jp_config::types::policy_spec::deserialize_rejecting_unknown_options;
 pub use jp_config::types::{byte_size::ByteSize, policy_spec::PolicySpec};
 use serde::{Deserialize, Serialize};
 
@@ -49,7 +50,11 @@ pub struct Compaction {
     ///
     /// An `over` threshold on the spec limits the policy to reasoning blocks
     /// larger than that size.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_rejecting_unknown_options"
+    )]
     pub reasoning: Option<PolicySpec<ReasoningPolicy>>,
 
     /// Policy for `ToolCallRequest` and `ToolCallResponse` pairs.
@@ -57,7 +62,11 @@ pub struct Compaction {
     ///
     /// An `over` threshold on the spec limits the policy to calls larger than
     /// that size, judged per half for `Strip` and on the pair total for `Omit`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_rejecting_unknown_options"
+    )]
     pub tool_calls: Option<PolicySpec<ToolCallPolicy>>,
 }
 

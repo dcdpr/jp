@@ -159,7 +159,7 @@ impl IntoPartialAppConfig for Query {
         apply_service_tier(&mut partial, *service_tier, *no_service_tier);
 
         for kv in parameters.clone() {
-            partial.assistant.model.parameters.assign(kv)?;
+            partial.assistant.model.parameters.assign_strict(kv)?;
         }
 
         if *hide_reasoning {

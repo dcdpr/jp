@@ -4,17 +4,22 @@
 //! arguments or environment variables.
 //! The [`AssignKeyValue`] trait is implemented for types that can be assigned a
 //! key-value pair.
+//!
+//! Unrecognized keys are not errors here: [`AssignKeyValue::assign`] records
+//! them in [`UnknownKeys`] while still applying the remaining assignments,
+//! leaving the caller to decide how to handle unknown keys.
 
-use std::{fmt, str::FromStr};
+use std::{fmt, str::FromStr, vec};
 
 use indexmap::IndexMap;
-use schematic::{MergeResult, PartialConfig, Schematic};
+use schematic::{MergeResult, PartialConfig, SchemaBuilder, Schematic};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, from_str};
 
 use crate::{
-    AppConfig, BoxedError,
+    BoxedError,
     internal::merge::map_with_strategy,
+    strip::strip_unknown_fields,
     types::{
         duration::DurationUnit,
         map::MergeableMap,
@@ -29,19 +34,48 @@ pub type AssignResult = Result<(), BoxedError>;
 pub trait AssignKeyValue {
     /// Assign a value to a key in a configuration.
     ///
+    /// Unrecognized keys are recorded in `unknown` and skipped; all other keys
+    /// in the assignment are still applied.
+    /// Implementations report unrecognized keys with [`missing_key`] and pass
+    /// `unknown` through to nested assignments.
+    ///
     /// # Errors
     ///
-    /// Can return any error that implements [`std::error::Error`], when
-    /// assignment fails (e.g. type error, parse error, unknown key, etc.).
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult;
+    /// Can return any error that implements [`std::error::Error`], when a value
+    /// cannot be assigned (e.g. type error, parse error, etc.).
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult;
+
+    /// Assign a value to a key in a configuration, failing on the first
+    /// unrecognized key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnknownKey`] for the first unrecognized key, or any error
+    /// returned by [`Self::assign`].
+    /// Recognized keys processed before the error remain applied.
+    ///
+    /// [`UnknownKey`]: KvAssignmentErrorKind::UnknownKey
+    fn assign_strict(&mut self, kv: KvAssignment) -> AssignResult {
+        let mut unknown = UnknownKeys::default();
+        self.assign(kv, &mut unknown)?;
+
+        match unknown.0.into_iter().next() {
+            None => Ok(()),
+            Some(key) => Err(KvAssignmentError::new(
+                key.path.join("."),
+                KvAssignmentErrorKind::UnknownKey,
+            )
+            .into()),
+        }
+    }
 }
 
 impl<T> AssignKeyValue for Box<T>
 where
     T: AssignKeyValue,
 {
-    fn assign(&mut self, kv: KvAssignment) -> Result<(), BoxedError> {
-        (**self).assign(kv)
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
+        (**self).assign(kv, unknown)
     }
 }
 
@@ -49,7 +83,7 @@ impl<T> AssignKeyValue for Option<T>
 where
     T: AssignKeyValue + Default,
 {
-    fn assign(&mut self, kv: KvAssignment) -> Result<(), BoxedError> {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         // `null` naming the field itself clears it. A key naming something
         // inside it descends instead, so `checksum.value=null` clears one field
         // rather than the block holding it.
@@ -58,8 +92,53 @@ where
             return Ok(());
         }
 
-        self.get_or_insert_default().assign(kv)
+        self.get_or_insert_default().assign(kv, unknown)
     }
+}
+
+/// Unrecognized keys collected during key-value assignment.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UnknownKeys(Vec<UnknownKey>);
+
+impl UnknownKeys {
+    /// Return `true` if no unknown keys were recorded.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Recorded unknown keys in encounter order.
+    #[must_use]
+    pub fn as_slice(&self) -> &[UnknownKey] {
+        &self.0
+    }
+}
+
+impl IntoIterator for UnknownKeys {
+    type IntoIter = vec::IntoIter<UnknownKey>;
+    type Item = UnknownKey;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
+/// A single unrecognized key encountered during assignment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownKey {
+    /// Path segments from the target config down to the unrecognized key.
+    ///
+    /// Each recognized segment (field name, map key, or list index) is a
+    /// separate element.
+    pub path: Vec<String>,
+
+    /// Whether the last segment may represent multiple `_`-separated segments.
+    ///
+    /// Underscore-delimited keys (such as environment variables) can only be
+    /// split at recognized field boundaries.
+    /// Past the last recognized segment, the remainder is kept whole (e.g.
+    /// `style_gone_deeper` becomes `["style", "gone_deeper"]`).
+    pub unsplit_tail: bool,
 }
 
 /// A key-value pair to set in a configuration.
@@ -168,12 +247,9 @@ pub enum KvAssignmentErrorKind {
         error: BoxedError,
     },
 
-    /// An unknown key was encountered.
+    /// A key no field accepts, met by [`AssignKeyValue::assign_strict`].
     #[error("unknown key")]
-    UnknownKey {
-        /// The valid keys.
-        known_keys: Vec<String>,
-    },
+    UnknownKey,
 
     /// A key whose setting has moved to another path.
     #[error("moved to `{to}`")]
@@ -181,6 +257,11 @@ pub enum KvAssignmentErrorKind {
         /// New configuration path for the setting.
         to: String,
     },
+
+    /// A key whose setting describes the config file that declares it, which an
+    /// assignment cannot supply.
+    #[error("can only be set in a config file")]
+    FileOnly,
 
     /// An out of bounds index was encountered.
     #[error("unknown index")]
@@ -237,7 +318,7 @@ impl KvAssignment {
     /// When a map or `{ value, strategy }` wrapper is reached by expanding an
     /// enclosing JSON object (`KeySource::Spelled`), it merges with existing
     /// entries instead of clearing them.
-    const fn replaces_collection(&self) -> bool {
+    pub(crate) const fn replaces_collection(&self) -> bool {
         matches!(self.strategy, Strategy::Set) && matches!(self.source, KeySource::Written)
     }
 
@@ -259,6 +340,7 @@ impl KvAssignment {
                 path: path.to_owned(),
                 delim: KeyDelim::Dot,
                 full_path: path.to_owned(),
+                consumed: vec![],
             },
             value: KvValue::Json(Value::Null),
             strategy: Strategy::Set,
@@ -283,6 +365,7 @@ impl KvAssignment {
                 path: String::new(),
                 delim: KeyDelim::Dot,
                 full_path: String::new(),
+                consumed: Vec::new(),
             },
             value: KvValue::Json(value),
             strategy: Strategy::Set,
@@ -309,6 +392,15 @@ impl KvAssignment {
         self.trim_prefix(segment)
     }
 
+    /// Whether the key separates its segments with `_`, as an environment
+    /// variable's does.
+    ///
+    /// Such a key cannot name a map entry whose own name is a path, because
+    /// where one segment of that name ends is not recoverable.
+    pub(crate) const fn is_underscore_delimited(&self) -> bool {
+        matches!(self.key.delim, KeyDelim::Underscore)
+    }
+
     /// Assign a key-value pair to one or more entries of a map.
     ///
     /// When a key segment remains (`foo.KEY=…`), the value is assigned to that
@@ -321,7 +413,11 @@ impl KvAssignment {
     ///
     /// Returns a type error if no key segment remains and the value is not a
     /// JSON object.
-    pub(crate) fn assign_to_entry<V>(mut self, map: &mut IndexMap<String, V>) -> AssignResult
+    pub(crate) fn assign_to_entry<V>(
+        mut self,
+        map: &mut IndexMap<String, V>,
+        unknown: &mut UnknownKeys,
+    ) -> AssignResult
     where
         V: AssignKeyValue + Default,
     {
@@ -341,7 +437,7 @@ impl KvAssignment {
                 }
                 Some(key) => {
                     if let Some(entry) = map.get_mut(&key) {
-                        entry.assign(self)?;
+                        entry.assign(self, unknown)?;
                     }
                 }
                 None => map.clear(),
@@ -381,21 +477,22 @@ impl KvAssignment {
                         path: String::new(),
                         delim: key.delim,
                         full_path,
+                        consumed: key.location_of(&k),
                     },
                     value: KvValue::Json(v),
                     strategy,
                     source: KeySource::Spelled,
                 };
-                map.entry(k).or_default().assign(entry)?;
+                map.entry(k).or_default().assign(entry, unknown)?;
             }
 
             return Ok(());
         }
 
         let Some(key) = self.trim_prefix_any() else {
-            return missing_key(&self);
+            return missing_key(&self, unknown);
         };
-        map.entry(key).or_default().assign(self)?;
+        map.entry(key).or_default().assign(self, unknown)?;
         Ok(())
     }
 
@@ -423,7 +520,11 @@ impl KvAssignment {
     ///
     /// All other assignments delegate to [`Self::assign_to_entry`], preserving
     /// the map's existing merge strategy.
-    pub(crate) fn assign_to_mergeable_entry<V>(self, map: &mut MergeableMap<V>) -> AssignResult
+    pub(crate) fn assign_to_mergeable_entry<V>(
+        self,
+        map: &mut MergeableMap<V>,
+        unknown: &mut UnknownKeys,
+    ) -> AssignResult
     where
         V: AssignKeyValue
             + Default
@@ -435,10 +536,11 @@ impl KvAssignment {
             + PartialConfig<Context = ()>,
     {
         if !self.states_map_strategy() {
-            return self.assign_to_entry(map);
+            return self.assign_to_entry(map, unknown);
         }
 
         let value = self.value.clone().into_value();
+        record_unknown_keys::<MergeableMap<V>>(&self.key, &value, unknown);
         let next = serde_json::from_value(value).map_err(|error| kv_error(&self.key, error))?;
 
         if self.replaces_collection() {
@@ -515,6 +617,7 @@ impl KvAssignment {
                 path: key.clone(),
                 delim: KeyDelim::Underscore,
                 full_path: key.clone(),
+                consumed: vec![],
             },
             value: if raw {
                 let json = from_str(&value).map_err(|err| KvAssignmentError::new(key, err))?;
@@ -581,6 +684,7 @@ impl KvAssignment {
             path: key.clone(),
             delim: KeyDelim::Dot,
             full_path: key,
+            consumed: vec![],
         };
         Ok(Self {
             key: key.clone(),
@@ -629,28 +733,36 @@ impl KvAssignment {
     ///
     /// A `null` clears the field, which also means a field assigned this way
     /// cannot be set to JSON `null`.
-    pub(crate) fn try_some_value<T: DeserializeOwned>(
+    ///
+    /// A key in the value that `T` has no field for is recorded in `unknown`.
+    pub(crate) fn try_some_value<T: DeserializeOwned + Schematic>(
         self,
+        unknown: &mut UnknownKeys,
     ) -> Result<Option<T>, KvAssignmentError> {
         if self.is_json_null() {
             return Ok(None);
         }
 
         let Self { key, value, .. } = self;
+        let value = value.into_value();
 
-        serde_json::from_value(value.into_value())
+        record_unknown_keys::<T>(&key, &value, unknown);
+        serde_json::from_value(value)
             .map(Some)
             .map_err(|err| kv_error(&key, err))
     }
 
     /// Try to parse the value as a JSON object.
-    pub(crate) fn try_object<T: DeserializeOwned>(self) -> Result<T, KvAssignmentError> {
+    ///
+    /// A key in the object that `T` has no field for is recorded in `unknown`.
+    pub(crate) fn try_object<T: DeserializeOwned + Schematic>(
+        self,
+        unknown: &mut UnknownKeys,
+    ) -> Result<T, KvAssignmentError> {
         let Self { key, value, .. } = self;
 
         match value {
-            KvValue::Json(v @ Value::Object(_)) => {
-                serde_json::from_value(v).map_err(|err| kv_error(&key, err))
-            }
+            KvValue::Json(v @ Value::Object(_)) => object_from_value(&key, v, unknown),
             _ => type_error(&key, &value, &["object"]),
         }
     }
@@ -672,6 +784,7 @@ impl KvAssignment {
     pub(crate) fn try_merge_object<T: AssignKeyValue + Default>(
         self,
         target: &mut T,
+        unknown: &mut UnknownKeys,
     ) -> AssignResult {
         // `null` on a block clears every field in it. Assigning the default
         // rather than walking the fields keeps this working for a block whose
@@ -699,33 +812,40 @@ impl KvAssignment {
                 format!("{}{}{k}", key.full_path, key.delim.as_str())
             };
 
-            target.assign(Self {
-                key: KvKey {
-                    path: k,
-                    delim: key.delim,
-                    full_path,
+            target.assign(
+                Self {
+                    key: KvKey {
+                        consumed: key.location(),
+                        path: k,
+                        delim: key.delim,
+                        full_path,
+                    },
+                    value: KvValue::Json(v),
+                    strategy,
+                    source: KeySource::Spelled,
                 },
-                value: KvValue::Json(v),
-                strategy,
-                source: KeySource::Spelled,
-            })?;
+                unknown,
+            )?;
         }
 
         Ok(())
     }
 
     /// Try to parse the value as a JSON object or use [`FromStr`].
-    pub(crate) fn try_object_or_from_str<T, E>(self) -> Result<T, KvAssignmentError>
+    ///
+    /// A key in the object that `T` has no field for is recorded in `unknown`.
+    pub(crate) fn try_object_or_from_str<T, E>(
+        self,
+        unknown: &mut UnknownKeys,
+    ) -> Result<T, KvAssignmentError>
     where
-        T: DeserializeOwned + FromStr<Err = E>,
+        T: DeserializeOwned + Schematic + FromStr<Err = E>,
         E: Into<BoxedError>,
     {
         let Self { key, value, .. } = self;
 
         match value {
-            KvValue::Json(v @ Value::Object(_)) => {
-                serde_json::from_value(v).map_err(|err| kv_error(&key, err))
-            }
+            KvValue::Json(v @ Value::Object(_)) => object_from_value(&key, v, unknown),
             KvValue::Json(Value::String(s)) | KvValue::String(s) => T::from_str(&s)
                 .map_err(Into::into)
                 .or_else(|err| assignment_error(&key, Value::String(s), err)),
@@ -736,15 +856,18 @@ impl KvAssignment {
 
     /// Convenience method for [`Self::try_object_or_from_str`] that wraps the
     /// `Ok` value into `Some`.
-    pub(crate) fn try_some_object_or_from_str<T, E>(self) -> Result<Option<T>, KvAssignmentError>
+    pub(crate) fn try_some_object_or_from_str<T, E>(
+        self,
+        unknown: &mut UnknownKeys,
+    ) -> Result<Option<T>, KvAssignmentError>
     where
-        T: DeserializeOwned + FromStr<Err = E>,
+        T: DeserializeOwned + Schematic + FromStr<Err = E>,
         E: Into<BoxedError>,
     {
         if self.is_json_null() {
             return Ok(None);
         }
-        self.try_object_or_from_str().map(Some)
+        self.try_object_or_from_str(unknown).map(Some)
     }
 
     /// Like [`Self::try_object_or_from_str`], but also accepts JSON booleans
@@ -752,17 +875,20 @@ impl KvAssignment {
     ///
     /// Used for fields like `enable` that accept a bool shorthand, a string, or
     /// a `{ ... }` table.
-    pub(crate) fn try_object_bool_or_from_str<T, E>(self) -> Result<T, KvAssignmentError>
+    ///
+    /// A key in the table that `T` has no field for is recorded in `unknown`.
+    pub(crate) fn try_object_bool_or_from_str<T, E>(
+        self,
+        unknown: &mut UnknownKeys,
+    ) -> Result<T, KvAssignmentError>
     where
-        T: DeserializeOwned + From<bool> + FromStr<Err = E>,
+        T: DeserializeOwned + Schematic + From<bool> + FromStr<Err = E>,
         E: Into<BoxedError>,
     {
         let Self { key, value, .. } = self;
 
         match value {
-            KvValue::Json(v @ Value::Object(_)) => {
-                serde_json::from_value(v).map_err(|err| kv_error(&key, err))
-            }
+            KvValue::Json(v @ Value::Object(_)) => object_from_value(&key, v, unknown),
             KvValue::Json(Value::Bool(b)) => Ok(T::from(b)),
             KvValue::Json(Value::String(s)) | KvValue::String(s) => T::from_str(&s)
                 .map_err(Into::into)
@@ -775,15 +901,16 @@ impl KvAssignment {
     /// the `Ok` value into `Some`.
     pub(crate) fn try_some_object_bool_or_from_str<T, E>(
         self,
+        unknown: &mut UnknownKeys,
     ) -> Result<Option<T>, KvAssignmentError>
     where
-        T: DeserializeOwned + From<bool> + FromStr<Err = E>,
+        T: DeserializeOwned + Schematic + From<bool> + FromStr<Err = E>,
         E: Into<BoxedError>,
     {
         if self.is_json_null() {
             return Ok(None);
         }
-        self.try_object_bool_or_from_str().map(Some)
+        self.try_object_bool_or_from_str(unknown).map(Some)
     }
 
     /// Try to parse the value using [`FromStr`].
@@ -1086,7 +1213,7 @@ impl KvAssignment {
     pub(crate) fn try_vec<T>(
         mut self,
         vec: &mut Vec<T>,
-        parser: impl Fn(Self) -> Result<T, BoxedError>,
+        mut parser: impl FnMut(Self) -> Result<T, BoxedError>,
     ) -> Result<(), KvAssignmentError> {
         if self.clears_collection() {
             vec.clear();
@@ -1228,14 +1355,18 @@ impl KvAssignment {
     /// preserving the existing wrapper's merge strategy.
     /// Appending to an unset list records `strategy = "append"`, so it appends
     /// to the list in lower layers when merged.
+    ///
+    /// A key of the `{ value, strategy }` object that the wrapper has no field
+    /// for is recorded in `unknown`.
     pub(crate) fn try_some_mergeable_vec<T>(
         self,
         vec: &mut Option<MergeableVec<T>>,
-        parser: impl Fn(Self) -> Result<T, BoxedError>,
+        parser: impl FnMut(Self) -> Result<T, BoxedError>,
         merge: impl Fn(MergeableVec<T>, MergeableVec<T>, &()) -> MergeResult<MergeableVec<T>>,
+        unknown: &mut UnknownKeys,
     ) -> Result<(), KvAssignmentError>
     where
-        T: Clone + DeserializeOwned,
+        T: Clone + DeserializeOwned + Schematic,
     {
         // An absent list and an empty one merge differently: `None` lets a
         // later layer's value land verbatim, `Some([])` still runs the field's
@@ -1250,6 +1381,7 @@ impl KvAssignment {
         if self.key.is_empty()
             && let KvValue::Json(value @ Value::Object(_)) = self.value.clone()
         {
+            record_unknown_keys::<MergeableVec<T>>(&self.key, &value, unknown);
             return self.assign_merged_vec(vec, value, merge);
         }
 
@@ -1321,16 +1453,17 @@ impl KvAssignment {
         self,
         vec: &mut Option<MergeableVec<T>>,
         merge: impl Fn(MergeableVec<T>, MergeableVec<T>, &()) -> MergeResult<MergeableVec<T>>,
+        unknown: &mut UnknownKeys,
     ) -> Result<(), KvAssignmentError>
     where
-        T: Clone + From<String> + DeserializeOwned,
+        T: Clone + From<String> + DeserializeOwned + Schematic,
     {
         let parser = |kv: Self| match kv.value.clone().into_value() {
             Value::String(v) => Ok(v.into()),
             _ => type_error(kv.key(), &kv.value, &["string"]).map_err(Into::into),
         };
 
-        self.try_some_mergeable_vec(vec, parser, merge)
+        self.try_some_mergeable_vec(vec, parser, merge, unknown)
     }
 
     /// Try to parse the value as a JSON array of partial configs, and set or
@@ -1340,7 +1473,14 @@ impl KvAssignment {
     /// [`Self::try_merge_object`] assigns a block, so each field receives its
     /// value whole: a nested config gets its block as one object, and so does a
     /// field that takes a table as its value.
-    pub(crate) fn try_vec_of_nested<T>(mut self, vec: &mut Vec<T>) -> Result<(), KvAssignmentError>
+    ///
+    /// A key of an element that the element's type has no field for is recorded
+    /// in `unknown`.
+    pub(crate) fn try_vec_of_nested<T>(
+        mut self,
+        vec: &mut Vec<T>,
+        unknown: &mut UnknownKeys,
+    ) -> Result<(), KvAssignmentError>
     where
         T: PartialConfig + AssignKeyValue + FromStr<Err = BoxedError>,
     {
@@ -1362,7 +1502,7 @@ impl KvAssignment {
                                 kv.key.path = k;
                                 kv.value = KvValue::Json(v.clone());
 
-                                item.assign(kv)
+                                item.assign(kv, unknown)
                                     .or_else(|err| assignment_error(&self.key, v, err))?;
                             }
                         }
@@ -1382,7 +1522,7 @@ impl KvAssignment {
                 // follow, we delegate the assignment to the value at the index.
                 Some(v) => {
                     return v
-                        .assign(self.clone())
+                        .assign(self.clone(), unknown)
                         .or_else(|err| assignment_error(&self.key, self.value.into_value(), err));
                 }
                 None => return vec_missing_index_error(&self.key, i, vec.len()),
@@ -1399,10 +1539,12 @@ impl KvAssignment {
                         nested_kv.source = KeySource::Spelled;
                         nested_kv.key.full_path =
                             [kv.key.full_path.as_str(), k.as_str()].join(kv.key.delim.as_str());
+                        // The element's own key holds its index in the list.
+                        nested_kv.key.consumed = kv.key.location();
                         nested_kv.key.path = k;
                         nested_kv.value = KvValue::Json(v.clone());
 
-                        item.assign(nested_kv)
+                        item.assign(nested_kv, unknown)
                             .or_else(|err| assignment_error(&kv.key, v, err))?;
                     }
                     Ok(item)
@@ -1421,11 +1563,12 @@ impl KvAssignment {
     pub(crate) fn try_some_vec_of_nested<T>(
         self,
         vec: &mut Option<Vec<T>>,
+        unknown: &mut UnknownKeys,
     ) -> Result<(), KvAssignmentError>
     where
         T: PartialConfig + AssignKeyValue + FromStr<Err = BoxedError>,
     {
-        self.try_vec_of_nested(vec.get_or_insert_default())
+        self.try_vec_of_nested(vec.get_or_insert_default(), unknown)
     }
 }
 
@@ -1437,7 +1580,7 @@ impl KvAssignment {
 fn try_parse_vec<'a, T, E>(
     key: &KvKey,
     s: &'a str,
-    parser: impl Fn(usize, &'a str) -> std::result::Result<T, E>,
+    mut parser: impl FnMut(usize, &'a str) -> std::result::Result<T, E>,
 ) -> std::result::Result<Vec<T>, KvAssignmentError>
 where
     E: Into<BoxedError>,
@@ -1484,6 +1627,42 @@ pub(crate) fn assignment_error<T>(
 /// Create a [`KvAssignmentError`] JSON error.
 fn kv_error(key: &KvKey, err: serde_json::Error) -> KvAssignmentError {
     KvAssignmentError::new(key.full_path.clone(), KvAssignmentErrorKind::Json(err))
+}
+
+/// Deserialize a JSON object assigned whole, recording each key `T` has no
+/// field for.
+fn object_from_value<T: DeserializeOwned + Schematic>(
+    key: &KvKey,
+    value: Value,
+    unknown: &mut UnknownKeys,
+) -> Result<T, KvAssignmentError> {
+    record_unknown_keys::<T>(key, &value, unknown);
+    serde_json::from_value(value).map_err(|err| kv_error(key, err))
+}
+
+/// Record each key in `value` that `T` has no field for.
+///
+/// A value deserialized whole never reaches a key-value arm that could report
+/// the key, and `T`'s `Deserialize` ignores it.
+/// Walking the value against `T`'s schema finds the keys an arm would have
+/// reported.
+fn record_unknown_keys<T: Schematic>(key: &KvKey, value: &Value, unknown: &mut UnknownKeys) {
+    if !matches!(value, Value::Object(_) | Value::Array(_)) {
+        return;
+    }
+
+    let schema = SchemaBuilder::build_root::<T>();
+    let stripped = strip_unknown_fields(&mut value.clone(), &schema);
+
+    for path in stripped.into_paths() {
+        let mut location = key.location();
+        location.extend(path);
+
+        unknown.0.push(UnknownKey {
+            path: location,
+            unsplit_tail: false,
+        });
+    }
 }
 
 /// Create a [`KvAssignmentError`] type error.
@@ -1571,6 +1750,11 @@ pub(crate) struct KvKey {
     /// The original path when the [`KvKey`] type was initialized, unchanged
     /// even if `path` is mutated through e.g. [`KvKey::trim_prefix`].
     full_path: String,
+
+    /// The segments leading from the config the pair was assigned to down to
+    /// `path`: every segment trimmed off `path` so far, and for a key expanded
+    /// from a JSON value, the keys and list indices leading to that value.
+    consumed: Vec<String>,
 }
 
 impl AsRef<str> for KvKey {
@@ -1583,6 +1767,57 @@ impl KvKey {
     /// Whether the key is empty.
     pub(crate) const fn is_empty(&self) -> bool {
         self.path.is_empty()
+    }
+
+    /// The segments leading to the value this key names.
+    ///
+    /// What is left of the path counts as one segment: an arm that reads a
+    /// value without trimming the key has matched the whole of it as a field
+    /// name.
+    fn location(&self) -> Vec<String> {
+        let mut location = self.consumed.clone();
+        if !self.path.is_empty() {
+            location.push(self.path.clone());
+        }
+
+        location
+    }
+
+    /// The [`location`] of the value under `key` in the JSON object this key
+    /// names.
+    ///
+    /// [`location`]: Self::location
+    fn location_of(&self, key: &str) -> Vec<String> {
+        let mut location = self.location();
+        location.push(key.to_owned());
+        location
+    }
+
+    /// This key, as one no field accepts.
+    fn unknown_key(&self) -> UnknownKey {
+        let mut path = self.consumed.clone();
+
+        let unsplit_tail = match self.delim {
+            // A `.` always ends a segment, so the first segment left is the
+            // unknown key, and the rest names keys inside it.
+            KeyDelim::Dot => {
+                let segment = self.path.split('.').next().unwrap_or_default();
+                if !segment.is_empty() {
+                    path.push(segment.to_owned());
+                }
+
+                false
+            }
+            KeyDelim::Underscore => {
+                if !self.path.is_empty() {
+                    path.push(self.path.clone());
+                }
+
+                self.path.contains('_')
+            }
+        };
+
+        UnknownKey { path, unsplit_tail }
     }
 
     /// Trim the segment from the start of the key.
@@ -1608,6 +1843,7 @@ impl KvKey {
         }
 
         self.path = self.path[len..].to_owned();
+        self.consumed.push(segment.to_owned());
         true
     }
 
@@ -1617,6 +1853,10 @@ impl KvKey {
         let mut segments = self.path.split(self.delim.as_str());
         if let Some(key) = segments.next().map(str::to_owned) {
             self.path = segments.collect::<Vec<_>>().join(self.delim.as_str());
+            if !key.is_empty() {
+                self.consumed.push(key.clone());
+            }
+
             return Some(key);
         }
 
@@ -1636,8 +1876,9 @@ impl KvKey {
     /// Returns the index if it was trimmed, or `None` if it was not.
     pub(crate) fn trim_index(&mut self) -> Option<usize> {
         let mut segments = self.path.split(self.delim.as_str());
-        if let Some(index) = segments.next().and_then(|v| v.parse().ok()) {
+        if let Some(index) = segments.next().and_then(|v| v.parse::<usize>().ok()) {
             self.path = segments.collect::<Vec<_>>().join(self.delim.as_str());
+            self.consumed.push(index.to_string());
             return Some(index);
         }
 
@@ -1686,33 +1927,17 @@ impl KvValue {
     }
 }
 
-/// Convenience method to create a missing key error.
-pub(crate) fn missing_key<T>(kv: &KvAssignment) -> Result<T, BoxedError> {
-    Err(KvAssignmentError::new(
-        kv.key.full_path.clone(),
-        KvAssignmentErrorKind::UnknownKey {
-            known_keys: {
-                let mut keys = AppConfig::fields();
-                let mut path = Some(kv.key.full_path.as_str());
-                while let Some(prefix) = path {
-                    path = prefix.rsplit_once('.').map(|(prefix, _)| prefix);
-
-                    let matches = AppConfig::fields()
-                        .into_iter()
-                        .filter(|f| f.starts_with(prefix))
-                        .collect::<Vec<_>>();
-
-                    if !matches.is_empty() {
-                        keys = matches;
-                        break;
-                    }
-                }
-
-                keys
-            },
-        },
-    )
-    .into())
+/// Record the key of `kv` as one no field accepts.
+///
+/// What is left of the key is the unknown part: the segments before it were
+/// each accepted by a field on the way down.
+///
+/// Always `Ok`, so an [`AssignKeyValue::assign`] can return it from the arm
+/// that matches no field.
+#[expect(clippy::unnecessary_wraps)]
+pub(crate) fn missing_key(kv: &KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
+    unknown.0.push(kv.key.unknown_key());
+    Ok(())
 }
 
 /// Convenience method to create an error for a key whose setting is configured
@@ -1724,6 +1949,42 @@ pub(crate) fn moved_key<T>(kv: &KvAssignment, to: &str) -> Result<T, BoxedError>
         })
         .into(),
     )
+}
+
+/// Convenience method to create an error for a key that only a config file can
+/// set.
+pub(crate) fn file_only_key<T>(kv: &KvAssignment) -> Result<T, BoxedError> {
+    Err(KvAssignmentError::new(kv.key.full_path.clone(), KvAssignmentErrorKind::FileOnly).into())
+}
+
+/// Assign `kv` to a shorthand value by promoting it to the full form
+/// `promoted`.
+///
+/// For most types `promoted` is the empty full form, replacing the shorthand
+/// just as a table in a later config file would.
+///
+/// The value is only promoted if the assignment modifies `promoted`.
+/// Unrecognized keys are recorded in `unknown` and leave the shorthand
+/// unchanged.
+///
+/// Returns `Some(full)` if the value should switch to the full form, or `None`
+/// to keep the shorthand.
+///
+/// # Errors
+///
+/// Returns any error produced while assigning `kv` to `promoted`.
+pub(crate) fn assign_switching_form<T>(
+    promoted: &T,
+    kv: KvAssignment,
+    unknown: &mut UnknownKeys,
+) -> Result<Option<T>, BoxedError>
+where
+    T: AssignKeyValue + Clone + PartialEq,
+{
+    let mut full = promoted.clone();
+    full.assign(kv, unknown)?;
+
+    Ok((full != *promoted).then_some(full))
 }
 
 #[cfg(test)]

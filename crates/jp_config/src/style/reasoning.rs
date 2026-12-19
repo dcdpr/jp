@@ -6,7 +6,7 @@ use schematic::{Config, ConfigEnum, Schema, SchemaBuilder, Schematic, schema::Un
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt, delta_opt_partial, delta_opt_partial_at, path},
     fill::{FillDefaults, fill_opt},
     model::{ModelConfig, PartialModelConfig},
@@ -86,17 +86,17 @@ pub struct ReasoningConfig {
 }
 
 impl AssignKeyValue for PartialReasoningConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "display" => self.display = kv.try_some_from_str()?,
             "background" => self.background = kv.try_some_number_or_from_str()?,
             "extend_across_tool_calls" => {
                 self.extend_across_tool_calls = kv.try_some_bool()?;
             }
-            _ if kv.p("summary_model") => self.summary_model.assign(kv)?,
-            _ if kv.p("window") => self.window.assign(kv)?,
-            _ => return missing_key(&kv),
+            _ if kv.p("summary_model") => self.summary_model.assign(kv, unknown)?,
+            _ if kv.p("window") => self.window.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())
@@ -215,12 +215,12 @@ pub struct ReasoningWindowConfig {
 }
 
 impl AssignKeyValue for PartialReasoningWindowConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "rows" => self.rows = kv.try_some_bool_number_or_from_str()?,
             "timer" => self.timer = kv.try_some_bool()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

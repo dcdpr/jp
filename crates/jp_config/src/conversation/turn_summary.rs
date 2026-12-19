@@ -17,7 +17,7 @@ pub mod generate;
 use schematic::Config;
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     conversation::turn_summary::generate::{
         PartialTurnSummaryGenerateConfig, TurnSummaryGenerateConfig,
     },
@@ -36,11 +36,11 @@ pub struct TurnSummaryConfig {
 }
 
 impl AssignKeyValue for PartialTurnSummaryConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("generate") => self.generate.assign(kv)?,
-            _ => return missing_key(&kv),
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("generate") => self.generate.assign(kv, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

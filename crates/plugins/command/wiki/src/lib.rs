@@ -512,6 +512,10 @@ fn answer_tool_call(
     call: &ToolCall,
     stdout: &mut impl Write,
 ) -> Result<(), String> {
+    // The plugin's own options only, without the host's
+    // `config.unknown_fields`: all a call can say is its outcome, which the
+    // assistant reads, and a vocabulary field this plugin doesn't read is the
+    // user's to act on. The commands hold the vocabulary to those settings.
     let options = match Options::read(&init.options) {
         Ok(options) => options,
         Err(message) => return send_exit(stdout, 1, Some(&message)),
@@ -558,8 +562,12 @@ fn handle_command(
         Err(error) => return send_exit(stdout, 1, Some(&error.to_string())),
     };
 
-    let options = match Options::read(&init.options) {
+    let options = match Options::from_init(&init.options, &init.config) {
         Ok(options) => options,
+        Err(message) => return send_exit(stdout, 1, Some(&message)),
+    };
+    let vocabulary_warnings = match vocabulary_warnings(&options, &args.command) {
+        Ok(warnings) => warnings,
         Err(message) => return send_exit(stdout, 1, Some(&message)),
     };
     let paths = match Paths::new(&init.workspace.root, &init.config, &options) {
@@ -588,7 +596,7 @@ fn handle_command(
             for note in &output.notes {
                 print_to(stdout, &format!("{note}\n"), "chrome")?;
             }
-            for warning in &output.warnings {
+            for warning in vocabulary_warnings.iter().chain(&output.warnings) {
                 print_to(stdout, &format!("Warning: {warning}\n"), "chrome")?;
             }
             if output.json {
@@ -600,6 +608,25 @@ fn handle_command(
         }
         Err(message) => send_exit(stdout, 1, Some(&message)),
     }
+}
+
+/// The warnings `command` prints about the vocabulary fields this plugin
+/// doesn't read.
+///
+/// None for `check`, whose report lists each of those fields as an error.
+///
+/// # Errors
+///
+/// Returns a message naming every field the host's `config.unknown_fields`
+/// settings reject.
+/// Every other command is held to those settings, whether or not it reads the
+/// vocabulary.
+fn vocabulary_warnings(options: &Options, command: &Command) -> Result<Vec<String>, String> {
+    if matches!(command, Command::Check { .. }) {
+        return Ok(vec![]);
+    }
+
+    options.vocabulary_warnings()
 }
 
 fn execute(ctx: &Context<'_>, command: Command) -> Result<Output, String> {

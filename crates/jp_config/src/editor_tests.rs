@@ -29,14 +29,14 @@ fn test_editor_config_cmd() {
     let mut p = PartialEditorConfig::default();
 
     let kv = KvAssignment::try_from_cli("cmd", "vim").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.cmd,
         Some(PartialCommandConfigOrString::String("vim".to_owned()))
     );
 
     let kv = KvAssignment::try_from_cli("cmd", "subl -w").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.cmd,
         Some(PartialCommandConfigOrString::String("subl -w".to_owned()))
@@ -52,23 +52,23 @@ fn test_editor_config_envs() {
     let mut p = PartialEditorConfig::default();
 
     let kv = KvAssignment::try_from_cli("envs", "EDITOR,VISUAL").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.envs, envs(&["EDITOR", "VISUAL"]));
 
     let kv = KvAssignment::try_from_cli("envs:", r#"["EDITOR","VISUAL"]"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.envs, envs(&["EDITOR", "VISUAL"]));
 
     let kv = KvAssignment::try_from_cli("envs.0", "EDIT").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.envs, envs(&["EDIT", "VISUAL"]));
 
     let kv = KvAssignment::try_from_cli("envs+:", r#"["OTHER"]"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.envs, envs(&["EDIT", "VISUAL", "OTHER"]));
 
     let kv = KvAssignment::try_from_cli("envs+", "LAST").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.envs, envs(&["EDIT", "VISUAL", "OTHER", "LAST"]));
 }
 
@@ -82,7 +82,7 @@ fn envs_accepts_a_declared_strategy() {
 
     let kv =
         KvAssignment::try_from_cli("envs:", r#"{"value":["ONLY"],"strategy":"replace"}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     assert_eq!(
         p.envs,

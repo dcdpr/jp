@@ -3,7 +3,7 @@
 use schematic::Config;
 
 use crate::{
-    assignment::{AssignKeyValue, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_mergeable_value_map, delta_mergeable_value_map_at, path},
     fill::FillDefaults,
     internal::merge::map_with_strategy,
@@ -26,11 +26,15 @@ pub struct TemplateConfig {
 }
 
 impl AssignKeyValue for PartialTemplateConfig {
-    fn assign(&mut self, mut kv: KvAssignment) -> Result<(), crate::BoxedError> {
+    fn assign(
+        &mut self,
+        mut kv: KvAssignment,
+        unknown: &mut UnknownKeys,
+    ) -> Result<(), crate::BoxedError> {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
-            _ if kv.p("values") => kv.assign_to_mergeable_entry(&mut self.values)?,
-            _ => return missing_key(&kv),
+            "" => kv.try_merge_object(self, unknown)?,
+            _ if kv.p("values") => kv.assign_to_mergeable_entry(&mut self.values, unknown)?,
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

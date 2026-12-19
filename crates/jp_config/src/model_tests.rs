@@ -20,7 +20,7 @@ fn test_model_config_id() {
 
     let kv =
         KvAssignment::try_from_cli(":", r#"{"id":{"provider":"google","name":"foo"}}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.id,
         PartialModelIdConfig {
@@ -31,7 +31,7 @@ fn test_model_config_id() {
     );
 
     let kv = KvAssignment::try_from_cli("id:", r#"{"provider":"google","name":"bar"}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.id,
         PartialModelIdConfig {
@@ -42,7 +42,7 @@ fn test_model_config_id() {
     );
 
     let kv = KvAssignment::try_from_cli("id.provider", "openai").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.id,
         PartialModelIdConfig {
@@ -53,7 +53,7 @@ fn test_model_config_id() {
     );
 
     let kv = KvAssignment::try_from_cli("id.name", "baz").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.id,
         PartialModelIdConfig {
@@ -64,7 +64,7 @@ fn test_model_config_id() {
     );
 
     let kv = KvAssignment::try_from_cli("id", "google/gemini").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.id,
         PartialModelIdConfig {
@@ -87,11 +87,11 @@ fn test_model_config_parameters() {
     assert!(p.parameters.stop_words.is_none());
 
     let kv = KvAssignment::try_from_cli("parameters.max_tokens", "42").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.parameters.max_tokens, Some(42));
 
     let kv = KvAssignment::try_from_cli("parameters.reasoning.effort", "low").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_matches!(
         p.parameters.reasoning,
         Some(PartialReasoningConfig::Custom(
@@ -103,26 +103,26 @@ fn test_model_config_parameters() {
     );
 
     let kv = KvAssignment::try_from_cli("parameters.temperature", "0.42").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.parameters.temperature, Some(0.42));
 
     let kv = KvAssignment::try_from_cli("parameters.top_p", "0.42").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.parameters.top_p, Some(0.42));
 
     let kv = KvAssignment::try_from_cli("parameters.top_k", "42").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.parameters.top_k, Some(42));
 
     let kv = KvAssignment::try_from_cli("parameters.stop_words", "foo,bar").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.parameters.stop_words,
         Some(vec!["foo".to_owned(), "bar".to_owned()].into())
     );
 
     let kv = KvAssignment::try_from_cli("parameters:", r#"{"max_tokens":42,"reasoning":{"effort":"low"},"temperature":0.42,"top_p":0.42,"top_k":42,"stop_words":["foo","bar"]}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.parameters.max_tokens, Some(42));
     assert_matches!(
         p.parameters.reasoning,
@@ -142,11 +142,11 @@ fn test_model_config_parameters() {
     );
 
     let kv = KvAssignment::try_from_cli("parameters:", r#"{"reasoning":"off"}"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_matches!(p.parameters.reasoning, Some(PartialReasoningConfig::Off));
 
     let kv = KvAssignment::try_from_cli("parameters.foo", "bar").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(
         p.parameters.other.and_then(|v| v.get("foo").cloned()),
         Some(JsonValue(serde_json::json!("bar")))

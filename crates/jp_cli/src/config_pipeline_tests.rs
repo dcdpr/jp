@@ -2,8 +2,9 @@ use assert_matches::assert_matches;
 use camino::Utf8Path;
 use jp_config::{
     PartialAppConfig,
-    assignment::KvAssignment,
+    assignment::{AssignKeyValue as _, KvAssignment},
     conversation::DefaultConversationId,
+    meta::UnknownFieldAction,
     providers::mcp::{PartialMcpProviderConfig, PartialStdioConfig},
 };
 
@@ -14,6 +15,7 @@ fn empty_pipeline() -> ConfigPipeline {
     ConfigPipeline {
         base: PartialAppConfig::default(),
         cfg_args: vec![],
+        unknown: vec![],
     }
 }
 
@@ -79,6 +81,26 @@ fn an_override_matching_the_current_scalar_records_nothing() {
     overrides.conversation.start_local = current.conversation.start_local;
 
     assert_eq!(override_to_record(&current, overrides).unwrap(), None);
+}
+
+/// `[config]` belongs to each run, so an override is recorded without it, and
+/// an override setting only `[config]` records nothing.
+/// This is what keeps a query draft's config block from storing it.
+#[test]
+fn an_override_is_recorded_without_the_config_section() {
+    let current = base_partial();
+
+    let mut only_config = PartialAppConfig::empty();
+    only_config.config.unknown_fields.default = Some(UnknownFieldAction::Reject);
+    assert_eq!(override_to_record(&current, only_config).unwrap(), None);
+
+    let mut both = PartialAppConfig::empty();
+    both.config.unknown_fields.default = Some(UnknownFieldAction::Reject);
+    both.conversation.start_local = Some(!current.conversation.start_local.unwrap_or(false));
+    let (delta, _) = override_to_record(&current, both).unwrap().unwrap();
+
+    assert_eq!(delta.config, PartialAppConfig::empty().config);
+    assert!(delta.conversation.start_local.is_some());
 }
 
 /// A field that merges by replacement, given a different value.
@@ -372,7 +394,7 @@ fn a_server_removed_by_config_set_survives_the_next_invocation() {
     // carries only what the user typed.
     let mut overrides = PartialAppConfig::empty();
     overrides
-        .assign(
+        .assign_strict(
             r#"providers.mcp:={"value":{"kagi":{"type":"stdio","command":"just"}},"strategy":"replace"}"#
                 .parse::<KvAssignment>()
                 .unwrap(),
@@ -575,6 +597,7 @@ fn conversation_layer_does_not_duplicate_an_appended_list() {
     let pipeline = ConfigPipeline {
         base,
         cfg_args: vec![],
+        unknown: vec![],
     };
     let partial = pipeline
         .partial_with_conversation(conversation, &[])
@@ -611,6 +634,7 @@ fn conversation_layer_keeps_a_server_only_the_file_layer_has() {
     let pipeline = ConfigPipeline {
         base,
         cfg_args: vec![],
+        unknown: vec![],
     };
     let partial = pipeline
         .partial_with_conversation(conversation, &[])
@@ -652,7 +676,8 @@ fn config_set_with_a_replace_file_replaces_a_conversations_attachments() {
     let current = jp_config::util::build(stored).unwrap().to_partial();
 
     let overrides =
-        build_partial_from_cfg_args(&[file], &PartialAppConfig::empty(), None, None).unwrap();
+        build_partial_from_cfg_args(&[file], &PartialAppConfig::empty(), None, None, &mut vec![])
+            .unwrap();
     let (delta, unsets) = override_to_record(&current, overrides)
         .unwrap()
         .expect("replacing the list changes the config");
@@ -687,7 +712,8 @@ fn a_cfg_glob_loads_every_matching_file_in_alphabetical_order() {
 
     let glob = KeyValueOrPath::Path(tmp.path().join("*.toml"));
     let partial =
-        build_partial_from_cfg_args(&[glob], &PartialAppConfig::empty(), None, None).unwrap();
+        build_partial_from_cfg_args(&[glob], &PartialAppConfig::empty(), None, None, &mut vec![])
+            .unwrap();
 
     // Both files apply, and `run.toml` sorts after `copy.toml`, so its name
     // wins.
@@ -709,8 +735,14 @@ fn cfg_braces_load_each_alternative_in_written_order() {
         "#});
 
     let braces = KeyValueOrPath::Path(tmp.path().join("{run,copy}.toml"));
-    let partial =
-        build_partial_from_cfg_args(&[braces], &PartialAppConfig::empty(), None, None).unwrap();
+    let partial = build_partial_from_cfg_args(
+        &[braces],
+        &PartialAppConfig::empty(),
+        None,
+        None,
+        &mut vec![],
+    )
+    .unwrap();
 
     assert_eq!(partial.assistant.name.as_deref(), Some("copy"));
     assert_eq!(partial.conversation.start_local, Some(true));
@@ -723,8 +755,14 @@ fn cfg_braces_naming_a_missing_file_is_an_error() {
     write_config(tmp.path(), "run.toml", "assistant.name = \"run\"");
 
     let braces = KeyValueOrPath::Path(tmp.path().join("{run,copy}.toml"));
-    let error =
-        build_partial_from_cfg_args(&[braces], &PartialAppConfig::empty(), None, None).unwrap_err();
+    let error = build_partial_from_cfg_args(
+        &[braces],
+        &PartialAppConfig::empty(),
+        None,
+        None,
+        &mut vec![],
+    )
+    .unwrap_err();
 
     assert_matches!(error, Error::MissingConfigFile { path, .. } if path.ends_with("copy.toml"));
 }
@@ -735,7 +773,8 @@ fn a_cfg_glob_matching_nothing_is_a_missing_file() {
     let glob = KeyValueOrPath::Path(tmp.path().join("*.toml"));
 
     let error =
-        build_partial_from_cfg_args(&[glob], &PartialAppConfig::empty(), None, None).unwrap_err();
+        build_partial_from_cfg_args(&[glob], &PartialAppConfig::empty(), None, None, &mut vec![])
+            .unwrap_err();
 
     assert_matches!(error, Error::MissingConfigFile { .. });
 }
@@ -754,7 +793,7 @@ fn entry_loader_reset_discards_accumulated_state() {
     let mut base = PartialAppConfig::empty();
     base.conversation.title.generate.auto = Some(false);
 
-    let pipeline = ConfigPipeline::new(&[entry], None, None, || Ok(base)).unwrap();
+    let pipeline = ConfigPipeline::new(&[entry], None, None, |_| Ok(base)).unwrap();
     let partial = pipeline.partial_without_conversation().unwrap();
 
     // The entry's own contribution survives the reset…
@@ -775,7 +814,7 @@ fn entry_without_loader_reset_layers_on_top() {
     let mut base = PartialAppConfig::empty();
     base.conversation.title.generate.auto = Some(false);
 
-    let pipeline = ConfigPipeline::new(&[entry], None, None, || Ok(base)).unwrap();
+    let pipeline = ConfigPipeline::new(&[entry], None, None, |_| Ok(base)).unwrap();
     let partial = pipeline.partial_without_conversation().unwrap();
 
     assert_eq!(partial.conversation.start_local, Some(true));
@@ -801,7 +840,7 @@ fn extends_reached_loader_reset_is_ignored() {
     let mut base = PartialAppConfig::empty();
     base.conversation.title.generate.auto = Some(false);
 
-    let pipeline = ConfigPipeline::new(&[entry], None, None, || Ok(base)).unwrap();
+    let pipeline = ConfigPipeline::new(&[entry], None, None, |_| Ok(base)).unwrap();
     let partial = pipeline.partial_without_conversation().unwrap();
 
     // The fragment's values apply, but its reset directive does not.
@@ -829,7 +868,7 @@ fn last_reset_point_wins() {
         ],
         None,
         None,
-        || Ok(PartialAppConfig::empty()),
+        |_| Ok(PartialAppConfig::empty()),
     )
     .unwrap();
     assert_matches!(pipeline.config_reset(), Some(ConfigReset::Workspace(_)));
@@ -839,7 +878,7 @@ fn last_reset_point_wins() {
         &[KeyValueOrPath::Keyword(CfgKeyword::Workspace), entry],
         None,
         None,
-        || Ok(PartialAppConfig::empty()),
+        |_| Ok(PartialAppConfig::empty()),
     )
     .unwrap();
     assert_matches!(pipeline.config_reset(), Some(ConfigReset::Defaults));
@@ -871,6 +910,7 @@ fn later_root_reset_discards_earlier_entries_of_same_argument() {
                 partial: second,
             },
         ])],
+        unknown: vec![],
     };
 
     let partial = pipeline.partial_without_conversation().unwrap();
@@ -908,7 +948,7 @@ fn none_keyword_gates_base_loading_inside_the_pipeline() {
         &[KeyValueOrPath::Keyword(CfgKeyword::None)],
         None,
         None,
-        || panic!("implicit config loading must be skipped under --cfg=NONE"),
+        |_| panic!("implicit config loading must be skipped under --cfg=NONE"),
     )
     .unwrap();
 
@@ -929,7 +969,7 @@ fn keyword_mutual_exclusion_is_rejected_before_base_loading() {
         ],
         None,
         None,
-        || panic!("base loading must not run when the keyword scan fails"),
+        |_| panic!("base loading must not run when the keyword scan fails"),
     );
     let err = result
         .err()
@@ -944,7 +984,7 @@ fn base_loader_runs_without_the_none_gate() {
     let mut base = PartialAppConfig::empty();
     base.conversation.start_local = Some(true);
 
-    let pipeline = ConfigPipeline::new(&[], None, None, || Ok(base)).unwrap();
+    let pipeline = ConfigPipeline::new(&[], None, None, |_| Ok(base)).unwrap();
     let partial = pipeline.partial_without_conversation().unwrap();
     assert_eq!(partial.conversation.start_local, Some(true));
 }
@@ -967,23 +1007,319 @@ fn loader_reset_does_not_trigger_the_none_gate() {
     assert!(!keywords.workspace);
 }
 
+/// The unknown key at the dot-delimited `path`, written in `source`.
+fn unknown_field(path: &str, source: Source) -> UnknownField {
+    UnknownField {
+        path: path.split('.').map(str::to_owned).collect(),
+        unsplit_tail: false,
+        source,
+    }
+}
+
+/// `loader` and `extends` are load-time settings of the file that declares
+/// them, not application config: only a file's own `[loader]` section and
+/// `extends` list are honored, while that file loads ([RFD 038]).
+/// A `--cfg` assignment naming one fails instead of leaking the value into the
+/// resolved partial, whatever `config.unknown_fields` says about a key JP does
+/// not know.
 #[test]
 fn loader_assignment_is_rejected() {
-    // `loader` is load-time metadata, not application config: it is not an
-    // assignable key, so `--cfg loader.reset=none` fails instead of leaking
-    // loader state into the resolved partial ([RFD 038]). Only a file entry's
-    // own `[loader]` section is honored, at load time.
-    let pipeline = ConfigPipeline::new(
-        &[KeyValueOrPath::KeyValue(
-            "loader.reset=none".parse::<KvAssignment>().unwrap(),
-        )],
-        None,
-        None,
-        || Ok(PartialAppConfig::empty()),
-    )
+    for (arg, expected) in [
+        (
+            "loader.reset=none",
+            "CLI Config error: loader.reset: can only be set in a config file",
+        ),
+        (
+            "extends=other.toml",
+            "CLI Config error: extends: can only be set in a config file",
+        ),
+    ] {
+        let pipeline = pipeline_with(PartialAppConfig::empty(), &[
+            "config.unknown_fields.default=ignore",
+            arg,
+        ]);
+
+        let error = pipeline.partial_without_conversation().unwrap_err();
+        assert_eq!(error.to_string(), expected);
+        assert_matches!(pipeline.config_reset(), None);
+
+        let error = pipeline.check_unknown_fields().unwrap_err();
+        assert_eq!(error.to_string(), expected);
+    }
+}
+
+/// A pipeline over `base`, with each of `cfg` parsed as a `--cfg` argument.
+fn pipeline_with(base: PartialAppConfig, cfg: &[&str]) -> ConfigPipeline {
+    let overrides: Vec<_> = cfg
+        .iter()
+        .map(|arg| arg.parse::<KeyValueOrPath>().unwrap())
+        .collect();
+
+    ConfigPipeline::new(&overrides, None, None, |_| Ok(base)).unwrap()
+}
+
+/// The paths of the unknown fields `pipeline` says to notify the user about.
+fn notified(pipeline: &ConfigPipeline) -> Vec<String> {
+    pipeline
+        .check_unknown_fields()
+        .unwrap()
+        .iter()
+        .map(UnknownField::dotted_path)
+        .collect()
+}
+
+#[test]
+fn an_unknown_key_in_a_cfg_assignment_is_skipped_and_reported() {
+    let pipeline = pipeline_with(PartialAppConfig::empty(), &[
+        "assistant.nmae=typo",
+        "assistant.name=kept",
+    ]);
+
+    let partial = pipeline.partial_without_conversation().unwrap();
+    assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
+
+    assert_eq!(pipeline.check_unknown_fields().unwrap(), [unknown_field(
+        "assistant.nmae",
+        Source::Cfg
+    )]);
+}
+
+/// A JSON object loses only the keys no field accepts: its other keys are
+/// applied.
+#[test]
+fn an_unknown_key_inside_a_cfg_json_object_is_skipped_and_the_rest_applied() {
+    let pipeline = pipeline_with(PartialAppConfig::empty(), &[
+        r#"{"assistant": {"name": "kept", "nmae": "typo"}, "style": {"gone": 1}}"#,
+    ]);
+
+    let partial = pipeline.partial_without_conversation().unwrap();
+    assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
+
+    assert_eq!(notified(&pipeline), ["assistant.nmae", "style.gone"]);
+}
+
+#[test]
+fn an_unknown_key_in_a_cfg_file_is_reported_with_the_file() {
+    let tmp = camino_tempfile::tempdir().unwrap();
+    let entry = write_config(tmp.path(), "persona.toml", indoc::indoc! {r#"
+            [assistant]
+            name = "kept"
+            nmae = "typo"
+        "#});
+    let KeyValueOrPath::Path(path) = &entry else {
+        panic!("expected a path argument");
+    };
+    let path = path.clone();
+
+    let pipeline =
+        ConfigPipeline::new(&[entry], None, None, |_| Ok(PartialAppConfig::empty())).unwrap();
+
+    let partial = pipeline.partial_without_conversation().unwrap();
+    assert_eq!(partial.assistant.name.as_deref(), Some("kept"));
+
+    assert_eq!(pipeline.check_unknown_fields().unwrap(), [unknown_field(
+        "assistant.nmae",
+        Source::File(path.into())
+    )]);
+}
+
+/// What `load_base` found in the config files and the environment is held to
+/// the settings together with what `--cfg` adds.
+#[test]
+fn unknown_keys_from_the_base_layer_are_checked_with_those_from_cfg() {
+    let from_base = unknown_field("style.gone", Source::Env("JP_CFG_STYLE_GONE".to_owned()));
+    let reported = from_base.clone();
+
+    let overrides = ["assistant.nmae=typo".parse::<KeyValueOrPath>().unwrap()];
+    let pipeline = ConfigPipeline::new(&overrides, None, None, |unknown| {
+        unknown.push(reported);
+        Ok(PartialAppConfig::empty())
+    })
     .unwrap();
 
-    let err = pipeline.partial_without_conversation().unwrap_err();
-    assert!(err.to_string().contains("unknown key"), "{err}");
-    assert_matches!(pipeline.config_reset(), None);
+    assert_eq!(pipeline.check_unknown_fields().unwrap(), [
+        from_base,
+        unknown_field("assistant.nmae", Source::Cfg)
+    ]);
+}
+
+#[test]
+fn default_error_rejects_an_unknown_key() {
+    let mut base = PartialAppConfig::empty();
+    base.config.unknown_fields.default = Some(UnknownFieldAction::Reject);
+
+    let pipeline = pipeline_with(base, &["assistant.nmae=typo"]);
+
+    let error = pipeline.check_unknown_fields().unwrap_err();
+    assert_matches!(
+        error,
+        Error::Config(jp_config::Error::UnknownFields(rejected))
+            if rejected.to_string()
+                == "unknown configuration fields:\n- `assistant.nmae` in a `--cfg` argument\nFix \
+                    or remove them. To load a configuration that needs them, give each one an \
+                    entry in `config.unknown_fields.overrides` set to `notify` or `ignore`."
+    );
+}
+
+#[test]
+fn default_ignore_notifies_about_nothing() {
+    let pipeline = pipeline_with(PartialAppConfig::empty(), &[
+        "config.unknown_fields.default=ignore",
+        "assistant.nmae=typo",
+    ]);
+
+    assert_eq!(notified(&pipeline), Vec::<String>::new());
+}
+
+/// The settings follow normal precedence, so a `--cfg` argument relaxes what a
+/// config file made an error, and the reverse.
+#[test]
+fn a_cfg_argument_overrides_the_default_action_of_the_base_layer() {
+    let mut strict = PartialAppConfig::empty();
+    strict.config.unknown_fields.default = Some(UnknownFieldAction::Reject);
+
+    let relaxed = pipeline_with(strict, &[
+        "assistant.nmae=typo",
+        "config.unknown_fields.default=notify",
+    ]);
+    assert_eq!(notified(&relaxed), ["assistant.nmae"]);
+
+    let tightened = pipeline_with(PartialAppConfig::empty(), &[
+        "assistant.nmae=typo",
+        "config.unknown_fields.default=error",
+    ]);
+    assert!(tightened.check_unknown_fields().is_err());
+}
+
+/// An override decides for the keys it covers, whatever `default` says: here
+/// one key passes unnamed while another fails the load.
+#[test]
+fn an_override_decides_for_the_keys_it_covers() {
+    let ignored = pipeline_with(PartialAppConfig::empty(), &[
+        "config.unknown_fields.default=error",
+        "config.unknown_fields.overrides.assistant.nmae=ignore",
+        "assistant.nmae=typo",
+    ]);
+    assert_eq!(notified(&ignored), Vec::<String>::new());
+
+    let rejected = pipeline_with(PartialAppConfig::empty(), &[
+        "config.unknown_fields.overrides.style=error",
+        "assistant.nmae=typo",
+        "style.gone=1",
+    ]);
+    assert_matches!(
+        rejected.check_unknown_fields().unwrap_err(),
+        Error::Config(jp_config::Error::UnknownFields(rejected))
+            if rejected.0 == [unknown_field("style.gone", Source::Cfg)]
+    );
+}
+
+/// A tool's settings and its access rules take the default action like any
+/// other key: the assignment succeeds, and the key is named.
+#[test]
+fn an_unknown_key_in_a_tool_is_skipped_and_reported() {
+    let pipeline = pipeline_with(PartialAppConfig::empty(), &[
+        "conversation.tools.bash.rnu=ask",
+        "conversation.tools.*.rnu=ask",
+        r#"conversation.tools.bash.enable:={"state": true, "alow_toggle": "never"}"#,
+        r#"conversation.tools.bash.access.fs:=[{"path": ".", "raed": true}]"#,
+    ]);
+
+    pipeline.partial_without_conversation().unwrap();
+
+    assert_eq!(notified(&pipeline), [
+        "conversation.tools.bash.rnu",
+        "conversation.tools.*.rnu",
+        "conversation.tools.bash.enable.alow_toggle",
+        "conversation.tools.bash.access.fs.0.raed",
+    ]);
+}
+
+/// A misspelled `run` or `checksum` on a command plugin or an MCP server runs a
+/// binary the configuration meant to refuse or to verify, so those keys fail
+/// the load whatever `default` says.
+#[test]
+fn an_unknown_key_in_a_plugin_or_an_mcp_server_is_rejected_by_default() {
+    for arg in [
+        "plugins.command.serve.rnu=deny",
+        "plugins.command.*.rnu=deny",
+        "providers.mcp.kagi.cheksum=abc",
+    ] {
+        let pipeline = pipeline_with(PartialAppConfig::empty(), &[
+            "config.unknown_fields.default=ignore",
+            arg,
+        ]);
+
+        assert!(pipeline.check_unknown_fields().is_err(), "{arg}");
+    }
+}
+
+/// An override at least as specific as the plugin's own path relaxes it; a
+/// shorter one does not.
+#[test]
+fn an_override_relaxes_a_plugin_key_only_when_it_is_specific_enough() {
+    let relaxed = pipeline_with(PartialAppConfig::empty(), &[
+        "config.unknown_fields.overrides.plugins.command.*.rnu=notify",
+        "plugins.command.serve.rnu=deny",
+    ]);
+    assert_eq!(notified(&relaxed), ["plugins.command.serve.rnu"]);
+
+    let too_short = pipeline_with(PartialAppConfig::empty(), &[
+        "config.unknown_fields.overrides.plugins=ignore",
+        "plugins.command.serve.rnu=deny",
+    ]);
+    assert!(too_short.check_unknown_fields().is_err());
+}
+
+/// Whether a `--cfg` key is known does not depend on the shape a layer gives
+/// the value it lands on: a label the conversation pins as a list takes `run`
+/// as one the workspace writes as a table does, so the check and the effective
+/// configuration agree.
+/// The table replaces the list, as it would written in a file.
+#[test]
+fn a_cfg_key_reads_the_same_on_a_conversation_pinning_another_shape() {
+    let base: PartialAppConfig = toml::from_str(indoc::indoc! {r#"
+        [config.unknown_fields]
+        default = "error"
+
+        [conversation.labels.stage]
+        value = "review"
+    "#})
+    .unwrap();
+    let conversation: PartialAppConfig =
+        toml::from_str("[conversation.labels]\nstage = [\"ready\"]\n").unwrap();
+
+    let pipeline = pipeline_with(base, &["conversation.labels.stage.run=allow"]);
+    assert_eq!(notified(&pipeline), Vec::<String>::new());
+
+    let partial = pipeline
+        .partial_with_conversation(conversation, &[])
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&partial.conversation.labels).unwrap(),
+        serde_json::json!({ "stage": { "run": "allow" } })
+    );
+}
+
+/// `[config]` describes how one invocation reads its own layers, so the copy a
+/// conversation stored is replaced by what the files say now.
+#[test]
+fn a_conversation_does_not_supply_the_config_section() {
+    let mut base = PartialAppConfig::empty();
+    base.config.unknown_fields.default = Some(UnknownFieldAction::Notify);
+
+    let mut conversation = PartialAppConfig::empty();
+    conversation.config.unknown_fields.default = Some(UnknownFieldAction::Reject);
+    conversation.assistant.name = Some("pinned".to_owned());
+
+    let pipeline = pipeline_with(base, &[]);
+    let partial = pipeline
+        .partial_with_conversation(conversation, &[])
+        .unwrap();
+
+    assert_eq!(
+        partial.config.unknown_fields.default,
+        Some(UnknownFieldAction::Notify)
+    );
+    assert_eq!(partial.assistant.name.as_deref(), Some("pinned"));
 }

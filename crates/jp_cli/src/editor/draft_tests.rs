@@ -8,7 +8,7 @@
 //! A pre-filled value the user never touched is not user intent, and must not
 //! override what the later run resolved.
 
-use std::{fs, sync::Mutex};
+use std::{collections::VecDeque, fs, sync::Mutex};
 
 use camino_tempfile::Utf8TempDir;
 use jp_config::{
@@ -18,6 +18,7 @@ use jp_config::{
         id::{PartialModelIdConfig, ProviderId},
         parameters::ReasoningConfig,
     },
+    unknown::{Source, UnknownField},
     util::build,
 };
 use jp_conversation::ConversationStream;
@@ -121,7 +122,8 @@ fn an_untouched_draft_block_follows_the_current_config() {
 
     let current = config_with_model("claude-opus-5-5");
     let editor = ScriptedEditor::saving();
-    let (query, output) = edit_query(&current, dir.path(), &stream, "", &editor, None).unwrap();
+    let edited = edit_query(&current, dir.path(), &stream, "", &editor, None).unwrap();
+    let (query, output) = (edited.query, edited.config);
 
     assert_eq!(query, "hello");
     assert_eq!(editor.shown_config_block(), indoc::indoc! {r#"
@@ -172,7 +174,8 @@ fn a_draft_without_a_seed_takes_the_current_config() {
 
     let current = config_with_model("claude-opus-5-5");
     let editor = ScriptedEditor::saving();
-    let (query, output) = edit_query(&current, dir.path(), &stream, "", &editor, None).unwrap();
+    let edited = edit_query(&current, dir.path(), &stream, "", &editor, None).unwrap();
+    let (query, output) = (edited.query, edited.config);
 
     assert_eq!(query, "hello");
     assert_eq!(editor.shown_config_block(), indoc::indoc! {r#"
@@ -208,7 +211,9 @@ fn an_edited_draft_field_survives_a_config_change() {
 
     let current = config_with_model("claude-opus-5-5");
     let editor = ScriptedEditor::saving();
-    let (_, output) = edit_query(&current, dir.path(), &stream, "", &editor, None).unwrap();
+    let output = edit_query(&current, dir.path(), &stream, "", &editor, None)
+        .unwrap()
+        .config;
 
     assert_eq!(editor.shown_config_block(), indoc::indoc! {r#"
             [assistant.model.id]
@@ -242,7 +247,9 @@ fn editing_one_draft_field_leaves_the_others_following_the_config() {
 
     let current = config_with_model("claude-opus-5-5");
     let editor = ScriptedEditor::saving();
-    let (_, output) = edit_query(&current, dir.path(), &stream, "", &editor, None).unwrap();
+    let output = edit_query(&current, dir.path(), &stream, "", &editor, None)
+        .unwrap()
+        .config;
 
     assert_eq!(editor.shown_config_block(), indoc::indoc! {r#"
             [assistant.model.id]
@@ -296,7 +303,9 @@ fn a_repaired_draft_block_follows_the_current_config() {
 
     let current = config_with_model("claude-opus-5-5");
     let editor = ScriptedEditor::replacing(r#"reasoning = "off"#, r#"reasoning = "off""#);
-    let (_, output) = edit_query(&current, dir.path(), &stream, "", &editor, None).unwrap();
+    let output = edit_query(&current, dir.path(), &stream, "", &editor, None)
+        .unwrap()
+        .config;
 
     // The invalid block reaches the editor untouched: nothing in it can be read.
     assert_eq!(editor.shown_config_block(), indoc::indoc! {r#"
@@ -344,7 +353,9 @@ fn an_added_draft_setting_keeps_its_merge_strategy() {
     assert_eq!(current.assistant.instructions.len(), 1);
 
     let editor = ScriptedEditor::saving();
-    let (_, output) = edit_query(&current, dir.path(), &stream, "", &editor, None).unwrap();
+    let output = edit_query(&current, dir.path(), &stream, "", &editor, None)
+        .unwrap()
+        .config;
 
     // Re-rendered through the config type, so the default flag is spelled out.
     assert_eq!(editor.shown_config_block(), indoc::indoc! {r#"
@@ -360,6 +371,188 @@ fn an_added_draft_setting_keeps_its_merge_strategy() {
             [assistant.model.parameters]
             reasoning = "auto""#});
     assert_eq!(applied(&current, output).assistant.instructions, vec![]);
+}
+
+/// An editor that applies one textual edit per time it is opened, in order, and
+/// saves.
+struct SequencedEditor {
+    /// `(from, to)` for each time the editor opens: replace `from` with `to`
+    /// before saving.
+    edits: Mutex<VecDeque<(&'static str, &'static str)>>,
+
+    /// The file content as it was each time the editor opened it.
+    shown: Mutex<Vec<String>>,
+}
+
+impl SequencedEditor {
+    fn new(edits: &[(&'static str, &'static str)]) -> Self {
+        Self {
+            edits: Mutex::new(edits.iter().copied().collect()),
+            shown: Mutex::default(),
+        }
+    }
+}
+
+impl EditorBackend for SequencedEditor {
+    fn edit_text(&self, content: &str) -> EditorResult<(EditOutcome, String)> {
+        Ok((EditOutcome::Saved, content.to_owned()))
+    }
+
+    fn edit_file(&self, req: EditRequest<'_>) -> EditorResult<EditOutcome> {
+        let path = &req.paths[0];
+        let content = fs::read_to_string(path).unwrap();
+        self.shown.lock().unwrap().push(content.clone());
+
+        // Opened more often than scripted: a config block the test meant to be
+        // accepted was sent back for another edit.
+        let (from, to) = self
+            .edits
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("the editor was opened more often than scripted");
+        assert!(content.contains(from), "`{from}` not in draft:\n{content}");
+        fs::write(path, content.replace(from, to)).unwrap();
+
+        Ok(EditOutcome::Saved)
+    }
+}
+
+/// The config block as the user wrote it holds a key no field accepts.
+/// By default the query is still sent, the rest of the block applies, and the
+/// key comes back for the caller to name on stderr.
+#[test]
+fn an_unknown_key_in_the_draft_block_is_returned_for_a_notice() {
+    let dir = Utf8TempDir::new().unwrap();
+    let stream = ConversationStream::new_test();
+
+    let config = config_with_model("claude-opus-5-5");
+    let editor = SequencedEditor::new(&[(
+        r#"reasoning = "auto""#,
+        "reasoning = \"auto\"\n\n[style.code]\ncolor = false\ngone = 1",
+    )]);
+    let edited = edit_query(&config, dir.path(), &stream, "hello", &editor, None).unwrap();
+
+    assert_eq!(edited.query, "hello");
+    assert_eq!(edited.config.style.code.color, Some(false));
+    assert_eq!(edited.unknown_fields, [UnknownField {
+        path: vec!["style".to_owned(), "code".to_owned(), "gone".to_owned()],
+        unsplit_tail: false,
+        source: Source::QueryDraft,
+    }]);
+    assert_eq!(editor.shown.lock().unwrap().len(), 1);
+}
+
+/// With `config.unknown_fields` rejecting the key, the editor reopens on the
+/// block as the user wrote it, with the reason above it, until the key is gone.
+#[test]
+fn a_rejected_key_in_the_draft_block_reopens_the_editor_with_the_reason() {
+    let dir = Utf8TempDir::new().unwrap();
+    let stream = ConversationStream::new_test();
+
+    let config = config_with_model_and(
+        "claude-opus-5-5",
+        "config.unknown_fields.default = \"error\"",
+    );
+    let editor = SequencedEditor::new(&[
+        (
+            r#"reasoning = "auto""#,
+            "reasoning = \"auto\"\n\n[style.code]\ngone = 1",
+        ),
+        ("gone = 1", "color = false"),
+    ]);
+    let edited = edit_query(&config, dir.path(), &stream, "hello", &editor, None).unwrap();
+
+    let shown = editor.shown.lock().unwrap();
+    assert_eq!(shown.len(), 2, "the editor opened once more for the fix");
+
+    let reopened = QueryDocument::try_from(shown[1].as_str()).unwrap();
+    assert_eq!(
+        reopened.meta.config.error,
+        Some(
+            "> ERROR: unknown configuration fields:\n> - `style.code.gone` in the query's \
+             configuration block\n> Fix or remove them. To load a configuration that needs them, \
+             give each one an entry in `config.unknown_fields.overrides` set to `notify` or \
+             `ignore`."
+        )
+    );
+    assert_eq!(reopened.meta.config.value, indoc::indoc! {r#"
+            [assistant.model.id]
+            provider = "anthropic"
+            name = "claude-opus-5-5"
+
+            [assistant.model.parameters]
+            reasoning = "auto"
+
+            [style.code]
+            gone = 1"#});
+
+    assert_eq!(edited.query, "hello");
+    assert_eq!(edited.config.style.code.color, Some(false));
+    assert_eq!(edited.unknown_fields, []);
+}
+
+/// `[config]` is global, and the block configures one conversation, so the
+/// editor reopens with the reason until the section is gone.
+#[test]
+fn the_config_section_in_the_draft_block_reopens_the_editor() {
+    let dir = Utf8TempDir::new().unwrap();
+    let stream = ConversationStream::new_test();
+
+    let config = config_with_model("claude-opus-5-5");
+    let editor = SequencedEditor::new(&[
+        (
+            r#"reasoning = "auto""#,
+            "reasoning = \"auto\"\n\n[config.unknown_fields]\ndefault = \"ignore\"",
+        ),
+        ("[config.unknown_fields]\ndefault = \"ignore\"\n\n", ""),
+    ]);
+    let edited = edit_query(&config, dir.path(), &stream, "hello", &editor, None).unwrap();
+
+    let shown = editor.shown.lock().unwrap();
+    assert_eq!(shown.len(), 2, "the editor opened once more for the fix");
+
+    let reopened = QueryDocument::try_from(shown[1].as_str()).unwrap();
+    assert_eq!(
+        reopened.meta.config.error,
+        Some(
+            "> ERROR: \"config.unknown_fields.default\" is a global configuration field and \
+             cannot be embedded in a conversation"
+        )
+    );
+
+    assert_eq!(edited.query, "hello");
+    assert_eq!(edited.config.config, PartialAppConfig::empty().config);
+}
+
+/// A draft kept from an earlier run with a key no field accepts is shown as
+/// written: rendering the block again from the fields JP read would delete the
+/// key from the user's draft.
+#[test]
+fn a_kept_draft_block_with_an_unknown_key_is_shown_as_written() {
+    let dir = Utf8TempDir::new().unwrap();
+    let stream = ConversationStream::new_test();
+
+    let config = config_with_model("claude-opus-5-5");
+    let editor = SequencedEditor::new(&[(
+        r#"reasoning = "auto""#,
+        "reasoning = \"auto\"\n\n[style.code]\ngone = 1",
+    )]);
+    edit_query(&config, dir.path(), &stream, "hello", &editor, None).unwrap();
+
+    let editor = ScriptedEditor::saving();
+    edit_query(&config, dir.path(), &stream, "", &editor, None).unwrap();
+
+    assert_eq!(editor.shown_config_block(), indoc::indoc! {r#"
+            [assistant.model.id]
+            provider = "anthropic"
+            name = "claude-opus-5-5"
+
+            [assistant.model.parameters]
+            reasoning = "auto"
+
+            [style.code]
+            gone = 1"#});
 }
 
 /// Refreshing an untouched block onto another run's seed yields that seed

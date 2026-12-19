@@ -43,3 +43,17 @@ The duration deserializers in `crates/jp_config/src/types/duration.rs` are
 declared through `#[serde]` for that reason, which `#[derive(Config)]` accepts
 as a helper attribute.
 The fix here should cover `#[setting(...)]` paths, string-literal or not.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-13T07:04:38Z
+
+Another case, marked `// qual:api` until the analyzer counts it:
+`deserialize_rejecting_unknown_options` in
+`crates/jp_config/src/types/policy_spec.rs`.
+Its only uses are two `#[serde(deserialize_with = "...")]` attributes on
+`Compaction` in another crate, `crates/jp_conversation/src/compaction.rs`, and
+DRY-002 reports it although the attribute form is the one the comment above says
+is counted.
+Remove the marker with the others once such a reference counts as a use.

@@ -29,7 +29,7 @@ use serde_json::{Map, Value, from_value, to_value};
 
 use super::{map::MergeableMap, string::PartialMergeableString, vec::MergeableVec};
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     internal::merge::{map_with_strategy, string_with_strategy, vec_with_strategy},
     types::vec::{MergedVec, MergedVecStrategy},
 };
@@ -277,7 +277,7 @@ fn strip_annotations(value: &mut Value) {
 }
 
 impl AssignKeyValue for JsonValue {
-    fn assign(&mut self, mut kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, mut kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         // Leaf field, assign directly.
         if kv.key_string().is_empty() {
             let next = kv.value.into_value();
@@ -287,7 +287,7 @@ impl AssignKeyValue for JsonValue {
         }
 
         let Some(key) = kv.trim_prefix_any() else {
-            return missing_key(&kv);
+            return missing_key(&kv, unknown);
         };
 
         if !self.is_object() {
@@ -301,7 +301,7 @@ impl AssignKeyValue for JsonValue {
             .or_insert(Value::Null);
 
         let mut wrapper = Self(child.take());
-        wrapper.assign(kv)?;
+        wrapper.assign(kv, unknown)?;
         *child = wrapper.0;
 
         Ok(())

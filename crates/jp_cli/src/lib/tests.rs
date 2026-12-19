@@ -103,7 +103,7 @@ fn build_cfg(
     overrides: &[KeyValueOrPath],
     workspace: Option<&Workspace>,
 ) -> Result<PartialAppConfig> {
-    let pipeline = config_pipeline::ConfigPipeline::new(overrides, workspace, None, || Ok(base))?;
+    let pipeline = config_pipeline::ConfigPipeline::new(overrides, workspace, None, |_| Ok(base))?;
     pipeline.partial_without_conversation()
 }
 
@@ -998,7 +998,7 @@ fn resolve_config_consumes_default_id() {
     let cli = Cli::try_parse_from(["jp", "conversation", "ls"]).unwrap();
     let Resolved { config, .. } = resolve_config(
         cli.command,
-        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || Ok(base)).unwrap(),
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, |_| Ok(base)).unwrap(),
         Some(&mut workspace),
         None,
         false,
@@ -1054,7 +1054,7 @@ fn resolve_config_applies_the_compact_model_flag() {
     .unwrap();
     let Resolved { config, .. } = resolve_config(
         cli.command,
-        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || Ok(base)).unwrap(),
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, |_| Ok(base)).unwrap(),
         Some(&mut workspace),
         None,
         false,
@@ -1095,7 +1095,7 @@ fn resolve_config_leaves_a_cleared_model_unset_without_changing_the_conversation
 
     let Resolved { config, .. } = resolve_config(
         cli.command,
-        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, || {
+        &ConfigPipeline::new(&cli.globals.config, Some(&workspace), None, |_| {
             Ok(base.to_partial())
         })
         .unwrap(),
@@ -1195,7 +1195,13 @@ fn resolve_config_reset_skips_broken_conversation_config() {
     // Without a reset point, the conversation layer is resolved and fails.
     let result = resolve_config(
         parse().command,
-        &ConfigPipeline::new(&[], Some(&workspace), None, || Ok(base_config.to_partial())).unwrap(),
+        &ConfigPipeline::new(
+            &[],
+            Some(&workspace),
+            None,
+            |_| Ok(base_config.to_partial()),
+        )
+        .unwrap(),
         Some(&mut workspace),
         None,
         false,
@@ -1204,7 +1210,9 @@ fn resolve_config_reset_skips_broken_conversation_config() {
     assert_matches::assert_matches!(
         error,
         Error::CliConfig(message)
-            if message == "Missing required value for field assistant.model.id.name."
+            if message
+                == "assistant.model.id.provider: cannot set `provider` without `name`, use `{ \
+                    provider, name }`"
     );
 
     // With `--cfg=NONE` (+ a model), the conversation layer is
@@ -1222,7 +1230,7 @@ fn resolve_config_reset_skips_broken_conversation_config() {
             ],
             Some(&workspace),
             None,
-            || Ok(base_config.to_partial()),
+            |_| Ok(base_config.to_partial()),
         )
         .unwrap(),
         Some(&mut workspace),
@@ -1267,7 +1275,7 @@ fn resolve_config_reset_workspace_layer_contains_resolved_model_ids() {
             &[KeyValueOrPath::Keyword(CfgKeyword::Workspace)],
             Some(&workspace),
             None,
-            || Ok(base),
+            |_| Ok(base),
         )
         .unwrap(),
         Some(&mut workspace),
@@ -1323,7 +1331,7 @@ fn resolve_config_reset_post_layer_contains_resolved_model_ids() {
             ],
             Some(&workspace),
             None,
-            || unreachable!("NONE skips implicit loading"),
+            |_| unreachable!("NONE skips implicit loading"),
         )
         .unwrap(),
         Some(&mut workspace),

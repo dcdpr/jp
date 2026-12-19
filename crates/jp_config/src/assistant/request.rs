@@ -6,7 +6,7 @@ use schematic::{Config, ConfigError, HandlerError, TransformResult};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    assignment::{AssignKeyValue, AssignResult, KvAssignment, missing_key},
+    assignment::{AssignKeyValue, AssignResult, KvAssignment, UnknownKeys, missing_key},
     delta::{PartialConfigDelta, delta_opt, delta_opt_at, path},
     fill::FillDefaults,
     partial::{ToPartial, partial_opt},
@@ -180,9 +180,9 @@ impl Validator for RequestConfig {
 }
 
 impl AssignKeyValue for PartialRequestConfig {
-    fn assign(&mut self, kv: KvAssignment) -> AssignResult {
+    fn assign(&mut self, kv: KvAssignment, unknown: &mut UnknownKeys) -> AssignResult {
         match kv.key_string().as_str() {
-            "" => kv.try_merge_object(self)?,
+            "" => kv.try_merge_object(self, unknown)?,
             "max_retries" => self.max_retries = kv.try_some_u32()?,
             "base_backoff_ms" => {
                 self.base_backoff_ms = kv.try_some_duration(DurationUnit::Milliseconds)?;
@@ -197,7 +197,7 @@ impl AssignKeyValue for PartialRequestConfig {
                 self.max_response_bytes = kv.try_some_bool_number_or_from_str()?;
             }
             "cache" => self.cache = kv.try_some_bool_or_from_str()?,
-            _ => return missing_key(&kv),
+            _ => return missing_key(&kv, unknown),
         }
 
         Ok(())

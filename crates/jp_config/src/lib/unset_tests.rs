@@ -90,10 +90,10 @@ fn unset_of_an_absent_map_entry_is_a_no_op() {
 
 /// Paths that clearing does not reach, and why.
 ///
-/// Both are load-time fields (see [`crate::delta::LOAD_TIME_ONLY`]) with no
-/// key-value arm at all, so there is nothing to reach rather than something
-/// that refuses.
-/// `inherit` is the third of that set and *is* settable, so it is absent here.
+/// Both are load-time fields (see [`crate::delta::LOAD_TIME_ONLY`]) that only a
+/// config file can set, so the key-value dispatch refuses them by name.
+/// `inherit` and `config` are in that set too and *are* settable, so they are
+/// absent here.
 const UNREACHABLE: &[&str] = &["extends", "loader.reset"];
 
 /// Every field the schema names is reachable by path, or listed as not.

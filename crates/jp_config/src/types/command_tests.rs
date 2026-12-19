@@ -1,5 +1,5 @@
 use super::*;
-use crate::assignment::KvAssignment;
+use crate::assignment::{KvAssignment, UnknownKeys};
 
 #[test]
 fn test_command_config_string_simple_split() {
@@ -218,7 +218,7 @@ fn assigning_a_field_expands_the_shorthand() {
     let mut p = PartialCommandConfigOrString::String("code --wait".to_owned());
 
     let kv = KvAssignment::try_from_cli("shell", "true").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let cfg = CommandConfigOrString::from_partial(p, vec![]).unwrap();
     assert_eq!(cfg.command(), CommandConfig {
@@ -235,7 +235,7 @@ fn assigning_args_keeps_the_shorthand_program() {
     let mut p = PartialCommandConfigOrString::String("code --wait".to_owned());
 
     let kv = KvAssignment::try_from_cli("args:", r#"["--foo"]"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let cfg = CommandConfigOrString::from_partial(p, vec![]).unwrap();
     assert_eq!(cfg.command(), CommandConfig {
@@ -245,6 +245,25 @@ fn assigning_args_keeps_the_shorthand_program() {
     });
 }
 
+/// A key no field accepts sets nothing, so the shorthand stays as written.
+#[test]
+fn an_unknown_field_leaves_the_shorthand_as_written() {
+    let mut p = PartialCommandConfigOrString::String("code --wait".to_owned());
+    let mut unknown = UnknownKeys::default();
+
+    p.assign(
+        KvAssignment::try_from_cli("progarm", "vim").unwrap(),
+        &mut unknown,
+    )
+    .unwrap();
+
+    assert_eq!(
+        p,
+        PartialCommandConfigOrString::String("code --wait".to_owned())
+    );
+    assert_eq!(unknown.as_slice().len(), 1);
+}
+
 /// Assigning a field to a fresh partial works, which is the shape environment
 /// variables arrive in: they are assigned onto an empty partial and merged.
 #[test]
@@ -252,7 +271,7 @@ fn assigning_a_field_to_a_default_partial() {
     let mut p = PartialCommandConfigOrString::default();
 
     let kv = KvAssignment::try_from_cli("program", "code").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let cfg = CommandConfigOrString::from_partial(p, vec![]).unwrap();
     assert_eq!(cfg.command(), CommandConfig {
@@ -269,10 +288,10 @@ fn a_whole_value_assignment_replaces_earlier_fields() {
     let mut p = PartialCommandConfigOrString::default();
 
     let kv = KvAssignment::try_from_cli("args:", r#"["--wait"]"#).unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let kv = KvAssignment::try_from_cli("", "code").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let cfg = CommandConfigOrString::from_partial(p, vec![]).unwrap();
     assert_eq!(
@@ -298,7 +317,7 @@ fn test_command_config_structured_passthrough() {
         r#"{"program":"cargo","args":["check","--verbose"],"shell":true}"#,
     )
     .unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
 
     let cfg = CommandConfigOrString::from_partial(p, vec![]).unwrap();
     assert_eq!(cfg.command(), CommandConfig {

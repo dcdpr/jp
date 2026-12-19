@@ -11,7 +11,9 @@ impl ToTokens for SchematicMacro<'_> {
         let name = cfg.name;
 
         let schema_name = cfg.get_name();
-        let schema_impl = cfg.type_of.generate_schema(&cfg.attrs);
+        let schema_impl = cfg
+            .type_of
+            .generate_schema(&cfg.attrs, cfg.schema_denies_unknown_fields());
         let instrument = instrument_quote();
 
         tokens.extend(quote! {

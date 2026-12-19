@@ -4,7 +4,7 @@ use serde_json::json;
 use super::*;
 use crate::{
     PartialAppConfig,
-    assignment::{KvAssignmentError, KvAssignmentErrorKind},
+    assignment::{KvAssignmentError, KvAssignmentErrorKind, UnknownKeys},
     util::build,
 };
 
@@ -27,7 +27,7 @@ fn an_attachment_object_in_a_json_list_is_assigned_whole() {
     let mut partial = PartialAppConfig::empty();
 
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "conversation.attachments:",
                 r#"[{"type": "file", "path": "src/lib.rs", "params": {"lines": "1-5"}}]"#,
@@ -51,7 +51,7 @@ fn an_attachment_object_in_a_json_list_is_assigned_whole() {
 fn an_attachment_in_the_root_json_form_resolves_to_its_url() {
     let mut partial = PartialAppConfig::new_test();
     partial
-        .assign(KvAssignment::root_json(json!({
+        .assign_strict(KvAssignment::root_json(json!({
             "conversation": { "attachments": [
                 { "type": "file", "path": "src/lib.rs", "params": { "lines": "1-5" } }
             ]}
@@ -73,7 +73,7 @@ fn an_attachment_in_the_root_json_form_resolves_to_its_url() {
 fn assigning_one_field_of_a_listed_attachment_keeps_the_others() {
     let mut partial = PartialAppConfig::empty();
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "conversation.attachments:",
                 r#"[{"type": "file", "path": "src/lib.rs"}]"#,
@@ -83,7 +83,7 @@ fn assigning_one_field_of_a_listed_attachment_keeps_the_others() {
         .unwrap();
 
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("conversation.attachments.0.path", "src/main.rs").unwrap(),
         )
         .unwrap();
@@ -97,7 +97,7 @@ fn assigning_one_field_of_a_listed_attachment_keeps_the_others() {
 fn a_param_assigned_by_key_joins_the_ones_already_set() {
     let mut partial = PartialAppConfig::new_test();
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "conversation.attachments:",
                 r#"[{"type": "file", "path": "src/lib.rs", "params": {"raw": "true"}}]"#,
@@ -107,7 +107,7 @@ fn a_param_assigned_by_key_joins_the_ones_already_set() {
         .unwrap();
 
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("conversation.attachments.0.params.lines", "1-5").unwrap(),
         )
         .unwrap();
@@ -126,7 +126,7 @@ fn a_param_assigned_by_key_joins_the_ones_already_set() {
 fn a_param_assigned_null_is_removed() {
     let mut partial = PartialAppConfig::new_test();
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "conversation.attachments:",
                 r#"[{"type": "file", "path": "src/lib.rs", "params": {"raw": "true", "lines": "1-5"}}]"#,
@@ -136,7 +136,7 @@ fn a_param_assigned_null_is_removed() {
         .unwrap();
 
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("conversation.attachments.0.params.raw:", "null").unwrap(),
         )
         .unwrap();
@@ -157,7 +157,7 @@ fn a_param_assigned_null_is_removed() {
 fn a_param_assigned_to_a_url_attachment_keeps_the_rest_of_the_url() {
     let mut partial = PartialAppConfig::new_test();
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "conversation.attachments",
                 "https://example.com/docs?tag=a&tag=b#intro",
@@ -167,7 +167,9 @@ fn a_param_assigned_to_a_url_attachment_keeps_the_rest_of_the_url() {
         .unwrap();
 
     partial
-        .assign(KvAssignment::try_from_cli("conversation.attachments.0.params.lang", "en").unwrap())
+        .assign_strict(
+            KvAssignment::try_from_cli("conversation.attachments.0.params.lang", "en").unwrap(),
+        )
         .unwrap();
 
     let config = build(partial).unwrap();
@@ -186,7 +188,7 @@ fn a_param_assigned_to_a_url_attachment_keeps_the_rest_of_the_url() {
 fn a_param_assigned_to_a_url_attachment_keeps_it_a_url() {
     let mut partial = PartialAppConfig::empty();
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli(
                 "conversation.attachments:",
                 r#"["file:docs/guide.md#setup", "file:my%20notes.md"]"#,
@@ -196,12 +198,12 @@ fn a_param_assigned_to_a_url_attachment_keeps_it_a_url() {
         .unwrap();
 
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("conversation.attachments.0.params.lines", "1-5").unwrap(),
         )
         .unwrap();
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("conversation.attachments.1.params.exclude", "").unwrap(),
         )
         .unwrap();
@@ -219,14 +221,14 @@ fn a_param_assigned_to_a_url_attachment_keeps_it_a_url() {
 fn an_object_assigned_to_a_url_attachment_keeps_the_fields_it_does_not_name() {
     let mut partial = PartialAppConfig::empty();
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("conversation.attachments", "file://src/lib.rs?lines=1-5")
                 .unwrap(),
         )
         .unwrap();
 
     partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("conversation.attachments.0:", r#"{"path": "src/main.rs"}"#)
                 .unwrap(),
         )
@@ -241,6 +243,29 @@ fn an_object_assigned_to_a_url_attachment_keeps_the_fields_it_does_not_name() {
     )]);
 }
 
+/// A key no field accepts sets nothing, so the URL stays as written rather than
+/// being rebuilt from its parts.
+#[test]
+fn an_unknown_field_leaves_a_url_attachment_as_written() {
+    let url = "file://docs/guide.md?lines=1-5#setup";
+    let mut partial = PartialAppConfig::empty();
+    partial
+        .assign_strict(KvAssignment::try_from_cli("conversation.attachments", url).unwrap())
+        .unwrap();
+    let before = attachments(&partial);
+
+    let mut unknown = UnknownKeys::default();
+    partial
+        .assign(
+            KvAssignment::try_from_cli("conversation.attachments.0.pth", "other.md").unwrap(),
+            &mut unknown,
+        )
+        .unwrap();
+
+    assert_eq!(attachments(&partial), before);
+    assert_eq!(unknown.as_slice().len(), 1);
+}
+
 /// The table form always rebuilds `<type>://<path>`, and a handler reads that
 /// differently from a URL written without `//`: `gh://pull/544/diff` names a
 /// repository owner `pull`, where `gh:pull/544/diff` names pull request 544.
@@ -248,11 +273,13 @@ fn an_object_assigned_to_a_url_attachment_keeps_the_fields_it_does_not_name() {
 fn a_url_without_slashes_after_its_scheme_cannot_be_edited_field_by_field() {
     let mut partial = PartialAppConfig::empty();
     partial
-        .assign(KvAssignment::try_from_cli("conversation.attachments", "gh:pull/544/diff").unwrap())
+        .assign_strict(
+            KvAssignment::try_from_cli("conversation.attachments", "gh:pull/544/diff").unwrap(),
+        )
         .unwrap();
 
     let error = partial
-        .assign(
+        .assign_strict(
             KvAssignment::try_from_cli("conversation.attachments.0.params.exclude", "docs/**")
                 .unwrap(),
         )

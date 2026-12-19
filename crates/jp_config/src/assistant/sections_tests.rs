@@ -1,23 +1,54 @@
 use super::*;
+use crate::assignment::UnknownKeys;
+
+/// A field of the full form, named on a section written as a string, replaces
+/// it with the full form, as a table written over it in a later file does; a
+/// key no field accepts leaves the string as written.
+#[test]
+fn a_field_on_a_string_section_switches_to_the_full_form() {
+    let mut p = PartialSectionConfigOrString::String("Be brief.".to_owned());
+
+    let mut unknown = UnknownKeys::default();
+    p.assign(
+        KvAssignment::try_from_cli("tga", "x").unwrap(),
+        &mut unknown,
+    )
+    .unwrap();
+    assert_eq!(
+        p,
+        PartialSectionConfigOrString::String("Be brief.".to_owned())
+    );
+    assert_eq!(unknown.as_slice().len(), 1);
+
+    p.assign_strict(KvAssignment::try_from_cli("tag", "style").unwrap())
+        .unwrap();
+    assert_eq!(
+        p,
+        PartialSectionConfigOrString::Config(PartialSectionConfig {
+            tag: Some("style".to_owned()),
+            ..PartialSectionConfig::default()
+        })
+    );
+}
 
 #[test]
 fn test_section_assign() {
     let mut p = PartialSectionConfig::default();
 
     let kv = KvAssignment::try_from_cli("tag", "foo").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.tag, Some("foo".into()));
 
     let kv = KvAssignment::try_from_cli("title", "bar").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.title, Some("bar".into()));
 
     let kv = KvAssignment::try_from_cli("content", "baz").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.content, Some("baz".into()));
 
     let kv = KvAssignment::try_from_cli("position", "1").unwrap();
-    p.assign(kv).unwrap();
+    p.assign_strict(kv).unwrap();
     assert_eq!(p.position, Some(1));
 }
 

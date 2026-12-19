@@ -59,6 +59,32 @@ fn a_board_meeting_every_rule_has_no_problems() {
     assert_eq!(messages(&report), Vec::<String>::new());
 }
 
+/// A field the vocabulary does not read is reported once, ahead of the tickets,
+/// and whether or not any ticket carries the key.
+#[test]
+fn a_vocabulary_field_nothing_reads_is_reported() {
+    let vocabulary = Vocabulary::parse(
+        r#"{
+            "type": { "values": ["bug"], "requierd": true },
+            "due": { "values": [], "format": "date" }
+        }"#,
+    )
+    .unwrap();
+    let directory = Directory {
+        legacy: vec![],
+        tickets: vec![ticket("T-0aaaaaa", &["type=bug"])],
+    };
+
+    assert_eq!(messages(&report(&directory, &vocabulary)), vec![
+        "`due.format` in the label vocabulary is not a recognized field and is ignored. Fix or \
+         remove it, or upgrade to a version that supports it."
+            .to_owned(),
+        "`type.requierd` in the label vocabulary is not a recognized field and is ignored. Fix or \
+         remove it, or upgrade to a version that supports it."
+            .to_owned(),
+    ]);
+}
+
 #[test]
 fn a_ticket_missing_a_required_key_is_reported_with_the_values_to_add() {
     let directory = Directory {
