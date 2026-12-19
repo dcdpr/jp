@@ -25,3 +25,45 @@ recording within the private-path guard (`assert_no_private_paths`).
 
 Moved here from T-1ngnv8p's checklist, which `main` extended after that ticket
 closed.
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-18T16:32:37Z
+
+What the session file holds, from the runs for T-1va4c21 on 2026-12-18 (Claude
+Code 2.1.321).
+The file JP writes is the one Claude Code appends to, so keeping it
+(`JP_DEBUG=1`, or a recording that clears `NativeArtifact::path`) is enough to
+read the request back.
+
+Claude Code adds three record types:
+
+- **`api-request`**, one per request: `params` (model, betas, `thinking`,
+  `output_config`, `context_management`, `max_tokens`), `shapeHash`,
+  `cacheControl` (the path of each breakpoint, such as `["messages", 7,
+  "content", 0]`), and `tail`, the hash of each message in order.
+  `keep` counts the leading messages taken over from the session's previous
+  request, so a later request of a tool round lists only what follows them.
+- **`api-request-shape`**, one per distinct `shapeHash`: `shape.system` and
+  `shape.tools` as sent.
+- **`api-request-blob`**, one per message that is not a transcript record sent
+  as is: `hash` and `message`.
+  That covers every `role: system` message, and each user message Claude Code
+  added `<system-reminder>` blocks to.
+
+A hash in `tail` without a blob is a user or assistant record of the transcript,
+sent unchanged.
+Matching those records to their hashes needs Claude Code's hash of the message,
+which these runs did not reproduce; the same message hashed the same in every
+session, so a known request identifies them.
+
+The assistant record of each response names its request in `requestRef` and
+holds `message.usage` and `message.input_transformations`, which lists the
+thinking blocks the API dropped.
+
+Besides the email, a committed recording needs placeholders for the account and
+organization UUIDs in the `session-owner` record and the organization UUID in
+`credential_org`.

@@ -152,8 +152,11 @@ const TOOL_CALL: Scenario = Scenario {
 /// dropped while its text streams.
 const TEXT: Scenario = Scenario {
     fixture: "cut_off_text",
-    prompt: "Call `lookup` with no arguments. Once its result arrives, reply with only the \
-             integers from 1 to 100 separated by single spaces.",
+    // Asked only for the integers, the model opened its answer with the result
+    // of `lookup` in two of four takes, which the replay test rejects.
+    prompt: "Call `lookup` with no arguments. Its result is not part of your answer: do not \
+             repeat or mention it. Once it arrives, reply with only the integers from 1 to 100 \
+             separated by single spaces, and start your reply with `1 2 3`.",
     reasoning: ReasoningConfig::Off,
     max_tokens: 1024,
     cut_at: CutAt::AnswerText,
@@ -905,6 +908,12 @@ async fn turn_after_a_cut_off_response() {
          error; got them at {lookup:?}, {cut:?}, {error:?}: {turn:#?}"
     );
 
+    // The replay test returns early under `RECORD`, so a take it rejects has to
+    // fail here.
+    if cassette::recording() {
+        assert_dispatches_both_tools_and_completes(&driven(&TOOL_CALL).await);
+    }
+
     insta::assert_json_snapshot!("turn_after_a_cut_off_response", turn);
 }
 
@@ -919,8 +928,12 @@ async fn a_turn_claude_code_continues_after_a_cut_completes() {
         return;
     }
 
-    let events = driven(&TOOL_CALL).await;
+    assert_dispatches_both_tools_and_completes(&driven(&TOOL_CALL).await);
+}
 
+/// Assert that `events` dispatch [`LOOKUP`] then [`STORE`], once each, and end
+/// in [`FinishReason::Completed`].
+fn assert_dispatches_both_tools_and_completes(events: &[Event]) {
     let calls = events
         .iter()
         .filter_map(|event| match event {
@@ -965,6 +978,12 @@ async fn turn_after_a_cut_off_text_block() {
         "expected the cut, then a response started after it; got them at {cut:?}, {resumed:?}: \
          {turn:#?}"
     );
+
+    // The replay test returns early under `RECORD`, so a take it rejects has to
+    // fail here.
+    if cassette::recording() {
+        assert_keeps_the_text_of_both_attempts(driven(&TEXT).await);
+    }
 
     insta::assert_json_snapshot!("turn_after_a_cut_off_text_block", turn);
 }
@@ -1029,6 +1048,12 @@ async fn turn_after_a_cut_off_reasoned_text() {
         "expected a thinking block, then the cut, then a synthetic user message; got them at \
          {thinking:?}, {cut:?}, {resume:?}: {turn:#?}"
     );
+
+    // The replay test returns early under `RECORD`, so a take it rejects has to
+    // fail here.
+    if cassette::recording() {
+        assert_keeps_the_text_of_both_attempts(driven(&REASONED_TEXT).await);
+    }
 
     insta::assert_json_snapshot!("turn_after_a_cut_off_reasoned_text", turn);
 }
