@@ -1141,6 +1141,7 @@ fn test_structured_output_rendered_as_json_code_fence() {
     coordinator.start_turn(&mut stream, ChatRequest {
         content: "Extract contacts".into(),
         schema: Some(Map::from_iter([("type".into(), json!("object"))])),
+        resources: vec![],
         author: None,
     });
 
@@ -1188,6 +1189,7 @@ fn test_structured_output_persisted_with_parsed_json() {
     coordinator.start_turn(&mut stream, ChatRequest {
         content: "Extract contacts".into(),
         schema: Some(Map::from_iter([("type".into(), json!("object"))])),
+        resources: vec![],
         author: None,
     });
 

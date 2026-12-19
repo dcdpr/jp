@@ -202,7 +202,6 @@ fn an_unknown_output_limit_falls_back_to_the_default() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -244,7 +243,6 @@ async fn a_failed_lookup_with_reasoning_unset_requests_summarized_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -270,7 +268,6 @@ fn the_claude_code_route_sends_no_thinking_when_reasoning_is_unset() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -340,7 +337,6 @@ async fn a_credential_skipped_during_the_model_lookup_is_reported_by_the_request
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -1057,7 +1053,6 @@ mod prefix_mismatch {
             thread: Thread {
                 system_prompt: prefix.system_prompt.map(str::to_owned),
                 sections: vec![],
-                attachments: vec![],
                 events: stream.clone(),
             },
             tools: prefix.tools.clone(),
@@ -2127,7 +2122,6 @@ fn test_system_prompt_carries_the_cache_breakpoint() {
         thread: Thread {
             system_prompt: Some("You are Jean-Pierre.".to_owned()),
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -2172,7 +2166,6 @@ fn test_opus_4_6_request_uses_adaptive_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -2231,7 +2224,6 @@ fn test_opus_4_7_xhigh_effort_mapping() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2285,7 +2277,6 @@ fn test_opus_4_6_xhigh_falls_back_to_high() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2331,7 +2322,6 @@ fn test_opus_4_6_max_effort_mapping() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2560,7 +2550,6 @@ fn sonnet_5_5_request(
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![
@@ -2674,7 +2663,6 @@ fn sampling_request(id: &str) -> types::CreateMessagesRequest {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -2987,7 +2975,6 @@ fn test_unknown_model_requests_summarized_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -3066,7 +3053,6 @@ fn test_unknown_reasoning_infers_adaptive_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3105,7 +3091,6 @@ fn tier_request(
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3211,7 +3196,6 @@ fn test_off_on_unknown_model_attempts_disable() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3351,7 +3335,6 @@ fn test_fable_5_reasoning_off_omits_disabled_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3388,7 +3371,6 @@ fn test_opus_4_5_uses_budgetted_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -3435,6 +3417,7 @@ fn test_structured_output_sets_format() {
     let events = ConversationStream::new_test().with_turn(ChatRequest {
         content: "Extract contacts".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
 
@@ -3442,7 +3425,6 @@ fn test_structured_output_sets_format() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3497,6 +3479,7 @@ fn test_schema_ignored_when_last_event_is_not_chat_request() {
     events.start_turn(ChatRequest {
         content: "Extract contacts".into(),
         schema: Some(Map::from_iter([("type".into(), json!("object"))])),
+        resources: vec![],
         author: None,
     });
 
@@ -3511,6 +3494,7 @@ fn test_schema_ignored_when_last_event_is_not_chat_request() {
     events.start_turn(ChatRequest {
         content: "Explain what you found".into(),
         schema: None,
+        resources: vec![],
         author: None,
     });
 
@@ -3518,7 +3502,6 @@ fn test_schema_ignored_when_last_event_is_not_chat_request() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3558,6 +3541,7 @@ fn test_adaptive_thinking_with_structured_output() {
     let events = ConversationStream::new_test().with_turn(ChatRequest {
         content: "Extract data".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
 
@@ -3565,7 +3549,6 @@ fn test_adaptive_thinking_with_structured_output() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -3627,7 +3610,6 @@ fn test_forced_tool_with_reasoning_returns_fallback() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![ToolDefinition {
@@ -3701,7 +3683,6 @@ fn test_forced_tool_thinking_always_on_uses_escalating_nudge() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![ToolDefinition {
@@ -3787,7 +3768,6 @@ fn test_forced_tool_thinking_always_on_reasoning_off_still_soft_forces() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![ToolDefinition {
@@ -3847,7 +3827,6 @@ fn test_forced_tool_function_multi_tool_preserves_name() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![
@@ -3923,7 +3902,6 @@ fn test_forced_tool_without_reasoning_no_fallback() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![ToolDefinition {
@@ -3968,7 +3946,6 @@ fn test_auto_tool_choice_with_reasoning_no_fallback() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test().with_turn("test"),
         },
         tools: vec![],
@@ -4100,6 +4077,7 @@ fn test_continue_injected_when_prefill_unsupported() {
     events.start_turn(ChatRequest {
         content: "Tell me about X".into(),
         schema: None,
+        resources: vec![],
         author: None,
     });
     events
@@ -4112,7 +4090,6 @@ fn test_continue_injected_when_prefill_unsupported() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4151,6 +4128,7 @@ fn test_prefill_preserved_for_supported_models() {
     events.start_turn(ChatRequest {
         content: "Tell me about X".into(),
         schema: None,
+        resources: vec![],
         author: None,
     });
     events
@@ -4163,7 +4141,6 @@ fn test_prefill_preserved_for_supported_models() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4204,7 +4181,6 @@ fn test_no_injection_when_last_message_is_user() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4249,7 +4225,6 @@ fn test_create_request_resends_signed_thinking_as_native_block() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4307,7 +4282,6 @@ fn test_create_request_resends_redacted_thinking_as_native_block() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4364,7 +4338,6 @@ fn test_create_request_drops_reasoning_without_signature() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4415,7 +4388,6 @@ fn test_create_request_drops_empty_reasoning() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4472,7 +4444,6 @@ fn test_create_request_drops_trailing_assistant_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4524,7 +4495,6 @@ fn test_create_request_removes_trailing_assistant_left_empty() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4575,7 +4545,6 @@ fn test_create_request_notes_reasoning_interrupted_by_user() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4634,7 +4603,6 @@ fn test_create_request_drops_reasoning_from_other_providers() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4687,7 +4655,6 @@ fn test_create_request_drops_trailing_redacted_thinking() {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4836,13 +4803,13 @@ fn structured_output_with_a_free_form_object_in_a_root_all_of_is_refused() {
     let events = ConversationStream::new_test().with_turn(ChatRequest {
         content: "Extract".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
     let query = ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -4883,13 +4850,13 @@ fn structured_output_with_a_free_form_object_is_refused() {
     let events = ConversationStream::new_test().with_turn(ChatRequest {
         content: "Extract".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
     let query = ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],

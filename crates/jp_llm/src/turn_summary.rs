@@ -192,7 +192,7 @@ pub async fn generate(
     let sections = summary_instructions();
     let budget = details.context_window.map(|context_window| {
         let overhead =
-            window::estimate_overhead_chars(None, &sections, &[], &[]) + REQUEST_PREAMBLE.len();
+            window::estimate_overhead_chars(None, &sections, &[]) + REQUEST_PREAMBLE.len();
         window::budget_chars(context_window, overhead)
     });
 
@@ -216,6 +216,7 @@ pub async fn generate(
     thread_events.start_turn(ChatRequest {
         content: request_text(&packed),
         schema: Some(summary_schema(&sent)),
+        resources: vec![],
         author: None,
     });
 

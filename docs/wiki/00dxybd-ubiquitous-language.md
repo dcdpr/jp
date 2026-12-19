@@ -55,6 +55,7 @@ In disagreements between code and docs, the code is authoritative.
     - [Parent Ticket](#parent-ticket)
     - [Pinned Conversation](#pinned-conversation)
     - [Provider](#provider)
+    - [Resource](#resource)
     - [RFD](#rfd)
     - [Search Hit](#search-hit)
     - [Service Tier](#service-tier)
@@ -75,11 +76,17 @@ In disagreements between code and docs, the code is authoritative.
 
 ### Attachment
 
-External content attached to a conversation to provide context: a file, URL
-contents, command output, Bear note, etc. Implemented as `Attachment` in
-`jp_attachment`.
+External content a user attaches to a conversation to provide context: a file,
+URL contents, command output, a Bear note.
+An attachment is declared by URL in the conversation configuration
+(`AttachmentConfig` in `jp_config::conversation::attachment`), and a `Handler`
+in `jp_attachment` resolves the URL into [Resources](#resource).
 Each attachment kind is a separate crate (`jp_attachment_file_content`,
 `jp_attachment_cmd_output`, and so on).
+
+**Not the same as** a [Resource](#resource), which is the content an attachment
+resolved to.
+One attachment can resolve to several resources, or to none.
 
 ### Background Task
 
@@ -458,6 +465,15 @@ An LLM vendor integration — one of `anthropic`, `google`, `openai`,
 `openrouter`, `llamacpp`, `ollama`, `cerebras`, `deepseek`.
 Each implements the `Provider` trait in `jp_llm`.
 
+### Resource
+
+A piece of content from outside a conversation, identified by a URI: the
+contents of a file, a web page, the output of a command.
+A resource holds a snapshot of the content at the time it was read.
+Implemented as `Resource` in `jp_content`.
+
+**Not the same as** an [Attachment](#attachment), which names what to read.
+
 ### RFD
 
 "Request for Discussion" — JP's design document format, stored in `docs/rfd/`.
@@ -553,8 +569,8 @@ stands in for it.
 ### Thread
 
 The decomposed, provider-facing projection of a Conversation: a rendered system
-prompt, rendered instruction sections, raw attachments, and a filtered event
-stream, ready to be sent to an LLM provider.
+prompt, rendered instruction sections, and a filtered event stream, ready to be
+sent to an LLM provider.
 Implemented as `Thread` in `jp_conversation::thread`.
 
 A Conversation becomes a Thread at query time, via the config and conversation

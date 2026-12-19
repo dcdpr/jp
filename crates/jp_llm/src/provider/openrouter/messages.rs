@@ -1,11 +1,9 @@
 //! Converting a conversation thread into OpenRouter request messages.
 
-use base64::Engine as _;
-use jp_attachment::AttachmentContent;
 use jp_config::model::id::ModelIdConfig;
 use jp_conversation::{
     ConversationEvent, ConversationStream,
-    event::{ChatResponse, EventKind},
+    event::{ChatRequest, ChatResponse, EventKind},
     thread::{Thread, ThreadParts, text_attachments_to_xml},
 };
 use jp_openrouter::types::{
@@ -16,7 +14,7 @@ use jp_openrouter::types::{
 use serde::Serialize;
 use tracing::trace;
 
-use crate::{Error, error::Result};
+use crate::{Error, error::Result, provider::resources::binary_resources};
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub(super) struct RequestMessages(pub(super) Vec<RequestMessage>);
@@ -27,7 +25,6 @@ impl TryFrom<(&ModelIdConfig, Thread)> for RequestMessages {
     fn try_from((model_id, thread): (&ModelIdConfig, Thread)) -> Result<Self> {
         let ThreadParts {
             system_parts,
-            attachments,
             events,
         } = thread.into_parts();
 
@@ -51,50 +48,7 @@ impl TryFrom<(&ModelIdConfig, Thread)> for RequestMessages {
             messages.push(Message::default().with_content(system_content).system());
         }
 
-        // All attachments go in a user message before conversation events.
-        let mut attachment_blocks = vec![];
-
-        // Text attachments as XML to preserve source metadata.
-        if let Some(xml) = text_attachments_to_xml(&attachments)? {
-            attachment_blocks.push(Content::Text {
-                text: xml,
-                cache_control: None,
-            });
-        }
-
-        // Binary attachments, each preceded by a label.
-        for attachment in &attachments {
-            if let AttachmentContent::Binary { data, media_type } = &attachment.content {
-                let b64 = base64::engine::general_purpose::STANDARD.encode(data);
-
-                attachment_blocks.push(Content::Text {
-                    text: format!("[Attached file: {}]", attachment.source),
-                    cache_control: None,
-                });
-
-                if media_type.starts_with("image/") {
-                    attachment_blocks.push(Content::image_data_uri(format!(
-                        "data:{media_type};base64,{b64}",
-                    )));
-                } else {
-                    // OpenRouter accepts arbitrary files via its file content
-                    // type. For models that don't support file input natively,
-                    // OpenRouter parses the file server-side.
-                    attachment_blocks.push(Content::File {
-                        file: FilePayload {
-                            filename: attachment.source.clone(),
-                            file_data: format!("data:{media_type};base64,{b64}"),
-                        },
-                    });
-                }
-            }
-        }
-
-        if !attachment_blocks.is_empty() {
-            messages.push(Message::default().with_content(attachment_blocks).user());
-        }
-
-        messages.extend(convert_events(events));
+        messages.extend(convert_events(events)?);
 
         // Only Anthropic and Google models support explicit caching.
         if !model_id.name.starts_with("anthropic") && !model_id.name.starts_with("google") {
@@ -115,15 +69,83 @@ impl TryFrom<(&ModelIdConfig, Thread)> for RequestMessages {
 ///
 /// Expects a pre-filtered stream (internal events already removed by
 /// [`Thread::into_parts`]).
-pub(super) fn convert_events(events: ConversationStream) -> Vec<RequestMessage> {
-    let messages = events
-        .into_iter()
-        .flat_map(|event| convert_event_kind(event.event.kind))
-        .collect();
+///
+/// # Errors
+///
+/// Returns an error if the resources attached to a chat request cannot be
+/// serialized (see [`user_message`]).
+pub(super) fn convert_events(events: ConversationStream) -> Result<Vec<RequestMessage>> {
+    let mut messages = vec![];
+    for event in events {
+        match event.event.kind {
+            EventKind::ChatRequest(request) => messages.push(user_message(request)?),
+            kind => messages.extend(convert_event_kind(kind)),
+        }
+    }
 
-    coalesce_assistant_messages(messages)
+    Ok(coalesce_assistant_messages(messages))
 }
 
+/// Build the user message for a chat request and its attached resources.
+///
+/// A request without resources is a plain text message.
+/// Otherwise the message holds, in order: the text resources as one XML
+/// `<documents>` block, each binary resource preceded by a label naming it, and
+/// the message text.
+fn user_message(request: ChatRequest) -> Result<RequestMessage> {
+    let ChatRequest {
+        content, resources, ..
+    } = request;
+
+    if resources.is_empty() {
+        return Ok(Message::default().with_text(content).user());
+    }
+
+    let mut blocks = vec![];
+
+    // Text resources as XML to preserve source metadata.
+    if let Some(xml) = text_attachments_to_xml(&resources)? {
+        blocks.push(Content::Text {
+            text: xml,
+            cache_control: None,
+        });
+    }
+
+    for resource in binary_resources(&resources) {
+        blocks.push(Content::Text {
+            text: format!("[Attached file: {}]", resource.name),
+            cache_control: None,
+        });
+
+        if resource.is_image() {
+            blocks.push(Content::image_data_uri(resource.data_url()));
+        } else {
+            // OpenRouter accepts arbitrary files via its file content
+            // type. For models that don't support file input natively,
+            // OpenRouter parses the file server-side.
+            blocks.push(Content::File {
+                file: FilePayload {
+                    filename: resource.name.to_owned(),
+                    file_data: resource.data_url(),
+                },
+            });
+        }
+    }
+
+    if !content.is_empty() {
+        blocks.push(Content::Text {
+            text: content,
+            cache_control: None,
+        });
+    }
+
+    Ok(Message::default().with_content(blocks).user())
+}
+
+/// Converts the events of a response into OpenRouter request messages.
+///
+/// Attached resources on chat requests are not converted; use
+/// [`convert_events`] for streams that may contain them.
 pub(super) fn convert_conversation_events(events: Vec<ConversationEvent>) -> Vec<RequestMessage> {
     let messages = events
         .into_iter()

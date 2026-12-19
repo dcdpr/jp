@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, error::Error, marker::PhantomData};
 use camino::Utf8Path;
 use htmd::HtmlToMarkdown;
 use jp_attachment::{
-    Attachment, BoxedHandler, HANDLERS, Handler, HandlerFuture, distributed_slice, linkme, typetag,
+    BoxedHandler, HANDLERS, Handler, HandlerFuture, Resource, distributed_slice, linkme, typetag,
 };
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue, USER_AGENT};
 use serde::{Deserialize, Serialize};
@@ -68,7 +68,7 @@ impl Handler for HttpContent<Http> {
         Box::pin(async move { Ok(self.urls.iter().cloned().collect()) })
     }
 
-    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Attachment>> {
+    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Resource>> {
         Box::pin(async move {
             debug!(id = "http", "Getting http attachment contents.");
             fetch_all(&self.urls).await
@@ -106,7 +106,7 @@ impl Handler for HttpContent<Https> {
         Box::pin(async move { Ok(self.urls.iter().cloned().collect()) })
     }
 
-    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Attachment>> {
+    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Resource>> {
         Box::pin(async move {
             debug!(id = "https", "Getting https attachment contents.");
             fetch_all(&self.urls).await
@@ -126,8 +126,12 @@ fn canonical_url(uri: &Url) -> Url {
     url
 }
 
-async fn fetch_all(urls: &BTreeSet<Url>) -> Result<Vec<Attachment>, Box<dyn Error + Send + Sync>> {
-    let mut attachments = vec![];
+/// Fetch each URL into a text resource.
+///
+/// The resource URI is the URL without its fragment, and its name is the URL as
+/// it was attached.
+async fn fetch_all(urls: &BTreeSet<Url>) -> Result<Vec<Resource>, Box<dyn Error + Send + Sync>> {
+    let mut resources = vec![];
     for url in urls {
         let response = match http_client().get(url.clone()).send().await {
             Ok(response) => response,
@@ -157,10 +161,10 @@ async fn fetch_all(urls: &BTreeSet<Url>) -> Result<Vec<Attachment>, Box<dyn Erro
             body
         };
 
-        attachments.push(Attachment::text(url.to_string(), content));
+        resources.push(Resource::text(canonical_url(url), content).with_name(url.as_str()));
     }
 
-    Ok(attachments)
+    Ok(resources)
 }
 
 fn html_to_markdown(html: &str) -> Result<String, Box<dyn Error + Send + Sync>> {

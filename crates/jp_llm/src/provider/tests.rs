@@ -13,7 +13,7 @@ use super::*;
 use crate::{
     error::StreamErrorKind,
     tests::test_support::{
-        ProviderTestMode, TestEvent, TestRefusal, TestRequest, fixture_attachment, run_test_mode,
+        ProviderTestMode, TestEvent, TestRefusal, TestRequest, fixture_resource, run_test_mode,
         test_model_details,
     },
 };
@@ -491,10 +491,8 @@ async fn image_attachment(provider: ProviderId, test_name: &str, mode: ProviderT
     }
 
     let request = TestRequest::chat(provider)
-        .attachment(fixture_attachment("banana.jpg"))
-        .event(ChatRequest::from(
-            "What fruit is in this image? Answer with just the fruit name, nothing else.",
-        ))
+        .chat_request("What fruit is in this image? Answer with just the fruit name, nothing else.")
+        .resource(fixture_resource("banana.jpg"))
         .assert_history(|history| {
             let response_text: String = history
                 .iter()
@@ -528,6 +526,7 @@ async fn structured_output(
     let request = TestRequest::chat(provider).chat_request(ChatRequest {
         content: "Generate a title for this conversation.".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
 

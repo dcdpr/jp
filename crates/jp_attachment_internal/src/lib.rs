@@ -16,7 +16,7 @@ use std::{
     str::FromStr,
 };
 
-use jp_attachment::Attachment;
+use jp_attachment::Resource;
 use jp_conversation::{
     ConversationEvent, ConversationId, ConversationStream,
     event::{ChatResponse, EventKind, ToolCallRequest, ToolCallResponse},
@@ -187,10 +187,12 @@ pub fn canonical(uri: &Url) -> Result<Url, Box<dyn Error + Send + Sync>> {
 }
 
 /// Resolve a `jp://` URI against the already-open workspace.
-pub fn resolve(workspace: &Workspace, uri: &Url) -> Result<Vec<Attachment>, ResolveError> {
-    let entry = uri_to_entry(uri)?;
-    validate_entry(&entry)?;
-    fetch_entry(&entry, workspace)
+///
+/// The resource URI is the canonical form of `uri` (see [`canonical`]).
+pub fn resolve(workspace: &Workspace, uri: &Url) -> Result<Vec<Resource>, ResolveError> {
+    let uri = canonical(uri)?;
+    let entry = uri_to_entry(&uri)?;
+    fetch_entry(&entry, &uri, workspace)
 }
 
 /// Validate an entry without performing any I/O.
@@ -208,19 +210,24 @@ fn validate_entry(entry: &Entry) -> Result<(), Box<dyn Error + Send + Sync>> {
     }
 }
 
-/// Resolve an entry into one or more [`Attachment`]s using the given storage
-/// backend.
-fn fetch_entry(entry: &Entry, workspace: &Workspace) -> Result<Vec<Attachment>, ResolveError> {
+/// Resolve an entry into one or more [`Resource`]s with the URI `uri`, using
+/// the given storage backend.
+fn fetch_entry(
+    entry: &Entry,
+    uri: &Url,
+    workspace: &Workspace,
+) -> Result<Vec<Resource>, ResolveError> {
     match entry.variant()? {
-        CONVERSATION_VARIANT => fetch_conversation(entry, workspace),
+        CONVERSATION_VARIANT => fetch_conversation(entry, uri, workspace),
         v => Err(unsupported_variant_error(v).into()),
     }
 }
 
 fn fetch_conversation(
     entry: &Entry,
+    uri: &Url,
     workspace: &Workspace,
-) -> Result<Vec<Attachment>, ResolveError> {
+) -> Result<Vec<Resource>, ResolveError> {
     let id = ConversationId::from_str(&entry.id)
         .map_err(|e| format!("invalid conversation id '{}': {e}", entry.id))?;
 
@@ -244,20 +251,21 @@ fn fetch_conversation(
     match entry.raw {
         None => {
             let rendered = render_stream(&stream, selector);
-            let source = format!("jp:{id} ({selector})");
-            Ok(vec![Attachment::text(source, rendered)])
+            let name = format!("jp:{id} ({selector})");
+            Ok(vec![Resource::text(uri.as_str(), rendered).with_name(name)])
         }
-        Some(mode) => fetch_conversation_raw(workspace, &handle, &stream, selector, mode),
+        Some(mode) => fetch_conversation_raw(workspace, &handle, uri, &stream, selector, mode),
     }
 }
 
 fn fetch_conversation_raw(
     workspace: &Workspace,
     handle: &ConversationHandle,
+    uri: &Url,
     stream: &ConversationStream,
     selector: Selector,
     mode: RawMode,
-) -> Result<Vec<Attachment>, ResolveError> {
+) -> Result<Vec<Resource>, ResolveError> {
     let events = collect_selected_events(stream, selector);
     let raw = RawConversation {
         events,
@@ -284,10 +292,10 @@ fn fetch_conversation_raw(
     let body = serde_json::to_string_pretty(&raw)
         .map_err(|e| format!("failed to serialize raw conversation: {e}"))?;
 
-    Ok(vec![Attachment::text(
-        format!("jp:{} (json, {selector})", handle.id()),
-        body,
-    )])
+    Ok(vec![Resource::text(uri.as_str(), body).with_name(format!(
+        "jp:{} (json, {selector})",
+        handle.id()
+    ))])
 }
 
 #[derive(Serialize)]

@@ -11,7 +11,7 @@ use std::{collections::BTreeSet, error::Error, fmt};
 
 use camino::Utf8Path;
 use jp_attachment::{
-    Attachment, BoxedHandler, HANDLERS, Handler, HandlerFuture, distributed_slice, linkme, typetag,
+    BoxedHandler, HANDLERS, Handler, HandlerFuture, Resource, distributed_slice, linkme, typetag,
 };
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -111,7 +111,7 @@ impl Handler for McpResources {
         Box::pin(async move { Ok(self.0.clone().into_iter().collect()) })
     }
 
-    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Attachment>> {
+    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Resource>> {
         Box::pin(async move {
             if self.0.is_empty() {
                 return Ok(vec![]);

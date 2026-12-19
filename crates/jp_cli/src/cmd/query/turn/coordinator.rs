@@ -752,6 +752,7 @@ impl TurnCoordinator {
                 let request = ChatRequest {
                     content,
                     schema: None,
+                    resources: vec![],
                     author: self.author.clone(),
                 };
 

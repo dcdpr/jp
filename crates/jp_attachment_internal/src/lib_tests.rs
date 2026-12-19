@@ -376,7 +376,7 @@ fn resolve_loads_real_persisted_conversation() {
     let attachments = resolve(&workspace, &uri).unwrap();
     assert_eq!(attachments.len(), 1, "one attachment expected");
 
-    let text = attachments[0].as_text().expect("text attachment");
+    let text = attachments[0].content.as_text().expect("text attachment");
     // Default selector = last assistant response only.
     assert!(text.contains("final answer"), "content not found: {text}");
     assert!(
@@ -423,7 +423,7 @@ fn resolve_raw_events_returns_selected_events_json() {
     let uri = Url::parse(&format!("jp://{id}?raw")).unwrap();
     let attachments = resolve(&workspace, &uri).unwrap();
     assert_eq!(attachments.len(), 1);
-    let body = attachments[0].as_text().unwrap();
+    let body = attachments[0].content.as_text().unwrap();
 
     let json: Value = serde_json::from_str(body).unwrap();
     let events = json["events"].as_array().expect("events array");
@@ -472,7 +472,7 @@ fn resolve_raw_all_returns_metadata_and_base_config() {
     let attachments = resolve(&workspace, &uri).unwrap();
     assert_eq!(attachments.len(), 1, "raw=all is one JSON attachment");
 
-    let body = attachments[0].as_text().unwrap();
+    let body = attachments[0].content.as_text().unwrap();
     let json: Value = serde_json::from_str(body).unwrap();
     assert!(json["events"].is_array(), "raw body: {body}");
     assert!(json["base_config"].is_object(), "raw body: {body}");
@@ -519,7 +519,7 @@ fn resolve_raw_with_selector_filters_events() {
     // Last turn only, all content kinds, raw output.
     let uri = Url::parse(&format!("jp://{id}?select=*:-1&raw")).unwrap();
     let attachments = resolve(&workspace, &uri).unwrap();
-    let body = attachments[0].as_text().unwrap();
+    let body = attachments[0].content.as_text().unwrap();
 
     let json: Value = serde_json::from_str(body).unwrap();
     let events = json["events"].as_array().expect("events array");

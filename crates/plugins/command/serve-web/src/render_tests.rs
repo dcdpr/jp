@@ -26,6 +26,33 @@ fn render_chat_request_and_response() {
     );
 }
 
+/// A request with attached resources stores its message as the `text` block
+/// that opens `content`.
+#[test]
+fn a_request_with_attached_resources_renders_its_message() {
+    let events = vec![
+        json!({"type": "turn_start", "timestamp": "2025-01-01T00:00:00Z"}),
+        json!({
+            "type": "chat_request",
+            "timestamp": "2025-01-01T00:00:01Z",
+            "content": [
+                {"type": "text", "text": "Review this file."},
+                {
+                    "type": "resource",
+                    "resource": {"uri": "file:///src/main.rs", "text": "fn main() {}"}
+                }
+            ]
+        }),
+    ];
+
+    let rendered = render_events(&events);
+
+    let [RenderedEvent::UserMessage { html }] = rendered.as_slice() else {
+        panic!("expected one user message, got {} events", rendered.len());
+    };
+    assert_eq!(html, &markdown_to_html("Review this file."));
+}
+
 #[test]
 fn render_turn_separator() {
     let events = vec![
