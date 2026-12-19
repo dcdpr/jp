@@ -148,11 +148,40 @@ system message after the first prompt, and JP writes the source records for that
 message into the transcript (`acp/context.rs`).
 When updating the pinned runtime, run
 `a_follow_up_turn_reads_the_previous_turn_from_cache` with `RECORD=1`.
-Its first turn makes one request ending with that system message, and the test
-fails if the second turn does not read that request back from the cache.
+Its first turn makes one request, and the test fails if the second turn does not
+read that request back from the cache.
 The API counts a request ending with a system message as one token longer than
 the same prefix followed by an assistant text block, so the test allows one
 unread token.
+
+The test measures the cache read, not where Claude Code puts `# Environment`.
+Check that the first turn's request still ends with that system message, with
+the cache breakpoint on it:
+
+1. Record with `JP_DEBUG=1` as well, which keeps the session files JP writes:
+
+   ```sh
+   RECORD=1 JP_DEBUG=1 just test -p jp_llm a_follow_up_turn_reads_the_previous_turn_from_cache --no-capture
+   ```
+
+   The test prints the first turn's usage as `{"turn":1,...}`.
+   Its `native_session_id` names the session file, at
+   `projects/*/<native_session_id>.jsonl` in the login's config directory.
+
+2. Read the request back from that file:
+
+   ```sh
+   jq -s '
+     (map(select(.type == "api-request-blob")) | map({(.hash): .message.role}) | add) as $role
+     | map(select(.type == "api-request"))[0]
+     | ((.tail | length) - 1) as $end
+     | {last: $role[.tail[-1]], marked: any(.cacheControl[]; .path[0:2] == ["messages", $end])}
+   ' <session file>
+   ```
+
+   The output must be `{"last": "system", "marked": true}`.
+   Any other output means the runtime builds the request differently, and the
+   recording no longer covers a request that ends with a system message.
 
 The silent-turn reminder fires only after consecutive tool calls with no visible
 text.
