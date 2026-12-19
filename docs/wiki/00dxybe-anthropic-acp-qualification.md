@@ -141,7 +141,8 @@ additions out of the model request (`CONTEXT_SWITCHES` in
 `crates/jp_llm/src/provider/anthropic/acp/options.rs`).
 `CLAUDE_CODE_SILENT_TURN_REMINDER=0` is undocumented, so a newer runtime can
 stop honoring it silently.
-Verify it manually when updating the pinned runtime, using the steps below.
+
+### Environment system message
 
 Claude Code sends the session environment, model, and date as a `# Environment`
 system message after the first prompt, and JP writes the source records for that
@@ -182,6 +183,8 @@ the cache breakpoint on it:
    The output must be `{"last": "system", "marked": true}`.
    Any other output means the runtime builds the request differently, and the
    recording no longer covers a request that ends with a system message.
+
+### Silent-turn reminder
 
 The silent-turn reminder fires only after consecutive tool calls with no visible
 text.

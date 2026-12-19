@@ -152,7 +152,7 @@ const TOOL_CALL: Scenario = Scenario {
 /// dropped while its text streams.
 const TEXT: Scenario = Scenario {
     fixture: "cut_off_text",
-    // Without the explicit exclusion, the model often prefixed its answer with
+    // Without the explicit exclusion, the model often prefixes its answer with
     // the `lookup` result, which the replay test rejects.
     prompt: "Call `lookup` with no arguments. Its result is not part of your answer: do not \
              repeat or mention it. Once it arrives, reply with only the integers from 1 to 100 \

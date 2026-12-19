@@ -347,8 +347,8 @@ The 21 cassettes that held the variable were recorded without it on 2026-12-19
 750 tokens, turn 2 read 749 and wrote 17.
 The test asserted `read >= cached` and failed on that token.
 
-The API counts a request that ends on a system message one token longer than the
-same messages followed by an assistant text block.
+The API counts a request that ends with a system message as one token longer
+than the same messages followed by an assistant text block.
 Probed on 2026-12-19 on Sonnet 5.5, one run per row.
 A first turn of one request ended on the `# Environment` system message.
 Each row is a request sent after it, in a connection of its own:
@@ -367,7 +367,7 @@ Each row is a request sent after it, in a connection of its own:
 JP wrote the replies and the tool call into the transcript, so the rows differ
 only in what follows the system message.
 
-- **The cache entry is whole.** The unchanged request reads all of it.
+- **The cache entry is intact.** The unchanged request reads all of it.
 - **Only the kind of block after the system message matters.** Text leaves one
   token unread, whatever it starts with: 14 of 14, counting seven runs on
   2026-12-18 (T-1va4c21#5, T-1va4c21#7) and the recording above.
