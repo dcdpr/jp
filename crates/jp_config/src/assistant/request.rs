@@ -36,6 +36,11 @@ pub struct RequestConfig {
     ///
     /// Non-retryable errors (auth failures, unknown models, invalid requests)
     /// are never retried regardless of this setting.
+    ///
+    /// A failed attempt during which the system clock advanced at least 10
+    /// seconds more than JP's own clock (for example, because the system was
+    /// suspended) does not count toward this limit.
+    /// Such attempts are retried for up to 12 hours, unless this is `0`.
     #[setting(default = 5)]
     pub max_retries: u32,
 

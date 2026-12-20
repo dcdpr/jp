@@ -1558,7 +1558,7 @@ dependencies = [
 [[package]]
 name = "gemini_client_rs"
 version = "0.6.2"
-source = "git+https://github.com/JeanMertz/gemini-client#fe6cb8d2962bdec9a6d6d4e248ee232961ba0246"
+source = "git+https://github.com/JeanMertz/gemini-client#6e6d67189fba0a11577bafa97490af3c43c7d5a3"
 dependencies = [
  "anyhow",
  "async-stream",

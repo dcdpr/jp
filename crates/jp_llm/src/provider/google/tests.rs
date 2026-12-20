@@ -2442,6 +2442,8 @@ mod silence_allowance {
 }
 
 mod streamed_response {
+    use std::env;
+
     use futures::StreamExt as _;
     use jp_config::providers::llm::{AuthEntry, google::GoogleConfig};
     use jp_conversation::{ConversationStream, thread::Thread};
@@ -2505,6 +2507,62 @@ mod streamed_response {
              \"usageMetadata\": {{\"promptTokenCount\": 1, \"candidatesTokenCount\": 1, \
              \"totalTokenCount\": 2, \"serviceTier\": \"{tier}\"}}}}\n\n"
         )
+    }
+
+    /// The key never appears in a request URL, which `reqwest` prints in its
+    /// error messages.
+    #[tokio::test]
+    async fn the_api_key_is_sent_in_a_header_and_not_in_the_url() {
+        let key_env = if cfg!(windows) { "USERNAME" } else { "USER" };
+        let key = env::var(key_env).unwrap();
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/v1beta/models/gemini-4-argon:streamGenerateContent")
+                    .header("x-goog-api-key", &key)
+                    .query_param_missing("key");
+                then.status(200)
+                    .header("content-type", "text/event-stream")
+                    .body(chunk_served_from("standard"));
+            })
+            .await;
+
+        let google = Google::try_from(&GoogleConfig {
+            auth: vec![AuthEntry::ApiKey(None)],
+            api_key_env: key_env.into(),
+            base_url: format!("{}/v1beta", server.base_url()),
+            silence_allowance_secs: 0,
+        })
+        .unwrap();
+        let model = ModelDetails::empty((ProviderId::Google, "gemini-4-argon").try_into().unwrap());
+        let query = ChatQuery {
+            thread: Thread {
+                system_prompt: None,
+                sections: vec![],
+                attachments: vec![],
+                events: ConversationStream::new_test().with_turn("test"),
+            },
+            tools: vec![],
+            tool_choice: jp_config::assistant::tool_choice::ToolChoice::Auto,
+            truncation: Truncation::default(),
+        };
+
+        let items: Vec<_> = google
+            .chat_completion_stream(&model, query)
+            .await
+            .unwrap()
+            .collect()
+            .await;
+
+        mock.assert_calls_async(1).await;
+        assert!(
+            matches!(
+                items.last(),
+                Some(Ok(Event::Finished(FinishReason::Completed)))
+            ),
+            "{items:?}"
+        );
     }
 
     /// Google can report an error as an SSE event after returning HTTP 200.
