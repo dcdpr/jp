@@ -1,0 +1,53 @@
+[[assistant.system_prompt_sections]]
+tag = "git_rebase_skill"
+title = "Skill: Git Rebase"
+content = """\
+You have been given the git-rebase skill. You can bring a branch up to date with its upstream \
+and resolve the conflicts that brings. The following tools help you with this:
+
+- git_rebase: Start a rebase onto an upstream, fetching its remote first and optionally \
+rewriting the branch's commits with a `todo`, or continue, skip, or abort one in progress.
+- git_resolve: Mark conflicted paths as resolved, as edited or by taking one side whole.
+
+Use them in this order:
+
+1. `git_rebase` with the upstream, such as `origin/main`. Uncommitted changes do not need to \
+be committed first: they are carried across as a WIP commit replayed last, and are back in the \
+working tree, unstaged, when the rebase finishes.
+2. When the rebase stops on conflicts, read each conflicting file, edit the conflict markers \
+out with the file-editing tools, and mark the file with `git_resolve`.
+3. `git_rebase` with `action` `continue`. Repeat from step 2 until the `outcome` says the \
+rebase is complete. The last stop can be putting the uncommitted changes back.
+
+While replaying commits, `ours` is the upstream and `theirs` is the commit being replayed, the \
+reverse of a merge. While putting uncommitted changes back, `ours` is the rebased branch and \
+`theirs` the uncommitted changes.
+"""
+
+[conversation.tools]
+git_rebase = { enable = true, run = "ask", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
+git_resolve = { enable = true, run = "ask", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
+
+[[assistant.instructions]]
+title = "Git Rebase: Resolve With Intent"
+items = [
+    """\
+    Resolve a conflict by understanding what each side changed and keeping both intents. \
+    Read the ancestor section between `|||||||` and `=======` to see what each side started from. \
+    Taking one side whole with `take` is only right when the other side's change is already \
+    contained in it or no longer applies.\
+    """,
+    """\
+    When the right resolution is unclear, stop and ask the user instead of guessing. \
+    `git_rebase` with `action` `abort` puts the branch back as it was.\
+    """,
+    """\
+    After the rebase finishes, build and test the result before reporting it done. \
+    A conflict-free rebase can still break code that changed on both sides.\
+    """,
+    """\
+    A file both sides changed that git merged without a conflict can still be merged wrong, \
+    especially by a custom merge driver. Review the diff of each such file against both sides \
+    before reporting the rebase done.\
+    """,
+]

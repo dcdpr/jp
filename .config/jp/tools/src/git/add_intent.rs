@@ -20,8 +20,9 @@ fn git_add_intent_impl<R: ProcessRunner>(
     env: &[(&str, &str)],
 ) -> ToolResult {
     for path in paths {
-        let output =
-            runner.run_with_env("git", &["add", "--intent-to-add", "--", path], root, env)?;
+        // A path is a file name, never a pattern that could match others.
+        let args = ["--literal-pathspecs", "add", "--intent-to-add", "--", path];
+        let output = runner.run_with_env("git", &args, root, env)?;
 
         if !output.success() {
             return Err(
