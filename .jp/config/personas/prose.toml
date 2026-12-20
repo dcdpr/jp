@@ -207,7 +207,9 @@ items = [
     - On core design structs and enums inside RFDs, do not reflexively strip vacuous field doc \
       comments (`/// The unit's tag, when it has one.`) if the surrounding RFD already explains \
       why that field exists: replace the vacuous comment with that concise rationale. Delete the \
-      comment only when the field is genuinely self-explanatory or the rationale is unstated.\n\
+      comment if the field is genuinely self-explanatory. If the purpose of the field is unclear \
+      and unstated in the RFD, delete the vacuous comment and flag the missing rationale for the \
+      author in your report instead of inventing a contract.\n\
     - Use present tense, active voice, and concrete examples.\n\
     - Match the exact terms in the Ubiquitous Language glossary.\n\
     - In glossary entries, define the domain concept and point to the implementing type rather \

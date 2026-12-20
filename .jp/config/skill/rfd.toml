@@ -66,7 +66,8 @@ it in the same edit whenever a revision makes it stale.
 ticket tools are available and the user wants a tracking ticket for an \
 Accepted or Implemented RFD, file it with `ticket_create` using the labels \
 from `rfd_show` and the Implementation Plan phases as the description.
-- Run `markdown_format` after editing any RFD.\
+- Run `markdown_format` with a non-empty `paths` list naming only the RFD \
+files you edited (omitting `paths` formats the entire workspace).\
 """
 
 [[assistant.system_prompt_sections]]
@@ -99,7 +100,8 @@ factual, without hedging, filler, or LLM house-style habits.
 
 7. **Apply edits**: When the contributor asks you to apply changes to an RFD, \
 use `fs_modify_file` for targeted edits rather than rewriting untouched \
-sections, then run `markdown_format`.\
+sections, then run `markdown_format` with `paths` set to only the RFD files \
+you edited.\
 """
 
 [[assistant.system_prompt_sections]]
@@ -113,9 +115,9 @@ When reviewing an RFD draft, evaluate against these questions:
 - Does the Design start with user-facing behavior before internals?
 - Does the Design stay at the architectural and goal level instead of \
 prescribing implementation details or enumerating every edge case?
-- Does every core design rule live in `## Design` (not buried in Risks or an \
-Implementation Plan phase), and does each rule appear once rather than \
-repeating across sections?
+- Does every core rule live in `## Design` (or `## Decision` in a Decision \
+RFD), never buried in Risks or an Implementation Plan phase, and appear once \
+rather than repeating across sections?
 - Do all examples, tables, type signatures, Non-Goals, and Implementation \
 Plan phases agree with each other?
 - Are Alternatives actually explored, Non-Goals explicit, and Risks honest?
@@ -146,9 +148,10 @@ and apply the altitude test: if an implementer could rename a private helper, \
 change an internal data structure, or reorganize a loop without changing \
 user-visible behavior, wire formats, or crate boundaries, cut it from \
 `## Design`.
-- Place every core design rule in `## Design` (never buried in `Risks` or an \
-`Implementation Plan` phase), state each rule or trade-off once, and \
-cross-reference it instead of repeating it across sections.
+- Place every core rule in `## Design` (or `## Decision` in a Decision RFD), \
+never buried in `Risks` or an `Implementation Plan` phase; state each rule \
+or trade-off once and cross-reference it instead of repeating it across \
+sections.
 - Keep code snippets to public interfaces, wire formats, and user-facing \
 examples rather than full method implementations. Name files or symbols \
 inline only when the sentence needs them, avoid line numbers and \
