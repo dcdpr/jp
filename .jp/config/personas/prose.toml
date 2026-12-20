@@ -204,6 +204,10 @@ items = [
     - Keep inline code references proportional so prose stays readable: name types or files only \
       when the sentence needs them, avoid line numbers and parenthetical `(fn in file.rs)` \
       clutter, and move source pointers to `## References`.\n\
+    - On core design structs and enums inside RFDs, do not reflexively strip vacuous field doc \
+      comments (`/// The unit's tag, when it has one.`) if the surrounding RFD already explains \
+      why that field exists: replace the vacuous comment with that concise rationale. Delete the \
+      comment only when the field is genuinely self-explanatory or the rationale is unstated.\n\
     - Use present tense, active voice, and concrete examples.\n\
     - Match the exact terms in the Ubiquitous Language glossary.\n\
     - In glossary entries, define the domain concept and point to the implementing type rather \
