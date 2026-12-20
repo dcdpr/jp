@@ -37,8 +37,8 @@ fn a_merged_file_is_staged_and_the_rest_are_reported() {
     );
 }
 
-/// The file is gone, so there are no markers to find, and `add --all` stages
-/// the deletion.
+/// When the file is absent from the working tree, there are no markers and `add
+/// --all` stages the deletion.
 #[test]
 fn a_missing_file_resolves_to_the_deletion() {
     let dir = tempdir().unwrap();
@@ -103,8 +103,8 @@ fn taking_a_side_checks_it_out_before_staging() {
     );
 }
 
-/// A side the conflict has no version from, such as `ours` for a file the
-/// upstream deleted, fails the checkout, and nothing is staged.
+/// Taking a side that has no version in the conflict (such as `ours` for a file
+/// deleted upstream) fails checkout without staging.
 #[test]
 fn a_failed_checkout_is_reported_without_staging() {
     let dir = tempdir().unwrap();
@@ -146,13 +146,12 @@ fn refuses_a_file_that_still_has_conflict_markers() {
 
     assert_eq!(
         error_message(outcome),
-        "Conflict markers remain in: a.rs. Edit them out first, or set `take` to keep one side \
-         whole."
+        "Conflict markers remain in: a.rs. Remove them first, or set `take` to `ours` or `theirs`."
     );
 }
 
-/// Staging a path that is not in conflict would commit whatever it holds into
-/// the commit being replayed.
+/// Staging a non-conflicted path would include unrelated changes in the
+/// replayed commit.
 #[test]
 fn refuses_a_path_that_is_not_in_conflict() {
     let dir = tempdir().unwrap();

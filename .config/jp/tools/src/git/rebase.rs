@@ -1,16 +1,17 @@
 //! `git_rebase`: replay the current branch onto an upstream, carrying
-//! uncommitted changes across it.
+//! uncommitted changes across the rebase.
 //!
-//! Uncommitted changes are committed before the rebase as a WIP commit, marked
-//! with [`WIP_TRAILER`], which the rebase replays last like any other commit.
-//! Once the rebase finishes or is aborted, the WIP commit is undone, leaving
-//! the changes unstaged.
+//! Before starting, uncommitted changes are committed as a WIP commit marked
+//! with [`WIP_TRAILER`] and replayed last.
+//! Once the rebase finishes or is aborted, the WIP commit is reset, leaving
+//! those changes unstaged in the working tree.
 //!
-//! Everything kept between calls is git's own: the rebase state in the git
-//! directory, and the WIP commit on the branch.
-//! Putting the changes back is replaying the WIP commit, so a conflict there is
-//! resolved like any other, and `git rebase --continue` or `--abort` run by
-//! hand leave the repository in a state the next call understands.
+//! No state is stored outside git: the rebase state lives in git's rebase
+//! directory and the WIP commit lives on the branch.
+//! Because reapplying uncommitted changes is a normal commit replay, conflicts
+//! there are resolved the same way as any other commit, and manual `git rebase
+//! --continue` or `--abort` runs leave the repository in a state the next call
+//! can settle.
 
 mod todo;
 
@@ -29,64 +30,63 @@ use crate::{
     util::{ToolResult, error},
 };
 
-/// The trailer marking the WIP commit that carries uncommitted changes across a
+/// Trailer marking the WIP commit that carries uncommitted changes across a
 /// rebase.
 const WIP_TRAILER: &str = "Jp-Rebase-Wip: true";
 
 const WIP_SUBJECT: &str = "WIP: uncommitted changes set aside by git_rebase";
 
-/// `diff3` adds the common ancestor to each conflict, which shows what each
-/// side changed rather than only where they ended up.
+/// `diff3` adds the common ancestor to each conflict, showing what each side
+/// changed rather than only where they ended up.
 const CONFLICT_STYLE: [&str; 2] = ["-c", "merge.conflictStyle=diff3"];
 
-/// The sequence editor for a rebase with a `todo`.
+/// Sequence editor used when a `todo` is provided.
 ///
-/// Git runs it through `sh` with the path of its own todo appended, which this
-/// overwrites with the script passed in [`TODO_VARIABLE`].
+/// Git invokes this command via `sh` with the path to its generated todo file
+/// appended, overwriting it with the script in [`TODO_VARIABLE`].
 const SEQUENCE_EDITOR: &str = "printf '%s' \"$JP_REBASE_TODO\" >";
 
 const TODO_VARIABLE: &str = "JP_REBASE_TODO";
 
-/// What a `git_rebase` call does.
+/// Action to perform in a `git_rebase` call.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RebaseAction {
-    /// Replay the current branch's commits onto an upstream.
+    /// Replay the current branch commits onto an upstream.
     #[default]
     Start,
 
-    /// Commit the resolved conflicts and carry on.
+    /// Commit resolved conflicts and continue the rebase.
     Continue,
 
-    /// Drop the stopped commit and replay the rest.
+    /// Skip the stopped commit and replay the remaining commits.
     Skip,
 
-    /// Put the branch and the uncommitted changes back as they were before the
-    /// rebase started.
+    /// Abort the rebase and restore the branch and uncommitted changes.
     Abort,
 }
 
-/// The arguments of a `git_rebase` call that only apply when starting one.
+/// Arguments that apply only when starting a rebase.
 #[derive(Debug, Default)]
 pub(crate) struct RebaseRequest {
-    /// The commits after this revision are replayed.
+    /// Revision whose descendants are replayed.
     pub upstream: Option<String>,
 
-    /// The revision the commits are replayed onto, if not `upstream`.
+    /// Target revision to replay onto when different from `upstream`.
     pub onto: Option<String>,
 
-    /// What to do with each commit, if not to replay them all as they are.
+    /// Explicit commit actions, when rewriting commits during the rebase.
     pub todo: Option<Vec<TodoEntry>>,
 }
 
 impl RebaseRequest {
-    fn check(&self, action: RebaseAction) -> Result<(), String> {
+    fn validate(&self, action: RebaseAction) -> Result<(), String> {
         let starting = action == RebaseAction::Start;
         if !starting && (self.upstream.is_some() || self.onto.is_some() || self.todo.is_some()) {
             return Err("`upstream`, `onto`, and `todo` only apply when starting a rebase.".into());
         }
         if starting && self.upstream.is_none() {
-            return Err("Starting a rebase needs the `upstream` to replay the branch onto.".into());
+            return Err("Starting a rebase requires `upstream`.".into());
         }
 
         let commits = self
@@ -107,7 +107,7 @@ impl RebaseRequest {
     }
 }
 
-/// What a `git_rebase` call did, and what state it left the repository in.
+/// Structured result of a `git_rebase` call.
 #[derive(Debug, Default, Serialize)]
 struct Report {
     #[serde(rename = "fetch", skip_serializing_if = "Vec::is_empty")]
@@ -140,9 +140,8 @@ struct Fetched {
     streams: Streams,
 }
 
-/// A command's output for a report, or nothing for a success that printed
-/// nothing.
-fn reported(output: &ProcessOutput) -> Option<Streams> {
+/// Return command streams unless the command succeeded with no output.
+fn non_empty_streams(output: &ProcessOutput) -> Option<Streams> {
     let silent = output.stdout.trim().is_empty() && output.stderr.trim().is_empty();
     (!silent || !output.success()).then(|| Streams::from(output))
 }
@@ -155,11 +154,11 @@ pub(crate) async fn git_rebase(
     options: &Map<String, Value>,
 ) -> ToolResult {
     let mut env = vec![
-        // `--continue` commits the resolved commit, and opens an editor on its
-        // message that nobody is watching. `true` keeps the message as it was.
+        // `--continue` opens an editor for the commit message; `true` keeps the
+        // existing message without blocking on an interactive editor.
         ("GIT_EDITOR", "true"),
-        // The terminal belongs to JP while a tool runs, so git must not ask for
-        // a password on it. Credential helpers and SSH agents still answer.
+        // Prevent git from prompting for credentials on the terminal, which JP
+        // owns. Credential helpers and SSH agents still work.
         ("GIT_TERMINAL_PROMPT", "0"),
     ];
     env.extend(env_from_options(options));
@@ -178,11 +177,11 @@ fn git_rebase_impl<R: ProcessRunner>(
     request: &RebaseRequest,
     fetch: bool,
 ) -> ToolResult {
-    if let Err(message) = request.check(action) {
+    if let Err(message) = request.validate(action) {
         return error(message);
     }
 
-    let paths = repo.paths()?;
+    let paths = repo.rebase_paths()?;
     match action {
         RebaseAction::Start => start(repo, &paths, request, fetch),
         RebaseAction::Continue | RebaseAction::Skip => resume(repo, &paths, action),
@@ -192,7 +191,7 @@ fn git_rebase_impl<R: ProcessRunner>(
 
 fn start<R: ProcessRunner>(
     repo: &Repo<'_, R>,
-    paths: &GitPaths,
+    paths: &RebasePaths,
     request: &RebaseRequest,
     fetch: bool,
 ) -> ToolResult {
@@ -211,15 +210,15 @@ fn start<R: ProcessRunner>(
         };
     }
     for revision in [Some(upstream), onto].into_iter().flatten() {
-        if repo.commit_of(revision)?.is_none() {
+        if repo.resolve_commit(revision)?.is_none() {
             return error(format!("`{revision}` is not a commit."));
         }
     }
 
-    // Planned before the WIP commit exists, so it is not one of the commits
-    // the todo must list.
+    // Build the todo before creating the WIP commit so the WIP commit is not
+    // required in the user-supplied todo list.
     let script = match &request.todo {
-        Some(entries) => match todo_script(repo, upstream, entries)? {
+        Some(entries) => match build_todo_script(repo, upstream, entries)? {
             Ok((script, already_upstream)) => {
                 report.already_upstream = already_upstream;
                 Some(script)
@@ -229,13 +228,13 @@ fn start<R: ProcessRunner>(
         None => None,
     };
 
-    let wip = set_aside(repo, onto.unwrap_or(upstream))?;
+    let wip = commit_wip_changes(repo, onto.unwrap_or(upstream))?;
 
     let mut args = CONFLICT_STYLE.to_vec();
-    // The todo names copies of reworded commits in place of the originals.
+    // Reworded entries reference `commit-tree` copies instead of the original commits.
     args.extend(["-c", "rebase.missingCommitsCheck=ignore"]);
-    // A commit that becomes empty is dropped, including the WIP commit when the
-    // upstream already has the same changes.
+    // Drop commits that become empty, including the WIP commit if the upstream
+    // already contains the same changes.
     args.extend(["rebase", "--no-autostash", "--empty=drop"]);
     let script = script.map(|mut script| {
         if let Some(wip) = &wip {
@@ -256,27 +255,26 @@ fn start<R: ProcessRunner>(
         ])?,
         None => repo.run(&args)?,
     };
-    report.rebase = reported(&output);
+    report.rebase = non_empty_streams(&output);
 
     if output.success() || paths.in_progress() {
         return settle(repo, paths, report);
     }
 
-    // Git refused before replaying anything, such as when a `pre-rebase` hook
-    // rejects it, so the branch has not moved.
-    take_back(repo)?;
+    // Git refused to start (for example, a `pre-rebase` hook rejected it), so
+    // HEAD is still on the WIP commit and needs to be restored.
+    restore_wip_changes(repo)?;
     report.render("The rebase did not start; see git's output.")
 }
 
-/// Continue or skip a stopped rebase, or finish one that was continued outside
-/// this tool.
+/// Continue or skip a stopped rebase, or settle one finished outside this tool.
 fn resume<R: ProcessRunner>(
     repo: &Repo<'_, R>,
-    paths: &GitPaths,
+    paths: &RebasePaths,
     action: RebaseAction,
 ) -> ToolResult {
     if !paths.in_progress() {
-        // Finished by hand, leaving the WIP commit for this call to undo.
+        // Rebase was finished manually, leaving the WIP commit at HEAD to reset.
         if repo.is_wip("HEAD")? {
             return settle(repo, paths, Report::default());
         }
@@ -284,10 +282,10 @@ fn resume<R: ProcessRunner>(
     }
 
     let flag = if action == RebaseAction::Skip {
-        if repo.stopped_on_wip()? {
+        if repo.is_stopped_on_wip()? {
             return error(
-                "The rebase stopped putting the uncommitted changes back, and skipping would \
-                 discard them. Resolve the conflicts and continue, or abort.",
+                "The rebase stopped while reapplying uncommitted changes; skipping would discard \
+                 them. Resolve the conflicts and continue, or abort.",
             );
         }
         "--skip"
@@ -299,17 +297,17 @@ fn resume<R: ProcessRunner>(
 
     let output = repo.run(&args)?;
     let report = Report {
-        rebase: reported(&output),
+        rebase: non_empty_streams(&output),
         ..Report::default()
     };
     settle(repo, paths, report)
 }
 
-fn abort<R: ProcessRunner>(repo: &Repo<'_, R>, paths: &GitPaths) -> ToolResult {
+fn abort<R: ProcessRunner>(repo: &Repo<'_, R>, paths: &RebasePaths) -> ToolResult {
     let mut report = Report::default();
     if paths.in_progress() {
         let output = repo.run(&["rebase", "--abort"])?;
-        report.rebase = reported(&output);
+        report.rebase = non_empty_streams(&output);
         if !output.success() {
             return report.render("Aborting the rebase failed; see git's output.");
         }
@@ -317,40 +315,38 @@ fn abort<R: ProcessRunner>(repo: &Repo<'_, R>, paths: &GitPaths) -> ToolResult {
         return error("No rebase in progress.");
     }
 
-    take_back(repo)?;
+    restore_wip_changes(repo)?;
     report.render(
-        "The rebase was aborted. The branch is back where it was before the rebase started, and \
-         any uncommitted changes are back in the working tree, unstaged.",
+        "The rebase was aborted. The branch is restored to its pre-rebase commit, and any \
+         uncommitted changes are unstaged in the working tree.",
     )
 }
 
-/// Report on the repository after a rebase command: stopped, or finished with
-/// the uncommitted changes taken back out of their WIP commit.
+/// Inspect repository state after a rebase command and render the report.
 fn settle<R: ProcessRunner>(
     repo: &Repo<'_, R>,
-    paths: &GitPaths,
+    paths: &RebasePaths,
     mut report: Report,
 ) -> ToolResult {
     if !paths.in_progress() {
-        if take_back(repo)? {
+        if restore_wip_changes(repo)? {
             return report.render(
-                "The rebase is complete, and the uncommitted changes are back in the working \
-                 tree, unstaged.",
+                "The rebase is complete. Uncommitted changes have been restored unstaged in the \
+                 working tree.",
             );
         }
         return report.render("The rebase is complete.");
     }
 
-    // The conflict list is a convenience on top of git's own report, which
-    // names the conflicting files too, so failing to read it is not worth
-    // hiding that report behind an error.
+    // Git's own output already names conflicting paths, so treat a failure to
+    // list unmerged paths as empty rather than hiding git's output.
     report.conflicts = repo.unmerged().unwrap_or_default();
 
-    if repo.stopped_on_wip()? {
+    if repo.is_stopped_on_wip()? {
         return report.render(
-            "Every commit is replayed, but putting the uncommitted changes back conflicted. \
-             Resolve each path with `git_resolve`, where `ours` is the rebased branch and \
-             `theirs` the uncommitted changes, then continue.",
+            "All branch commits are replayed, but reapplying the uncommitted changes conflicted. \
+             Resolve each path with `git_resolve` (`ours` is the rebased branch, `theirs` is the \
+             uncommitted changes), then continue.",
         );
     }
 
@@ -362,29 +358,38 @@ fn settle<R: ProcessRunner>(
         "The rebase stopped on conflicts. Resolve each path with `git_resolve`, then continue."
             .to_owned()
     };
-    if paths.carrying_wip(repo)? {
+    if paths.has_wip_commit(repo)? {
         outcome.push_str(
-            " The uncommitted changes are set aside as the last commit being replayed, and come \
-             back when the rebase finishes.",
+            " Uncommitted changes are carried in the final WIP commit and will be restored when \
+             the rebase finishes.",
         );
     }
 
     report.render(outcome)
 }
 
-/// Commit the uncommitted changes as a WIP commit on top of `HEAD`.
+/// Commit uncommitted changes as a WIP commit on top of `HEAD`.
 ///
-/// Returns the WIP commit, or `None` when there were no changes.
-/// Untracked files stay out of it, except those `base`, the commit the branch
-/// is replayed onto, adds: checking it out would refuse to overwrite them.
-/// The commit is written without running hooks or signing it.
-fn set_aside<R: ProcessRunner>(repo: &Repo<'_, R>, base: &str) -> crate::Result<Option<String>> {
+/// Returns the WIP commit SHA, or `None` when the working tree and index match
+/// `HEAD`.
+/// Untracked files are excluded unless `base` (the target commit) also adds
+/// them, in which case checkout would fail to overwrite them.
+/// The commit is created directly via `commit-tree`, bypassing hooks and
+/// signing.
+fn commit_wip_changes<R: ProcessRunner>(
+    repo: &Repo<'_, R>,
+    base: &str,
+) -> crate::Result<Option<String>> {
     // Against the index, an intent-to-add file is all added lines.
     let intent_to_add =
-        nul_list(&repo.output(&["diff", "--name-only", "--diff-filter=A", "-z"])?);
-    let untracked =
-        nul_list(&repo.output(&["ls-files", "--others", "--exclude-standard", "-z"])?);
-    let added = nul_list(&repo.output(&[
+        split_nul_terminated(&repo.output(&["diff", "--name-only", "--diff-filter=A", "-z"])?);
+    let untracked = split_nul_terminated(&repo.output(&[
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+    ])?);
+    let added = split_nul_terminated(&repo.output(&[
         "diff",
         "--name-only",
         "--diff-filter=A",
@@ -401,7 +406,7 @@ fn set_aside<R: ProcessRunner>(repo: &Repo<'_, R>, base: &str) -> crate::Result<
         .map(String::as_str)
         .collect();
     if !new.is_empty() {
-        repo.output(&with_paths(&["add"], &new))?;
+        repo.output(&literal_pathspec_args(&["add"], &new))?;
     }
 
     let tree = repo.output(&["write-tree"])?;
@@ -427,11 +432,11 @@ fn set_aside<R: ProcessRunner>(repo: &Repo<'_, R>, base: &str) -> crate::Result<
     Ok(Some(wip))
 }
 
-/// Undo the WIP commits at `HEAD`, leaving their changes in the working tree,
-/// unstaged, and the files they add intent-to-add.
+/// Reset any WIP commits at `HEAD`, leaving their changes unstaged in the
+/// working tree and newly added files marked intent-to-add.
 ///
-/// Returns whether there were any.
-fn take_back<R: ProcessRunner>(repo: &Repo<'_, R>) -> crate::Result<bool> {
+/// Returns `true` if at least one WIP commit was reset.
+fn restore_wip_changes<R: ProcessRunner>(repo: &Repo<'_, R>) -> crate::Result<bool> {
     let mut count = 0;
     while repo.is_wip(&format!("HEAD~{count}"))? {
         count += 1;
@@ -450,18 +455,18 @@ fn take_back<R: ProcessRunner>(repo: &Repo<'_, R>) -> crate::Result<bool> {
     Ok(true)
 }
 
-/// Check `entries` against the branch, and render them as a todo script.
+/// Validate `entries` against the branch and render an interactive rebase todo
+/// script.
 ///
-/// Returns the script and the commits left out because the upstream already has
-/// them, or a message for the assistant.
-fn todo_script<R: ProcessRunner>(
+/// Returns the script and the list of commits skipped because the upstream
+/// already contains their changes, or a user-facing error message.
+fn build_todo_script<R: ProcessRunner>(
     repo: &Repo<'_, R>,
     upstream: &str,
     entries: &[TodoEntry],
 ) -> crate::Result<Result<(String, Vec<String>), String>> {
     let branch = repo.branch_commits(&[&format!("{upstream}..HEAD")])?;
-    // What git itself replays: commits whose changes the upstream already has
-    // are left out.
+    // Match git's replay set: omit commits whose changes are already upstream.
     let replayed = repo.branch_commits(&[
         "--cherry-pick",
         "--right-only",
@@ -474,7 +479,7 @@ fn todo_script<R: ProcessRunner>(
 
     let mut resolved = vec![];
     for entry in entries {
-        let Some(sha) = repo.commit_of(&entry.commit)? else {
+        let Some(sha) = repo.resolve_commit(&entry.commit)? else {
             return Ok(Err(format!("`{}` is not a commit.", entry.commit)));
         };
         resolved.push((sha, entry));
@@ -488,7 +493,7 @@ fn todo_script<R: ProcessRunner>(
     let mut script = String::new();
     for line in &todo.lines {
         let commit = match &line.message {
-            Some(message) => repo.with_message(&line.commit, message)?,
+            Some(message) => repo.copy_commit_with_message(&line.commit, message)?,
             None => line.commit.clone(),
         };
         script.push_str(&line.render(&commit));
@@ -498,9 +503,9 @@ fn todo_script<R: ProcessRunner>(
     Ok(Ok((script, todo.already_upstream)))
 }
 
-/// `git --literal-pathspecs <command> -- <paths>`, so a path is never read as a
-/// pattern.
-fn with_paths<'a>(command: &[&'a str], paths: &[&'a str]) -> Vec<&'a str> {
+/// Build `git --literal-pathspecs <command> -- <paths>` so paths are never
+/// interpreted as pathspec globs.
+fn literal_pathspec_args<'a>(command: &[&'a str], paths: &[&'a str]) -> Vec<&'a str> {
     let mut args = vec!["--literal-pathspecs"];
     args.extend(command);
     args.push("--");
@@ -508,7 +513,7 @@ fn with_paths<'a>(command: &[&'a str], paths: &[&'a str]) -> Vec<&'a str> {
     args
 }
 
-fn nul_list(output: &str) -> Vec<String> {
+fn split_nul_terminated(output: &str) -> Vec<String> {
     output
         .split('\0')
         .filter(|path| !path.is_empty())
@@ -516,10 +521,10 @@ fn nul_list(output: &str) -> Vec<String> {
         .collect()
 }
 
-/// Fetch the remotes that `revisions` are remote-tracking branches of.
+/// Fetch the remotes referenced by `revisions`.
 ///
-/// Returns each remote with its fetch output, or the message for the first
-/// fetch that failed.
+/// Returns each remote's fetch output, or an error message for the first failed
+/// fetch.
 fn fetch_remotes<R: ProcessRunner>(
     repo: &Repo<'_, R>,
     revisions: &[Option<&str>],
@@ -528,7 +533,7 @@ fn fetch_remotes<R: ProcessRunner>(
     let remotes: Vec<String> = remotes.lines().map(str::to_owned).collect();
 
     let mut fetches = vec![];
-    for remote in remotes_of(revisions, &remotes) {
+    for remote in matching_remotes(revisions, &remotes) {
         let output = repo.run(&["fetch", remote])?;
         if !output.success() {
             return Ok(Err(format!(
@@ -545,14 +550,13 @@ fn fetch_remotes<R: ProcessRunner>(
     Ok(Ok(fetches))
 }
 
-/// The configured remotes that `revisions` are remote-tracking branches of,
-/// each once, in the order the revisions name them.
+/// Return the configured remotes referenced by `revisions`, deduplicated in
+/// argument order.
 ///
-/// A revision belongs to the remote whose name, followed by `/`, is its longest
-/// prefix, so `origin/main~2` belongs to `origin`.
-/// A revision matching no remote, such as a local branch or a commit hash,
-/// belongs to none.
-fn remotes_of<'a>(revisions: &[Option<&str>], remotes: &'a [String]) -> Vec<&'a str> {
+/// A revision matches the remote whose `<name>/` prefix is longest (for
+/// example, `origin/main~2` matches `origin`).
+/// Local branches and raw commit hashes match no remote.
+fn matching_remotes<'a>(revisions: &[Option<&str>], remotes: &'a [String]) -> Vec<&'a str> {
     let mut matched = vec![];
     for revision in revisions.iter().flatten() {
         let remote = remotes
@@ -574,20 +578,19 @@ fn remotes_of<'a>(revisions: &[Option<&str>], remotes: &'a [String]) -> Vec<&'a 
     matched
 }
 
-/// Where git keeps a rebase in progress in this worktree.
-struct GitPaths {
+/// Paths where git stores in-progress rebase state for this worktree.
+struct RebasePaths {
     rebase_merge: Utf8PathBuf,
     rebase_apply: Utf8PathBuf,
 }
 
-impl GitPaths {
+impl RebasePaths {
     fn in_progress(&self) -> bool {
         self.rebase_merge.exists() || self.rebase_apply.exists()
     }
 
-    /// Whether the branch being rebased ends in a WIP commit, which is then
-    /// still to be replayed or being replayed.
-    fn carrying_wip<R: ProcessRunner>(&self, repo: &Repo<'_, R>) -> crate::Result<bool> {
+    /// Return `true` if the branch's original `HEAD` is a WIP commit.
+    fn has_wip_commit<R: ProcessRunner>(&self, repo: &Repo<'_, R>) -> crate::Result<bool> {
         let orig_head = match fs::read_to_string(self.rebase_merge.join("orig-head")) {
             Ok(sha) => sha,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -598,7 +601,8 @@ impl GitPaths {
     }
 }
 
-/// The repository a rebase runs in, and how to run git there.
+/// Repository handle bundling the root path, process runner, and git
+/// environment.
 struct Repo<'a, R> {
     root: &'a Utf8Path,
     runner: &'a R,
@@ -610,7 +614,8 @@ impl<R: ProcessRunner> Repo<'_, R> {
         self.runner.run_with_env("git", args, self.root, self.env)
     }
 
-    /// Run git with `extra` set on top of the usual environment.
+    /// Run git with `extra` environment variables appended to the default
+    /// environment.
     fn run_with(&self, args: &[&str], extra: &[(&str, &str)]) -> io::Result<ProcessOutput> {
         let env: Vec<(&str, &str)> = self.env.iter().chain(extra).copied().collect();
         self.runner.run_with_env("git", args, self.root, &env)
@@ -630,35 +635,37 @@ impl<R: ProcessRunner> Repo<'_, R> {
         Ok(output.stdout)
     }
 
-    /// The full SHA of the commit `revision` names, or `None` if it names none.
-    fn commit_of(&self, revision: &str) -> crate::Result<Option<String>> {
+    /// Resolve `revision` to a full commit SHA, or `None` if it does not name a
+    /// commit.
+    fn resolve_commit(&self, revision: &str) -> crate::Result<Option<String>> {
         let revision = format!("{revision}^{{commit}}");
         let output = self.run(&["rev-parse", "--verify", "--quiet", &revision])?;
         Ok(output.success().then(|| output.stdout.trim().to_owned()))
     }
 
-    /// Whether `revision` is a WIP commit carrying uncommitted changes.
+    /// Return `true` if `revision` names a WIP commit carrying uncommitted
+    /// changes.
     ///
-    /// A revision that names no commit, such as `HEAD~1` of a root commit, is
-    /// not.
+    /// Returns `false` when `revision` does not resolve to a commit (such as
+    /// `HEAD~1` on a root commit).
     fn is_wip(&self, revision: &str) -> crate::Result<bool> {
-        let Some(sha) = self.commit_of(revision)? else {
+        let Some(sha) = self.resolve_commit(revision)? else {
             return Ok(false);
         };
         let message = self.output(&["log", "-1", "--format=%B", &sha])?;
         Ok(message.lines().any(|line| line == WIP_TRAILER))
     }
 
-    /// Whether the rebase stopped while replaying a WIP commit.
-    fn stopped_on_wip(&self) -> crate::Result<bool> {
+    /// Return `true` if the rebase stopped while replaying a WIP commit.
+    fn is_stopped_on_wip(&self) -> crate::Result<bool> {
         self.is_wip("REBASE_HEAD")
     }
 
-    /// Write a commit of `tree` on `parents`, with `message`, returning its
+    /// Create a commit from `tree`, `parents`, and `message`, returning its
     /// SHA.
     ///
-    /// The message goes to git on standard input, so no shell ever reads it.
-    /// `extra` is set on top of the usual environment.
+    /// Passes `message` on standard input so no shell interprets it, and
+    /// appends `extra` to the default environment.
     fn commit_tree(
         &self,
         tree: &str,
@@ -687,13 +694,13 @@ impl<R: ProcessRunner> Repo<'_, R> {
         Ok(output.stdout.trim().to_owned())
     }
 
-    /// A copy of `commit`, with the same tree, parents, and author, carrying
-    /// `message`.
+    /// Create a copy of `commit` with the same tree, parents, and author
+    /// metadata, replacing its commit message with `message`.
     ///
-    /// The copy is referenced only by the todo, so it is unreachable until the
-    /// rebase replays it, and survives `git gc`'s default two-week grace for
-    /// unreachable objects.
-    fn with_message(&self, commit: &str, message: &str) -> crate::Result<String> {
+    /// The copy is referenced only by the todo script until replayed, and
+    /// survives `git gc`'s default two-week grace period for unreachable
+    /// objects.
+    fn copy_commit_with_message(&self, commit: &str, message: &str) -> crate::Result<String> {
         let fields = self.output(&[
             "log",
             "-1",
@@ -718,7 +725,7 @@ impl<R: ProcessRunner> Repo<'_, R> {
         unmerged_paths(self.root, self.runner, self.env)
     }
 
-    fn paths(&self) -> crate::Result<GitPaths> {
+    fn rebase_paths(&self) -> crate::Result<RebasePaths> {
         let output = self.output(&[
             "rev-parse",
             "--path-format=absolute",
@@ -734,13 +741,13 @@ impl<R: ProcessRunner> Repo<'_, R> {
                 .ok_or("git rev-parse printed fewer paths than asked for")
         };
 
-        Ok(GitPaths {
+        Ok(RebasePaths {
             rebase_merge: next()?,
             rebase_apply: next()?,
         })
     }
 
-    /// The non-merge commits `range` selects, oldest first.
+    /// Return non-merge commits in `range`, oldest first.
     fn branch_commits(&self, range: &[&str]) -> crate::Result<Vec<BranchCommit>> {
         let mut args = vec!["log", "--no-merges", "--reverse", "--format=%H%x09%s"];
         args.extend(range);

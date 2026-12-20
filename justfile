@@ -1056,8 +1056,8 @@ stage-this *ARGS: _install-jp
     #!/usr/bin/env sh
     set -eu
 
-    msg="I gave you the commit skill without the commit tool, use it to stage the relevant \
-    changes part of our conversation as one commit. Then summarize what you staged and why."
+    msg="I gave you the commit skill without the commit tool. Use it to stage the relevant \
+    changes from our conversation as one commit, then summarize what you staged and why."
 
     args=$(just _shape-args "$msg" "$@")
 

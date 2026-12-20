@@ -5,8 +5,8 @@ use serde_json::json;
 
 use super::*;
 
-/// Run `request` against a runner that fails the test if git is started, so
-/// only refusals reach the end.
+/// Run `git_rebase_impl` with a runner that panics if git is invoked, returning
+/// the error message.
 fn refusal(action: RebaseAction, request: &RebaseRequest) -> String {
     let dir = tempdir().unwrap();
     let runner = MockProcessRunner::never_called();
@@ -36,7 +36,7 @@ fn starting_needs_an_upstream() {
 
     assert_eq!(
         refusal(RebaseAction::Start, &request),
-        "Starting a rebase needs the `upstream` to replay the branch onto."
+        "Starting a rebase requires `upstream`."
     );
 }
 
@@ -91,7 +91,7 @@ fn a_revision_belongs_to_the_longest_matching_remote() {
     ];
 
     assert_eq!(
-        remotes_of(
+        matching_remotes(
             &[Some("origin/mirror/main~2"), Some("fork/topic")],
             &remotes
         ),
@@ -104,7 +104,7 @@ fn a_revision_without_a_remote_prefix_belongs_to_none() {
     let remotes = ["origin".to_owned()];
 
     assert_eq!(
-        remotes_of(
+        matching_remotes(
             &[Some("main"), Some("originals/x"), Some("abc1234"), None],
             &remotes
         ),
@@ -117,7 +117,7 @@ fn a_remote_named_by_both_revisions_is_listed_once() {
     let remotes = ["origin".to_owned()];
 
     assert_eq!(
-        remotes_of(&[Some("origin/b"), Some("origin/main")], &remotes),
+        matching_remotes(&[Some("origin/b"), Some("origin/main")], &remotes),
         vec!["origin"]
     );
 }

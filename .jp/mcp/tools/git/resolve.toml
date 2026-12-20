@@ -7,14 +7,14 @@ source = "local"
 command = "just serve-tools {{context}} {{tool}}"
 summary = "Mark conflicted paths as resolved during a rebase, merge, or cherry-pick."
 description = """
-Stages each path's resolution. Only paths that are currently in conflict are \
-accepted; any other path makes the whole call fail, so this cannot stage \
-unrelated changes into the commit being replayed.
+Stages the resolution for each given path. Only paths that are currently in \
+conflict are accepted; any other path fails the entire call, so this cannot \
+stage unrelated changes into the commit being replayed.
 
-With `take` `merged`, the file must have no conflict markers left; edit them \
-out first. A file deleted from the working tree is resolved as deleted.
+With `take = "merged"`, each file must have all conflict markers removed first. \
+A file deleted from the working tree is resolved as deleted.
 
-The result lists the conflicts that remain unresolved.
+The result lists any conflicts that remain unresolved.
 """
 
 examples = """
@@ -39,15 +39,16 @@ summary = "Paths to mark as resolved, relative to the repository root."
 type = "string"
 enum = ["merged", "ours", "theirs"]
 default = "merged"
-summary = "Which content each path resolves to."
+summary = "Resolution strategy for the given paths."
 description = """
-- `"merged"`: the working-tree file as you edited it.
-- `"ours"`: one side whole, discarding the other. During a rebase this is the \
-upstream, with the commits already replayed onto it. During a merge it is the \
-current branch.
-- `"theirs"`: the other side whole. During a rebase this is the commit being \
-replayed. During a merge it is the branch being merged in.
+- `"merged"`: use the working-tree file as edited.
+- `"ours"`: keep the `ours` side unchanged, discarding `theirs`. During a \
+rebase, `ours` is the upstream with any commits already replayed onto it. \
+During a merge, `ours` is the current branch.
+- `"theirs"`: keep the `theirs` side unchanged, discarding `ours`. During a \
+rebase, `theirs` is the commit being replayed. During a merge, `theirs` is the \
+branch being merged in.
 
-When `git_rebase` is putting uncommitted changes back after replaying the \
-commits, `ours` is the rebased branch and `theirs` the uncommitted changes.
+When `git_rebase` is reapplying uncommitted changes after replaying the branch \
+commits, `ours` is the rebased branch and `theirs` is the uncommitted changes.
 """

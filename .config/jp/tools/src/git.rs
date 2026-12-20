@@ -60,7 +60,7 @@ struct Reported<'a> {
     #[serde(rename = "error", skip_serializing_if = "str::is_empty")]
     stderr: &'a str,
 
-    /// `Some(None)` for a command ended by a signal, which has no code.
+    /// Exit status on failure; `Some(None)` when terminated by a signal.
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<Option<i32>>,
 }
@@ -88,7 +88,7 @@ struct Streams {
     #[serde(skip_serializing_if = "String::is_empty")]
     stderr: String,
 
-    /// `Some(None)` for a command ended by a signal, which has no code.
+    /// Exit status on failure; `Some(None)` when terminated by a signal.
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<Option<i32>>,
 }
@@ -103,7 +103,8 @@ impl From<&ProcessOutput> for Streams {
     }
 }
 
-/// Paths with unresolved merge conflicts, relative to the repository root.
+/// Return paths with unresolved merge conflicts, relative to the repository
+/// root.
 ///
 /// # Errors
 ///
@@ -282,12 +283,12 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
 fn required_capabilities(subcommand: &str) -> &'static [Capability] {
     match subcommand {
         // Write the index, and create it in a repository that has none yet.
-        // `resolve` also writes the working-tree file of a side it takes.
+        // `resolve` also writes the working-tree file when taking `ours` or `theirs`.
         "add_intent" | "stage_patch" | "stage_patch_lines" | "unstage" | "resolve" => {
             &[Capability::Read, Capability::Create, Capability::Update]
         }
-        // Fetches, rewrites the branch and the working tree, including
-        // removing files a replayed commit deletes, and runs hooks.
+        // Fetches, rewrites the branch and working tree (including deleting
+        // files removed by replayed commits), and runs hooks.
         "rebase" => &[
             Capability::Read,
             Capability::Create,

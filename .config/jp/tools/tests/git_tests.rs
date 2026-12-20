@@ -3163,9 +3163,9 @@ async fn a_revision_documentation_search_matches_the_working_tree_one() {
     assert_eq!(at_head, worktree);
 }
 
-/// Fork two branches from a commit of `a.txt` holding `base`: `upstream`, which
-/// changes it to `upstream`, and `feature`, which changes it to `feature` and
-/// is checked out.
+/// Create a repo with `a.txt` initialized to `base`, then fork `upstream`
+/// (setting `a.txt` to `upstream`) and `feature` (setting `a.txt` to `feature`,
+/// checked out).
 fn diverged_repo(base: &str, upstream: &str, feature: &str) -> (Utf8TempDir, Utf8PathBuf) {
     let (dir, root) = init_repo();
 
@@ -3187,7 +3187,8 @@ fn diverged_repo(base: &str, upstream: &str, feature: &str) -> (Utf8TempDir, Utf
     (dir, root)
 }
 
-/// The same `a.txt` line changed on both branches of [`diverged_repo`].
+/// Create a diverged repo where `upstream` and `feature` modify the same line
+/// of `a.txt`.
 fn conflicting_repo() -> (Utf8TempDir, Utf8PathBuf) {
     diverged_repo("one\n", "upstream\n", "feature\n")
 }
@@ -3262,8 +3263,8 @@ async fn a_conflicting_rebase_is_resolved_and_continued() {
     };
     assert_eq!(
         message,
-        "Conflict markers remain in: a.txt. Edit them out first, or set `take` to keep one side \
-         whole."
+        "Conflict markers remain in: a.txt. Remove them first, or set `take` to `ours` or \
+         `theirs`."
     );
 
     fs::write(root.join("a.txt"), "upstream and feature\n").unwrap();
@@ -3389,8 +3390,8 @@ async fn aborting_puts_the_branch_back() {
     assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "feature\n");
 }
 
-/// Uncommitted work is stashed aside for the rebase and put back after it,
-/// without an entry on the stash stack every checkout of the repository shares.
+/// Uncommitted changes are carried across the rebase as a WIP commit rather
+/// than pushed onto the shared stash stack.
 #[tokio::test]
 async fn rebase_puts_uncommitted_changes_back_after_replaying() {
     if !has_git() {
@@ -3415,8 +3416,8 @@ async fn rebase_puts_uncommitted_changes_back_after_replaying() {
     assert_eq!(git(&root, &["stash", "list"]), "");
 }
 
-/// The conflicts are resolved on a tree without the uncommitted work in it, so
-/// `git_resolve` cannot stage that work into the replayed commit.
+/// Conflicts are resolved on a tree without the uncommitted changes, so
+/// `git_resolve` cannot stage them into the replayed commit.
 #[tokio::test]
 async fn a_stopped_rebase_holds_uncommitted_changes_off_the_stash_stack() {
     if !has_git() {
@@ -3480,9 +3481,8 @@ async fn aborting_puts_uncommitted_changes_back() {
     assert_eq!(git(&root, &["stash", "list"]), "");
 }
 
-/// The changes are put back onto a different commit than the one they were made
-/// on, so only the working tree is restored; what was staged comes back
-/// unstaged.
+/// Changes are reapplied onto a new commit, so previously staged changes are
+/// restored unstaged.
 #[tokio::test]
 async fn staged_changes_come_back_unstaged() {
     if !has_git() {
@@ -3506,10 +3506,9 @@ async fn staged_changes_come_back_unstaged() {
     assert_eq!(git(&root, &["diff", "--cached", "--name-only"]), "");
 }
 
-/// Branch `c` was cut from `b`, whose two commits then landed on the default
-/// branch squashed into one.
-/// Replaying only `c`'s own commit is what `onto` is for; replaying `b`'s
-/// commits too would conflict with the squash.
+/// Branch `c` was created from `b`, whose commits were then squash-merged onto
+/// the default branch.
+/// Using `onto` replays only `c`'s commit without conflicting on `b`'s commits.
 #[tokio::test]
 async fn rebase_onto_replays_only_the_commits_after_upstream() {
     if !has_git() {
@@ -3711,7 +3710,8 @@ async fn resolving_a_pattern_named_file_leaves_the_conflicts_it_would_match() {
     );
 }
 
-/// The per-worktree refs, which a rebase must leave none of.
+/// Return refs under `refs/worktree/`, which `git_rebase` must not leave
+/// behind.
 fn worktree_refs(root: &Utf8Path) -> String {
     git(root, &[
         "for-each-ref",
@@ -3720,18 +3720,16 @@ fn worktree_refs(root: &Utf8Path) -> String {
     ])
 }
 
-/// `diverged_repo` whose branches change different lines of `a.txt`, so the
-/// rebase itself is clean, with an uncommitted edit to the line the upstream
-/// changed.
+/// Create a [`diverged_repo`] with non-conflicting branch commits plus an
+/// uncommitted edit to the line modified by `upstream`.
 fn dirty_conflicting_repo() -> (Utf8TempDir, Utf8PathBuf) {
     let (dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
     fs::write(root.join("a.txt"), "uno\n2\n3\n4\nfive\n").unwrap();
     (dir, root)
 }
 
-/// Putting the uncommitted changes back is resolved and continued like the
-/// rebase's own conflicts, and ends with the changes unstaged on top of the
-/// rebased branch.
+/// Conflicts while reapplying uncommitted changes are resolved and continued
+/// like any other rebase conflict, leaving the changes unstaged.
 #[tokio::test]
 async fn conflicts_from_putting_changes_back_are_resolved_and_continued() {
     if !has_git() {
@@ -3750,10 +3748,10 @@ async fn conflicts_from_putting_changes_back_are_resolved_and_continued() {
         "got: {stopped}"
     );
     assert!(
-        stopped.contains("putting the uncommitted changes back conflicted"),
+        stopped.contains("reapplying the uncommitted changes conflicted"),
         "got: {stopped}"
     );
-    // Putting the changes back is replaying the WIP commit, the rebase's last.
+    // Reapplying the changes is replaying the final WIP commit.
     assert!(rebase_in_progress(&root));
     assert_eq!(
         subjects(&root),
@@ -3787,7 +3785,7 @@ async fn conflicts_from_putting_changes_back_are_resolved_and_continued() {
     .await;
 
     assert!(
-        done.contains("back in the working tree, unstaged"),
+        done.contains("restored unstaged in the working tree"),
         "got: {done}"
     );
     assert_eq!(
@@ -3800,8 +3798,8 @@ async fn conflicts_from_putting_changes_back_are_resolved_and_continued() {
     assert_eq!(git(&root, &["stash", "list"]), "");
 }
 
-/// Aborting while putting the changes back undoes the whole rebase, and brings
-/// the changes back unstaged.
+/// Aborting while reapplying uncommitted changes rolls back the entire rebase
+/// and restores the changes unstaged.
 #[tokio::test]
 async fn aborting_while_putting_changes_back_undoes_the_whole_rebase() {
     if !has_git() {
@@ -3859,8 +3857,8 @@ async fn an_unknown_upstream_is_refused_before_anything_moves() {
     assert_eq!(git(&root, &["diff", "--name-only"]), "a.txt\n");
 }
 
-/// A `pre-rebase` hook that rejects the rebase stops git after the WIP commit
-/// is made, so the tool takes it back out.
+/// When a `pre-rebase` hook rejects the rebase after the WIP commit is created,
+/// `git_rebase` resets the WIP commit.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_rebase_that_does_not_start_takes_the_changes_back_out() {
@@ -3894,8 +3892,8 @@ async fn a_rebase_that_does_not_start_takes_the_changes_back_out() {
     assert_eq!(git(&root, &["diff", "--name-only"]), "a.txt\n");
 }
 
-/// A rebase stopped on conflicts and finished by hand leaves the WIP commit on
-/// the branch, and the next `continue` takes it back out.
+/// When a stopped rebase is continued manually, the WIP commit remains at
+/// `HEAD` until the next `continue` resets it.
 #[tokio::test]
 async fn a_rebase_finished_by_hand_is_settled_by_continue() {
     if !has_git() {
@@ -3934,7 +3932,7 @@ async fn a_rebase_finished_by_hand_is_settled_by_continue() {
     .await;
 
     assert!(
-        done.contains("back in the working tree, unstaged"),
+        done.contains("restored unstaged in the working tree"),
         "got: {done}"
     );
     assert_eq!(
@@ -3964,8 +3962,8 @@ async fn skipping_the_uncommitted_changes_is_refused() {
     };
     assert_eq!(
         message,
-        "The rebase stopped putting the uncommitted changes back, and skipping would discard \
-         them. Resolve the conflicts and continue, or abort."
+        "The rebase stopped while reapplying uncommitted changes; skipping would discard them. \
+         Resolve the conflicts and continue, or abort."
     );
     assert!(rebase_in_progress(&root));
 }
@@ -4043,9 +4041,9 @@ fn upstream_adds_local_file(mark: &[&str]) -> (Utf8TempDir, Utf8PathBuf) {
     (dir, root)
 }
 
-/// Checking the upstream out would refuse to overwrite the local `new.txt`, so
-/// it is set aside with the changes, and meets the upstream's version as an
-/// add/add conflict when put back.
+/// Checking out `upstream` would fail to overwrite the local `new.txt`, so it
+/// is included in the WIP commit and surfaces as an add/add conflict when
+/// reapplied.
 #[tokio::test]
 async fn an_intent_to_add_file_the_upstream_also_adds_conflicts_when_put_back() {
     if !has_git() {
@@ -4285,8 +4283,8 @@ async fn a_todo_reorders_commits() {
     assert_eq!(subjects(&root), "two\none, reworded\nthree\ninit\n");
 }
 
-/// The reword is an `exec` line after the conflicting pick, so it runs from the
-/// script left on disk when the rebase is continued.
+/// Rewording picks a `commit-tree` copy carrying the new message, so continuing
+/// after a conflict commits with that message.
 #[tokio::test]
 async fn a_todo_carries_on_after_a_conflict() {
     if !has_git() {
@@ -4328,9 +4326,9 @@ async fn a_todo_carries_on_after_a_conflict() {
     );
 }
 
-/// The upstream made `dup`'s change as part of a larger commit, so `dup` is not
-/// a cherry-pick git leaves out, but replays to nothing and is dropped.
-/// Its reword must not land on `keep`, the commit before it.
+/// `upstream` includes `dup`'s change inside a larger commit, so `dup` is not
+/// skipped as a cherry-pick but becomes empty when replayed and is dropped.
+/// Its reword must not affect the preceding `keep` commit.
 #[tokio::test]
 async fn rewording_a_commit_that_becomes_empty_leaves_the_one_before_alone() {
     if !has_git() {
@@ -4498,10 +4496,7 @@ async fn a_todo_that_leaves_out_a_commit_is_refused_before_anything_moves() {
     let Outcome::Error { message, .. } = outcome else {
         panic!("expected the partial todo to be refused, got {outcome:?}");
     };
-    assert!(
-        message.starts_with("The todo leaves out "),
-        "got: {message}"
-    );
+    assert!(message.starts_with("The todo omits "), "got: {message}");
     assert!(message.contains("(one)"), "got: {message}");
     assert!(message.contains("(two)"), "got: {message}");
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);

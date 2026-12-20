@@ -104,8 +104,8 @@ fn commits_the_upstream_already_has_are_left_out() {
     });
 }
 
-/// Git drops a commit missing from the todo, so leaving one out by accident
-/// would lose it.
+/// Git drops commits omitted from the todo, so rejecting omissions prevents
+/// accidental data loss.
 #[test]
 fn every_replayed_commit_needs_an_entry() {
     let result = plan(&branch(), &[], &[(
@@ -115,8 +115,8 @@ fn every_replayed_commit_needs_an_entry() {
 
     assert_eq!(
         result.unwrap_err(),
-        "The todo leaves out bbbbbbb (second), ccccccc (third). List every commit being replayed, \
-         with `drop` for the ones to remove."
+        "The todo omits bbbbbbb (second), ccccccc (third). List every commit being replayed, \
+         using `drop` for commits to remove."
     );
 }
 
@@ -129,8 +129,8 @@ fn refuses_a_commit_that_is_not_being_replayed() {
 
     assert_eq!(
         result.unwrap_err(),
-        "`main~3` is not one of the commits being replayed. They are, oldest first: aaaaaaa \
-         (first)."
+        "`main~3` is not one of the commits being replayed. Commits being replayed (oldest \
+         first): aaaaaaa (first)."
     );
 }
 
@@ -165,7 +165,7 @@ fn reword_needs_a_message() {
         entry(json!({"commit": "a", "action": "reword", "message": "  "})),
     )]);
 
-    assert_eq!(result.unwrap_err(), "`reword` of `a` needs a `message`.");
+    assert_eq!(result.unwrap_err(), "`reword` on `a` requires a `message`.");
 }
 
 #[test]
@@ -175,7 +175,10 @@ fn pick_takes_no_message() {
         entry(json!({"commit": "a", "action": "pick", "message": "new"})),
     )]);
 
-    assert_eq!(result.unwrap_err(), "`pick` of `a` takes no `message`.");
+    assert_eq!(
+        result.unwrap_err(),
+        "`pick` on `a` does not accept a `message`."
+    );
 }
 
 /// `exec` would run a shell command; only the five actions are accepted.

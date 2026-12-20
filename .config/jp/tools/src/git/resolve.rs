@@ -11,20 +11,21 @@ use crate::{
     util::{OneOrMany, ToolResult, error},
 };
 
-/// Which content a conflicted path is resolved to.
+/// Resolution strategy for conflicted paths.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Take {
-    /// The working-tree file as it is, after its conflicts were edited out.
-    /// A missing file resolves the path as deleted.
+    /// Use the edited working-tree file (or stage deletion if the file is
+    /// absent).
     #[default]
     Merged,
 
-    /// The `ours` side whole: during a rebase, the upstream with the commits
-    /// already replayed onto it.
+    /// Take the `ours` side unchanged (during a rebase, the upstream plus
+    /// already-replayed commits).
     Ours,
 
-    /// The `theirs` side whole: during a rebase, the commit being replayed.
+    /// Take the `theirs` side unchanged (during a rebase, the commit being
+    /// replayed).
     Theirs,
 }
 
@@ -59,7 +60,7 @@ fn git_resolve_impl<R: ProcessRunner>(
         return error(format!(
             "Not in conflict: {}. Paths with unresolved conflicts: {}.",
             not_in_conflict.join(", "),
-            list_or_none(&unmerged),
+            format_path_list(&unmerged),
         ));
     }
 
@@ -86,17 +87,16 @@ fn git_resolve_impl<R: ProcessRunner>(
         }
         if !marked.is_empty() {
             return error(format!(
-                "Conflict markers remain in: {}. Edit them out first, or set `take` to keep one \
-                 side whole.",
+                "Conflict markers remain in: {}. Remove them first, or set `take` to `ours` or \
+                 `theirs`.",
                 marked.join(", ")
             ));
         }
     }
 
-    // `--all` stages a path missing from the working tree as deleted, which is
-    // how a modify/delete conflict is resolved to the deletion. Literal
-    // pathspecs keep a conflicted file named like a pattern, such as
-    // `[ab].rs`, from staging the other files it would match.
+    // `--all` stages a deleted working-tree path as removed, resolving
+    // modify/delete conflicts. `--literal-pathspecs` prevents glob-like
+    // filenames (such as `[ab].rs`) from matching other files.
     let mut args = vec!["--literal-pathspecs", "add", "--all", "--"];
     args.extend(paths.iter().map(String::as_str));
 
@@ -113,12 +113,12 @@ fn git_resolve_impl<R: ProcessRunner>(
     Ok(format!(
         "Resolved: {}. Unresolved conflicts remaining: {}.",
         paths.join(", "),
-        list_or_none(&remaining),
+        format_path_list(&remaining),
     )
     .into())
 }
 
-/// Read the file at `path`, or nothing if there is none.
+/// Read `path`, returning an empty buffer if the file does not exist.
 fn read_if_present(path: &Utf8Path) -> io::Result<Vec<u8>> {
     match fs::read(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(vec![]),
@@ -126,12 +126,12 @@ fn read_if_present(path: &Utf8Path) -> io::Result<Vec<u8>> {
     }
 }
 
-/// Whether `content` holds a line git writes to open a conflict, to start its
-/// common-ancestor section, or to close it.
+/// Return `true` if `content` contains a git conflict marker line (`<<<<<<< `,
+/// `||||||| `, or `>>>>>>> `).
 ///
-/// A bare `=======` line is not counted, because it is also a markdown or
-/// reStructuredText heading underline, and a file still in conflict has the
-/// other markers around it.
+/// Bare `=======` lines are ignored because they also appear as Markdown and
+/// reStructuredText heading underlines, and genuine conflicts always include
+/// the opening and closing markers.
 fn has_conflict_markers(content: &[u8]) -> bool {
     content.split(|byte| *byte == b'\n').any(|line| {
         [b"<<<<<<< ", b"||||||| ", b">>>>>>> "]
@@ -140,7 +140,7 @@ fn has_conflict_markers(content: &[u8]) -> bool {
     })
 }
 
-fn list_or_none(paths: &[String]) -> String {
+fn format_path_list(paths: &[String]) -> String {
     if paths.is_empty() {
         return "none".to_owned();
     }

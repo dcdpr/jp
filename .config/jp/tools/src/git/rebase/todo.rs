@@ -1,21 +1,19 @@
-//! The commit list of a `git_rebase` with a `todo`, checked against the branch
-//! and turned into the lines of the todo script `git rebase --interactive`
-//! replays.
+//! Validation and rendering of interactive rebase `todo` lists.
 
 use std::collections::HashSet;
 
 use serde::Deserialize;
 
-/// What to do with one commit being replayed.
+/// Single entry in a `git_rebase` `todo` list.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TodoEntry {
-    /// The commit, as any revision that names it.
+    /// Commit SHA or git revision.
     pub commit: String,
 
     pub action: TodoAction,
 
-    /// The new commit message, for `reword` and `squash`.
+    /// Replacement commit message, used by `reword` and `squash`.
     #[serde(default)]
     pub message: Option<String>,
 }
@@ -23,20 +21,20 @@ pub(crate) struct TodoEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum TodoAction {
-    /// Replay the commit as it is.
+    /// Replay the commit unchanged.
     Pick,
 
     /// Replay the commit with a new message.
     Reword,
 
-    /// Fold the commit into the one before it, combining their messages unless
-    /// a message is given.
+    /// Combine into the previous commit, using `message` if given or joining
+    /// both messages.
     Squash,
 
-    /// Fold the commit into the one before it, keeping that commit's message.
+    /// Combine into the previous commit, keeping the previous commit's message.
     Fixup,
 
-    /// Leave the commit out.
+    /// Drop the commit.
     Drop,
 }
 
@@ -66,30 +64,26 @@ impl BranchCommit {
     }
 }
 
-/// One line of a todo script.
+/// Validated entry ready to render as a git rebase todo line.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct TodoLine {
     pub action: TodoAction,
 
-    /// The full SHA of the commit the entry named.
+    /// Full SHA of the commit named by the entry.
     pub commit: String,
 
-    /// The commit's new message.
-    ///
-    /// The line then names a copy of the commit carrying the message, rather
-    /// than the commit itself.
+    /// Replacement message; when set, the rendered line references a
+    /// `commit-tree` copy.
     pub message: Option<String>,
 }
 
 impl TodoLine {
-    /// The line as git reads it, naming `commit`: this line's commit, or the
-    /// copy of it carrying [`message`].
+    /// Render this line for git's rebase todo file using `commit` (either the
+    /// original commit SHA or a `commit-tree` copy carrying [`Self::message`]).
     ///
-    /// Reword picks the copy.
-    /// Squash with a message folds the copy in with `fixup -C`, which takes the
+    /// `reword` renders as `pick <copy>`.
+    /// `squash` with a message renders as `fixup -C <copy>`, which takes the
     /// copy's message.
-    ///
-    /// [`message`]: Self::message
     pub fn render(&self, commit: &str) -> String {
         match (self.action, self.message.is_some()) {
             (TodoAction::Reword, _) => format!("pick {commit}"),
@@ -99,29 +93,29 @@ impl TodoLine {
     }
 }
 
-/// The checked todo, ready to render.
+/// Validated todo plan ready to render.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Todo {
     pub lines: Vec<TodoLine>,
 
-    /// Entries left out because the upstream already has their changes,
-    /// described as `<short sha> (<subject>)`.
+    /// Commits skipped because the upstream already contains their changes,
+    /// formatted as `<short sha> (<subject>)`.
     pub already_upstream: Vec<String>,
 }
 
-/// Check `entries` against the branch and turn them into todo lines.
+/// Validate `entries` against the branch commits and build a [`Todo`] plan.
 ///
-/// `replayed` lists the commits git would replay, oldest first, and
-/// `already_upstream` the commits on the branch whose changes the upstream
-/// already has, which git leaves out.
-/// Each entry comes with the full SHA its `commit` resolved to.
+/// `replayed` contains the commits git will replay (oldest first).
+/// `already_upstream` contains branch commits whose changes are already in the
+/// upstream and will be skipped.
+/// Each element of `entries` pairs a resolved full SHA with its [`TodoEntry`].
 ///
 /// # Errors
 ///
-/// Returns a message for the assistant when an entry names a commit that is not
-/// on the branch or names one twice, when a commit being replayed has no entry,
-/// when an entry's `message` does not fit its action, or when the first commit
-/// kept is folded into a commit that does not exist.
+/// Returns a user-facing error message if an entry names a commit outside the
+/// branch or duplicates a commit, if any replayed commit is omitted, if
+/// `message` is invalid for the action, or if the first kept commit uses
+/// `squash` or `fixup`.
 pub(super) fn plan_todo(
     replayed: &[BranchCommit],
     already_upstream: &[BranchCommit],
@@ -138,7 +132,7 @@ pub(super) fn plan_todo(
         if !seen.insert(sha.as_str()) {
             return Err(format!("`{}` is listed twice.", entry.commit));
         }
-        let message = checked_message(entry)?;
+        let message = validate_message(entry)?;
 
         if let Some(commit) = already_upstream.iter().find(|c| &c.sha == sha) {
             todo.already_upstream.push(commit.describe());
@@ -146,7 +140,8 @@ pub(super) fn plan_todo(
         }
         if !replayed.iter().any(|c| &c.sha == sha) {
             return Err(format!(
-                "`{}` is not one of the commits being replayed. They are, oldest first: {}.",
+                "`{}` is not one of the commits being replayed. Commits being replayed (oldest \
+                 first): {}.",
                 entry.commit,
                 describe_all(replayed.iter())
             ));
@@ -175,8 +170,8 @@ pub(super) fn plan_todo(
         .collect();
     if !missing.is_empty() {
         return Err(format!(
-            "The todo leaves out {}. List every commit being replayed, with `drop` for the ones \
-             to remove.",
+            "The todo omits {}. List every commit being replayed, using `drop` for commits to \
+             remove.",
             describe_all(missing.into_iter())
         ));
     }
@@ -184,20 +179,21 @@ pub(super) fn plan_todo(
     Ok(todo)
 }
 
-/// The entry's message, if it has one that is not blank, once it fits the
-/// action.
-fn checked_message(entry: &TodoEntry) -> Result<Option<&str>, String> {
+/// Validate that `entry.message` matches `entry.action`, returning the
+/// non-blank message if present.
+fn validate_message(entry: &TodoEntry) -> Result<Option<&str>, String> {
     let message = entry
         .message
         .as_deref()
         .filter(|message| !message.trim().is_empty());
 
     match (entry.action, message) {
-        (TodoAction::Reword, None) => {
-            Err(format!("`reword` of `{}` needs a `message`.", entry.commit))
-        }
+        (TodoAction::Reword, None) => Err(format!(
+            "`reword` on `{}` requires a `message`.",
+            entry.commit
+        )),
         (TodoAction::Pick | TodoAction::Fixup | TodoAction::Drop, Some(_)) => Err(format!(
-            "`{}` of `{}` takes no `message`.",
+            "`{}` on `{}` does not accept a `message`.",
             entry.action.as_str(),
             entry.commit
         )),
