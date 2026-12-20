@@ -372,8 +372,8 @@ the GitHub issue when the RFD is superseded or abandoned.
 
 ### Writing Style
 
-- **Use present tense.** "This RFD describes..." not "This RFD was created to
-  describe..."
+- **Use present tense and lead with the system.** "Conversations store
+  labels..." not "This RFD was created to add..." or "This RFD introduces...".
 - **Be direct.** Avoid hedging language such as "it seems," "probably," or "it
   might be worth considering."
   State what you propose and why.
