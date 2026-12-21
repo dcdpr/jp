@@ -23,7 +23,7 @@ Since T-24t2b2p, `jp query --attach <url>` does two things:
 No config value expresses the second part.
 `--cfg conversation.attachments+=<url>` declares the attachment, and repeating
 it does nothing, while repeating `--attach <url>` records another snapshot.
-Every other flag that edits config is equal to its `--cfg` form.
+Every other config-editing flag is equivalent to its `--cfg` form.
 
 **Starts**: after T-24t2b2p merges.
 It needs a decision before code.
@@ -57,8 +57,8 @@ attached ten turns ago, and the model would read the old copy.
 
 - [ ] Whether `--attach` stops writing `conversation.attachments`
 - [ ] What `jp attachment ls`, `jp attachment rm`, and `jp conversation show`
-      list once an attachment from the flag is no declaration; T-24ydabp lists
-      the resources of each message
+      list once `--attach` no longer adds a declaration; T-24ydabp lists the
+      resources of each message
 - [ ] What a fork that drops the turn does: it loses the snapshot as it loses
       the message, while a config entry is read again
 - [ ] What a snapshot from the flag lists under `computer.jp/attachments`, and

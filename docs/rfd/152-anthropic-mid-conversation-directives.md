@@ -12,12 +12,12 @@
 
 The Anthropic provider appends the operator directives of [RFD 105] to its
 requests: system text as `role: system` messages, and tool changes as
-`tool_addition` and `tool_removal` blocks, with a tool's definition in the
-message that offers it.
-Top-level `system` and `tools` then stay as they were on the conversation's
-first request, and each request extends the one before it.
-Reasoning that still fails Anthropic's check is dropped by the API, not
-rejected.
+`tool_addition` and `tool_removal` blocks, with each tool definition sent in the
+message that offers the tool.
+Top-level `system` and `tools` remain fixed after the first request, so each
+subsequent request extends the previous one.
+Any reasoning block that still fails Anthropic's prefix check is dropped by the
+API instead of triggering a rejection.
 
 ## Motivation
 
@@ -26,8 +26,8 @@ against the content that preceded it when it was produced: `system`, `tools`,
 and every earlier message ([prefix checks][anthropic-prefix]).
 Five models that JP supports run the check: Claude Fable 5.2, Fable 5.1, Opus
 5.5, Sonnet 5.5, and Haiku 5.5.
-Fable 5.2 rejects a request that fails it with a 400; the other four reject it
-or pass the stale reasoning to the model.
+Fable 5.2 rejects a failing request with HTTP 400; the other four either reject
+it or pass stale reasoning to the model.
 
 JP builds `system` and `tools` from the final merged config, so a config change
 in a running conversation changes both for every earlier block:
@@ -36,52 +36,52 @@ in a running conversation changes both for every earlier block:
 - `jp config set --conversation ...`
 - `jp q --tool c` / `--no-tool c`
 
-Each of these fails the check for every reasoning block the conversation holds,
-and the API drops those blocks from every later request (T-1xtdncy).
+Each of these invalidates every earlier reasoning block in the conversation,
+causing the API to drop those blocks from subsequent requests (T-1xtdncy).
 Each also misses the prompt cache for the whole conversation.
 
-Anthropic's fix is to build `system` and `tools` once per conversation and to
-put every update in a new message at the end ([change tools or
+Anthropic's fix is to build `system` and `tools` once per conversation and put
+every update in a new message at the end ([change tools or
 instructions][anthropic-change]).
-[RFD 105] gives the provider the changes in position; this RFD sends them that
-way.
-[RFD 065] does the same for attachments, which change the first user message.
+[RFD 105] supplies those changes anchored at their stream positions, and the
+Anthropic provider appends them in place.
+[RFD 065] does the same for attachments, which otherwise change the first user
+message.
 
 ## Design
 
 ### What the user sees
 
 Nothing changes at the command line.
-On a supported model, a config change in a running conversation no longer costs
-the earlier reasoning or the cached conversation.
+On a supported model, mid-conversation config changes preserve both earlier
+reasoning and the prompt cache.
 
-System text that a change removes stays in the request, followed by a sentence
-that says it was removed.
+Removed system text stays in the request, followed by a notice stating that it
+was removed.
 It is billed until a compaction summarizes the conversation from its first turn
-([RFD 105]), or until a new conversation.
+([RFD 105]), or until a new conversation starts.
 
-The definition of a tool reaches Anthropic when the tool is enabled, and not
-before.
+A tool definition is sent to Anthropic only when the tool is enabled.
 
 ### Each request extends the one before it
 
-On a supported model, a request is the previous request of the conversation plus
-new messages at the end.
-This is a rule of this provider, for the models that check it.
-Other providers build their request from the current state, and keep doing so.
+On a supported model, each request equals the previous request in the
+conversation plus new messages at the end.
+This rule applies to the Anthropic provider on models that run prefix checks.
+Other providers continue building each request from the current state.
 
-A test helper asserts the rule: given two requests of one conversation, the
-second one's `system` and `tools` equal the first one's, and its `messages`
-start with the first one's.
-Only `messages` may grow: a tool appended to `tools`, or a block appended to
-`system`, precedes every earlier message.
+A test helper asserts this invariant: given two consecutive requests in a
+conversation, both have identical `system` and `tools` fields, and the second
+request's `messages` begin with the first request's `messages`.
+Only `messages` may grow, because appending to `tools` or `system` modifies
+content that precedes every earlier message.
 Recorded tests send `thinking.block_binding.prefix_mismatch_behavior = "error"`,
-so a request that breaks the rule fails the test with Anthropic's own 400.
+so a request that breaks the invariant fails the test with Anthropic's HTTP 400.
 
-A tool inquiry follows the rule against the turn it belongs to.
-Its thread is derived from the conversation's stream ([RFD 105]), so its request
-is the turn's request with the question at the end.
-It reads the turn's prompt cache, and the reasoning it sends back stays valid.
+A tool inquiry follows the same rule against the turn it belongs to.
+Its thread is derived from the conversation stream ([RFD 105]), so its request
+extends the turn request with the inquiry prompt at the end.
+It reads the turn's prompt cache, and its replayed reasoning stays valid.
 
 ### Gates
 
@@ -92,14 +92,15 @@ A flag joins the model override table, and `derive_features` copies it into
 - `mid_conversation_system`: Fable 5.2, Fable 5.1, Fable 5, Opus 5.5, Opus 5,
   Opus 4.8, Sonnet 5.5, and Haiku 5.5.
 
-A model without the flag gets the current state, as today.
+A model without the flag receives the final resolved state at the top level of
+the request.
 
-Each of the eight accepts a system message and a tool defined in one
+All eight models accept `role: system` messages and inline tool definitions
 (W-0syy232#system-messages-and-tool-blocks-per-model,
 W-0syy232#tools-defined-in-a-message).
 
-The override table also gives a flagged model its wording for the sentences that
-remove system text (see [System text](#system-text)).
+The override table also selects each flagged model's removal wording (see
+[System text](#system-text)).
 
 | Kind              | Model flag                | Beta header                            |
 | ----------------- | ------------------------- | -------------------------------------- |
@@ -109,28 +110,28 @@ remove system text (see [System text](#system-text)).
 
 JP adds each beta header automatically to the requests that require it, just as
 it does for fast mode.
-A request that carries `block_binding` adds
-`thinking-binding-controls-2026-08-01`, and a request built with the tool forms
-below adds `inline-tools-2026-09-15`.
+A request carrying `block_binding` adds `thinking-binding-controls-2026-08-01`,
+and a request carrying inline tool blocks adds `inline-tools-2026-09-15`.
 Neither header is in `providers.llm.anthropic.beta_headers`, which holds extra
 user-configured headers, and no setting disables either header.
 
-The model and the flag are the same on every request of a conversation, as [RFD
-105] requires.
+The model and its capability flag are evaluated from stable inputs on every
+request, as [RFD 105] requires.
 
 ### System text
 
 Top-level `system` holds the units of `initial.system`.
 Each directive's system changes become text blocks in one `role: system`
-message: first a sentence for each removed unit, then each added unit's text, in
-the order the units have in the directive's state.
+message: first a removal notice for each removed unit, then each added unit's
+text in the order the units have in the directive's state.
 A change that only reorders units is not a directive ([RFD 105]) and sends
-nothing: text the model has read cannot be moved.
+nothing, because text the model has already read cannot be moved.
 
-Anthropic has no form for removing system text, so a removal is stated.
-Every sentence opens with `This conversation's configuration changed:`, which
-says where the change comes from, and then names the unit by its tag, else its
-title, else its opening words:
+Anthropic has no native wire format for removing system text, so removals are
+stated as text.
+Every removal notice opens with `This conversation's configuration changed:` to
+identify the source of the change, then identifies the unit by tag, title, or
+opening text:
 
 | Change                                    | The sentence continues                                                                               |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -145,28 +146,27 @@ title, else its opening words:
   at a word boundary.
 - A unit shares its tag or title when another unit in the preceding state has
   the same one.
-- A unit is replaced when the directive removes it and adds a unit under the
-  same tag or title.
-  A unit with neither is replaced when the directive removes one such unit and
-  adds one.
-- A replacing sentence is followed by the new text, as the next block of the
+- A unit is treated as replaced when the directive removes it and adds a unit
+  with the same tag or title, or when the directive removes one untagged,
+  untitled unit and adds one.
+- A replacement notice is followed by the new text as the next block of the
   message.
-- A sentence is built from its directive and the preceding state, as [RFD 105]
+- Each notice is built from its directive and the preceding state, as [RFD 105]
   requires of everything a provider appends.
-  A section that reuses the tag later leaves the sentence as it was sent.
+  A later section that reuses the same tag leaves the earlier notice unchanged.
 
 `assistant.system_prompt` is one unit without a tag or title, so any edit to it
-is such a replacement: the sentence, then the whole new prompt.
+produces a replacement notice followed by the full new prompt.
 That includes a config file that appends to the prompt ([RFD 105]).
-The old prompt is then the start of the new one, so a model that keeps following
-it follows nothing that was removed, and the cost is the prompt's tokens a
-second time.
+Because the old prompt is a prefix of the new one, a model that continues
+following the old text does not follow removed instructions; the only cost is
+sending the prompt tokens a second time.
 
 #### A wording per model
 
-Models differ in how reliably they act on a sentence that removes text, and in
-which wording they act on (W-0syy232#removal-sentences).
-The model override table gives each flagged model one of two wordings, next to
+Models differ in how reliably they act on a removal notice, and in which wording
+they follow (W-0syy232#removal-sentences).
+The model override table assigns each flagged model one of two wordings next to
 the flag:
 
 | Wording | A removed unit                                                                             | Models                                                                    |
@@ -175,33 +175,31 @@ the flag:
 | Emptied | A unit with a tag is replaced by an empty section; any other unit uses the sentences above | Haiku 5.5                                                                 |
 
 The emptied wording sends ``The `voice` section of the system prompt is replaced
-by the following.``, without the opening, and then `<voice></voice>`.
+by the following.`` (without the opening prefix), followed by `<voice></voice>`.
 
-Each of the five models with preserved thinking has the wording it acted on in
-every run so far.
-The opening ran on the removal of a tagged section; the other forms of the
-sentence ran without it.
+Each of the five models with preserved thinking uses the wording it followed in
+every probe run so far.
+The `This conversation's configuration changed:` prefix was tested on
+tagged-section removals; the other sentence forms were tested without it.
 
-- A sentence uses the wording of the model that answers the turn it is placed
-  in.
-- It stays as it was sent when the conversation later moves to another model.
-  Rewording it would change an earlier message.
-- The wordings are fixed text in JP for now, and not configuration.
+- A notice uses the wording of the model answering the turn where it is placed.
+- It stays as sent if the conversation later switches to another model, because
+  rewording it would modify an earlier message.
+- The removal wordings are hardcoded in JP rather than user-configurable.
 
 JP does not rebuild `system` to remove text, which would drop the reasoning
 produced before the removal.
-A model without the flag gets the current state, as it does for every other
-change.
+A model without the flag receives the final resolved state, as it does for every
+other change.
 
-These sentences are part of every later request.
+These notices become part of every subsequent request.
 Rewording one in a JP release changes an earlier message of running
 conversations once.
 
 ### Tools
 
-Top-level `tools` holds the tools of `initial.tools`, with the definitions they
-have there, and never changes.
-Every later change is a block in the directive's system message:
+Top-level `tools` holds the definitions from `initial.tools` and never changes.
+Every subsequent change is a block in the directive's system message:
 
 | Change                               | Block                                              |
 | ------------------------------------ | -------------------------------------------------- |
@@ -210,42 +208,45 @@ Every later change is a block in the directive's system message:
 | A tool is withdrawn                  | `tool_removal` that names the tool                 |
 | A tool's definition changes          | `tool_addition` that carries the new definition    |
 
-- The blocks share the system message with any text of the same directive.
-- A changed definition replaces the earlier one from its position on.
-  That holds for a tool that sits in `tools` as well.
-- A tool is named when it is offered again with the definition it was last sent
-  with, which the states before the directive show.
-  Anthropic documents naming a tool that `tools` declares, and accepts it for a
-  tool that was defined in a message (W-0syy232#tools-defined-in-a-message).
+- The blocks share the system message with any system text from the same
+  directive.
+- A changed definition replaces the earlier one from its position onward.
+  That holds for a tool declared in top-level `tools` as well.
+- A tool re-offered with the same definition it was last sent with is referenced
+  by name, determined from the states preceding the directive.
+  Anthropic documents referencing a tool declared in `tools` by name, and also
+  accepts it for a tool defined inline in a message
+  (W-0syy232#tools-defined-in-a-message).
 - A tool whose definition changed while it was withdrawn sends the new
   definition.
-- A conversation that starts without a tool sends no `tools`.
-  Its first tool arrives in a message like any other.
+- A conversation that starts without tools omits top-level `tools`, and its
+  first tool is sent in a `tool_addition` block like any later tool.
 
 Two things follow from sending a definition only where its tool is offered:
 
-- Anthropic receives the definition of a tool only once the tool is enabled.
-- A changed definition is appended, where a changed entry of `tools` would
-  precede every message.
+- Anthropic receives a tool definition only once the tool is enabled.
+- A changed definition is appended in `messages` instead of modifying top-level
+  `tools`, which precedes every message.
 
 A definition in a message is part of what later reasoning is checked against.
 JP resolves it again for that position on every request ([RFD 105]), so it stays
-the same for as long as its source does: always for a local tool, until a JP
-release for a built-in tool, and until its server changes it for an MCP tool.
+unchanged as long as its source does: always for a local tool, until a JP
+release changes it for a built-in tool, and until its server changes it for an
+MCP tool.
 
 W-0syy232 records the requests that tested these forms: the blocks
 (W-0syy232#tools-defined-in-a-message, W-0syy232#tool-changes-by-reference), the
-prompt cache (W-0syy232#the-prompt-cache), and a whole conversation on the five
-models with preserved thinking (W-0syy232#the-whole-request).
+prompt cache (W-0syy232#the-prompt-cache), and a complete conversation on the
+five models with preserved thinking (W-0syy232#the-whole-request).
 
 ### Placement
 
-A system message with content must directly follow a user message, including one
-that carries tool results, and must end `messages` or directly precede an
+A system message with content must directly follow a user message (including one
+carrying tool results), and must either end `messages` or directly precede an
 assistant message.
 
-The provider places each directive's message directly after the user message
-that the first response after the directive's anchor answers:
+The provider places each directive's system message directly after the user
+message answered by the first response after the directive's anchor:
 
 | The anchor follows                                      | The message goes after |
 | ------------------------------------------------------- | ---------------------- |
@@ -253,131 +254,131 @@ that the first response after the directive's anchor answers:
 | A user message, including one that carries tool results | That user message      |
 
 The first row is a change made with a new chat request.
-The second is a change a tool makes inside a turn ([RFD 078]): it is recorded
-after the tool results, and the next response of that turn has to see it.
+The second is a mid-turn config change made by a tool ([RFD 078]), which is
+recorded after the tool results so the next response in that turn sees it.
 
-Directives that land on the same user message share one system message, in
-order.
-A directive anchored before the first user message is part of `initial`, and so
-is the one that directly follows a summary opening the conversation ([RFD 105]).
+Directives landing on the same user message share one system message, in order.
+A directive anchored before the first user message is part of `initial`, as is
+the directive directly following a leading summary ([RFD 105]).
 
-Placement is computed on the messages as they are sent, after empty events are
-omitted and messages of one role are merged.
+Placement is computed on the rendered messages, after empty events are omitted
+and adjacent messages with the same role are merged.
 A user message that is not sent cannot carry a system message after it.
 
-The position depends only on the events up to that user message, so a message
-lands in the same place on every later request.
+The position depends only on the events up to that user message, so a system
+message lands in the same place on every subsequent request.
 
-A change made with a new chat request puts its system message at the end of that
-request, directly after the user's message.
-The next request reads that request back from the prompt cache, on the API and
-on the subscription route, one token short when the reply starts with text
+A change made with a new chat request places its system message at the end of
+that request, directly after the user message.
+The next request reads that request back from the prompt cache on both the API
+and the subscription route, one token short when the reply starts with text
 (W-0syy232#a-system-message-that-ends-a-request,
 W-0syy232#the-subscription-route).
-Subscription-route runs in November 2026 did not (T-1s7kt7k); if that returns,
-it costs the messages of one turn once.
+Subscription-route runs in November 2026 missed the cache in this shape
+(T-1s7kt7k); if that regression returns, it invalidates only one turn's messages
+once.
 
 ### Reasoning that no longer matches
 
 Some changes still alter an earlier part of the request (see the table below).
 On every request with adaptive thinking to a model with preserved thinking, JP
 sends `thinking.block_binding.prefix_mismatch_behavior = "drop_block"`.
-The API then omits the blocks that fail its check from that request and answers.
+The API then omits any blocks failing its prefix check from that request and
+answers normally.
 The stored conversation keeps them.
 
 The response lists each dropped block in `input_transformations`.
-JP logs every entry with its reason and position, and prints nothing: a dropped
-block follows from something the user did.
+JP logs each entry with its reason and position without printing to the
+terminal, because dropped blocks are an expected consequence of user actions.
 
-A request with thinking off cannot carry the setting.
+A request with thinking off cannot carry `block_binding`.
 Such a request sends only the thinking of the turn in progress, so it holds no
 earlier block that could fail (T-0q1k0j4).
 
-The repair for a rejected request stays for the cases that remain: thinking off
-inside a turn, and a model not flagged in the override table.
+The repair for a rejected request stays for the remaining cases: thinking off
+inside a turn, and models not flagged in the override table.
 It does not change for system messages.
-The repair reads the position in Anthropic's error as an index into the
-request's messages, and omits the thinking block it names and every later one.
+The repair reads the position in Anthropic's error as an index into `messages`
+and omits the named thinking block and every later one.
 
-Anthropic documents that the position counts a system message as part of the
-message before it, so it can be lower than the block's index.
-The repair then omits more reasoning than it has to, or all of it when the
-position names no thinking block, and never less.
-The one rejection observed behind system messages named the block's own index
-(W-0syy232#the-position-in-a-rejection), and a recorded test pins that.
+Anthropic documents that the error position counts a system message as part of
+the message before it, so it can be lower than the block's index.
+The repair then omits more reasoning than necessary (or all of it if the
+position names no thinking block), and never less.
+The rejections observed after system messages named the block's own index
+(W-0syy232#the-position-in-a-rejection), which a recorded test pins.
 
 ### Text JP adds for one request
 
-Two kinds of request carry text that is not derived from the stream, so later
-requests do not carry it:
+Two kinds of requests carry transient text that is not derived from the stream,
+so later requests omit it:
 
 - **A forced tool call** (`assistant.tool_choice` names a tool) on a model that
   rejects a forced `tool_choice` while thinking.
-  JP adds an instruction to call the tool, and a retry prompt when the model
-  does not call it.
-  `jp q -u` is meant to force a tool the same way and does not reach the
-  provider today (T-1z1pqeb).
+  JP adds an instruction to call the tool, and a retry prompt if the model does
+  not call it.
+  `jp q -u` is intended to force a tool the same way, though it does not reach
+  the provider yet (T-1z1pqeb).
 - **A continued response**, after a stream error or an interrupt that left text.
   JP sends the partial response without its thinking, followed by a `Continue`
   user message.
   A response that left only thinking starts over instead (see [A response that
   starts over](#a-response-that-starts-over)).
 
-Reasoning produced by such a request follows text the next request lacks, so it
-fails the check from then on.
-Two rules keep that from costing more than the one response:
+Reasoning produced by such a request follows text the next request omits, so it
+fails the prefix check from then on.
+Two rules limit that loss to the single response:
 
-- **The forced-tool instruction is the last message of the request.** On a model
-  with `mid_conversation_system`, JP sends it as a `role: system` message at the
-  end of `messages`.
-  In top-level `system`, where it is today, it changes what every earlier block
-  is checked against, for that one request.
+- **Send the forced-tool instruction as the last message.** On a model with
+  `mid_conversation_system`, JP sends it as a `role: system` message at the end
+  of `messages`.
+  Placing it in top-level `system` instead would invalidate every earlier
+  thinking block for that request.
   A forced tool that no state offers (a disabled tool, [RFD 105]) is defined in
-  a `tool_addition` block of that message, so top-level `tools` stays as it is.
-  That form has not been sent to the API.
-- **Reasoning produced by such a request is recorded without its signature**,
-  and so is the reasoning of a forced-tool retry.
+  a `tool_addition` block of that message, leaving top-level `tools` unchanged.
+  This inline form for a disabled forced tool has not yet been tested against
+  the API.
+- **Record the response's reasoning without its signature**, along with the
+  reasoning of any forced-tool retry.
   JP omits unsigned reasoning from every request, so that reasoning is shown and
-  stored, and not sent back.
+  stored without being replayed.
 
 This gives up one piece of reasoning per case:
 
-- After a forced tool call, the request that returns the tool result is sent
+- After a forced tool call, the request returning the tool result is sent
   without the reasoning that led to the call.
   Anthropic may answer such a request without thinking.
-- After a continued response, the reasoning the model did when asked to continue
-  is not sent back.
-  The reasoning the interrupted response completed before it was interrupted
-  keeps its signature.
+- After a continued response, the reasoning produced when continuing is not
+  replayed.
+  The reasoning completed before the interruption keeps its signature.
 
 W-0syy232#text-sent-with-one-request-only records the requests that tested both
 rules.
 
 ### A response that starts over
 
-A stream can fail after a `thinking` block is complete and before the response
+A stream can fail after a `thinking` block completes and before the response
 stores anything else, for example while tool call arguments are streaming.
-The conversation then ends with an assistant message that holds only that
-thinking.
-Anthropic rejects thinking in a message that is being continued, so JP omits the
-message, and the retry sends the same input as the request that failed.
+The conversation then ends with an assistant message holding only that thinking.
+Anthropic rejects thinking in a message being continued, so JP omits the
+message, and the retry sends the same input as the failed request.
 No text is added, and the response starts over.
 
 The new response is produced without the thinking of the failed attempt.
-A later request that sends both attempts places the new thinking after a block
-that did not precede it, so that thinking fails the check from then on.
+A later request sending both attempts places the new thinking after a block that
+did not precede it, so that thinking fails the prefix check from then on.
 
 When the new response produces its first content, JP removes the signature from
-the thinking of the failed attempt, with a patch overlay as the repair for a
-rejected request does.
-Later requests then send only the new response, which is what they would have
-sent had the first attempt never happened.
-The reasoning of the failed attempt is still stored and shown.
-A retry that fails before it produces content leaves the signature in place.
+the failed attempt's thinking using a patch overlay, matching the repair for a
+rejected request.
+Later requests then send only the new response, as if the first attempt never
+happened.
+The failed attempt's reasoning remains stored and visible.
+A retry that fails before producing content leaves the signature in place.
 
 W-0syy232#a-response-that-starts-over records the requests that tested this
 (T-23tak9m).
-The subscription route applies neither this rule nor the one for a continued
+The subscription route applies neither this rule nor the rule for a continued
 response (T-250xxaf).
 
 ### What still changes an earlier part of the request
@@ -386,240 +387,257 @@ response (T-250xxaf).
 | ------------------------------------------------------------------- | ------------------------------------------------------------- |
 | A compaction ([RFD 064]) that summarizes or strips turns        | Reasoning of the turns after it is dropped                    |
 | A model switch, or a credential fallback to another account         | Reasoning the new model cannot read is dropped                |
-| A JP release that rewords a built-in tool or a removal sentence     | Reasoning after the place it was sent is dropped once         |
+| A JP release that rewords a built-in tool or a removal notice       | Reasoning after the place it was sent is dropped once         |
 | An MCP server that changes the definition of a tool already offered | Reasoning after the place it was sent is dropped once         |
 | An MCP server JP no longer starts, once its last tool is disabled   | Reasoning after the place its tools were sent is dropped once |
 | The first request after this RFD lands, in an existing conversation | Earlier reasoning is dropped once                             |
-| The first tool of a conversation that started without one           | None on reasoning: the prompt cache is rebuilt once           |
-| A reasoning effort change                                           | None: `effort` is outside the check                           |
+| The first tool of a conversation that started without one           | Reasoning preserved; prompt cache rebuilt once                |
+| A reasoning effort change                                           | None (`effort` is outside the prefix check)                   |
 
 Each conversation keeps working.
 
-A summary that opens the conversation also brings top-level `system` and `tools`
-up to the state at the end of the turns it covers ([RFD 105]).
+A leading summary also brings top-level `system` and `tools` up to the state at
+the end of the turns it covers ([RFD 105]).
 That is where removed system text is dropped from the request.
 
 ## Drawbacks
 
-**Context grows.** Removed text stays in the request, and a config file applied,
-replaced, and applied again sends its text twice.
-A compaction that only strips reasoning or tool calls leaves that text in place.
-
-**A removal is advice.** The model still reads the removed text and a sentence
-that asks it to disregard it, and a model can decide not to.
-The wording per model lowers that risk and does not end it.
-A tool removal is the exception: `tool_removal` withdraws the tool.
-
-**JP's wording becomes history.** The removal sentences and every tool
-description are part of what later reasoning is checked against.
-
-**Tool changes depend on a beta.** If its shape changes, requests that carry
-tool forms fail until JP is updated.
-
-**The beta headers cannot be switched off.** A gateway behind `base_url` that
-rejects a beta header fails every request that carries it.
-The same holds for every other protocol field JP sends.
-
-**A definition is sent again when it changes.** That costs the definition's
-tokens at that position.
-
-**Each model's removal wording is found by testing it.** A conversation keeps
-the wording of every sentence it holds.
-
-**`drop_block` hides a change JP keeps making.** Anthropic advises against
-leaving it on for that reason.
-The test helper and `"error"` in recorded tests are what catches such a change.
+- **Context grows.** Removed text stays in the request, and a config file
+  applied, replaced, and applied again sends its text twice.
+  A compaction that only strips reasoning or tool calls leaves that text in
+  place.
+- **A removal is advice.** The model still reads the removed text and a notice
+  asking it to disregard it, and can ignore the notice.
+  Per-model wording lowers that risk without eliminating it.
+  Tool removal is the exception: `tool_removal` withdraws the tool natively.
+- **JP's wording becomes history.** Removal notices and tool descriptions are
+  part of what later reasoning is checked against.
+- **Tool changes depend on a beta.** If the beta's wire format changes, requests
+  carrying tool blocks fail until JP is updated.
+- **The beta headers cannot be disabled.** A gateway behind `base_url` that
+  rejects a beta header fails every request carrying it, as with any other
+  protocol field JP sends.
+- **A changed definition is sent again.** That costs the definition's tokens at
+  that position.
+- **Each model's removal wording is empirical.** Each wording is chosen by
+  probing the model, and every conversation retains the wording of the notices
+  it holds.
+- **`drop_block` hides prefix regressions.** Anthropic advises against leaving
+  it enabled for that reason.
+  The request-extension test helper and `"error"` in recorded tests catch
+  regressions instead.
 
 ## Alternatives
 
-**Rewrite `system` when text is removed.** The request then matches the config
-exactly, on every model.
-Rejected: it is what Anthropic advises against, and the reasoning produced
-before the removal is lost for the rest of the conversation.
-Applying a config file with another role halfway through a conversation would
-discard the reasoning built up before it.
+### Rewrite `system` when text is removed
 
-**One removal wording for every model.** Rejected: of the five wordings tried,
-none held on all five models with preserved thinking.
+Rewriting `system` keeps the request aligned with the config on every model.
+Rejected because Anthropic advises against it, and the reasoning produced before
+the removal is lost for the rest of the conversation.
+Applying a config file with another role mid-conversation would discard all
+earlier reasoning.
 
-**A wording that every model of the conversation acts on.** For a conversation
-that has used two models, choose a wording both act on.
-Rejected for now: a sentence that was sent keeps its wording, the models that
-read a new sentence later are not known when it is written, and it needs a
-tested wording for each pair of models.
-The model that answers the turn is the one reader that is known.
+### One removal wording for every model
 
-**A setting that chooses between appending and rewriting.** Rejected for now:
-the choice has to hold for every later request of a conversation, and one
-behavior is simpler to reason about.
-A summary that opens the conversation already rebuilds `system` and `tools`
-([RFD 105]), at a point where the earlier reasoning is dropped anyway.
+Rejected because none of the five wordings tested held on all five models with
+preserved thinking.
 
-**Reject and repair on every model** (`prefix_mismatch_behavior = "error"`).
-Rejected: each change costs a rejected request, and the repair removes the
-reasoning from the conversation, where `drop_block` leaves it in place for a
-request that matches again.
+### A wording that every model in the conversation follows
 
-**Store each request as it was sent.** Anthropic's own advice.
-Rejected: it puts one provider's wire format in the conversation.
-The config deltas, the recorded attachments, and the events are enough to build
-the same request again.
+Choosing a wording that works across all models used in a conversation was
+rejected for now: an already-sent notice keeps its wording, future model
+switches are unknown when the notice is written, and it requires a tested
+wording for every pair of models.
+The model answering the turn is the one reader known at write time.
 
-**Requiring users to opt in through `beta_headers`.** Rejected: the fix would be
-off until each user finds the headers.
+### A setting that chooses between appending and rewriting
 
-**Including the headers in the default `beta_headers`.** Rejected: a configured
-list replaces a default, and a conversation stores its list, so the fix would be
-off for every user with a header of their own and for every existing
-conversation.
+Rejected for now because the choice must hold for every later request in a
+conversation, and one behavior is simpler to reason about.
+A leading summary already rebuilds `system` and `tools` ([RFD 105]) at a point
+where earlier reasoning is dropped anyway.
+
+### Reject and repair on every model
+
+Using `prefix_mismatch_behavior = "error"` in production was rejected because
+each change costs a rejected request, and the repair removes reasoning from the
+conversation, whereas `drop_block` leaves it intact for requests that match
+again.
+
+### Store each request as it was sent
+
+Anthropic's own advice.
+Rejected because it stores provider-specific wire format in the conversation.
+Config deltas, recorded attachments, and stream events are enough to rebuild the
+same request.
+
+### Require users to opt in through `beta_headers`
+
+Rejected because the fix would stay off until each user configured the headers.
+
+### Include the headers in the default `beta_headers`
+
+Rejected because a user-configured list replaces the default, and a conversation
+stores its list, so the fix would stay off for users with custom headers and for
+existing conversations.
 Preserving the default beneath a user-configured list would make `beta_headers`
-the only list field whose default survives being overridden.
+the only list field whose default survives an override.
 
-**A setting to disable the headers.** Rejected for now: no other protocol field
-JP sends has a toggle.
+### A setting to disable the headers
 
-**Record the forced tool on the `ChatRequest`.** Every later request then
-repeats the instruction.
-Rejected: the instruction is meant for one request, and the model would read it
-for the rest of the conversation.
+Rejected for now because no other protocol field JP sends has a toggle.
 
-**Record where a response was continued.** Every later request then repeats the
-`Continue` message, which keeps the continuation's reasoning.
-Rejected: later requests would also have to omit the reasoning the interrupted
-response completed, as the continuation request does, so the marker trades one
-block for another.
+### Record the forced tool on `ChatRequest`
 
-**Record the reasoning of a restarted response without its signature**, as for a
-continued response.
-Rejected: later requests would send the reasoning of the failed attempt in place
-of the reasoning behind the answer, directly before a tool call or text it did
-not produce.
+Repeating the instruction on every later request was rejected because the
+instruction applies to one request only, and the model would keep reading it for
+the rest of the conversation.
+
+### Record where a response was continued
+
+Repeating the `Continue` message on every later request would preserve the
+continuation's reasoning, but later requests would also have to omit the
+reasoning completed before the interruption, trading one block for another.
+
+### Record a restarted response's reasoning without its signature
+
+Rejected because later requests would send the failed attempt's reasoning in
+place of the reasoning behind the actual answer, directly before a tool call or
+text it did not produce.
 Whether the API accepts that block is unknown.
 
-**Declare every configured tool in `tools`, the disabled ones with
-`defer_loading`.** Anthropic's advice for tools known at the first request: a
-`tool_addition` block then offers a tool by naming it.
+### Declare every configured tool in `tools` with `defer_loading`
+
+Anthropic's advice for tools known at the first request, where `tool_addition`
+offers a tool by name.
 Rejected for four reasons:
 
-- It sends Anthropic the definition of a tool the user disabled.
-- A definition that changes still changes `tools`, which drops all earlier
+- It sends Anthropic the definition of disabled tools.
+- A changed definition still modifies top-level `tools`, dropping all earlier
   reasoning.
-- A conversation's first deferred tool rebuilds its prompt cache, unless every
+- Adding the first deferred tool rebuilds the prompt cache unless every
   conversation declares a placeholder tool that is never offered
   (W-0syy232#a-conversation-s-first-deferred-tool).
-- Anthropic rejects a `tools` list in which every tool is deferred, so a
-  conversation that starts without a tool cannot use it.
+- Anthropic rejects a `tools` list where every tool is deferred, so a
+  conversation starting without tools cannot use it.
 
-**Turn-scoped system messages (`clear_at`).** A message that the model stops
-reading after the next user message.
-Config changes persist, so they have no use for it.
+### Turn-scoped system messages (`clear_at`)
+
+A message the model stops reading after the next user message.
+Config changes persist across turns, so they have no use for it.
 
 ## Non-Goals
 
-- **Reasoning effort.** It stays a top-level value, and a change costs the cache
-  and no reasoning.
-  Appending it is future work, for the models that cannot turn thinking off.
+- **Reasoning effort.** It stays a top-level value, and changing it invalidates
+  the prompt cache without dropping reasoning.
+  Appending it is future work for models that cannot turn thinking off.
 - **Recording an MCP tool's definition.** JP reads it from the server on every
-  request, so a server that changes it changes what an earlier request sent
+  request, so a server that changes it alters what an earlier request sent
   (T-256gv0n).
 - **The subscription route.** Claude Code builds that request, and JP keeps
   sending it the current state.
-  System text can be appended there through a record in the transcript JP writes
-  (T-1va4c21); tool changes cannot, because Claude Code rebuilds `tools` from
-  what JP's MCP server lists (T-26e7tdz).
+  System text can be appended there through a transcript record (T-1va4c21);
+  tool changes cannot, because Claude Code rebuilds `tools` from what JP's MCP
+  server lists (T-26e7tdz).
 - **Bedrock and Vertex.** JP talks to the Claude API.
-- **A note that withdraws a removal.** Text removed and applied again is sent
-  again in full.
-- **OpenAI.** It has its own forms and its own RFD.
+- **Withdrawing a removal notice.** Text removed and applied again is sent again
+  in full.
+- **OpenAI.** It has its own wire formats and its own RFD.
 - **The Claude Mythos models.** JP does not test or support them.
 
 ## Risks and Open Questions
 
-### A removal sentence can be ignored
+### A removal notice can be ignored
 
-A model can keep following system text after the sentence that says it was
-removed.
-In the runs where one did, it took the system message for part of the user's
-turn, and a user cannot change the system prompt
+A model can keep following system text after a notice states it was removed.
+In the runs where this happened, the model mistook the system message for part
+of the user turn and refused to let a user override the system prompt
 (W-0syy232#why-a-model-keeps-following-removed-text).
 An instruction to a model is best effort, and so is its removal.
 
-Each model's wording rests on few runs: four per wording and model, on the
-removal of a tagged section.
-Claude Fable 5, Opus 5, and Opus 4.8 have run none.
-A report of a removal that did not take effect is the reason to make the
-wordings configurable, so that JP does not have to find a new wording for each
-model.
+Each model's wording rests on four runs per wording and model, tested on
+tagged-section removals.
+Claude Fable 5, Opus 5, and Opus 4.8 have not been tested.
+Reports of ignored removals would motivate making the wordings configurable so
+JP does not need to tune a new wording for every model.
 
 ### The design was probed with single runs
 
-W-0syy232 records what was sent to the API to test this design.
-Most results are one run against Claude Fable 5.2.
-The recorded tests of phases 3 to 5 repeat them.
+W-0syy232 records the API probes that validated this design.
+Most results are single runs against Claude Fable 5.2.
+The recorded tests in phases 3 to 5 repeat them.
 
 ### A system message after a tool result
 
-Claude Sonnet 5.5 and Haiku 5.5 can treat a system message placed right after a
-tool result as untrusted text and ignore it.
-Config deltas are recorded before a turn's chat request today, so a directive
-follows the user's own message.
-A config change a tool makes inside a turn ([RFD 078]) lands after a tool
-result.
-No request with a system message in that position has been sent to the API.
+Claude Sonnet 5.5 and Haiku 5.5 can treat a system message placed directly after
+a tool result as untrusted text and ignore it.
+Normal config deltas are recorded before a turn's chat request, so their
+directives follow the user message.
+A mid-turn config change made by a tool ([RFD 078]) lands after a tool result.
+No request with a system message in that position has been tested against the
+API.
 
 ### A directive after an assistant message that ends the request
 
 A directive whose anchor follows an assistant message needs a later user
 message.
-A request ends with an assistant message only when it continues a response that
-was cut short, and JP records no config change between a response and its
+A request ends with an assistant message only when continuing an interrupted
+response, and JP records no config change between a response and its
 continuation, so no request ends on such a directive.
 
 ## Implementation Plan
 
 Five parts of this design are on `main` ahead of the phases:
 
-- `drop_block`, its beta header, and the logging of `input_transformations`
+- `drop_block`, its beta header, and logging of `input_transformations`
   (T-1xtdncy)
 - The rule for a request with thinking off (T-0q1k0j4)
 - The rule for a continued response (T-1zha804)
 - The rule for a response that starts over (T-23tak9m)
-- The test helper (T-1zgv8kt)
+- The request-extension test helper (T-1zgv8kt)
 
-**Phase 1: Fork support.** In the `async-anthropic` fork: `MessageRole::System`;
-`tool_addition` blocks that carry a definition or name a tool; `tool_removal`
-blocks that name a tool.
+### Phase 1: Fork support
+
+In the `async-anthropic` fork, add `MessageRole::System`, `tool_addition` blocks
+carrying a definition or naming a tool, and `tool_removal` blocks naming a tool.
 Independently mergeable.
 
-**Phase 2: Gates.** The `mid_conversation_system` flag on the eight models.
-T-1xtdncy adds `thinking-binding-controls-2026-08-01` to the requests that carry
-`block_binding`.
+### Phase 2: Gates
+
+Add the `mid_conversation_system` flag to the eight models in the model override
+table.
+T-1xtdncy already adds `thinking-binding-controls-2026-08-01` to requests
+carrying `block_binding`.
 Independently mergeable.
 
-**Phase 3: System text.** Top-level `system` from `initial`, the system
-messages, the removal sentences with each model's wording, and placement on the
-messages as sent.
-A recorded rejection in a request that holds system messages pins how the repair
+### Phase 3: System text
+
+Populate top-level `system` from `initial`, append `role: system` messages with
+per-model removal notices, and compute placement on the rendered messages.
+A recorded rejection in a request holding system messages pins how the repair
 reads its position.
-Tests pin that a section reusing a tag later leaves an earlier removal sentence
-as it was sent, and that a change of order sends nothing.
+Tests pin that a later section reusing a tag leaves an earlier removal notice
+unchanged, and that a change of order alone sends nothing.
 Done when the scenario of `test_prefix_mismatch_after_a_system_prompt_change`,
-with the change made through a config delta, extends its first request and keeps
-both answers' thinking.
+using a config delta, extends its first request and keeps both answers'
+thinking.
 Depends on [RFD 105] phase 1 and phases 1 and 2.
 
-**Phase 4: Tools.** Top-level `tools` from `initial`, the tool blocks, and the
-`inline-tools-2026-09-15` header on the requests that carry one.
+### Phase 4: Tools
+
+Populate top-level `tools` from `initial`, append tool blocks, and add the
+`inline-tools-2026-09-15` header to requests carrying them.
 Recorded tests cover a tool that is offered, withdrawn, and offered again, a
-definition that changes, and a conversation that starts without a tool.
+definition that changes, and a conversation that starts without tools.
 Done when the scenario of `test_prefix_mismatch_after_a_tool_is_added`, with the
 tool enabled through a config delta, extends its first request and keeps both
 answers' thinking.
 Depends on [RFD 105] phase 2 and phase 3.
 
-**Phase 5: Forced tool calls.** The instruction as the last system message on a
-model with the flag, and the reasoning of the answer and of its retries recorded
-without a signature.
+### Phase 5: Forced tool calls
+
+Send the forced-tool instruction as the last system message on flagged models,
+and record the reasoning of the answer and its retries without a signature.
 Depends on phases 1 and 2.
 
 ## References

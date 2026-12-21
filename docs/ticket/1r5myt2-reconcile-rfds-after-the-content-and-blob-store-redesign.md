@@ -102,8 +102,8 @@ T-1r5myt3 (a tool for ranking RFDs).
 - [x] Stored format compatibility: RFD 144 holds the rule, and RFDs 066, 143,
       and 147 name their requirements (`blobs`, `response-blocks`,
       `resource-compaction`).
-      RFD 065 names none: its array form shipped before any build read `format`
-      entries (T-24t2b2p)
+      RFD 065 names none: its array form shipped before any version of `jp` read
+      `format` entries (T-24t2b2p)
 - [x] RFD 065 requires only 149; RFDs 066 and 143 require 065 and each take over
       attached resources in a phase of their own
 - [x] RFD 065: attached resources are stored as content blocks in the request's

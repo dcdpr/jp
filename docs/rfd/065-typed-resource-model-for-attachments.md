@@ -271,8 +271,8 @@ block JSON of [RFD 149].
   contents of attached files stay out of text searches.
   `formatted` text is encoded the same way.
 - Resource content is stored inline, binary content as base64.
-- An array in any other layout fails to load, and so does a resource block that
-  holds a key JP does not know.
+- An array in any other layout fails to load, as does a resource block
+  containing an unrecognized key.
 
 > [!TIP]
 > [RFD 066] moves payloads selected by its rules (by default, content over 4
@@ -285,14 +285,14 @@ block JSON of [RFD 149].
 valid string-form request.
 It loads with no resources and is written back as it was.
 
-**An older build cannot load a request that has resources.** It reads `content`
-as a string and fails on the array, so it cannot write the conversation back
-without the snapshots.
+**An older version of `jp` cannot load a request with resources.** It reads
+`content` as a string and fails on the array, so it cannot write the
+conversation back without the snapshots.
 
-Attached resources are a required addition in the terms of [RFD 144], and no
-`format` entry names them.
-Every build that reads `format` entries also reads the array form, so an entry
-would never be what stops a build.
+Attached resources are a required addition under [RFD 144], though no `format`
+entry names them.
+Every version of `jp` that reads `format` entries also reads the array form, so
+a `format` entry would never be what refuses a conversation.
 
 ### Snapshot semantics
 
@@ -374,10 +374,10 @@ The rule gives:
   so their declarations stay named.
   A fork that omits the turns carrying a resource resolves the declaration on
   its first query.
-- **A request that is sent again:** `jp query --replay`, and `--no-edit` when it
-  sends the trailing request again, replace a request that holds resources.
-  The declarations those resources name are resolved again, as if attached
-  explicitly, and the new snapshots replace the old ones on that request.
+- **A replayed request:** `jp query --replay`, and `--no-edit` when it resends
+  the trailing request, replace a request that holds resources.
+  The declarations named by those resources are resolved again, as if attached
+  explicitly, and the new snapshots replace the old ones.
 
 The file handler's exclude patterns produce no resource of their own.
 They narrow what the patterns resolved in the same invocation match.
@@ -415,8 +415,9 @@ a follow-up query continues to record a `ConfigDelta` that adds the declaration:
 - `jp attachment print` resolves a resource and prints its content.
 - `jp attachment rm` removes the declaration and leaves content already in the
   stream untouched.
-  It says so when a recorded resource names the removed declaration: that
-  content stays in the conversation and is still sent.
+  When a recorded resource names the removed declaration, `jp attachment rm`
+  informs the user that the recorded content stays in the conversation and is
+  still sent.
 - `jp conversation fork` carries the declarations forward.
 
 ### Refreshing resources
@@ -458,8 +459,8 @@ A declaration can resolve to several resources or to none, so each handler
 returns a list.
 
 The file handler applies an exclude pattern to the patterns it holds itself.
-The exclude declarations are therefore added to the handler of every file
-declaration that is resolved.
+So the exclude declarations are added to the handler for every resolved file
+declaration.
 
 > [!TIP]
 > [RFD 015] redesigns the handler trait and shows `Vec<Attachment>` as its
@@ -474,12 +475,11 @@ them as `ThreadParts::attachments` and prepends them to the first user message.
 With resources in the user message, a provider renders the resources of each
 `ChatRequest` in that request's message, in the form it uses for attachments
 today.
-The resources come before the request's text, as attachments precede the text of
-the first message today.
-Anthropic recommends that order, with documents above the question ([long
-context prompting][anthropic-long-context]).
-The stored layout puts the text first; the order within a request is the
-provider's.
+Resources precede the request text in the wire message, following Anthropic's
+recommendation to place documents above the question ([long context
+prompting][anthropic-long-context]).
+The stored layout puts the text first, while request ordering belongs to each
+provider.
 
 - **Anthropic:** One `document` block per resource, titled with the resource's
   `name`, followed by a `MessageContent::Text` for the user's query.
@@ -499,12 +499,12 @@ inquiry sees the context the turn sees.
 
 Two other readers of a conversation treat resources in their own way:
 
-- **Title generation** leaves resources out of its request.
+- **Title generation** omits resources from its request.
   A title describes what was said, and fitting a request to the context window
   drops the oldest events first, so the opening request would be dropped to make
   room for its own attachments.
-- **The context-window estimate** counts the text of a request's resources with
-  that request, where it counted attachments as fixed overhead.
+- **The context-window estimate** counts the text of a request's resources on
+  that request, rather than treating attachments as fixed overhead.
 
 > [!TIP]
 > [RFD 143] delivers a request's resources through each provider's content
@@ -527,9 +527,9 @@ Two other readers of a conversation treat resources in their own way:
 - **Breaking change to provider implementations.** Every provider's request
   building changes because attachments arrive on `ChatRequest` events instead of
   in a separate `Vec`.
-- **An older build cannot load a conversation that has attached resources.** It
-  reports a type error on `content`, which does not say that a newer `jp` wrote
-  the file.
+- **An older version of `jp` cannot load a conversation with attached
+  resources.** It reports a type error on `content`, which does not say that a
+  newer `jp` wrote the file.
 - **A snapshot goes stale.** Users accustomed to attachments always showing the
   latest content will find that attached files are frozen at attachment time.
   A `cmd://date` attachment tells the model the day the conversation started,

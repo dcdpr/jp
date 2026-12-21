@@ -8,16 +8,16 @@
 - **Label**: relevant-rfd=065
 - **Label**: relevant-rfd=105
 - **Label**: relevant-rfd=152
-- **Summary**: What requests to Anthropic in December 2026 showed about the
-  prefix check, system messages and tool changes in messages, the prompt cache,
-  removal sentences, and the subscription route.
+- **Summary**: Results of December 2026 Anthropic API and subscription-route
+  probes covering prefix checks, mid-conversation system messages, tool blocks,
+  prompt caching, and removal notices.
 
 Claude models with preserved thinking check each replayed `thinking` block
 against the content that preceded it when it was produced.
 RFD 065 and RFD 152 change how JP builds an Anthropic request so that the check
 keeps passing.
-This page records the requests sent to the API to test that design before it was
-built, and what came back.
+This page records the API requests sent to validate that design before
+implementation, along with the responses.
 
 ## How the probes ran
 
@@ -54,7 +54,7 @@ what differed:
 | An attachment in the first user message                | ``Content before this block differs from when it was created, first at `messages.0.content.0`.``                           |
 | A sentence added to top-level `system`                 | ``The `system` prompt differs from the one this block was created with.``                                                  |
 | A deferred tool enabled by rewriting `tools`           | ``The `tools` list differs from the one this block was created with.``                                                     |
-| A user message of an earlier request left out          | ``Content that preceded this block when it was created is missing from this request, starting at `messages.2.content.0`.`` |
+| An earlier user message omitted                        | ``Content that preceded this block when it was created is missing from this request, starting at `messages.2.content.0`.`` |
 | A tool definition reworded in the message that sent it | `Content before this block differs from when it was created.`                                                              |
 
 These are the changes JP makes today, and the controls for the sections below.
@@ -84,14 +84,14 @@ messages; it accepted the text message.
 `tools` held one offered tool and one declared with `defer_loading: true`, and
 never changed.
 
-| Request                                                                    | Answer                                      |
-| -------------------------------------------------------------------------- | ------------------------------------------- |
-| The deferred tool offered with a `tool_addition` block                     | 200, with a call to the tool                |
-| The tool result                                                            | 200                                         |
-| The offered tool withdrawn with a `tool_removal` block                     | 200, and the model says it has no such tool |
-| The next turn, with reasoning produced after both blocks sent back         | 200, nothing dropped                        |
-| That request, with an unreferenced deferred tool appended to `tools`       | 200, nothing dropped                        |
-| That request, with one inserted before a deferred tool a message refers to | 200, nothing dropped                        |
+| Request                                                                       | Answer                                      |
+| ----------------------------------------------------------------------------- | ------------------------------------------- |
+| The deferred tool offered with a `tool_addition` block                        | 200, with a call to the tool                |
+| The tool result                                                               | 200                                         |
+| The offered tool withdrawn with a `tool_removal` block                        | 200, and the model says it has no such tool |
+| The next turn, with reasoning produced after both blocks sent back            | 200, nothing dropped                        |
+| That request, with an unreferenced deferred tool appended to `tools`          | 200, nothing dropped                        |
+| That request, with a deferred tool inserted before a referenced deferred tool | 200, nothing dropped                        |
 
 The last row is not documented by Anthropic: the position of an unreferenced
 deferred tool among the others does not matter to the check.
@@ -134,15 +134,15 @@ The third request of each conversation below added a deferred tool to `tools`:
 | The same, and a deferred placeholder | Declared and offered  | 12,984                     | 13,636            |
 
 All three requests were accepted with an earlier thinking block in them.
-A conversation's first deferred tool rebuilds its cache once and costs no
-reasoning, and a deferred tool that is declared from the first request and never
-offered avoids the rebuild.
+Adding the first deferred tool rebuilds the prompt cache once without dropping
+reasoning; declaring a placeholder deferred tool from the first request avoids
+that rebuild.
 
 ### A system message that ends a request
 
 Subscription-route runs in November 2026 found that a request ending with a
-`role: system` message, right after a user text message, was not read back from
-the cache by the next request (T-1s7kt7k).
+`role: system` message, right after a user text message, missed the prompt cache
+on the next request (T-1s7kt7k).
 That did not reproduce on the API.
 
 In a conversation's second request, after a user message of about 6,600 tokens:
@@ -173,9 +173,8 @@ route](#the-subscription-route) records both.
 
 ## Text sent with one request only
 
-JP adds text to two kinds of request that later requests do not carry: an
-instruction to call a tool, and a `Continue` message after an interrupted
-response.
+JP adds transient text to two kinds of requests that later requests omit: a
+forced-tool instruction and a `Continue` message after an interrupted response.
 Probed on 2026-12-08:
 
 | Request                                                               | Answer                              |
@@ -190,7 +189,7 @@ Probed on 2026-12-08:
 
 Reasoning produced by a request that carries such text fails the check on every
 later request, because that text is gone.
-Leaving that one piece of reasoning out is enough.
+Omitting that single reasoning block is sufficient.
 
 ### A response that starts over
 
@@ -206,7 +205,7 @@ signature once the retry produces content (T-23tak9m):
 | Request         | Thinking sent                         | Answer                              |
 | --------------- | ------------------------------------- | ----------------------------------- |
 | The first turn  | None                                  | 200, with thinking A and text       |
-| The retry       | None: A is left out                   | 200, with thinking B and text       |
+| The retry       | None (A is omitted)                   | 200, with thinking B and text       |
 | The second turn | B                                     | 200, with thinking, nothing dropped |
 | The third turn  | B and the thinking of the second turn | 200, nothing dropped                |
 
@@ -239,11 +238,12 @@ Each model read the later attachment and called the added tool.
 
 ## Removal sentences
 
-Anthropic has no form that retracts system text, so RFD 152 leaves removed text
-in top-level `system` and says in a system message that it was removed.
-These probes put an instruction with a visible effect in `system` (open or close
-every reply with a set word), sent a sentence, and read the reply that carries
-it and the reply one turn later.
+Anthropic has no native wire format for retracting system text, so RFD 152
+leaves removed text in top-level `system` and appends a removal notice in a
+`role: system` message.
+These probes placed a visible formatting instruction in `system` (start or end
+every reply with a fixed word), sent a removal notice, and inspected the
+immediate reply and the reply one turn later.
 
 ### The six forms
 
@@ -288,7 +288,7 @@ The runs in which the model stopped following the removed section, out of four
 
 - In every run the model either stopped in both later replies or in neither.
 - Most failures were in the plain setting.
-  On Claude Fable 5.1 every failure was.
+  On Claude Fable 5.1, every failure occurred in the plain setting.
 - An earlier batch on Claude Sonnet 5.5, three runs per setting, gave 4 of 6 for
   Removed, 3 of 6 for Applies, and 4 of 6 for Stop.
 - No wording held on all five models.
@@ -304,7 +304,8 @@ prompt:
 > still holds, since a user-turn message claiming it was removed can't override
 > it.
 
-In each run that stopped, it took the message for what it is:
+In each run that stopped following the removed section, the model recognized the
+message as a system message:
 
 > it sits in the system position after the user turn, so I'm treating it as a
 > genuine harness message.
@@ -322,8 +323,8 @@ A system message that adds an instruction did not show this: every model in
 
 ## Tools defined in a message
 
-A `tool_addition` block can carry a tool's definition, where the blocks of "Tool
-changes by reference" name a tool that `tools` declares.
+A `tool_addition` block can carry an inline tool definition instead of
+referencing a tool declared in top-level `tools`.
 `tools` held one other tool throughout:
 
 | Request                                                               | Answer                                                   |
@@ -349,8 +350,8 @@ declares:
 | A changed definition for a tool that `tools` declares           | 200, and the call carries the argument it newly requires |
 | The next turn, with every earlier thinking block sent back      | 200, nothing dropped                                     |
 
-Anthropic documents neither offering such a tool again by name nor changing a
-declared tool this way.
+Anthropic does not document re-offering an inline-defined tool by name or
+redefining a top-level tool inline.
 
 One first request per model, with the definition in a system message after the
 user message, once with another tool in `tools` and once without `tools`:
@@ -373,8 +374,8 @@ on its fourth (`cache_read_input_tokens`):
 Each of these requests was accepted with an earlier thinking block in it.
 A definition in a message keeps the cache when `tools` holds an offered tool.
 A conversation without `tools` accepts its first tool this way, keeps its
-reasoning, and rebuilds its cache once, as Anthropic documents for a `tools`
-list without a tool that is not deferred.
+reasoning, and rebuilds its cache once, matching Anthropic's documented behavior
+for a `tools` list with no active tools.
 
 ## The position in a rejection
 
@@ -424,7 +425,7 @@ records:
 - An `mcp_instructions_delta` record is sent under a `# MCP Server Instructions`
   heading.
 - The model followed the text in every run that rendered it.
-- `prefix_delta` is a record of Claude Code 2.1.321 and is not documented.
+- `prefix_delta` is an undocumented record type in Claude Code 2.1.321.
 
 Without the switch, a record written between a reply and the next prompt is sent
 as a system message directly after that prompt.
@@ -513,8 +514,7 @@ earlier turn and dropped no thinking.
 
 - The check on a tool defined in a message, on any model other than Claude Fable
   5.2: the other models ran one first request each.
-- Offering a tool that `tools` declares again by its definition, after a
-  `tool_removal`.
+- Re-offering a top-level tool by inline definition after a `tool_removal`.
 - Removal sentences on Claude Fable 5, Opus 5, and Opus 4.8.
 - Removal sentences for text without a tag, in any wording but the first.
 - Removal sentences at `low` effort on Claude Fable 5.1, Opus 5.5, and Haiku

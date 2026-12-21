@@ -12,9 +12,9 @@
 
 On the Anthropic subscription route Claude Code builds the model request, and it
 rebuilds `tools` from what JP's MCP server lists in each session.
-Enabling or disabling a tool between turns therefore rewrites `tools`: the next
-request reads nothing from the prompt cache, and on Claude Fable 5.2 the API
-drops the earlier reasoning (W-0syy232#tool-changes-between-turns).
+So enabling or disabling a tool between turns rewrites `tools`: the next request
+reads nothing from the prompt cache, and on Claude Fable 5.2 the API drops the
+earlier reasoning (W-0syy232#tool-changes-between-turns).
 No request fails.
 
 On the API route, RFD 152 phase 4 sends a tool change as a block in a message,

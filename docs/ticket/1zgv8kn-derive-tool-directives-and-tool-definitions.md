@@ -30,13 +30,13 @@ definition as of that position, and `ChatQuery::tools` is removed.
 - [ ] Keep the tools of a state in the order of `conversation.tools`, which is
       the order requests list them in today
 - [ ] Derive `tools_offered`, `tools_withdrawn`, and `tools_changed`
-- [ ] Leave a tool out of each state where its definition cannot be resolved,
-      and log it; test a tool whose invalid schema a later delta fixes, which is
-      offered from that delta on
+- [ ] Omit a tool from each state where its definition cannot be resolved, and
+      log a warning; test a tool whose invalid schema a later delta fixes, which
+      is offered from that delta on
 - [ ] Start no MCP server to resolve an earlier state: the servers that run are
       the ones that back the tools offered at the end of the stream, as today.
-      Test that a tool of a server that is not running is left out of the
-      earlier states, and that `current().tools` is the tool list of today
+      Test that a tool of a server that is not running is omitted from earlier
+      states, and that `current().tools` is the tool list of today
 - [ ] Replace `ChatQuery::tools` with the definition of a forced tool that no
       state offers (`assistant.tool_choice` names a disabled tool that is not
       locked off), and declare it for that request only; test that a request

@@ -17,16 +17,16 @@ RFD 152, phase 3.
 that checks a request extends the previous one (the ticket under T-1xt7t6v).
 
 Top-level `system` holds `initial.system`, and each later change is a `role:
-system` message placed after the user message that the first response after the
-change answers.
+system` message placed after the user message answered by the first response
+after the change.
 
 - [ ] Take top-level `system` from `initial`
-- [ ] Render added units, in the order of the directive's state, and the
-      sentences for removed units
-- [ ] Send a unit with neither tag nor title that is removed while one such unit
-      is added as a replacement, and test an edit and an append of
-      `assistant.system_prompt`: each sends the replacing sentence and the whole
-      new prompt
+- [ ] Render added units, in the order of the directive's state, and the removal
+      notices for removed units
+- [ ] Treat removing one untagged, untitled unit while adding another as a
+      replacement, and test both editing and appending to
+      `assistant.system_prompt` (each sends the replacement notice followed by
+      the full new prompt)
 - [ ] Build each removal sentence from its directive and the state before it,
       and test that a section reusing a tag later leaves the sentence as sent
 - [ ] Give each flagged model its removal wording in the model override table:

@@ -134,17 +134,17 @@ can identify what was removed.
 and adds the new one, including a config file that appends to it.
 The stream records the merged prompt, which does not say whether text was
 appended or replaced.
-An appending provider therefore sends the whole prompt again after an append
-(see [Replacing the system prompt string with a list of
+So an appending provider sends the whole prompt again after an append (see
+[Replacing the system prompt string with a list of
 entries](#replacing-the-system-prompt-string-with-a-list-of-entries)).
 
 Units are ordered with `assistant.system_prompt` first, followed by sections and
 instructions sorted by `position`.
-`position` therefore decides two things: the order of the units in a full state
+`position` determines two things: the order of the units in a full state
 (`initial` and `current()`), and the order of the units that one directive adds.
 
 A config change that only reorders existing units is not a directive.
-A provider that sends the current state renders the new order, as it does today.
+A provider that sends the current state renders the updated order.
 An appending provider sends nothing: the units it already sent stay where they
 are, and a unit added later follows them whatever its `position`.
 
@@ -237,7 +237,8 @@ For example, the Anthropic provider checks the model on each event to decide
 whether replayed reasoning is valid when continuing a conversation from another
 provider.
 
-Tools come from the states, and `ChatQuery::tools` is removed.
+Providers read tools from `OperatorState::tools`, and `ChatQuery::tools` is
+removed.
 Each state holds only the tools offered at its position, so a provider never
 receives the definition of a disabled tool.
 Each tool definition combines three sources:
@@ -253,35 +254,34 @@ Because `jp_conversation` does not depend on `jp_tool` or live tool sources, the
 caller supplies a resolver callback that maps a tool name and its config at a
 position to `D`.
 
-A tool whose definition cannot be resolved at a position is logged and omitted
-from the state at that position, for example a tool with an invalid schema or a
-tool of an MCP server that is not running.
+If a tool definition cannot be resolved at a position (for example, due to an
+invalid schema or a stopped MCP server), JP logs a warning and omits the tool
+from that state.
 A failure at one position does not hide the tool at a later one: where its
 definition first resolves, the tool is offered.
 
-JP starts the MCP servers that back the tools offered at the end of the stream,
-as it does today, and starts no server to resolve an earlier state.
-`current()` therefore holds the tools a request declares today.
+JP starts only the MCP servers required by tools offered at the end of the
+stream, and starts no server solely to resolve an earlier state.
+As a result, `current()` holds the same active tools as a non-appending request.
 An earlier state omits the tools of a server that no longer runs (see [Tool
 definition reproducibility](#tool-definition-reproducibility)).
 
-A forced tool choice can name a tool that no state offers: a disabled tool,
-unless it is locked off.
-That definition belongs to the one request that forces the tool, and to no
-state.
-`ChatQuery` carries it in a field of its own, and a provider declares it for
-that request only, so a request never names a tool it does not declare.
+A forced tool choice can target a disabled tool (unless it is locked off) that
+no `OperatorState` offers.
+That tool definition belongs only to the single request forcing the tool, not to
+any stream state.
+`ChatQuery` carries it in a dedicated field so providers declare it for that
+request only.
 
 Some requests read a conversation without being one of its turns.
 Each takes its operator state from one of two places:
 
 - **A tool inquiry derives it from the stream, as the turn it belongs to does.**
-  Its stream is the conversation's, followed by a config delta with the
-  inquiry's assistant settings and by the question.
-  When those settings leave system content and tools as the conversation has
-  them, its `initial` and directives equal the turn's.
-  Its request then starts with what the turn's requests sent, and reads the
-  prompt cache they built.
+  It clones the conversation stream, appends a config delta with the inquiry's
+  assistant settings, and appends the inquiry prompt.
+  When those settings leave system content and tools unchanged, `initial` and
+  the directives match the turn, so the inquiry request shares the turn's prefix
+  and reads its prompt cache.
 - **A compaction summary, a title, and a turn summary supply it.** Each brings
   its own instructions and no tools, and shares no prefix with the turns.
   `initial` is the state the caller supplies, and the thread has no directives.
@@ -477,8 +477,8 @@ It requires a config migration and is a design of its own.
 
 Until it lands, a config file that appends to the prompt makes an appending
 provider send the whole prompt again.
-That costs the prompt's tokens once more per append, not correctness: the old
-prompt is the start of the new one.
+That duplicates the prompt tokens once per append without affecting correctness,
+because the old prompt is a prefix of the new one.
 The boundary of this RFD does not depend on it, because every provider starts by
 sending the current state.
 

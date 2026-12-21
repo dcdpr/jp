@@ -35,12 +35,12 @@ Decided on 2026-12-08:
   appended as messages (RFD 105, RFD 152), and attachments are recorded on the
   turn that attached them (RFD 065).
 - **Removed system text is never retracted.** It stays in the request, followed
-  by a sentence that says it was removed.
+  by a removal notice.
   There is no setting for this.
   A summary that opens the conversation is what clears it (RFD 105).
 - **What still fails Anthropic's check is dropped by the API** (T-1xtdncy).
-- **JP adds the beta headers itself**, to the requests that depend on them, as
-  it does for fast mode.
+- **JP adds the required beta headers automatically** to requests that need
+  them, as it does for fast mode.
   They are not in `providers.llm.anthropic.beta_headers`, and no setting turns
   them off.
 - **Nothing provider-specific is stored.** The changes are derived from the

@@ -141,8 +141,8 @@ To ensure those versions fail to load rather than drop data, initial required
 additions ([RFD 065], [RFD 066], and [RFD 143]) must also change the JSON type
 of a field that older versions parse, such as [RFD 143] changing tool call
 response `content` from a string to an array.
-[RFD 065] changes the type and names no requirement: it shipped before any
-version read `format` entries, so an entry would refuse no version.
+[RFD 065] changes the field type without declaring a `format` requirement,
+because it shipped before any version of `jp` read `format` entries.
 Once versions without `format` support are no longer in use, later proposals can
 rely on the `format` entry alone.
 

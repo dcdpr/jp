@@ -45,7 +45,7 @@ definition for a position from that record.
 ## To settle
 
 - [ ] Where the record lives: a config delta, or a stream entry of its own, and
-      how an older build treats it (RFD 144)
+      how an older version of `jp` treats it (RFD 144)
 - [ ] What is recorded: the definition, or a digest of it, which detects a
       change and cannot reproduce the earlier text
 - [ ] Whether a built-in tool is recorded too: its definition changes with a JP
