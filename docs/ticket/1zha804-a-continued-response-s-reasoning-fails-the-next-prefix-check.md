@@ -6,7 +6,7 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D71
+- **Label**: relevant-rfd=152
 - **Label**: type=bug
 - **Parent**: T-1xt7t6v
 
@@ -24,10 +24,9 @@ check.
   5.5, Sonnet 5.5, and Haiku 5.5), JP sends `drop_block` (#1444), so the API
   drops that thinking block from every later request and still answers (not
   covered by a recording).
-- Recorded tests send `error`, and Mythos 5.2 and 5.1 do not receive
-  `block_binding`.
-  In both cases, Anthropic rejects the request and JP's repair strips reasoning
-  from the conversation.
+- Recorded tests send `error`.
+  Anthropic then rejects the request and JP's repair strips reasoning from the
+  conversation.
 
 A response is continued when a stream fails or is interrupted after partial
 output, and JP sends a new request to finish it.
@@ -63,7 +62,7 @@ its signature.
 - `chain` already discards the reasoning of the continuation it sends after
   `max_tokens`.
 
-RFD D71 describes the rule under "Text JP adds for one request".
+RFD 152 describes the rule under "Text JP adds for one request".
 
 - [x] Add a test: after a continued response, the next request holds the
       interrupted response's thinking and not the continuation's

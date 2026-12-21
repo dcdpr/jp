@@ -69,3 +69,23 @@ thinking blocks the API dropped.
 Besides the email, a committed recording needs placeholders for the account and
 organization UUIDs in the `session-owner` record and the organization UUID in
 `credential_org`.
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-21T14:02:26Z
+
+A recording of the request Claude Code sends would also let a test check the
+request layout, which is checked by hand today.
+
+`a_follow_up_turn_reads_the_previous_turn_from_cache` measures a cache read.
+It covers a request that ends with a system message only while Claude Code sends
+its `# Environment` text as the last message of a single-request first turn
+(T-1va4c21).
+If a runtime update moves that message, the test still passes and no longer
+covers the case.
+W-00dxybe#context-switches holds the `jq` steps that check the layout on a
+session file; they have run on hand-written records only.
+
+With the request recorded, assert in that test that the first request ends with
+a `role: system` message.

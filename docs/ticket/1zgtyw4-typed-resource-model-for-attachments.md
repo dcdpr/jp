@@ -13,8 +13,8 @@
 
 Tracks RFD 065.
 Filed before the RFD is accepted so its phases are ready to hand off.
-T-24t2b2p implements phases 1 to 3 in one branch without waiting for RFD 065 to
-be accepted.
+T-24t2b2p implemented phases 1 to 3 in one branch (#1497), before RFD 065 was
+accepted.
 
 Phases 1 to 3 have tickets under this one.
 They remove the most frequent cause of rejected requests on Claude Fable 5.2:

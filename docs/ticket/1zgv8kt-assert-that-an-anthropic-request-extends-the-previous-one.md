@@ -6,7 +6,7 @@
 - **Label**: domain=llm
 - **Label**: llm-provider=anthropic
 - **Label**: package=jp_llm
-- **Label**: relevant-rfd=D71
+- **Label**: relevant-rfd=152
 - **Label**: type=task
 - **Parent**: T-1xt7t6v
 
@@ -40,9 +40,8 @@ A comparison that lets either field grow at its end would pass both.
 
 - The helper compares requests JP builds, so it needs no recording.
 
-- T-1zgv8ks later lets `tools` differ by a deferred tool that no message refers
-  to, which Anthropic excludes from its check.
-  Until then `tools` has to be equal.
+- `tools` has to be equal in every request of a conversation.
+  RFD 152 sends a tool that is enabled later in a message.
 
 - [x] Add the helper
 
@@ -53,4 +52,4 @@ A comparison that lets either field grow at its end would pass both.
 
 - [x] Pin today's exceptions in tests that expect the helper to fail, each
       naming what removes it: a changed attachment (RFD 065 phase 3), a system
-      prompt change (RFD D71 phase 3), a tool change (RFD D71 phase 4)
+      prompt change (RFD 152 phase 3), a tool change (RFD 152 phase 4)

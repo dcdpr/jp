@@ -42,8 +42,9 @@ canonical URLs (`Handler::canonical`), in `_meta` under
 - [x] Resolve a declaration only when no recorded resource names it or
       `--attach` names it
 - [x] Render each request's resources in its own message in all eight providers,
-      with the forms each provider uses for attachments today, and remove
-      `attachments` from `Thread` and `ThreadParts`
+      ahead of the request's text, with the forms each provider uses for
+      attachments today, and remove `attachments` from `Thread` and
+      `ThreadParts`
 - [x] Read the inquiry backend's resources from its stream
 - [x] Test a glob pattern (resolved once; a file that matches later is not
       attached), a Bear search (not run again), and a declaration that resolves

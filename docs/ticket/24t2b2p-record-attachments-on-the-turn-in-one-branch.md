@@ -46,7 +46,10 @@ Where a step ticket disagrees with this ticket, this ticket takes precedence.
   declaration, or when the invocation names it with `--attach`.
 - Its resources are stored on the `ChatRequest` of that turn.
 - Every provider renders the resources of each request in that request message
-  using its existing attachment format.
+  using its existing attachment format, ahead of the request's text.
+  Attachments precede the text of the first message today, and Anthropic
+  recommends documents above the question.
+  RFD 065 stores the text first; that is the stored layout only.
 - Text, image, and PDF attachments keep working.
 - No earlier message of a request changes between two invocations.
 - A conversation recorded before this branch records its declared attachments on
@@ -139,3 +142,19 @@ RFD 065 ("Stored format") defines it:
       Recorded ACP tests currently attach only on the first prompt, so Claude
       Code's handling of document blocks on later prompts is unverified
 - [x] Close T-1zgv72v, T-1zgv8kj, and T-1zgv8kk in this branch
+
+## Comments
+
+-----
+
+- **From**: jp
+- **Date**: 2026-12-21T13:47:52Z
+
+The end state names one rule that had no checklist item: each provider sends a
+request's resources ahead of its text.
+
+#1497 implements it in all eight providers.
+A test pins the order for Anthropic, for OpenAI, and for the shared helper that
+Cerebras, Ollama, and the OpenAI-compatible providers use.
+Google and OpenRouter build the message themselves and have no unit test for the
+order; T-26e2ad4 adds one to each.

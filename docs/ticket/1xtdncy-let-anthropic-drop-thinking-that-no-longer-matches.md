@@ -13,13 +13,12 @@
 Needs nothing else.
 
 **Not at the same time as** other work in `anthropic.rs`, or as the fork change
-of RFD D71 phase 1: both edit `crates/contrib/async-anthropic/src/types.rs`.
+of RFD 152 phase 1: both edit `crates/contrib/async-anthropic/src/types.rs`.
 
 Claude models with preserved thinking check each replayed `thinking` block
 against the `system`, `tools`, and messages that preceded it.
-When the check fails, Fable 5.2, Mythos 5.2, and Mythos 5.1 reject the request,
-and JP's repair (`anthropic/thinking_repair.rs`) removes the reasoning from the
-conversation.
+When the check fails, Fable 5.2 rejects the request, and JP's repair
+(`anthropic/thinking_repair.rs`) removes the reasoning from the conversation.
 Fable 5.1, Opus 5.5, Sonnet 5.5, and Haiku 5.5 may answer instead, and the model
 then reads reasoning about content that has since changed.
 
@@ -45,7 +44,6 @@ The response lists each dropped block in `input_transformations`.
   a rejected request.
 - **The models** are the ones the Anthropic model override table flags as having
   preserved thinking: Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, and Haiku 5.5.
-  Mythos 5.2 and 5.1 are not in the table.
 
 ## Where
 
@@ -111,7 +109,7 @@ Sources:
 Implemented and recorded on 2026-12-08.
 
 The description above is rewritten to match.
-It had put the header in the default of `beta_headers`, and named seven models.
+It had put the header in the default of `beta_headers`.
 
 - **The header is not configuration.** A default in `beta_headers` is replaced
   by any configured list (`FillDefaults`), and a conversation stores its list,
@@ -121,10 +119,6 @@ It had put the header in the default of `beta_headers`, and named seven models.
   made this the one list whose default survives being set.
   `create_request` now adds the header to each request that carries
   `block_binding`, so `beta_headers` keeps its empty default.
-- **Five models carry the flag, not seven.** Claude Mythos 5.2 and 5.1 are not
-  in the override table: every active entry needs the capabilities `/v1/models`
-  reported, and the recorded listing has no Mythos model.
-  They keep the repair of a rejected request.
 - **Every recorded Anthropic test sends `error`**, through the API and
   subscription test routes.
   A test names `drop_block` to get the production setting.

@@ -97,7 +97,7 @@ or after 2026-08-31 as on Fable 5.1.
 Every mid-conversation `--cfg` change to `system` or `tools` therefore costs one
 400 and one repair round trip, for every user.
 
-Fable 5.2 thinking blocks are also read only by Fable 5.2 and Mythos 5.2.
+Fable 5.2 thinking blocks are also read only by Fable 5.2.
 Switching to any other model, Fable 5.1 and Opus 5.5 included, drops them
 without an error.
 So does a credential fallback to another account
