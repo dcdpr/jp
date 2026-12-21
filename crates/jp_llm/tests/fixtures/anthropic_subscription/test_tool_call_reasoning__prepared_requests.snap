@@ -18,7 +18,7 @@ expression: v
         "prefix_mismatch_behavior": "drop_block"
       }
     },
-    "effort": "low",
+    "effort": "high",
     "schema": null
   }
 ]

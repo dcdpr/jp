@@ -9,7 +9,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ToolCallRequest(
                     ToolCallRequest {
-                        id: "toolu_011DntcFtyvfV8QsvNUbD6Z2",
+                        id: "toolu_01Gm71tXr4SdHdLNnNjT8Tx6",
                         name: "run_me",
                         arguments: {
                             "bar": String("foo"),
@@ -27,7 +27,7 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "I ran the tool with `bar=\"foo\"` and `foo` left at its default. It returned \"working!\".",
+                        message: "I ran the tool with `bar` set to `\"foo\"`, using the default for `foo`. It returned \"working!\"",
                     },
                 ),
                 metadata: {},

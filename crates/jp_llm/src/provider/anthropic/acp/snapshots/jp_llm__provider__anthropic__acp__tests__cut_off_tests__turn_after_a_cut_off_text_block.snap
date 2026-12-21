@@ -31,7 +31,7 @@ expression: turn
   {
     "user": [
       {
-        "text": "Call `lookup` with no arguments. Once its result arrives, reply with only the integers from 1 to 100 separated by single"
+        "text": "Call `lookup` with no arguments. Its result is not part of your answer: do not repeat or mention it. Once it arrives, re"
       }
     ]
   },
@@ -45,7 +45,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "I'll call the lookup tool."
+        "text": "I'll call `lookup` now."
       }
     ]
   },
