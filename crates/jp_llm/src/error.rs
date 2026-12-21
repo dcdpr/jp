@@ -315,13 +315,13 @@ impl From<reqwest::Error> for StreamError {
     }
 }
 
-/// Remove the query string and fragment from the URL a [`reqwest::Error`]
-/// prints in its message.
+/// Strip the query string and fragment from the URL attached to a
+/// [`reqwest::Error`].
 ///
-/// Some APIs accept credentials as query parameters, and the error's `Display`
-/// prints the URL in full.
-/// The scheme, host, and path stay, so the message still names the endpoint
-/// that failed.
+/// Some APIs accept credentials as query parameters, and `reqwest::Error`'s
+/// `Display` implementation prints the full URL.
+/// Preserving the scheme, host, and path keeps the failing endpoint in the
+/// error message without leaking secrets.
 fn redact_url(mut err: reqwest::Error) -> reqwest::Error {
     if let Some(url) = err.url_mut() {
         url.set_query(None);

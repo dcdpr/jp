@@ -182,8 +182,6 @@ async fn disabled_idle_timeout_stays_disabled_after_timeouts() {
     assert_eq!(state.idle_timeout(), None);
 }
 
-/// Clocks read as if the wall clock had run `skew` ahead of the monotonic clock
-/// since the attempt started.
 fn skewed_attempt(skew: Duration) -> ClockMark {
     ClockMark {
         wall: SystemTime::now() - skew,
@@ -192,8 +190,8 @@ fn skewed_attempt(skew: Duration) -> ClockMark {
 }
 
 /// Feed `error` through the production retry path, returning the outcome and
-/// what was printed to stderr.
-async fn handle(
+/// captured stderr output.
+async fn handle_error(
     error: StreamError,
     retry_state: &mut StreamRetryState,
 ) -> (StreamErrorOutcome, String) {
@@ -222,38 +220,37 @@ async fn handle(
     (outcome, stderr)
 }
 
-// An attempt the process did not run for most of says nothing about the
-// provider. Counting such attempts lets a handful of them fail the turn without
-// the provider failing a single request.
+// When the process is suspended during an attempt, the failure does not
+// indicate a provider error. Counting those attempts would exhaust the retry
+// budget and fail the turn even though the provider never failed a request.
 #[tokio::test]
-async fn a_failure_across_a_clock_skew_spends_no_retry_budget() {
+async fn failure_across_clock_skew_spends_no_retry_budget() {
     let mut retry_state = make_retry_state_with_idle(60);
     for _ in 0..5 {
         retry_state.record_attempt();
     }
     retry_state.attempt_started = skewed_attempt(Duration::from_mins(15));
 
-    let (outcome, stderr) = handle(
+    let (outcome, stderr) = handle_error(
         StreamError::timeout("no activity from provider for 900s"),
         &mut retry_state,
     )
     .await;
 
-    // Retried although the budget was spent, without spending more of it or
-    // doubling the idle window.
     assert!(matches!(outcome, StreamErrorOutcome::Retry), "{outcome:?}");
     assert_eq!(retry_state.consecutive_failures, 5);
     assert_eq!(retry_state.idle_timeout(), Some(Duration::from_mins(1)));
     assert_eq!(stderr, "⚠ Timeout, retrying…\n");
 }
 
-// A skew below the threshold is a corrected wall clock, and the attempt counts.
+// Clock skew below MIN_CLOCK_SKEW (such as an NTP adjustment) counts against
+// the retry budget.
 #[tokio::test]
-async fn a_failure_across_a_small_clock_skew_counts() {
+async fn failure_across_small_clock_skew_counts() {
     let mut retry_state = make_retry_state_with_idle(60);
     retry_state.attempt_started = skewed_attempt(Duration::from_secs(5));
 
-    let (outcome, stderr) = handle(StreamError::timeout("silent"), &mut retry_state).await;
+    let (outcome, stderr) = handle_error(StreamError::timeout("silent"), &mut retry_state).await;
 
     assert!(matches!(outcome, StreamErrorOutcome::Retry), "{outcome:?}");
     assert_eq!(retry_state.consecutive_failures, 1);
@@ -266,7 +263,7 @@ async fn uncounted_retries_end_twelve_hours_after_the_first() {
     retry_state.uncounted_since = Some(SystemTime::now() - Duration::from_hours(12));
     retry_state.attempt_started = skewed_attempt(Duration::from_mins(15));
 
-    let (outcome, _) = handle(StreamError::timeout("silent"), &mut retry_state).await;
+    let (outcome, _) = handle_error(StreamError::timeout("silent"), &mut retry_state).await;
 
     assert!(
         matches!(outcome, StreamErrorOutcome::Fatal(_)),

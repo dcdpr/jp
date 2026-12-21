@@ -79,20 +79,20 @@ const NOTICE_INTERVAL: Duration = Duration::from_secs(1);
 /// hold up each remaining attempt.
 const MAX_IDLE_TIMEOUT_DOUBLINGS: u32 = 2;
 
-/// How far the wall clock has to run ahead of the monotonic clock during an
-/// attempt for its failure to go uncounted.
+/// Minimum wall-clock lead over the monotonic clock for a failed attempt to be
+/// excluded from the retry budget.
 ///
-/// Well above the corrections time synchronization applies to a running wall
-/// clock.
+/// Set well above normal NTP clock adjustments.
 const MIN_CLOCK_SKEW: Duration = Duration::from_secs(10);
 
-/// How long uncounted retries may go on without a successful cycle.
+/// Maximum wall-clock duration for uncounted retries without a successful
+/// streaming cycle.
 ///
-/// Bounds a turn whose attempts keep failing across clock skews, so it ends
-/// with an error instead of retrying forever.
+/// Prevents a turn that repeatedly fails across clock skews from retrying
+/// indefinitely.
 const MAX_UNCOUNTED_RETRY_SPAN: Duration = Duration::from_hours(12);
 
-/// The wall clock and the monotonic clock, read together.
+/// Paired wall-clock and monotonic-clock readings taken at the same instant.
 #[derive(Debug, Clone, Copy)]
 struct ClockMark {
     wall: SystemTime,
@@ -107,12 +107,12 @@ impl ClockMark {
         }
     }
 
-    /// How much further the wall clock has advanced than the monotonic clock
+    /// Return how far the wall clock has advanced ahead of the monotonic clock
     /// since this reading.
     ///
-    /// The monotonic clock does not count time the system spends suspended on
-    /// macOS and Linux, and the wall clock can be set forward, so the two can
-    /// drift apart by any amount.
+    /// On macOS and Linux, the monotonic clock pauses while the system is
+    /// suspended, and the wall clock can also be stepped forward, so the two
+    /// clocks can diverge by any amount.
     fn skew(&self) -> Duration {
         let wall = SystemTime::now()
             .duration_since(self.wall)
@@ -186,10 +186,11 @@ pub struct StreamRetryState {
     /// the window was too short; a rate limit in between does not reset it.
     idle_timeouts: u32,
 
-    /// The clocks, read when the current attempt started.
+    /// Clock readings recorded when the current request attempt started.
     attempt_started: ClockMark,
 
-    /// When the first uncounted retry since the last successful cycle was made.
+    /// Wall-clock timestamp of the first uncounted retry since the last
+    /// successful streaming cycle.
     uncounted_since: Option<SystemTime>,
 
     /// The status region holding the current retry notice, if one is up.
@@ -212,10 +213,10 @@ impl StreamRetryState {
         }
     }
 
-    /// Mark the start of a new request attempt.
+    /// Record the clock readings for a new request attempt.
     ///
-    /// Call this before sending each request, so a failure can be checked
-    /// against the clocks as they were when its attempt began.
+    /// Call this before sending each request so failures can measure clock skew
+    /// over the duration of the attempt.
     pub fn start_attempt(&mut self) {
         self.attempt_started = ClockMark::now();
     }
@@ -313,11 +314,12 @@ impl StreamRetryState {
         Some(Duration::from_secs(u64::from(secs) * factor))
     }
 
-    /// Check whether we should retry the given error.
+    /// Return whether `error` should be retried.
     ///
-    /// An `uncounted` failure is retried whatever the budget, for up to
+    /// When `uncounted` is `true`, retries ignore `max_retries` for up to
     /// [`MAX_UNCOUNTED_RETRY_SPAN`] after the first uncounted retry.
-    /// A budget of `0` disables retries of both kinds.
+    /// Setting `max_retries` to `0` disables both counted and uncounted
+    /// retries.
     fn can_retry(&self, error: &StreamError, uncounted: bool) -> bool {
         if !error.is_retryable() || self.config.max_retries == 0 {
             return false;
@@ -513,10 +515,10 @@ pub async fn handle_stream_error(
     // reasoning region here, while a retry hands the region to the resent
     // request.
     //
-    // An attempt during which the wall clock ran ahead of the monotonic clock
-    // was not watched for the time it appears to have lasted, so its failure
-    // says nothing about the provider. It spends no retry budget and does not
-    // lengthen the idle window.
+    // If the wall clock advanced ahead of the monotonic clock during the
+    // attempt (for example, while the system was suspended), the failure does
+    // not reflect a provider error. Exclude it from the retry budget and leave
+    // the idle timeout unchanged.
     let skew = retry_state.attempt_started.skew();
     let uncounted = skew >= MIN_CLOCK_SKEW;
     let boundary = if retry_state.can_retry(&error, uncounted) {

@@ -2509,10 +2509,10 @@ mod streamed_response {
         )
     }
 
-    /// The key never appears in a request URL, which `reqwest` prints in its
-    /// error messages.
+    /// The API key must stay out of the request URL because `reqwest` includes
+    /// the URL in error messages.
     #[tokio::test]
-    async fn the_api_key_is_sent_in_a_header_and_not_in_the_url() {
+    async fn api_key_is_sent_in_header_not_url() {
         let key_env = if cfg!(windows) { "USERNAME" } else { "USER" };
         let key = env::var(key_env).unwrap();
         let server = MockServer::start_async().await;

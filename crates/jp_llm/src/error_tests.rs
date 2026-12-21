@@ -4,8 +4,7 @@ use reqwest::ResponseBuilderExt as _;
 
 use super::*;
 
-/// A `reqwest` status error for a 503 from `url`, as `error_for_status`
-/// produces it.
+/// Build a 503 [`reqwest::Error`] for `url`.
 fn status_error_for(url: &str) -> reqwest::Error {
     let response = http::Response::builder()
         .status(503)
@@ -21,7 +20,7 @@ fn status_error_for(url: &str) -> reqwest::Error {
 // The message reaches the terminal and trace logs, and a query string can hold
 // an API key.
 #[test]
-fn stream_error_omits_the_query_of_the_failed_url() {
+fn stream_error_redacts_url_query_and_fragment() {
     let err = StreamError::from(status_error_for(
         "https://example.com/v1beta/models/m:streamGenerateContent?alt=sse&key=secret#part",
     ));
@@ -34,7 +33,7 @@ fn stream_error_omits_the_query_of_the_failed_url() {
 }
 
 #[test]
-fn request_error_omits_the_query_of_the_failed_url() {
+fn request_error_redacts_url_query() {
     let err = Error::from(status_error_for(
         "https://example.com/v1beta/models?pageSize=1000&key=secret",
     ));
