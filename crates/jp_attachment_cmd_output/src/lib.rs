@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, error::Error};
 
 use camino::Utf8Path;
 use jp_attachment::{
-    Attachment, BoxedHandler, ENV_PARAM, HANDLERS, Handler, HandlerFuture, child_env,
+    BoxedHandler, ENV_PARAM, HANDLERS, Handler, HandlerFuture, Resource, child_env,
     distributed_slice, env_names, linkme, percent_decode_str, percent_encode_str, typetag,
 };
 use serde::{Deserialize, Serialize};
@@ -120,9 +120,9 @@ impl Handler for Commands {
         })
     }
 
-    fn get<'a>(&'a self, root: &'a Utf8Path) -> HandlerFuture<'a, Vec<Attachment>> {
+    fn get<'a>(&'a self, root: &'a Utf8Path) -> HandlerFuture<'a, Vec<Resource>> {
         Box::pin(async move {
-            let mut attachments = vec![];
+            let mut resources = vec![];
             for command in &self.0 {
                 let cmd_line = std::iter::once(command.cmd.clone())
                     .chain(command.args.iter().cloned())
@@ -150,12 +150,13 @@ impl Handler for Commands {
                     code: output.status.code().unwrap_or(0),
                 };
 
-                let mut attachment = Attachment::text(cmd_line, output.try_to_xml()?);
-                attachment.description = command.description.clone();
-                attachments.push(attachment);
+                let uri = command.to_uri(self.scheme())?;
+                let mut resource = Resource::text(uri, output.try_to_xml()?).with_name(cmd_line);
+                resource.description = command.description.clone();
+                resources.push(resource);
             }
 
-            Ok(attachments)
+            Ok(resources)
         })
     }
 }

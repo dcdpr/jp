@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub use self::{
-    chat::{ChatRequest, ChatResponse},
+    chat::{ATTACHMENTS_META_KEY, ChatRequest, ChatResponse},
     inquiry::{
         CancellationReason, InquiryAnswerType, InquiryId, InquiryQuestion, InquiryRequest,
         InquiryResponse, InquirySource, SelectOption,
@@ -36,7 +36,7 @@ pub const CACHE_BREAKPOINT_KEY: &str = "cache_breakpoint";
 pub const RENDERED_ARGUMENTS_KEY: &str = "rendered_arguments";
 
 /// A single event in a conversation.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConversationEvent {
     /// The timestamp of the event.
     #[serde(
@@ -355,7 +355,7 @@ impl ConversationEvent {
 }
 
 /// A type of event in a conversation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventKind {
     /// A turn start event.

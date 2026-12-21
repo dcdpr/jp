@@ -12,6 +12,7 @@ pub mod ollama;
 pub mod openai;
 pub(crate) mod openai_compat;
 pub mod openrouter;
+pub(crate) mod resources;
 pub mod vllm;
 
 use std::sync::atomic::{AtomicU64, Ordering};

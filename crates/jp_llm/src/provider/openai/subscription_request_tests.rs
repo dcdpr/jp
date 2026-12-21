@@ -44,7 +44,6 @@ async fn subscription_body(model: &str, cache: CachePolicy) -> Value {
     let query = ChatQuery::from(Thread {
         system_prompt: None,
         sections: vec![],
-        attachments: vec![],
         events: ConversationStream::new(app.into()).with_turn("hello"),
     });
 

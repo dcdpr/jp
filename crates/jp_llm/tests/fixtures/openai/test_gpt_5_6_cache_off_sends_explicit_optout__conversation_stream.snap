@@ -267,14 +267,26 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_request",
-      "content": "What is 7 * 191?"
+      "content": [
+        {
+          "type": "text",
+          "text": "What is 7 * 191?"
+        },
+        {
+          "type": "resource",
+          "resource": {
+            "uri": "file:///notes.txt",
+            "text": "VGhlIG1hZ2ljIG51bWJlciBpcyA0Mi4="
+          }
+        }
+      ]
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "1337",
+      "message": "7 × 191 = 1,337.",
       "metadata": {
-        "openai_item_id": "bXNnXzAxMGFlMTY0NWI3NTZmOTAwMTZhYjNiODJhZDllODg3ZDJiMDU1NTUyMGQxNDY5ZTVh",
+        "openai_item_id": "bXNnXzAwNTdjZmJkYmE3NjUzMWUwMTZiMjU1MTk0OGZhMDg3ZDI5Njk4ZjcwM2JmNDg1Zjhk",
         "openai_phase": "ZmluYWxfYW5zd2Vy"
       }
     }
