@@ -343,10 +343,15 @@ impl ToolRenderer {
     ///
     /// [`render_custom_result`]: Self::render_custom_result
     pub fn render_formatted_arguments(&self, content: &str) {
-        // Trimmed once filtered, so a sequence at either end leaves no blank
-        // line behind.
+        // Trim after sanitizing so stripped escape sequences do not leave blank
+        // lines at either end. Drop leading blank lines without stripping
+        // indentation from the first non-blank line, which may be padded to
+        // align with the lines below.
         let shown = sanitize_unclosed(content, ContentClass::ToolOutput, self.sanitize());
-        let trimmed = shown.trim();
+        let shown = shown.trim_end();
+        let text_start = shown.len() - shown.trim_start().len();
+        let line_start = shown[..text_start].rfind('\n').map_or(0, |i| i + 1);
+        let trimmed = &shown[line_start..];
         self.write_chrome(self.current_region.as_ref(), |w| {
             w.write_char('\n')?;
             write_tool_output(w, trimmed)?;

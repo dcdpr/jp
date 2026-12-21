@@ -1094,7 +1094,9 @@ async fn describe(
     .await?
     {
         Attempt::Completed(result) if !result.is_error() => {
-            return Ok(Ok(result.to_text().trim().to_owned()));
+            // Preserve leading whitespace because the first line of formatted
+            // arguments may be indented to align with the lines below.
+            return Ok(Ok(result.to_text().trim_end().to_owned()));
         }
         Attempt::Settled(result) => return Ok(Err(result)),
         Attempt::Completed(result) => formatter_failure(&result),

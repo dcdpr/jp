@@ -2964,6 +2964,7 @@ dependencies = [
  "futures",
  "indexmap",
  "jp_config",
+ "jp_mcp",
  "jp_plugin",
  "jp_process",
  "jp_test",
@@ -3025,6 +3026,7 @@ version = "0.1.0"
 dependencies = [
  "camino",
  "chrono",
+ "jp_plugin",
  "pretty_assertions",
  "serde",
  "serde_json",
