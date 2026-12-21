@@ -11,6 +11,11 @@ readme.workspace = true
 repository.workspace = true
 version.workspace = true
 
+# The self dev-dependency below only turns on a feature for the crate's own
+# tests, which name the crate as `crate::`, never as `jp_mcp::`.
+[package.metadata.cargo-shear]
+ignored = ["jp_mcp"]
+
 [features]
 default = ["client"]
 
