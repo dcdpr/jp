@@ -1094,8 +1094,8 @@ async fn describe(
     .await?
     {
         Attempt::Completed(result) if !result.is_error() => {
-            // The start is kept: a description's first line can be indented to
-            // align with the lines below it.
+            // Preserve leading whitespace because the first line of formatted
+            // arguments may be indented to align with the lines below.
             return Ok(Ok(result.to_text().trim_end().to_owned()));
         }
         Attempt::Settled(result) => return Ok(Err(result)),

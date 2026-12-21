@@ -2639,15 +2639,15 @@ lint-ci: (_rustup_component "clippy") _install_ci_matchers
 
     cargo clippy --locked --workspace --all-targets --all-features --no-deps --profile=lint -- --deny warnings
 
-    # `--all-features` and the workspace build both turn `jp_mcp/server` on,
-    # because `jp_cli` asks for it. A crate that also ships without the tool
-    # server has to be compiled that way somewhere, or the `client`-only
-    # spelling rots unnoticed. Only the library: building the tests pulls in
-    # the crate's self-dependency, which turns the server back on.
+    # `--all-features` and the workspace build both enable `jp_mcp/server`,
+    # because `jp_cli` depends on it. Check `--lib` only so the
+    # `dev-dependencies` self-dependency does not re-enable `server` while
+    # verifying that the `client`-only build still compiles.
     cargo clippy --locked --package jp_mcp --lib --no-default-features --features client --no-deps --profile=lint -- --deny warnings
 
-    # Likewise `jp_plugin/client`, which the serving plugins ask for: `jp`
-    # builds the crate without it. Only the library, for the same reason.
+    # Verify `jp_plugin` compiles without its `client` feature (`jp` builds it
+    # that way, while serving plugins enable `client`). Check `--lib` only so
+    # the `dev-dependencies` self-dependency does not re-enable `client`.
     cargo clippy --locked --package jp_plugin --lib --no-deps --profile=lint -- --deny warnings
 
 # Check structural code quality on CI.

@@ -29,8 +29,8 @@ tracing = { workspace = true, features = ["std"] }
 tracing-subscriber = { workspace = true, optional = true, features = ["registry", "std"] }
 
 [dev-dependencies]
-# Self-dependency so the crate's own tests cover the client, whichever packages
-# a test run selects.
+# Enable the `client` feature for `jp_plugin` tests even when running tests for
+# this package alone.
 jp_plugin = { path = ".", features = ["client"] }
 
 pretty_assertions = { workspace = true, features = ["std"] }

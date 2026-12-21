@@ -75,8 +75,8 @@ url = { workspace = true, optional = true }
 which = { workspace = true }
 
 [dev-dependencies]
-# Self-dependency so the crate's own tests cover the tool server, whichever
-# packages a test run selects.
+# Enable the `server` feature for `jp_mcp` tests even when running tests for
+# this package alone.
 jp_mcp = { path = ".", features = ["server"] }
 
 jp_config = { workspace = true, features = ["fixtures"] }

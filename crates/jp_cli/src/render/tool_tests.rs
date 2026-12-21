@@ -434,8 +434,8 @@ fn formatted_arguments_close_the_styling_they_left_open() {
 
 #[test]
 fn formatted_arguments_keep_the_indentation_of_their_first_line() {
-    // A colored diff right-aligns its stats header with the line numbers below
-    // it, so dropping the header's leading spaces breaks the alignment.
+    // A colored diff right-aligns its stats header with the line numbers below,
+    // so stripping leading spaces from the header breaks the alignment.
     let (renderer, err, _) = create_renderer();
     renderer.render_formatted_arguments("\n \n  -4,+7 │ a.rs\n388 388 │ x\n\n");
     renderer.channel.flush();
