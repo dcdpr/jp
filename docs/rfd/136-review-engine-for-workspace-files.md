@@ -544,6 +544,24 @@ recording the comment.
 `review_comment` has no replacement-text parameter because the assistant can
 edit workspace files directly.
 
+**`review_move`** moves a sent comment to the text its passage became after
+the assistant's edits:
+
+| Parameter | Type             | Meaning                                                                         |
+| --------- | ---------------- | ------------------------------------------------------------------------------- |
+| `comment` | string           | Comment ID (e.g. `R-1h4k2m9#2`).                                                |
+| `path`    | string, optional | Tracked file the comment moves to; defaults to the comment's file.              |
+| `lines`   | string           | 1-based line or line range (`42` or `42-45`) in the current working-tree file.  |
+| `quote`   | string, optional | Exact substring within `lines` to narrow the range to columns; must occur once. |
+
+It snapshots the working tree as `review_comment` does, and moves the comment
+as the reviewer's `move` does, from a range to a range, with the comment's
+thread recording where it was and that the assistant moved it.
+It refuses a draft, which the assistant hasn't been sent, as well as resolved
+comments and proposals.
+A pass tells the assistant of the reviewer's moves since it last wrote in the
+comment, and not of its own.
+
 **`review_start`** starts a review bound to the conversation the call comes
 from:
 
@@ -636,15 +654,28 @@ connection to the host so it can start turns with `query` and stop them with
 | `GET /api/reviews`                                                 | List all reviews.                                                                             |
 | `POST /api/reviews`                                                | Create a new review.                                                                          |
 | `GET /api/reviews/{id}?revision=N&version=V`                       | Return the review if its revision exceeds `N` (or empty if unchanged) and active-pass status. |
+| `POST /api/reviews/{id}/versions`                                  | Record the working tree as a new version when it differs from the latest.                     |
 | `GET /api/reviews/{id}/versions/{n}/file?path=P&format=html\|text` | Return a file at version `n`, either rendered with `md-html` or as raw text.                  |
 | `GET /api/reviews/{id}/diff?from=N&to=M&pass=P&path=PATH`          | Return the line diff between two versions or across a pass.                                   |
-| `POST /api/reviews/{id}/comments`                                  | Create a draft comment or suggestion.                                                         |
+| `POST /api/reviews/{id}/comments`                                  | Create a draft comment, suggestion, or question.                                              |
 | `PATCH`, `DELETE /api/reviews/{id}/comments/{n}`                   | Change or withdraw a draft comment, or the draft reply on a comment.                          |
 | `POST /api/reviews/{id}/comments/{n}/replies`                      | Add or replace the draft reply.                                                               |
 | `POST /api/reviews/{id}/comments/{n}/resolve`                      | Resolve a comment.                                                                            |
+| `POST /api/reviews/{id}/comments/{n}/reopen`                       | Open a resolved comment, or a dismissed proposal, again.                                      |
+| `POST /api/reviews/{id}/comments/{n}/move`                         | Move a comment on a range to another range; a sent comment's thread records where it was.     |
+| `POST /api/reviews/{id}/comments/{n}/endorse`, `/dismiss`          | Endorse or dismiss a delegated review's proposal ([RFD 150]).                                 |
+| `POST /api/reviews/{id}/proposals/endorse`, `/dismiss`             | Endorse or dismiss the proposals the body lists, or every one ([RFD 150]).                    |
+| `POST /api/reviews/{id}/delegations`                               | Start a delegated review ([RFD 150]).                                                         |
+| `POST /api/reviews/{id}/approvals`                                 | Approve a range of a file.                                                                    |
+| `DELETE /api/reviews/{id}/approvals/{n}`                           | Take an approval back.                                                                        |
+| `PUT`, `DELETE /api/reviews/{id}/read`                             | Say how far a file was read, through the last line of a range, or forget it.                  |
 | `POST /api/reviews/{id}/passes`                                    | Submit a pass; returns once the delegated turn has started.                                   |
-| `POST /api/reviews/{id}/stop`                                      | Stop the active pass on the review.                                                           |
+| `POST /api/reviews/{id}/stop`                                      | Stop the active pass or delegated review on the review.                                       |
 | `POST /api/reviews/{id}/close`                                     | Close a completed review.                                                                     |
+| `POST /api/reviews/{id}/reopen`                                    | Open a closed review again.                                                                   |
+
+The browser UI's own routes, `/`, `/reviews/{id}`, and `/ui/...`, are described
+in [RFD 140].
 
 Browser clients track state changes by polling `GET /api/reviews/{id}` with
 their last seen `revision`.
@@ -730,10 +761,12 @@ The server converts between byte offsets and `line:column` positions with
   either its projection onto the version named by `version` (the latest by
   default), as both `range` and `bytes`, or a flag saying it is outdated there.
   An outdated range anchor also carries `replaced`: its successor in that
-  version (`range`, `bytes`, and the source `text` of those lines), the version
-  in which the anchored text first changed, and the pass that changed it; when
-  the text was deleted with no replacement, `bytes` is an empty range at the
-  deletion point.
+  version (`range`, `bytes`, and the source `text` of those lines), the whole
+  lines of the anchor's version that the change replaced (`was`: the anchored
+  lines, widened to each block of lines the diff rewrote or removed), the
+  version in which the anchored text first changed, and the pass that changed
+  it; when the text was deleted with no replacement, `bytes` is an empty range
+  at the deletion point.
   A line-only range projects to the bytes from the start of its first line to
   the end of its last, without the line ending.
 

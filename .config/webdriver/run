@@ -1,0 +1,37 @@
+#!/usr/bin/env sh
+# The cargo runner of the browser crates' browser tests: runs the compiled test
+# file it is given with `wasm-bindgen-test-runner`.
+#
+# A test file named `phone*.rs` runs in Chrome emulating a phone, as
+# `phone.json` beside this script describes; every other file runs in whichever
+# browser the runner picks. Chrome is the one browser whose WebDriver takes the
+# emulation, so without it the phone tests are skipped, saying so, and CI,
+# which runs Chrome, runs them.
+#
+# Point cargo at it by absolute path, as `just test-web-ci` and the `cargo_test`
+# tool do:
+#
+#     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="sh $PWD/.config/webdriver/run"
+set -eu
+
+case "$(basename "$1")" in
+phone*)
+    # The runner takes another browser's driver over Chrome's when one is named.
+    other="${GECKODRIVER:-}${SAFARIDRIVER:-}${MSEDGEDRIVER:-}"
+    other="$other${GECKODRIVER_REMOTE:-}${SAFARIDRIVER_REMOTE:-}${MSEDGEDRIVER_REMOTE:-}"
+    if [ -z "$other" ] && [ -z "${CHROMEDRIVER:-}${CHROMEDRIVER_REMOTE:-}" ]; then
+        CHROMEDRIVER=$(command -v chromedriver || true)
+        if [ -n "$CHROMEDRIVER" ]; then
+            export CHROMEDRIVER
+        fi
+    fi
+    if [ -n "$other" ] || [ -z "${CHROMEDRIVER:-}${CHROMEDRIVER_REMOTE:-}" ]; then
+        echo "Skipped the phone tests in $(basename "$1"): they run in Chrome, and no chromedriver was found or named."
+        exit 0
+    fi
+    WASM_BINDGEN_TEST_WEBDRIVER_JSON="$(cd "$(dirname "$0")" && pwd)/phone.json"
+    export WASM_BINDGEN_TEST_WEBDRIVER_JSON
+    ;;
+esac
+
+exec wasm-bindgen-test-runner "$@"

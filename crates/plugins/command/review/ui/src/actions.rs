@@ -12,6 +12,13 @@ pub enum Action {
     /// Delete a draft comment.
     Withdraw,
 
+    /// Put a comment on a range of a file on other text, chosen next.
+    Move,
+
+    /// Put a comment whose text changed on the lines that replaced it, which
+    /// its card shows the diff to.
+    MoveOntoChange,
+
     /// Write a reply to a sent comment, which the next pass sends.
     Reply,
 
@@ -42,6 +49,8 @@ impl Action {
         match self {
             Self::Edit => "Edit",
             Self::Withdraw => "Withdraw",
+            Self::Move => "Move",
+            Self::MoveOntoChange => "Move onto the new text",
             Self::Reply => "Reply",
             Self::EditReply => "Edit reply",
             Self::WithdrawReply => "Withdraw reply",
@@ -57,19 +66,28 @@ impl Action {
 /// or withdraw a draft of the reviewer's own; reply, or edit or withdraw the
 /// draft reply, on a sent one, and resolve it; and open a resolved or dismissed
 /// one again.
+/// A draft or a sent comment on a range of a file can also move to other text,
+/// a delegated review's included once the reviewer endorsed it.
 ///
 /// A delegated review's comment the reviewer answered waits for the next pass
-/// as written: its text isn't the reviewer's to change.
+/// as written: its text isn't the reviewer's to change, though its place is.
 #[must_use]
 pub fn actions(comment: &Comment) -> Vec<Action> {
-    match (comment.status, comment.draft_reply.is_some()) {
+    let mut actions = match (comment.status, comment.draft_reply.is_some()) {
         (Status::Proposed, _) => vec![Action::Endorse, Action::Dismiss],
         (Status::Draft, _) if comment.proposal.is_some() => vec![],
         (Status::Draft, _) => vec![Action::Edit, Action::Withdraw],
         (Status::Open, false) => vec![Action::Reply, Action::Resolve],
         (Status::Open, true) => vec![Action::EditReply, Action::WithdrawReply, Action::Resolve],
         (Status::Resolved | Status::Dismissed, _) => vec![Action::Reopen],
+    };
+    let movable =
+        comment.anchor.range.is_some() && matches!(comment.status, Status::Draft | Status::Open);
+    if movable {
+        actions.push(Action::Move);
     }
+
+    actions
 }
 
 /// The number of `comment` in its review: `3` of `R-1h4k2m9#3`.

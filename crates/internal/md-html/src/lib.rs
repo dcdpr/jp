@@ -14,6 +14,12 @@
 //! - `<span class="unmapped">`: the source range reported by comrak does not
 //!   match the rendered text, so no byte range is attached.
 //!
+//! A code block whose fence names a language with a grammar carries the class
+//! `hl` beside `language-…`, and each line of it is split into a mapped span
+//! per token, inside a span per scope of the grammar the token is in, whose
+//! classes name the scope's atoms (`hl-keyword hl-control hl-rust`).
+//! [`highlight_css`] colors them as a pair of themes does.
+//!
 //! `S` and `E` are UTF-8 byte offsets into the string passed to [`render`], and
 //! `E` is exclusive.
 //! Markdown syntax (emphasis markers, backticks, link destinations, list
@@ -41,6 +47,7 @@ mod formatter;
 mod position;
 mod range;
 mod span;
+mod syntax;
 mod text;
 
 use std::collections::BTreeMap;
@@ -51,6 +58,7 @@ use comrak::{
 
 pub use crate::{
     position::{LineColumn, Lines},
+    syntax::css as highlight_css,
     text::render_text,
 };
 

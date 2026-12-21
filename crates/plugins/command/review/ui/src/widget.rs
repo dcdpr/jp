@@ -106,7 +106,7 @@ pub(crate) const LINK: &str = "cursor-pointer text-accent underline underline-of
 /// The page's top bar, which stays in view.
 /// What sits beside the page under it is placed by its height.
 pub(crate) const BAR: &str = "sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-line \
-                              bg-canvas/90 px-3 backdrop-blur";
+                              bg-canvas/90 px-3 backdrop-blur max-sm:gap-1 max-sm:px-2";
 
 /// The link to the review list, at the start of the top bar.
 pub(crate) const HOME: &str = "flex h-8 shrink-0 items-center rounded-md px-1.5 font-mono text-sm \

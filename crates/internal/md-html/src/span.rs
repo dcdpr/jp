@@ -7,7 +7,7 @@ use std::{
 
 use comrak::html::escape;
 
-use crate::range::ESCAPED_PIPE;
+use crate::{range::ESCAPED_PIPE, syntax::Token};
 
 /// Write `text[range]` as a `<span data-s=".." data-e="..">` whose text matches
 /// the source slice character for character.
@@ -23,6 +23,46 @@ pub(crate) fn mapped(out: &mut dyn Write, text: &str, range: Range<usize>) -> fm
     )?;
     escape(out, &text[range])?;
     out.write_str("</span>")
+}
+
+/// Write `text[range]`, a line of code, as a mapped span per token of `tokens`,
+/// inside a span per scope the token is in, carrying the scope's classes.
+///
+/// Tokens that share their outer scopes share the spans of those scopes, and
+/// every span the line opens closes at its end, so each line of a block is
+/// whole on its own.
+/// `tokens` cover the line in order, by their bytes within it.
+pub(crate) fn colored(
+    out: &mut dyn Write,
+    text: &str,
+    range: Range<usize>,
+    tokens: &[Token],
+) -> fmt::Result {
+    let mut open: &[String] = &[];
+    for token in tokens {
+        let shared = open
+            .iter()
+            .zip(&token.scopes)
+            .take_while(|(open, scope)| open == scope)
+            .count();
+        for _ in shared..open.len() {
+            out.write_str("</span>")?;
+        }
+        for scope in &token.scopes[shared..] {
+            out.write_str("<span class=\"")?;
+            escape(out, scope)?;
+            out.write_str("\">")?;
+        }
+        open = &token.scopes;
+
+        let at = range.start + token.range.start..range.start + token.range.end;
+        mapped(out, text, at)?;
+    }
+    for _ in open {
+        out.write_str("</span>")?;
+    }
+
+    Ok(())
 }
 
 /// Write `shown` as a `<span data-s=".." data-e=".." data-atom>` representing

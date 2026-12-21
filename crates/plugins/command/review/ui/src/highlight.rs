@@ -57,9 +57,16 @@ pub const REPAINT: &str = "jp-repaint";
 /// The selector of a block of the file.
 pub(crate) const BLOCK: &str = ".jp-text";
 
+/// What [`paint`] last drew: over the file text in a container, the highlights
+/// wanted, each a name and source byte range of the source.
+type Drawn = (Element, String, Vec<(&'static str, [usize; 2])>);
+
 thread_local! {
     /// The blocks of the file the highlights last drawn cover.
     static PAINTED: RefCell<Vec<Element>> = const { RefCell::new(Vec::new()) };
+
+    /// What [`paint`] last drew, for [`repaint`].
+    static LAST: RefCell<Option<Drawn>> = const { RefCell::new(None) };
 }
 
 #[wasm_bindgen]
@@ -181,6 +188,13 @@ pub fn paint(container: &Element, source: &str, wanted: &[(&'static str, [usize;
     let Some(registry) = registry() else {
         return;
     };
+    LAST.with(|last| {
+        last.replace(Some((
+            container.clone(),
+            source.to_owned(),
+            wanted.to_vec(),
+        )));
+    });
     let spans = spans(container);
     let mut drawn = vec![];
 
@@ -216,6 +230,19 @@ pub fn paint(container: &Element, source: &str, wanted: &[(&'static str, [usize;
         }
     }
     redraw(changed);
+}
+
+/// Draw again what [`paint`] last drew, over the text as the page holds it now.
+///
+/// A highlight's ranges follow no text that moved to another element: moving a
+/// node collapses the ranges in it.
+pub fn repaint() {
+    let Some((container, source, wanted)) = LAST.with(|last| last.borrow().clone()) else {
+        return;
+    };
+    if container.is_connected() {
+        paint(&container, &source, &wanted);
+    }
 }
 
 /// The block of the file `range` is in.
@@ -278,5 +305,6 @@ pub fn clear() {
     for name in HIGHLIGHTS {
         registry.delete(name);
     }
+    LAST.with(RefCell::take);
     redraw(PAINTED.with(RefCell::take));
 }

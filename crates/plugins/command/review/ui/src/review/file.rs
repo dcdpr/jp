@@ -30,33 +30,91 @@ use crate::{
 /// file for.
 const PANE: &str = "jp-pane [-webkit-tap-highlight-color:transparent]";
 
-/// The classes of a notice over the file.
-const NOTICE: &str = "mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg \
-                      border border-line bg-surface px-3 py-2 text-sm";
+/// The classes of what holds the banners over the file, which stays in view
+/// under the top bar while the file scrolls: what a banner says matters
+/// wherever the reader is in the file.
+const BANNERS: &str = "sticky top-14 z-10";
 
-/// The classes of a notice of something that went wrong.
-const WARNING: &str = "mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 \
-                       rounded-lg bg-warn px-3 py-2 text-sm";
+/// The shape of a banner.
+const BANNER: &str = "mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg \
+                      px-3 py-2 text-sm shadow-sm";
 
-/// What the reader is told over the file: why the last poll failed, why the
-/// last change didn't happen, and that the files on disk changed.
+/// What a banner over the file is about, which its colors say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Banner {
+    /// Something the reader may want to act on.
+    Note,
+
+    /// Something that went wrong.
+    Warning,
+
+    /// A mode the page is in until the reader finishes or cancels it.
+    Mode,
+}
+
+impl Banner {
+    /// The banner's classes.
+    ///
+    /// Its background is opaque, since the file's text scrolls under it.
+    fn class(self) -> String {
+        let colors = match self {
+            Self::Note => "border border-line bg-surface",
+            Self::Warning => "bg-canvas bg-linear-to-r from-warn to-warn",
+            Self::Mode => "border border-accent bg-canvas shadow-md ring-1 ring-accent",
+        };
+
+        format!("{BANNER} {colors}")
+    }
+
+    /// The ARIA role the banner is announced with.
+    fn role(self) -> &'static str {
+        match self {
+            Self::Warning => "alert",
+            Self::Note | Self::Mode => "status",
+        }
+    }
+}
+
+/// A banner of `kind` over the file, saying `text`, with `action` beside it.
+fn banner(kind: Banner, text: String, action: Option<AnyView>) -> impl RenderHtml {
+    div()
+        .class(kind.class())
+        .attr("role", kind.role())
+        .child((p().child(text), action))
+}
+
+/// The banners over the file: why the last poll failed, why the last change
+/// didn't happen, that a comment is being moved, and that the files on disk
+/// changed.
 pub(super) fn notices(page: Page) -> impl RenderHtml {
-    (
+    div().class(BANNERS).child((
         move || {
             page.error
                 .get()
-                .map(|error| p().class(WARNING).attr("role", "alert").child(error))
+                .map(|error| banner(Banner::Warning, error, None))
         },
         move || {
             let notice = page.notice.get()?;
+            let dismiss = widget::action(Tone::Plain, "Dismiss", move || page.notice.set(None));
 
-            Some(div().class(WARNING).attr("role", "alert").child((
-                p().child(notice),
-                widget::action(Tone::Plain, "Dismiss", move || page.notice.set(None)),
-            )))
+            Some(banner(Banner::Warning, notice, Some(dismiss.into_any())))
         },
+        move || moving(page),
         move || working_tree(page),
-    )
+    ))
+}
+
+/// That the next selection moves a comment, with the way to stop moving it.
+fn moving(page: Page) -> Option<impl RenderHtml> {
+    let compose = page.compose();
+    let number = compose.moving.get()?;
+    let cancel = widget::action(Tone::Plain, "Cancel", move || compose.moving.set(None));
+
+    Some(banner(
+        Banner::Mode,
+        format!("Moving #{number}: select the text to move it to, or press Escape."),
+        Some(cancel.into_any()),
+    ))
 }
 
 /// That the files on disk changed since the latest version, while no pass runs,
@@ -72,12 +130,11 @@ fn working_tree(page: Page) -> Option<impl RenderHtml> {
         .with(|review| Some(review.as_ref()?.versions.last()?.number))?;
 
     changed.then(|| {
-        div().class(NOTICE).child((
-            p().child(format!(
-                "The files on disk changed since version {latest}, the latest recorded."
-            )),
-            write::record_button(page),
-        ))
+        banner(
+            Banner::Note,
+            format!("The files on disk changed since version {latest}, the latest recorded."),
+            write::record_button(page).map(IntoAny::into_any),
+        )
     })
 }
 

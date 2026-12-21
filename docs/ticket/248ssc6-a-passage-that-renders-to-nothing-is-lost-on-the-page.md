@@ -1,6 +1,6 @@
 # A passage that renders to nothing is lost on the page
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-17
 - **Label**: domain=plugins
@@ -27,17 +27,20 @@ The comment is outdated, so its passage is the reply's change anchor
 
 ## Fix
 
-The passage should cover text the reader can see.
-Options:
+A passage is text the page draws.
+The UI reads the source ranges the rendered file draws text for from its
+`data-s`/`data-e` spans (`mapping::drawn`), and `layout::passage` takes them
+(`layout::Shown`):
 
-- In the UI, where the rendered spans are known, widen any passage that overlaps
-  no spans to the enclosing block (the code block in this case).
-- Take the union of the reply's change anchor and the comment's own successor
-  lines, so a change at the edge of the commented text still covers it.
+- An outdated comment whose reply points at text that draws nothing falls back
+  to the diff's successor lines, here the whole code block.
 
-Either way, if a thread still cannot be anchored in the file, do not append it
-to the end of the stage; omit the inline thread and keep the card selected in
-the comments panel.
+- A comment whose range still draws nothing has no passage: it is listed with
+  the comments on the whole file, no inline thread opens for it, and a reply to
+  it is written in the comments panel, where its picked card shows the whole
+  thread.
 
-- [ ] Failing browser test: a passage over a fence line only
-- [ ] The passage is highlighted, scrolled to, and the thread seated under it
+- [x] Failing test: a passage over a fence line only (host tests in
+      `layout_tests.rs`, over the drawn ranges of a code block)
+
+- [x] The passage is highlighted, scrolled to, and the thread seated under it

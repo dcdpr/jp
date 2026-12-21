@@ -554,6 +554,32 @@ impl<'a> LineMap<'a> {
         }
     }
 
+    /// The lines of the old version that the lines [`successor`] names
+    /// replaced: the lines `range` covers, widened to the whole of each block
+    /// of changed or removed lines it overlaps.
+    ///
+    /// The two are the two sides of one change, which a diff compares line for
+    /// line.
+    ///
+    /// [`successor`]: Self::successor
+    pub fn predecessor(&self, range: Range) -> Range {
+        let (first, last) = range.covered();
+        let (mut start, mut end) = (first.saturating_sub(1), last.saturating_sub(1));
+        for op in &self.ops {
+            let old = op.old_range();
+            let changed = matches!(op, DiffOp::Replace { .. } | DiffOp::Delete { .. });
+            if changed && old.start <= end && old.end > start {
+                start = start.min(old.start);
+                end = end.max(old.end - 1);
+            }
+        }
+
+        Range::Lines {
+            first: start + 1,
+            last: end + 1,
+        }
+    }
+
     /// How many lines of the new version the first `count` lines of the old one
     /// became: the line of the new version that the old version's line `count`
     /// ends on, or 0 when nothing of those lines is left.

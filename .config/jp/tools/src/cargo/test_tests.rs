@@ -50,7 +50,7 @@ fn passing_browser_tests_are_counted() {
     assert!(
         call.env.iter().any(
             |(key, value)| key == "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER"
-                && value == "wasm-bindgen-test-runner"
+                && value == "sh /work/.config/webdriver/run"
         ),
         "the browser runs them: {:?}",
         call.env

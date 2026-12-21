@@ -23,15 +23,16 @@ use tachys::{
 use wasm_bindgen::JsCast;
 use web_sys::{Element, Event, KeyboardEvent, MouseEvent, Node, PointerEvent};
 
-use super::{Page, Reveal, thread};
+use super::{Page, Reveal, thread, with_shown_untracked};
 use crate::{
     actions::{self, Action},
     capture,
+    card::{self, Actor},
     client::{self, Call},
     compose::{Mark, PLAIN, Pending, SETTLE},
     composer::{Draft, Target},
     dom::{self, document_listener},
-    layout::{self, Site},
+    layout::{self, Outside, Site},
     link,
     popover::{Anchor, Point, Rect},
     route::{ReviewView, Route},
@@ -42,8 +43,8 @@ use crate::{
 /// The selector of a link in the file's text.
 pub(super) const LINK: &str = "a[href]";
 
-/// CSS selector for interactive elements outside the file pane whose clicks do
-/// not deselect the active comment.
+/// The selector of what outside the file's text does something of its own with
+/// a click, which leaves the comment picked as it is.
 const KEEPS_PICK: &str =
     "article, [role=dialog], [role=group], a, button, input, select, textarea, label, summary";
 
@@ -71,8 +72,11 @@ pub(super) fn writable(page: Page) -> bool {
 /// What a card does with its comment, while the review takes changes.
 pub(super) fn actor(
     page: Page,
-) -> Option<impl Fn(Action, &Comment) + Clone + Send + Sync + 'static> {
-    writable(page).then_some(move |action: Action, comment: &Comment| act(page, action, comment))
+) -> Option<Actor<impl Fn(Action, &Comment) + Clone + Send + Sync + 'static>> {
+    writable(page).then_some(Actor {
+        act: move |action: Action, comment: &Comment| act(page, action, comment),
+        moving: page.compose().moving,
+    })
 }
 
 /// Do `action` with `comment`: open the composer on it, or ask the server.
@@ -96,23 +100,10 @@ fn act(page: Page, action: Action, comment: &Comment) {
                 page.compose().open(draft);
             }
         }
-        Action::Withdraw | Action::WithdrawReply => {
-            let question = if action == Action::Withdraw {
-                format!("Withdraw draft #{number}?")
-            } else {
-                format!("Withdraw your draft reply to #{number}?")
-            };
-            if dom::confirm(&question) {
-                // Pass the expected draft kind so the server rejects the
-                // withdrawal if the comment changed state in the meantime.
-                let draft = if action == Action::Withdraw {
-                    Drafted::Comment
-                } else {
-                    Drafted::Reply
-                };
-                write(page, Call::delete(client::withdraw_url(&id, number, draft)));
-            }
-        }
+        Action::Withdraw => withdraw(page, &id, number, Drafted::Comment),
+        Action::WithdrawReply => withdraw(page, &id, number, Drafted::Reply),
+        Action::Move => start_move(page, number),
+        Action::MoveOntoChange => move_onto_change(page, &id, comment),
         Action::Resolve => write(page, Call::post_empty(client::resolve_url(&id, number))),
         Action::Reopen => write(
             page,
@@ -126,6 +117,54 @@ fn act(page: Page, action: Action, comment: &Comment) {
             }
         }
     }
+}
+
+/// Offer the next selection in the file as where comment `number` moves to, or
+/// stop offering it when its move is under way already.
+fn start_move(page: Page, number: u32) {
+    let moving = page.compose().moving;
+    if moving.get_untracked() == Some(number) {
+        return moving.set(None);
+    }
+
+    page.picked.set(Some(number));
+    moving.set(Some(number));
+    // On a narrow screen the comments' sheet lies over the file the text is
+    // selected in.
+    if !dom::wide() {
+        page.panel.set(false);
+    }
+}
+
+/// Move `comment`, of review `id`, onto the lines that replaced its text in the
+/// version shown ([`layout::onto_change`]).
+fn move_onto_change(page: Page, id: &str, comment: &Comment) {
+    let version = page
+        .review
+        .with_untracked(|review| Some(review.as_ref()?.version));
+    let onto = version.and_then(|version| layout::onto_change(comment, version));
+    let (Some(number), Some(onto)) = (actions::number(comment), onto) else {
+        return;
+    };
+
+    page.compose().moving.set(None);
+    write(page, Call::post(client::move_url(id, number), &onto));
+}
+
+/// Withdraw the `draft` of comment `number` in review `id`, once the reader
+/// confirms it.
+fn withdraw(page: Page, id: &str, number: u32, draft: Drafted) {
+    let question = match draft {
+        Drafted::Comment => format!("Withdraw draft #{number}?"),
+        Drafted::Reply => format!("Withdraw your draft reply to #{number}?"),
+    };
+    if !dom::confirm(&question) {
+        return;
+    }
+
+    // The expected draft kind makes the server refuse the withdrawal if the
+    // comment changed state in the meantime.
+    write(page, Call::delete(client::withdraw_url(id, number, draft)));
 }
 
 /// Open the composer that endorses the proposals `numbers`, the ones the page
@@ -180,8 +219,12 @@ pub(super) fn mark(page: Page, mark: Mark) {
         Mark::ReadTo(target) => place(&target, block_end(page, &target))
             .map(|place| Call::put(client::read_url(&id), &place)),
         Mark::Unapprove(number) => Some(Call::delete(client::approval_url(&id, number))),
+        Mark::MoveTo(number, target) => {
+            place(&target, None).map(|place| Call::post(client::move_url(&id, number), &place))
+        }
     };
 
+    compose.moving.set(None);
     compose.pending.set(None);
     capture::clear();
     if let Some(call) = call {
@@ -280,13 +323,20 @@ fn send(page: Page) -> AnyView {
         let (wide, narrow) = text::proposals_waiting(proposals);
         return button()
             .attr("type", "button")
-            .class(widget::button_class(Tone::Primary))
+            .class(format!(
+                "{} min-w-0 shrink",
+                widget::button_class(Tone::Primary)
+            ))
             .attr("disabled", true)
             .attr(
                 "title",
                 "Endorse or dismiss all proposals before sending a pass.",
             )
-            .child(widget::wide_or_narrow(wide, narrow))
+            .child(
+                span()
+                    .class("min-w-0 truncate")
+                    .child(widget::wide_or_narrow(wide, narrow)),
+            )
             .into_any();
     }
 
@@ -477,7 +527,7 @@ fn record(page: Page) {
 /// Pick the comment numbered `number`, whose card was clicked: bring it out,
 /// and scroll the file to its passage, leaving a changes view for the file
 /// first.
-pub(super) fn pick(page: Page, number: u32) {
+fn pick(page: Page, number: u32) {
     page.reveal.set_value(Some(Reveal::Passage(number)));
     page.picked.set(Some(number));
 
@@ -497,8 +547,8 @@ pub(super) fn pick(page: Page, number: u32) {
 /// selects the comment so its inline thread can offer the link.
 /// A modified click or a click on a narrow viewport follows the link directly.
 ///
-/// Clicking the already-selected passage cycles to the next overlapping comment
-/// ([`layout::next`]).
+/// Clicking the already-selected passage cycles to the next overlapping
+/// comment, and after the last one closes it ([`layout::next`]).
 pub(super) fn tap(page: Page, event: &MouseEvent) {
     let target = event
         .target()
@@ -523,6 +573,15 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
     if capture::selecting() {
         return;
     }
+
+    tap_passages(page, event, link.as_ref());
+}
+
+/// Take a plain click `event` in the file's text, on `link` when it fell on
+/// one, by the passages under it: pick the next comment on them, close the
+/// comment picked after the last, or, on no passage, follow the link or offer
+/// taking back the approval there.
+fn tap_passages(page: Page, event: &MouseEvent, link: Option<&Element>) {
     let (Some(pane), Some(file)) = (page.pane.get_untracked(), page.shown.get_untracked()) else {
         return;
     };
@@ -531,13 +590,21 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
         y: f64::from(event.client_y()),
     };
     let hits = passages_at(page, &pane, &file, at);
+    let next = layout::next(&hits, page.picked.get_untracked());
 
+    // A click on the passage of the last comment picked there closes it, and
+    // does nothing else: neither follows the link nor offers an approval.
+    if next.is_none() && !hits.is_empty() {
+        if link.is_some() {
+            event.prevent_default();
+        }
+        return page.picked.set(None);
+    }
     // Follow the link directly if selecting this comment would not open its
     // inline thread (e.g. while replying to another comment).
-    let number = layout::next(&hits, page.picked.get_untracked())
-        .filter(|number| link.is_none() || thread::would_show(page, *number));
+    let number = next.filter(|number| link.is_none() || thread::would_show(page, *number));
     let Some(number) = number else {
-        if let Some(link) = &link {
+        if let Some(link) = link {
             return follow(page, event, link);
         }
         page.picked.set(None);
@@ -550,18 +617,17 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
     pick_passage(page, number);
 }
 
-/// Select comment `number` after a click on its passage and open the comments
-/// panel.
+/// Select comment `number` after a click on its passage.
+///
+/// On a narrow screen its thread opens in a sheet over the lower part of the
+/// file, which the passage may be in: the file scrolls it into view.
 fn pick_passage(page: Page, number: u32) {
     if offers_approval(page) {
         page.compose().pending.set(None);
     }
-    // On a narrow screen the comments open over the lower part of the file,
-    // which the passage may be in.
     if !dom::wide() {
         page.reveal.set_value(Some(Reveal::Passage(number)));
     }
-    page.panel.set(true);
     page.picked.set(Some(number));
 }
 
@@ -570,9 +636,11 @@ fn pick_passage(page: Page, number: u32) {
 fn passages_at(page: Page, pane: &Element, file: &str, at: Point) -> Vec<(u32, [usize; 2])> {
     let resolved = page.view.with_untracked(|view| view.resolved);
     let passages = page.review.with_untracked(|review| {
-        review
-            .as_ref()
-            .map_or_default(|review| layout::passages(&review.comments, file, resolved))
+        review.as_ref().map_or_default(|review| {
+            with_shown_untracked(page, file, |file| {
+                layout::passages(&review.comments, file, resolved)
+            })
+        })
     });
 
     page.file.with_untracked(|shown| {
@@ -754,6 +822,8 @@ pub(super) fn follow_keys(page: Page) {
         if compose.pending.with_untracked(Option::is_some) {
             compose.pending.set(None);
             capture::clear();
+        } else if compose.moving.with_untracked(Option::is_some) {
+            compose.moving.set(None);
         } else if page.picked.get_untracked().is_some() {
             page.picked.set(None);
         } else if !compose.dismiss() {
@@ -763,28 +833,41 @@ pub(super) fn follow_keys(page: Page) {
     on_cleanup(move || listening.remove());
 }
 
-/// Clear the selected comment when a click outside the file pane does not match
-/// [`KEEPS_PICK`] (for example, on the page margins or between comment cards).
+/// Take a click `event` on the page outside the file's text, which [`tap`]
+/// takes: pick the comment whose card was clicked, or put the comment picked
+/// away, as [`layout::outside`] decides.
 ///
-/// Clicks inside the file pane are handled by [`tap`].
-pub(super) fn drop_pick(page: Page) {
-    let listening = window_event_listener_untyped("click", move |event| {
-        // The signal owner may already be disposed when the click fires.
-        if page.picked.try_get_untracked().flatten().is_none() || in_pane(page, &event) {
-            return;
-        }
-        let kept = event
-            .target()
-            .and_then(|target| target.dyn_into::<Element>().ok())
-            .is_some_and(|target| target.closest(KEEPS_PICK).ok().flatten().is_some());
-        // Ignore the click event fired at the end of a text-selection drag.
-        if kept || capture::selecting() {
-            return;
-        }
+/// The page listens on the element holding it rather than on the window: iOS
+/// turns a tap into a click only on an element that listens for one, itself or
+/// an element around it, and a listener on the window doesn't count.
+///
+/// The elements the click went through are read from the path the browser
+/// dispatched it along, which picking a comment can't change: picking draws the
+/// card again, and takes the element clicked out of the page.
+pub(super) fn click(page: Page, event: &MouseEvent) {
+    if in_pane(page, event) {
+        return;
+    }
+    let path = event.composed_path();
+    let path = path
+        .iter()
+        .filter_map(|node| node.dyn_into::<Element>().ok())
+        .map(|element| {
+            let card = element
+                .matches("article")
+                .unwrap_or_default()
+                .then(|| card::number_of(&element.id()))
+                .flatten();
+            (card, element.matches(KEEPS_PICK).unwrap_or_default())
+        });
 
-        page.picked.set(None);
-    });
-    on_cleanup(move || listening.remove());
+    match layout::outside(path) {
+        Outside::Pick(number) => pick(page, number),
+        Outside::Keep => {}
+        // The click that ends a drag selected text, and puts nothing away.
+        Outside::Drop if capture::selecting() || page.picked.get_untracked().is_none() => {}
+        Outside::Drop => page.picked.set(None),
+    }
 }
 
 /// Read the selection in the file once it is made, to offer a comment on it.

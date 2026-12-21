@@ -1,7 +1,9 @@
 //! Theme resolution for syntax highlighting.
 //!
 //! Resolves a [`Theme`] from the user's configuration using [`two_face`]'s
-//! bundled theme assets (curated by the `bat` project).
+//! bundled theme assets (curated by the `bat` project), and GitHub's light and
+//! dark themes, which the documentation site uses (`github-light`,
+//! `github-dark`).
 //!
 //! [`Theme`]: syntect::highlighting::Theme
 
@@ -9,6 +11,8 @@ use syntect::highlighting::{Color as ThemeColor, Theme};
 use two_face::theme::{self, EmbeddedLazyThemeSet, EmbeddedThemeName};
 
 use crate::style::Color;
+
+mod github;
 
 /// Default theme for dark terminals and unrecognized theme names.
 const DEFAULT_DARK: EmbeddedThemeName = EmbeddedThemeName::GruvboxDark;
@@ -67,6 +71,9 @@ pub(crate) const fn terminal_color(color: ThemeColor) -> Option<Color> {
 
 /// Look up a theme by its display name in the embedded set.
 fn resolve_by_name(themes: &EmbeddedLazyThemeSet, name: &str) -> Theme {
+    if let Some(found) = github::theme(name) {
+        return found;
+    }
     // Try to find an exact match against the theme's canonical name.
     for &variant in all_theme_names() {
         if variant.as_name().eq_ignore_ascii_case(name) {
@@ -85,9 +92,15 @@ fn resolve_by_name(themes: &EmbeddedLazyThemeSet, name: &str) -> Theme {
 /// resolving.
 #[must_use]
 pub fn exists(name: &str) -> bool {
-    all_theme_names()
-        .iter()
-        .any(|variant| variant.as_name().eq_ignore_ascii_case(name))
+    names().any(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// The name of every theme [`resolve`] knows: GitHub's two, then the embedded
+/// ones.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    [github::LIGHT, github::DARK]
+        .into_iter()
+        .chain(all_theme_names().iter().map(|variant| variant.as_name()))
 }
 
 /// All embedded theme variants.

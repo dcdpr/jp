@@ -1,6 +1,6 @@
 # Highlight fenced code in the review UI
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-17
 - **Label**: domain=plugins
@@ -23,8 +23,8 @@ T-1r71cfg lists syntax highlighting among the site's rendering features that the
 review UI lacks, and asks whether both should share one renderer.
 Adding highlighting in `md-html` moves toward a shared Rust renderer.
 
-- [ ] `md-html` splits a code block's spans by token, with a class per token
+- [x] `md-html` splits a code block's spans by token, with a class per token
       kind, keeping byte ranges
-- [ ] The UI styles the token classes for light and dark
-- [ ] Selecting, highlighting, and seating still work inside highlighted code
+- [x] The UI styles the token classes for light and dark
+- [x] Selecting, highlighting, and seating still work inside highlighted code
       (browser tests in `tests/highlight.rs` and `tests/seat.rs`)

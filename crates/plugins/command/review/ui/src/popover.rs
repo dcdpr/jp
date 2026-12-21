@@ -58,6 +58,11 @@ pub const MARGIN: f64 = 8.0;
 /// The room kept between the actions and the lines a mouse selected.
 pub const POINTER_GAP: f64 = 6.0;
 
+/// How far under the actions their shadow falls (`shadow-md`: `0 4px 6px
+/// -1px`), which the room kept over a selection clears as well: actions over a
+/// selection would otherwise look as if they sat on its first line.
+pub const SHADOW: f64 = 9.0;
+
 /// The room kept under a selection, which clears the handle at its end and the
 /// area around the handle that takes touches.
 pub const HANDLE_GAP: f64 = 30.0;
@@ -117,7 +122,7 @@ pub fn place(anchor: Anchor, size: Size, visible: Rect) -> Point {
 /// fits when neither has.
 fn beside_pointer(selection: Rect, backward: bool, height: f64, min: f64, max: f64) -> f64 {
     let under = selection.bottom + POINTER_GAP;
-    let over = selection.top - POINTER_GAP - height;
+    let over = selection.top - POINTER_GAP - SHADOW - height;
     let (first, second) = if backward {
         (over, under)
     } else {
@@ -148,7 +153,7 @@ fn beside_selection(selection: Rect, height: f64, min: f64, max: f64) -> f64 {
 
     [ABOVE_GAP + MENU_CLEARANCE, ABOVE_GAP]
         .into_iter()
-        .map(|gap| selection.top - gap - height)
+        .map(|gap| selection.top - gap - SHADOW - height)
         .find(|top| *top >= min)
         .map_or(max, |top| top.min(max))
 }

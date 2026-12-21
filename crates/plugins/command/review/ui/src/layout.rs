@@ -9,9 +9,12 @@
 //! When the range's text changed since, its passage is where the assistant's
 //! latest reply says it made the change, or else the lines the diff puts in the
 //! text's place, highlighted apart ([`REPLACED`]).
+//! A passage is text the page draws ([`Shown`]): a comment whose range covers
+//! only source that renders to nothing, such as a code block's fence line, has
+//! none, and is listed with the comments on the whole file.
 //! Picking a card brings out its passage, and picking a passage its card; where
-//! several comments are on the same text, picking it again brings out the next
-//! ([`next`]).
+//! several comments are on the same text, picking it again brings out the next,
+//! and picking it after the last puts the comment away ([`next`]).
 //! Resolved comments are listed and highlighted only when asked for, and
 //! comments on the review's other files show on their own pages.
 //!
@@ -30,7 +33,7 @@
 
 use std::ops::RangeInclusive;
 
-use jp_review_api::{Approval, Comment, Heading, ReadUntil, ReplySite, Status};
+use jp_review_api::{AnchorRequest, Approval, Comment, Heading, ReadUntil, ReplySite, Status};
 
 use crate::{
     actions,
@@ -39,6 +42,11 @@ use crate::{
 
 /// Highlight drawn over the text of pending proposals.
 pub const PROPOSED: &str = "jp-proposed";
+
+/// The underline drawn under the text of a proposal waiting for the reviewer's
+/// answer, over whichever tint its text has: [`PROPOSED`]'s, or [`REPLACED`]'s
+/// when the text changed since.
+pub const UNANSWERED: &str = "jp-unanswered";
 
 /// The highlight drawn over the text of draft comments.
 pub const DRAFT: &str = "jp-draft";
@@ -68,9 +76,39 @@ pub const FOCUS: &str = "jp-focus";
 
 /// Every highlight the UI draws, a later one over an earlier one where two
 /// cover the same text.
-pub const HIGHLIGHTS: [&str; 9] = [
-    RESOLVED, APPROVED, REPLACED, OPEN, PROPOSED, DRAFT, CHANGED, PENDING, FOCUS,
+pub const HIGHLIGHTS: [&str; 10] = [
+    RESOLVED, APPROVED, REPLACED, OPEN, PROPOSED, DRAFT, UNANSWERED, CHANGED, PENDING, FOCUS,
 ];
+
+/// The file a page shows: its path, and the ranges of its source the page draws
+/// text for, once the file is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown<'a> {
+    pub path: &'a str,
+
+    /// The source ranges with text drawn ([`crate::mapping::drawn`]); `None`
+    /// while the file isn't drawn, when any range counts as drawn.
+    pub drawn: Option<&'a [[usize; 2]]>,
+}
+
+impl Shown<'_> {
+    /// Whether the page draws any text of the source `bytes`.
+    #[must_use]
+    pub fn draws(self, [start, end]: [usize; 2]) -> bool {
+        self.drawn.is_none_or(|drawn| {
+            drawn
+                .iter()
+                .any(|[from, until]| *from < end && start < *until)
+        })
+    }
+}
+
+/// A file whose text drawn isn't known.
+impl<'a> From<&'a str> for Shown<'a> {
+    fn from(path: &'a str) -> Self {
+        Self { path, drawn: None }
+    }
+}
 
 /// Whether `comment` shows on the page of `file`: it is on the review as a
 /// whole, or on `file`.
@@ -84,12 +122,13 @@ fn on_page(comment: &Comment, file: &str) -> bool {
 
 /// Return the byte range in `file` that `comment` targets in the displayed
 /// version, falling back to its [`replacement`] when the original text changed;
-/// returns `None` for comments on another file, without a range, or whose text
-/// was deleted.
+/// returns `None` for comments on another file, without a range, whose text was
+/// deleted, or whose range the page draws no text for.
 #[must_use]
-pub fn passage(comment: &Comment, file: &str) -> Option<[usize; 2]> {
+pub fn passage<'a>(comment: &Comment, file: impl Into<Shown<'a>>) -> Option<[usize; 2]> {
+    let file = file.into();
     let anchor = &comment.anchor;
-    if anchor.path.as_deref() != Some(file) || anchor.range.is_none() {
+    if anchor.path.as_deref() != Some(file.path) || anchor.range.is_none() {
         return None;
     }
 
@@ -98,26 +137,65 @@ pub fn passage(comment: &Comment, file: &str) -> Option<[usize; 2]> {
         .as_ref()
         .and_then(|projected| projected.bytes)
         .or_else(|| replacement(comment, file))
+        .filter(|bytes| file.draws(*bytes))
 }
 
 /// Return the byte range in `file` standing in place of an outdated `comment`'s
-/// text in the displayed version: prefers the change anchor from the latest
-/// reply ([`reply_change`]), falling back to the diff successor lines; returns
-/// `None` if the comment is not outdated or its text was deleted with no
-/// replacement.
+/// text in the displayed version: the change anchor from the latest reply
+/// ([`reply_change`]) when the page draws text of it, else the diff successor
+/// lines; returns `None` if the comment is not outdated or its text was deleted
+/// with no replacement.
 #[must_use]
-pub fn replacement(comment: &Comment, file: &str) -> Option<[usize; 2]> {
+pub fn replacement<'a>(comment: &Comment, file: impl Into<Shown<'a>>) -> Option<[usize; 2]> {
+    let file = file.into();
     let anchor = &comment.anchor;
     if !anchor.outdated {
         return None;
     }
 
-    reply_change(comment, file)
+    reply_change(comment, file.path)
         .map(|(bytes, _)| bytes)
+        .filter(|bytes| file.draws(*bytes))
         .or_else(|| {
             let replaced = anchor.replaced.as_ref()?;
             replaced.range.is_some().then_some(replaced.bytes)
         })
+}
+
+/// The two sides of the change to an outdated `comment`'s text, for a diff: the
+/// whole lines its version held, and the lines that replaced them in the
+/// version shown, nothing for text removed; `None` when the comment isn't
+/// outdated, or the server named no lines.
+///
+/// Both sides cover the same change, so lines the change rewrote next to the
+/// comment's text show on both.
+#[must_use]
+pub fn change(comment: &Comment) -> Option<(&str, &str)> {
+    let replaced = comment.anchor.replaced.as_ref()?;
+
+    Some((
+        replaced.was.as_deref()?,
+        replaced.text.as_deref().unwrap_or_default(),
+    ))
+}
+
+/// Where moving an outdated `comment` onto the lines that replaced its text
+/// puts it: those lines, in `version`, the version the comment is placed in;
+/// `None` when the comment isn't outdated, or its text was removed with nothing
+/// in its place.
+///
+/// The lines are the new side of the diff the comment's card shows.
+#[must_use]
+pub fn onto_change(comment: &Comment, version: u32) -> Option<AnchorRequest> {
+    let anchor = &comment.anchor;
+    let replaced = anchor.replaced.as_ref().filter(|_| anchor.outdated)?;
+
+    Some(AnchorRequest {
+        version: Some(version),
+        path: Some(anchor.path.clone()?),
+        range: Some(replaced.range.clone()?),
+        bytes: None,
+    })
 }
 
 /// Return the projected byte range and excerpt in `file` from the latest reply
@@ -156,9 +234,10 @@ fn closed(status: Status) -> bool {
 /// `comments`, in the order it lists them; those closed only when `resolved`
 /// says so.
 #[must_use]
-pub fn order(comments: &[Comment], file: &str, resolved: bool) -> Vec<usize> {
+pub fn order<'a>(comments: &[Comment], file: impl Into<Shown<'a>>, resolved: bool) -> Vec<usize> {
+    let file = file.into();
     let listed =
-        |comment: &Comment| on_page(comment, file) && (resolved || !closed(comment.status));
+        |comment: &Comment| on_page(comment, file.path) && (resolved || !closed(comment.status));
     let mut general = vec![];
     let mut ranged = vec![];
     for (index, comment) in comments.iter().enumerate().filter(|(_, c)| listed(c)) {
@@ -188,7 +267,12 @@ pub fn resolved(comments: &[Comment], file: &str) -> usize {
 /// The passage of each comment highlighted in `file`, with the comment's
 /// number; those closed only when `resolved` says so.
 #[must_use]
-pub fn passages(comments: &[Comment], file: &str, resolved: bool) -> Vec<(u32, [usize; 2])> {
+pub fn passages<'a>(
+    comments: &[Comment],
+    file: impl Into<Shown<'a>>,
+    resolved: bool,
+) -> Vec<(u32, [usize; 2])> {
+    let file = file.into();
     comments
         .iter()
         .filter(|comment| resolved || !closed(comment.status))
@@ -201,8 +285,9 @@ pub fn passages(comments: &[Comment], file: &str, resolved: bool) -> Vec<(u32, [
 /// is the inner one of two that nest, and the first of those as short.
 ///
 /// When `picked` is one of them, it is the comment after `picked` instead, from
-/// the shortest passage to the longest and around again, so clicking the same
-/// text again brings out each comment on it in turn.
+/// the shortest passage to the longest, so clicking the same text again brings
+/// out each comment on it in turn; `None` after the longest, which puts the
+/// comment picked away, and the next click starts from the shortest again.
 #[must_use]
 pub fn next(hits: &[(u32, [usize; 2])], picked: Option<u32>) -> Option<u32> {
     let mut order = hits.to_vec();
@@ -212,7 +297,7 @@ pub fn next(hits: &[(u32, [usize; 2])], picked: Option<u32>) -> Option<u32> {
     let after = order
         .iter()
         .position(|(number, _)| Some(*number) == picked)
-        .map_or(0, |index| (index + 1) % order.len());
+        .map_or(0, |index| index + 1);
 
     order.get(after).map(|(number, _)| *number)
 }
@@ -226,6 +311,39 @@ pub fn approved(approvals: &[Approval], file: &str) -> Vec<(u32, [usize; 2])> {
         .filter(|approval| approval.anchor.path.as_deref() == Some(file))
         .filter_map(|approval| Some((approval.number, approval.anchor.projected.as_ref()?.bytes?)))
         .collect()
+}
+
+/// What a click outside the file's text does with the comment picked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outside {
+    /// Pick the comment with this number: the click was on its card.
+    Pick(u32),
+
+    /// Leave the comment picked: the click was on something that does what it
+    /// does with a click, such as a field or a link.
+    Keep,
+
+    /// Put the comment picked away: the click was on nothing of the sort, such
+    /// as the margin beside the file.
+    Drop,
+}
+
+/// What a click outside the file's text does, `path` naming each element it
+/// went through, from the one clicked out to the page: the number of the
+/// comment whose card it is, and whether it does something with a click itself.
+///
+/// A click anywhere in a card picks its comment, the card's links included.
+#[must_use]
+pub fn outside(path: impl IntoIterator<Item = (Option<u32>, bool)>) -> Outside {
+    let mut kept = false;
+    for (card, keeps) in path {
+        if let Some(number) = card {
+            return Outside::Pick(number);
+        }
+        kept |= keeps;
+    }
+
+    if kept { Outside::Keep } else { Outside::Drop }
 }
 
 /// The approvals of passages of `file` that changed since they were approved:
@@ -311,13 +429,14 @@ impl Inline {
 /// What is about no passage (the review, a whole file, text that changed since,
 /// a pass) is written beside the file.
 #[must_use]
-pub fn inline(
+pub fn inline<'a>(
     draft: Option<&Kind>,
     picked: Option<u32>,
     comments: &[Comment],
-    file: &str,
+    file: impl Into<Shown<'a>>,
     [shown, placed]: [u32; 2],
 ) -> Option<Inline> {
+    let file = file.into();
     let passage_of = |number: u32| {
         let comment = comments
             .iter()
@@ -342,7 +461,7 @@ pub fn inline(
                     bytes,
                     ..
                 },
-        }) => (path == file && *version == shown).then_some(Inline::Composer(*bytes)),
+        }) => (path == file.path && *version == shown).then_some(Inline::Composer(*bytes)),
         Some(Kind::Edit { number, .. }) => passage_of(*number).map(Inline::Composer),
         Some(Kind::Reply { number } | Kind::Answer { number, .. }) => thread(*number, true),
         Some(Kind::Comment { .. } | Kind::Settle { .. } | Kind::Pass | Kind::Delegate { .. })
@@ -458,35 +577,42 @@ pub fn scroll_for([top, bottom]: [f64; 2], [from, until]: [f64; 2]) -> f64 {
 /// when `resolved` says so.
 ///
 /// A passage that took the place of changed text is highlighted as
-/// [`REPLACED`], whatever its comment's status.
+/// [`REPLACED`], whatever its comment's status; a proposal waiting for an
+/// answer is underlined as [`UNANSWERED`] besides, whatever its tint.
 #[must_use]
-pub fn highlights(
+pub fn highlights<'a>(
     comments: &[Comment],
-    file: &str,
+    file: impl Into<Shown<'a>>,
     resolved: bool,
 ) -> Vec<(&'static str, [usize; 2])> {
-    comments
-        .iter()
-        .filter_map(|comment| {
-            let bytes = passage(comment, file)?;
-            let name = match comment.status {
-                status if closed(status) && !resolved => return None,
-                _ if replacement(comment, file).is_some() => REPLACED,
-                Status::Proposed => PROPOSED,
-                Status::Draft => DRAFT,
-                Status::Open => OPEN,
-                Status::Resolved | Status::Dismissed => RESOLVED,
-            };
-            Some((name, bytes))
-        })
-        .collect()
+    let file = file.into();
+    let mut wanted = vec![];
+    for comment in comments {
+        let Some(bytes) = passage(comment, file) else {
+            continue;
+        };
+        let name = match comment.status {
+            status if closed(status) && !resolved => continue,
+            _ if replacement(comment, file).is_some() => REPLACED,
+            Status::Proposed => PROPOSED,
+            Status::Draft => DRAFT,
+            Status::Open => OPEN,
+            Status::Resolved | Status::Dismissed => RESOLVED,
+        };
+        wanted.push((name, bytes));
+        if comment.status == Status::Proposed {
+            wanted.push((UNANSWERED, bytes));
+        }
+    }
+
+    wanted
 }
 
 /// The proposals listed on the page of `file`, by number, in the order the
 /// comments are listed: what endorsing or dismissing them all acts on, so a
 /// proposal the reader hasn't been shown is left as it is.
 #[must_use]
-pub fn proposals(comments: &[Comment], file: &str) -> Vec<u32> {
+pub fn proposals<'a>(comments: &[Comment], file: impl Into<Shown<'a>>) -> Vec<u32> {
     order(comments, file, false)
         .into_iter()
         .map(|index| &comments[index])

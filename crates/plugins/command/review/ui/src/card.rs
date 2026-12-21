@@ -39,8 +39,18 @@ const OPENING_CHARS: usize = 200;
 /// The classes of every listed card.
 /// Scrolling a card into view keeps it clear of the heading that stays at the
 /// top of the comments.
-const CARD: &str =
-    "scroll-mt-14 cursor-pointer rounded-lg border border-l-4 border-line p-3 text-sm";
+const CARD: &str = "scroll-mt-14 rounded-lg border border-l-4 border-line p-3 text-sm";
+
+/// What a card does with its comment, while the review takes changes.
+#[derive(Clone)]
+pub(crate) struct Actor<A> {
+    /// Does an action with a comment.
+    pub act: A,
+
+    /// The number of the comment whose move is under way: the next selection in
+    /// the file is offered as where it goes.
+    pub moving: RwSignal<Option<u32>>,
+}
 
 /// The id of the card of the comment numbered `number`.
 ///
@@ -48,6 +58,13 @@ const CARD: &str =
 /// also holds: a heading's anchor has none.
 pub(crate) fn id(number: u32) -> String {
     format!("comment:{number}")
+}
+
+/// The number of the comment whose card has the id `id`; `None` for an id that
+/// is no card's.
+#[must_use]
+pub(crate) fn number_of(id: &str) -> Option<u32> {
+    id.strip_prefix("comment:")?.parse().ok()
 }
 
 /// The classes of the edge that says where a comment stands.
@@ -63,13 +80,17 @@ fn edge(status: Status) -> &'static str {
 
 /// The classes of the listed card of a comment that stands at `status`, brought
 /// out when `picked`.
+///
+/// Only a card folded to its opening shows the pointer: a click opens it.
+/// The card picked holds the whole thread, whose text is there to read and
+/// select.
 fn frame(status: Status, picked: bool) -> String {
     let edge = edge(status);
     if picked {
         return format!("{CARD} {edge} bg-accent/10 ring-2 ring-accent");
     }
 
-    format!("{CARD} {edge} bg-surface")
+    format!("{CARD} {edge} cursor-pointer bg-surface")
 }
 
 /// The classes of the mark saying where a comment stands.
@@ -103,33 +124,30 @@ fn verdict_mark(verdict: Verdict) -> &'static str {
 /// The card of `comment` among the comments listed beside the file, shown on
 /// the page `here`.
 ///
-/// The card is brought out while `picked` holds its comment's number, and a
-/// click on it tells `pick` that number.
+/// The card is brought out while `picked` holds its comment's number.
+/// A click on it picks the comment: the page reads which card was clicked from
+/// its id ([`number_of`]).
 /// It offers what can be done with the comment to `act`, when the review takes
 /// changes.
-pub(crate) fn card<A, P>(
+pub(crate) fn card<A>(
     nav: Nav,
     comment: Comment,
     here: &ReviewView,
-    act: Option<A>,
+    act: Option<Actor<A>>,
     picked: RwSignal<Option<u32>>,
-    pick: P,
-) -> impl RenderHtml + use<A, P>
+) -> impl RenderHtml + use<A>
 where
     A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
-    P: Fn(u32) + Send + Sync + 'static,
 {
     let number = actions::number(&comment);
     let status = comment.status;
 
+    let is_picked = move || number.is_some() && picked.get() == number;
+
     article()
-        .class(move || frame(status, number.is_some() && picked.get() == number))
+        .class(move || frame(status, is_picked()))
         .attr("id", number.map(id))
-        .on(ev::click, move |_| {
-            if let Some(number) = number {
-                pick(number);
-            }
-        })
+        .attr("aria-current", move || is_picked().then_some("true"))
         .child(contents(nav, comment, here, act, None, Some(picked)))
 }
 
@@ -143,7 +161,7 @@ pub(crate) fn thread<A, C, L>(
     nav: Nav,
     comment: Comment,
     here: &ReviewView,
-    act: Option<A>,
+    act: Option<Actor<A>>,
     close: C,
     links: Vec<(String, L)>,
 ) -> impl RenderHtml + use<A, C, L>
@@ -205,7 +223,7 @@ fn contents<A>(
     nav: Nav,
     comment: Comment,
     here: &ReviewView,
-    act: Option<A>,
+    act: Option<Actor<A>>,
     close: Option<AnyView>,
     picked: Option<RwSignal<Option<u32>>>,
 ) -> impl RenderHtml + use<A>
@@ -215,6 +233,7 @@ where
     let number = actions::number(&comment);
     let status = comment.status;
     let listed = close.is_none();
+    let onto_change = act.as_ref().map(|actor| actor.act.clone());
     let buttons = act.map(|act| buttons(&comment, act));
     let proposed = comment.proposal.as_ref().map(|proposal| {
         p().class("mb-1.5 text-xs text-muted")
@@ -236,10 +255,10 @@ where
 
     let here = here.clone();
     let shown = match picked {
-        None => whole(nav, &comment, &here, listed).into_any(),
+        None => whole(nav, &comment, &here, listed, onto_change).into_any(),
         Some(picked) => (move || {
             if picked.get() == number {
-                return whole(nav, &comment, &here, listed).into_any();
+                return whole(nav, &comment, &here, listed, onto_change.clone()).into_any();
             }
             folded(&comment).into_any()
         })
@@ -250,10 +269,21 @@ where
 }
 
 /// All of `comment`: whether its text changed, what it is on, its body, its
-/// replies, and when it was resolved; `listed` when it is a card beside the
-/// file rather than a thread under its passage.
-fn whole(nav: Nav, comment: &Comment, here: &ReviewView, listed: bool) -> impl RenderHtml + use<> {
-    let outdated = outdated(nav, comment, here);
+/// replies and moves, and when it was resolved; `listed` when it is a card
+/// beside the file rather than a thread under its passage.
+///
+/// `act`, while the review takes changes, does what the card offers.
+fn whole<A>(
+    nav: Nav,
+    comment: &Comment,
+    here: &ReviewView,
+    listed: bool,
+    act: Option<A>,
+) -> impl RenderHtml + use<A>
+where
+    A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
+{
+    let outdated = outdated(nav, comment, here, act);
     // A comment whose text changed shows that text in the diff of the change.
     let on = on(comment, listed && comment.anchor.replaced.is_none());
     let body = (!comment.body.is_empty())
@@ -262,15 +292,26 @@ fn whole(nav: Nav, comment: &Comment, here: &ReviewView, listed: bool) -> impl R
         p().class("mt-2 text-xs text-muted")
             .child(format!("Resolved {}.", text::time(at)))
     });
-    let replies = comment
-        .replies
-        .iter()
-        .map(|sent| {
-            let change = change_link(nav, here, comment, sent);
-            let reference = reference(nav, here, sent);
-            reply(sent.clone(), false, change, reference)
-        })
-        .collect::<Vec<_>>();
+    // Each move sits among the replies where the thread was when it moved.
+    let moved_after = |after: usize| {
+        comment
+            .moves
+            .iter()
+            .filter(move |found| found.after == after)
+            .map(|found| {
+                p().class("mt-2 text-xs text-muted")
+                    .child(text::moved(found))
+                    .into_any()
+            })
+    };
+    let mut replies = vec![];
+    for (index, sent) in comment.replies.iter().enumerate() {
+        replies.extend(moved_after(index));
+        let change = change_link(nav, here, comment, sent);
+        let reference = reference(nav, here, sent);
+        replies.push(reply(sent.clone(), false, change, reference).into_any());
+    }
+    replies.extend(moved_after(comment.replies.len()));
 
     (
         outdated,
@@ -305,25 +346,47 @@ fn folded(comment: &Comment) -> impl RenderHtml + use<> {
     )
 }
 
-/// A button for each thing that can be done with `comment`, which `act` does.
-fn buttons<A>(comment: &Comment, act: A) -> impl RenderHtml + use<A>
+/// A button for each thing that can be done with `comment`, which `actor` does.
+///
+/// While the comment's move is under way, its Move button is pressed, and says
+/// that pressing it again cancels the move.
+fn buttons<A>(comment: &Comment, actor: Actor<A>) -> impl RenderHtml + use<A>
 where
     A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
 {
+    let Actor { act, moving } = actor;
+    let number = actions::number(comment);
     let buttons = actions::actions(comment)
         .into_iter()
         .map(|action| {
             let (act, comment) = (act.clone(), comment.clone());
+            let pressed =
+                move || action == Action::Move && number.is_some() && moving.get() == number;
             button()
                 .attr("type", "button")
-                .class(widget::small_button_class(Tone::Plain))
+                .class(move || {
+                    widget::small_button_class(if pressed() {
+                        Tone::Primary
+                    } else {
+                        Tone::Plain
+                    })
+                })
+                .attr("aria-pressed", move || {
+                    (action == Action::Move).then(|| pressed().to_string())
+                })
                 .on(ev::click, move |event: MouseEvent| {
-                    // The card's own click picks the comment, which a press
-                    // on one of its buttons doesn't ask for.
+                    // A click on a card picks its comment, which a press on
+                    // one of its buttons doesn't ask for.
                     event.stop_propagation();
                     act(action, &comment);
                 })
-                .child(action.label())
+                .child(move || {
+                    if pressed() {
+                        "Cancel move"
+                    } else {
+                        action.label()
+                    }
+                })
         })
         .collect::<Vec<_>>();
 
@@ -333,7 +396,13 @@ where
 /// Render the outdated notice for `comment`, linking to the latest version in
 /// which its text resolved cleanly and showing the diff to the replacement text
 /// when available; returns `None` when the anchor is not outdated.
-fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
+///
+/// A comment that moves, with lines in its text's place, is offered moving onto
+/// those lines, which `act` does.
+fn outdated<A>(nav: Nav, comment: &Comment, here: &ReviewView, act: Option<A>) -> Option<AnyView>
+where
+    A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
+{
     if !comment.anchor.outdated {
         return None;
     }
@@ -359,38 +428,63 @@ fn outdated(nav: Nav, comment: &Comment, here: &ReviewView) -> Option<AnyView> {
         widget::LINK,
         format!("last seen in version {}", last.version),
     );
-    let replaced = comment.anchor.replaced.as_ref();
-    let when = replaced.map_or_else(|| "The text changed since".to_owned(), text::changed);
-    // Prefer the change range reported by the assistant's reply over the
-    // coarser diff successor lines.
-    let pointed = comment
+    let when = comment
         .anchor
-        .path
-        .as_deref()
-        .and_then(|file| layout::reply_change(comment, file))
-        .map(|(_, text)| text);
-    let change = replaced
-        .zip(comment.excerpt.as_deref())
-        .map(|(replaced, excerpt)| {
-            let became = pointed.or(replaced.text.as_deref()).unwrap_or_default();
-            pre()
-                .class(format!("{DIFF} max-h-48 overflow-y-auto"))
-                .attr("aria-label", "What the text became")
-                .child(
-                    text::suggestion(excerpt, became)
-                        .into_iter()
-                        .map(|(kind, line)| line_view(kind, line))
-                        .collect::<Vec<_>>(),
-                )
-        });
+        .replaced
+        .as_ref()
+        .map_or_else(|| "The text changed since".to_owned(), text::changed);
+    let change = layout::change(comment).map(|(was, became)| {
+        pre()
+            .class(format!("{DIFF} max-h-48 overflow-y-auto"))
+            .attr("aria-label", "What the text became")
+            .child(
+                text::suggestion(was, became)
+                    .into_iter()
+                    .map(|(kind, line)| line_view(kind, line))
+                    .collect::<Vec<_>>(),
+            )
+    });
+
+    let onto = act.and_then(|act| onto_change(comment, act));
 
     Some(
         (
             p().class("mb-1.5 text-xs text-muted")
-                .child((when, "; ", seen, ".")),
+                .child((when, "; ", seen, ".", onto)),
             change,
         )
             .into_any(),
+    )
+}
+
+/// The button moving `comment` onto the lines that replaced its text, which
+/// `act` does; `None` when the comment doesn't move, or nothing replaced its
+/// text.
+fn onto_change<A>(comment: &Comment, act: A) -> Option<impl RenderHtml + use<A>>
+where
+    A: Fn(Action, &Comment) + Clone + Send + Sync + 'static,
+{
+    let replaced = comment
+        .anchor
+        .replaced
+        .as_ref()
+        .is_some_and(|replaced| replaced.range.is_some());
+    if !replaced || !actions::actions(comment).contains(&Action::Move) {
+        return None;
+    }
+    let comment = comment.clone();
+
+    Some(
+        button()
+            .attr("type", "button")
+            .class(format!("{} ml-1", widget::LINK))
+            .on(ev::click, move |event: MouseEvent| {
+                // A click on a card picks its comment, which this press doesn't
+                // ask for.
+                event.stop_propagation();
+                act(Action::MoveOntoChange, &comment);
+            })
+            .child(Action::MoveOntoChange.label()),
     )
 }
 
@@ -537,3 +631,7 @@ fn suggestion(excerpt: &str, replacement: &str) -> impl RenderHtml {
 pub(crate) fn line_view(kind: Line, line: String) -> impl RenderHtml {
     div().class(kind.class()).child(line)
 }
+
+#[cfg(test)]
+#[path = "card_tests.rs"]
+mod tests;

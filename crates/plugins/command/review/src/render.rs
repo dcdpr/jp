@@ -4,8 +4,8 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use jp_review_api::{
     AnchorView, Change, Comment as CommentView, Counts, Delegation as DelegationView, Detail,
-    DiffView, Ended as EndedView, Pass as PassView, Placed, ReadUntil, Reply as ReplyView, Summary,
-    Version,
+    DiffView, Ended as EndedView, Move as MoveView, Pass as PassView, Placed, ReadUntil, Replaced,
+    Reply as ReplyView, Summary, Version,
 };
 
 use crate::{
@@ -241,9 +241,18 @@ pub(crate) fn comment(view: &CommentView, shown: u32) -> String {
     if !view.body.is_empty() {
         out.push_str(&format!("\n{}\n", view.body));
     }
-    for sent in &view.replies {
+    // Each move sits among the replies where the thread was when it moved.
+    let moved_after = |after: usize| {
+        view.moves
+            .iter()
+            .filter(move |found| found.after == after)
+            .map(moved)
+    };
+    for (index, sent) in view.replies.iter().enumerate() {
+        out.extend(moved_after(index));
         out.push_str(&reply(sent, "", shown));
     }
+    out.extend(moved_after(view.replies.len()));
     if let Some(draft) = &view.draft_reply {
         out.push_str(&reply(draft, "Draft reply from ", shown));
     }
@@ -268,8 +277,9 @@ pub(crate) fn excerpt(view: &CommentView) -> String {
 
 /// What a comment is on, as it reads in version `shown`.
 ///
-/// An outdated one names the version it was written in, and the first since
-/// then that no longer holds its text.
+/// An outdated one names the version it was written in, the first since then
+/// that no longer holds its text, and the lines of version `shown` that took
+/// the text's place, or that the text was removed.
 pub(crate) fn place(view: &AnchorView, shown: u32) -> String {
     let written = view.version;
     let since = view.resolved.as_ref().map_or_else(
@@ -289,7 +299,14 @@ pub(crate) fn place(view: &AnchorView, shown: u32) -> String {
             }),
         ) => format!("{path}:{range}"),
         (Some(path), Some(range), _) => {
-            format!("{path}:{range} in version {written}, outdated {since}")
+            let successor = match view.replaced.as_ref() {
+                Some(Replaced {
+                    range: Some(lines), ..
+                }) => format!(", replaced by {path}:{lines}"),
+                Some(Replaced { range: None, .. }) => ", its text removed".to_owned(),
+                None => String::new(),
+            };
+            format!("{path}:{range} in version {written}, outdated {since}{successor}")
         }
     }
 }
@@ -313,6 +330,18 @@ fn changed(excerpt: &str, replacement: &str) -> String {
     let added = replacement.lines().map(|line| format!("+{line}\n"));
 
     removed.chain(added).collect()
+}
+
+/// The line in a comment's thread saying who moved it, from where.
+pub(crate) fn moved(found: &MoveView) -> String {
+    format!(
+        "\nMoved here from {}:{} in version {} by {}, {}.\n",
+        found.path,
+        found.range,
+        found.version,
+        found.author,
+        time(found.created_at)
+    )
 }
 
 /// Render a reply under a comment with `lead` before the author name.
@@ -486,3 +515,7 @@ pub(crate) fn diff(view: &DiffView) -> String {
 
     out
 }
+
+#[cfg(test)]
+#[path = "render_tests.rs"]
+mod tests;

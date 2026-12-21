@@ -18,6 +18,7 @@ use crate::{
     anchor::{Anchor, Target},
     delegation::{Delegations, Proposal, Proposed},
     id::{CommentRef, ReviewId},
+    moves::Move,
     pass::Passes,
     progress::Progress,
 };
@@ -105,6 +106,10 @@ pub struct Comment {
 
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<Reply>,
+
+    /// Each time the reviewer moved the sent comment to other text, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<Move>,
 
     /// Pending reviewer reply to be sent in the next pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -271,6 +276,9 @@ pub enum Refusal {
 
     /// No approval carries this number.
     Approval(u32),
+
+    /// A comment moves from a range of a file to a range of a file.
+    MoveWithoutRange,
 }
 
 /// What about a comment stands in the way of a change.
@@ -371,6 +379,9 @@ impl Refusal {
                 "An approval is of a range of a file: lines, or a span within them.".to_owned()
             }
             Self::Approval(number) => format!("{id} has no approval {number}."),
+            Self::MoveWithoutRange => "Only a comment on a range of a file moves, and only to a \
+                                       range of a file."
+                .to_owned(),
         }
     }
 }
@@ -555,6 +566,7 @@ impl Review {
             content: new.content,
             pass,
             replies: vec![],
+            moves: vec![],
             draft_reply: None,
             resolved_at: None,
             proposal: None,

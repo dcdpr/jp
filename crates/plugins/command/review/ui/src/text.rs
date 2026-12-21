@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use jp_review_api::{
-    Counts, Delegation, Ended, Pass, Proposal, Replaced, RunKind, Running, Version,
+    Counts, Delegation, Ended, Move, Pass, Proposal, Replaced, Role, RunKind, Running, Version,
 };
 
 use crate::route::Showing;
@@ -325,6 +325,25 @@ pub fn pass(pass: &Pass) -> String {
         Some(Ended { outcome, .. }) => format!("Pass {} {outcome}", pass.number),
         None => format!("Pass {} running", pass.number),
     }
+}
+
+/// The line in a comment's thread saying where it was moved from: `Moved here
+/// from a.md:2 in version 1, 2026-11-17 10:04 UTC.`, naming the assistant when
+/// it moved the comment.
+#[must_use]
+pub fn moved(found: &Move) -> String {
+    let by = match found.role {
+        Role::Reviewer => "",
+        Role::Assistant => " by the assistant",
+    };
+
+    format!(
+        "Moved here{by} from {}:{} in version {}, {}.",
+        found.path,
+        found.range,
+        found.version,
+        time(found.created_at)
+    )
 }
 
 /// When something happened, to the minute: `2026-11-17 10:04 UTC`.

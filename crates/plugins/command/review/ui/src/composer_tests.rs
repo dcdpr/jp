@@ -35,6 +35,7 @@ fn comment(range: Option<&str>, suggestion: Option<&str>, draft_reply: Option<&s
         suggestion: suggestion.map(ToOwned::to_owned),
         question: false,
         replies: vec![],
+        moves: vec![],
         draft_reply: draft_reply.map(|body| Reply {
             role: Role::Reviewer,
             author: "Jane".to_owned(),

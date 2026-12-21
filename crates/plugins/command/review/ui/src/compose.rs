@@ -83,6 +83,9 @@ pub(crate) enum Mark {
 
     /// Take back the approval with this number.
     Unapprove(u32),
+
+    /// Move the comment with this number to the range.
+    MoveTo(u32, Target),
 }
 
 /// A range of a file being commented on: its path, the version it is in, and
@@ -100,6 +103,9 @@ pub(crate) struct Compose {
 
     /// The selection the reader is offered to comment on.
     pub pending: RwSignal<Option<Pending>>,
+
+    /// The number of the comment the next selection is offered to move.
+    pub moving: RwSignal<Option<u32>>,
 
     /// What the actions for the pending selection are placed beside.
     pub anchor: RwSignal<Option<Anchor>>,
@@ -139,6 +145,16 @@ pub(crate) struct Compose {
 /// in their place.
 /// As wide as what it holds, wherever in the file's column it is placed.
 const OFFER: &str = "absolute z-30 w-max max-w-[calc(100vw-1rem)]";
+
+/// The classes of what holds the actions offered for a selection on a narrow
+/// screen: docked at the bottom of the screen, centered, above the on-screen
+/// keyboard, where the menu a phone draws over a selection doesn't reach.
+/// The row is as wide as the screen and takes touches only on what it holds.
+/// The actions wrap onto a second line rather than run past the screen's edges:
+/// five touch-sized buttons are wider than a 402px phone.
+const DOCKED: &str = "pointer-events-none fixed inset-x-0 z-30 flex justify-center px-2 \
+                      bottom-[calc(var(--jp-keyboard,0px)+env(safe-area-inset-bottom)+0.75rem)] \
+                      *:pointer-events-auto *:max-w-full *:flex-wrap *:justify-center";
 
 /// The classes of the actions offered for a selection that can take a comment.
 const ACTIONS: &str =
@@ -195,6 +211,7 @@ impl Compose {
             id: StoredValue::new(id.to_owned()),
             draft,
             pending,
+            moving: RwSignal::new(None),
             anchor: RwSignal::new(None),
             marked: Memo::new(move |_| marked(draft)),
             problem: RwSignal::new(None),
@@ -358,6 +375,10 @@ fn save(compose: Compose) {
 /// question, suggest a change, approve, mark as read, or explain why the
 /// selection cannot be acted on.
 ///
+/// On a narrow screen the toolbar is docked at the bottom of the screen
+/// instead: a phone draws its own menu (Copy, Look Up) over or under a
+/// selection, wherever it has room, which a page can't turn off.
+///
 /// Clicking an approved passage offers removing the approval.
 /// The toolbar is hidden while an inline composer is open in the file (`site`),
 /// and closes when the selection clears or the user presses Escape.
@@ -386,6 +407,10 @@ where
             Pending::Approved(number) => approved(number, mark).into_any(),
         };
 
+        if !dom::wide() {
+            return Some(div().class(DOCKED).child(content).into_any());
+        }
+
         Some(
             div()
                 .node_ref(bar)
@@ -394,7 +419,8 @@ where
                     Some(spot) => format!("left:{:.0}px;top:{:.0}px", spot.x, spot.y),
                     None => "left:0;top:0;visibility:hidden".to_owned(),
                 })
-                .child(content),
+                .child(content)
+                .into_any(),
         )
     }
 }
@@ -455,11 +481,15 @@ where
 }
 
 /// Render toolbar buttons for `target`: comment, ask a question, suggest a
-/// change, or dispatch a [`Mark`] action via `mark`.
-fn actions<M>(compose: Compose, target: Target, mark: M) -> impl RenderHtml
+/// change, or dispatch a [`Mark`] action via `mark`; or, while a comment is
+/// being moved, move it to `target`.
+fn actions<M>(compose: Compose, target: Target, mark: M) -> AnyView
 where
     M: Fn(Mark) + Copy + Send + Sync + 'static,
 {
+    if let Some(number) = compose.moving.get() {
+        return moving(compose, number, target, mark).into_any();
+    }
     let (asked, suggested, passage, read_to) = (
         target.clone(),
         target.clone(),
@@ -494,6 +524,33 @@ where
             }),
             widget::small_action(Tone::Quiet, "Read to here", move || {
                 mark(Mark::ReadTo(read_to.clone()));
+            }),
+        ))
+        .into_any()
+}
+
+/// The toolbar offering to move comment `number` to `target`, which `mark`
+/// does, or to stop moving it.
+fn moving<M>(compose: Compose, number: u32, target: Target, mark: M) -> impl RenderHtml
+where
+    M: Fn(Mark) + Copy + Send + Sync + 'static,
+{
+    div()
+        .class(ACTIONS)
+        .attr("role", "toolbar")
+        .attr("aria-label", "The selection")
+        .on(ev::mousedown, |event| event.prevent_default())
+        .on(ev::pointerdown, move |_| {
+            compose.pressed.set_value(Some(dom::now()));
+        })
+        .child((
+            widget::small_action(Tone::Primary, format!("Move #{number} here"), move || {
+                mark(Mark::MoveTo(number, target.clone()));
+            }),
+            widget::small_action(Tone::Quiet, "Cancel", move || {
+                compose.moving.set(None);
+                compose.pending.set(None);
+                capture::clear();
             }),
         ))
 }

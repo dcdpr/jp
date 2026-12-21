@@ -12,6 +12,11 @@
 //! For browser clients, [`AnchorRequest`] accepts UTF-8 byte offsets (`bytes`)
 //! in addition to line/column ranges, and projected anchors include byte
 //! offsets alongside line/column ranges.
+//!
+//! [`progress`] holds the endpoints that record approvals and how far a file
+//! was read.
+
+pub(crate) mod progress;
 
 use axum::http::StatusCode;
 use camino::{Utf8Path, Utf8PathBuf};
@@ -21,8 +26,8 @@ use jp_plugin::message::OutputFormat;
 use jp_review_api::{
     AnchorRequest, AnswerRequest, DelegationRequest, DetailQuery, DetailReply, DiffQuery,
     EditRequest, ErrorBody, FileQuery, FileReply, Format, Heading, Listing, NewCommentRequest,
-    NewReview, PassRequest, ReadQuery, Recorded, ReplyRequest, Resolved, RunKind, Running,
-    SettleRequest, Settled, StopRequest, Unapproved, Unread, Unreadable, WithdrawQuery, Withdrawal,
+    NewReview, PassRequest, Recorded, ReplyRequest, Resolved, RunKind, Running, SettleRequest,
+    Settled, StopRequest, Unreadable, WithdrawQuery, Withdrawal,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -36,8 +41,7 @@ use crate::{
     model::{self, Content, Edit, Failure, NewComment, Refusal, Review, Role, Why},
     options::Options,
     pass::{PassRef, Unspanned},
-    progress::ReadUntil,
-    reading, snapshot,
+    snapshot,
     store::{Blobs, Store, now},
     submit::{self, Request, Run},
     text::{Range, Text},
@@ -132,6 +136,7 @@ impl ApiError {
             | Refusal::SuggestionWithoutRange
             | Refusal::QuestionWithSuggestion
             | Refusal::ApprovalWithoutRange
+            | Refusal::MoveWithoutRange
             | Refusal::NothingToChange
             | Refusal::Comment(_, Why::VerdictRequired | Why::VerdictRefused) => {
                 StatusCode::BAD_REQUEST
@@ -575,6 +580,34 @@ pub(crate) fn edit(
     })
 }
 
+/// `POST /api/reviews/{id}/comments/{n}/move`: move a comment on a range of a
+/// file to the range `request` names.
+pub(crate) fn move_comment(
+    ctx: &Context<'_>,
+    comment: CommentRef,
+    request: AnchorRequest,
+) -> Result<Reply, ApiError> {
+    let id = comment.review;
+    exists(&ctx.store, id)?;
+    let author = author::resolve(&ctx.root, ctx.config)?;
+    let at = now();
+
+    ctx.store.update(id, |review, blobs| {
+        review
+            .writable()
+            .map_err(|refusal| ApiError::refused(id, &refusal))?;
+        let to = anchor(id, review, blobs, request)?;
+        review
+            .move_comment(comment.number, to, (Role::Reviewer, author), at)
+            .map_err(|refusal| ApiError::refused(id, &refusal))
+    })?;
+
+    Ok(Reply {
+        status: StatusCode::OK,
+        json: comments::record(&ctx.store, comment)?,
+    })
+}
+
 /// `DELETE /api/reviews/{id}/comments/{n}`: withdraw a draft comment or the
 /// draft reply on a submitted comment, optionally constrained by `query.draft`.
 pub(crate) fn withdraw(
@@ -825,103 +858,6 @@ pub(crate) fn reopen(store: &Store, id: ReviewId) -> Result<Reply, ApiError> {
     store.update(id, |review, _| Ok::<_, ApiError>(review.reopen()))?;
 
     Reply::new(StatusCode::OK, &view::summary(id, &store.read(id)?))
-}
-
-/// `POST /api/reviews/{id}/approvals`: approve the range `request` names.
-pub(crate) fn approve(
-    ctx: &Context<'_>,
-    id: ReviewId,
-    request: AnchorRequest,
-) -> Result<Reply, ApiError> {
-    exists(&ctx.store, id)?;
-    let author = author::resolve(&ctx.root, ctx.config)?;
-    let at = now();
-
-    let number = ctx.store.update(id, |review, blobs| {
-        review
-            .writable()
-            .map_err(|refusal| ApiError::refused(id, &refusal))?;
-        let anchor = anchor(id, review, blobs, request)?;
-        review
-            .progress
-            .approve(anchor, author, at)
-            .map_err(|refusal| ApiError::refused(id, &refusal))
-    })?;
-    let (approval, _) = reading::approval(&ctx.store, id, number)?;
-
-    Reply::new(StatusCode::CREATED, &approval)
-}
-
-/// `DELETE /api/reviews/{id}/approvals/{n}`: take back an approval.
-pub(crate) fn unapprove(store: &Store, id: ReviewId, number: u32) -> Result<Reply, ApiError> {
-    exists(store, id)?;
-    store.update(id, |review, _| {
-        review
-            .writable()
-            .and_then(|()| review.progress.unapprove(number))
-            .map_err(|refusal| ApiError::refused(id, &refusal))
-    })?;
-
-    Reply::new(StatusCode::OK, &Unapproved {
-        review: id.to_string(),
-        approval: number,
-    })
-}
-
-/// `PUT /api/reviews/{id}/read`: record that the file `request` names was read
-/// through the last line of its range.
-pub(crate) fn read_until(
-    ctx: &Context<'_>,
-    id: ReviewId,
-    request: AnchorRequest,
-) -> Result<Reply, ApiError> {
-    exists(&ctx.store, id)?;
-    let author = author::resolve(&ctx.root, ctx.config)?;
-    let at = now();
-
-    let path = ctx.store.update(id, |review, blobs| {
-        review
-            .writable()
-            .map_err(|refusal| ApiError::refused(id, &refusal))?;
-        let anchor = anchor(id, review, blobs, request)?;
-        let Target::Range(path, range) = anchor.target else {
-            return Err(ApiError::invalid(
-                "Name the last line read, as a range in `path`.",
-            ));
-        };
-        review.progress.read(path.clone(), ReadUntil {
-            version: anchor.version,
-            line: range.last_line(),
-            author,
-            created_at: at,
-        });
-
-        Ok(path)
-    })?;
-    let (read, _) = reading::read(&ctx.store, id, &path)?;
-
-    Reply::new(StatusCode::OK, &read)
-}
-
-/// `DELETE /api/reviews/{id}/read`: forget how far the file `query.path` was
-/// read.
-pub(crate) fn unread(store: &Store, id: ReviewId, query: &ReadQuery) -> Result<Reply, ApiError> {
-    exists(store, id)?;
-    let (path, cleared) = store.update(id, |review, _| {
-        let path = tracked(id, review, &query.path)?.to_owned();
-        review
-            .writable()
-            .map_err(|refusal| ApiError::refused(id, &refusal))?;
-        let cleared = review.progress.unread(&path);
-
-        Ok::<_, ApiError>((path, cleared))
-    })?;
-
-    Reply::new(StatusCode::OK, &Unread {
-        review: id.to_string(),
-        path,
-        cleared,
-    })
 }
 
 /// What `request` anchors a comment to in `review`.

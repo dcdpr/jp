@@ -15,6 +15,12 @@
 //! Both pages carry the name of the workspace the server serves, in a
 //! `jp-workspace` meta tag, which the UI compares with the name each API answer
 //! carries.
+//!
+//! `/ui/theme.css` colors highlighted code as the configuration's
+//! `style.markdown` themes do ([`theme_css`]).
+
+use jp_md::theme;
+use serde_json::Value;
 
 include!(concat!(env!("OUT_DIR"), "/ui.rs"));
 
@@ -75,6 +81,36 @@ fn shell(workspace: &str, head: &str) -> String {
     SHELL
         .replace("{head}", head)
         .replace("{workspace}", &escape(workspace))
+}
+
+/// The stylesheet `/ui/theme.css` answers with: highlighted code colored as the
+/// themes `config`, a whole configuration, names ([`theme_names`]).
+pub(crate) fn theme_css(config: &Value) -> String {
+    let [light, dark] = theme_names(config);
+
+    md_html::highlight_css(&theme::resolve(Some(&light)), &theme::resolve(Some(&dark)))
+}
+
+/// The themes that color code on a light page and on a dark one, as
+/// `style.markdown` in `config` names them: `theme` for both when it names one,
+/// and otherwise `theme_light` and `theme_dark`, or JP's defaults for them.
+pub(crate) fn theme_names(config: &Value) -> [String; 2] {
+    let setting = |key: &str| {
+        config
+            .pointer(&format!("/style/markdown/{key}"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+    };
+    if let Some(both) = setting("theme").filter(|name| !name.eq_ignore_ascii_case("auto")) {
+        return [both.to_owned(), both.to_owned()];
+    }
+
+    [("theme_light", true), ("theme_dark", false)].map(|(key, light)| {
+        setting(key)
+            .unwrap_or(theme::default_name(light))
+            .to_owned()
+    })
 }
 
 /// The content type of the bundle's file `name`; `None` for a name that is no

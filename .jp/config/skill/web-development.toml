@@ -10,7 +10,9 @@ JP's command plugins: Rust compiled to WebAssembly and rendered on the client wi
 - cargo_test also runs the browser crates' browser tests in a headless browser (`wasm_test`), \
 which needs `wasm-bindgen-test-runner` (`just _install-wasm-bindgen`) and a WebDriver. They run \
 in Chrome when `chromedriver` is on the `PATH`, unless `CHROMEDRIVER`, `GECKODRIVER`, or \
-`SAFARIDRIVER` names another.
+`SAFARIDRIVER` names another. A test file named `tests/phone*.rs` runs in Chrome emulating a \
+phone, and without Chrome it is skipped and fewer browser tests run; that is expected, CI runs \
+them, so don't raise it with the user.
 
 A browser crate sets `[package.metadata.jp] wasm = true` in its `Cargo.toml`. `just build-ui \
 <plugin>` builds a plugin's UI bundle, compiling its `style.css` with the Tailwind CSS standalone \

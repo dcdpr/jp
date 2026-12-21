@@ -38,6 +38,7 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
         suggestion: None,
         question: false,
         replies: replies.iter().copied().map(reply).collect(),
+        moves: vec![],
         draft_reply: draft_reply.then(|| reply(Role::Reviewer)),
         resolved_at: None,
         proposal: None,
@@ -87,6 +88,48 @@ fn a_card_offers_what_its_comment_allows() {
         Action::Resolve
     ]);
     assert_eq!(actions(&resolved), [Action::Reopen]);
+}
+
+/// A comment on a range of a file moves while it is a draft or open, a
+/// delegate's once endorsed; one on the review or a whole file, a resolved one,
+/// and a proposal waiting for an answer don't.
+#[test]
+fn a_comment_on_a_range_moves_while_draft_or_open() {
+    let on_range = |status| Comment {
+        anchor: AnchorView {
+            path: Some("a.md".to_owned()),
+            range: Some("2".to_owned()),
+            ..comment(status, Role::Reviewer, &[], false).anchor
+        },
+        ..comment(status, Role::Reviewer, &[Role::Assistant], false)
+    };
+    let endorsed = Comment {
+        proposal: Some(Proposal {
+            delegation: 1,
+            profile: "rfd".to_owned(),
+            endorsed_at: Some("2026-11-17T10:00:00Z".parse().unwrap()),
+            dismissed_at: None,
+            shared: false,
+        }),
+        ..on_range(Status::Draft)
+    };
+
+    assert_eq!(actions(&on_range(Status::Draft)), [
+        Action::Edit,
+        Action::Withdraw,
+        Action::Move
+    ]);
+    assert_eq!(actions(&on_range(Status::Open)), [
+        Action::Reply,
+        Action::Resolve,
+        Action::Move
+    ]);
+    assert_eq!(actions(&on_range(Status::Resolved)), [Action::Reopen]);
+    assert_eq!(actions(&endorsed), [Action::Move]);
+    assert_eq!(actions(&on_range(Status::Proposed)), [
+        Action::Endorse,
+        Action::Dismiss
+    ]);
 }
 
 #[test]

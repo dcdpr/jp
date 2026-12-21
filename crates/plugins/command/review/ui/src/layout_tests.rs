@@ -1,4 +1,4 @@
-use jp_review_api::{AnchorView, Placed, Replaced, Reply, ReplySite, Role};
+use jp_review_api::{AnchorRequest, AnchorView, Placed, Replaced, Reply, ReplySite, Role};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -40,6 +40,7 @@ fn comment_with(
         suggestion: None,
         question: false,
         replies: vec![],
+        moves: vec![],
         draft_reply: None,
         resolved_at: None,
         proposal: None,
@@ -62,7 +63,10 @@ fn a_proposal_has_its_own_highlight() {
         label: "RFD review".to_owned(),
     };
 
-    assert_eq!(highlights(&comments, "a.md", false), [(PROPOSED, [0, 3])]);
+    assert_eq!(highlights(&comments, "a.md", false), [
+        (PROPOSED, [0, 3]),
+        (UNANSWERED, [0, 3])
+    ]);
     assert_eq!(site(&delegate, false, true), Site::Send);
     assert_eq!(site(&delegate, false, false), Site::Sheet);
 }
@@ -182,6 +186,7 @@ fn replaced(status: Status, bytes: Option<[usize; 2]>) -> Comment {
         range: bytes.map(|_| "4-5".to_owned()),
         bytes: bytes.unwrap_or([30, 30]),
         text: bytes.map(|_| "New.".to_owned()),
+        was: Some("Old.".to_owned()),
     });
 
     comment
@@ -214,6 +219,53 @@ fn a_comment_on_changed_text_sits_on_the_lines_that_replaced_it() {
         highlights(&comments, "a.md", true).last(),
         Some(&(REPLACED, [0, 5]))
     );
+}
+
+/// The card compares the lines the change replaced with the lines that replaced
+/// them, whatever the reply to the comment points at, which can cover less of
+/// the change, or more.
+#[test]
+fn the_change_to_a_comments_text_is_both_sides_of_one_change() {
+    let rewritten = pointing(replaced(Status::Open, Some([20, 28])), Some([22, 24]));
+    let removed = replaced(Status::Open, None);
+    let current = comment(Some("a.md"), Some("6"), Some([40, 45]));
+
+    assert_eq!(change(&rewritten), Some(("Old.", "New.")));
+    assert_eq!(change(&removed), Some(("Old.", "")));
+    assert_eq!(change(&current), None);
+}
+
+/// A proposal on text that changed since is tinted as changed text is, and
+/// still underlined as waiting for the reviewer's answer.
+#[test]
+fn a_proposal_on_changed_text_shows_both() {
+    let proposal = replaced(Status::Proposed, Some([20, 28]));
+
+    assert_eq!(highlights(&[proposal], "a.md", false), [
+        (REPLACED, [20, 28]),
+        (UNANSWERED, [20, 28])
+    ]);
+}
+
+/// Moving a comment onto the lines that replaced its text anchors it to those
+/// whole lines, in the version the comments are placed in.
+#[test]
+fn a_comment_on_changed_text_moves_onto_the_lines_that_replaced_it() {
+    let rewritten = replaced(Status::Open, Some([20, 28]));
+    let removed = replaced(Status::Open, None);
+    let current = comment(Some("a.md"), Some("6"), Some([40, 45]));
+
+    assert_eq!(
+        onto_change(&rewritten, 3),
+        Some(AnchorRequest {
+            version: Some(3),
+            path: Some("a.md".to_owned()),
+            range: Some("4-5".to_owned()),
+            bytes: None,
+        })
+    );
+    assert_eq!(onto_change(&removed, 3), None);
+    assert_eq!(onto_change(&current, 3), None);
 }
 
 /// `comment`, answered by a reply that points at `bytes` of `a.md`, or at text
@@ -266,6 +318,76 @@ fn a_comment_on_changed_text_sits_where_its_reply_points() {
     assert_eq!(passage(&stale, "a.md"), Some([20, 80]));
 }
 
+/// A file drawing text for bytes 20 to 40 and 60 to 80: a code block whose
+/// fence lines, bytes 14 to 20 and 80 to 84, draw nothing.
+const DRAWN: [[usize; 2]; 2] = [[20, 40], [60, 80]];
+
+fn drawn() -> Shown<'static> {
+    Shown {
+        path: "a.md",
+        drawn: Some(&DRAWN),
+    }
+}
+
+/// The pass changed only a fence line of the commented code block, and its
+/// reply points there: the comment sits on the lines the diff puts in the
+/// block's place, which the page draws, rather than on the fence line.
+#[test]
+fn a_reply_pointing_at_text_that_draws_nothing_gives_way_to_the_diff() {
+    let fence = pointing(replaced(Status::Open, Some([14, 84])), Some([14, 19]));
+    let words = pointing(replaced(Status::Open, Some([14, 84])), Some([22, 26]));
+
+    assert_eq!(passage(&fence, drawn()), Some([14, 84]));
+    assert_eq!(passage(&words, drawn()), Some([22, 26]));
+    // Until the file is drawn, the reply's range stands.
+    assert_eq!(passage(&fence, "a.md"), Some([14, 19]));
+}
+
+/// A comment whose range covers only text that draws nothing has no passage: it
+/// is listed with the comments on the whole file, and its thread and any reply
+/// to it are written beside the file, where its card shows all of it.
+#[test]
+fn a_comment_on_text_that_draws_nothing_is_kept_beside_the_file() {
+    let comments = [
+        numbered(1, comment(Some("a.md"), Some("2"), Some([22, 30]))),
+        numbered(2, comment(Some("a.md"), Some("1"), Some([14, 19]))),
+    ];
+    let reply = Kind::Reply { number: 2 };
+
+    assert_eq!(passage(&comments[1], drawn()), None);
+    assert_eq!(order(&comments, drawn(), false), [1, 0]);
+    assert_eq!(highlights(&comments, drawn(), false), [(OPEN, [22, 30])]);
+    assert_eq!(inline(None, Some(2), &comments, drawn(), [2, 2]), None);
+    assert_eq!(
+        inline(Some(&reply), Some(2), &comments, drawn(), [2, 2]),
+        None
+    );
+    assert_eq!(
+        site(&reply, false, true),
+        Site::Comments,
+        "the reply's composer"
+    );
+}
+
+/// A click on a card picks its comment wherever on the card it lands, a link in
+/// it included; a click on a control elsewhere leaves the comment picked; and a
+/// click on nothing puts it away.
+#[test]
+fn a_click_outside_the_file_picks_by_card_and_keeps_by_control() {
+    let (text, link, card, column, page) = (
+        (None, false),
+        (None, true),
+        (Some(8), true),
+        (None, false),
+        (None, false),
+    );
+
+    assert_eq!(outside([text, card, column, page]), Outside::Pick(8));
+    assert_eq!(outside([link, card, column, page]), Outside::Pick(8));
+    assert_eq!(outside([link, column, page]), Outside::Keep);
+    assert_eq!(outside([column, page]), Outside::Drop);
+}
+
 /// A change in the comment's own file is drawn in place, and one in another
 /// file, where the comment's page can't draw it, is named on the card.
 #[test]
@@ -302,15 +424,18 @@ fn a_point_in_two_passages_brings_out_the_shorter_one() {
     assert_eq!(next(&[(1, [0, 40]), (2, [10, 14])], Some(7)), Some(2));
 }
 
-/// Comments 2 and 3 are on the same word, inside the paragraph comment 1 is on.
+/// Comments 2 and 3 are on the same word, inside the paragraph comment 1 is on:
+/// each click on the word brings out the next of them, and the click after the
+/// last puts it away.
 #[test]
-fn a_point_picked_again_brings_out_each_comment_on_it_in_turn() {
+fn a_point_picked_again_brings_out_each_comment_on_it_then_none() {
     let hits = [(1, [0, 40]), (2, [10, 14]), (3, [10, 14])];
 
     assert_eq!(next(&hits, Some(2)), Some(3));
     assert_eq!(next(&hits, Some(3)), Some(1));
-    assert_eq!(next(&hits, Some(1)), Some(2));
-    assert_eq!(next(&[(4, [0, 4])], Some(4)), Some(4), "the only one stays");
+    assert_eq!(next(&hits, Some(1)), None);
+    assert_eq!(next(&hits, None), Some(2), "and around again");
+    assert_eq!(next(&[(4, [0, 4])], Some(4)), None, "the only one closes");
 }
 
 /// Comment 1 is on bytes 10 to 20 of `a.md`, comment 2 on the whole file, and

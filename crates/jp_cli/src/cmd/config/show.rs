@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, iter};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use jp_config::{AppConfig, PartialAppConfig, style::markdown::PartialMarkdownConfig};
-use jp_md::theme::all_theme_names;
+use jp_md::theme;
 use schematic::PartialConfig as _;
 
 use crate::{Ctx, cli::CommandArgs, cmd::Output};
@@ -108,8 +108,7 @@ fn list_themes(default_light: Option<&str>, default_dark: Option<&str>) -> Strin
         default.is_some_and(|default| default.eq_ignore_ascii_case(name))
     };
 
-    let themes = all_theme_names().iter().map(|theme| {
-        let name = theme.as_name();
+    let themes = theme::names().map(|name| {
         if is(default_light, name) {
             format!("{name} (default on a light terminal)")
         } else if is(default_dark, name) {

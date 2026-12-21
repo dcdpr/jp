@@ -2928,6 +2928,8 @@ lint-web-ci: (_rustup_target "wasm32-unknown-unknown") _install_ci_matchers
 # (or its `_REMOTE` form). Without one, this uses Chrome, which CI runs, when
 # `chromedriver` is on the `PATH`; otherwise the runner takes the first of
 # `geckodriver`, `safaridriver`, and `chromedriver` it finds on the `PATH`.
+# `.config/webdriver/run` runs a test file named `phone*.rs` in Chrome
+# emulating a phone, and skips it, saying so, without Chrome.
 [group('ci')]
 test-web-ci: (_rustup_target "wasm32-unknown-unknown") _install-wasm-bindgen
     #!/usr/bin/env sh
@@ -2942,7 +2944,7 @@ test-web-ci: (_rustup_target "wasm32-unknown-unknown") _install-wasm-bindgen
         CHROMEDRIVER=$(command -v chromedriver)
         export CHROMEDRIVER
     fi
-    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
+    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="sh {{justfile_directory()}}/.config/webdriver/run" \
         cargo test --locked --target wasm32-unknown-unknown --test '*' $packages
 
 # Build every browser UI bundle on CI.

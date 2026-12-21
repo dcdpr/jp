@@ -74,10 +74,23 @@
   --jp-mark-open: rgba(100, 108, 255, 0.18);
   --jp-mark-resolved: rgba(110, 110, 115, 0.18);
   --jp-mark-approved: rgba(24, 121, 78, 0.16);
-  --jp-mark-replaced: rgba(234, 140, 8, 0.2);
+  --jp-mark-replaced: rgba(249, 115, 22, 0.26);
   --jp-mark-changed: rgba(48, 170, 80, 0.28);
   --jp-mark-pending: rgba(175, 82, 222, 0.16);
   --jp-mark-focus: rgba(100, 108, 255, 0.22);
+
+  /* An alert's tint, and the color of code in it, by its kind, as the
+     documentation site colors them. */
+  --jp-alert-note: rgba(142, 150, 170, 0.14);
+  --jp-alert-note-ink: #3451b2;
+  --jp-alert-tip: rgba(100, 108, 255, 0.14);
+  --jp-alert-tip-ink: #3451b2;
+  --jp-alert-important: rgba(159, 122, 234, 0.14);
+  --jp-alert-important-ink: #6f42c1;
+  --jp-alert-warning: rgba(234, 179, 8, 0.14);
+  --jp-alert-warning-ink: #915930;
+  --jp-alert-caution: rgba(244, 63, 94, 0.14);
+  --jp-alert-caution-ink: #b8272c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -103,10 +116,21 @@
     --jp-mark-open: rgba(100, 108, 255, 0.3);
     --jp-mark-resolved: rgba(161, 161, 166, 0.2);
     --jp-mark-approved: rgba(61, 214, 140, 0.18);
-    --jp-mark-replaced: rgba(250, 160, 40, 0.22);
+    --jp-mark-replaced: rgba(251, 116, 30, 0.3);
     --jp-mark-changed: rgba(76, 200, 110, 0.28);
     --jp-mark-pending: rgba(191, 90, 242, 0.32);
     --jp-mark-focus: rgba(100, 108, 255, 0.55);
+
+    --jp-alert-note: rgba(101, 117, 133, 0.16);
+    --jp-alert-note-ink: #a8b1ff;
+    --jp-alert-tip: rgba(100, 108, 255, 0.16);
+    --jp-alert-tip-ink: #a8b1ff;
+    --jp-alert-important: rgba(159, 122, 234, 0.16);
+    --jp-alert-important-ink: #c8abfa;
+    --jp-alert-warning: rgba(234, 179, 8, 0.16);
+    --jp-alert-warning-ink: #f9b44e;
+    --jp-alert-caution: rgba(244, 63, 94, 0.16);
+    --jp-alert-caution-ink: #f66f81;
   }
 }
 
@@ -244,16 +268,54 @@
     }
 
     &:where(.markdown-alert) {
+      --jp-alert: var(--jp-alert-note);
+      --jp-alert-ink: var(--jp-alert-note-ink);
       padding: 16px 16px 8px;
       border-radius: 8px;
-      color: var(--jp-muted);
-      background: var(--jp-raised);
+      color: var(--jp-ink);
+      background: var(--jp-alert);
       font-size: 14px;
       line-height: 24px;
     }
 
+    &:where(.markdown-alert-tip) {
+      --jp-alert: var(--jp-alert-tip);
+      --jp-alert-ink: var(--jp-alert-tip-ink);
+    }
+
+    &:where(.markdown-alert-important) {
+      --jp-alert: var(--jp-alert-important);
+      --jp-alert-ink: var(--jp-alert-important-ink);
+    }
+
+    &:where(.markdown-alert-warning) {
+      --jp-alert: var(--jp-alert-warning);
+      --jp-alert-ink: var(--jp-alert-warning-ink);
+    }
+
+    &:where(.markdown-alert-caution) {
+      --jp-alert: var(--jp-alert-caution);
+      --jp-alert-ink: var(--jp-alert-caution-ink);
+    }
+
     &:where(.markdown-alert-title) {
-      margin: 0;
+      font-weight: 600;
+    }
+
+    /* The default title, `Tip` of `[!TIP]`, in capitals as the site sets
+       it; a title the file writes keeps its own case. */
+    &:where(.markdown-alert-title > [data-atom]) {
+      text-transform: uppercase;
+    }
+
+    &:where(.markdown-alert code) {
+      color: var(--jp-alert-ink);
+      background: var(--jp-alert);
+      font-size: 13px;
+    }
+
+    &:where(.markdown-alert a) {
+      color: inherit;
       font-weight: 600;
     }
   }
@@ -346,6 +408,33 @@
     margin: 0;
   }
 
+  :is(
+      .jp-text .markdown-alert > :where(p):not(:where(.jp-plain *)),
+      .jp-body .markdown-alert > :where(p)
+    ) {
+    margin: 8px 0;
+  }
+
+  :is(
+      .jp-text .markdown-alert > :where(.markdown-alert-title):not(:where(.jp-plain *)),
+      .jp-body .markdown-alert > :where(.markdown-alert-title)
+    ) {
+    margin: 0;
+  }
+
+  /* A code block a comment sits inside, in two parts around it. */
+  pre.jp-split-top {
+    margin-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  pre.jp-split {
+    margin-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
   :is(.jp-text pre :where(code):not(:where(.jp-plain *)), .jp-body pre :where(code)) {
     padding: 0;
     color: inherit;
@@ -399,10 +488,14 @@
 
 /* Highlights, drawn without changing the file's DOM. */
 
-/* A proposal is the reviewer's to keep: a fainter draft tint, underlined as
-   unread where the browser draws decorations in highlights. */
+/* A proposal is the reviewer's to keep: a fainter draft tint. */
 ::highlight(jp-proposed) {
   background-color: var(--jp-mark-proposed);
+}
+
+/* A proposal waiting for the reviewer's answer, underlined over whichever tint
+   its text has, where the browser draws decorations in highlights. */
+::highlight(jp-unanswered) {
   text-decoration: underline dashed var(--jp-draft);
 }
 
@@ -423,11 +516,9 @@
 }
 
 /* The lines that took the place of a comment's text, which is not the text the
-   comment was written on: tinted apart, and underlined where the browser draws
-   decorations in highlights. */
+   comment was written on: tinted apart. */
 ::highlight(jp-replaced) {
   background-color: var(--jp-mark-replaced);
-  text-decoration: underline dotted var(--jp-muted);
 }
 
 ::highlight(jp-changed) {

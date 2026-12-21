@@ -13,9 +13,14 @@ use crate::{
     util::{ToolResult, truncate},
 };
 
-/// What runs a browser crate's tests in a headless browser, as the cargo runner
-/// of [`WASM_TARGET`].
+/// What runs a browser crate's tests in a headless browser, which the cargo
+/// runner of [`WASM_TARGET`] calls.
 const WASM_RUNNER: &str = "wasm-bindgen-test-runner";
+
+/// The cargo runner of [`WASM_TARGET`], relative to the workspace root: a
+/// script that runs [`WASM_RUNNER`], in Chrome emulating a phone for a test
+/// file named `phone*.rs`.
+const RUNNER_SCRIPT: &str = ".config/webdriver/run";
 
 /// The variables through which [`WASM_RUNNER`] is told which browser to drive,
 /// and with which driver.
@@ -240,9 +245,13 @@ fn wasm_test<R: ProcessRunner>(
     if let Some(name) = testname {
         args.extend(["--", name]);
     }
+    let script = format!("sh {}", root.join(RUNNER_SCRIPT));
     let mut env = vec![
         ("RUSTFLAGS", rustflags),
-        ("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER", WASM_RUNNER),
+        (
+            "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER",
+            script.as_str(),
+        ),
     ];
     if let Some(path) = chromedriver {
         env.push(("CHROMEDRIVER", path));

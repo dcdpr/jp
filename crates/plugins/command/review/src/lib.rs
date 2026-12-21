@@ -14,16 +14,16 @@
 //! [`model::FORMAT`] stays at `1` while the plugin is in beta.
 //!
 //! Provides `jp review` and its subcommands, plus the `review_reply`,
-//! `review_comment`, `review_start`, `review_propose`, `review_show`, and
-//! `review_diff` tools.
+//! `review_apply`, `review_comment`, `review_move`, `review_start`,
+//! `review_propose`, `review_show`, and `review_diff` tools.
 //! A review tracks versions of its files; each comment is anchored to the
 //! review, a file, or a line/column range in a specific version, and projects
 //! forward across unchanged lines in later versions until edited lines mark it
 //! outdated.
 //!
 //! `jp review submit` sends pending comments and replies to the assistant in a
-//! pass and runs a delegated turn; the assistant responds via `review_reply`
-//! and `review_comment`.
+//! pass and runs a delegated turn; the assistant responds via `review_reply`,
+//! `review_apply`, `review_comment`, and `review_move`.
 //! `jp review delegate` runs a delegated review, in which a model proposes
 //! comments with `review_propose` that the reviewer endorses or dismisses
 //! (`delegation`, `delegate`).
@@ -60,6 +60,7 @@ mod delegate;
 mod delegation;
 mod id;
 mod model;
+mod moves;
 mod options;
 mod pass;
 mod paths;
@@ -290,6 +291,22 @@ enum Command {
 
         /// The new body, in Markdown.
         body: Option<String>,
+    },
+
+    /// Move a comment on a range of a file to another range.
+    ///
+    /// A draft is changed in place; a sent comment keeps where it was in its
+    /// thread, and the next pass that sends it tells the assistant.
+    /// A resolved comment has to be reopened first, and a delegated review's
+    /// comment doesn't move.
+    Move {
+        /// The comment: `R-1h4k2m9#2`.
+        comment: CommentRef,
+
+        /// Where the comment moves to, as `comment --at` takes it, with a
+        /// range.
+        #[arg(long, value_name = "PATH:RANGE")]
+        at: String,
     },
 
     /// Withdraw a draft comment, or the draft reply on a comment.
@@ -705,8 +722,7 @@ impl Setup {
 
 #[derive(Debug, Subcommand)]
 enum ToolsCommand {
-    /// Write `review_reply`, `review_comment`, and `review_start`, one file per
-    /// tool.
+    /// Write the definitions of the `review_*` tools, one file per tool.
     ///
     /// Existing files that match the shipped definitions are left untouched.
     /// Files with different contents are overwritten if they are tracked by git
@@ -919,6 +935,7 @@ fn execute(ctx: &Context<'_>, command: Command, browser: &dyn Browser) -> Result
             question,
             body,
         } => comments::edit(ctx, comment, at.as_deref(), replace, question, body),
+        Command::Move { comment, at } => comments::move_comment(ctx, comment, &at),
         Command::Withdraw { comment } => comments::withdraw(ctx, comment),
         Command::Endorse(answer) => answer.run(ctx, Answer::Endorse),
         Command::Dismiss { answer, share } => answer.run(ctx, Answer::Dismiss { share }),

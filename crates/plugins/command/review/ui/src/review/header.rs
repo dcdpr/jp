@@ -16,7 +16,7 @@ use tachys::{
     prelude::*,
 };
 
-use super::{Page, write};
+use super::{Page, panel, with_shown, write};
 use crate::{
     compose,
     dom::link,
@@ -45,9 +45,11 @@ pub(super) fn top(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
         move || showing(page),
         move || running(page),
         move || comments(page),
-        // What the composer under the buttons is placed in.
+        // What the composer under the buttons is placed in. It gives way last,
+        // when nothing else in the bar can: the send button's label truncates
+        // rather than push the bar past the screen.
         div()
-            .class("relative flex shrink-0 items-center gap-2")
+            .class("relative flex min-w-0 items-center gap-2 max-sm:gap-1")
             .child((
                 write::controls(page),
                 compose::at(page.compose(), site, Site::Send),
@@ -215,7 +217,9 @@ fn comments(page: Page) -> Option<impl RenderHtml> {
     let file = page.shown.get()?;
     let count = page.review.with(|review| {
         review.as_ref().map_or(0, |review| {
-            layout::order(&review.comments, &file, resolved).len()
+            with_shown(page, &file, |file| {
+                layout::order(&review.comments, file, resolved).len()
+            })
         })
     });
     let open = page.panel.get();
@@ -233,7 +237,13 @@ fn comments(page: Page) -> Option<impl RenderHtml> {
             ))
             .attr("aria-label", text::comments(count))
             .attr("aria-expanded", if open { "true" } else { "false" })
-            .on(ev::click, move |_| page.panel.update(|open| *open = !*open))
+            .on(ev::click, move |_| {
+                if open {
+                    panel::shut(page);
+                } else {
+                    page.panel.set(true);
+                }
+            })
             .child((span().inner_html(BUBBLE), span().child(count.to_string()))),
     )
 }

@@ -20,6 +20,7 @@ use crate::{
     delegation::{Delegation, Proposal},
     id::{CommentRef, ReviewId},
     model::{Comment, Reply, Review, Role, Status, Version},
+    moves::Move,
     pass::{Ended, Pass},
     progress::{Approval, ReadUntil},
     text::{self, LineMap, Range, Successor, Text, hunks},
@@ -173,6 +174,7 @@ pub(crate) fn comment(
             .iter()
             .map(|sent| reply(review, sent, shown, texts))
             .collect(),
+        moves: found.moves.iter().filter_map(move_view).collect(),
         draft_reply: found
             .draft_reply
             .as_ref()
@@ -184,6 +186,23 @@ pub(crate) fn comment(
             .map(|proposal| proposal_view(review, proposal)),
         reply_to: found.reply_to,
     }
+}
+
+/// `found`, a move of a comment between ranges of files, as the API shows it.
+pub(crate) fn move_view(found: &Move) -> Option<wire::Move> {
+    let Target::Range(path, range) = &found.from.target else {
+        return None;
+    };
+
+    Some(wire::Move {
+        path: path.clone(),
+        range: range.to_string(),
+        version: found.from.version,
+        role: found.role,
+        author: found.author.clone(),
+        created_at: found.created_at,
+        after: found.after,
+    })
 }
 
 /// Where a proposal came from, as the API names its profile.
@@ -249,7 +268,9 @@ fn replaced(
         .map(|version| version.number)
         .find(|number| *number > stood)?;
 
-    let (range, bytes, text) = match LineMap::new(&old, &new).successor(*range) {
+    let map = LineMap::new(&old, &new);
+    let was = old.excerpt(map.predecessor(*range)).map(ToOwned::to_owned);
+    let (range, bytes, text) = match map.successor(*range) {
         Successor::Lines(lines) => {
             let bytes = new.bytes(lines)?;
             let text = new.excerpt(lines).map(ToOwned::to_owned);
@@ -267,6 +288,7 @@ fn replaced(
         range,
         bytes,
         text,
+        was,
     })
 }
 

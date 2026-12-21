@@ -90,8 +90,14 @@ pub struct MarkdownConfig {
     /// when terminal colors cannot be detected).
     ///
     /// Set to any `bat` / `syntect` theme name (such as `"Monokai Extended"`,
-    /// `"OneHalfDark"`, or `"base16"`) to use that theme regardless of the
-    /// terminal's color scheme.
+    /// `"OneHalfDark"`, or `"base16"`), or to `"github-light"` or
+    /// `"github-dark"`, the documentation site's themes, to use that theme
+    /// regardless of the terminal's color scheme.
+    ///
+    /// The review page (`jp review serve`) colors code with these settings too:
+    /// `theme_light` on a light page and `theme_dark` on a dark one, or `theme`
+    /// on both when it names one.
+    ///
     /// Run `jp config show --themes` to list available themes.
     #[setting(default = "auto")]
     pub theme: Option<String>,
