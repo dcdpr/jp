@@ -17,7 +17,6 @@ use futures::{
     stream::{self, SelectAll},
 };
 use indexmap::IndexMap;
-use jp_attachment::Attachment;
 use jp_config::{
     AppConfig, PartialConfig, ToPartial as _,
     assistant::{request::MaxResponseBytes, tool_choice::ToolChoice},
@@ -214,7 +213,6 @@ pub(super) async fn run_turn_loop(
     root: &Utf8Path,
     invocation: InvocationContext,
     interactive: bool,
-    attachments: &[Attachment],
     lock: &ConversationLock,
     tool_choice: ToolChoice,
     tools: &[ToolDefinition],
@@ -235,7 +233,6 @@ pub(super) async fn run_turn_loop(
         root,
         invocation,
         interactive,
-        attachments,
         lock,
         tool_choice,
         tools,
@@ -268,7 +265,6 @@ async fn drive_turn(
     root: &Utf8Path,
     invocation: InvocationContext,
     interactive: bool,
-    attachments: &[Attachment],
     lock: &ConversationLock,
     mut tool_choice: ToolChoice,
     tools: &[ToolDefinition],
@@ -325,7 +321,6 @@ async fn drive_turn(
         tools.to_vec(),
         model.clone(),
         provider.clone(),
-        attachments.to_vec(),
         background_notice_sink("inquiry"),
     )?;
 
@@ -415,7 +410,7 @@ async fn drive_turn(
                 // Rebuild thread from workspace events to ensure latest context.
                 let events_stream = lock.events().clone();
 
-                let thread = build_thread(events_stream, attachments.to_vec(), &cfg.assistant)?;
+                let thread = build_thread(events_stream, &cfg.assistant)?;
 
                 let query = ChatQuery {
                     thread,
@@ -448,6 +443,7 @@ async fn drive_turn(
                 let mut raw_stream = if let Some(stream) = continuation.take() {
                     stream
                 } else {
+                    stream_retry.start_attempt();
                     let started = match provider
                         .start_query(&model, query, QueryContext {
                             root: root.to_path_buf(),
@@ -720,7 +716,6 @@ async fn drive_turn(
                                             tools.to_vec(),
                                             model.clone(),
                                             provider.clone(),
-                                            attachments.to_vec(),
                                             background_notice_sink("inquiry"),
                                         )?;
 
@@ -1254,7 +1249,6 @@ fn build_inquiry_backend(
     tools: Vec<ToolDefinition>,
     model: ModelDetails,
     provider: Arc<dyn DynProvider>,
-    attachments: Vec<Attachment>,
     notices: NoticeSink,
 ) -> Result<Arc<LlmInquiryBackend>, Error> {
     // Every field here is already resolved against the top-level assistant by
@@ -1302,8 +1296,7 @@ fn build_inquiry_backend(
     let overrides = build_inquiry_overrides(cfg, &default_config, &mut models)?;
 
     Ok(Arc::new(
-        LlmInquiryBackend::new(default_config, overrides, attachments, tools, notices)
-            .with_fallback(fallback),
+        LlmInquiryBackend::new(default_config, overrides, tools, notices).with_fallback(fallback),
     ))
 }
 

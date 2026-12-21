@@ -115,7 +115,7 @@ expression: turn
   {
     "assistant": [
       {
-        "text": "Wait — I need to also include the `store` call in that same response, but the results have already come back. Let me iss"
+        "text": "The `lookup` call returned, but I only got the first result back — the `store` call didn't go out in that block. Let me "
       }
     ]
   },

@@ -34,7 +34,6 @@ fn query(delta: PartialAppConfig) -> ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],

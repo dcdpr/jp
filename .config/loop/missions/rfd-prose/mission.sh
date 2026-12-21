@@ -14,8 +14,7 @@
 MODEL=google/gemini-4-argon
 JP_CFG=(
     --cfg=personas/prose
-    --cfg=skill/git-stage
-    --cfg=skill/git-commit-writing
+    --cfg=skill/git-commit
 )
 ROTATE_ON_TARGET=1
 # One conversation per RFD, retries included. A single prose turn runs to 40-80

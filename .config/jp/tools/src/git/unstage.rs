@@ -26,7 +26,9 @@ fn git_unstage_impl<R: ProcessRunner>(
     let mut results = vec![];
 
     for path in paths {
-        let output = runner.run_with_env("git", &["restore", "--staged", "--", path], root, env)?;
+        // A path is a file name, never a pattern that could match others.
+        let args = ["--literal-pathspecs", "restore", "--staged", "--", path];
+        let output = runner.run_with_env("git", &args, root, env)?;
 
         results.push(output);
     }

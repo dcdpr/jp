@@ -5,10 +5,10 @@ A URI-based attachment trait.
 ## Usage
 
 ```rust
-use jp_attachment::{Attachment, Handler};
+use jp_attachment::{Handler, Resource};
 use std::error::Error;
 
-pub struct MyAttachmentHandler(Vec<Attachment>);
+pub struct MyAttachmentHandler(Vec<Resource>);
 
 impl Handler for MyAttachmentHandler {
     fn scheme(&self) -> &'static str {
@@ -21,21 +21,21 @@ impl Handler for MyAttachmentHandler {
     }
 
     fn add(&mut self, uri: &Url) -> Result<(), Box<dyn Error>> {
-        let attachment = url_to_attachment(uri);
-        self.0.push(attachment);
+        let resource = url_to_resource(uri);
+        self.0.push(resource);
     }
 
     fn remove(&mut self, uri: &Url) -> Result<(), Box<dyn Error>> {
-        let attachment = url_to_attachment(uri);
-        self.0.remove(&attachment);
+        let resource = url_to_resource(uri);
+        self.0.remove(&resource);
     }
 
-    fn get(&self, cwd: &Path) -> Result<Vec<Attachment>, Box<dyn Error>> {
+    fn get(&self, cwd: &Path) -> Result<Vec<Resource>, Box<dyn Error>> {
         self.0.clone()
     }
 }
 
-fn url_to_attachment(_: &Url) -> Attachment {
+fn url_to_resource(_: &Url) -> Resource {
     todo!()
 }
 ```

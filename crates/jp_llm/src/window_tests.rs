@@ -1,4 +1,5 @@
 use jp_config::{PartialAppConfig, assistant::request::CachePolicy};
+use jp_content::Resource;
 use jp_conversation::{Compaction, ConversationStream, SummaryPolicy, event::ChatResponse};
 use jp_tool::ToolDocs;
 
@@ -17,13 +18,13 @@ fn tool(name: &str, summary: Option<&str>) -> ToolDefinition {
 
 #[test]
 fn overhead_empty_inputs() {
-    assert_eq!(estimate_overhead_chars(None, &[], &[], &[]), 0);
+    assert_eq!(estimate_overhead_chars(None, &[], &[]), 0);
 }
 
 #[test]
 fn overhead_system_prompt() {
     let prompt = "You are a helpful assistant.";
-    let result = estimate_overhead_chars(Some(prompt), &[], &[], &[]);
+    let result = estimate_overhead_chars(Some(prompt), &[], &[]);
     assert_eq!(result, prompt.len());
 }
 
@@ -35,28 +36,40 @@ fn overhead_sections() {
         .with_content("Do the thing.");
     let rendered_len = section.render().len();
 
-    let result = estimate_overhead_chars(None, &[section], &[], &[]);
+    let result = estimate_overhead_chars(None, &[section], &[]);
     assert_eq!(result, rendered_len);
 }
 
+/// A text resource counts toward the request it is attached to, so it is
+/// measured, and dropped, with that event.
 #[test]
-fn overhead_text_attachments() {
-    let attachment = Attachment::text("file.rs", "fn main() {}");
-    let result = estimate_overhead_chars(None, &[], &[attachment], &[]);
-    assert_eq!(result, "fn main() {}".len());
+fn a_request_counts_its_text_resources() {
+    let mut request = ChatRequest::from("Review this file.");
+    request.resources = vec![Resource::text("file:///file.rs", "fn main() {}")];
+    let events = ConversationStream::new_test().with_turn(request);
+
+    assert_eq!(
+        estimate_chars(&events),
+        "Review this file.".len() + "fn main() {}".len()
+    );
 }
 
 #[test]
-fn overhead_binary_attachments_ignored() {
-    let attachment = Attachment::binary("img.png", vec![0u8; 1000], "image/png");
-    let result = estimate_overhead_chars(None, &[], &[attachment], &[]);
-    assert_eq!(result, 0);
+fn a_request_does_not_count_its_binary_resources() {
+    let mut request = ChatRequest::from("Describe this image.");
+    request.resources = vec![Resource::blob(
+        "file:///img.png",
+        vec![0_u8; 1000],
+        "image/png",
+    )];
+    let events = ConversationStream::new_test().with_turn(request);
+
+    assert_eq!(estimate_chars(&events), "Describe this image.".len());
 }
 
 #[test]
 fn overhead_tool_definitions() {
-    let result =
-        estimate_overhead_chars(None, &[], &[], &[tool("grep_files", Some("Search files."))]);
+    let result = estimate_overhead_chars(None, &[], &[tool("grep_files", Some("Search files."))]);
     // name + description + serialized schema
     assert!(result > "grep_files".len() + "Search files.".len());
 }
@@ -65,20 +78,17 @@ fn overhead_tool_definitions() {
 fn overhead_combines_all_sources() {
     let prompt = "Be helpful.";
     let section = SectionConfig::default().with_content("Rule 1.");
-    let attachment = Attachment::text("f.txt", "hello world");
     let tool = tool("t", None);
 
     let combined = estimate_overhead_chars(
         Some(prompt),
         std::slice::from_ref(&section),
-        std::slice::from_ref(&attachment),
         std::slice::from_ref(&tool),
     );
 
-    let sum = estimate_overhead_chars(Some(prompt), &[], &[], &[])
-        + estimate_overhead_chars(None, std::slice::from_ref(&section), &[], &[])
-        + estimate_overhead_chars(None, &[], std::slice::from_ref(&attachment), &[])
-        + estimate_overhead_chars(None, &[], &[], std::slice::from_ref(&tool));
+    let sum = estimate_overhead_chars(Some(prompt), &[], &[])
+        + estimate_overhead_chars(None, std::slice::from_ref(&section), &[])
+        + estimate_overhead_chars(None, &[], std::slice::from_ref(&tool));
 
     assert_eq!(combined, sum);
 }

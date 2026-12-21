@@ -48,6 +48,7 @@ fn projects_a_chat_request_as_a_user_message() {
         ChatRequest {
             content: "What does this do?".to_owned(),
             schema: None,
+            resources: vec![],
             author: Some("Bart".to_owned()),
         }
         .into(),

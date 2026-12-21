@@ -108,7 +108,7 @@ impl PreparedRequest {
                 .beta_headers
                 .clone(),
         );
-        let (mut request, _, _) = create_request(model, query, true, &beta)?;
+        let (mut request, ..) = create_request(model, query, true, &beta)?;
         // Claude Code does not support `tool_choice`, so enforce forced tool
         // calls via the system prompt (the same fallback used when thinking is
         // active).
@@ -160,10 +160,10 @@ impl PreparedRequest {
     /// Code originally sent, so subsequent turns reuse the prompt cache.
     ///
     /// Each run of user messages ending in text represents a prompt.
-    /// When a run also contains non-text blocks (attachments on the first turn
-    /// or tool results before a new turn), Claude Code resumed a transcript
-    /// ending in a user message and inserted a synthetic `"No response
-    /// requested."` assistant reply before the prompt
+    /// When a run also contains non-text blocks (the resources attached to the
+    /// prompt's chat request, or tool results before a new turn), Claude Code
+    /// resumed a transcript ending in a user message and inserted a synthetic
+    /// `"No response requested."` assistant reply before the prompt
     /// (anthropics/claude-code#109781).
     /// This emits the same sequence: non-text blocks, the synthetic reply, then
     /// the prompt text as its own user message.
@@ -403,11 +403,11 @@ pub(super) fn tool_name(name: &str) -> String {
 /// message reading `"No response requested."` after it on load
 /// (anthropics/claude-code#109781).
 ///
-/// Tool results and document attachments stay in `messages`, so a transcript
-/// ending in either still gets that inserted message.
-/// Tool results have no `session/prompt` representation, and attachments stay
-/// in the transcript as native `document` blocks with their title and context
-/// in the cached prefix.
+/// Tool results and attached resource documents stay in `messages`, so a
+/// transcript ending in either still gets that inserted message.
+/// Tool results have no `session/prompt` representation, and the resources
+/// attached to a chat request stay in the transcript as native `document`
+/// blocks with their title and context, ahead of that request's text.
 ///
 /// Returns an empty list when no trailing user text block is present.
 fn split_trailing_text(messages: &mut Vec<Message>) -> Vec<String> {

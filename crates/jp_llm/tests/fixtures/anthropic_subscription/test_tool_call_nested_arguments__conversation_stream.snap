@@ -269,7 +269,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01XuSTRQsC9VpLN5VQfitzvb",
+      "id": "toolu_01KEqyBePTZDAGbqAJuH4Hjz",
       "name": "read_files",
       "arguments": {
         "ops": [
@@ -285,14 +285,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01XuSTRQsC9VpLN5VQfitzvb",
+      "id": "toolu_01KEqyBePTZDAGbqAJuH4Hjz",
       "content": "YS50eHQ6IGFscGhhCmIudHh0OiBiZXRh",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Here's what each file contains:\n\n- **a.txt** contains the word `alpha`.\n- **b.txt** contains the word `beta`."
+      "message": "Here's what each file contains:\n\n- **a.txt** contains the single word `alpha`.\n- **b.txt** contains the single word `beta`."
     }
   ]
 }

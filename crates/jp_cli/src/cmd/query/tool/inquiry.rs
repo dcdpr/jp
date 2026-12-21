@@ -18,7 +18,6 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 use indexmap::IndexMap;
-use jp_attachment::Attachment;
 use jp_config::{
     PartialAppConfig,
     assistant::{PartialAssistantConfig, sections::SectionConfig, tool_choice::ToolChoice},
@@ -356,8 +355,9 @@ pub struct InquiryConfig {
 ///
 /// Holds a default [`InquiryConfig`] (from the global inquiry config merged
 /// with the parent assistant config) and optional per-question overrides.
-/// The parent turn's tool definitions and attachments are shared across all
-/// inquiries.
+/// The parent turn's tool definitions are shared across all inquiries.
+/// An inquiry reads the conversation it is given, so it sees the resources
+/// attached to that conversation's requests.
 pub struct LlmInquiryBackend {
     default_config: InquiryConfig,
 
@@ -365,9 +365,6 @@ pub struct LlmInquiryBackend {
     /// Built at turn start from `QuestionTarget::Assistant(config)` entries in
     /// the active tool configs.
     overrides: IndexMap<(String, String), InquiryConfig>,
-
-    /// Attachments from the parent turn (shared across all inquiries).
-    attachments: Vec<Attachment>,
 
     /// Tool definitions from the parent turn.
     ///
@@ -390,14 +387,12 @@ impl LlmInquiryBackend {
     pub fn new(
         default_config: InquiryConfig,
         overrides: IndexMap<(String, String), InquiryConfig>,
-        attachments: Vec<Attachment>,
         tools: Vec<ToolDefinition>,
         notices: NoticeSink,
     ) -> Self {
         Self {
             default_config,
             overrides,
-            attachments,
             tools,
             notices,
             fallback: None,
@@ -564,7 +559,6 @@ impl LlmInquiryBackend {
         let overhead = window::estimate_overhead_chars(
             config.system_prompt.as_deref(),
             &config.sections,
-            &self.attachments,
             &self.tools,
         );
         window::truncate_to_fit(events, context_window, overhead);
@@ -617,13 +611,13 @@ impl LlmInquiryBackend {
         events.start_turn(ChatRequest {
             content: inquiry_prompt(tool_name, question),
             schema: Some(create_inquiry_schema(question)),
+            resources: vec![],
             author: None,
         });
 
         let thread = Thread {
             system_prompt: config.system_prompt.clone(),
             sections: config.sections.clone(),
-            attachments: self.attachments.clone(),
             events,
         };
 

@@ -22,6 +22,7 @@ jp_attachment_internal = { path = "crates/jp_attachment_internal" }
 jp_attachment_mcp_resources = { path = "crates/jp_attachment_mcp_resources" }
 jp_clock = { path = "crates/jp_clock" }
 jp_config = { path = "crates/jp_config" }
+jp_content = { path = "crates/jp_content" }
 jp_conversation = { path = "crates/jp_conversation" }
 jp_credentials = { path = "crates/jp_credentials" }
 jp_editor = { path = "crates/jp_editor" }

@@ -17,7 +17,7 @@ expression: v
         ResponseStart,
         KeepAlive,
         ToolCallPending {
-            id: "toolu_01XuSTRQsC9VpLN5VQfitzvb",
+            id: "toolu_01KEqyBePTZDAGbqAJuH4Hjz",
             name: "read_files",
         },
         KeepAlive,
@@ -36,7 +36,7 @@ expression: v
             index: 1,
             part: ToolCall(
                 Start {
-                    id: "toolu_01XuSTRQsC9VpLN5VQfitzvb",
+                    id: "toolu_01KEqyBePTZDAGbqAJuH4Hjz",
                     name: "read_files",
                     decoding: None,
                 },
@@ -93,7 +93,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " contains the word",
+                " contains the single word `alp",
             ),
             metadata: {},
         },
@@ -101,7 +101,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                " `",
+                "ha`.\n- **b.",
             ),
             metadata: {},
         },
@@ -109,7 +109,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "alpha`.\n- **",
+                "txt** contains the single word",
             ),
             metadata: {},
         },
@@ -117,15 +117,7 @@ expression: v
         Part {
             index: 2,
             part: Message(
-                "b.txt** contains the",
-            ),
-            metadata: {},
-        },
-        KeepAlive,
-        Part {
-            index: 2,
-            part: Message(
-                " word `beta`.",
+                " `beta`.",
             ),
             metadata: {},
         },

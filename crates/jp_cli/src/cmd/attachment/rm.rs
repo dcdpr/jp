@@ -1,8 +1,12 @@
+use std::collections::HashSet;
+
+use camino::Utf8Path;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use jp_config::{
     PartialAppConfig, conversation::attachment::AttachmentConfig,
     types::vec::vec_to_mergeable_partial,
 };
+use jp_conversation::{ConversationEvent, ConversationStream, event::ChatRequest};
 use jp_workspace::ConversationHandle;
 use url::Url;
 
@@ -35,8 +39,10 @@ impl CommandArgs for Rm {
                     "One or more attachments to remove from the conversation, written as `jp \
                      conversation show` lists them.\n\nAn attachment a config file declared is \
                      removed the same way: the conversation keeps its own copy of the \
-                     configuration it was created with.\n\nRemoving an attachment the \
-                     conversation doesn't have is not an error, but it is reported.",
+                     configuration it was created with.\n\nRemoving an attachment stops later \
+                     queries from reading it. Content it already attached stays in the \
+                     conversation's earlier messages, and is still sent with them.\n\nRemoving an \
+                     attachment the conversation doesn't have is not an error, but it is reported.",
                 ),
         );
 
@@ -56,19 +62,23 @@ impl Rm {
         ConversationLoadRequest::explicit_or_session(&self.target)
     }
 
-    pub(crate) async fn run(self, ctx: &mut Ctx, handles: Vec<ConversationHandle>) -> Output {
-        // Match by canonical URL so equivalent spellings remove the attachment,
-        // while keeping the original argument for error reporting. File paths
-        // are converted to URLs without checking whether the file exists on
-        // disk.
-        let to_remove = self
-            .attachments
+    /// The attachments to remove, as `(canonical URL, URL as written)` pairs.
+    ///
+    /// Matching by canonical URL lets an equivalent spelling remove the
+    /// attachment, and the URL as written is kept for error reporting.
+    /// File paths resolve against `root` without checking that the file exists.
+    fn targets(&self, root: &Utf8Path) -> crate::error::Result<Vec<(Url, Url)>> {
+        self.attachments
             .iter()
             .map(|uri| {
-                let url = uri.parse_unchecked(Some(ctx.workspace.root()))?;
+                let url = uri.parse_unchecked(Some(root))?;
                 Ok((attachment_identity(&url), url))
             })
-            .collect::<crate::error::Result<Vec<_>>>()?;
+            .collect()
+    }
+
+    pub(crate) async fn run(self, ctx: &mut Ctx, handles: Vec<ConversationHandle>) -> Output {
+        let to_remove = self.targets(ctx.workspace.root())?;
 
         let grammar = TargetGrammar::from_args(&self.target, false);
         let lock = lock_target(ctx, handles, grammar).await?;
@@ -96,6 +106,8 @@ impl Rm {
             return Ok(());
         }
 
+        let kept_content = with_recorded_content(&removed, &lock.events());
+
         // Config deltas cannot remove individual list items, so replace the
         // list with the remaining attachments. Because a conversation's attachment
         // list is already pinned at creation, replacing it does not change how
@@ -105,13 +117,36 @@ impl Rm {
 
         record_overrides(ctx, lock, overrides)?;
 
-        for url in removed {
+        for url in &removed {
             ctx.printer
                 .println(format!("Removed {url} from conversation {id}"));
         }
 
+        for url in kept_content {
+            ctx.printer.eprintln(format!(
+                "Content attached earlier from {url} stays in conversation {id} and is still sent."
+            ));
+        }
+
         Ok(())
     }
+}
+
+/// Subset of `removed` whose declarations already have recorded resources in
+/// `events`.
+///
+/// Removing a declaration leaves those resources in the conversation.
+fn with_recorded_content<'a>(removed: &'a [Url], events: &ConversationStream) -> Vec<&'a Url> {
+    let recorded: HashSet<&str> = events
+        .iter()
+        .filter_map(ConversationEvent::as_chat_request)
+        .flat_map(ChatRequest::attached_declarations)
+        .collect();
+
+    removed
+        .iter()
+        .filter(|url| recorded.contains(attachment_identity(url).as_str()))
+        .collect()
 }
 
 struct Split<'a> {

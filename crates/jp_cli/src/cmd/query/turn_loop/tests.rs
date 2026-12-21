@@ -433,7 +433,6 @@ async fn run_rejected_turn(
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             interactive,
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -822,7 +821,6 @@ async fn a_client_reply_continues_the_running_turn() {
             root,
             InvocationContext::default(),
             false, // interactive
-            &[],   // attachments
             &lock,
             ToolChoice::Auto,
             &[], // tools
@@ -941,7 +939,6 @@ async fn a_client_stop_ends_the_turn_mid_stream() {
             root,
             InvocationContext::default(),
             false, // interactive
-            &[],   // attachments
             &lock,
             ToolChoice::Auto,
             &[], // tools
@@ -1031,7 +1028,6 @@ async fn a_client_abort_ends_the_turn_mid_stream() {
             root,
             InvocationContext::default(),
             false, // interactive
-            &[],   // attachments
             &lock,
             ToolChoice::Auto,
             &[], // tools
@@ -1143,7 +1139,6 @@ async fn a_client_abort_during_retry_backoff_ends_the_turn_as_aborted() {
             root,
             InvocationContext::default(),
             false, // interactive
-            &[],   // attachments
             &lock,
             ToolChoice::Auto,
             &[], // tools
@@ -1226,7 +1221,6 @@ async fn an_interrupt_abort_during_streaming_ends_the_turn_as_aborted() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],   // attachments
             &lock,
             ToolChoice::Auto,
             &[], // tools
@@ -1283,7 +1277,6 @@ async fn a_client_stop_taken_between_phases_ends_the_turn_as_stopped() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -1355,7 +1348,6 @@ async fn a_turn_that_offers_a_tool_sends_only_the_configured_sections() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &tools,
@@ -1416,7 +1408,6 @@ async fn a_client_abort_taken_between_phases_ends_the_turn_as_aborted() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -1585,7 +1576,6 @@ async fn two_client_replies_during_a_tool_both_reach_the_conversation() {
             root,
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -1701,7 +1691,6 @@ async fn test_interrupt_stop_during_streaming_persists_content() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],   // attachments
             &lock,
             ToolChoice::Auto,
             &[], // tools
@@ -1805,7 +1794,6 @@ async fn a_reply_backed_out_of_while_streaming_is_saved_as_the_query_draft() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],   // attachments
             &lock,
             ToolChoice::Auto,
             &[], // tools
@@ -1901,7 +1889,6 @@ async fn a_completed_block_is_persisted_before_the_turn_ends() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // is_tty
-            &[],   // attachments
             &lock,
             ToolChoice::Auto,
             &[], // tools
@@ -1985,7 +1972,6 @@ async fn a_refusal_takes_back_content_it_had_persisted() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false,
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -2071,7 +2057,6 @@ async fn test_streaming_interrupt_menu_cancel_escalates() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],   // attachments
             &lock,
             ToolChoice::Auto,
             &[], // tools
@@ -2155,7 +2140,6 @@ async fn test_normal_completion_persists_content() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -2248,7 +2232,6 @@ async fn an_interrupt_before_the_first_phase_appends_nothing() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -2318,7 +2301,6 @@ async fn premature_stream_end_without_finished_returns_error() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -2382,7 +2364,6 @@ async fn premature_stream_end_exhausts_retry_budget() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -2462,7 +2443,6 @@ async fn output_ceiling_ends_turn_without_re_requesting() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -2544,7 +2524,6 @@ async fn output_ceiling_applies_to_each_response_of_an_agent_loop_stream() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -2641,7 +2620,6 @@ async fn orphan_tool_call_is_sanitized_before_provider_request() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -2726,7 +2704,6 @@ async fn test_tool_call_cycle_completes_with_followup() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[], // No tool definitions - tests the "tool not found" path
@@ -3011,7 +2988,6 @@ async fn test_tool_interrupt_menu_cancel_escalates() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -3162,7 +3138,6 @@ async fn test_tool_stop_on_interrupt_commits_responses_without_follow_up() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -3272,7 +3247,6 @@ async fn a_lost_connection_ends_the_turn_with_an_error() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false,
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -3416,7 +3390,6 @@ async fn test_interrupt_during_tool_prompt_completes_turn_early() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive: user-targeted question prompts need a user
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -3528,7 +3501,6 @@ async fn test_multiple_tool_calls_in_sequence() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -3619,7 +3591,6 @@ async fn test_empty_tool_response_continues_cycle() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[], // No tools configured - tool_coordinator.prepare will fail
@@ -3767,7 +3738,6 @@ async fn test_tool_restart_on_interrupt() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -3892,7 +3862,6 @@ async fn test_merged_stream_exits_after_tool_response() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[], // Tool definitions come from config, not this param
@@ -4024,7 +3993,6 @@ async fn test_tool_call_with_run_mode_ask_approves() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive = true to enable prompts
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -4230,7 +4198,6 @@ async fn run_turn_with_tool_output(
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false,
-        &[],
         &lock,
         ToolChoice::Auto,
         &tool_defs,
@@ -4443,7 +4410,6 @@ async fn test_tool_call_with_run_mode_ask_skips() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -4601,7 +4567,6 @@ async fn test_permission_prompt_follows_interactive_not_is_tty() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive: the user is still at the terminal
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -4728,7 +4693,6 @@ async fn test_tool_call_with_run_mode_allow() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive doesn't matter for Allow
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -4880,7 +4844,6 @@ async fn test_tool_call_with_run_mode_skip() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -5089,7 +5052,6 @@ async fn test_multiple_tools_with_different_run_modes() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -5241,7 +5203,6 @@ async fn test_tool_call_returns_error() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -5484,7 +5445,6 @@ async fn test_waiting_indicator_shows_during_delay() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -5585,7 +5545,6 @@ async fn test_waiting_indicator_survives_keep_alive_and_shows_status() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -5700,7 +5659,6 @@ async fn test_waiting_indicator_cleared_before_retry_notice() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -5788,7 +5746,6 @@ async fn test_waiting_indicator_not_shown_when_disabled() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -5868,7 +5825,6 @@ async fn test_waiting_indicator_not_shown_for_non_tty() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -5949,7 +5905,6 @@ async fn test_waiting_indicator_follows_stderr_not_stdout() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -6134,7 +6089,6 @@ async fn test_multi_part_tool_call_shows_preparing_spinner() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -6222,7 +6176,6 @@ async fn test_turn_start_event_is_emitted() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -6282,7 +6235,6 @@ async fn test_turn_start_index_increments_across_turns() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -6319,7 +6271,6 @@ async fn test_turn_start_index_increments_across_turns() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -6412,7 +6363,6 @@ async fn test_markdown_flushed_before_tool_header() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -6603,7 +6553,6 @@ async fn test_parallel_tool_calls_rendered_atomically() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -6765,7 +6714,6 @@ async fn test_single_tool_call_rendered_with_args() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -6926,7 +6874,6 @@ async fn fan_out_turn(tool: Value, arguments: &Value) -> FanOutTurn {
         root,
         InvocationContext::default(),
         false,
-        &[],
         &lock,
         ToolChoice::Auto,
         &tools,
@@ -7288,7 +7235,6 @@ async fn a_running_tools_stderr_reaches_the_progress_window() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -7386,7 +7332,6 @@ async fn parallel_tools_label_their_window_rows() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -7512,7 +7457,6 @@ async fn a_tool_result_survives_a_live_window() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -7628,7 +7572,6 @@ async fn a_sink_survives_the_re_spawn_an_answer_triggers() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -7765,7 +7708,6 @@ async fn a_tool_can_opt_out_of_the_progress_window() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -7980,7 +7922,6 @@ async fn a_tool_prompt_hides_the_window_and_restores_it() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive: a user-targeted question needs a user
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -8110,7 +8051,6 @@ impl PromptBackend for DiskObservingPromptBackend {
 /// prompt blocks, and its `InquiryResponse` is flushed before the tool finishes
 /// executing.
 #[tokio::test(flavor = "multi_thread")]
-#[expect(clippy::too_many_lines)]
 async fn a_question_for_the_user_is_on_disk_before_its_prompt_opens() {
     let test_result = Box::pin(timeout(Duration::from_secs(5), async {
         let tmp = tempdir().unwrap();
@@ -8190,7 +8130,6 @@ async fn a_question_for_the_user_is_on_disk_before_its_prompt_opens() {
             root,
             InvocationContext::default(),
             true, // interactive: a user-targeted question needs a user
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -8479,15 +8418,8 @@ async fn inquiry_ceiling_honors_the_global_inquiry_override() {
     let provider: Arc<dyn DynProvider> = Arc::new(MockProvider::new(vec![]));
     let model = inquiry_mock_model();
 
-    let backend = build_inquiry_backend(
-        &config,
-        vec![],
-        model,
-        provider,
-        vec![],
-        NoticeSink::new(|_| {}),
-    )
-    .expect("the inquiry backend builds");
+    let backend = build_inquiry_backend(&config, vec![], model, provider, NoticeSink::new(|_| {}))
+        .expect("the inquiry backend builds");
 
     assert_eq!(
         backend
@@ -8518,15 +8450,8 @@ async fn inquiry_ceiling_survives_a_sibling_only_request_override() {
     let provider: Arc<dyn DynProvider> = Arc::new(MockProvider::new(vec![]));
     let model = inquiry_mock_model();
 
-    let backend = build_inquiry_backend(
-        &config,
-        vec![],
-        model,
-        provider,
-        vec![],
-        NoticeSink::new(|_| {}),
-    )
-    .expect("the inquiry backend builds");
+    let backend = build_inquiry_backend(&config, vec![], model, provider, NoticeSink::new(|_| {}))
+        .expect("the inquiry backend builds");
 
     assert_eq!(
         backend
@@ -8555,15 +8480,8 @@ async fn inquiry_ceiling_can_be_disabled_independently() {
     let provider: Arc<dyn DynProvider> = Arc::new(MockProvider::new(vec![]));
     let model = inquiry_mock_model();
 
-    let backend = build_inquiry_backend(
-        &config,
-        vec![],
-        model,
-        provider,
-        vec![],
-        NoticeSink::new(|_| {}),
-    )
-    .expect("the inquiry backend builds");
+    let backend = build_inquiry_backend(&config, vec![], model, provider, NoticeSink::new(|_| {}))
+        .expect("the inquiry backend builds");
 
     assert_eq!(
         backend
@@ -8604,15 +8522,8 @@ async fn inquiry_ceiling_honors_the_per_question_override() {
     let provider: Arc<dyn DynProvider> = Arc::new(MockProvider::new(vec![]));
     let model = inquiry_mock_model();
 
-    let backend = build_inquiry_backend(
-        &config,
-        vec![],
-        model,
-        provider,
-        vec![],
-        NoticeSink::new(|_| {}),
-    )
-    .expect("the inquiry backend builds");
+    let backend = build_inquiry_backend(&config, vec![], model, provider, NoticeSink::new(|_| {}))
+        .expect("the inquiry backend builds");
 
     assert_eq!(
         backend
@@ -8706,7 +8617,6 @@ async fn inquiry_models_are_looked_up_on_first_use() {
         vec![],
         inquiry_mock_model(),
         provider.clone(),
-        vec![],
         NoticeSink::new(|_| {}),
     )
     .expect("the inquiry backend builds");
@@ -8800,7 +8710,6 @@ async fn test_tool_with_single_inquiry() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -8929,7 +8838,6 @@ async fn test_secret_question_without_tty_fails_tool() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -9039,7 +8947,6 @@ async fn test_secret_question_with_assistant_target_fails_tool() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -9142,7 +9049,6 @@ async fn test_secret_prompter_answer_is_redacted() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -9249,7 +9155,6 @@ async fn test_secret_static_answer_is_redacted() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -9357,7 +9262,6 @@ async fn test_static_answer_records_answered_inquiry() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -9473,7 +9377,6 @@ async fn test_remembered_answer_cache_hit_records_new_inquiry_pair() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -9596,7 +9499,6 @@ async fn test_tool_with_multiple_inquiries() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -9751,7 +9653,6 @@ async fn test_parallel_tools_one_with_inquiry() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -9890,7 +9791,6 @@ async fn test_parallel_tools_both_with_inquiries() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -10040,7 +9940,6 @@ async fn test_retry_counter_resets_on_successful_event() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -10172,7 +10071,6 @@ async fn test_unavailable_tool_before_approved_does_not_panic() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -10283,7 +10181,6 @@ async fn test_inquiry_failure_marks_tool_as_error() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &tool_defs,
@@ -10384,7 +10281,6 @@ async fn test_live_header_uses_configured_model_id_not_provider_returned() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -10502,7 +10398,6 @@ async fn reasoning_before_a_tool_call_shades_the_tool_chrome() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &tool_defs,
@@ -10629,7 +10524,6 @@ async fn a_tool_that_does_not_join_reasoning_renders_unshaded_live() {
         root,
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &tool_defs,
@@ -10761,7 +10655,6 @@ async fn test_rebuild_cap_stops_a_provider_that_keeps_requesting_rebuilds() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -10854,7 +10747,6 @@ async fn test_refused_rebuild_clears_the_retry_line() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive
-            &[],
             &lock,
             ToolChoice::Auto,
             &[],
@@ -10939,7 +10831,6 @@ async fn test_refused_rebuild_persists_streamed_content() {
         Utf8Path::new("/tmp"),
         InvocationContext::default(),
         false, // interactive
-        &[],
         &lock,
         ToolChoice::Auto,
         &[],
@@ -10966,6 +10857,92 @@ async fn test_refused_rebuild_persists_streamed_content() {
     assert!(
         content.contains("partial answer"),
         "streamed content must survive the abort.\nFile contents:\n{content}"
+    );
+}
+
+/// A patch that arrives directly before content does not authorize a later
+/// rebuild.
+///
+/// A provider can patch the conversation without requesting a rebuild:
+/// Anthropic yields a patch directly before the first part of a restarted
+/// response to unsign thinking from the failed attempt.
+/// Because that patch did not change the current request, it does not count as
+/// progress toward a rebuild requested later in the same response.
+/// The first part resets the retry state, clearing the recorded patch.
+#[tokio::test]
+async fn test_a_patch_followed_by_content_does_not_authorize_a_rebuild() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let storage = root.join(".jp");
+
+    let config = AppConfig::new_test();
+    let fs = Arc::new(FsStorageBackend::new(&storage).expect("failed to create backend"));
+    let mut workspace = Workspace::in_memory(root).with_backend(fs.clone());
+
+    let lock = workspace
+        .create_and_lock_conversation(Conversation::default(), config.clone().into(), None)
+        .unwrap();
+
+    seed_patchable_metadata(&lock, 1);
+
+    // The patch changes a stored event, so it counts as progress until the part
+    // after it arrives. The mock holds a single batch: an authorized rebuild
+    // sends a second request, which panics.
+    let provider: Arc<dyn DynProvider> = Arc::new(MockProvider::with_batches(vec![vec![
+        Event::Patch(vec![EventPatch {
+            matcher: EventMatcher::MetadataValue {
+                key: rebuild_patch_key(0),
+                value: REBUILD_PATCH_VALUE.to_owned(),
+            },
+            action: PatchAction::RemoveMetadata(rebuild_patch_key(0)),
+        }]),
+        Event::message(0, "partial answer"),
+        Event::Finished(FinishReason::Retry),
+    ]]));
+    let model = provider
+        .model_details(&"test-model".parse().unwrap())
+        .await
+        .unwrap();
+
+    let (printer, _out, _err) = Printer::memory(OutputFormat::TextPretty);
+    let printer = Arc::new(printer);
+    let (router, _signals) = test_router();
+    let router = Arc::new(router);
+
+    let result = run_turn_loop(
+        Arc::clone(&provider),
+        &model,
+        &config,
+        &router,
+        Utf8Path::new("/tmp"),
+        InvocationContext::default(),
+        false, // interactive
+        &lock,
+        ToolChoice::Auto,
+        &[],
+        printer.clone(),
+        Arc::new(MockPromptBackend::new()),
+        ToolCoordinator::new(config.conversation.tools.clone(), empty_executor_source()),
+        ChatRequest::from("answer this"),
+        PendingStreamTrim::default(),
+        router.turn_interrupt(),
+        TurnInterrupts::none(),
+        ReplyDraft::none(),
+    )
+    .await;
+
+    let error = result.expect_err("the rebuild must be refused");
+    // The outer error only renders "LLM error"; the refusal is in the source.
+    let message = format!("{error:?}");
+    assert!(
+        message.contains("sent no fix that changed it"),
+        "the abort should name the missing progress.\nError:\n{message}"
+    );
+
+    assert_eq!(
+        lock.events().overlays().count(),
+        1,
+        "the patch itself must be recorded"
     );
 }
 
@@ -11044,7 +11021,6 @@ async fn http_tool_cycle_persists_inquiry_and_response_before_followup() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false,
-            &[],
             &lock,
             ToolChoice::Auto,
             &definitions,
@@ -11168,7 +11144,6 @@ async fn a_formatters_question_is_answered_before_the_call_runs() {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             false,
-            &[],
             &lock,
             ToolChoice::Auto,
             &definitions,
@@ -11304,7 +11279,6 @@ async fn an_approval_prompt_shows_the_call_its_formatter_describes_with_the_answ
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true, // interactive: `run = "ask"` only prompts when a user is there
-            &[],
             &lock,
             ToolChoice::Auto,
             &definitions,

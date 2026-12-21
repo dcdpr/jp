@@ -137,7 +137,7 @@ impl Query<Parsed> {
                     .action(ArgAction::Append)
                     .value_name("ATTACHMENTS")
                     .value_parser(value_parser!(AttachmentUrlOrPath))
-                    .help("Add attachment to the configuration"),
+                    .help("Attach content to the conversation, reading it again if already attached"),
             )
             .arg(
                 Arg::new("edit")

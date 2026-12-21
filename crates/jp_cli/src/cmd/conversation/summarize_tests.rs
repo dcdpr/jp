@@ -9,6 +9,7 @@ use jp_llm::{
     model::ModelDetails,
     provider::mock::MockProvider,
 };
+use jp_tool::Resource;
 use serde_json::Map;
 
 use super::{
@@ -250,6 +251,69 @@ fn a_summary_only_rule_sends_the_whole_turn() {
         "a long deliberation",
         "three matches",
         "done",
+    ]);
+}
+
+/// Summaries cover attached resources as well, so the summarizer receives them
+/// with their turn.
+#[tokio::test]
+async fn the_summarizer_is_sent_the_resources_attached_in_the_range() {
+    let mut request = ChatRequest::from("Where does the trip start?");
+    request.attach(
+        "file:///notes.md",
+        Resource::text("file:///notes.md", "The trip starts in Paris.").with_name("notes.md"),
+    );
+    let mut source = ConversationStream::new_test().with_turn(request);
+    source
+        .current_turn_mut()
+        .add_chat_response(ChatResponse::message("In Paris."))
+        .build()
+        .unwrap();
+
+    let (provider, requests) = MockProvider::with_batches(vec![stream_with_text(
+        "The trip starts in Paris.",
+        FinishReason::Completed,
+    )])
+    .capturing_requests();
+    let model_id = test_model_id();
+
+    summarize_stream(
+        &provider,
+        &ModelDetails::empty(model_id.clone()),
+        &model_id,
+        build_range_stream(&source, 0, 0, &Compaction::new(0, 0)),
+        "instructions",
+        "summarize",
+        Some(1_048_576),
+        &NoticeSink::new(|_| {}),
+    )
+    .await
+    .unwrap();
+
+    // Each request sent to the summarizer, paired with the text of its
+    // resources.
+    let sent = requests.lock().unwrap();
+    let sent: Vec<(&str, Vec<&str>)> = sent[0]
+        .thread
+        .events
+        .iter()
+        .filter_map(|event| event.as_chat_request())
+        .map(|request| {
+            let resources = request
+                .resources
+                .iter()
+                .filter_map(|resource| resource.content.as_text())
+                .collect();
+
+            (request.content.as_str(), resources)
+        })
+        .collect();
+
+    assert_eq!(sent, vec![
+        ("Where does the trip start?", vec![
+            "The trip starts in Paris."
+        ]),
+        ("summarize", vec![]),
     ]);
 }
 

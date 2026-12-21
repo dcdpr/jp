@@ -232,26 +232,21 @@ pub struct ReasoningDetails {
     pub kind: ReasoningDetailsKind,
 }
 
-mod strings {
-    crate::named_unit_variant!("openai-responses-v1", openai_responses_v1);
-    crate::named_unit_variant!("xai-responses-v1", xai_responses_v1);
-    crate::named_unit_variant!("anthropic-claude-v1", anthropic_claude_v1);
-    crate::named_unit_variant!("google-gemini-v1", google_gemini_v1);
-    crate::named_unit_variant!(unknown);
-}
-
+/// The provider-specific encoding of a [`ReasoningDetails`] entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
 pub enum ReasoningDetailsFormat {
-    #[serde(with = "strings::openai_responses_v1")]
+    #[serde(rename = "openai-responses-v1")]
     OpenaiResponsesV1,
-    #[serde(with = "strings::xai_responses_v1")]
+    #[serde(rename = "xai-responses-v1")]
     XaiResponsesV1,
-    #[serde(with = "strings::anthropic_claude_v1")]
+    #[serde(rename = "anthropic-claude-v1")]
     AnthropicClaudeV1,
-    #[serde(with = "strings::google_gemini_v1")]
+    #[serde(rename = "google-gemini-v1")]
     GoogleGeminiV1,
-    #[serde(with = "strings::unknown")]
+
+    /// The literal `unknown`, or any format string not listed above, such as
+    /// `azure-openai-responses-v1`.
+    #[serde(rename = "unknown", other)]
     Unknown,
 }
 
@@ -453,3 +448,7 @@ pub struct ModelReasoning {
     #[serde(default)]
     pub default_effort: Option<String>,
 }
+
+#[cfg(test)]
+#[path = "response_tests.rs"]
+mod tests;

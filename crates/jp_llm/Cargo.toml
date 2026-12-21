@@ -12,8 +12,8 @@ repository.workspace = true
 version.workspace = true
 
 [dependencies]
-jp_attachment = { workspace = true }
 jp_config = { workspace = true }
+jp_content = { workspace = true }
 jp_conversation = { workspace = true }
 jp_credentials = { workspace = true }
 jp_openrouter = { workspace = true }

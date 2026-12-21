@@ -1558,7 +1558,7 @@ dependencies = [
 [[package]]
 name = "gemini_client_rs"
 version = "0.6.2"
-source = "git+https://github.com/JeanMertz/gemini-client#fe6cb8d2962bdec9a6d6d4e248ee232961ba0246"
+source = "git+https://github.com/JeanMertz/gemini-client#6e6d67189fba0a11577bafa97490af3c43c7d5a3"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -2496,6 +2496,7 @@ dependencies = [
  "camino",
  "dyn-clone",
  "dyn-hash",
+ "jp_content",
  "linkme",
  "percent-encoding",
  "serde",
@@ -2766,6 +2767,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jp_content"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jp_conversation"
 version = "0.1.0"
 dependencies = [
@@ -2774,8 +2784,8 @@ dependencies = [
  "getrandom 0.3.4",
  "indexmap",
  "insta",
- "jp_attachment",
  "jp_config",
+ "jp_content",
  "jp_id",
  "jp_label",
  "proptest",
@@ -2908,8 +2918,8 @@ dependencies = [
  "indexmap",
  "infer",
  "insta",
- "jp_attachment",
  "jp_config",
+ "jp_content",
  "jp_conversation",
  "jp_credentials",
  "jp_openrouter",
@@ -3141,6 +3151,7 @@ dependencies = [
  "camino",
  "camino-tempfile",
  "indexmap",
+ "jp_content",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
