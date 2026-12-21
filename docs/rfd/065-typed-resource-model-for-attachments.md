@@ -285,8 +285,8 @@ block JSON of [RFD 149].
 valid string-form request.
 It loads with no resources and is written back as it was.
 
-**An older version of `jp` cannot load a request with resources.** It reads
-`content` as a string and fails on the array, so it cannot write the
+An older version of `jp` cannot load a request with resources.
+It reads `content` as a string and fails on the array, so it cannot write the
 conversation back without the snapshots.
 
 Attached resources are a required addition under [RFD 144], though no `format`
@@ -459,7 +459,7 @@ A declaration can resolve to several resources or to none, so each handler
 returns a list.
 
 The file handler applies an exclude pattern to the patterns it holds itself.
-So the exclude declarations are added to the handler for every resolved file
+Exclude declarations are added to the handler for every resolved file
 declaration.
 
 > [!TIP]

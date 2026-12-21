@@ -28,7 +28,7 @@ implementation, along with the responses.
 - Thinking was `adaptive`.
   Every probe of the check sent `thinking.block_binding.prefix_mismatch_behavior
   = "error"` with the `thinking-binding-controls-2026-08-01` header, so a block
-  that fails the check is a 400 and not a silent drop.
+  that fails the check returns HTTP 400 instead of being silently dropped.
 - Tool blocks were sent with the `inline-tools-2026-09-15` header.
 - A result is one run unless the section gives a count.
 - Two sections ran through JP and not `curl`, and say so: a recorded provider
@@ -57,7 +57,8 @@ what differed:
 | An earlier user message omitted                        | ``Content that preceded this block when it was created is missing from this request, starting at `messages.2.content.0`.`` |
 | A tool definition reworded in the message that sent it | `Content before this block differs from when it was created.`                                                              |
 
-These are the changes JP makes today, and the controls for the sections below.
+These are the changes JP made before RFD 065 and RFD 152, and they are the
+controls for the sections below.
 
 ## System messages and tool blocks, per model
 
@@ -310,11 +311,11 @@ message as a system message:
 > it sits in the system position after the user turn, so I'm treating it as a
 > genuine harness message.
 
-So the failure is about who the model believes sent the message, and less about
+The failure depends on who the model believes sent the message rather than on
 its wording.
 Anthropic documents that Claude Sonnet 5.5 and Haiku 5.5 are trained to resist
-instructions that arrive in content they read, and can take text a harness adds
-for a possible injection ([prompting Claude Sonnet 5.5][sonnet-55]).
+instructions that arrive in content they read, and can mistake text added by a
+harness for a prompt injection ([prompting Claude Sonnet 5.5][sonnet-55]).
 A message that retracts part of the system prompt is the kind of text that
 training distrusts.
 
@@ -339,8 +340,8 @@ referencing a tool declared in top-level `tools`.
 A definition in a message is part of what later reasoning is checked against, so
 it has to be sent again exactly as it was first sent.
 
-A second conversation covered a tool that comes back, and a tool that `tools`
-declares:
+A second conversation covered a tool re-offered after removal, and a tool
+declared in top-level `tools`:
 
 | Request                                                         | Answer                                                   |
 | --------------------------------------------------------------- | -------------------------------------------------------- |
@@ -481,8 +482,8 @@ Turn 4 read 8,687 tokens and kept the thinking of turn 3.
 
 The API counts a request that ends with a system message as one token longer
 than the same messages followed by an assistant text block.
-Each row is a request sent after a first turn of one request, which ended with
-the `# Environment` system message:
+Each row is a request sent after a single-request first turn that ended with the
+`# Environment` system message:
 
 | Request, after the first turn's messages             | First turn wrote | Read  | Wrote |
 | ---------------------------------------------------- | ---------------- | ----- | ----- |

@@ -145,7 +145,7 @@ opening text:
 - The opening words are the first 60 characters of the unit's content, truncated
   at a word boundary.
 - A unit shares its tag or title when another unit in the preceding state has
-  the same one.
+  the same tag or title.
 - A unit is treated as replaced when the directive removes it and adds a unit
   with the same tag or title, or when the directive removes one untagged,
   untitled unit and adds one.
@@ -466,7 +466,7 @@ again.
 
 ### Store each request as it was sent
 
-Anthropic's own advice.
+Anthropic recommends this approach.
 Rejected because it stores provider-specific wire format in the conversation.
 Config deltas, recorded attachments, and stream events are enough to rebuild the
 same request.
@@ -508,8 +508,8 @@ Whether the API accepts that block is unknown.
 
 ### Declare every configured tool in `tools` with `defer_loading`
 
-Anthropic's advice for tools known at the first request, where `tool_addition`
-offers a tool by name.
+Anthropic recommends this for tools known at the first request, where
+`tool_addition` offers a tool by name.
 Rejected for four reasons:
 
 - It sends Anthropic the definition of disabled tools.
@@ -523,7 +523,8 @@ Rejected for four reasons:
 
 ### Turn-scoped system messages (`clear_at`)
 
-A message the model stops reading after the next user message.
+Turn-scoped system messages are dropped from the model's view after the next
+user message.
 Config changes persist across turns, so they have no use for it.
 
 ## Non-Goals
@@ -531,9 +532,9 @@ Config changes persist across turns, so they have no use for it.
 - **Reasoning effort.** It stays a top-level value, and changing it invalidates
   the prompt cache without dropping reasoning.
   Appending it is future work for models that cannot turn thinking off.
-- **Recording an MCP tool's definition.** JP reads it from the server on every
-  request, so a server that changes it alters what an earlier request sent
-  (T-256gv0n).
+- **Recording an MCP tool's definition.** JP reads the definition from the
+  server on every request, so a server that changes a definition alters what an
+  earlier request sent (T-256gv0n).
 - **The subscription route.** Claude Code builds that request, and JP keeps
   sending it the current state.
   System text can be appended there through a transcript record (T-1va4c21);
@@ -614,8 +615,8 @@ Independently mergeable.
 
 Populate top-level `system` from `initial`, append `role: system` messages with
 per-model removal notices, and compute placement on the rendered messages.
-A recorded rejection in a request holding system messages pins how the repair
-reads its position.
+A recorded rejection in a request containing system messages pins how the repair
+interprets the error position.
 Tests pin that a later section reusing a tag leaves an earlier removal notice
 unchanged, and that a change of order alone sends nothing.
 Done when the scenario of `test_prefix_mismatch_after_a_system_prompt_change`,

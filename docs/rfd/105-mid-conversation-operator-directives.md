@@ -134,7 +134,7 @@ can identify what was removed.
 and adds the new one, including a config file that appends to it.
 The stream records the merged prompt, which does not say whether text was
 appended or replaced.
-So an appending provider sends the whole prompt again after an append (see
+An appending provider sends the whole prompt again after an append (see
 [Replacing the system prompt string with a list of
 entries](#replacing-the-system-prompt-string-with-a-list-of-entries)).
 
@@ -276,14 +276,15 @@ request only.
 Some requests read a conversation without being one of its turns.
 Each takes its operator state from one of two places:
 
-- **A tool inquiry derives it from the stream, as the turn it belongs to does.**
-  It clones the conversation stream, appends a config delta with the inquiry's
-  assistant settings, and appends the inquiry prompt.
+- **A tool inquiry derives its state from the stream, as the turn it belongs to
+  does.** It clones the conversation stream, appends a config delta with the
+  inquiry's assistant settings, and appends the inquiry prompt.
   When those settings leave system content and tools unchanged, `initial` and
   the directives match the turn, so the inquiry request shares the turn's prefix
   and reads its prompt cache.
-- **A compaction summary, a title, and a turn summary supply it.** Each brings
-  its own instructions and no tools, and shares no prefix with the turns.
+- **A compaction summary, a title, and a turn summary supply their own state.**
+  Each brings its own instructions and no tools, and shares no prefix with the
+  turns.
   `initial` is the state the caller supplies, and the thread has no directives.
   An inquiry whose settings override system content supplies its state the same
   way.
@@ -456,8 +457,8 @@ old sentence in force with a fragment after it.
 The rule is sound only when a paragraph break follows the old prompt, since the
 new prompt then reads as the old one and a new paragraph.
 Rejected as a rule of its own for one config field.
-A list of prompt entries makes each appended text a unit without it (see
-[Replacing the system prompt string with a list of
+A list of prompt entries makes each appended text a unit without a special-case
+prefix rule (see [Replacing the system prompt string with a list of
 entries](#replacing-the-system-prompt-string-with-a-list-of-entries)).
 
 ### System content as stream events
@@ -503,11 +504,11 @@ relies on resolving the same definition for that position on every later
 request.
 Tool definitions come from three sources:
 
-| Source    | Definition lives in                                    | Same at an earlier position?                   |
-| --------- | ------------------------------------------------------ | ---------------------------------------------- |
-| `local`   | `ToolConfig`, durable in `base_config.json` and deltas | Yes                                            |
-| `builtin` | `ToolConfig`, defaults from the JP binary              | Until a JP release changes it                  |
-| `mcp`     | Fetched from the server each turn                      | While the server runs, and until it changes it |
+| Source    | Definition lives in                                    | Same at an earlier position?                          |
+| --------- | ------------------------------------------------------ | ----------------------------------------------------- |
+| `local`   | `ToolConfig`, durable in `base_config.json` and deltas | Yes                                                   |
+| `builtin` | `ToolConfig`, defaults from the JP binary              | Until a JP release changes it                         |
+| `mcp`     | Fetched from the server each turn                      | While the server runs and its definition is unchanged |
 
 Unrecorded definition changes (from a JP upgrade or an MCP server update) alter
 the resolved definition at every earlier position, silently rewriting the prefix

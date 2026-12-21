@@ -24,7 +24,7 @@ Record one conversation against `claude-fable-5-2`, with
    a section, and with one tool toggled.
 3. A third turn.
 
-<!-- end list -->
+Verify:
 
 - [ ] Every request extends the one before it
 - [ ] No request is rejected
