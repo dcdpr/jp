@@ -19,6 +19,10 @@ Not plausible: adversarial payloads (JP's threat model is the user's own machine
 and accounts, not an untrusted network attacker), inputs drawn from a domain \
 outside the project's audience, and states the type system already prevents.
 
+A race is a plausible input only when ordinary use can hit its window. A window \
+of milliseconds between two calls inside one tool run, triggered only when \
+another process acts at that instant, is a construction, not an input.
+
 Answer it inside the finding. "A tool that returns more output than the buffer \
 expects" is a named input. "A value constructed to hit this branch" is a \
 construction, not an input — if that is the best you can do, say so plainly and \

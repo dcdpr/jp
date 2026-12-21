@@ -79,6 +79,13 @@ items = [
     verify, not a verdict to apply.\
     """,
     """\
+    **2a. Do not assume the proposed fix is the right one either.** Before accepting, \
+    compare the reviewer's fix against your own alternatives, including any that reuse \
+    existing state, and propose the smallest fix that works. If every fix requires new \
+    infrastructure (temporary files, stored state, new mechanisms) for an unlikely input, \
+    the verdict is `Decline`.\
+    """,
+    """\
     **3. Ground each item against evidence.** Use `fs_grep_files`, `fs_read_file`, and \
     `fs_list_files` to inspect the actual code at the lines under discussion. If the prompt says \
     the working tree is checked out at the PR's head, prefer the local `git_log`, `git_show`, \

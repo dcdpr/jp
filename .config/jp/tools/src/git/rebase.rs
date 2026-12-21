@@ -244,8 +244,11 @@ fn start<R: ProcessRunner>(
     let onto = onto.as_deref();
     let base = onto.unwrap_or(upstream);
 
+    // Disable rename detection so upstream renames report their destination
+    // as an addition; checkout overwrites an ignored file at that path too.
     let added = split_nul_terminated(&repo.output(&[
         "diff",
+        "--no-renames",
         "--name-only",
         "--diff-filter=A",
         "-z",
@@ -281,8 +284,15 @@ fn start<R: ProcessRunner>(
     // Reworded entries reference `commit-tree` copies instead of the original commits.
     args.extend(["-c", "rebase.missingCommitsCheck=ignore"]);
     // Drop commits that become empty, including the WIP commit if the upstream
-    // already contains the same changes.
-    args.extend(["rebase", "--no-autostash", "--empty=drop"]);
+    // already contains the same changes. Without `--reapply-cherry-picks`, git
+    // skips a WIP commit whose patch matches an earlier upstream commit, even
+    // when a later upstream commit reverted that change.
+    args.extend([
+        "rebase",
+        "--no-autostash",
+        "--reapply-cherry-picks",
+        "--empty=drop",
+    ]);
     let script = script.map(|mut script| {
         for wip in &wips {
             script.push_str(&format!("pick {wip}\n"));
