@@ -1,0 +1,58 @@
+[conversation.tools.ios_touch]
+enable = false
+format = "allow"
+run = "ask"
+source = "local"
+command = "just serve-tools {{context}} {{tool}}"
+summary = "Tap or long-press an element in Safari on the iOS simulator as a finger would, optionally typing into it, and say what changed. macOS only."
+
+description = """
+Scrolls the element to the middle of the screen and touches the middle of its \
+first line of text, so iOS hit-tests the touch and turns it into the events a \
+finger causes. Refuses when something else covers that point, naming what.
+
+Returns what the touch opened or closed, where focus went, and what is \
+selected.
+"""
+
+examples = """
+Tap a button:
+```json
+{"selector": "button[aria-expanded]"}
+```
+
+Select a word by pressing it:
+```json
+{"selector": ".jp-text p span", "action": "long_press"}
+```
+
+Type into a field:
+```json
+{"selector": "textarea", "text": "Looks right to me."}
+```
+"""
+
+[conversation.tools.ios_touch.style]
+parameters = "function_call"
+inline_results = "off"
+results_file_link = "off"
+
+[conversation.tools.ios_touch.parameters.selector]
+type = "string"
+required = true
+summary = "A CSS selector; the first element it matches is touched."
+
+[conversation.tools.ios_touch.parameters.action]
+type = "string"
+enum = ["tap", "long_press"]
+default = "tap"
+summary = "`tap`, or `long_press` to select text or open a menu. Defaults to `tap`."
+
+[conversation.tools.ios_touch.parameters.duration]
+type = "number"
+default = 1.0
+summary = "How long a long press holds, in seconds. Defaults to 1."
+
+[conversation.tools.ios_touch.parameters.text]
+type = "string"
+summary = "Text to type into the element once it is touched, as into a field the touch focused."

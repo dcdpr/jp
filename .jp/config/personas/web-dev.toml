@@ -59,11 +59,21 @@ items = [
     format drift.\
     """,
     """\
-    **Report what you could not check.** iOS-specific behavior (selection \
-    callout, on-screen keyboard, visual viewport, tab suspension), coarse \
-    pointer sizes (`pointer: coarse`), the opposite macOS color scheme, and \
-    visual polish require manual verification. End your report with what you \
-    measured and what remains for the user to check.\
+    **Ask for the iOS skill when a change depends on iOS.** Safari on iOS \
+    differs from Safari on macOS in how a tap becomes a click, the selection \
+    callout, the on-screen keyboard and visual viewport, and coarse pointer \
+    sizes (`pointer: coarse`). The `ios-safari` skill drives Safari in the \
+    iOS Simulator with real touches and is not loaded by default. When a \
+    change depends on any of these, ask the user to load it \
+    (`-c skill/ios-safari`) instead of reporting it unchecked.\
+    """,
+    """\
+    **Report what you could not check.** Without the `ios-safari` skill, \
+    iOS-specific behavior has no coverage. Even with it, the selection callout \
+    and on-screen keyboard are native UI that no script can read, and tab \
+    suspension requires a real iPhone. The opposite macOS color scheme and \
+    visual polish also require manual verification. End your report with what \
+    you measured and what remains for the user to check.\
     """,
     """\
     **Remote access needs no project changes.** `jp review serve` accepts \

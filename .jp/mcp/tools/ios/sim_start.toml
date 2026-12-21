@@ -1,0 +1,45 @@
+[conversation.tools.ios_sim_start]
+enable = false
+format = "allow"
+run = "ask"
+source = "local"
+command = "just serve-tools {{context}} {{tool}}"
+summary = "Open a URL in Safari on an iOS simulator, ready for `ios_run` and `ios_touch`. macOS only."
+
+description = """
+Each worktree has a simulator of its own, `JP <model> <key>`, made from the \
+configured model the first time, so worktrees testing at once never share \
+one. The first start in a worktree takes about a minute; later ones take \
+seconds while the simulator still runs, and under half a minute after a \
+shutdown.
+
+Starts Appium when it isn't answering, boots the worktree's simulator, shows \
+it in the Simulator app, opens Safari on the URL, and attaches a session to \
+it. A session already attached opens the URL instead.
+"""
+
+examples = """
+```json
+{"url": "http://localhost:3001"}
+```
+"""
+
+# `device`: the simulator the worktree's own is made from, by its exact name,
+# such as "iPhone 18 Pro Max": its model and iOS runtime. The `device`
+# argument overrides it. When neither is set, the first iPhone of the newest
+# iOS runtime.
+# options.device = "iPhone 18 Pro Max"
+
+[conversation.tools.ios_sim_start.style]
+parameters = "function_call"
+inline_results = "off"
+results_file_link = "off"
+
+[conversation.tools.ios_sim_start.parameters.url]
+type = "string"
+required = true
+summary = "The page Safari opens. The simulator shares the Mac's network, so `localhost` reaches a server on the Mac."
+
+[conversation.tools.ios_sim_start.parameters.device]
+type = "string"
+summary = "The exact name of the simulator whose model and runtime the worktree's own copies. Defaults to the tool's configured device, or else an iPhone on the newest runtime."
