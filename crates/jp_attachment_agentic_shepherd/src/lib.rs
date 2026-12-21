@@ -24,8 +24,8 @@ use std::{collections::BTreeSet, error::Error};
 
 use camino::Utf8Path;
 use jp_attachment::{
-    Attachment, BoxedHandler, HANDLERS, Handler, HandlerFuture, child_env, distributed_slice,
-    linkme, typetag,
+    BoxedHandler, HANDLERS, Handler, HandlerFuture, Resource, child_env, distributed_slice, linkme,
+    typetag,
 };
 use serde::{Deserialize, Serialize};
 use tracing::debug;
@@ -87,27 +87,26 @@ impl Handler for AgenticShepherd {
         Box::pin(async move { self.references.iter().map(Reference::to_url).collect() })
     }
 
-    fn get<'a>(&'a self, root: &'a Utf8Path) -> HandlerFuture<'a, Vec<Attachment>> {
+    fn get<'a>(&'a self, root: &'a Utf8Path) -> HandlerFuture<'a, Vec<Resource>> {
         Box::pin(async move {
             debug!(
                 count = self.references.len(),
                 "Fetching agentic-shepherd attachments."
             );
 
-            let mut attachments = Vec::with_capacity(self.references.len());
+            let mut resources = Vec::with_capacity(self.references.len());
             for reference in &self.references {
-                attachments.push(fetch(reference, root)?);
+                resources.push(fetch(reference, root)?);
             }
-            Ok(attachments)
+            Ok(resources)
         })
     }
 }
 
 /// Run `agentic-shepherd` for a single reference and render its output.
-fn fetch(
-    reference: &Reference,
-    root: &Utf8Path,
-) -> Result<Attachment, Box<dyn Error + Send + Sync>> {
+///
+/// The resource URI and name are the reference's canonical URL.
+fn fetch(reference: &Reference, root: &Utf8Path) -> Result<Resource, Box<dyn Error + Send + Sync>> {
     let command = match reference.namespace() {
         Namespace::Issues => "IssueDetail",
     };
@@ -137,9 +136,11 @@ fn fetch(
     let detail: IssueDetail = serde_json::from_slice(&output.stdout)
         .map_err(|e| format!("failed to parse `{BINARY}` output as JSON: {e}"))?;
 
-    let source = reference.to_url()?.to_string();
+    let uri = reference.to_url()?;
     let content = render::render(&detail);
-    Ok(Attachment::text(source, content).with_description(detail.issue.title))
+    Ok(Resource::text(uri.as_str(), content)
+        .with_name(uri.as_str())
+        .with_description(detail.issue.title))
 }
 
 #[cfg(test)]

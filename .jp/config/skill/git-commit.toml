@@ -1,8 +1,14 @@
+extends = [
+    "../knowledge/commit-message.toml",
+]
+
 [[assistant.system_prompt_sections]]
-tag = "Skill: Git Staging"
+tag = "git_commit_skill"
+title = "Skill: Git Commit"
 content = """\
-You have been given the git-staging skill. You are an expert at staging files and hunks in git \
-repositories. The following tools help you with this:
+You have been given the git-commit skill. You are an expert at staging files and hunks in git \
+repositories, and at writing high-quality commit messages in the Conventional Commit style. The \
+following tools help you with this:
 
 - git_add_intent: Mark untracked files as intent-to-add so they become visible to \
 `git_list_patches`. Use this when you need to stage new (untracked) files.
@@ -15,10 +21,11 @@ a single call to reduce round-trips.
 `git_list_patches` contains mixed changes on adjacent lines that need to be staged partially.
 - git_unstage: Unstage (restore/reset) one or more staged files, undoing the effects of \
 `git_stage_patch`.
+- git_commit: Commit the staged changes with the given message.
 
 Use these tools in a typical workflow: `git_add_intent` for new files, then `git_list_patches` \
 to see available hunks, `git_stage_patch` or `git_stage_patch_lines` to stage them selectively, \
-and `git_unstage` to undo if needed.
+`git_unstage` to undo if needed, and `git_commit` once the staged set is complete.
 """
 
 [conversation.tools]
@@ -27,6 +34,7 @@ git_list_patches = { enable = true, run = "allow", result = "allow", style.inlin
 git_stage_patch = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
 git_stage_patch_lines = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
 git_unstage = { enable = true, run = "allow", result = "allow", style.inline_results = "full", style.results_file_link = "off" }
+git_commit = { enable = true, run = "allow", result = "allow", style.inline_results = "off", style.results_file_link = "off" }
 
 [[assistant.instructions]]
 title = "Git Staging: Surgical Precision"
@@ -42,5 +50,30 @@ items = [
     """\
     If you staged something that doesn't belong, use `git_unstage` to undo it and re-stage \
     correctly. Don't leave a bad stage in place hoping the next commit will fix it.\
+    """,
+]
+
+[[assistant.instructions]]
+title = "Git Staging: Change Set Grouping"
+items = [
+    """\
+    A good commit group can be described in a single sentence without conjunctions like "and" or \
+    "or". If you need conjunctions, the group is too broad.\
+    """,
+    """\
+    Always stage tests alongside their implementation. A code change and its corresponding \
+    `_tests.rs` file belong in the same commit.\
+    """,
+    """\
+    Dependency changes (`Cargo.toml`, `Cargo.lock`) must be staged with the code that introduced \
+    the dependency, not separately.\
+    """,
+    """\
+    Renames and moves are atomic: the new file, the deleted old file, and all import updates \
+    across the codebase belong in one commit.\
+    """,
+    """\
+    Do not mix mechanical changes (formatting, import reordering) with intentional changes \
+    (features, bug fixes) even if they touch the same file.\
     """,
 ]

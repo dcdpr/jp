@@ -52,7 +52,7 @@ use std::{
 use camino::Utf8Path;
 use glob::Pattern;
 use jp_attachment::{
-    Attachment, BoxedHandler, HANDLERS, Handler, HandlerFuture, distributed_slice, linkme, typetag,
+    BoxedHandler, HANDLERS, Handler, HandlerFuture, Resource, distributed_slice, linkme, typetag,
 };
 use jp_github::{
     Error as GhError, Octocrab,
@@ -124,14 +124,14 @@ impl Handler for GithubAttachment {
         Box::pin(async move { Ok(self.urls.iter().cloned().collect()) })
     }
 
-    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Attachment>> {
+    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Resource>> {
         Box::pin(async move {
             debug!(id = "gh", "Fetching GitHub attachments.");
 
-            let mut attachments = Vec::with_capacity(self.urls.len());
+            let mut resources = Vec::with_capacity(self.urls.len());
             for url in &self.urls {
                 match fetch(url).await {
-                    Ok(att) => attachments.push(att),
+                    Ok(resource) => resources.push(resource),
                     Err(error) => {
                         // Surface the failure instead of silently dropping the
                         // attachment. Workflows like `just pr-review` rely on
@@ -147,7 +147,7 @@ impl Handler for GithubAttachment {
                     }
                 }
             }
-            Ok(attachments)
+            Ok(resources)
         })
     }
 }
@@ -329,12 +329,18 @@ fn canonical_url(parsed: &ParsedUri) -> Result<Url, Box<dyn Error + Send + Sync>
     Ok(url)
 }
 
-async fn fetch(uri: &Url) -> Result<Attachment, Box<dyn Error + Send + Sync>> {
+/// Fetch the resource identified by `uri`.
+///
+/// The resource URI is the canonical form of `uri`, and its name is `uri` as it
+/// was attached.
+async fn fetch(uri: &Url) -> Result<Resource, Box<dyn Error + Send + Sync>> {
     let parsed = parse_uri(uri)?;
-    match &parsed.kind {
-        ResourceKind::PullDiff { number } => fetch_pr_diff(uri, &parsed, *number).await,
-        ResourceKind::PullReviews { number } => fetch_pr_reviews(uri, &parsed, *number).await,
-    }
+    let body = match &parsed.kind {
+        ResourceKind::PullDiff { number } => fetch_pr_diff(uri, &parsed, *number).await?,
+        ResourceKind::PullReviews { number } => fetch_pr_reviews(uri, &parsed, *number).await?,
+    };
+
+    Ok(Resource::text(canonical_url(&parsed)?, body).with_name(uri.as_str()))
 }
 
 /// Build a fresh `Octocrab` client using `JP_GITHUB_TOKEN` (or `GITHUB_TOKEN`)
@@ -358,7 +364,7 @@ async fn fetch_pr_diff(
     uri: &Url,
     parsed: &ParsedUri,
     number: u64,
-) -> Result<Attachment, Box<dyn Error + Send + Sync>> {
+) -> Result<String, Box<dyn Error + Send + Sync>> {
     let client = build_client()?;
     let pulls = client.pulls(&parsed.owner, &parsed.repo);
 
@@ -415,9 +421,8 @@ async fn fetch_pr_diff(
     };
 
     let header = render_diff_header(uri, &pr, included, excluded, parsed, notice.as_deref());
-    let body = format!("{header}\n\n{body}");
 
-    Ok(Attachment::text(uri.to_string(), body))
+    Ok(format!("{header}\n\n{body}"))
 }
 
 /// Did the unified-diff endpoint reject the PR for being too large?
@@ -565,7 +570,7 @@ async fn fetch_pr_reviews(
     uri: &Url,
     parsed: &ParsedUri,
     number: u64,
-) -> Result<Attachment, Box<dyn Error + Send + Sync>> {
+) -> Result<String, Box<dyn Error + Send + Sync>> {
     let client = build_client()?;
     let pulls = client.pulls(&parsed.owner, &parsed.repo);
 
@@ -580,8 +585,14 @@ async fn fetch_pr_reviews(
     let mut comments = pulls.fetch_review_comments(number).await?;
 
     let outdated_hidden = apply_outdated_filter(parsed, &mut comments);
-    let body = render_reviews(uri, number, &reviews, &comments, outdated_hidden);
-    Ok(Attachment::text(uri.to_string(), body))
+
+    Ok(render_reviews(
+        uri,
+        number,
+        &reviews,
+        &comments,
+        outdated_hidden,
+    ))
 }
 
 /// Drop outdated comments unless the URI opted into them.

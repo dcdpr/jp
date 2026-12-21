@@ -3,8 +3,6 @@
 
 use std::{future, time::Duration};
 
-use base64::Engine as _;
-use jp_attachment::AttachmentContent;
 use jp_config::{
     model::{
         id::{ModelIdConfig, Name, ProviderId},
@@ -12,11 +10,10 @@ use jp_config::{
     },
     providers::llm::vllm::VllmConfig,
 };
-use jp_conversation::thread::text_attachments_to_xml;
 use reqwest::header::{self, HeaderMap, HeaderValue};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tracing::{debug, trace, warn};
+use tracing::{debug, trace};
 
 use super::{
     EventStream, ModelDetails,
@@ -128,11 +125,7 @@ fn create_request(
     let slug = model.id.name.to_string();
 
     let parts = thread.into_parts();
-
-    let mut system_parts = parts.system_parts;
-    if let Some(xml) = text_attachments_to_xml(&parts.attachments)? {
-        system_parts.push(xml);
-    }
+    let system_parts = parts.system_parts;
 
     // vLLM renders the request through the served model's own chat template,
     // and several of those templates reject a system message that isn't the
@@ -144,43 +137,7 @@ fn create_request(
         vec![json!({ "role": "system", "content": system_parts.join("\n\n") })]
     };
 
-    // Prepend binary image attachments as a user message with image_url
-    // content blocks (OpenAI chat completions format).
-    let image_blocks: Vec<_> = parts
-        .attachments
-        .iter()
-        .filter_map(|a| match &a.content {
-            AttachmentContent::Binary { data, media_type } if media_type.starts_with("image/") => {
-                Some(json!({
-                    "type": "image_url",
-                    "image_url": {
-                        "url": format!(
-                            "data:{media_type};base64,{}",
-                            base64::engine::general_purpose::STANDARD.encode(data),
-                        ),
-                    },
-                }))
-            }
-            AttachmentContent::Binary { media_type, .. } => {
-                warn!(
-                    source = %a.source,
-                    media_type,
-                    "Unsupported binary attachment media type for vLLM, skipping."
-                );
-                None
-            }
-            AttachmentContent::Text(_) => None,
-        })
-        .collect();
-
-    if !image_blocks.is_empty() {
-        messages.push(json!({
-            "role": "user",
-            "content": image_blocks,
-        }));
-    }
-
-    messages.extend(convert_events(parts.events));
+    messages.extend(convert_events(parts.events, "vllm")?);
     let (converted_tools, decoders) = convert_tools(tools, &tool_choice);
     let tool_choice_val = convert_tool_choice(&tool_choice);
 

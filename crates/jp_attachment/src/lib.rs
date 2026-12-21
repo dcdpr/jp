@@ -10,6 +10,7 @@ use std::{
 use camino::Utf8Path;
 use dyn_clone::DynClone;
 use dyn_hash::DynHash;
+pub use jp_content::{Resource, ResourceContent};
 pub use linkme::{self, distributed_slice};
 use serde::{Deserialize, Serialize};
 pub use typetag;
@@ -202,11 +203,16 @@ pub trait Handler: std::fmt::Debug + DynClone + DynHash + Send + Sync {
     /// List all attachment URIs handled by this handler.
     fn list(&self) -> HandlerFuture<'_, Vec<Url>>;
 
-    /// Return all the attachments handled by this handler.
+    /// Resolve every URL added to this handler into its resources.
+    ///
+    /// One URL can resolve to several resources (a glob pattern, a search) or
+    /// to none.
+    /// Each resource carries the URI of its content, which need not be the URL
+    /// it was resolved from, and a `name` for display.
     ///
     /// The `cwd` parameter is the current working directory, and can be used to
     /// resolve relative paths.
-    fn get<'a>(&'a self, cwd: &'a Utf8Path) -> HandlerFuture<'a, Vec<Attachment>>;
+    fn get<'a>(&'a self, cwd: &'a Utf8Path) -> HandlerFuture<'a, Vec<Resource>>;
 }
 
 /// The future a [`Handler`] method returns, resolving to `T` or an error.

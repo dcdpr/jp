@@ -56,6 +56,63 @@ fn encode_decode_tool_call_response() {
     assert_eq!(value["content"], "file contents here");
 }
 
+/// Only a resource's `text` and `formatted` fields are base64-encoded;
+/// identifying fields stay plain text and `blob` is already base64.
+#[test]
+fn encode_decode_chat_request_resources() {
+    let original = json!({
+        "type": "chat_request",
+        "content": [
+            { "type": "text", "text": "Review these files." },
+            {
+                "type": "resource",
+                "resource": {
+                    "uri": "file:///src/main.rs",
+                    "name": "src/main.rs",
+                    "text": "fn main() {}",
+                    "formatted": "```rs\nfn main() {}\n```"
+                },
+                "_meta": { "computer.jp/attachments": ["file:///src/main.rs"] }
+            },
+            {
+                "type": "resource",
+                "resource": { "uri": "file:///logo.png", "blob": "iVBORw0KGgo=" }
+            }
+        ]
+    });
+    let mut value = original.clone();
+
+    let kind = EventKind::ChatRequest(crate::event::ChatRequest::default());
+    encode_event(&mut value, &kind);
+
+    assert_eq!(
+        value,
+        json!({
+            "type": "chat_request",
+            "content": [
+                { "type": "text", "text": "Review these files." },
+                {
+                    "type": "resource",
+                    "resource": {
+                        "uri": "file:///src/main.rs",
+                        "name": "src/main.rs",
+                        "text": "Zm4gbWFpbigpIHt9",
+                        "formatted": "YGBgcnMKZm4gbWFpbigpIHt9CmBgYA=="
+                    },
+                    "_meta": { "computer.jp/attachments": ["file:///src/main.rs"] }
+                },
+                {
+                    "type": "resource",
+                    "resource": { "uri": "file:///logo.png", "blob": "iVBORw0KGgo=" }
+                }
+            ]
+        })
+    );
+
+    decode_event_value(&mut value);
+    assert_eq!(value, original);
+}
+
 #[test]
 fn events_without_content_fields_are_unchanged() {
     let original = json!({

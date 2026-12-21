@@ -3162,3 +3162,1620 @@ async fn a_revision_documentation_search_matches_the_working_tree_one() {
     assert_eq!(worktree, "docs/guide.md (1 matches)\n1:needle\n");
     assert_eq!(at_head, worktree);
 }
+
+/// Create a repo with `a.txt` initialized to `base`, then fork `upstream`
+/// (setting `a.txt` to `upstream`) and `feature` (setting `a.txt` to `feature`,
+/// checked out).
+fn diverged_repo(base: &str, upstream: &str, feature: &str) -> (Utf8TempDir, Utf8PathBuf) {
+    let (dir, root) = init_repo();
+
+    fs::write(root.join("a.txt"), base).unwrap();
+    git(&root, &["add", "a.txt"]);
+    git(&root, &["commit", "-m", "add a.txt"]);
+    git(&root, &["branch", "upstream"]);
+
+    git(&root, &["checkout", "-b", "feature"]);
+    fs::write(root.join("a.txt"), feature).unwrap();
+    git(&root, &["commit", "-am", "feature change"]);
+
+    git(&root, &["checkout", "upstream"]);
+    fs::write(root.join("a.txt"), upstream).unwrap();
+    git(&root, &["commit", "-am", "upstream change"]);
+
+    git(&root, &["checkout", "feature"]);
+
+    (dir, root)
+}
+
+/// Create a diverged repo where `upstream` and `feature` modify the same line
+/// of `a.txt`.
+fn conflicting_repo() -> (Utf8TempDir, Utf8PathBuf) {
+    diverged_repo("one\n", "upstream\n", "feature\n")
+}
+
+fn subjects(root: &Utf8Path) -> String {
+    git(root, &["log", "--format=%s"])
+}
+
+fn rebase_in_progress(root: &Utf8Path) -> bool {
+    let git_dir = git(root, &["rev-parse", "--absolute-git-dir"]);
+    Utf8Path::new(git_dir.trim()).join("rebase-merge").exists()
+}
+
+#[tokio::test]
+async fn rebase_replays_the_branch_onto_the_upstream() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert_eq!(
+        subjects(&root),
+        "feature change\nupstream change\nadd a.txt\ninit\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("a.txt")).unwrap(),
+        "one\n2\n3\n4\nfive\n"
+    );
+    assert!(!rebase_in_progress(&root));
+}
+
+#[tokio::test]
+async fn a_conflicting_rebase_is_resolved_and_continued() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+
+    let stopped = run_ok(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({"action": "start", "upstream": "upstream"}),
+        ),
+    )
+    .await;
+    assert!(
+        stopped.contains("<conflict>a.txt</conflict>"),
+        "got: {stopped}"
+    );
+    assert!(rebase_in_progress(&root));
+
+    // The ancestor section is there because the rebase asked for `diff3`.
+    let conflicted = fs::read_to_string(root.join("a.txt")).unwrap();
+    assert!(conflicted.contains("||||||| "), "got: {conflicted}");
+
+    let refused = run_outcome(
+        ctx(&root),
+        tool("git_resolve", &json!({"paths": ["a.txt"]})),
+    )
+    .await;
+    let Outcome::Error { message, .. } = refused else {
+        panic!("expected the marked file to be refused, got {refused:?}");
+    };
+    assert_eq!(
+        message,
+        "Conflict markers remain in: a.txt. Remove them first, or set `take` to `ours` or \
+         `theirs`."
+    );
+
+    fs::write(root.join("a.txt"), "upstream and feature\n").unwrap();
+    let resolved = run_ok(
+        ctx(&root),
+        tool("git_resolve", &json!({"paths": ["a.txt"]})),
+    )
+    .await;
+    assert_eq!(
+        resolved,
+        "Resolved: a.txt. Unresolved conflicts remaining: none."
+    );
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"action": "continue"})),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(
+        subjects(&root),
+        "feature change\nupstream change\nadd a.txt\ninit\n"
+    );
+    assert_eq!(
+        git(&root, &["show", "HEAD:a.txt"]),
+        "upstream and feature\n"
+    );
+}
+
+/// During a rebase, `theirs` is the commit being replayed.
+#[tokio::test]
+async fn resolving_to_theirs_keeps_the_replayed_commit() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_resolve",
+            &json!({"paths": ["a.txt"], "take": "theirs"}),
+        ),
+    )
+    .await;
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"action": "continue"})),
+    )
+    .await;
+
+    assert_eq!(git(&root, &["show", "HEAD:a.txt"]), "feature\n");
+    assert_eq!(git(&root, &["show", "HEAD~1:a.txt"]), "upstream\n");
+}
+
+#[tokio::test]
+async fn resolving_refuses_a_path_that_is_not_in_conflict() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    fs::write(root.join("stray.txt"), "stray\n").unwrap();
+
+    let outcome = run_outcome(
+        ctx(&root),
+        tool(
+            "git_resolve",
+            &json!({"paths": ["stray.txt"], "take": "ours"}),
+        ),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected the stray path to be refused, got {outcome:?}");
+    };
+    assert_eq!(
+        message,
+        "Not in conflict: stray.txt. Paths with unresolved conflicts: a.txt."
+    );
+    assert_eq!(
+        git(&root, &[
+            "diff",
+            "--cached",
+            "--name-only",
+            "--",
+            "stray.txt"
+        ]),
+        ""
+    );
+}
+
+#[tokio::test]
+async fn aborting_puts_the_branch_back() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    let before = git(&root, &["rev-parse", "HEAD"]);
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    run_ok(ctx(&root), tool("git_rebase", &json!({"action": "abort"}))).await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "feature\n");
+}
+
+/// Uncommitted changes are carried across the rebase as a WIP commit rather
+/// than pushed onto the shared stash stack.
+#[tokio::test]
+async fn rebase_puts_uncommitted_changes_back_after_replaying() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+    fs::write(root.join(".gitkeep"), "wip\n").unwrap();
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(
+        subjects(&root),
+        "feature change\nupstream change\nadd a.txt\ninit\n"
+    );
+    assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "wip\n");
+    assert_eq!(git(&root, &["stash", "list"]), "");
+}
+
+/// Conflicts are resolved on a tree without the uncommitted changes, so
+/// `git_resolve` cannot stage them into the replayed commit.
+#[tokio::test]
+async fn a_stopped_rebase_holds_uncommitted_changes_off_the_stash_stack() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    fs::write(root.join(".gitkeep"), "wip\n").unwrap();
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert!(rebase_in_progress(&root));
+    assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "");
+    assert_eq!(git(&root, &["stash", "list"]), "");
+
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_resolve",
+            &json!({"paths": ["a.txt"], "take": "theirs"}),
+        ),
+    )
+    .await;
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"action": "continue"})),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(git(&root, &["show", "HEAD:.gitkeep"]), "");
+    assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "wip\n");
+    assert_eq!(git(&root, &["stash", "list"]), "");
+}
+
+#[tokio::test]
+async fn aborting_puts_uncommitted_changes_back() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    fs::write(root.join(".gitkeep"), "wip\n").unwrap();
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert!(rebase_in_progress(&root));
+    assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "");
+
+    run_ok(ctx(&root), tool("git_rebase", &json!({"action": "abort"}))).await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "wip\n");
+    assert_eq!(git(&root, &["stash", "list"]), "");
+}
+
+#[tokio::test]
+async fn staged_changes_come_back_staged() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+    fs::write(root.join(".gitkeep"), "staged\n").unwrap();
+    git(&root, &["add", ".gitkeep"]);
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert_eq!(
+        fs::read_to_string(root.join(".gitkeep")).unwrap(),
+        "staged\n"
+    );
+    assert_eq!(
+        git(&root, &["diff", "--cached", "--name-only"]),
+        ".gitkeep\n"
+    );
+    assert_eq!(git(&root, &["diff", "--name-only"]), "");
+}
+
+/// Staged content exists only in the index after reverting the working tree to
+/// the committed content.
+#[tokio::test]
+async fn a_staged_edit_reverted_in_the_working_tree_survives() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+    fs::write(root.join(".gitkeep"), "staged\n").unwrap();
+    git(&root, &["add", ".gitkeep"]);
+    fs::write(root.join(".gitkeep"), "").unwrap();
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(
+        subjects(&root),
+        "feature change\nupstream change\nadd a.txt\ninit\n"
+    );
+    assert_eq!(git(&root, &["show", ":.gitkeep"]), "staged\n");
+    assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "");
+}
+
+/// Branch `c` was created from `b`, whose commits were then squash-merged onto
+/// the default branch.
+/// Using `onto` replays only `c`'s commit without conflicting on `b`'s commits.
+#[tokio::test]
+async fn rebase_onto_replays_only_the_commits_after_upstream() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    let main = git(&root, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    let main = main.trim();
+
+    git(&root, &["checkout", "-b", "b"]);
+    fs::write(root.join("b.txt"), "b1\n").unwrap();
+    git(&root, &["add", "b.txt"]);
+    git(&root, &["commit", "-m", "b1"]);
+    fs::write(root.join("b.txt"), "b2\n").unwrap();
+    git(&root, &["commit", "-am", "b2"]);
+
+    git(&root, &["checkout", "-b", "c"]);
+    fs::write(root.join("c.txt"), "c\n").unwrap();
+    git(&root, &["add", "c.txt"]);
+    git(&root, &["commit", "-m", "c"]);
+
+    git(&root, &["checkout", main]);
+    fs::write(root.join("b.txt"), "b2\n").unwrap();
+    git(&root, &["add", "b.txt"]);
+    git(&root, &["commit", "-m", "squashed b"]);
+    git(&root, &["checkout", "c"]);
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "b", "onto": main})),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(subjects(&root), "c\nsquashed b\ninit\n");
+}
+
+/// Clone `remote`, then add a `feature change` commit to the clone and an
+/// `upstream change` commit to the remote, so the clone's remote-tracking
+/// branch is one commit behind.
+/// Returns the clone and the branch name.
+fn behind_clone(remote: &Utf8Path) -> (Utf8TempDir, Utf8PathBuf, String) {
+    let dir = camino_tempfile::tempdir().unwrap();
+    git(dir.path(), &["clone", remote.as_str(), "clone"]);
+    let root = dir.path().join("clone");
+    git(&root, &["config", "user.email", "test@test.com"]);
+    git(&root, &["config", "user.name", "Test"]);
+
+    fs::write(root.join("feature.txt"), "feature\n").unwrap();
+    git(&root, &["add", "feature.txt"]);
+    git(&root, &["commit", "-m", "feature change"]);
+
+    fs::write(remote.join("upstream.txt"), "upstream\n").unwrap();
+    git(remote, &["add", "upstream.txt"]);
+    git(remote, &["commit", "-m", "upstream change"]);
+
+    let branch = git(remote, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    (dir, root, branch.trim().to_owned())
+}
+
+/// Without the fetch, `origin/<branch>` is still the commit the clone was made
+/// from, and the rebase would have nothing to replay onto.
+#[tokio::test]
+async fn rebase_fetches_the_upstreams_remote_first() {
+    if !has_git() {
+        return;
+    }
+
+    let (_remote_dir, remote) = init_repo();
+    let (_dir, root, branch) = behind_clone(&remote);
+
+    let content = run_ok(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({"upstream": format!("origin/{branch}")}),
+        ),
+    )
+    .await;
+
+    assert!(
+        content.contains("<remote>origin</remote>"),
+        "got: {content}"
+    );
+    assert_eq!(subjects(&root), "feature change\nupstream change\ninit\n");
+}
+
+#[tokio::test]
+async fn rebase_without_fetching_uses_the_remote_tracking_branch_as_it_is() {
+    if !has_git() {
+        return;
+    }
+
+    let (_remote_dir, remote) = init_repo();
+    let (_dir, root, branch) = behind_clone(&remote);
+    let mut rebase = tool(
+        "git_rebase",
+        &json!({"upstream": format!("origin/{branch}")}),
+    );
+    rebase.options.insert("fetch".to_owned(), json!(false));
+
+    run_ok(ctx(&root), rebase).await;
+
+    assert_eq!(subjects(&root), "feature change\ninit\n");
+}
+
+/// `[ab].txt` read as a pattern also matches `a.txt`.
+const PATTERN_NAMED: &str = "[ab].txt";
+
+#[tokio::test]
+async fn unstaging_a_pattern_named_file_leaves_the_files_it_would_match() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(root.join("a.txt"), "a\n").unwrap();
+    fs::write(root.join(PATTERN_NAMED), "pattern\n").unwrap();
+    git(&root, &["add", "--", "a.txt", PATTERN_NAMED]);
+
+    run_ok(
+        ctx(&root),
+        tool("git_unstage", &json!({"paths": [PATTERN_NAMED]})),
+    )
+    .await;
+
+    assert_eq!(git(&root, &["diff", "--cached", "--name-only"]), "a.txt\n");
+}
+
+#[tokio::test]
+async fn adding_intent_for_a_pattern_named_file_leaves_the_files_it_would_match() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(root.join("a.txt"), "a\n").unwrap();
+    fs::write(root.join(PATTERN_NAMED), "pattern\n").unwrap();
+
+    run_ok(
+        ctx(&root),
+        tool("git_add_intent", &json!({"paths": [PATTERN_NAMED]})),
+    )
+    .await;
+
+    assert_eq!(
+        git(&root, &["ls-files", "--others", "--exclude-standard"]),
+        "a.txt\n"
+    );
+}
+
+#[tokio::test]
+async fn resolving_a_pattern_named_file_leaves_the_conflicts_it_would_match() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    for path in ["a.txt", PATTERN_NAMED] {
+        fs::write(root.join(path), "base\n").unwrap();
+    }
+    git(&root, &["add", "--", "a.txt", PATTERN_NAMED]);
+    git(&root, &["commit", "-m", "base"]);
+    git(&root, &["branch", "upstream"]);
+    git(&root, &["checkout", "-b", "feature"]);
+    for path in ["a.txt", PATTERN_NAMED] {
+        fs::write(root.join(path), "feature\n").unwrap();
+    }
+    git(&root, &["commit", "-am", "feature"]);
+    git(&root, &["checkout", "upstream"]);
+    for path in ["a.txt", PATTERN_NAMED] {
+        fs::write(root.join(path), "upstream\n").unwrap();
+    }
+    git(&root, &["commit", "-am", "upstream"]);
+    git(&root, &["checkout", "feature"]);
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    let resolved = run_ok(
+        ctx(&root),
+        tool(
+            "git_resolve",
+            &json!({"paths": [PATTERN_NAMED], "take": "theirs"}),
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        resolved,
+        "Resolved: [ab].txt. Unresolved conflicts remaining: a.txt."
+    );
+    assert_eq!(
+        git(&root, &["diff", "--name-only", "--diff-filter=U"]),
+        "a.txt\n"
+    );
+}
+
+/// Return refs under `refs/worktree/`, which `git_rebase` must not leave
+/// behind.
+fn worktree_refs(root: &Utf8Path) -> String {
+    git(root, &[
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/worktree/",
+    ])
+}
+
+/// Create a [`diverged_repo`] with non-conflicting branch commits plus an
+/// uncommitted edit to the line modified by `upstream`.
+fn dirty_conflicting_repo() -> (Utf8TempDir, Utf8PathBuf) {
+    let (dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+    fs::write(root.join("a.txt"), "uno\n2\n3\n4\nfive\n").unwrap();
+    (dir, root)
+}
+
+/// Conflicts while reapplying uncommitted changes are resolved and continued
+/// like any other rebase conflict, leaving the changes unstaged.
+#[tokio::test]
+async fn conflicts_from_putting_changes_back_are_resolved_and_continued() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = dirty_conflicting_repo();
+
+    let stopped = run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    assert!(
+        stopped.contains("<conflict>a.txt</conflict>"),
+        "got: {stopped}"
+    );
+    assert!(
+        stopped.contains("reapplying the uncommitted changes conflicted"),
+        "got: {stopped}"
+    );
+    // Reapplying the changes is replaying the final WIP commit.
+    assert!(rebase_in_progress(&root));
+    assert_eq!(
+        subjects(&root),
+        "feature change\nupstream change\nadd a.txt\ninit\n"
+    );
+    assert_eq!(git(&root, &["stash", "list"]), "");
+
+    let restarted = run_outcome(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    let Outcome::Error { message, .. } = restarted else {
+        panic!("expected a second rebase to be refused, got {restarted:?}");
+    };
+    assert_eq!(
+        message,
+        "A rebase is already in progress. Continue, skip, or abort it first."
+    );
+
+    fs::write(root.join("a.txt"), "uno\n2\n3\n4\nfive\n").unwrap();
+    run_ok(
+        ctx(&root),
+        tool("git_resolve", &json!({"paths": ["a.txt"]})),
+    )
+    .await;
+    let done = run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"action": "continue"})),
+    )
+    .await;
+
+    assert!(
+        done.contains("Uncommitted changes have been restored"),
+        "got: {done}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("a.txt")).unwrap(),
+        "uno\n2\n3\n4\nfive\n"
+    );
+    assert_eq!(git(&root, &["diff", "--cached", "--name-only"]), "");
+    assert_eq!(git(&root, &["diff", "--name-only"]), "a.txt\n");
+    assert_eq!(worktree_refs(&root), "");
+    assert_eq!(git(&root, &["stash", "list"]), "");
+}
+
+/// Aborting while reapplying uncommitted changes rolls back the entire rebase
+/// and restores the changes to the index and working tree.
+#[tokio::test]
+async fn aborting_while_putting_changes_back_undoes_the_whole_rebase() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = dirty_conflicting_repo();
+    fs::write(root.join(".gitkeep"), "staged\n").unwrap();
+    git(&root, &["add", ".gitkeep"]);
+    let before = git(&root, &["rev-parse", "HEAD"]);
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    run_ok(ctx(&root), tool("git_rebase", &json!({"action": "abort"}))).await;
+
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        fs::read_to_string(root.join("a.txt")).unwrap(),
+        "uno\n2\n3\n4\nfive\n"
+    );
+    assert_eq!(
+        git(&root, &["diff", "--cached", "--name-only"]),
+        ".gitkeep\n"
+    );
+    assert_eq!(git(&root, &["diff", "--name-only"]), "a.txt\n");
+    assert_eq!(worktree_refs(&root), "");
+}
+
+#[tokio::test]
+async fn an_unknown_upstream_is_refused_before_anything_moves() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = dirty_conflicting_repo();
+    fs::write(root.join(".gitkeep"), "staged\n").unwrap();
+    git(&root, &["add", ".gitkeep"]);
+    let before = git(&root, &["rev-parse", "HEAD"]);
+
+    let outcome = run_outcome(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "no-such-branch"})),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected the unknown upstream to be refused, got {outcome:?}");
+    };
+    assert_eq!(message, "`no-such-branch` is not a commit.");
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        git(&root, &["diff", "--cached", "--name-only"]),
+        ".gitkeep\n"
+    );
+    assert_eq!(git(&root, &["diff", "--name-only"]), "a.txt\n");
+}
+
+/// When a `pre-rebase` hook rejects the rebase after the WIP commit is created,
+/// `git_rebase` resets the WIP commit.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_rebase_that_does_not_start_takes_the_changes_back_out() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = dirty_conflicting_repo();
+    let before = git(&root, &["rev-parse", "HEAD"]);
+    let hook = root.join(".git/hooks/pre-rebase");
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let content = run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert!(
+        content.contains("The rebase did not start"),
+        "got: {content}"
+    );
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        fs::read_to_string(root.join("a.txt")).unwrap(),
+        "uno\n2\n3\n4\nfive\n"
+    );
+    assert_eq!(git(&root, &["diff", "--name-only"]), "a.txt\n");
+}
+
+/// When a stopped rebase is continued manually, the WIP commit remains at
+/// `HEAD` until the next `continue` resets it.
+#[tokio::test]
+async fn a_rebase_finished_by_hand_is_settled_by_continue() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    fs::write(root.join(".gitkeep"), "wip\n").unwrap();
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    fs::write(root.join("a.txt"), "by hand\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    Command::new("git")
+        .args(["rebase", "--continue"])
+        .current_dir(&root)
+        .env("GIT_CONFIG_GLOBAL", "")
+        .env("GIT_CONFIG_SYSTEM", "")
+        .env("GIT_EDITOR", "true")
+        .output()
+        .unwrap();
+    assert!(!rebase_in_progress(&root));
+    assert!(
+        subjects(&root).starts_with("WIP: uncommitted changes set aside by git_rebase\n"),
+        "got: {}",
+        subjects(&root)
+    );
+
+    let done = run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"action": "continue"})),
+    )
+    .await;
+
+    assert!(
+        done.contains("Uncommitted changes have been restored"),
+        "got: {done}"
+    );
+    assert_eq!(
+        subjects(&root),
+        "feature change\nupstream change\nadd a.txt\ninit\n"
+    );
+    assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "wip\n");
+}
+
+#[tokio::test]
+async fn skipping_the_uncommitted_changes_is_refused() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = dirty_conflicting_repo();
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    let outcome = run_outcome(ctx(&root), tool("git_rebase", &json!({"action": "skip"}))).await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected skipping the WIP commit to be refused, got {outcome:?}");
+    };
+    assert_eq!(
+        message,
+        "The rebase stopped while reapplying uncommitted changes; skipping would discard them. \
+         Resolve the conflicts and continue, or abort."
+    );
+    assert!(rebase_in_progress(&root));
+}
+
+/// The assistant marks new files intent-to-add before staging them, so a branch
+/// mid-commit often has some.
+#[tokio::test]
+async fn intent_to_add_files_survive_a_rebase() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+    fs::write(root.join("new.txt"), "new\n").unwrap();
+    git(&root, &["add", "--intent-to-add", "new.txt"]);
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert_eq!(
+        subjects(&root),
+        "feature change\nupstream change\nadd a.txt\ninit\n"
+    );
+    assert_eq!(fs::read_to_string(root.join("new.txt")).unwrap(), "new\n");
+    assert_eq!(
+        git(&root, &["diff", "--name-only", "--diff-filter=A"]),
+        "new.txt\n"
+    );
+    assert_eq!(worktree_refs(&root), "");
+}
+
+#[tokio::test]
+async fn intent_to_add_files_are_marked_again_after_an_abort() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    fs::write(root.join("new.txt"), "new\n").unwrap();
+    git(&root, &["add", "--intent-to-add", "new.txt"]);
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    assert!(rebase_in_progress(&root));
+
+    run_ok(ctx(&root), tool("git_rebase", &json!({"action": "abort"}))).await;
+
+    assert_eq!(
+        git(&root, &["diff", "--name-only", "--diff-filter=A"]),
+        "new.txt\n"
+    );
+}
+
+/// `diverged_repo`, plus a local `new.txt` that the upstream also adds, with
+/// different content.
+///
+/// `mark` is the git command to run on it, or empty to leave it untracked.
+fn upstream_adds_local_file(mark: &[&str]) -> (Utf8TempDir, Utf8PathBuf) {
+    let (dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+    git(&root, &["checkout", "upstream"]);
+    fs::write(root.join("new.txt"), "upstream\n").unwrap();
+    git(&root, &["add", "new.txt"]);
+    git(&root, &["commit", "-m", "upstream adds new.txt"]);
+    git(&root, &["checkout", "feature"]);
+
+    fs::write(root.join("new.txt"), "local\n").unwrap();
+    if !mark.is_empty() {
+        git(&root, mark);
+    }
+    (dir, root)
+}
+
+/// Checking out `upstream` would fail to overwrite the local `new.txt`, so it
+/// is included in the WIP commit and surfaces as an add/add conflict when
+/// reapplied.
+#[tokio::test]
+async fn an_intent_to_add_file_the_upstream_also_adds_conflicts_when_put_back() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = upstream_adds_local_file(&["add", "--intent-to-add", "new.txt"]);
+
+    let stopped = run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    assert!(
+        stopped.contains("<conflict>new.txt</conflict>"),
+        "got: {stopped}"
+    );
+    assert_eq!(
+        subjects(&root),
+        "feature change\nupstream adds new.txt\nupstream change\nadd a.txt\ninit\n"
+    );
+
+    fs::write(root.join("new.txt"), "upstream and local\n").unwrap();
+    run_ok(
+        ctx(&root),
+        tool("git_resolve", &json!({"paths": ["new.txt"]})),
+    )
+    .await;
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"action": "continue"})),
+    )
+    .await;
+
+    assert_eq!(
+        fs::read_to_string(root.join("new.txt")).unwrap(),
+        "upstream and local\n"
+    );
+    assert_eq!(git(&root, &["diff", "--name-only"]), "new.txt\n");
+    assert_eq!(git(&root, &["diff", "--cached", "--name-only"]), "");
+    assert_eq!(worktree_refs(&root), "");
+}
+
+#[tokio::test]
+async fn an_untracked_file_the_upstream_also_adds_conflicts_when_put_back() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = upstream_adds_local_file(&[]);
+
+    let stopped = run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    assert!(
+        stopped.contains("<conflict>new.txt</conflict>"),
+        "got: {stopped}"
+    );
+
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_resolve",
+            &json!({"paths": ["new.txt"], "take": "theirs"}),
+        ),
+    )
+    .await;
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"action": "continue"})),
+    )
+    .await;
+
+    assert_eq!(fs::read_to_string(root.join("new.txt")).unwrap(), "local\n");
+    assert_eq!(git(&root, &["diff", "--name-only"]), "new.txt\n");
+    assert_eq!(worktree_refs(&root), "");
+}
+
+/// The upstream does not add it, so it never leaves the working tree.
+#[tokio::test]
+async fn an_untracked_file_the_upstream_does_not_add_stays_untracked() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+    fs::write(root.join("scratch.txt"), "scratch\n").unwrap();
+    fs::write(root.join(".gitkeep"), "wip\n").unwrap();
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert_eq!(
+        git(&root, &["ls-files", "--others", "--exclude-standard"]),
+        "scratch.txt\n"
+    );
+    assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "wip\n");
+}
+
+/// Both come back intent-to-add, including the file that was untracked.
+#[tokio::test]
+async fn aborting_brings_set_aside_new_files_back_intent_to_add() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = upstream_adds_local_file(&[]);
+    fs::write(root.join("ita.txt"), "ita\n").unwrap();
+    git(&root, &["add", "--intent-to-add", "ita.txt"]);
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    run_ok(ctx(&root), tool("git_rebase", &json!({"action": "abort"}))).await;
+
+    assert_eq!(fs::read_to_string(root.join("new.txt")).unwrap(), "local\n");
+    assert_eq!(
+        git(&root, &["ls-files", "--others", "--exclude-standard"]),
+        ""
+    );
+    assert_eq!(
+        git(&root, &["diff", "--name-only", "--diff-filter=A"]),
+        "ita.txt\nnew.txt\n"
+    );
+    assert_eq!(git(&root, &["diff", "--cached", "--name-only"]), "");
+    assert_eq!(worktree_refs(&root), "");
+}
+
+#[tokio::test]
+async fn a_failed_fetch_leaves_the_working_tree_alone() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = dirty_conflicting_repo();
+    git(&root, &[
+        "remote",
+        "add",
+        "origin",
+        "/nonexistent/repository",
+    ]);
+
+    let outcome = run_outcome(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "origin/main"})),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected the failed fetch to stop the rebase, got {outcome:?}");
+    };
+    assert!(
+        message.starts_with("Fetching `origin` failed, so the rebase did not start:"),
+        "got: {message}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("a.txt")).unwrap(),
+        "uno\n2\n3\n4\nfive\n"
+    );
+    assert_eq!(worktree_refs(&root), "");
+}
+
+/// Three commits on `feature` after `upstream`, each adding its own file.
+fn three_commit_branch() -> (Utf8TempDir, Utf8PathBuf) {
+    let (dir, root) = init_repo();
+    git(&root, &["branch", "upstream"]);
+    git(&root, &["checkout", "-b", "feature"]);
+    for name in ["one", "two", "three"] {
+        fs::write(root.join(format!("{name}.txt")), format!("{name}\n")).unwrap();
+        git(&root, &["add", &format!("{name}.txt")]);
+        git(&root, &["commit", "-m", name]);
+    }
+    (dir, root)
+}
+
+#[tokio::test]
+async fn a_todo_rewords_drops_and_squashes_commits() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = three_commit_branch();
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({
+            "upstream": "upstream",
+            "todo": [
+                {"commit": "HEAD~2", "action": "reword", "message": "first, reworded\n\nWith a body."},
+                {"commit": "HEAD~1", "action": "drop"},
+                {"commit": "HEAD", "action": "squash", "message": "one and three"},
+            ],
+        })),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(subjects(&root), "one and three\ninit\n");
+    assert_eq!(
+        git(&root, &["show", "--name-only", "--format=", "HEAD"]),
+        "one.txt\nthree.txt\n"
+    );
+    assert!(!root.join("two.txt").exists());
+}
+
+#[tokio::test]
+async fn a_todo_reorders_commits() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = three_commit_branch();
+
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({
+                "upstream": "upstream",
+                "todo": [
+                    {"commit": "HEAD", "action": "pick"},
+                    {"commit": "HEAD~2", "action": "reword", "message": "one, reworded"},
+                    {"commit": "HEAD~1", "action": "pick"},
+                ],
+            }),
+        ),
+    )
+    .await;
+
+    assert_eq!(subjects(&root), "two\none, reworded\nthree\ninit\n");
+}
+
+/// Rewording picks a `commit-tree` copy carrying the new message, so continuing
+/// after a conflict commits with that message.
+#[tokio::test]
+async fn a_todo_carries_on_after_a_conflict() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({
+                "upstream": "upstream",
+                "todo": [{"commit": "feature", "action": "reword", "message": "feature, reworded"}],
+            }),
+        ),
+    )
+    .await;
+    assert!(rebase_in_progress(&root));
+
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_resolve",
+            &json!({"paths": ["a.txt"], "take": "theirs"}),
+        ),
+    )
+    .await;
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"action": "continue"})),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(
+        subjects(&root),
+        "feature, reworded\nupstream change\nadd a.txt\ninit\n"
+    );
+}
+
+/// `upstream` includes `dup`'s change inside a larger commit, so `dup` is not
+/// skipped as a cherry-pick but becomes empty when replayed and is dropped.
+/// Its reword must not affect the preceding `keep` commit.
+#[tokio::test]
+async fn rewording_a_commit_that_becomes_empty_leaves_the_one_before_alone() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(root.join("a.txt"), "1\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    git(&root, &["commit", "-m", "add a.txt"]);
+    git(&root, &["branch", "upstream"]);
+
+    git(&root, &["checkout", "-b", "feature"]);
+    fs::write(root.join("keep.txt"), "keep\n").unwrap();
+    git(&root, &["add", "keep.txt"]);
+    git(&root, &["commit", "-m", "keep"]);
+    fs::write(root.join("a.txt"), "one\n").unwrap();
+    git(&root, &["commit", "-am", "dup"]);
+
+    git(&root, &["checkout", "upstream"]);
+    fs::write(root.join("a.txt"), "one\n").unwrap();
+    fs::write(root.join("b.txt"), "b\n").unwrap();
+    git(&root, &["add", "a.txt", "b.txt"]);
+    git(&root, &["commit", "-m", "upstream change"]);
+    git(&root, &["checkout", "feature"]);
+
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({
+                "upstream": "upstream",
+                "todo": [
+                    {"commit": "HEAD~1", "action": "pick"},
+                    {"commit": "HEAD", "action": "reword", "message": "dup, reworded"},
+                ],
+            }),
+        ),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(subjects(&root), "keep\nupstream change\nadd a.txt\ninit\n");
+}
+
+/// The rebase stopped with a reworded commit and uncommitted changes still to
+/// replay, all of it held in git's own rebase state.
+#[tokio::test]
+async fn a_stopped_rebase_keeps_no_state_of_its_own() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    fs::write(root.join(".gitkeep"), "wip\n").unwrap();
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({
+                "upstream": "upstream",
+                "todo": [{"commit": "feature", "action": "reword", "message": "reworded"}],
+            }),
+        ),
+    )
+    .await;
+    assert!(rebase_in_progress(&root));
+
+    let git_dir = git(&root, &["rev-parse", "--absolute-git-dir"]);
+    let mut entries: Vec<String> = fs::read_dir(git_dir.trim())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.contains("jp"))
+        .collect();
+    entries.sort();
+    assert_eq!(entries, Vec::<String>::new());
+    assert_eq!(worktree_refs(&root), "");
+}
+
+/// The todo picks a copy of the reworded commit in place of the original, which
+/// this setting would otherwise report as a dropped commit.
+#[tokio::test]
+async fn a_reword_survives_a_strict_missing_commits_check() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = three_commit_branch();
+    git(&root, &["config", "rebase.missingCommitsCheck", "error"]);
+
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({
+                "upstream": "upstream",
+                "todo": [
+                    {"commit": "HEAD~2", "action": "reword", "message": "one, reworded"},
+                    {"commit": "HEAD~1", "action": "pick"},
+                    {"commit": "HEAD", "action": "pick"},
+                ],
+            }),
+        ),
+    )
+    .await;
+
+    assert_eq!(subjects(&root), "three\ntwo\none, reworded\ninit\n");
+}
+
+/// A message reaches git on standard input, so text that a shell would expand
+/// lands in the commit as written.
+#[tokio::test]
+async fn a_reword_message_is_never_run_by_a_shell() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = three_commit_branch();
+    let message = "$(touch pwned) `touch pwned` 'quoted' \"double\"\n\nexec touch pwned";
+
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({
+                "upstream": "upstream",
+                "todo": [
+                    {"commit": "HEAD~2", "action": "pick"},
+                    {"commit": "HEAD~1", "action": "pick"},
+                    {"commit": "HEAD", "action": "reword", "message": message},
+                ],
+            }),
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        git(&root, &["log", "-1", "--format=%B"]),
+        format!("{message}\n")
+    );
+    assert!(!root.join("pwned").exists());
+}
+
+#[tokio::test]
+async fn a_todo_that_leaves_out_a_commit_is_refused_before_anything_moves() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = three_commit_branch();
+    let before = git(&root, &["rev-parse", "HEAD"]);
+
+    let outcome = run_outcome(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({
+                "upstream": "upstream",
+                "todo": [{"commit": "HEAD", "action": "pick"}],
+            }),
+        ),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected the partial todo to be refused, got {outcome:?}");
+    };
+    assert!(message.starts_with("The todo omits "), "got: {message}");
+    assert!(message.contains("(one)"), "got: {message}");
+    assert!(message.contains("(two)"), "got: {message}");
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+}
+
+/// Run git where it may fail, returning whether it succeeded.
+fn git_may_fail(root: &Utf8Path, args: &[&str]) -> bool {
+    Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .env("GIT_CONFIG_GLOBAL", "")
+        .env("GIT_CONFIG_SYSTEM", "")
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+async fn rebase_refusal(root: &Utf8Path, arguments: &Value) -> String {
+    let outcome = run_outcome(ctx(root), tool("git_rebase", arguments)).await;
+    let Outcome::Error { message, .. } = outcome else {
+        panic!("expected the rebase to be refused, got {outcome:?}");
+    };
+    message
+}
+
+/// All conflicts are resolved, but the merge is not committed yet.
+/// Committing the index into a WIP commit would drop the merge's second parent.
+#[tokio::test]
+async fn a_merge_in_progress_is_refused_before_anything_moves() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    git(&root, &["branch", "target", "upstream"]);
+    assert!(!git_may_fail(&root, &["merge", "upstream"]));
+    fs::write(root.join("a.txt"), "merged\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let before = git(&root, &["rev-parse", "HEAD"]);
+
+    let message = rebase_refusal(&root, &json!({"upstream": "target"})).await;
+
+    assert_eq!(
+        message,
+        "A merge is in progress. Commit or abort it before starting a rebase."
+    );
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert!(git_may_fail(&root, &[
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "MERGE_HEAD"
+    ]));
+    assert_eq!(git(&root, &["show", ":a.txt"]), "merged\n");
+}
+
+/// A conflicting `git stash apply` leaves unmerged paths without an operation
+/// in progress.
+/// Creating a WIP commit would commit the conflict markers.
+#[tokio::test]
+async fn unresolved_conflicts_are_refused_before_anything_moves() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = conflicting_repo();
+    fs::write(root.join("a.txt"), "stashed\n").unwrap();
+    git(&root, &["stash", "push", "--quiet"]);
+    fs::write(root.join("a.txt"), "committed\n").unwrap();
+    git(&root, &["commit", "-qam", "diverge"]);
+    assert!(!git_may_fail(&root, &["stash", "apply", "--quiet"]));
+    let before = git(&root, &["rev-parse", "HEAD"]);
+
+    let message = rebase_refusal(&root, &json!({"upstream": "upstream"})).await;
+
+    assert_eq!(
+        message,
+        "Unresolved conflicts remain in: a.txt. Resolve them before starting a rebase."
+    );
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        git(&root, &["diff", "--name-only", "--diff-filter=U"]),
+        "a.txt\n"
+    );
+}
+
+/// In-place rewrite on a dirty tree: `HEAD`-relative revisions resolve before
+/// WIP commits advance `HEAD`.
+#[tokio::test]
+async fn a_head_relative_todo_on_a_dirty_tree_rewrites_the_commits_it_named() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = three_commit_branch();
+    fs::write(root.join(".gitkeep"), "wip\n").unwrap();
+
+    run_ok(
+        ctx(&root),
+        tool(
+            "git_rebase",
+            &json!({
+                "upstream": "HEAD~2",
+                "todo": [
+                    {"commit": "HEAD~1", "action": "drop"},
+                    {"commit": "HEAD", "action": "pick"},
+                ],
+            }),
+        ),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(subjects(&root), "three\none\ninit\n");
+    assert!(!root.join("two.txt").exists());
+    assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "wip\n");
+}
+
+/// Checking out `upstream` would silently overwrite a local ignored file, and
+/// ignored files are never included in WIP commits.
+#[tokio::test]
+async fn an_ignored_file_the_upstream_adds_is_refused_before_anything_moves() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = diverged_repo("1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+    git(&root, &["checkout", "-q", "upstream"]);
+    fs::write(root.join("settings.local.toml"), "upstream\n").unwrap();
+    git(&root, &["add", "settings.local.toml"]);
+    git(&root, &["commit", "-qm", "track settings"]);
+    git(&root, &["checkout", "-q", "feature"]);
+    fs::write(root.join(".git/info/exclude"), "settings.local.toml\n").unwrap();
+    fs::write(root.join("settings.local.toml"), "mine\n").unwrap();
+    let before = git(&root, &["rev-parse", "HEAD"]);
+
+    let message = rebase_refusal(&root, &json!({"upstream": "upstream"})).await;
+
+    assert_eq!(
+        message,
+        "The rebase would overwrite local ignored files added by the upstream: \
+         settings.local.toml. Move or remove them first."
+    );
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        fs::read_to_string(root.join("settings.local.toml")).unwrap(),
+        "mine\n"
+    );
+}
+
+/// The completeness check sees only `one` and `side`; the merge commit joining
+/// them has no todo line.
+#[tokio::test]
+async fn a_todo_over_a_merge_is_refused_before_anything_moves() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    git(&root, &["branch", "base"]);
+    git(&root, &["checkout", "-qb", "side"]);
+    fs::write(root.join("side.txt"), "side\n").unwrap();
+    git(&root, &["add", "side.txt"]);
+    git(&root, &["commit", "-qm", "side"]);
+    git(&root, &["checkout", "-qb", "feature", "base"]);
+    fs::write(root.join("one.txt"), "one\n").unwrap();
+    git(&root, &["add", "one.txt"]);
+    git(&root, &["commit", "-qm", "one"]);
+    git(&root, &[
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "merge side",
+        "side",
+    ]);
+    let before = git(&root, &["rev-parse", "HEAD"]);
+
+    let message = rebase_refusal(
+        &root,
+        &json!({
+            "upstream": "base",
+            "todo": [
+                {"commit": "side", "action": "pick"},
+                {"commit": "HEAD^1", "action": "pick"},
+            ],
+        }),
+    )
+    .await;
+
+    assert!(
+        message.starts_with(
+            "The commits being replayed include merge commits, which `todo` cannot preserve: "
+        ),
+        "got: {message}"
+    );
+    assert!(message.contains("(merge side)"), "got: {message}");
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+}
+
+/// With `conflict-marker-size=12`, 12-character conflict markers are detected
+/// instead of treated as content.
+#[tokio::test]
+async fn resolving_refuses_markers_of_the_configured_size() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(
+        root.join(".gitattributes"),
+        "a.txt conflict-marker-size=12\n",
+    )
+    .unwrap();
+    fs::write(root.join("a.txt"), "one\n").unwrap();
+    git(&root, &["add", ".gitattributes", "a.txt"]);
+    git(&root, &["commit", "-qm", "add a.txt"]);
+    git(&root, &["branch", "upstream"]);
+    git(&root, &["checkout", "-qb", "feature"]);
+    fs::write(root.join("a.txt"), "feature\n").unwrap();
+    git(&root, &["commit", "-qam", "feature change"]);
+    git(&root, &["checkout", "-q", "upstream"]);
+    fs::write(root.join("a.txt"), "upstream\n").unwrap();
+    git(&root, &["commit", "-qam", "upstream change"]);
+    git(&root, &["checkout", "-q", "feature"]);
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+    let conflicted = fs::read_to_string(root.join("a.txt")).unwrap();
+    assert!(conflicted.starts_with("<<<<<<<<<<<< "), "got: {conflicted}");
+
+    let refused = run_outcome(
+        ctx(&root),
+        tool("git_resolve", &json!({"paths": ["a.txt"]})),
+    )
+    .await;
+
+    let Outcome::Error { message, .. } = refused else {
+        panic!("expected the marked file to be refused, got {refused:?}");
+    };
+    assert_eq!(
+        message,
+        "Conflict markers remain in: a.txt. Remove them first, or set `take` to `ours` or \
+         `theirs`."
+    );
+}

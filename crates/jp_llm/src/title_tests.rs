@@ -9,6 +9,7 @@ use jp_config::{
         parameters::ReasoningConfig,
     },
 };
+use jp_content::Resource;
 use jp_conversation::{Compaction, EventKind, SummaryPolicy, event::ChatResponse};
 
 use super::*;
@@ -275,6 +276,38 @@ async fn generate_keeps_a_summary_when_the_window_is_unknown() {
             .any(|m| m == "A short summary of the first 19 turns."),
         "the summary must reach the provider, got {messages:?}"
     );
+}
+
+/// A title describes what was said, and a resource attached to a request can be
+/// far larger than the messages around it, so the title request omits attached
+/// resources.
+#[tokio::test]
+async fn generate_omits_attached_resources() {
+    let (provider, requests) = title_provider(None);
+    let details = details(&provider).await;
+
+    let mut request = ChatRequest::from("Where does the trip start?");
+    request.attach(
+        "file:///notes.md",
+        Resource::text("file:///notes.md", "The trip starts in Paris."),
+    );
+    let events = ConversationStream::new_test().with_turn(request);
+
+    title_generate(&provider, &details, events).await;
+
+    let sent = requests.lock().unwrap();
+    let sent: Vec<(&str, usize)> = sent[0]
+        .thread
+        .events
+        .iter()
+        .filter_map(|event| event.as_chat_request())
+        .map(|request| (request.content.as_str(), request.resources.len()))
+        .collect();
+
+    assert_eq!(sent, vec![
+        ("Where does the trip start?", 0),
+        ("Generate a title for this conversation.", 0),
+    ]);
 }
 
 /// Providers that don't report a window (local llama.cpp, Ollama) leave the

@@ -31,7 +31,6 @@ async fn test_chat_completion_returns_before_the_first_response_event() {
     let query = ChatQuery::from(Thread {
         system_prompt: None,
         sections: vec![],
-        attachments: vec![],
         events: ConversationStream::new_test().with_turn("hello"),
     });
 

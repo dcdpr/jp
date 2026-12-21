@@ -676,7 +676,6 @@ impl<'a> Scenario<'a> {
             Utf8Path::new("/tmp"),
             InvocationContext::default(),
             true,
-            &[],
             &lock,
             ToolChoice::Auto,
             &definitions,

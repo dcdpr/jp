@@ -15,7 +15,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                "**Calculating step by step**\n\nI",
+                "**Calculating stepwise**\n\nI",
             ),
             metadata: {},
         },
@@ -36,14 +36,140 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " tackle",
+                " calculate",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " this",
+                " something",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " here",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                ".",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " It's",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " important",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " to",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " make",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " note",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " of",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " the",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " irrelevant",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " \"",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                "magic",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " number",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                "\"",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " for",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " clarity",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                ".",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " The",
             ),
             metadata: {},
         },
@@ -57,119 +183,14 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " step",
+                " goes",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " by",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " step",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                ".",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " I",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "’ll",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " compute",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " 191",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " multiplied",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " by",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " 7",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                ".",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " A",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " quick",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " way",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " to",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " do",
+                " like",
             ),
             metadata: {},
         },
@@ -183,41 +204,6 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " is",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " by",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " breaking",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " it",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " down",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
                 ":",
             ),
             metadata: {},
@@ -225,140 +211,7 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " I",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " can",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " think",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " of",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " it",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " as",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " (",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "200",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " -",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " 9",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                ")",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " multiplied",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " by",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " 7",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                ".",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " So",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " that",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " gives",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " me",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " 200",
+                " 191",
             ),
             metadata: {},
         },
@@ -379,35 +232,14 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                ",",
+                " equals",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " which",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " is",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " 140",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "0",
+                " 1",
             ),
             metadata: {},
         },
@@ -421,21 +253,14 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " and",
+                "337",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " then",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " I",
+                " after",
             ),
             metadata: {},
         },
@@ -449,56 +274,14 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
+                "ing",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
                 " 63",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " (",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                "which",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " is",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " 9",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " times",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                " 7",
-            ),
-            metadata: {},
-        },
-        Part {
-            index: 0,
-            part: Reasoning(
-                ")",
             ),
             metadata: {},
         },
@@ -512,7 +295,21 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " that",
+                " 1",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                ",",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                "400",
             ),
             metadata: {},
         },
@@ -526,63 +323,154 @@ expression: v
         Part {
             index: 0,
             part: Reasoning(
-                " This",
+                " I",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " brings",
+                " might",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " me",
+                " also",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " to",
+                " look",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " a",
+                " into",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " total",
+                " using",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " of",
+                " the",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                " 133",
+                " distribut",
             ),
             metadata: {},
         },
         Part {
             index: 0,
             part: Reasoning(
-                "7",
+                "ive",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " property",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " here",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                ",",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " but",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " for",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " now",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                ",",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " I'll",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " keep",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " it",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " straightforward",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " and",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " concise",
             ),
             metadata: {},
         },
@@ -590,14 +478,91 @@ expression: v
             index: 0,
             part: Reasoning(
                 ".",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " Making",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " things",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " clear",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " is",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " important",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                ",",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " so",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " this",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " should",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                " help",
+            ),
+            metadata: {},
+        },
+        Part {
+            index: 0,
+            part: Reasoning(
+                "!",
             ),
             metadata: {},
         },
         Flush {
             index: 0,
             metadata: {
-                "openai_item_id": String("rs_042a8752e6de9dcb016ab3b82e8be087d2b785ab8aea96f3e0"),
-                "openai_encrypted_content": String("gAAAAABqs7gv7mflhv9KtueBXTir4R-qvDG1vGwN26TTq_6mAUr4vtHAkDcaI4uSNXKNuaKm5IOchMBPazeqv_67ezkRZNcod6ar59wmC2MlxoZyOn_bj9H5Nii--npZOut8biVKbxaCQeEzjg7ZvbsRczGO6KhQg_JTCGVI4kgO7c8ZPxq2uZQubCQ5CkOB8W70ACVvD2eKSPp8oIm4omvMlreAp3X0L3RTzmLXFXh2WPG5658MGvpNbAeQSiQMsQxjj90CCwnPhaKuwP_A-Q5aRzxrQuMIn2xybxRK2K9WmEP-adelLLH_pj9c0SFcb6wq2quikudMqJGlTn6CFzGNeuLzjsdOwIx0WMfTMsBV-PCdRfI0M_4ASU4xh45hYjmqphpBnfuyltE4Isp2sCKMQD5L28E46zXzWsXiczT7VzmHaYpBJeQLZoyw2lPkgTG95d-5_yf3cqLMDMGhE4hogPMb9ZqIJiYR-k1WXIedm--Ax1LdClCRWXfbbjt4831j5fcYnIhzulOAQogqOj_9BptVJWV9PSbFbLRWkTmIrpa0sfyCVcRSOpYLOyL4HDDIA85m7Ks5OFwGjLloss29Dp8qWywC3r1zbGtHAPqLyWWx8XIO5PL5YkxYahF9sUXQday06oDgxnw638xSsTbDKp2QQQCfsHUekSHj2tRN2N7ERGSyjb9QF2FrtTBOPKx3tfWUIgABrOJeQ7egKVnFEeIDF9myxg_tNysZMYGRKnevGJNUyYk-T_azh2PLUszzuMlhdZtZGyAFiNav1GNdfVxcc6dglmr6fN5N_Zwga8FHKm29mxNp7KUcwmDDHOgfWFH9W7ynvfn7w1pZZZDyQ_jJGXTGaKiPLU2ZKU2ADrZx7Ey0J1sLnZrW4AdXs77nodxK-ruXUTod_w3jveaFwKgB3tqVNkyQMiFmAt4Jg-keM0Yl-jTr0p6lD5msE1OZBx0xBqMhPLM1XwLKkHzy0shXbiR3oHRlBsRFu-lXzHr35A8QXKTed1XhSsOq3WtjtsfkNP3EtAsuRC-9rPT97-j3s-0D3XKUPTxLYgaLKXu0bpkbLtn8jSPxWSYPoTs5zFaHq-n4zIhWUQ_8u3Wtxe6cy9_hkkFWwp7bk1F6iUY9O8462BnCKb8N4IXumi5UsB_IZuB9k44gNqjBg_ysxrr-BR5z6HpOLf6boILHrfbgdLV3vmqoST095DRUq13FndpGpQ2WCrJL_jhao9jFAd0gDUUelUJ3Go8Cxpjc0-ZXlias8vSM-zR59d85--Sv47fVkspn3m0eeeu7rfyQsuxzx40oJA=="),
+                "openai_item_id": String("rs_01b31fe4047e8642016b255199c76487d297abd081452e8a13"),
+                "openai_encrypted_content": String("gAAAAABrJVGaceZO8Travc3gcMDu2OOtbflMNUoV0kz5C3eVTLrBf52HmmJeYrQvrhs9cerVnzTPDD94PCFM9ysieDT2kVyolzBVxv_xfIrDiNcdH5C1eN4s8VBIcR4_GGsb6d9UZ-qZ4_Qi7Fm1hySP2J1uw9M_-5PyY5wuLN3hzKXDBEvz1b-aM7Abb6GXs0Ue8zrTxfUhseTQumV79eiL28D6iGn4LGxbXOfBoLVpLiQFDwSUKoRQLvB2rYQxZTDoDLmRZtVUPbaDNJ3tCkt7qgFMYtpRCklusnWJ-K-or2DnBnqiYMwR4e994rXI_O-FuJcjBIzIkh3VjzM_XVYt5v0kOW71uziUJtxkAr77cFjRLRoVbS24ZpqfxArbjPx0FOfzDY4p4RfrKGhrXK3275SXvEX0dUeX7IyAcZe7c54x7G8bjP8eSibYH4TSMYT3SPHOTLExOVFUbbYQ6fWLKtSsP4lzZdT3MiA2_tBu-co-IxLK9vfQABwQV58ZlHT-jU0A73uxD2tI_W3Ar2XtpqmFzMSedlM32YKW2AVDepER8Z2rBUEPRrDpTteARZXus-lgLyCT42yN-4NQ5l4CkQ8RjG2NvMXbOQKhaehyGNQGoLNHgpbwkIJsfHyYBMjsQFTcLCpEK-i8-FnLlcIJcgUCN08QM9AVXsUw_YMiPJOWhqiAOSYABBjALLhKqOnmaoDjk-vkAPiQ2PGI6WYIoXXhRfAPyxJhEV9_nkmDp7HN2pj-e9-LGMfNqmPDK4lr3pmqqA39BMpsZ5SlHDiSWTqRc40WaNWrHHwk0V3olhBIqcCPA2TT2x-ZWtp7i09Oqydv2ZqBI0mbV7yY024U7h5hRwrIr1Qyc_QT8XhqCsz-YZa98uIj3OlVPUl6mYtQldyv7i5MEoFRwMKunubyl0L8nsKTjBpnpOB532Q3j9roatkiUFrRmYUR7i1Bll76KPdQpiluPOXevviBrM6NTEFWS51auBnuZdkeTANDB0PZeqSP3HpFd8CP98V6kGP3RL7eJK55dNflxjBgjyyY5sOgKEKoXE5jZwNyfFn4puMJjQzKPfieF26_vaAPKTDGc0tDZH2cfKoySpn6pNUDF_jFF8FhdI7ife8mJeqQDcNtUKaBTkD4BOZ8tPQKAJZ99ZwuE7S5K0mBJyg2CLLzrGmvm4Be4TXGcGtQQ-Zcar07-wghG4IDAczZGCRjiL0AnVz14xa3llE8o2mlN-8ppsANJLbs3pyDEgoQAGLoiLeOOWIsRan7t6wcTrGuxgVjSBg0M8AOCjtVwCdGL06fpVkpuZLWqpVEy3eHac2SMSVIEMsF-bz9lC7LoPFwa65AmeFdZdVLtEpruE0wBAHNuYEkg0AkJq7JOG6lMNd61bvhniwCxnzpHlNAEgC39wKL02KfIpcqmAQoPPZgr1d-GYG5WfIE7XA_Xu0uaF8GWb37fhZW0uR3y6QzGUe1eZ5kSHujgoa7wJgCrq7dWHhlliw027GaYzhC275YUYzo669Ml-pIPxCwUiUGSx0_YLLMkDRNo4OkBH4KgTVgLHMCjdO4t3GmpX_FJvCKHbKlG9VsY84P2xW0DiCAHHozYiNCmjVghKtYaEmwIZS8GR3AOz0zkIr6JIqOKjuFk59CNw7T94wFT_ENVz6iRhX7TFsOn6nIhC551-5hKw9ywQ4vP09hp_R-D2yFdAVBThitk14s-vjCcpfbG9ouPy00oEzQd71oRveUqdeH7chPp2E84rhTN4bvxJ7vJMrg0sZQn13dJCbY1UX4T-lx5FrX6ua_RsAxtnu5lxBGomMdVct6rgQM8AYOzWfDiq_vA4NAbqSYd1o8khbLSNAqZwayB4QUJxDaMpcy6eYeDVcJFYQIk1CYpdCTATYKcEBGOGSvTc_pDqsbFgB97L8BR8R_UpDj4fRhzwACwzcRZdcx1CkN1AmSSoQSM3W7aa5tYvwi0m1pxCEivXP4gF4-CEpnpCAgiRiKozXliSw1UHNkb_G8UmvMpgbmRxfzQj-tiNiHSlnAqgnttUOm2o6flwQSpvlZcRXtGdGmjg4krdkZUXSK6MpWnsMs2-8c_MxWC11XZFzq7ovIK_yoMX26-w3oR_G8gyKlBUo2VjKz3A6l6yP4mXvUOzal52gpFF9Fpf8qADMVBqjtrcgvS43ErQZSZgWxnfCkraclUTci1fDcHe6jWHpwsle2OUjNINUoy551XXMa5FU1egw9W4gDlw9T1-4lTRyQGxov3WtmQKqEqEk_ta2VhWf7AYGY6isfah0gAHXDavDLdjHeFgzhxNL90qcKA-XKKkxaqX7EeQv1OKzBusZOhhiEx9d7tRaF3-QohdooxwO3jKhkWmh2PxlVmxvDKcnz3cFhF1_TK82yOV6amqOHMJHRRPt4hfuoY73zAdBdSddntgSzNkz9KaG2iJu7QUX00fC1IdOBNKhxCgzDBDk-uyPUJm_1twBNUhAGRW2ffD0OMiYasZpsNXvrD4gn8MlFZSIb3gHjsDpVVF2X5KTAUkcqpv0-PCwdUyYqAUScIvctITESxl2k9pdvsn9X4T8gm3PBZQS97a0AQzSyEQIR4-yJnr-UA0fFvXp1vU_kog064LkG1OR9iM-Tg841erXn2kuP5HQ-LWEP1W1V5ecBDsx5_g_NSgz576f7jezo5D0NHh8fn80sU6QhGh4LMCltjxLdAzDMZL42CTIks4su-vwJ-SgBCh80mZAYUSmgPgg_SWBzqTNnD5C5Pqj2WtoeS-drbneBCFGuQfpeIqnHeyq1Wbut5LLXD_opSlWmrVFu1xVtc9d0uBEucS8mMgJQEOM6bxXag1MLOv-71CZRWiI7wpYtB4cM9FVRXonrHHGPEOGOTsbThcMAxfi5O-MPBY3OqlkCKpq77VJMhT9TzQwpA-Im1WnWxp0Fn09H-7R9XunTxZqcw__1-z3b-OnPIktU"),
             },
         },
         Part {
@@ -610,14 +575,14 @@ expression: v
         Part {
             index: 1,
             part: Message(
-                "\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\).",
+                "\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\).",
             ),
             metadata: {},
         },
         Flush {
             index: 1,
             metadata: {
-                "openai_item_id": String("msg_042a8752e6de9dcb016ab3b82f53f087d2a73746ab1fc9020a"),
+                "openai_item_id": String("msg_01b31fe4047e8642016b25519ab5d487d281488e3580b2f1d9"),
                 "openai_phase": String("final_answer"),
             },
         },
@@ -637,14 +602,14 @@ expression: v
         Part {
             index: 0,
             part: Message(
-                "\\(7 \\times 191 = 7 \\times (200 - 9) = 1400 - 63 = \\boxed{1337}\\).",
+                "\\(191 \\times 7 = (190 \\times 7) + (1 \\times 7) = 1330 + 7 = \\boxed{1337}\\).",
             ),
             metadata: {},
         },
         Flush {
             index: 0,
             metadata: {
-                "openai_item_id": String("msg_042a8752e6de9dcb016ab3b83272ac87d297670ed53a75f64b"),
+                "openai_item_id": String("msg_01b31fe4047e8642016b25519e3d8887d2a76daafcd914eeda"),
                 "openai_phase": String("final_answer"),
             },
         },

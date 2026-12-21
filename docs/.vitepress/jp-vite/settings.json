@@ -91,6 +91,7 @@
           "jp_cli",
           "jp_clock",
           "jp_config",
+          "jp_content",
           "jp_conversation",
           "jp_credentials",
           "jp_editor",

@@ -12,7 +12,6 @@ fn empty_query() -> ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: ConversationStream::new_test(),
         },
         tools: vec![],

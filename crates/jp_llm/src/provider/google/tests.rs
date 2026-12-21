@@ -59,7 +59,6 @@ fn test_unknown_model_requests_thoughts() {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -385,7 +384,6 @@ fn test_off_on_gemini_helium_requests_minimal_level() {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -459,7 +457,6 @@ fn test_xhigh_on_unknown_model_requests_xhigh() {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -498,7 +495,6 @@ fn test_off_on_unknown_model_attempts_disable() {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -538,7 +534,6 @@ fn test_off_on_always_on_leveled_model_uses_lowest_level() {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -587,7 +582,6 @@ fn test_absolute_effort_resolves_against_configured_max_tokens() {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -623,7 +617,6 @@ fn test_xhigh_effort_requests_xhigh_level_when_supported() {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -721,7 +714,6 @@ fn partial_response_query() -> ChatQuery {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -789,7 +781,6 @@ fn test_no_continue_when_request_ends_with_user_turn() {
         thread: jp_conversation::thread::Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events,
         },
         tools: vec![],
@@ -998,7 +989,7 @@ mod trailing_thought_signature {
         events.extend(committed);
         events.start_turn(ChatRequest::from("continue"));
 
-        let contents = convert_events(events);
+        let contents = convert_events(events).unwrap();
         let model = &contents[1];
         assert_eq!(model.role, Some(types::Role::Model));
 
@@ -1030,7 +1021,7 @@ mod trailing_thought_signature {
         events.extend(committed);
         events.start_turn(ChatRequest::from("continue"));
 
-        let contents = convert_events(events);
+        let contents = convert_events(events).unwrap();
         let model = &contents[1];
         assert_eq!(model.role, Some(types::Role::Model));
         assert_eq!(model.parts.len(), 2);
@@ -1068,7 +1059,7 @@ mod trailing_thought_signature {
         events.extend(committed);
         events.start_turn(ChatRequest::from("continue"));
 
-        let contents = convert_events(events);
+        let contents = convert_events(events).unwrap();
         let model = &contents[1];
         assert_eq!(model.parts.len(), 1);
 
@@ -1149,7 +1140,7 @@ mod trailing_thought_signature {
             }),
         ]);
 
-        let contents = convert_events(events);
+        let contents = convert_events(events).unwrap();
         assert_eq!(contents.len(), 3);
 
         let model = &contents[1];
@@ -1224,7 +1215,7 @@ mod trailing_thought_signature {
             )),
         ]);
 
-        let contents = convert_events(events);
+        let contents = convert_events(events).unwrap();
         assert_eq!(contents.len(), 4);
 
         let first_step: Vec<_> = contents[1]
@@ -2288,7 +2279,6 @@ mod service_tier_configuration {
             thread: Thread {
                 system_prompt: None,
                 sections: vec![],
-                attachments: vec![],
                 events,
             },
             tools: vec![],
@@ -2352,7 +2342,6 @@ mod service_tier_configuration {
             thread: Thread {
                 system_prompt: None,
                 sections: vec![],
-                attachments: vec![],
                 events,
             },
             tools: vec![],
@@ -2406,7 +2395,6 @@ mod silence_allowance {
             thread: Thread {
                 system_prompt: None,
                 sections: vec![],
-                attachments: vec![],
                 events: ConversationStream::new_test().with_turn("test"),
             },
             tools: vec![],
@@ -2483,7 +2471,6 @@ mod streamed_response {
             thread: Thread {
                 system_prompt: None,
                 sections: vec![],
-                attachments: vec![],
                 events: ConversationStream::new_test().with_turn("test"),
             },
             tools: vec![],

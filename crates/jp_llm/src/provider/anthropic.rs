@@ -6,10 +6,11 @@ mod continuation;
 mod http;
 mod quota;
 pub mod resolve;
+mod resources;
 mod thinking_off;
 mod thinking_repair;
 
-use std::{env, mem, sync::LazyLock, time::Duration};
+use std::{env, sync::LazyLock, time::Duration};
 
 use async_anthropic::{
     Client,
@@ -20,11 +21,9 @@ use async_anthropic::{
     },
 };
 use async_stream::try_stream;
-use base64::Engine as _;
 use camino::Utf8PathBuf;
 use chrono::{NaiveDate, Utc};
 use futures::{StreamExt as _, TryStreamExt as _, pin_mut, stream};
-use jp_attachment::AttachmentContent;
 use jp_config::{
     assistant::{request::CachePolicy, tool_choice::ToolChoice},
     model::{
@@ -46,11 +45,12 @@ use tracing::{debug, info, trace, warn};
 
 use self::{
     block_binding::{PRESERVED_THINKING, block_binding, log_input_transformations},
+    continuation::{Continuation, continue_trailing_assistant},
     resolve::Route,
     thinking_repair::thinking_repair,
 };
 use super::{
-    CONTINUE_MESSAGE, Provider,
+    Provider,
     lookup::{self, MODEL_LOOKUP_TIMEOUT},
     notices::SeenNotices,
     output_schema_is_open, trace_to_tmpfile,
@@ -304,11 +304,8 @@ impl Anthropic {
     ///
     /// `max_tokens` is the configured output limit; when set, a response that
     /// reaches it is not chained with another request.
-    /// When the request ends with [`CONTINUE_MESSAGE`], reasoning events in the
-    /// response are stripped of their thinking signatures and redacted-thinking
-    /// payloads.
-    /// Because the continue message is not persisted, replaying that reasoning
-    /// would fail Anthropic's prefix check on later requests.
+    /// When the conversation ends with an assistant message, the response
+    /// stream is transformed by [`Continuation::apply`].
     fn send(
         &self,
         client: Client,
@@ -317,12 +314,11 @@ impl Anthropic {
         max_tokens: Option<u32>,
         attempt: &resolve::Attempt,
     ) -> std::result::Result<EventStream, StreamError> {
-        let (mut request, is_structured, forced_tool) =
+        let (mut request, is_structured, forced_tool, continuation) =
             create_request(model, query, true, &self.beta)
                 .map_err(|e| StreamError::other(e.to_string()))?;
         block_binding::set_prefix_mismatch_behavior(&mut request, self.prefix_mismatch);
         thinking_off::omit_earlier_thinking(&mut request, model);
-        let is_continuation = continuation::is_continuation(&request);
 
         // Chaining is disabled for structured output: the provider
         // guarantees schema compliance so the response won't hit
@@ -354,11 +350,10 @@ impl Anthropic {
                 .with_seen(self.seen_notices.clone()),
         );
 
-        if !is_continuation {
-            return Ok(events);
-        }
-
-        Ok(Box::pin(events.map_ok(continuation::unsign)))
+        Ok(match continuation {
+            Some(continuation) => continuation.apply(events),
+            None => events,
+        })
     }
 
     /// Record why the attempt's credential is out and move to the next one.
@@ -1068,7 +1063,8 @@ fn chain(
 
     let message = events
         .into_iter()
-        .filter_map(|event| convert_event(event, true).map(|v| v.1))
+        .filter_map(|event| convert_event(event, true))
+        .flat_map(|(_, blocks)| blocks)
         .fold(
             types::Message {
                 role: types::MessageRole::Assistant,
@@ -1198,7 +1194,8 @@ fn force_tool_retry(
     // Append the assistant's response from the first request.
     let message = events
         .into_iter()
-        .filter_map(|event| convert_event(event, true).map(|v| v.1))
+        .filter_map(|event| convert_event(event, true))
+        .flat_map(|(_, blocks)| blocks)
         .fold(
             types::Message {
                 role: types::MessageRole::Assistant,
@@ -1281,7 +1278,8 @@ fn soft_force_retry(
     // Append the assistant's (non-compliant) response from the previous attempt.
     let message = events
         .into_iter()
-        .filter_map(|event| convert_event(event, true).map(|v| v.1))
+        .filter_map(|event| convert_event(event, true))
+        .flat_map(|(_, blocks)| blocks)
         .fold(
             types::Message {
                 role: types::MessageRole::Assistant,
@@ -1471,6 +1469,7 @@ fn create_request(
     types::CreateMessagesRequest,
     bool,
     Option<ForcedToolFallback>,
+    Option<Continuation>,
 )> {
     let ChatQuery {
         thread,
@@ -1512,86 +1511,9 @@ fn create_request(
 
     let thread_parts = thread.into_parts();
 
-    // Build messages from conversation events, then prepend any attachments as
-    // native content blocks in the first user message.
+    // Build messages from conversation events. The resources attached to a
+    // chat request are native `document` blocks in that request's message.
     let mut messages = convert_events(thread_parts.events, cache);
-
-    if !thread_parts.attachments.is_empty() {
-        let mut doc_blocks: Vec<_> = thread_parts
-            .attachments
-            .into_iter()
-            .filter_map(|attachment| match attachment.content {
-                AttachmentContent::Text(text) => {
-                    Some(types::MessageContent::Document(types::Document {
-                        source: types::DocumentSource::Text {
-                            media_type: types::PlainTextMediaType::default(),
-                            data: text,
-                        },
-                        title: Some(attachment.source),
-                        context: attachment.description,
-                        citations: None,
-                        cache_control: None,
-                    }))
-                }
-                AttachmentContent::Binary { data, media_type } => {
-                    let b64 = base64::engine::general_purpose::STANDARD.encode(&data);
-                    let source = if media_type == "application/pdf" {
-                        types::DocumentSource::Base64 {
-                            data: b64,
-                            media_type: types::PdfMediaType::default(),
-                        }
-                    } else if let Some(image_mt) = to_anthropic_image_media_type(&media_type) {
-                        types::DocumentSource::Content {
-                            content: types::DocumentSourceContent::Blocks(vec![
-                                types::ContentBlockSourceContent::Image {
-                                    source: types::ImageSource::Base64 {
-                                        data: b64,
-                                        media_type: image_mt,
-                                    },
-                                    cache_control: None,
-                                },
-                            ]),
-                        }
-                    } else {
-                        warn!(
-                            source = %attachment.source,
-                            media_type,
-                            "Unsupported binary attachment media type for Anthropic, skipping."
-                        );
-
-                        return None;
-                    };
-
-                    Some(types::MessageContent::Document(types::Document {
-                        source,
-                        title: Some(attachment.source),
-                        context: attachment.description,
-                        citations: None,
-                        cache_control: None,
-                    }))
-                }
-            })
-            .collect();
-
-        // Place a cache breakpoint on the last document block so the
-        // entire prefix (system prompt + documents) is cached.
-        if let Some(types::MessageContent::Document(doc)) = doc_blocks.last_mut()
-            && cache_budget > 0
-        {
-            doc.cache_control = cache;
-            cache_budget -= 1;
-        }
-
-        // Prepend document blocks to the first user message.
-        if let Some(first_user) = messages
-            .iter_mut()
-            .find(|m| m.role == types::MessageRole::User)
-        {
-            let existing = mem::take(&mut first_user.content.0);
-            first_user.content.0 = doc_blocks;
-            first_user.content.0.extend(existing);
-        }
-    }
 
     // Check if we used an explicit breakpoint in the messages (via
     // CACHE_BREAKPOINT_KEY metadata).
@@ -1617,44 +1539,19 @@ fn create_request(
         }
     }
 
-    // The trailing assistant message, if any, is the continuation target.
-    // Anthropic rejects native thinking blocks there once the turn has been
-    // resumed, so drop them before deciding how to continue.
-    let dropped = drop_trailing_thinking(&mut messages);
-    if dropped > 0 {
-        debug!(
-            dropped,
-            "Dropped thinking from the continued assistant message."
-        );
-    }
-
-    // Models that don't support assistant prefill require the conversation to
-    // end with a user message. When the last message is from the assistant
-    // (e.g. after an interrupt or retry that flushed partial content), inject a
-    // synthetic "continue" message so the model picks up where it left off.
-    if messages
-        .last()
-        .is_some_and(|m| m.role == types::MessageRole::Assistant)
-        && !model.supports_prefill()
-    {
-        debug!("Injecting synthetic continue message (model does not support prefill).");
-        messages.push(types::Message {
-            role: types::MessageRole::User,
-            content: types::MessageContentList(vec![types::MessageContent::Text(
-                CONTINUE_MESSAGE.into(),
-            )]),
-        });
-    }
+    // The last message is from the assistant after an interrupt or a retry
+    // that flushed partial content.
+    let continuation = continue_trailing_assistant(&mut messages, model);
 
     builder.model(model.id.name.clone()).messages(messages);
 
     // Explicit breakpoints are allocated to stable content, in request
-    // structure order (system > documents > tools). System content gets
-    // priority because it changes least frequently.
+    // structure order (system > tools). System content gets priority because
+    // it changes least frequently. Attached resources sit in the messages and
+    // are cached with the message history.
     //
     // Cache breakpoints (budget permitting):
     // - Last system Prompt block (captures system prompt + all sections)
-    // - Last document block in first user message (attachments)
     // - Last tool definition (extends through tools)
     let last_prompt_idx = thread_parts.system_parts.len().checked_sub(1);
 
@@ -1997,7 +1894,7 @@ fn create_request(
     let mut request = builder.build()?;
     block_binding::require_beta(&mut request);
 
-    Ok((request, is_structured, forced_tool_fallback))
+    Ok((request, is_structured, forced_tool_fallback, continuation))
 }
 
 /// Derive reasoning support from the API-reported model capabilities.
@@ -2831,7 +2728,7 @@ fn convert_events(
                 if !reasoning.trim().is_empty()
         );
 
-        let Some((role, mut content)) = convert_event(event.event, is_anthropic) else {
+        let Some((role, mut blocks)) = convert_event(event.event, is_anthropic) else {
             if has_reasoning {
                 dropped += 1;
                 interrupted = true;
@@ -2839,9 +2736,11 @@ fn convert_events(
             continue;
         };
 
-        match (&role, &mut content) {
+        // The text of a chat request is the last of its blocks, after the
+        // documents attached to it.
+        match (&role, blocks.last_mut()) {
             (types::MessageRole::Assistant, _) => interrupted = false,
-            (types::MessageRole::User, types::MessageContent::Text(text)) if interrupted => {
+            (types::MessageRole::User, Some(types::MessageContent::Text(text))) if interrupted => {
                 debug!("Noting reasoning the user interrupted.");
                 text.text = format!("{INTERRUPTED_REASONING_NOTE}\n\n{}", text.text);
                 interrupted = false;
@@ -2849,17 +2748,20 @@ fn convert_events(
             _ => {}
         }
 
-        if has_cache_breakpoint && let Some(cache) = cache {
-            apply_cache_control(&mut content, cache);
+        if has_cache_breakpoint
+            && let Some(cache) = cache
+            && let Some(last) = blocks.last_mut()
+        {
+            apply_cache_control(last, cache);
         }
 
         match messages.last_mut() {
             // If the last message has the same role, append content to it.
-            Some(last) if last.role == role => last.content.0.push(content),
+            Some(last) if last.role == role => last.content.0.extend(blocks),
             // Different role or no messages yet, start a new message.
             _ => messages.push(types::Message {
                 role,
-                content: types::MessageContentList(vec![content]),
+                content: types::MessageContentList(blocks),
             }),
         }
     }
@@ -2897,54 +2799,28 @@ fn apply_cache_control(content: &mut types::MessageContent, cache: types::CacheC
     }
 }
 
-/// Drop thinking blocks from the trailing assistant message, and remove the
-/// message if no content blocks remain.
+/// Convert one event into the content blocks of a message with the returned
+/// role.
 ///
-/// When the conversation ends with an assistant message, that turn is being
-/// continued rather than answered with a tool result.
-/// Anthropic rejects native `thinking`/`redacted_thinking` blocks there: once a
-/// turn has been resumed or replayed, the block sequence no longer matches a
-/// single original generation and the API fails with `thinking blocks ...
-/// cannot be modified`.
-/// The reasoning cannot be sent as text either (see [`convert_event`]), so the
-/// model continues from its visible output alone.
+/// A chat request becomes one `document` block per attached resource followed
+/// by a text block (see [`resources::request_blocks`]).
+/// Every other event becomes one block.
 ///
-/// Only the final assistant message is affected.
-/// Thinking that precedes a tool result in an earlier turn stays native, as the
-/// API requires for tool-use reasoning continuity.
-///
-/// Returns the number of blocks dropped.
-fn drop_trailing_thinking(messages: &mut Vec<types::Message>) -> usize {
-    let Some(last) = messages.last_mut() else {
-        return 0;
-    };
-
-    if last.role != types::MessageRole::Assistant {
-        return 0;
-    }
-
-    let count = last.content.0.len();
-    last.content.0.retain(|content| !is_thinking_block(content));
-    let dropped = count - last.content.0.len();
-
-    if last.content.0.is_empty() {
-        messages.pop();
-    }
-
-    dropped
-}
-
+/// Returns `None` for an event that contributes nothing to the request: a chat
+/// request with no text and no resources, reasoning that cannot be sent as a
+/// native block, and events that are not provider-visible.
 fn convert_event(
     event: ConversationEvent,
     is_anthropic: bool,
-) -> Option<(types::MessageRole, types::MessageContent)> {
+) -> Option<(types::MessageRole, Vec<types::MessageContent>)> {
     let ConversationEvent { kind, metadata, .. } = event;
 
     match kind {
-        EventKind::ChatRequest(request) if !request.content.is_empty() => Some((
-            types::MessageRole::User,
-            types::MessageContent::Text(request.content.into()),
-        )),
+        EventKind::ChatRequest(request) => {
+            let blocks = resources::request_blocks(request);
+
+            (!blocks.is_empty()).then_some((types::MessageRole::User, blocks))
+        }
         EventKind::ChatResponse(response) => {
             let content = if is_anthropic
                 && response.is_reasoning()
@@ -2988,34 +2864,31 @@ fn convert_event(
                 }
             };
 
-            Some((types::MessageRole::Assistant, content))
+            Some((types::MessageRole::Assistant, vec![content]))
         }
-        EventKind::ToolCallRequest(request) => Some((
-            types::MessageRole::Assistant,
+        EventKind::ToolCallRequest(request) => Some((types::MessageRole::Assistant, vec![
             types::MessageContent::ToolUse(types::ToolUse {
                 id: request.id,
                 name: request.name,
                 input: Value::Object(request.arguments),
                 cache_control: None,
             }),
-        )),
+        ])),
         EventKind::ToolCallResponse(response) => {
             let (content, is_error) = match response.result {
                 Ok(c) => (Some(c), false),
                 Err(e) => (Some(e), true),
             };
 
-            Some((
-                types::MessageRole::User,
+            Some((types::MessageRole::User, vec![
                 types::MessageContent::ToolResult(types::ToolResult {
                     tool_use_id: response.id,
                     content,
                     is_error,
                     cache_control: None,
                 }),
-            ))
+            ]))
         }
-        // ChatRequest is handled as the role boundary (not a message).
         // Internal events are filtered by into_parts().
         _ => None,
     }

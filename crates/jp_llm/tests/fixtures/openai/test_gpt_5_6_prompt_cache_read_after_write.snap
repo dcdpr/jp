@@ -9,11 +9,11 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "The quick brown fox.",
+                        message: "The fox.",
                     },
                 ),
                 metadata: {
-                    "openai_item_id": String("msg_0e7cd1f4c4cd015d016ab3b82ab34c87d2954a4cc728c66c06"),
+                    "openai_item_id": String("msg_03be394bb0e7d234016b25519fd3a487d29bba0794e4092e30"),
                     "openai_phase": String("final_answer"),
                 },
             },
@@ -28,11 +28,11 @@ expression: v
                 timestamp: 2020-01-01 0:00:00.0 +00,
                 kind: ChatResponse(
                     Message {
-                        message: "The lazy dog.",
+                        message: "The dog.",
                     },
                 ),
                 metadata: {
-                    "openai_item_id": String("msg_0e7cd1f4c4cd015d016ab3b82bedac87d2b5c168111013ae1f"),
+                    "openai_item_id": String("msg_03be394bb0e7d234016b2551a0c83087d29842eb540f1db58c"),
                     "openai_phase": String("final_answer"),
                 },
             },

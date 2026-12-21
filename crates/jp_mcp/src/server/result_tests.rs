@@ -1,4 +1,4 @@
-use jp_tool::{Outcome, Question};
+use jp_tool::{Outcome, Question, content::Role};
 use serde_json::json;
 
 use super::*;
@@ -27,6 +27,51 @@ fn native_content_round_trips_through_shared_result() {
     assert_eq!(result.to_text(), "first\n\nembedded\n\nfile:///b");
     assert!(!result.is_error());
     assert_eq!(serde_json::to_value(to_mcp(result).unwrap()).unwrap(), wire);
+}
+
+/// The JSON of one resource block as `to_mcp` writes it.
+fn mcp_block(resource: Resource) -> Value {
+    let result = ToolResult {
+        content: vec![ContentBlock::Resource(resource)],
+        status: ToolStatus::Success,
+        structured_content: None,
+        metadata: None,
+    };
+
+    serde_json::to_value(to_mcp(result).unwrap()).unwrap()["content"][0].take()
+}
+
+/// `Resource` and rmcp each define the JSON of a `resource` block.
+/// A conversation stores the first form, and an MCP client receives the second,
+/// so the two must not drift apart.
+#[test]
+fn a_text_resource_serializes_as_the_block_sent_over_mcp() {
+    let resource = Resource {
+        mime_type: Some("text/plain".to_owned()),
+        annotations: Some(Annotations {
+            audience: Some(vec![Role::Assistant]),
+            priority: Some(0.5),
+            last_modified: Some("2026-12-18T09:00:00Z".to_owned()),
+        }),
+        metadata: Some(Map::from_iter([("outer".to_owned(), json!(true))])),
+        content_metadata: Some(Map::from_iter([("inner".to_owned(), json!(true))])),
+        ..Resource::text("file:///a", "embedded")
+    };
+
+    assert_eq!(
+        serde_json::to_value(&resource).unwrap(),
+        mcp_block(resource)
+    );
+}
+
+#[test]
+fn a_binary_resource_serializes_as_the_block_sent_over_mcp() {
+    let resource = Resource::blob("file:///b", b"blob".to_vec(), "application/octet-stream");
+
+    assert_eq!(
+        serde_json::to_value(&resource).unwrap(),
+        mcp_block(resource)
+    );
 }
 
 #[test]
