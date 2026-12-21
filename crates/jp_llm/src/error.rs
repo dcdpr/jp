@@ -633,7 +633,7 @@ pub enum Error {
     Json(#[from] serde_json::Error),
 
     #[error("Request error: {0}")]
-    Request(reqwest::Error),
+    Request(#[source] reqwest::Error),
 
     /// The Claude Code subscription flow failed its compatibility checks.
     #[error(transparent)]
