@@ -2527,7 +2527,6 @@ mod streamed_response {
             thread: Thread {
                 system_prompt: None,
                 sections: vec![],
-                attachments: vec![],
                 events: ConversationStream::new_test().with_turn("test"),
             },
             tools: vec![],
