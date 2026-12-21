@@ -161,8 +161,8 @@ fn refuses_a_file_that_still_has_conflict_markers() {
     );
 }
 
-/// The second path sets `conflict-marker-size=12`, so seven-character markers
-/// in it are content and twelve-character ones are conflicts.
+/// With `conflict-marker-size=12` on `b.md`, 7-character markers are ignored
+/// and 12-character markers are detected.
 #[test]
 fn each_path_is_checked_with_its_own_marker_size() {
     let dir = tempdir().unwrap();

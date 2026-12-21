@@ -130,13 +130,14 @@ fn read_if_present(path: &Utf8Path) -> io::Result<Vec<u8>> {
     }
 }
 
-/// The length of a conflict marker when `conflict-marker-size` is unset.
+/// Default conflict marker width (in characters) when `conflict-marker-size` is
+/// unset.
 const DEFAULT_MARKER_SIZE: usize = 7;
 
-/// Return the conflict marker length git uses for each of `paths`, in order,
-/// read from their `conflict-marker-size` attribute.
+/// Return the conflict marker width git uses for each path in `paths`, in
+/// order, from the `conflict-marker-size` gitattribute.
 ///
-/// Returns `Err` when invoking git fails, and `Ok(Err(message))` when `git
+/// Returns `Err` if invoking git fails, or `Ok(Err(message))` if `git
 /// check-attr` exits non-zero.
 fn marker_sizes<R: ProcessRunner>(
     root: &Utf8Path,
@@ -144,7 +145,7 @@ fn marker_sizes<R: ProcessRunner>(
     runner: &R,
     env: &[(&str, &str)],
 ) -> crate::Result<Result<Vec<usize>, String>> {
-    // NUL-terminated paths on stdin: no path can be parsed as an option.
+    // NUL-terminated paths on stdin prevent any path from being parsed as an option.
     let stdin: String = paths
         .iter()
         .flat_map(|path| [path.as_str(), "\0"])
@@ -163,8 +164,8 @@ fn marker_sizes<R: ProcessRunner>(
         )));
     }
 
-    // `<path>\0<attribute>\0<value>\0` per path, in the order given. A value
-    // that is not a positive number, such as `unspecified`, is the default.
+    // Output is `<path>\0<attribute>\0<value>\0` per path in input order. Any
+    // non-positive or unset value falls back to the default.
     let values: Vec<&str> = output.stdout.split('\0').skip(2).step_by(3).collect();
     Ok(Ok((0..paths.len())
         .map(|index| {
@@ -178,7 +179,7 @@ fn marker_sizes<R: ProcessRunner>(
 }
 
 /// Return `true` if `content` contains a git conflict marker line: `size`
-/// copies of `<`, `|`, or `>` followed by a space.
+/// repetitions of `<`, `|`, or `>` followed by a space.
 ///
 /// Bare `=` separator lines are ignored because they also appear as Markdown
 /// and reStructuredText heading underlines, and genuine conflicts always

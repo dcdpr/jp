@@ -3508,8 +3508,8 @@ async fn staged_changes_come_back_staged() {
     assert_eq!(git(&root, &["diff", "--name-only"]), "");
 }
 
-/// The staged edit exists only in the index: the working tree was put back to
-/// the committed content after staging it.
+/// Staged content exists only in the index after reverting the working tree to
+/// the committed content.
 #[tokio::test]
 async fn a_staged_edit_reverted_in_the_working_tree_survives() {
     if !has_git() {
@@ -3815,7 +3815,7 @@ async fn conflicts_from_putting_changes_back_are_resolved_and_continued() {
     .await;
 
     assert!(
-        done.contains("restored unstaged in the working tree"),
+        done.contains("Uncommitted changes have been restored"),
         "got: {done}"
     );
     assert_eq!(
@@ -3829,7 +3829,7 @@ async fn conflicts_from_putting_changes_back_are_resolved_and_continued() {
 }
 
 /// Aborting while reapplying uncommitted changes rolls back the entire rebase
-/// and restores the changes, staged as they were.
+/// and restores the changes to the index and working tree.
 #[tokio::test]
 async fn aborting_while_putting_changes_back_undoes_the_whole_rebase() {
     if !has_git() {
@@ -3965,7 +3965,7 @@ async fn a_rebase_finished_by_hand_is_settled_by_continue() {
     .await;
 
     assert!(
-        done.contains("restored unstaged in the working tree"),
+        done.contains("Uncommitted changes have been restored"),
         "got: {done}"
     );
     assert_eq!(
@@ -4556,9 +4556,8 @@ async fn rebase_refusal(root: &Utf8Path, arguments: &Value) -> String {
     message
 }
 
-/// Every conflict is resolved, but the merge is not committed yet.
-/// Setting the changes aside would commit them without the merge's second
-/// parent.
+/// All conflicts are resolved, but the merge is not committed yet.
+/// Committing the index into a WIP commit would drop the merge's second parent.
 #[tokio::test]
 async fn a_merge_in_progress_is_refused_before_anything_moves() {
     if !has_git() {
@@ -4588,9 +4587,9 @@ async fn a_merge_in_progress_is_refused_before_anything_moves() {
     assert_eq!(git(&root, &["show", ":a.txt"]), "merged\n");
 }
 
-/// A conflicting `git stash apply` leaves unmerged paths with no operation in
-/// progress.
-/// Setting the changes aside would commit the conflict markers.
+/// A conflicting `git stash apply` leaves unmerged paths without an operation
+/// in progress.
+/// Creating a WIP commit would commit the conflict markers.
 #[tokio::test]
 async fn unresolved_conflicts_are_refused_before_anything_moves() {
     if !has_git() {
@@ -4618,9 +4617,8 @@ async fn unresolved_conflicts_are_refused_before_anything_moves() {
     );
 }
 
-/// The documented in-place rewrite, on a dirty tree.
-/// The revisions name the commits they named before the WIP commit moved
-/// `HEAD`.
+/// In-place rewrite on a dirty tree: `HEAD`-relative revisions resolve before
+/// WIP commits advance `HEAD`.
 #[tokio::test]
 async fn a_head_relative_todo_on_a_dirty_tree_rewrites_the_commits_it_named() {
     if !has_git() {
@@ -4651,8 +4649,8 @@ async fn a_head_relative_todo_on_a_dirty_tree_rewrites_the_commits_it_named() {
     assert_eq!(fs::read_to_string(root.join(".gitkeep")).unwrap(), "wip\n");
 }
 
-/// Checking out the upstream would overwrite an ignored local file without a
-/// conflict, and ignored files are never carried in the WIP commit.
+/// Checking out `upstream` would silently overwrite a local ignored file, and
+/// ignored files are never included in WIP commits.
 #[tokio::test]
 async fn an_ignored_file_the_upstream_adds_is_refused_before_anything_moves() {
     if !has_git() {
@@ -4673,8 +4671,8 @@ async fn an_ignored_file_the_upstream_adds_is_refused_before_anything_moves() {
 
     assert_eq!(
         message,
-        "The rebase would overwrite ignored files the upstream adds: settings.local.toml. Move \
-         them aside first."
+        "The rebase would overwrite local ignored files added by the upstream: \
+         settings.local.toml. Move or remove them first."
     );
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
     assert_eq!(
@@ -4683,8 +4681,8 @@ async fn an_ignored_file_the_upstream_adds_is_refused_before_anything_moves() {
     );
 }
 
-/// The completeness check sees only `one` and `side`; the merge joining them,
-/// and any resolution it made, has no todo line.
+/// The completeness check sees only `one` and `side`; the merge commit joining
+/// them has no todo line.
 #[tokio::test]
 async fn a_todo_over_a_merge_is_refused_before_anything_moves() {
     if !has_git() {
@@ -4725,7 +4723,7 @@ async fn a_todo_over_a_merge_is_refused_before_anything_moves() {
 
     assert!(
         message.starts_with(
-            "The commits being replayed include merge commits, which `todo` cannot keep: "
+            "The commits being replayed include merge commits, which `todo` cannot preserve: "
         ),
         "got: {message}"
     );
@@ -4733,8 +4731,8 @@ async fn a_todo_over_a_merge_is_refused_before_anything_moves() {
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
 }
 
-/// The path's markers are twelve characters long, which a seven-character check
-/// would read as content.
+/// With `conflict-marker-size=12`, 12-character conflict markers are detected
+/// instead of treated as content.
 #[tokio::test]
 async fn resolving_refuses_markers_of_the_configured_size() {
     if !has_git() {
