@@ -1,0 +1,54 @@
+[conversation.tools.git_resolve]
+enable = "explicit"
+run = "ask"
+style.inline_results = "full"
+
+source = "local"
+command = "just serve-tools {{context}} {{tool}}"
+summary = "Mark conflicted paths as resolved during a rebase, merge, or cherry-pick."
+description = """
+Stages the resolution for each given path. Only paths that are currently in \
+conflict are accepted; any other path fails the entire call, so this cannot \
+stage unrelated changes into the commit being replayed.
+
+With `take = "merged"`, each file must have all conflict markers removed first. \
+A file deleted from the working tree is resolved as deleted.
+
+The result lists any conflicts that remain unresolved.
+"""
+
+examples = """
+Mark hand-merged files as resolved:
+```json
+{"paths": ["src/lib.rs", "src/main.rs"]}
+```
+
+Keep the replayed commit's version of a file during a rebase:
+```json
+{"paths": ["Cargo.lock"], "take": "theirs"}
+```
+"""
+
+[conversation.tools.git_resolve.parameters.paths]
+type = "array"
+items.type = "string"
+required = true
+summary = "Paths to mark as resolved, relative to the repository root."
+
+[conversation.tools.git_resolve.parameters.take]
+type = "string"
+enum = ["merged", "ours", "theirs"]
+default = "merged"
+summary = "Resolution strategy for the given paths."
+description = """
+- `"merged"`: use the working-tree file as edited.
+- `"ours"`: keep the `ours` side unchanged, discarding `theirs`. During a \
+rebase, `ours` is the upstream with any commits already replayed onto it. \
+During a merge, `ours` is the current branch.
+- `"theirs"`: keep the `theirs` side unchanged, discarding `ours`. During a \
+rebase, `theirs` is the commit being replayed. During a merge, `theirs` is the \
+branch being merged in.
+
+When `git_rebase` is reapplying uncommitted changes after replaying the branch \
+commits, `ours` is the rebased branch and `theirs` is the uncommitted changes.
+"""
