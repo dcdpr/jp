@@ -4779,3 +4779,92 @@ async fn resolving_refuses_markers_of_the_configured_size() {
          `theirs`."
     );
 }
+
+/// Upstream renames a tracked file to a locally ignored path.
+/// Without `--no-renames`, git reports a rename rather than an addition, but
+/// checkout still overwrites the ignored file.
+#[tokio::test]
+async fn an_ignored_file_at_an_upstream_rename_destination_is_refused() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(root.join("settings.example.toml"), "example = true\n").unwrap();
+    git(&root, &["add", "settings.example.toml"]);
+    git(&root, &["commit", "-qm", "add example settings"]);
+    git(&root, &["branch", "upstream"]);
+    git(&root, &["checkout", "-qb", "feature"]);
+    fs::write(root.join("feature.txt"), "feature\n").unwrap();
+    git(&root, &["add", "feature.txt"]);
+    git(&root, &["commit", "-qm", "feature change"]);
+    git(&root, &["checkout", "-q", "upstream"]);
+    git(&root, &[
+        "mv",
+        "settings.example.toml",
+        "settings.local.toml",
+    ]);
+    git(&root, &["commit", "-qm", "rename settings"]);
+    git(&root, &["checkout", "-q", "feature"]);
+    fs::write(root.join(".git/info/exclude"), "settings.local.toml\n").unwrap();
+    fs::write(root.join("settings.local.toml"), "mine\n").unwrap();
+    let before = git(&root, &["rev-parse", "HEAD"]);
+
+    let message = rebase_refusal(&root, &json!({"upstream": "upstream"})).await;
+
+    assert_eq!(
+        message,
+        "The rebase would overwrite local ignored files added by the upstream: \
+         settings.local.toml. Move or remove them first."
+    );
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        fs::read_to_string(root.join("settings.local.toml")).unwrap(),
+        "mine\n"
+    );
+}
+
+/// The uncommitted edit matches an earlier upstream commit that a later
+/// upstream commit reverted.
+/// Without `--reapply-cherry-picks`, git treats the WIP commit as already
+/// upstream and skips it.
+#[tokio::test]
+async fn uncommitted_edit_matching_reverted_upstream_commit_survives() {
+    if !has_git() {
+        return;
+    }
+
+    let (_dir, root) = init_repo();
+    fs::write(root.join("a.txt"), "flag = false\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    git(&root, &["commit", "-qm", "add flag"]);
+    git(&root, &["branch", "upstream"]);
+    git(&root, &["checkout", "-qb", "feature"]);
+    fs::write(root.join("feature.txt"), "feature\n").unwrap();
+    git(&root, &["add", "feature.txt"]);
+    git(&root, &["commit", "-qm", "feature change"]);
+    git(&root, &["checkout", "-q", "upstream"]);
+    fs::write(root.join("a.txt"), "flag = true\n").unwrap();
+    git(&root, &["commit", "-qam", "enable flag"]);
+    fs::write(root.join("a.txt"), "flag = false\n").unwrap();
+    git(&root, &["commit", "-qam", "revert enable flag"]);
+    git(&root, &["checkout", "-q", "feature"]);
+    fs::write(root.join("a.txt"), "flag = true\n").unwrap();
+
+    run_ok(
+        ctx(&root),
+        tool("git_rebase", &json!({"upstream": "upstream"})),
+    )
+    .await;
+
+    assert!(!rebase_in_progress(&root));
+    assert_eq!(
+        subjects(&root),
+        "feature change\nrevert enable flag\nenable flag\nadd flag\ninit\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("a.txt")).unwrap(),
+        "flag = true\n"
+    );
+    assert_eq!(git(&root, &["diff", "--name-only"]), "a.txt\n");
+}
