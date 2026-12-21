@@ -1523,6 +1523,50 @@ async fn a_local_tool_describes_its_own_call_before_approval() {
     assert_eq!(local_actions(&runner), ["format_arguments", "run"]);
 }
 
+/// A colored diff right-aligns its stats header with the line numbers below it,
+/// so the description keeps the leading spaces of its first line.
+#[tokio::test]
+async fn a_description_keeps_the_indentation_of_its_first_line() {
+    let runner = Arc::new(MockProcessRunner::responding(|_| {
+        Ok(ProcessOutput {
+            stdout: "\n  -4,+7 │ a.rs\n388 388 │ x\n\n".to_owned(),
+            stderr: String::new(),
+            status: ExitCode::success(),
+        })
+    }));
+    let (service, mut host) = service(
+        json!({
+            "source": "local",
+            "run": "ask",
+            "result": "allow",
+            "format": "allow",
+            "style": {"parameters": "tool"},
+            "command": {"program": "count", "args": ["{{context.action}}"], "shell": false},
+        }),
+        "/tmp".into(),
+        BuiltinExecutors::new(),
+        runner,
+        InvocationContext::default(),
+    );
+    let _call = service.start_call(request()).unwrap();
+
+    let Interaction::RenderArguments { reply } = next(&mut host).await.interaction else {
+        panic!("expected visibility request")
+    };
+    reply.send(Ok(true)).unwrap();
+    let Interaction::Prepare {
+        formatted_arguments,
+        ..
+    } = next(&mut host).await.interaction
+    else {
+        panic!("expected preparation")
+    };
+    assert_eq!(
+        formatted_arguments.as_deref(),
+        Some("\n  -4,+7 │ a.rs\n388 388 │ x")
+    );
+}
+
 /// `format = "ask"` holds the local command back until the call is admitted:
 /// nothing runs before the user says yes, and a call the Host then resolves
 /// itself never runs for real.
