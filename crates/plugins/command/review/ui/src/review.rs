@@ -561,16 +561,14 @@ fn marks(page: Page, file: &str, version: u32) -> Vec<(&'static str, [usize; 2])
     wanted
 }
 
-/// Scroll the file, drawn in `pane` as version `version` of `source`, to what
-/// [`Page::reveal`] names, and forget the asking.
+/// Scroll `pane` (rendering `version` of `source`) to the target stored in
+/// [`Page::reveal`], then clear the request.
 ///
-/// A passage is measured with what sits in the file's text seated where
-/// `inline` says, so that moving it does not shift the passage after the
-/// scroll.
+/// Repositions the inline thread host according to `inline` before measuring a
+/// passage, so moving the host afterward cannot shift the scroll target.
 ///
-/// A pane that left the page leaves the asking for the next time the file is
-/// drawn, and so does a passage while the file is drawn for another version
-/// than the one the comments are placed in.
+/// Preserves the pending request if `pane` is detached from the DOM, or if a
+/// passage target belongs to a different review version than `version`.
 fn reveal(
     page: Page,
     inline: Memo<Option<Inline>>,
@@ -610,9 +608,9 @@ fn reveal(
 
         layout::passage(comment, &file)
     });
-    // The thread of the comment picked before may still sit under its own
-    // passage, above this one: `thread::seat` moves it in an animation frame
-    // that can run after this one.
+    // Position the inline thread host before measuring the target passage.
+    // `thread::seat` runs in a separate animation frame that may execute after
+    // this callback, leaving a previously open thread above the target passage.
     thread::place(page, inline.get_untracked().map(Inline::bytes));
     let range =
         passage.and_then(|bytes| highlight::ranges(spans, source, bytes).into_iter().next());

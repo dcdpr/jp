@@ -7,37 +7,35 @@
 - **Label**: package=jp-review-ui
 - **Label**: type=task
 
-The review UI's browser tests (`crates/plugins/command/review/ui/tests/`) reach
-only the crate's public modules: `seat`, `highlight`, and `mapping`, tested
-against hand-built HTML.
-Nothing mounts the review page itself, so how its effects interact is untested:
-the order of the animation frames they queue, which element is seated where when
-the page measures or scrolls.
+The review UI browser tests (`crates/plugins/command/review/ui/tests/`) cover
+only the public modules (`seat`, `highlight`, and `mapping`) against hand-built
+HTML.
+Nothing mounts the review page itself, so interactions between its effects are
+untested, including the order of queued animation frames and where inline
+elements are positioned when the page measures or scrolls.
 
 PR #1507 fixed one such bug.
-Picking a card while another card's inline thread was open scrolled to the
-passage before the thread moved, so the passage then shifted up under the top
-bar.
-The fix (`reveal` seats the thread through `thread::place` before measuring the
-passage) was checked by hand only, because no test could run `reveal` ahead of
-`thread::seat`'s frame.
+Selecting a comment card while another inline thread was open scrolled to the
+passage before the previous thread moved, so the passage shifted up under the
+top bar.
+The fix (`reveal` repositions the inline thread through `thread::place` before
+measuring the passage) was verified manually because no test could run `reveal`
+ahead of the `thread::seat` animation frame.
 
-A harness needs to:
+A test harness needs to:
 
-- mount `review::page` (private `mod review` today) from a browser test, through
-  a test entry point or by making the module public,
+- Mount `review::page` from a browser test (`mod review` is private), either
+  through a test entry point or by making the module public.
+- Serve fixed responses for the review detail and rendered file requests instead
+  of talking to a server.
+- Lay out the page at a wide viewport so threads render inline in the file pane.
+- Let a test execute queued animation-frame callbacks in a chosen order, or
+  await all queued frames.
 
-- answer the page's requests (the review detail and the rendered file) from
-  fixed responses instead of a server,
+Tasks:
 
-- lay the page out at a wide viewport, where threads sit in the file's text,
-
-- let a test run queued animation-frame callbacks in a chosen order, or at least
-  wait them out.
-
-- [ ] Harness that mounts the review page against stubbed API responses
-
-- [ ] Regression test for PR #1507: with a tall thread open under a passage near
-      the top, pick a card whose passage is lower down, run the `paint` frame
-      before `thread::seat`'s, and assert the `jp-focus` range's top sits at
-      `REST` (96px)
+- [ ] Add a harness that mounts the review page against stubbed API responses.
+- [ ] Add a regression test for PR #1507: with a tall inline thread open under a
+      passage near the top, select a comment card whose passage is lower down,
+      run the `paint` animation frame before the `thread::seat` frame, and
+      assert that the top of the `jp-focus` range lands at `REST` (96px).

@@ -191,8 +191,10 @@ pub(super) fn seat(page: Page, inline: Memo<Option<Inline>>) {
     });
 }
 
-/// Move the element [`host`] draws under the text the bytes `under` end in, or
-/// out of the file's text when `under` is `None`, unless it sits there already.
+/// Position the inline [`host`] element under the passage ending at `under`, or
+/// park it outside the file pane when `under` is `None`.
+///
+/// Leaves the DOM untouched if the element is already in place.
 pub(super) fn place(page: Page, under: Option<[usize; 2]>) {
     let (Some(host), Some(stage)) = (
         page.compose().host.get_untracked(),
@@ -200,8 +202,7 @@ pub(super) fn place(page: Page, under: Option<[usize; 2]>) {
     ) else {
         return;
     };
-    // Right under the text it is about, over the line that says how far the
-    // file was read when that sits there too.
+    // Place the thread above the read-progress line when both share a seat.
     let under = under.map(|bytes| (bytes, Order::First));
     drop(seat_under(
         page,
