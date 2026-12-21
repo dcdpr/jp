@@ -16,7 +16,7 @@ conversation stream and passes them to providers at the stream position where
 each change takes effect.
 A provider either appends each directive in place or sends the final resolved
 state at the start of the request.
-All providers initially send the final state, leaving existing wire requests
+All providers initially send the final state, so existing wire requests stay
 unchanged until a provider opts in to appending.
 
 ## Motivation
@@ -64,10 +64,11 @@ stream and derive mid-conversation changes independently.
 
 ## Design
 
-Directives are derived at request time from `ConfigDelta` entries in the
-conversation stream, leaving the on-disk conversation format unchanged.
-Each provider either sends the final resolved state or appends directives in
-place.
+`jp_conversation` derives directives at request time from `ConfigDelta` entries
+in the conversation stream without changing the on-disk conversation format.
+Deciding *what* changed and *where* happens once in `jp_conversation`.
+Each provider decides *how* to send it, either by sending the final resolved
+state or by appending directives in place.
 
 ### Operator directives
 
@@ -92,9 +93,8 @@ Because derivation runs on the projected, provider-visible stream, an internal
 event between two deltas never splits them into adjacent directives.
 Deltas after the last provider-visible event form a directive at the end of the
 thread.
-A delta that adds, removes, or changes nothing produces no directive, and
-neither does one that only reorders system units (see [System
-units](#system-units)).
+A delta that produces no state change, or only reorders system units, emits no
+directive (see [System units](#system-units)).
 
 A directive applies to every response generated after its anchor.
 That includes the next response of the same turn when a tool changes the config
@@ -113,14 +113,12 @@ and each section and instruction is one unit.
 ```rust
 /// One rendered unit of system content.
 pub struct SystemUnit {
-    /// Tag the unit is rendered under, if any.
-    /// An appending provider names a removed unit by its tag.
+    /// Tag for this unit. Appending providers use it to identify a removed
+    /// unit.
     pub tag: Option<String>,
-    /// Title the unit is rendered under, if any.
-    /// It names a removed unit that has no tag.
+    /// Title for this unit. Identifies a removed unit when `tag` is unset.
     pub title: Option<String>,
-    /// Rendered text sent to the model.
-    /// Two units are the same unit when their text is equal.
+    /// Rendered text sent to the model, and the equality key for diffing.
     pub text: String,
 }
 ```
@@ -145,41 +143,39 @@ instructions sorted by `position`.
 
 A config change that only reorders existing units is not a directive.
 A provider that sends the current state renders the updated order.
-An appending provider sends nothing: the units it already sent stay where they
-are, and a unit added later follows them whatever its `position`.
+An appending provider sends nothing.
+Units already sent stay in place, and a unit added later follows them regardless
+of its `position`.
 
 ### Operator state and directives
 
 ```rust
 /// Operator-level state at one position in the stream.
 ///
-/// `D` is the type of a tool definition.
-/// It is a type parameter because `jp_conversation` does not depend on
-/// `jp_tool`, which defines `ToolDefinition`.
-/// Derivation only compares definitions for equality.
+/// `D` is the tool definition type; derivation only compares values of `D` for
+/// equality.
 pub struct OperatorState<D> {
     /// System content units in render order.
     pub system: Vec<SystemUnit>,
-    /// Tools offered to the model, by name, in the order of
-    /// `conversation.tools`, each with its definition at this position.
+    /// Offered tools keyed by name, preserving `conversation.tools` order.
     pub tools: IndexMap<String, D>,
-    /// Resolved request parameters at this position.
+    /// Resolved request parameters; cleared fields are unset.
     pub parameters: ParametersConfig,
 }
 
 /// Change in operator state at one stream position.
 pub struct Directive<D> {
-    /// Operator state from this position onward.
+    /// Resulting operator state from this position onward.
     pub state: OperatorState<D>,
-    /// Units in `state.system` absent from the preceding state, in render order.
+    /// Units added to `state.system`, in render order.
     pub system_added: Vec<SystemUnit>,
-    /// Units from the preceding state absent from `state.system`, in render order.
+    /// Units removed from the preceding `system`, in their prior render order.
     pub system_removed: Vec<SystemUnit>,
-    /// Tools in `state.tools` absent from the preceding state.
+    /// Names of tools added to `state.tools`.
     pub tools_offered: Vec<String>,
-    /// Tools from the preceding state absent from `state.tools`.
+    /// Names of tools removed from the preceding `tools`.
     pub tools_withdrawn: Vec<String>,
-    /// Tools in both states whose definition differs.
+    /// Names of tools present in both states whose definition changed.
     pub tools_changed: Vec<String>,
 }
 ```
@@ -207,26 +203,25 @@ so supporting a new appendable parameter requires no boundary change.
 
 ```rust
 pub struct ThreadParts<D> {
-    /// Operator state at the first event, or at the end of the summarized turns
-    /// when a leading summary opens the conversation.
+    /// Operator state at the first event, or after the summarized turns when a
+    /// leading summary opens the conversation.
     pub initial: OperatorState<D>,
-    /// Events with directives anchored between them.
+    /// Provider-visible events with directives anchored between them.
     pub items: Vec<ThreadItem<D>>,
 }
 
 pub enum ThreadItem<D> {
-    /// Event with the config active when it was recorded.
+    /// Event paired with the config active when it was recorded.
     Event(ConversationEventWithConfig),
-    /// Change in operator state that applies from the next response on.
+    /// Operator-state change applying to responses after this position.
     Directive(Directive<D>),
 }
 
 impl<D> ThreadParts<D> {
     /// Operator state at the end of the stream.
     ///
-    /// Equal to the state of the last directive, or to `initial` when there is
-    /// none, except that its system units follow the order of the config at the
-    /// end of the stream.
+    /// Matches `state` on the last directive (or `initial` when there are no
+    /// directives), with `system` ordered by the final config.
     pub fn current(&self) -> &OperatorState<D>;
 }
 ```
@@ -236,6 +231,8 @@ non-operator fields from it.
 For example, the Anthropic provider checks the model on each event to decide
 whether replayed reasoning is valid when continuing a conversation from another
 provider.
+
+#### Tool resolution
 
 Providers read tools from `OperatorState::tools`, and `ChatQuery::tools` is
 removed.
@@ -257,8 +254,8 @@ position to `D`.
 If a tool definition cannot be resolved at a position (for example, due to an
 invalid schema or a stopped MCP server), JP logs a warning and omits the tool
 from that state.
-A failure at one position does not hide the tool at a later one: where its
-definition first resolves, the tool is offered.
+A failure at one position does not hide the tool later.
+The tool is offered from the first position where its definition resolves.
 
 JP starts only the MCP servers required by tools offered at the end of the
 stream, and starts no server solely to resolve an earlier state.
@@ -273,27 +270,25 @@ any stream state.
 `ChatQuery` carries it in a dedicated field so providers declare it for that
 request only.
 
+#### Non-turn requests
+
 Some requests read a conversation without being one of its turns.
-Each takes its operator state from one of two places:
 
-- **A tool inquiry derives its state from the stream, as the turn it belongs to
-  does.** It clones the conversation stream, appends a config delta with the
-  inquiry's assistant settings, and appends the inquiry prompt.
-  When those settings leave system content and tools unchanged, `initial` and
-  the directives match the turn, so the inquiry request shares the turn's prefix
-  and reads its prompt cache.
-- **A compaction summary, a title, and a turn summary supply their own state.**
-  Each brings its own instructions and no tools, and shares no prefix with the
-  turns.
-  `initial` is the state the caller supplies, and the thread has no directives.
-  An inquiry whose settings override system content supplies its state the same
-  way.
+A tool inquiry derives its state from the stream in the same way as the turn it
+belongs to.
+It clones the conversation stream, appends a config delta with the assistant
+settings for the inquiry, and appends the inquiry prompt.
+When those settings leave system content and tools unchanged, `initial` and the
+directives match the turn, so the inquiry shares a prefix with the turn and
+reads its prompt cache.
 
-Deciding *what* changed and *where* happens once in `jp_conversation`, while
-deciding *how* to send it belongs to each provider.
-
-Attached resources are part of the events: each `ChatRequest` holds the
-resources attached with it ([RFD 065]).
+A compaction summary, a title, and a turn summary supply their own operator
+state.
+Each brings its own instructions and no tools, and shares no prefix with the
+turns, so `initial` is the caller-supplied state and the thread has no
+directives.
+An inquiry whose settings override system content supplies its state the same
+way.
 
 ### Leading conversation summaries
 
@@ -366,11 +361,9 @@ none appends directives initially.
 
 ### Tools of a server that no longer runs
 
-Disabling the last enabled tool of an MCP server stops JP from starting that
-server, so its tools can no longer be resolved for the earlier positions that
-offered them.
-An appending provider then sends an earlier part of the request without those
-tools, which rewrites the prefix once (see [Tool definition
+When the last enabled tool of an MCP server is disabled, JP stops starting that
+server, so earlier states can no longer resolve its tools and an appending
+provider rewrites the prefix once (see [Tool definition
 reproducibility](#tool-definition-reproducibility)).
 
 ### Per-request derivation
@@ -443,22 +436,21 @@ mid-conversation without rewriting the request prefix.
 Using `ToolDefinition` from `jp_tool` in the state types would remove the type
 parameter `D`.
 Rejected because `jp_conversation` would then depend on `jp_tool`, the crate
-tool authors build against, an edge [RFD 149] keeps out of the conversation
-crate.
+tool authors build against, a dependency [RFD 149] keeps out of
+`jp_conversation`.
 Revisit if `jp_conversation` gains that dependency for another reason.
 
 ### Sending only the text appended to `assistant.system_prompt`
 
-When the new prompt starts with the old one, a directive could add only the
-remaining text.
-A shared start does not prove an append: the stream records the merged prompt,
-so a rewrite that keeps the opening words looks the same, and would leave the
-old sentence in force with a fragment after it.
-The rule is sound only when a paragraph break follows the old prompt, since the
-new prompt then reads as the old one and a new paragraph.
-Rejected as a rule of its own for one config field.
-A list of prompt entries makes each appended text a unit without a special-case
-prefix rule (see [Replacing the system prompt string with a list of
+When the new prompt starts with the old prompt, a directive could emit only the
+suffix.
+Because the stream records the merged string, a rewrite that keeps the opening
+words looks identical to an append and would leave the old sentence in force
+followed by a fragment.
+Restricting the rule to paragraph boundaries would make it sound, but it is a
+special case for one config field.
+Replacing the prompt string with a list of entries handles appends without a
+prefix heuristic (see [Replacing the system prompt string with a list of
 entries](#replacing-the-system-prompt-string-with-a-list-of-entries)).
 
 ### System content as stream events
@@ -470,18 +462,11 @@ on-disk format, and conflicts with `jp config set --conversation`.
 
 ### Replacing the system prompt string with a list of entries
 
-Because `assistant.system_prompt` is a single unit, any edit to it produces a
-full removal and addition, including an append.
-Configuring the prompt as a list of entries, where a config file that appends
-adds an entry, would make each appended text a unit of its own.
-It requires a config migration and is a design of its own.
-
-Until it lands, a config file that appends to the prompt makes an appending
-provider send the whole prompt again.
-That duplicates the prompt tokens once per append without affecting correctness,
-because the old prompt is a prefix of the new one.
-The boundary of this RFD does not depend on it, because every provider starts by
-sending the current state.
+Configuring `assistant.system_prompt` as a list of entries would make each
+appended fragment its own unit, avoiding resending the full prompt on an append.
+That change requires a config migration and is a separate design.
+Until it lands, appending to the prompt duplicates its tokens once per append
+without affecting correctness, and nothing in this boundary depends on it.
 
 ## Non-Goals
 
@@ -491,7 +476,8 @@ sending the current state.
   prompt caches are scoped per model.
 - **Single-request inputs.** A forced tool choice and a response schema are not
   operator state and produce no directives.
-- **Attachments.** [RFD 065] keeps them out of the first user message.
+- **Attachments.** Attached resources live on each `ChatRequest` ([RFD 065]), so
+  they are not operator state and stay out of the first user message.
 - **Tool discovery.** A third enablement state (permitted, not offered until the
   model asks) is its own design.
 
@@ -513,8 +499,8 @@ Tool definitions come from three sources:
 Unrecorded definition changes (from a JP upgrade or an MCP server update) alter
 the resolved definition at every earlier position, silently rewriting the prefix
 of prior turns.
-A server that JP no longer starts has the same effect: its tools drop out of the
-earlier states that offered them.
+Stopping an MCP server has the same effect because its tools drop out of earlier
+states.
 Recording MCP tool definitions in the conversation when a tool is enabled would
 prevent both for MCP tools, and is deferred to follow-up work (T-256gv0n).
 

@@ -115,8 +115,8 @@ and a request carrying inline tool blocks adds `inline-tools-2026-09-15`.
 Neither header is in `providers.llm.anthropic.beta_headers`, which holds extra
 user-configured headers, and no setting disables either header.
 
-The model and its capability flag are evaluated from stable inputs on every
-request, as [RFD 105] requires.
+The delivery mode is evaluated from stable inputs (the model and its capability
+flag) on every request, as [RFD 105] requires.
 
 ### System text
 
@@ -178,7 +178,7 @@ The emptied wording sends ``The `voice` section of the system prompt is replaced
 by the following.`` (without the opening prefix), followed by `<voice></voice>`.
 
 Each of the five models with preserved thinking uses the wording it followed in
-every probe run so far.
+every probe run.
 The `This conversation's configuration changed:` prefix was tested on
 tagged-section removals; the other sentence forms were tested without it.
 
@@ -444,10 +444,10 @@ the five tested wordings held on all five models with preserved thinking.
 
 ### A wording that every model in the conversation follows
 
-Choosing a wording that works across all models used in a conversation was
-rejected for now: an already-sent notice keeps its wording, future model
-switches are unknown when the notice is written, and it requires a tested
-wording for every pair of models.
+Choosing a wording that works across all models used in a conversation is
+deferred: an already-sent notice keeps its wording, future model switches are
+unknown when the notice is written, and it requires a tested wording for every
+pair of models.
 The model answering the turn is the one reader known at write time.
 
 ### A setting that chooses between appending and rewriting

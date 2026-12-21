@@ -396,7 +396,7 @@ A rejection behind a system message that holds text was not recorded.
 
 ## The subscription route
 
-On the subscription route Claude Code builds the request from a transcript that
+On the subscription route, Claude Code builds the request from a transcript that
 JP writes.
 These runs went through JP's ACP transport on a subscription login, on
 2026-12-18 and 2026-12-19, with `claude-agent-acp` 0.102.0 and Claude Code
@@ -467,8 +467,8 @@ connection, without the switch:
 | Opus 5.5   | Thinking, text  | 8,469        | 8,469       |
 | Haiku 5.5  | Text            | 8,471        | 8,470       |
 
-Turn 1's request ended with the prompt and Claude Code's `# Environment` system
-message, which carried the cache breakpoint.
+The turn 1 request ended with the prompt and Claude Code's `# Environment`
+system message, which carried the cache breakpoint.
 None of ten runs without the switch reproduced the miss of November 2026, where
 Sonnet 5.5 read 7,131 of 7,702 tokens (T-1s7kt7k).
 Why those runs missed is not known.
@@ -513,8 +513,8 @@ earlier turn and dropped no thinking.
 
 ## What was not probed
 
-- The check on a tool defined in a message, on any model other than Claude Fable
-  5.2: the other models ran one first request each.
+- Prefix checks on inline tool definitions for models other than Claude Fable
+  5.2 (the other models only ran a single initial request).
 - Re-offering a top-level tool by inline definition after a `tool_removal`.
 - Removal sentences on Claude Fable 5, Opus 5, and Opus 4.8.
 - Removal sentences for text without a tag, in any wording but the first.
@@ -524,8 +524,8 @@ earlier turn and dropped no thinking.
   Sonnet 5.5 and Haiku 5.5 can ignore.
 - A request that sends the thinking of a failed attempt and of its retry
   together.
-- On the subscription route: a transcript record that follows a tool result, and
-  more than one record in a conversation.
+- On the subscription route, a transcript record following a tool result, or
+  multiple records in one conversation.
 - OpenAI.
 
 [sonnet-55]: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5#mid-turn-user-messages

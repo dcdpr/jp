@@ -109,9 +109,9 @@ original handler.
 
 ### MCP-compatible superset
 
-[RFD 149] defines the content types, `Resource` among them, and the rule they
-follow: every type is constructible from the fields MCP provides alone, and a
-field JP adds is optional.
+[RFD 149] defines the content types, including `Resource`, under one rule: every
+type is constructible from MCP fields alone, and every JP extension field is
+optional.
 Attachment handlers and local tools may fill in the fields JP adds when they
 have the data.
 
@@ -148,7 +148,7 @@ An attachment has two distinct identifiers:
 
 | Identifier      | Names                                   | Computed by                               |
 | --------------- | --------------------------------------- | ----------------------------------------- |
-| Declaration URL | One entry of `conversation.attachments` | `Handler::canonical`, without I/O         |
+| Declaration URL | One entry in `conversation.attachments` | `Handler::canonical`, without I/O         |
 | Resource URI    | One resolved resource                   | The handler, when it resolves the content |
 
 The two are often not one to one.
@@ -295,7 +295,7 @@ conversation back without the snapshots.
 Attached resources are a required addition under [RFD 144], though no `format`
 entry names them.
 Every version of `jp` that reads `format` entries also reads the array form, so
-a `format` entry would never be what refuses a conversation.
+a `format` entry would never trigger a refusal.
 
 ### Snapshot semantics
 
@@ -397,7 +397,8 @@ pattern, and a `jp://` attachment whose conversation was archived or removed.
 > `jp query` reuses it without resolving the attachment again.
 
 > [!TIP]
-> [RFD 145] adds an `add_attachment` tool with which the assistant attaches.
+> [RFD 145] adds an `add_attachment` tool that lets the assistant attach
+> resources.
 > The tool returns the resource in its tool call response, which is the message
 > that brings it into the conversation, and declares the attachment in
 > `conversation.attachments` as `--attach` does.
@@ -545,8 +546,8 @@ Two other readers of a conversation treat resources in their own way:
 - **A pattern is resolved once.** A file that starts matching a declared glob
   pattern or directory later is not attached until the user attaches the pattern
   again.
-- **A declaration that resolves to nothing is resolved on every invocation**,
-  until it yields a resource.
+- **A declaration that resolves to nothing is resolved on every invocation.** It
+  keeps running on each turn until it yields a resource.
 - **The declaration URL decides what is resolved.** If a release changes what
   `Handler::canonical` returns for a declaration, no recorded resource names the
   new URL, and the declaration is resolved once more.
@@ -788,8 +789,8 @@ Depends on all previous phases.
   content mapping that later delivers a request's resources.
 - [RFD 144: Stored Conversation Format Compatibility][RFD 144]: The rules the
   stored form of a request follows.
-- [RFD 145: Built-in add_attachment Tool][RFD 145]: The tool with which the
-  assistant attaches.
+- [RFD 145: Built-in add_attachment Tool][RFD 145]: The tool the assistant uses
+  to attach resources.
 - [RFD 147: Resource Compaction Policy][RFD 147]: How compaction treats a
   recorded resource.
 
