@@ -1,9 +1,9 @@
 //! Tests for [`assert_extends`] and [`extension_difference`], and for whether
 //! consecutive Anthropic requests in a conversation extend each other.
 
-use jp_attachment::Attachment;
+use jp_content::Resource;
 use jp_conversation::{
-    event::{ToolCallRequest, ToolCallResponse},
+    event::{ChatRequest, ToolCallRequest, ToolCallResponse},
     thread::Thread,
 };
 use jp_tool::ToolDocs;
@@ -388,7 +388,6 @@ fn city_tool(name: &str) -> ToolDefinition {
 
 fn fable_request(
     system_prompt: &str,
-    attachments: Vec<Attachment>,
     tools: Vec<ToolDefinition>,
     events: &ConversationStream,
 ) -> types::CreateMessagesRequest {
@@ -397,7 +396,6 @@ fn fable_request(
         thread: Thread {
             system_prompt: Some(system_prompt.to_owned()),
             sections: vec![],
-            attachments,
             events: events.clone(),
         },
         tools,
@@ -417,15 +415,25 @@ fn append_signed_answer(events: &mut ConversationStream, signature: &str, messag
     ]);
 }
 
-/// Covers a turn with a tool call followed by a second turn, keeping the system
-/// prompt, attachment, and tools unchanged.
+/// A chat request that attached `resource` for the declaration `declaration`.
+fn request_with(content: &str, declaration: &str, resource: Resource) -> ChatRequest {
+    let mut request = ChatRequest::from(content);
+    request.attach(declaration, resource);
+    request
+}
+
+/// Covers a turn with an attachment and a tool call followed by a second turn,
+/// keeping the system prompt and tools unchanged.
 #[test]
 fn consecutive_requests_of_an_unchanged_conversation_extend_each_other() {
-    let attachments = || vec![Attachment::text("notes.md", "The trip starts in Paris.")];
     let tools = || vec![city_tool("get_weather")];
 
-    let mut events = ConversationStream::new_test().with_turn("What is the weather there?");
-    let first = fable_request(SYSTEM_PROMPT, attachments(), tools(), &events);
+    let mut events = ConversationStream::new_test().with_turn(request_with(
+        "What is the weather there?",
+        "file:///notes.md",
+        Resource::text("file:///notes.md", "The trip starts in Paris.").with_name("notes.md"),
+    ));
+    let first = fable_request(SYSTEM_PROMPT, tools(), &events);
 
     events.extend([
         ConversationEvent::now(ChatResponse::reasoning("The trip starts in Paris."))
@@ -440,11 +448,11 @@ fn consecutive_requests_of_an_unchanged_conversation_extend_each_other() {
             result: Ok("Sunny, 21 degrees.".to_owned()),
         }),
     ]);
-    let second = fable_request(SYSTEM_PROMPT, attachments(), tools(), &events);
+    let second = fable_request(SYSTEM_PROMPT, tools(), &events);
 
     append_signed_answer(&mut events, "sig_2", "It is sunny in Paris.");
     events.start_turn("And tomorrow?");
-    let third = fable_request(SYSTEM_PROMPT, attachments(), tools(), &events);
+    let third = fable_request(SYSTEM_PROMPT, tools(), &events);
 
     // user; assistant with the tool call, user with its result; assistant
     // with the answer, user.
@@ -483,55 +491,89 @@ fn consecutive_requests_of_an_unchanged_conversation_extend_each_other() {
     assert_extends(&second, &third);
 }
 
-/// Attachments are re-resolved on every request and placed in the first user
-/// message, so updated attachment content rewrites an earlier message.
-///
-/// RFD 065 phase 3 removes this exception by recording resolved resources on
-/// the chat request that attached them; once that lands, update this test to
-/// assert that the requests extend each other.
+/// An attached resource is a snapshot recorded on the chat request of the turn
+/// that attached it, and a request is built from the recorded snapshot.
+/// The output of `cmd://date` changes by the next day, and the first user
+/// message of the next request is still the one sent on the first day.
 #[test]
-fn a_changed_attachment_is_a_difference() {
-    let mut events = ConversationStream::new_test().with_turn("What day is it?");
-    let first = fable_request(
-        SYSTEM_PROMPT,
-        vec![Attachment::text("cmd://date", "Mon Dec  7 2026")],
-        vec![],
-        &events,
-    );
+fn a_changed_attachment_extends_the_previous_request() {
+    let mut events = ConversationStream::new_test().with_turn(request_with(
+        "What day is it?",
+        "cmd://date",
+        Resource::text("cmd://date", "Mon Dec  7 2026").with_name("date"),
+    ));
+    let first = fable_request(SYSTEM_PROMPT, vec![], &events);
 
     append_signed_answer(&mut events, "sig_1", "It is Monday.");
     events.start_turn("And now?");
-    let second = fable_request(
-        SYSTEM_PROMPT,
-        vec![Attachment::text("cmd://date", "Tue Dec  8 2026")],
-        vec![],
-        &events,
-    );
+    let second = fable_request(SYSTEM_PROMPT, vec![], &events);
 
-    assert_eq!(
-        extension_difference(&first, &second),
-        Some(RequestDifference {
-            path: "messages[0].content[0]".to_owned(),
-            earlier: Some(json!({
+    let first_message = json!({
+        "role": "user",
+        "content": [
+            {
                 "type": "document",
                 "source": {
                     "type": "text",
                     "media_type": "text/plain",
                     "data": "Mon Dec  7 2026",
                 },
-                "title": "cmd://date",
-            })),
-            later: Some(json!({
-                "type": "document",
-                "source": {
-                    "type": "text",
-                    "media_type": "text/plain",
-                    "data": "Tue Dec  8 2026",
+                "title": "date",
+            },
+            { "type": "text", "text": "What day is it?" },
+        ],
+    });
+    assert_eq!(
+        serde_json::to_value(&first.messages[0]).unwrap(),
+        first_message
+    );
+    assert_eq!(
+        serde_json::to_value(&second.messages[0]).unwrap(),
+        first_message
+    );
+
+    assert_extends(&first, &second);
+}
+
+/// Attaching a resource again records a second snapshot on the request of that
+/// turn, and leaves the first snapshot in the message it was sent with.
+#[test]
+fn an_attachment_attached_again_extends_the_previous_request() {
+    let mut events = ConversationStream::new_test().with_turn(request_with(
+        "What day is it?",
+        "cmd://date",
+        Resource::text("cmd://date", "Mon Dec  7 2026").with_name("date"),
+    ));
+    let first = fable_request(SYSTEM_PROMPT, vec![], &events);
+
+    append_signed_answer(&mut events, "sig_1", "It is Monday.");
+    events.start_turn(request_with(
+        "And now?",
+        "cmd://date",
+        Resource::text("cmd://date", "Tue Dec  8 2026").with_name("date"),
+    ));
+    let second = fable_request(SYSTEM_PROMPT, vec![], &events);
+
+    assert_eq!(
+        serde_json::to_value(&second.messages[2]).unwrap(),
+        json!({
+            "role": "user",
+            "content": [
+                {
+                    "type": "document",
+                    "source": {
+                        "type": "text",
+                        "media_type": "text/plain",
+                        "data": "Tue Dec  8 2026",
+                    },
+                    "title": "date",
                 },
-                "title": "cmd://date",
-            })),
+                { "type": "text", "text": "And now?" },
+            ],
         })
     );
+
+    assert_extends(&first, &second);
 }
 
 /// Top-level `system` is rebuilt from the current system prompt on every
@@ -544,13 +586,12 @@ fn a_changed_attachment_is_a_difference() {
 #[test]
 fn a_system_prompt_change_is_a_difference() {
     let mut events = ConversationStream::new_test().with_turn("What is 2 + 2?");
-    let first = fable_request(SYSTEM_PROMPT, vec![], vec![], &events);
+    let first = fable_request(SYSTEM_PROMPT, vec![], &events);
 
     append_signed_answer(&mut events, "sig_1", "2 + 2 = 4.");
     events.start_turn("And 3 + 3?");
     let second = fable_request(
         "You are a careful assistant. Show your working, and keep your answers short.",
-        vec![],
         vec![],
         &events,
     );
@@ -582,18 +623,12 @@ fn a_system_prompt_change_is_a_difference() {
 #[test]
 fn an_enabled_tool_is_a_difference() {
     let mut events = ConversationStream::new_test().with_turn("What is 2 + 2?");
-    let first = fable_request(
-        SYSTEM_PROMPT,
-        vec![],
-        vec![city_tool("get_weather")],
-        &events,
-    );
+    let first = fable_request(SYSTEM_PROMPT, vec![city_tool("get_weather")], &events);
 
     append_signed_answer(&mut events, "sig_1", "2 + 2 = 4.");
     events.start_turn("And 3 + 3?");
     let second = fable_request(
         SYSTEM_PROMPT,
-        vec![],
         vec![city_tool("get_weather"), city_tool("get_population")],
         &events,
     );

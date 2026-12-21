@@ -136,7 +136,6 @@ fn query(events: &ConversationStream) -> ChatQuery {
         thread: Thread {
             system_prompt: None,
             sections: vec![],
-            attachments: vec![],
             events: events.clone(),
         },
         tools: vec![],

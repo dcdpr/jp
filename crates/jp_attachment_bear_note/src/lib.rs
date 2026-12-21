@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, error::Error};
 use camino::Utf8Path;
 use grizzly::{BearDb, search::SearchParams};
 use jp_attachment::{
-    Attachment, BoxedHandler, HANDLERS, Handler, HandlerFuture, distributed_slice, linkme,
+    BoxedHandler, HANDLERS, Handler, HandlerFuture, Resource, distributed_slice, linkme,
     percent_decode_str, percent_encode_str, typetag,
 };
 use serde::{Deserialize, Serialize};
@@ -105,6 +105,18 @@ impl Note {
         self.serialize(serializer)?;
         Ok(buffer)
     }
+
+    /// Convert the note into a resource holding the note as XML.
+    ///
+    /// The resource URI is `bear://get/<id>`, regardless of which query matched
+    /// the note, and its name is the note's title.
+    fn into_resource(self) -> Result<Resource, Box<dyn Error + Send + Sync>> {
+        let xml = self.try_to_xml()?;
+
+        Ok(Resource::text(format!("bear://get/{}", self.id), xml)
+            .with_name(self.title)
+            .with_description("A note from the Bear note-taking app."))
+    }
 }
 
 impl From<grizzly::Note> for Note {
@@ -161,24 +173,18 @@ impl Handler for BearNotes {
         })
     }
 
-    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Attachment>> {
+    fn get<'a>(&'a self, _: &'a Utf8Path) -> HandlerFuture<'a, Vec<Resource>> {
         Box::pin(async move {
             let db = BearDb::open().map_err(|e| e.to_string())?;
 
-            let mut attachments = vec![];
+            let mut resources = vec![];
             for query in &self.0 {
                 for note in get_notes(query, &db)? {
-                    attachments.push(
-                        Attachment::text(
-                            format!("{}://get/{}", self.scheme(), note.id),
-                            note.try_to_xml()?,
-                        )
-                        .with_description("A note from the Bear note-taking app."),
-                    );
+                    resources.push(note.into_resource()?);
                 }
             }
 
-            Ok(attachments)
+            Ok(resources)
         })
     }
 }

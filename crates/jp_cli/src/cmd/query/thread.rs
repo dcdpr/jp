@@ -1,7 +1,6 @@
-//! Assemble the [`Thread`] for a provider request from the conversation stream,
-//! attachments, and [`AssistantConfig`] system prompt and sections.
+//! Assemble the [`Thread`] for a provider request from the conversation stream
+//! and the [`AssistantConfig`] system prompt and sections.
 
-use jp_attachment::Attachment;
 use jp_config::assistant::{
     AssistantConfig, instructions::InstructionsConfig, sections::SectionConfig,
 };
@@ -33,14 +32,12 @@ pub(super) fn build_sections(assistant: &AssistantConfig) -> Vec<SectionConfig> 
 
 pub(super) fn build_thread(
     events: ConversationStream,
-    attachments: Vec<Attachment>,
     assistant: &AssistantConfig,
 ) -> Result<Thread> {
     let sections = build_sections(assistant);
 
     let mut thread_builder = ThreadBuilder::default()
         .with_sections(sections)
-        .with_attachments(attachments)
         .with_events(events);
 
     if let Some(system_prompt) = assistant.system_prompt.clone() {

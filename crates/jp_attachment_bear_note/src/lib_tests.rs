@@ -2,6 +2,30 @@ use test_log::test;
 
 use super::*;
 
+/// Notes keep their own `bear://get/<id>` URI rather than the search URL that
+/// matched them.
+#[test]
+fn a_note_becomes_a_resource_identified_by_its_own_uri() {
+    let note = Note {
+        id: "note-1".to_owned(),
+        title: "Kiwi Pie".to_owned(),
+        content: "Bake a kiwi pie.".to_owned(),
+        tags: vec![],
+    };
+
+    assert_eq!(
+        note.into_resource().unwrap(),
+        Resource::text("bear://get/note-1", indoc::indoc! {"
+            <Note>
+              <id>note-1</id>
+              <title>Kiwi Pie</title>
+              <content>Bake a kiwi pie.</content>
+            </Note>"})
+        .with_name("Kiwi Pie")
+        .with_description("A note from the Bear note-taking app.")
+    );
+}
+
 #[test]
 fn test_note_try_to_xml() {
     let note = Note {

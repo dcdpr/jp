@@ -529,7 +529,7 @@ fn convert_events_merges_consecutive_tool_calls() {
         }),
     ]);
 
-    let messages = convert_events(events);
+    let messages = convert_events(events, "test").unwrap();
 
     // Should be merged into a single assistant message with 2 tool_calls.
     assert_eq!(messages.len(), 1);
@@ -546,7 +546,7 @@ fn convert_events_sends_reasoning_content_field() {
         ChatResponse::reasoning("step 1: think hard"),
     )));
 
-    let messages = convert_events(events);
+    let messages = convert_events(events, "test").unwrap();
 
     assert_eq!(messages.len(), 1);
     assert_eq!(
@@ -563,7 +563,7 @@ fn convert_events_merges_reasoning_and_message() {
         ConversationEvent::now(ChatResponse::message("the answer is 42")),
     ]);
 
-    let messages = convert_events(events);
+    let messages = convert_events(events, "test").unwrap();
 
     // Reasoning + message should be merged into a single assistant message.
     assert_eq!(messages.len(), 1);

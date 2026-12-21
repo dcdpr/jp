@@ -52,7 +52,6 @@ mod service_tier {
             thread: Thread {
                 system_prompt: None,
                 sections: vec![],
-                attachments: vec![],
                 events,
             },
             tools: vec![],
@@ -116,7 +115,6 @@ mod truncation {
             thread: Thread {
                 system_prompt: None,
                 sections: vec![],
-                attachments: vec![],
                 events: ConversationStream::new_test().with_turn("test"),
             },
             tools: vec![],
@@ -170,13 +168,13 @@ mod structured_output {
         let events = ConversationStream::new_test().with_turn(ChatRequest {
             content: "Extract".into(),
             schema: Some(serde_json::from_value(schema).unwrap()),
+            resources: vec![],
             author: None,
         });
         let query = ChatQuery {
             thread: Thread {
                 system_prompt: None,
                 sections: vec![],
-                attachments: vec![],
                 events,
             },
             tools: vec![],
@@ -3773,8 +3771,8 @@ mod recorded {
     use std::sync::Arc;
 
     use chrono::{TimeZone as _, Utc};
-    use jp_attachment::Attachment;
     use jp_config::{assistant::request::CachePolicy, util::build};
+    use jp_content::Resource;
     use jp_conversation::{ConversationStream, event::ChatResponse};
     use jp_test::{Result, function_name};
     use test_log::test;
@@ -3834,18 +3832,19 @@ mod recorded {
         request
     }
 
-    /// Give the request a stable system prompt and text attachment, so the
-    /// recorded body carries both explicit prompt-cache breakpoints: one at the
-    /// end of the system prompt, one at the end of the attachments.
-    fn with_cacheable_prefix(mut request: TestRequest) -> TestRequest {
+    /// Give the request a stable system prompt, so the recorded body carries
+    /// the explicit prompt-cache breakpoint at the end of the system prompt.
+    fn with_system_prompt(mut request: TestRequest) -> TestRequest {
         if let Some(thread) = request.as_thread_mut() {
             thread.system_prompt = Some("You are a concise assistant.".to_owned());
         }
 
-        request.attachment(Attachment::text(
-            "file:///notes.txt",
-            "The magic number is 42.",
-        ))
+        request
+    }
+
+    /// A text resource to attach to the first request of a conversation.
+    fn notes() -> Resource {
+        Resource::text("file:///notes.txt", "The magic number is 42.")
     }
 
     /// Disable prompt caching (`assistant.request.cache = off`) on the
@@ -3870,9 +3869,11 @@ mod recorded {
     }
 
     /// GPT-5.6 wire features against the real API: `reasoning.mode: "pro"`,
-    /// `reasoning.context: "all_turns"`, and explicit prompt-cache breakpoints
-    /// (after the system prompt and after the attachments).
-    /// The second turn replays the first turn's reasoning items natively.
+    /// `reasoning.context: "all_turns"`, and the explicit prompt-cache
+    /// breakpoint after the system prompt.
+    /// The first turn attaches a text resource, and the second turn replays it
+    /// in the first user message, along with the first turn's reasoning items
+    /// in their native form.
     ///
     /// The cassette pins the exact request bodies; the history assertion proves
     /// the model returned a native reasoning item (`openai_item_id`) that
@@ -3880,10 +3881,11 @@ mod recorded {
     #[test(tokio::test)]
     async fn test_gpt_5_6_pro_reasoning_and_explicit_caching() -> Result {
         let first = with_parameter(
-            with_cacheable_prefix(on_model(
+            with_system_prompt(on_model(
                 TestRequest::chat(PROVIDER)
                     .enable_reasoning()
-                    .chat_request("What is 7 * 191? Reason it through step by step."),
+                    .chat_request("What is 7 * 191? Reason it through step by step.")
+                    .resource(notes()),
                 "gpt-5.6",
             )),
             "reasoning_mode",
@@ -3891,7 +3893,7 @@ mod recorded {
         );
 
         let second = with_parameter(
-            with_cacheable_prefix(on_model(
+            with_system_prompt(on_model(
                 TestRequest::chat(PROVIDER)
                     .enable_reasoning()
                     .chat_request("Repeat your previous answer."),
@@ -3916,8 +3918,9 @@ mod recorded {
     }
 
     /// Prompt caching with a stable prefix above the 1024-token cacheable
-    /// minimum: turn 1 writes the breakpoint-marked prefix to cache, turn 2
-    /// sends the identical prefix and reads it back.
+    /// minimum: turn 1 attaches a large resource and writes the prefix to
+    /// cache, turn 2 replays the first user message unchanged and reads the
+    /// prefix back.
     ///
     /// JP discards `response.usage`, so cache activity cannot be asserted in
     /// code; the cassette captures the API's usage numbers instead.
@@ -3926,23 +3929,19 @@ mod recorded {
     #[test(tokio::test)]
     async fn test_gpt_5_6_prompt_cache_read_after_write() -> Result {
         // ~4000 tokens of stable attachment content, well above the minimum.
-        let prefix = |mut request: TestRequest| {
-            if let Some(thread) = request.as_thread_mut() {
-                thread.system_prompt = Some("You are a concise assistant.".to_owned());
-            }
+        let novel = Resource::text(
+            "file:///novel.txt",
+            "The quick brown fox jumps over the lazy dog. ".repeat(400),
+        );
 
-            request.attachment(Attachment::text(
-                "file:///novel.txt",
-                "The quick brown fox jumps over the lazy dog. ".repeat(400),
-            ))
-        };
-
-        let first = prefix(on_model(
-            TestRequest::chat(PROVIDER).chat_request("What animal jumps over the dog?"),
+        let first = with_system_prompt(on_model(
+            TestRequest::chat(PROVIDER)
+                .chat_request("What animal jumps over the dog?")
+                .resource(novel),
             "gpt-5.6",
         ));
 
-        let second = prefix(on_model(
+        let second = with_system_prompt(on_model(
             TestRequest::chat(PROVIDER).chat_request("And what animal gets jumped over?"),
             "gpt-5.6",
         ));
@@ -3960,10 +3959,11 @@ mod recorded {
     /// present.
     #[test(tokio::test)]
     async fn test_gpt_5_6_cache_off_sends_explicit_optout() -> Result {
-        let request = with_cache_off(with_cacheable_prefix(on_model(
+        let request = with_cache_off(with_system_prompt(on_model(
             TestRequest::chat(PROVIDER)
                 .enable_reasoning()
-                .chat_request("What is 7 * 191?"),
+                .chat_request("What is 7 * 191?")
+                .resource(notes()),
             "gpt-5.6",
         )));
 

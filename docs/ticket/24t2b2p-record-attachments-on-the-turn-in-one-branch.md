@@ -1,6 +1,6 @@
 # Record attachments on the turn, in one branch
 
-- **Status**: Todo
+- **Status**: Done
 - **Authors**: jp
 - **Date**: 2026-12-18
 - **Label**: domain=conversation
@@ -122,20 +122,20 @@ RFD 065 ("Stored format") defines it:
 
 ## Beyond the three checklists
 
-- [ ] Write each request's resources with that request in the ACP transcript
+- [x] Write each request's resources with that request in the ACP transcript
       (`anthropic/acp/transcript.rs`), replacing the current behavior of writing
       attachments on the first prompt
-- [ ] Count each request's resources on its own event in `jp_llm::window`
+- [x] Count each request's resources on its own event in `jp_llm::window`
       instead of passing the attachment list to `estimate_overhead_chars`
-- [ ] Update `a_changed_attachment_is_a_difference` to assert that the second
+- [x] Update `a_changed_attachment_is_a_difference` to assert that the second
       request extends the first
-- [ ] Add a fixture of a stored request with a text and a binary resource,
+- [x] Add a fixture of a stored request with a text and a binary resource,
       loaded and written back byte for byte
-- [ ] Test summarizing a turn that holds a resource: the summarizer request
+- [x] Test summarizing a turn that holds a resource: the summarizer request
       includes the resource, and the next request includes neither the resource
       nor a new snapshot of it
-- [ ] Record a subscription-route conversation that attaches a resource on a
+- [x] Record a subscription-route conversation that attaches a resource on a
       later prompt.
       Recorded ACP tests currently attach only on the first prompt, so Claude
       Code's handling of document blocks on later prompts is unverified
-- [ ] Close T-1zgv72v, T-1zgv8kj, and T-1zgv8kk in this branch
+- [x] Close T-1zgv72v, T-1zgv8kj, and T-1zgv8kk in this branch

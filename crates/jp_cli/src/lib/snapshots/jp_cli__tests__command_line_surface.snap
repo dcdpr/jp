@@ -926,7 +926,7 @@ default_values: []
 help_heading: None
 conflicts: []
 set: []
-help: Some("Add attachment to the configuration")
+help: Some("Attach content to the conversation, reading it again if already attached")
 long_help: None
 
 ### edit
@@ -1514,7 +1514,7 @@ help: Some("Print help (see more with '--help')")
 long_help: Some("Print help (see a summary with '-h')")
 
 ## jp attachment rm
-about: Some("Remove attachments from a conversation")
+about: Some("Stop attaching content to later queries of a conversation")
 long_about: None
 after_help: None
 after_long_help: None
@@ -1543,7 +1543,7 @@ help_heading: None
 conflicts: []
 set: ["required"]
 help: Some("One or more attachments to remove from the conversation")
-long_help: Some("One or more attachments to remove from the conversation, written as `jp conversation show` lists them.\n\nAn attachment a config file declared is removed the same way: the conversation keeps its own copy of the configuration it was created with.\n\nRemoving an attachment the conversation doesn't have is not an error, but it is reported.")
+long_help: Some("One or more attachments to remove from the conversation, written as `jp conversation show` lists them.\n\nAn attachment a config file declared is removed the same way: the conversation keeps its own copy of the configuration it was created with.\n\nRemoving an attachment stops later queries from reading it. Content it already attached stays in the conversation's earlier messages, and is still sent with them.\n\nRemoving an attachment the conversation doesn't have is not an error, but it is reported.")
 
 ### id
 short: Some('i')

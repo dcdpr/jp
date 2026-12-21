@@ -1,7 +1,7 @@
 use camino::Utf8Path;
 use datetime_literal::datetime;
-use jp_attachment::Attachment;
 use jp_config::{AppConfig, PartialAppConfig, assistant::tool_choice::ToolChoice};
+use jp_content::Resource;
 use jp_conversation::{
     ConversationStream,
     event::{ChatRequest, ChatResponse, ConversationEvent, ToolCallRequest, ToolCallResponse},
@@ -320,20 +320,30 @@ fn trailing_tool_results_stay_in_the_transcript() {
     );
 }
 
-// Document attachments share the first user message with the request text.
-// The documents remain in the transcript as native `document` blocks, keeping
-// their title and context, while the request text moves into the prompt.
+/// A chat request with the notes attached to it.
+fn request_with_notes(content: &str) -> ChatRequest {
+    let mut request = ChatRequest::from(content);
+    request.attach(
+        "file:///notes.md",
+        Resource::text("file:///notes.md", "OAK"),
+    );
+    request
+}
+
+// The resources attached to a request share its user message with the request
+// text. The documents remain in the transcript as native `document` blocks,
+// keeping their title and context, while the request text moves into the
+// prompt.
 #[test]
 fn attachments_stay_in_the_transcript() {
     let timestamp = datetime!(2026-09-11 12:00:00 Z);
     let mut stream =
         ConversationStream::new(AppConfig::new_test().into()).with_created_at(timestamp);
     stream.extend([ConversationEvent::new(
-        ChatRequest::from("Summarize the notes."),
+        request_with_notes("Summarize the notes."),
         timestamp,
     )]);
     let query: ChatQuery = ThreadBuilder::new()
-        .with_attachments(vec![Attachment::text("file:///notes.md", "OAK")])
         .with_events(stream)
         .build()
         .unwrap()
@@ -361,16 +371,19 @@ fn an_empty_thread_opens_a_new_session_with_the_continue_message() {
     assert_eq!(prepared.history, Vec::<Message>::new());
 }
 
-/// Build a request with attached notes, interleaving `requests` and `answers`.
+/// Build a request with notes attached to its first chat request, interleaving
+/// `requests` and `answers`.
 fn notes_conversation(requests: &[&str], answers: &[&str]) -> PreparedRequest {
     let timestamp = datetime!(2026-09-11 12:00:00 Z);
     let mut stream =
         ConversationStream::new(AppConfig::new_test().into()).with_created_at(timestamp);
     for (index, request) in requests.iter().enumerate() {
-        stream.extend([ConversationEvent::new(
-            ChatRequest::from(*request),
-            timestamp,
-        )]);
+        let request = if index == 0 {
+            request_with_notes(request)
+        } else {
+            ChatRequest::from(*request)
+        };
+        stream.extend([ConversationEvent::new(request, timestamp)]);
         if let Some(answer) = answers.get(index) {
             stream.extend([ConversationEvent::new(
                 ChatResponse::message(*answer),
@@ -379,7 +392,6 @@ fn notes_conversation(requests: &[&str], answers: &[&str]) -> PreparedRequest {
         }
     }
     let query: ChatQuery = ThreadBuilder::new()
-        .with_attachments(vec![Attachment::text("file:///notes.md", "OAK")])
         .with_events(stream)
         .build()
         .unwrap()
@@ -530,6 +542,69 @@ fn a_prompt_after_tool_results_follows_claude_codes_reply() {
         json!({"type":"assistant","model":"<synthetic>","content":["No response requested."],"attachment":null}),
         json!({"type":"user","model":null,"content":["Try again."],"attachment":null}),
         json!({"type":"assistant","model":"claude-opus-5","content":["DOGWOOD."],"attachment":null}),
+    ]);
+}
+
+// A resource attached on a later prompt is written with that prompt: the
+// document, the reply Claude Code inserted after it, then the prompt text.
+// Earlier prompts are unchanged, so the transcript of the turns before it is
+// the one Claude Code cached.
+#[test]
+fn a_resource_attached_on_a_later_prompt_is_written_with_that_prompt() {
+    let timestamp = datetime!(2026-09-11 12:00:00 Z);
+    let mut stream =
+        ConversationStream::new(AppConfig::new_test().into()).with_created_at(timestamp);
+    stream.extend([
+        ConversationEvent::new(ChatRequest::from("Hello."), timestamp),
+        ConversationEvent::new(ChatResponse::message("Hi."), timestamp),
+        ConversationEvent::new(request_with_notes("Summarize the notes."), timestamp),
+        ConversationEvent::new(ChatResponse::message("OAK."), timestamp),
+        ConversationEvent::new(ChatRequest::from("Thanks."), timestamp),
+    ]);
+    let query: ChatQuery = ThreadBuilder::new()
+        .with_events(stream)
+        .build()
+        .unwrap()
+        .into();
+    let model = super::super::model_details(&"claude-opus-5".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+
+    assert_eq!(prepared.prompt, vec!["Thanks."]);
+    assert_eq!(shape(&records(&prepared, None)), vec![
+        json!({"type":"user","model":null,"content":["Hello."],"attachment":null}),
+        json!({"type":"assistant","model":"claude-opus-5","content":["Hi."],"attachment":null}),
+        json!({"type":"user","model":null,"content":["document"],"attachment":null}),
+        json!({"type":"assistant","model":"<synthetic>","content":["No response requested."],"attachment":null}),
+        json!({"type":"user","model":null,"content":["Summarize the notes."],"attachment":null}),
+        json!({"type":"assistant","model":"claude-opus-5","content":["OAK."],"attachment":null}),
+    ]);
+}
+
+// The pending prompt's own resources stay in the history as a user message of
+// documents, and its text is the prompt.
+#[test]
+fn a_resource_attached_on_the_pending_later_prompt_stays_in_the_history() {
+    let timestamp = datetime!(2026-09-11 12:00:00 Z);
+    let mut stream =
+        ConversationStream::new(AppConfig::new_test().into()).with_created_at(timestamp);
+    stream.extend([
+        ConversationEvent::new(ChatRequest::from("Hello."), timestamp),
+        ConversationEvent::new(ChatResponse::message("Hi."), timestamp),
+        ConversationEvent::new(request_with_notes("Summarize the notes."), timestamp),
+    ]);
+    let query: ChatQuery = ThreadBuilder::new()
+        .with_events(stream)
+        .build()
+        .unwrap()
+        .into();
+    let model = super::super::model_details(&"claude-opus-5".parse().unwrap());
+    let prepared = PreparedRequest::new(&model, query).unwrap();
+
+    assert_eq!(prepared.prompt, vec!["Summarize the notes."]);
+    assert_eq!(shape(&records(&prepared, None)), vec![
+        json!({"type":"user","model":null,"content":["Hello."],"attachment":null}),
+        json!({"type":"assistant","model":"claude-opus-5","content":["Hi."],"attachment":null}),
+        json!({"type":"user","model":null,"content":["document"],"attachment":null}),
     ]);
 }
 

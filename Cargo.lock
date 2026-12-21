@@ -2496,6 +2496,7 @@ dependencies = [
  "camino",
  "dyn-clone",
  "dyn-hash",
+ "jp_content",
  "linkme",
  "percent-encoding",
  "serde",
@@ -2766,6 +2767,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jp_content"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jp_conversation"
 version = "0.1.0"
 dependencies = [
@@ -2774,8 +2784,8 @@ dependencies = [
  "getrandom 0.3.4",
  "indexmap",
  "insta",
- "jp_attachment",
  "jp_config",
+ "jp_content",
  "jp_id",
  "jp_label",
  "proptest",
@@ -2908,8 +2918,8 @@ dependencies = [
  "indexmap",
  "infer",
  "insta",
- "jp_attachment",
  "jp_config",
+ "jp_content",
  "jp_conversation",
  "jp_credentials",
  "jp_openrouter",
@@ -3139,6 +3149,7 @@ dependencies = [
  "camino",
  "camino-tempfile",
  "indexmap",
+ "jp_content",
  "serde",
  "serde_json",
  "thiserror 2.0.20",

@@ -31,6 +31,9 @@ mod event_id_repair_tests;
 #[path = "event_id_tests.rs"]
 mod event_id_tests;
 
+#[path = "request_format_tests.rs"]
+mod request_format_tests;
+
 #[path = "turn_summary_tests.rs"]
 mod turn_summary_tests;
 
@@ -517,6 +520,7 @@ fn extending_a_stream_reproduces_the_config_of_each_event() {
     source.start_turn(ChatRequest {
         content: "hello".to_owned(),
         schema: None,
+        resources: vec![],
         author: None,
     });
 
@@ -1592,6 +1596,7 @@ fn test_schema_from_initial_chat_request() {
     stream.start_turn(ChatRequest {
         content: "query".into(),
         schema: Some(schema.clone()),
+        resources: vec![],
         author: None,
     });
 
@@ -1605,6 +1610,7 @@ fn test_schema_survives_tool_use_round_trip() {
     stream.start_turn(ChatRequest {
         content: "query".into(),
         schema: Some(schema.clone()),
+        resources: vec![],
         author: None,
     });
 
@@ -1634,6 +1640,7 @@ fn test_schema_not_inherited_from_previous_turn() {
     stream.start_turn(ChatRequest {
         content: "structured query".into(),
         schema: Some(schema),
+        resources: vec![],
         author: None,
     });
     stream
@@ -1655,6 +1662,7 @@ fn test_schema_ignores_interrupt_reply() {
     stream.start_turn(ChatRequest {
         content: "query".into(),
         schema: Some(schema.clone()),
+        resources: vec![],
         author: None,
     });
 
@@ -1665,6 +1673,7 @@ fn test_schema_ignores_interrupt_reply() {
         .add_chat_request(ChatRequest {
             content: "continue".into(),
             schema: None,
+            resources: vec![],
             author: None,
         })
         .build()
@@ -3646,6 +3655,7 @@ fn trimming_the_last_turn_returns_the_schema_of_its_opening_request() {
     stream.start_turn(ChatRequest {
         content: "q0".into(),
         schema: Some(schema.clone()),
+        resources: vec![],
         author: None,
     });
     stream.push(ConversationEvent::now(ChatRequest::from(
