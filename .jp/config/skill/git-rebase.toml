@@ -13,8 +13,8 @@ or by taking one side whole.
 Use them in this order:
 
 1. Run `git_rebase` with the target upstream, such as `origin/main`. Uncommitted changes do \
-not need to be committed first; they are carried across as a WIP commit replayed last and \
-restored unstaged when the rebase finishes.
+not need to be committed first; they are carried across as WIP commits replayed last and \
+restored, staged as they were, when the rebase finishes.
 2. When the rebase stops on conflicts, read each conflicted file, remove the conflict markers \
 with the file-editing tools, and mark the file resolved with `git_resolve`.
 3. Run `git_rebase` with `action = "continue"`. Repeat from step 2 until `<outcome>` reports \

@@ -12,13 +12,18 @@ remote-tracking refs like `origin/main` are up to date before replaying. Local \
 branches and commits are used as-is. If the fetch fails, the repository is not \
 modified.
 
-Uncommitted changes are committed as a WIP commit, marked with a \
-`Jp-Rebase-Wip: true` trailer, which the rebase replays last. When the rebase \
-finishes or is aborted, the WIP commit is reset, restoring the changes unstaged \
-in the working tree (with new files marked intent-to-add). Untracked files \
-remain untouched, except files that the upstream also adds, which are included \
-in the WIP commit so checkout does not fail. While the rebase is stopped on an \
+Uncommitted changes are committed as WIP commits, marked with a \
+`Jp-Rebase-Wip: true` trailer, which the rebase replays last: one for staged \
+changes and one for the rest. When the rebase finishes or is aborted, the WIP \
+commits are reset, restoring staged changes staged and the rest unstaged in \
+the working tree (with new files marked intent-to-add). Untracked files remain \
+untouched, except files that the upstream also adds, which are included in the \
+WIP commit so checkout does not fail. While the rebase is stopped on an \
 earlier commit, the working tree holds only that commit and its conflicts.
+
+A rebase does not start while a merge, cherry-pick, or revert is in progress, \
+while paths have unresolved conflicts, or when the upstream adds a file that \
+is ignored here, which the rebase would overwrite.
 
 The `<outcome>` field reports the rebase state and the next step. The rebase \
 can stop on conflicts in two places, and both are handled the same way: resolve \
@@ -27,16 +32,16 @@ each `<conflict>` path, mark it with `git_resolve`, then call this tool with \
 
 - While replaying a commit. Continuing commits the resolved commit with its \
 original message and may stop again on a later commit.
-- While replaying the WIP commit, which reapplies the uncommitted changes. \
+- While replaying a WIP commit, which reapplies the uncommitted changes. \
 Here `ours` is the rebased branch and `theirs` is the uncommitted changes. An \
 add/add conflict (where both the upstream and the uncommitted changes add the \
-same path) also stops here. The WIP commit cannot be skipped, because skipping \
+same path) also stops here. A WIP commit cannot be skipped, because skipping \
 it would discard the uncommitted changes.
 
 Conflicts use `diff3` markers showing the common ancestor (`<<<<<<<`, \
 `|||||||`, `=======`, `>>>>>>>`). Calling `abort` at any point restores the \
-branch to its pre-rebase commit and restores any uncommitted changes unstaged \
-in the working tree.
+branch to its pre-rebase commit and restores any uncommitted changes, staged \
+as they were.
 
 Because this tool uses git's native rebase state, the user can also continue \
 or abort the rebase outside this tool. If a WIP commit remains at `HEAD` \
@@ -50,7 +55,8 @@ base and `onto` to the new base so only commits after the old base are replayed.
 Set `todo` to rewrite the branch's commits (reorder, reword, squash, or drop). \
 List every commit after `upstream` exactly once, oldest first, in the desired \
 order. Omitting a commit is rejected; use `drop` to remove one. Use `git_log` \
-to inspect the commits first. Editing commit content mid-rebase is not \
+to inspect the commits first. A `todo` is rejected when the commits include a \
+merge commit, which it cannot keep. Editing commit content mid-rebase is not \
 supported.
 """
 

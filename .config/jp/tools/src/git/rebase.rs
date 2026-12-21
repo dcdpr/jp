@@ -1,13 +1,14 @@
 //! `git_rebase`: replay the current branch onto an upstream, carrying
 //! uncommitted changes across the rebase.
 //!
-//! Before starting, uncommitted changes are committed as a WIP commit marked
-//! with [`WIP_TRAILER`] and replayed last.
-//! Once the rebase finishes or is aborted, the WIP commit is reset, leaving
-//! those changes unstaged in the working tree.
+//! Before starting, uncommitted changes are committed as WIP commits marked
+//! with [`WIP_TRAILER`] and replayed last: one for the index, when it differs
+//! from `HEAD`, and one for the working tree, when it differs from the index.
+//! Once the rebase finishes or is aborted, the WIP commits are reset, leaving
+//! staged changes staged and the rest unstaged in the working tree.
 //!
 //! No state is stored outside git: the rebase state lives in git's rebase
-//! directory and the WIP commit lives on the branch.
+//! directory and the WIP commits live on the branch.
 //! Because reapplying uncommitted changes is a normal commit replay, conflicts
 //! there are resolved the same way as any other commit, and manual `git rebase
 //! --continue` or `--abort` runs leave the repository in a state the next call
@@ -35,6 +36,8 @@ use crate::{
 const WIP_TRAILER: &str = "Jp-Rebase-Wip: true";
 
 const WIP_SUBJECT: &str = "WIP: uncommitted changes set aside by git_rebase";
+
+const STAGED_SUBJECT: &str = "WIP: staged changes set aside by git_rebase";
 
 /// `diff3` adds the common ancestor to each conflict, showing what each side
 /// changed rather than only where they ended up.
@@ -198,25 +201,69 @@ fn start<R: ProcessRunner>(
     if paths.in_progress() {
         return error("A rebase is already in progress. Continue, skip, or abort it first.");
     }
+    // Setting the changes aside commits the index, which would drop a pending
+    // operation's state, or commit unresolved conflict markers.
+    if let Some(operation) = paths.other_operation() {
+        return error(format!(
+            "A {operation} is in progress. Commit or abort it before starting a rebase."
+        ));
+    }
+    let unmerged = repo.unmerged()?;
+    if !unmerged.is_empty() {
+        return error(format!(
+            "Unresolved conflicts remain in: {}. Resolve them before starting a rebase.",
+            unmerged.join(", ")
+        ));
+    }
 
-    let upstream = request.upstream.as_deref().unwrap_or_default();
-    let onto = request.onto.as_deref();
     let mut report = Report::default();
-
     if fetch {
-        report.fetches = match fetch_remotes(repo, &[Some(upstream), onto])? {
+        let revisions = [request.upstream.as_deref(), request.onto.as_deref()];
+        report.fetches = match fetch_remotes(repo, &revisions)? {
             Ok(fetches) => fetches,
             Err(message) => return error(message),
         };
     }
-    for revision in [Some(upstream), onto].into_iter().flatten() {
-        if repo.resolve_commit(revision)?.is_none() {
+
+    // Resolved once, before the WIP commits move `HEAD`, so a revision such as
+    // `HEAD~2` names the same commit for the todo and for git.
+    let mut resolved = vec![];
+    for revision in [request.upstream.as_deref(), request.onto.as_deref()] {
+        let Some(revision) = revision else {
+            resolved.push(None);
+            continue;
+        };
+        let Some(sha) = repo.resolve_commit(revision)? else {
             return error(format!("`{revision}` is not a commit."));
-        }
+        };
+        resolved.push(Some(sha));
+    }
+    let [Some(upstream), onto] = &resolved[..] else {
+        return error("Starting a rebase requires `upstream`.");
+    };
+    let onto = onto.as_deref();
+    let base = onto.unwrap_or(upstream);
+
+    let added = split_nul_terminated(&repo.output(&[
+        "diff",
+        "--name-only",
+        "--diff-filter=A",
+        "-z",
+        "HEAD",
+        base,
+        "--",
+    ])?);
+    let ignored = ignored_paths(repo, &added)?;
+    if !ignored.is_empty() {
+        return error(format!(
+            "The rebase would overwrite ignored files the upstream adds: {}. Move them aside \
+             first.",
+            ignored.join(", ")
+        ));
     }
 
-    // Build the todo before creating the WIP commit so the WIP commit is not
-    // required in the user-supplied todo list.
+    // Build the todo before creating the WIP commits so they are not required
+    // in the user-supplied todo list.
     let script = match &request.todo {
         Some(entries) => match build_todo_script(repo, upstream, entries)? {
             Ok((script, already_upstream)) => {
@@ -228,7 +275,7 @@ fn start<R: ProcessRunner>(
         None => None,
     };
 
-    let wip = commit_wip_changes(repo, onto.unwrap_or(upstream))?;
+    let wips = commit_wip_changes(repo, &added)?;
 
     let mut args = CONFLICT_STYLE.to_vec();
     // Reworded entries reference `commit-tree` copies instead of the original commits.
@@ -237,7 +284,7 @@ fn start<R: ProcessRunner>(
     // already contains the same changes.
     args.extend(["rebase", "--no-autostash", "--empty=drop"]);
     let script = script.map(|mut script| {
-        if let Some(wip) = &wip {
+        for wip in &wips {
             script.push_str(&format!("pick {wip}\n"));
         }
         args.push("--interactive");
@@ -368,18 +415,22 @@ fn settle<R: ProcessRunner>(
     report.render(outcome)
 }
 
-/// Commit uncommitted changes as a WIP commit on top of `HEAD`.
+/// Commit uncommitted changes as WIP commits on top of `HEAD`.
 ///
-/// Returns the WIP commit SHA, or `None` when the working tree and index match
-/// `HEAD`.
-/// Untracked files are excluded unless `base` (the target commit) also adds
-/// them, in which case checkout would fail to overwrite them.
-/// The commit is created directly via `commit-tree`, bypassing hooks and
+/// The index is committed first, when it differs from `HEAD`, so staged content
+/// survives even where the working tree no longer has it.
+/// The working tree is committed next, when it differs from the index.
+///
+/// Returns the WIP commit SHAs, oldest first, or none when the working tree and
+/// index match `HEAD`.
+/// Untracked files are excluded unless `added`, the files the target commit
+/// adds, includes them, in which case checkout would fail to overwrite them.
+/// The commits are created directly via `commit-tree`, bypassing hooks and
 /// signing.
 fn commit_wip_changes<R: ProcessRunner>(
     repo: &Repo<'_, R>,
-    base: &str,
-) -> crate::Result<Option<String>> {
+    added: &[String],
+) -> crate::Result<Vec<String>> {
     // Against the index, an intent-to-add file is all added lines.
     let intent_to_add =
         split_nul_terminated(&repo.output(&["diff", "--name-only", "--diff-filter=A", "-z"])?);
@@ -389,15 +440,21 @@ fn commit_wip_changes<R: ProcessRunner>(
         "--exclude-standard",
         "-z",
     ])?);
-    let added = split_nul_terminated(&repo.output(&[
-        "diff",
-        "--name-only",
-        "--diff-filter=A",
-        "-z",
-        "HEAD",
-        base,
-        "--",
-    ])?);
+
+    let head = repo.output(&["rev-parse", "HEAD", "HEAD^{tree}"])?;
+    let (Some(head), Some(head_tree)) = (head.lines().next(), head.lines().nth(1)) else {
+        return Err("git rev-parse printed fewer revisions than asked for".into());
+    };
+
+    let mut wips = vec![];
+    let mut parent = (head.to_owned(), head_tree.to_owned());
+    let index_tree = repo.output(&["write-tree"])?;
+    if index_tree.trim() != parent.1 {
+        let message = format!("{STAGED_SUBJECT}\n\n{WIP_TRAILER}\n");
+        let wip = repo.commit_tree(index_tree.trim(), &[&parent.0], &message, &[])?;
+        parent = (wip.clone(), index_tree.trim().to_owned());
+        wips.push(wip);
+    }
 
     repo.output(&["add", "--update"])?;
     let new: Vec<&str> = intent_to_add
@@ -410,49 +467,86 @@ fn commit_wip_changes<R: ProcessRunner>(
     }
 
     let tree = repo.output(&["write-tree"])?;
-    let head = repo.output(&["rev-parse", "HEAD", "HEAD^{tree}"])?;
-    let (Some(head), Some(head_tree)) = (head.lines().next(), head.lines().nth(1)) else {
-        return Err("git rev-parse printed fewer revisions than asked for".into());
-    };
-    if tree.trim() == head_tree {
-        return Ok(None);
+    if tree.trim() != parent.1 {
+        let message = format!("{WIP_SUBJECT}\n\n{WIP_TRAILER}\n");
+        wips.push(repo.commit_tree(tree.trim(), &[&parent.0], &message, &[])?);
     }
 
-    let message = format!("{WIP_SUBJECT}\n\n{WIP_TRAILER}\n");
-    let wip = repo.commit_tree(tree.trim(), &[head], &message, &[])?;
+    let Some(last) = wips.last() else {
+        return Ok(wips);
+    };
     repo.output(&[
         "update-ref",
         "-m",
         "git_rebase: set aside uncommitted changes",
         "HEAD",
-        &wip,
+        last,
         head,
     ])?;
 
-    Ok(Some(wip))
+    Ok(wips)
 }
 
-/// Reset any WIP commits at `HEAD`, leaving their changes unstaged in the
-/// working tree and newly added files marked intent-to-add.
+/// Reset any WIP commits at `HEAD`, leaving staged changes staged, the rest
+/// unstaged in the working tree, and newly added files marked intent-to-add.
 ///
 /// Returns `true` if at least one WIP commit was reset.
 fn restore_wip_changes<R: ProcessRunner>(repo: &Repo<'_, R>) -> crate::Result<bool> {
     let mut count = 0;
-    while repo.is_wip(&format!("HEAD~{count}"))? {
+    let mut staged = None;
+    while let Some(kind) = repo.wip_kind(&format!("HEAD~{count}"))? {
+        if kind == WipKind::Staged {
+            staged = Some(count);
+        }
         count += 1;
     }
     if count == 0 {
         return Ok(false);
     }
 
-    repo.output(&[
-        "reset",
-        "--quiet",
-        "--mixed",
-        "-N",
-        &format!("HEAD~{count}"),
-    ])?;
+    let base = repo
+        .resolve_commit(&format!("HEAD~{count}"))?
+        .ok_or("the commit below the WIP commits is missing")?;
+    let Some(staged) = staged else {
+        repo.output(&["reset", "--quiet", "--mixed", "-N", &base])?;
+        return Ok(true);
+    };
+
+    // The index takes the staged commit's tree, the working tree keeps the
+    // rest, and `HEAD` then moves to the base without touching either.
+    let staged = repo
+        .resolve_commit(&format!("HEAD~{staged}"))?
+        .ok_or("the staged WIP commit is missing")?;
+    repo.output(&["reset", "--quiet", "--mixed", "-N", &staged])?;
+    repo.output(&["reset", "--quiet", "--soft", &base])?;
     Ok(true)
+}
+
+/// Return the paths among `paths` that are present in the working tree and
+/// ignored, which checking out a commit that adds them would overwrite.
+fn ignored_paths<R: ProcessRunner>(
+    repo: &Repo<'_, R>,
+    paths: &[String],
+) -> crate::Result<Vec<String>> {
+    let present: Vec<&str> = paths
+        .iter()
+        .filter(|path| repo.root.join(path).symlink_metadata().is_ok())
+        .map(String::as_str)
+        .collect();
+    if present.is_empty() {
+        return Ok(vec![]);
+    }
+
+    let command = [
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "-z",
+    ];
+    Ok(split_nul_terminated(
+        &repo.output(&literal_pathspec_args(&command, &present))?,
+    ))
 }
 
 /// Validate `entries` against the branch and render an interactive rebase todo
@@ -465,9 +559,21 @@ fn build_todo_script<R: ProcessRunner>(
     upstream: &str,
     entries: &[TodoEntry],
 ) -> crate::Result<Result<(String, Vec<String>), String>> {
-    let branch = repo.branch_commits(&[&format!("{upstream}..HEAD")])?;
+    // A merge has no todo line, so edits made only in its resolution would be
+    // lost without the completeness check noticing.
+    let merges = repo.commits(&["--merges", &format!("{upstream}..HEAD")])?;
+    if !merges.is_empty() {
+        let merges: Vec<String> = merges.iter().map(BranchCommit::describe).collect();
+        return Ok(Err(format!(
+            "The commits being replayed include merge commits, which `todo` cannot keep: {}.",
+            merges.join(", ")
+        )));
+    }
+
+    let branch = repo.commits(&["--no-merges", &format!("{upstream}..HEAD")])?;
     // Match git's replay set: omit commits whose changes are already upstream.
-    let replayed = repo.branch_commits(&[
+    let replayed = repo.commits(&[
+        "--no-merges",
         "--cherry-pick",
         "--right-only",
         &format!("{upstream}...HEAD"),
@@ -578,15 +684,44 @@ fn matching_remotes<'a>(revisions: &[Option<&str>], remotes: &'a [String]) -> Ve
     matched
 }
 
-/// Paths where git stores in-progress rebase state for this worktree.
+/// Which changes a WIP commit carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WipKind {
+    /// The index, committed before the working tree.
+    Staged,
+
+    /// The working tree, on top of the index.
+    Unstaged,
+}
+
+/// Paths where git stores in-progress operation state for this worktree.
 struct RebasePaths {
     rebase_merge: Utf8PathBuf,
     rebase_apply: Utf8PathBuf,
+    merge_head: Utf8PathBuf,
+    cherry_pick_head: Utf8PathBuf,
+    revert_head: Utf8PathBuf,
+    sequencer: Utf8PathBuf,
 }
 
 impl RebasePaths {
     fn in_progress(&self) -> bool {
         self.rebase_merge.exists() || self.rebase_apply.exists()
+    }
+
+    /// Return the name of a merge, cherry-pick, or revert in progress.
+    fn other_operation(&self) -> Option<&'static str> {
+        if self.merge_head.exists() {
+            Some("merge")
+        } else if self.cherry_pick_head.exists() {
+            Some("cherry-pick")
+        } else if self.revert_head.exists() {
+            Some("revert")
+        } else if self.sequencer.exists() {
+            Some("cherry-pick or revert")
+        } else {
+            None
+        }
     }
 
     /// Return `true` if the branch's original `HEAD` is a WIP commit.
@@ -649,11 +784,26 @@ impl<R: ProcessRunner> Repo<'_, R> {
     /// Returns `false` when `revision` does not resolve to a commit (such as
     /// `HEAD~1` on a root commit).
     fn is_wip(&self, revision: &str) -> crate::Result<bool> {
+        Ok(self.wip_kind(revision)?.is_some())
+    }
+
+    /// Return which changes the WIP commit `revision` carries, or `None` when
+    /// it is not a WIP commit or names no commit.
+    fn wip_kind(&self, revision: &str) -> crate::Result<Option<WipKind>> {
         let Some(sha) = self.resolve_commit(revision)? else {
-            return Ok(false);
+            return Ok(None);
         };
         let message = self.output(&["log", "-1", "--format=%B", &sha])?;
-        Ok(message.lines().any(|line| line == WIP_TRAILER))
+        if !message.lines().any(|line| line == WIP_TRAILER) {
+            return Ok(None);
+        }
+
+        let kind = if message.lines().next() == Some(STAGED_SUBJECT) {
+            WipKind::Staged
+        } else {
+            WipKind::Unstaged
+        };
+        Ok(Some(kind))
     }
 
     /// Return `true` if the rebase stopped while replaying a WIP commit.
@@ -733,6 +883,14 @@ impl<R: ProcessRunner> Repo<'_, R> {
             "rebase-merge",
             "--git-path",
             "rebase-apply",
+            "--git-path",
+            "MERGE_HEAD",
+            "--git-path",
+            "CHERRY_PICK_HEAD",
+            "--git-path",
+            "REVERT_HEAD",
+            "--git-path",
+            "sequencer",
         ])?;
         let mut lines = output.lines().map(Utf8PathBuf::from);
         let mut next = || {
@@ -744,13 +902,17 @@ impl<R: ProcessRunner> Repo<'_, R> {
         Ok(RebasePaths {
             rebase_merge: next()?,
             rebase_apply: next()?,
+            merge_head: next()?,
+            cherry_pick_head: next()?,
+            revert_head: next()?,
+            sequencer: next()?,
         })
     }
 
-    /// Return non-merge commits in `range`, oldest first.
-    fn branch_commits(&self, range: &[&str]) -> crate::Result<Vec<BranchCommit>> {
-        let mut args = vec!["log", "--no-merges", "--reverse", "--format=%H%x09%s"];
-        args.extend(range);
+    /// Return the commits `git log <selection>` lists, oldest first.
+    fn commits(&self, selection: &[&str]) -> crate::Result<Vec<BranchCommit>> {
+        let mut args = vec!["log", "--reverse", "--format=%H%x09%s"];
+        args.extend(selection);
 
         Ok(self
             .output(&args)?

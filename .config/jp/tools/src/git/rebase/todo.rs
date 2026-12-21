@@ -58,7 +58,7 @@ pub(super) struct BranchCommit {
 }
 
 impl BranchCommit {
-    fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         let short = self.sha.get(..7).unwrap_or(&self.sha);
         format!("{short} ({})", self.subject)
     }

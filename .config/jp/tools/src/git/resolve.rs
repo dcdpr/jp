@@ -79,9 +79,13 @@ fn git_resolve_impl<R: ProcessRunner>(
             return to_simple_xml_with_root(&Streams::from(&output), "git_resolve").map(Into::into);
         }
     } else {
+        let sizes = match marker_sizes(root, paths, runner, env)? {
+            Ok(sizes) => sizes,
+            Err(message) => return error(message),
+        };
         let mut marked = vec![];
-        for path in paths {
-            if has_conflict_markers(&read_if_present(&root.join(path))?) {
+        for (path, size) in paths.iter().zip(sizes) {
+            if has_conflict_markers(&read_if_present(&root.join(path))?, size) {
                 marked.push(path.as_str());
             }
         }
@@ -126,17 +130,64 @@ fn read_if_present(path: &Utf8Path) -> io::Result<Vec<u8>> {
     }
 }
 
-/// Return `true` if `content` contains a git conflict marker line (`<<<<<<< `,
-/// `||||||| `, or `>>>>>>> `).
+/// The length of a conflict marker when `conflict-marker-size` is unset.
+const DEFAULT_MARKER_SIZE: usize = 7;
+
+/// Return the conflict marker length git uses for each of `paths`, in order,
+/// read from their `conflict-marker-size` attribute.
 ///
-/// Bare `=======` lines are ignored because they also appear as Markdown and
-/// reStructuredText heading underlines, and genuine conflicts always include
-/// the opening and closing markers.
-fn has_conflict_markers(content: &[u8]) -> bool {
+/// Returns `Err` when invoking git fails, and `Ok(Err(message))` when `git
+/// check-attr` exits non-zero.
+fn marker_sizes<R: ProcessRunner>(
+    root: &Utf8Path,
+    paths: &[String],
+    runner: &R,
+    env: &[(&str, &str)],
+) -> crate::Result<Result<Vec<usize>, String>> {
+    // NUL-terminated paths on stdin: no path can be parsed as an option.
+    let stdin: String = paths
+        .iter()
+        .flat_map(|path| [path.as_str(), "\0"])
+        .collect();
+    let output = runner.run_with_env_and_stdin(
+        "git",
+        &["check-attr", "--stdin", "-z", "conflict-marker-size"],
+        root,
+        env,
+        Some(&stdin),
+    )?;
+    if !output.success() {
+        return Ok(Err(format!(
+            "git check-attr failed: {}",
+            output.stderr.trim()
+        )));
+    }
+
+    // `<path>\0<attribute>\0<value>\0` per path, in the order given. A value
+    // that is not a positive number, such as `unspecified`, is the default.
+    let values: Vec<&str> = output.stdout.split('\0').skip(2).step_by(3).collect();
+    Ok(Ok((0..paths.len())
+        .map(|index| {
+            values
+                .get(index)
+                .and_then(|value| value.parse().ok())
+                .filter(|size| *size > 0)
+                .unwrap_or(DEFAULT_MARKER_SIZE)
+        })
+        .collect()))
+}
+
+/// Return `true` if `content` contains a git conflict marker line: `size`
+/// copies of `<`, `|`, or `>` followed by a space.
+///
+/// Bare `=` separator lines are ignored because they also appear as Markdown
+/// and reStructuredText heading underlines, and genuine conflicts always
+/// include the opening and closing markers.
+fn has_conflict_markers(content: &[u8], size: usize) -> bool {
     content.split(|byte| *byte == b'\n').any(|line| {
-        [b"<<<<<<< ", b"||||||| ", b">>>>>>> "]
-            .iter()
-            .any(|marker| line.starts_with(*marker))
+        b"<|>".iter().any(|marker| {
+            line.get(size) == Some(&b' ') && line[..size].iter().all(|byte| byte == marker)
+        })
     })
 }
 
