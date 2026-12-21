@@ -18,7 +18,7 @@
         },
         "x86_64-pc-windows-msvc": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-gui-x86_64-pc-windows-msvc",
-          "sha256": "43ae7cbb050111187820053355ce470023dc9cdb074eeb7f89b64612e3b8f3b4"
+          "sha256": "478716d9be4770d228df2367a64706a8ec6bde220ed850cec4dfd3e0e0073803"
         },
         "x86_64-unknown-linux-gnu": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-gui-x86_64-unknown-linux-gnu",
@@ -43,7 +43,7 @@
         },
         "x86_64-pc-windows-msvc": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-path-x86_64-pc-windows-msvc",
-          "sha256": "f9e381a54fef209641fecc8d75a67e3abb702b14ed32d22adc9c7eb7ba8d4363"
+          "sha256": "2e199df6f96aac4cb6daa17385e55f856da21d4ca2ebc676de5a6ca9fe852239"
         },
         "x86_64-unknown-linux-gnu": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-path-x86_64-unknown-linux-gnu",
@@ -72,19 +72,19 @@
       "binaries": {
         "aarch64-apple-darwin": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-aarch64-apple-darwin",
-          "sha256": "488394dbcc2a6c06ff27f5d81d3e7f2a771b696fc4c89c2db310f807e56317db"
+          "sha256": "2b06976ac4b9d63a694a14398479a19f8088190b6a9a194166f7488cc7273df8"
         },
         "x86_64-apple-darwin": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-x86_64-apple-darwin",
-          "sha256": "435aaecb139e9e58bfab67856cae00eb799bd247831b23ac6a68ef50655db19b"
+          "sha256": "7fb76773b805977b31ab23cd4d7ddbf94d9429961f67e8421db0d7697c7cb35d"
         },
         "x86_64-pc-windows-msvc": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-x86_64-pc-windows-msvc",
-          "sha256": "d4f7225c0580d031cbb2294286f1a642fdf96396053f65d7b0fe0fe426c52664"
+          "sha256": "cd91c086d23b725fcbf93df58c2b603d2e21181c5a59095288deb3cd8fd22da2"
         },
         "x86_64-unknown-linux-gnu": {
           "url": "https://github.com/dcdpr/jp/releases/download/plugins/jp-serve-web-x86_64-unknown-linux-gnu",
-          "sha256": "6317938c38c937f53528c1e098a6da0b966b06e5737248079c679f81e53463c2"
+          "sha256": "8c993ea32719dabec8d3474e75d8928e37190dea5fc1fc4709efacc3ab519360"
         }
       }
     }
