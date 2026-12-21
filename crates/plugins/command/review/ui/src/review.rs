@@ -197,7 +197,7 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
     follow(page, id.clone(), seen);
     fetch_diff(page, id.clone());
     fetch_file(page, id);
-    paint(page);
+    paint(page, inline);
     show_card(page);
     thread::seat(page, inline);
     write::follow_selection(page, site);
@@ -473,7 +473,7 @@ fn entry<'a>(diff: &'a DiffView, file: &str) -> Option<&'a FileDiff> {
 /// Highlight, over the file in the pane, the comments' passages in the file
 /// view, and the changed lines in the changes view, each time either changes;
 /// and scroll the file to what was asked for.
-fn paint(page: Page) {
+fn paint(page: Page, inline: Memo<Option<Inline>>) {
     Effect::new(move |_| {
         let element = page.pane.get();
         let shown = page.file.with(|file| {
@@ -519,7 +519,7 @@ fn paint(page: Page) {
             highlight::mark_removed(&spans, &removed);
             let plain: Vec<mapping::Span> = spans.iter().map(|(_, span)| *span).collect();
             page.hidden.set(mapping::hidden(&plain, &source, &added));
-            reveal(page, &element, &spans, &source, version);
+            reveal(page, inline, &element, &spans, &source, version);
         }));
     });
     on_cleanup(highlight::clear);
@@ -561,14 +561,17 @@ fn marks(page: Page, file: &str, version: u32) -> Vec<(&'static str, [usize; 2])
     wanted
 }
 
-/// Scroll the file, drawn in `pane` as version `version` of `source`, to what
-/// [`Page::reveal`] names, and forget the asking.
+/// Scroll `pane` (rendering `version` of `source`) to the target stored in
+/// [`Page::reveal`], then clear the request.
 ///
-/// A pane that left the page leaves the asking for the next time the file is
-/// drawn, and so does a passage while the file is drawn for another version
-/// than the one the comments are placed in.
+/// Repositions the inline thread host according to `inline` before measuring a
+/// passage, so moving the host afterward cannot shift the scroll target.
+///
+/// Preserves the pending request if `pane` is detached from the DOM, or if a
+/// passage target belongs to a different review version than `version`.
 fn reveal(
     page: Page,
+    inline: Memo<Option<Inline>>,
     pane: &Element,
     spans: &[(Element, mapping::Span)],
     source: &str,
@@ -605,6 +608,10 @@ fn reveal(
 
         layout::passage(comment, &file)
     });
+    // Position the inline thread host before measuring the target passage.
+    // `thread::seat` runs in a separate animation frame that may execute after
+    // this callback, leaving a previously open thread above the target passage.
+    thread::place(page, inline.get_untracked().map(Inline::bytes));
     let range =
         passage.and_then(|bytes| highlight::ranges(spans, source, bytes).into_iter().next());
     if let Some(range) = range {
