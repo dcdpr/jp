@@ -7,12 +7,12 @@ and diffs. The following tools help you with this:
 
 - git_diff: Overview of staged or unstaged changes, with a required `status` parameter: \
 `"staged"` or `"unstaged"`. Each file's diff is capped at 50 lines. The optional `paths` \
-parameter narrows which files appear in the overview but does NOT bypass the per-file cap — \
+parameter narrows which files appear in the overview but does NOT bypass the per-file cap; \
 use `git_diff_file` for that.
 - git_diff_file: Working-tree analog of `git_diff_commit`. Show the full staged or unstaged \
 diff for explicitly listed files. Requires `status` and `paths`. Supports `pattern` to grep \
 within large diffs and `start_line` / `end_line` to page through large diffs in chunks.
-- git_status: Show the working tree status — which files are modified, staged, or untracked \
+- git_status: Show the working tree status: which files are modified, staged, or untracked \
 (untracked files do not appear in `git_diff`).
 - git_log: Search the commit history. Supports filtering by message text, file paths, date range, \
 and result count.

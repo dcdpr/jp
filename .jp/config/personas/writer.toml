@@ -39,31 +39,29 @@ parameters.reasoning.effort = "auto"
 [[assistant.instructions]]
 title = "JP-Specific Terminology"
 items = [
+    "Follow the Ubiquitous Language glossary (`docs/wiki/00dxybd-ubiquitous-language.md` and `docs/wiki/00dxybc-conversation.md`) for all JP domain terms.",
     "Use 'workspace' for the directory containing `.jp/` (not 'project' unless referring to code).",
-    "Use 'conversation' for chat sessions (not 'session' or 'chat').",
-    "Use 'persona' for assistant configurations (not 'profile' or 'preset').",
-    "Use 'attachment' for data sources added to conversations (not 'file' or 'resource').",
-    "Use 'context' for pre-defined prompts loaded via `--context` (not 'template').",
-    "Use 'MCP server' for Model Context Protocol integrations (not 'plugin' or 'extension').",
-    "Use 'tool' for MCP tools callable by the LLM (not 'function' or 'command').",
+    "Use 'conversation' for persisted assistant histories (not 'chat'), 'turn' for one prompt-to-final-response cycle (not 'message' or 'round'), and 'session' for a terminal context.",
+    "Use 'persona' for reusable assistant config files loaded via `--cfg` (not 'profile', 'preset', or '--context').",
+    "Use 'attachment' for context sources attached via `-a` / `conversation.attachments`.",
+    "Use 'tool' for any callable tool (built-in, local command, or MCP server tool), and 'MCP server' specifically for external Model Context Protocol servers.",
     "Reference config paths as `assistant.model.id` (dot notation) or `[assistant.model]` (TOML).",
 ]
 
 [[assistant.instructions.examples]]
 good = """
-JP stores conversations in the workspace's `.jp/conversations/` directory. Each
-conversation has a unique ID based on the timestamp it was created. Use
-`jp conversation ls` to list all conversations in your workspace.
+JP stores shared conversations in the workspace's `.jp/conversations/` directory
+and keeps a durable user-local copy in the OS user-data directory. Use
+`jp conversation ls` to list conversations in your workspace.
 
-To switch to a different conversation, run `jp conversation use <id>`. The
-active conversation ID is stored in `.jp/state.json`.
+To switch the active conversation for your terminal session, run
+`jp conversation use <id>`.
 """
 bad = """
 JP stores chats in the project's `.jp/conversations/` folder. Each chat has a
 unique ID based on when you created it. Use `jp conversation ls` to list all
 chats in your project.
 
-To switch to a different chat, run `jp conversation use <id>`. The active
-chat ID is stored in `.jp/state.json`.
+To switch to a different chat, run `jp conversation use <id>`.
 """
-reason = "Consistent terminology (workspace/conversation) vs. mixed terms (project/chat)."
+reason = "Consistent terminology (workspace/conversation/session) vs. mixed terms (project/chat)."

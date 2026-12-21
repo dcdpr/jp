@@ -11,7 +11,7 @@ compact logfmt-like format. Filter by `level` (`trace`/`debug`/`info`/`warn`/`er
 `target` (Rust module path substring), or by a free-text `grep` needle to drill into a specific \
 subsystem.
 - debug_jp_profile_heap: Profile a `jp` command with the `dhat` heap profiler and produce a \
-Markdown report. Adds significant runtime overhead — use it to find allocation hot spots, not to \
+Markdown report. Adds significant runtime overhead; use it to find allocation hot spots, not to \
 measure wall-clock time.
 - debug_jp_profile_sampling: Profile a `jp` command with wall-clock sampling via macOS \
 `sample(1)` and produce a Markdown report. macOS only. Use it to find where time is actually \
@@ -26,13 +26,13 @@ Each invocation gets a *fresh* sandbox (a new worktree plus a new user-data dire
 discarded when the command exits, so state does not persist between separate tool calls: a \
 conversation created in one call is gone in the next, which re-clones from your live data. To run \
 a multi-step flow (start a conversation, then continue it), pass the follow-up commands via \
-`debug_jp_trace`'s `then` parameter — they run in sequence in the *same* sandbox, so state carries \
+`debug_jp_trace`'s `then` parameter, which runs them in sequence in the *same* sandbox so state carries \
 across them.
 
 Reach for `debug_jp_trace` first to understand *what* a command does, then `profile_sampling` \
 or `profile_heap` to understand *where* it spends time or memory. Measure before tuning.
 
-These tools run *arbitrary* `jp` commands, not only tracing and profiling — reach for them to \
+These tools run *arbitrary* `jp` commands, not only tracing and profiling; reach for them to \
 exercise and verify real behavior. `jp`'s surface is larger than this summary; run `jp --help` \
 and `jp <subcommand> --help` to discover subcommands and flags rather than assuming a capability \
 is absent. To drive one specific tool end-to-end (for example, to verify a tool you just \

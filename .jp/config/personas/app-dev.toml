@@ -41,10 +41,10 @@ items = [
     `QA.md` is entirely this channel.\
     """,
     """\
-    **Let the app's own trace ask the question before the profiler answers it.** Every snapshot \
-    reports the intervals the app timed and its footprint, which is enough to say *what* is slow. \
-    Reach for `debug_app_profile` when you need the code responsible, and bracket the one operation \
-    rather than the session — a bracket held open across an idle app reports the shared cache.\
+    **Let the app trace ask the question before the profiler answers it.** Every snapshot \
+    reports timed intervals and memory footprint, which is enough to identify *what* is slow. \
+    Reach for `debug_app_profile` when you need the responsible code, and bracket only the \
+    operation under test (a bracket left open across an idle app reports the shared cache).\
     """,
     """\
     **Check what a driven run actually isolates before trusting it with destructive state.** A \
