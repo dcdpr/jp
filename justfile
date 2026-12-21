@@ -25,8 +25,6 @@ alias t := test
 
 alias bc := build-changelog
 alias co := commit
-alias st := stage
-alias sc := stage-and-commit
 alias ib := issue-bug
 alias if := issue-feat
 
@@ -455,26 +453,6 @@ commit *ARGS: _install-jp
 
     jp query --new --local --tmp=1h --title="just commit ($branch)" --cfg=personas/committer $args || exit 1
     git commit --amend
-
-[group('jp')]
-[positional-arguments]
-stage *ARGS: _install-jp
-    #!/usr/bin/env sh
-    set -eu
-
-    msg="Find related changes in the git diff and stage ONE set of changes in preparation for a \
-    commit using the 'git_stage_patch' tool. Follow your prompt instructions carefully."
-
-    args=$(just _shape-args "$msg" "$@")
-
-    jp query --new --local --tmp=1h --cfg=personas/stager $args
-
-stage-and-commit: _install-jp
-    #!/usr/bin/env sh
-    set -eu
-
-    out=$(just stage -c style.reasoning.display=hidden)
-    just commit "$out - now write me a commit message"
 
 # Merge REF into the current branch and hand any conflicts to jp.
 #
@@ -1068,7 +1046,23 @@ commit-this *ARGS: _install-jp
 
     args=$(just _shape-args "$msg" "$@")
 
-    jp query --cfg=skill/git-reading --cfg=skill/git-stage --cfg=skill/git-commit-writing $args
+    jp query --cfg=skill/git-reading --cfg=skill/git-commit $args
+
+# Stage the changes of the current conversation for one commit, without
+# committing them, using Jean-Pierre.
+[group('jp')]
+[positional-arguments]
+stage-this *ARGS: _install-jp
+    #!/usr/bin/env sh
+    set -eu
+
+    msg="I gave you the commit skill without the commit tool. Use it to stage the relevant \
+    changes from our conversation as one commit, then summarize what you staged and why."
+
+    args=$(just _shape-args "$msg" "$@")
+
+    jp query --cfg=skill/git-reading --cfg=skill/git-commit \
+        --cfg=conversation.tools.git_commit.enable=false $args
 
 # Evaluate and refactor prose in an RFD, pull request, branch, or file.
 #

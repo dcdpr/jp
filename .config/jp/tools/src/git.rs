@@ -1,4 +1,5 @@
-use jp_process::ProcessOutput;
+use camino::Utf8Path;
+use jp_process::{ProcessOutput, ProcessRunner};
 use jp_tool::Capability;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -25,6 +26,8 @@ mod fold;
 mod hunk;
 mod list_patches;
 mod log;
+mod rebase;
+mod resolve;
 mod show;
 mod stage_patch;
 mod stage_patch_lines;
@@ -39,6 +42,8 @@ use diff_commit::git_diff_commit;
 use diff_file::git_diff_file;
 use list_patches::git_list_patches;
 use log::git_log;
+use rebase::{RebaseRequest, git_rebase};
+use resolve::git_resolve;
 use show::git_show;
 use stage_patch::git_stage_patch;
 use stage_patch_lines::git_stage_patch_lines;
@@ -55,7 +60,7 @@ struct Reported<'a> {
     #[serde(rename = "error", skip_serializing_if = "str::is_empty")]
     stderr: &'a str,
 
-    /// `Some(None)` for a command ended by a signal, which has no code.
+    /// Exit status on failure; `Some(None)` when terminated by a signal.
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<Option<i32>>,
 }
@@ -70,6 +75,68 @@ impl<'a> From<&'a ProcessOutput> for Reported<'a> {
     }
 }
 
+/// The output of a git command that reports progress on standard error, such as
+/// `fetch` and `rebase`, with each stream under its own name.
+///
+/// [`Reported`] calls standard error `error`, which would misreport every
+/// successful run of these commands as a failure.
+#[derive(Debug, Serialize)]
+struct Streams {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    stdout: String,
+
+    #[serde(skip_serializing_if = "String::is_empty")]
+    stderr: String,
+
+    /// Exit status on failure; `Some(None)` when terminated by a signal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<Option<i32>>,
+}
+
+impl From<&ProcessOutput> for Streams {
+    fn from(output: &ProcessOutput) -> Self {
+        Self {
+            stdout: output.stdout.clone(),
+            stderr: output.stderr.clone(),
+            status: (!output.success()).then(|| output.status.code()),
+        }
+    }
+}
+
+/// Return paths with unresolved merge conflicts, relative to the repository
+/// root.
+///
+/// # Errors
+///
+/// Returns an error when git cannot be started or exits non-zero.
+fn unmerged_paths<R: ProcessRunner>(
+    root: &Utf8Path,
+    runner: &R,
+    env: &[(&str, &str)],
+) -> crate::Result<Vec<String>> {
+    let output = runner.run_with_env(
+        "git",
+        &["diff", "--name-only", "--diff-filter=U", "-z"],
+        root,
+        env,
+    )?;
+
+    if !output.success() {
+        return Err(format!("git diff failed: {}", output.stderr.trim()).into());
+    }
+
+    Ok(output
+        .stdout
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "resolves the repository, then one arm per subcommand"
+)]
 pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     let opts = &t.options;
     let subcommand = t.name.trim_start_matches("git_");
@@ -97,6 +164,26 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         "add_intent" => git_add_intent(&root, t.req("paths")?, opts).await,
 
         "commit" => git_commit(&root, t.req("message")?, opts).await,
+
+        "rebase" => {
+            let request = RebaseRequest {
+                upstream: t.opt_or_empty("upstream")?,
+                onto: t.opt_or_empty("onto")?,
+                todo: t.opt_or_empty("todo")?,
+            };
+            let action = t.opt("action")?.unwrap_or_default();
+            git_rebase(&root, action, request, t.option_or("fetch", true), opts).await
+        }
+
+        "resolve" => {
+            git_resolve(
+                &root,
+                t.req("paths")?,
+                t.opt("take")?.unwrap_or_default(),
+                opts,
+            )
+            .await
+        }
 
         "stage_patch" => {
             git_stage_patch(&root, &ctx.action, &t.answers, t.req("patches")?, opts).await
@@ -196,9 +283,19 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
 fn required_capabilities(subcommand: &str) -> &'static [Capability] {
     match subcommand {
         // Write the index, and create it in a repository that has none yet.
-        "add_intent" | "stage_patch" | "stage_patch_lines" | "unstage" => {
+        // `resolve` also writes the working-tree file when taking `ours` or `theirs`.
+        "add_intent" | "stage_patch" | "stage_patch_lines" | "unstage" | "resolve" => {
             &[Capability::Read, Capability::Create, Capability::Update]
         }
+        // Fetches, rewrites the branch and working tree (including deleting
+        // files removed by replayed commits), and runs hooks.
+        "rebase" => &[
+            Capability::Read,
+            Capability::Create,
+            Capability::Update,
+            Capability::Delete,
+            Capability::Execute,
+        ],
         // Writes objects and refs, and runs hooks — arbitrary code carrying the
         // process's own filesystem access.
         "commit" => &[

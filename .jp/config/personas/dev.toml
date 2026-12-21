@@ -11,6 +11,7 @@ extends = [
     "../skill/read-files.toml",
     "../skill/edit-files.toml",
     "../skill/git-reading.toml",
+    "../skill/git-rebase.toml",
     "../skill/rust-development.toml",
     "../skill/swift-development.toml",
     "../skill/github-reader.toml",
