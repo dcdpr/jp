@@ -443,6 +443,7 @@ async fn drive_turn(
                 let mut raw_stream = if let Some(stream) = continuation.take() {
                     stream
                 } else {
+                    stream_retry.start_attempt();
                     let started = match provider
                         .start_query(&model, query, QueryContext {
                             root: root.to_path_buf(),
