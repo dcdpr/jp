@@ -197,7 +197,7 @@ pub(crate) fn page(nav: Nav, id: String, seen: RwSignal<Option<String>>) -> impl
     follow(page, id.clone(), seen);
     fetch_diff(page, id.clone());
     fetch_file(page, id);
-    paint(page);
+    paint(page, inline);
     show_card(page);
     thread::seat(page, inline);
     write::follow_selection(page, site);
@@ -473,7 +473,7 @@ fn entry<'a>(diff: &'a DiffView, file: &str) -> Option<&'a FileDiff> {
 /// Highlight, over the file in the pane, the comments' passages in the file
 /// view, and the changed lines in the changes view, each time either changes;
 /// and scroll the file to what was asked for.
-fn paint(page: Page) {
+fn paint(page: Page, inline: Memo<Option<Inline>>) {
     Effect::new(move |_| {
         let element = page.pane.get();
         let shown = page.file.with(|file| {
@@ -519,7 +519,7 @@ fn paint(page: Page) {
             highlight::mark_removed(&spans, &removed);
             let plain: Vec<mapping::Span> = spans.iter().map(|(_, span)| *span).collect();
             page.hidden.set(mapping::hidden(&plain, &source, &added));
-            reveal(page, &element, &spans, &source, version);
+            reveal(page, inline, &element, &spans, &source, version);
         }));
     });
     on_cleanup(highlight::clear);
@@ -564,11 +564,16 @@ fn marks(page: Page, file: &str, version: u32) -> Vec<(&'static str, [usize; 2])
 /// Scroll the file, drawn in `pane` as version `version` of `source`, to what
 /// [`Page::reveal`] names, and forget the asking.
 ///
+/// A passage is measured with what sits in the file's text seated where
+/// `inline` says, so that moving it does not shift the passage after the
+/// scroll.
+///
 /// A pane that left the page leaves the asking for the next time the file is
 /// drawn, and so does a passage while the file is drawn for another version
 /// than the one the comments are placed in.
 fn reveal(
     page: Page,
+    inline: Memo<Option<Inline>>,
     pane: &Element,
     spans: &[(Element, mapping::Span)],
     source: &str,
@@ -605,6 +610,10 @@ fn reveal(
 
         layout::passage(comment, &file)
     });
+    // The thread of the comment picked before may still sit under its own
+    // passage, above this one: `thread::seat` moves it in an animation frame
+    // that can run after this one.
+    thread::place(page, inline.get_untracked().map(Inline::bytes));
     let range =
         passage.and_then(|bytes| highlight::ranges(spans, source, bytes).into_iter().next());
     if let Some(range) = range {

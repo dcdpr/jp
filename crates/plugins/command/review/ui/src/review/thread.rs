@@ -172,7 +172,8 @@ pub(super) fn seat(page: Page, inline: Memo<Option<Inline>>) {
         let opened = compose.opened.get();
         let focus = before.is_some_and(|before| before != opened);
         let bytes = inline.get().map(Inline::bytes);
-        let (pane, stage) = (page.pane.get(), page.stage.get());
+        page.pane.track();
+        page.stage.track();
         // Either changing draws the file's text again, without the element.
         page.file.track();
         page.view.track();
@@ -180,13 +181,7 @@ pub(super) fn seat(page: Page, inline: Memo<Option<Inline>>) {
         // Once the browser has drawn the file and the composer, which the
         // effect may run before.
         drop(request_animation_frame(move || {
-            let (Some(host), Some(stage)) = (compose.host.get_untracked(), stage) else {
-                return;
-            };
-            // Right under the text it is about, over the line that says how
-            // far the file was read when that sits there too.
-            let under = bytes.map(|bytes| (bytes, Order::First));
-            drop(seat_under(page, &host, pane, &stage, under));
+            place(page, bytes);
             if focus {
                 compose.focus();
             }
@@ -194,4 +189,25 @@ pub(super) fn seat(page: Page, inline: Memo<Option<Inline>>) {
 
         opened
     });
+}
+
+/// Move the element [`host`] draws under the text the bytes `under` end in, or
+/// out of the file's text when `under` is `None`, unless it sits there already.
+pub(super) fn place(page: Page, under: Option<[usize; 2]>) {
+    let (Some(host), Some(stage)) = (
+        page.compose().host.get_untracked(),
+        page.stage.get_untracked(),
+    ) else {
+        return;
+    };
+    // Right under the text it is about, over the line that says how far the
+    // file was read when that sits there too.
+    let under = under.map(|bytes| (bytes, Order::First));
+    drop(seat_under(
+        page,
+        &host,
+        page.pane.get_untracked(),
+        &stage,
+        under,
+    ));
 }
