@@ -299,7 +299,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Hello! I'm running in the environment at `/private/tmp/jp-agent-recording` on macOS (Darwin 27.0.0). The message came through fine.\n\nWhat would you like to do? I can help with files in that directory, write or run scripts, or work on something else you have in mind."
+      "message": "Hello! I received your test message. I'm working in `/private/tmp/jp-agent-recording` on macOS, and I'm ready to help. What would you like to do?"
     },
     {
       "type": "config_delta",
@@ -343,7 +343,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "Your previous message was \"Test message.\""
+      "message": "Your previous message was: \"Test message\""
     },
     {
       "type": "config_delta",
@@ -386,13 +386,13 @@ expression: v
       "type": "chat_response",
       "reasoning": "",
       "metadata": {
-        "anthropic_thinking_signature": "Q0FRU25Ba0tFQWdVR0FJNEFVSUlkR2hwYm10cGJtY1NET0psbUgrcU0xUFVzWU80blJvTXpoTlJkNTR5cGNnM2tqMTRJakRubUdYVEV6TTYxZXFpT0lITmdOa3kwbHF1WWJ4OE9zOXp4U20xZE9KYXdvZHpRMVVuSnErSFltUWp4OWc1SmZZcXVRZzdLeU9DQzNaam5OSEllenlua0tpTWZtU0JtRFhjTHFrNEU2Wm9vTk5KajBmOXlwNjJlRlpVV3JoOVVNNWNwMi9hZGdKZ3FDWDlCeXgrdEUzT2E2K2o5VmhucXJHSlZWQytIaFprc1VwZE81L04wS1g2WmM0bUY5L2hCR3JncmFVNUF0dFA4aDAzKzlOZC9EN1daVnliRmtZS2NUYzBMZkRYTnZ2UTF1UktBeWcxUjdhSkNiU21ZZVFGYUEwSzRUVTUvN3lNRE02S2grSmJJUC9PWjY2QTZYcndMbHpEM0JKTnFjRzdlQ3gvRHIvWFlOZzRGb0twWThFK0RQaWVFWU1OYlAzd3p6SU1GNERycUk3R0E0TWlFVTdrV3lqYVhYaGRWRWhvWU1SWklBTkRXM3MvU2dZMHBDZXVZVWNLQVBEdlR0NzljdWtIYzlqaWdFbytTNlhZdWUxcnpndlJXaUEyZlZ5TkZsOHl6SWRHM1Vkc1VXVFZKTU1wQlRWbWVmbmVsajA2M2dDaHRrSUludWVwN21jOWhZd2xsa1ZDY1Fwc1hTNTFBeFUxZXZ6OS80b0F6QWJsVi96WnBJZUwvVDF4eXJIMzl6N2k3eitVOTFQWjZXWVViaGcvcXVyVHNuQi9xVDdzeVA5Q2tjb2VyMEdPVXNnV2RhcHdwazlQYUVHd0R4TTFQRGovWU1nN1gydVJuQU5tZmRCV0prMVA4cFhWQmtJT1g4UHhaVEZLZUU4SVY1c2E1UzE2cUVHbnFGWWhoR0hFVDZGU3QrS3ExRU1yLzBaNHlOaGw1Y0NrRGQyZVIxY0tLeUphVXJKOElxeVROeStMUWZ6a0Y3cDV2ZnFJMk5sejl5YTAyT09QSEJwT29EcGYvelpsaS9hdnllS3Jtc01zczJ5czdvbzJCTGcralp3UlBneFdJR3JQNjhORW10b1ZKcFJ4WFFEMGlpYzl2bFZkME5GQ0RrbTFqMmQ4c214NlEvRWxRNWZZRUU1bUFIT1ZkK3Vub1F4cUVBQklHUjRESTZhTDVEQktJQTA3ZWRMT0MydmVyU3JzQnMvL2dpdVhEWDA2R0dBZ2NMNlRxMGpFTjRxa1FSVzlVWWlmazdaWldnT0p2ZmNNZTFrY0hBTnlBbkFKYitLaTZtN3JRSktCN05LUjJLeHIxdVJNdEI5YzR3cnlZWHhZY0NWaWxFRlI1L2xraVNIMDRJTEdVYmxoLzhyRkFRK21mSHQyWjc2b3RGRSt1OVdaREVyalpDSytCU1NHc25kd2RvOWFycGJCV3FramtCOHloMThlRTlJWjZaSENOaUN1SjBTanlHeHIyb0FraDkzZFRiMDl3N1Y3Sko3b0NSNGlaNGpJdzRYWWFRSDdzbWRmLy9VUnJML25yaXRtaVYwSFpqTWdwd3ZibURUQUJSWCtOS2lzOHZoSzk3M1JoTnd0N09JLzREaGVYbElvZm1SZ1NUMGVkSHFlOWcxTGdseC9leU9NM0V6ZExRUEgvTFFrM0xLM25UWm05SmFFa0xybjBjOERUWEo4M0xJaXZXL3ZDTCtKUjhseVo2QUVURHN4aktuY29ETXNrTEdMNzJZUTM1bUpNK1ByVzVDNnpKUXFRQ1dQUGEwOFRFcVJ5VUJmZXVOQ3IyWFJDUVkrcllhYVFCdVVneHorWTFLb2lhK3cyYmhUc2o0RFUzTncwOEs3UFdTMzZLRCsrdjNDNXNDUEZQZW83bnZNbjBtb0h2MmdHdnVVSHRUTi8wOElhZGQ4TkJxQktVOHpaR2pTcWZUOWZYVnBqb0trblFVbHpySHhseU1kd1I2dTM2aGtka0xadTdOZTFiNTVEbWJzSFRlQWtZM3JxQVVaRFc5TjR4ZGNBRGp4bEN3M3FTR1RJZlVqVTVTMmVlSmJka3A3dmRnbGU0ZlpHQUU9"
+        "anthropic_thinking_signature": "Q0FRU3lnY0tFQWdrR0FJNEFVSUlkR2hwYm10cGJtY1NETzByYjlaYzlEeVAwMHBNWHhvTUtLT0lpYWpQVHduKzZZSm5JakMvVjMyU2FwUkE0dVE3bnZHaGQwNWY2czVxTHRFYzFMdCtDejdpcjd4RjJPWkVBRTJLV1RKMTY5cm84dnFvUGhRcTV3YisxY1NDd0szc3Z3YThpaUh2d0xzaCtxTFJ5dzU2TFd1OU42a2RabGtXUllzRWZTcWZoUzVONFFNRVlXSU1ydDVZYThwMmM4NmpJR2ZWZUt3WTBqam1kQ0RIdVFNQjh6c2NNN0liaDF4blNZUG5DVlo5enJ1bUVKUUJRbFNFbnZlWGVFVzBsaU5MN1lHMzRFVm8wTVZETGhEWEhFeCt2ek1oMjY5SFVjeFJxb2lWaTlGNytsMWxWU0h2bW81WVVBWVFod0VOd29yWlp1akFyMHN2ZmpmYUZVQVFxU2lsOG9zQlNVUFgvTXRLZ2lpWElGbll0MnNBaDBlY2tJQ3pPTG9uSmFxOUVKaTNQOWsvaTlRTUZYczhEc091akd0dXJKZG1JNE9YOElyWmtRTU5TQ2pRbU02T2cvTWg5aXFncks2Z3dPaWlwN3A5QUE1Y2RKckM4cHgyRVF0M0pGVzBMWWxGTTdrKzd6ZW5Eek1nRGdZblQ5NHNoTFREL0tsRXU4a29HdngzbXluSGRHaFR2ZTltTVB6OVF4ZUhJT00rRGwwMmpYcVAvY3dDRW5Ec0Z0cHkxV0RTOVluUktjNzFGSHVpRlIvRjhRN09yYkovQnQxVWFUenFsNlVKS1h5Z3haZFRMUVFlcjFDODNEMktoNXlrNWRVZUZKWnFvMVBIL2UxajRJT2hwaE5yd1BjUVduYzZ0SGZVNFh3UEo3MnlyYjFCZnZIbitaRVdKVjVIcUxOR2Z0blhKVnN3M3lMYmxXQTcrMTg4VFY1TGp6UFJCNC9DczN1TzkzNGx1RkwvU1NyZU5ITktzWGlKV05oN1M5YjBlQWk4aVFGc05MM3NVTzI4OWVBaUdtMDBzLy9vcTd1WXFDNUFwTWFxZCt2eVFwbzhhZWFscHNuY3ArMXg2SE5hOXJyRXZBdHJPNVFTYnJ2bG9zM0xXT3k1K2FDcDkwQ25yRHRPVHVubjBxaVpiSzdoOVRvLzhpSXhaczJEbU9aS2kyYkNpMDVadys0ZHRMRzlCeHRFY29aOEFZZm00Uy9mUzhOS2Vpclk1aDBHTWtZWFVZWWc1NnplZmVFZjh5NitJdi9mRXY5RmZQVlVHUnIvbk9TSXFFY3d5SEZvem1rc3lHdmlYZFZqakRrcEJLVWJOOUdQejJOV2E5Z0x3dGtpR3R2TWZPdHhON0w2YUIyV3hTY2hKb2NvQjAvT3A4ZEVtUXcxSENZT3RzOXA1cG81ck1zRjJtT3NoSlJHTlJMZ1gvRkZMY1V1WUpsVEdKOG1xYVRpT1R5dzBSMGUzT1FsWmszVCt2TklvZE45TldsYzlmMkVwWCt3aDdad3N4Zkw0NG91c1lHaitlYVFHbzBkV0dtZFpXRFNPc3VoS3pqZ2RKNG9hcGRGaEduaUpoQWpEQXBYSkgvRFlhTUFiU2k0dkE4WGdGcjVIbTh3RlZKNjhSejFqcFN5ZFRRMGhzWjBDRVRNeXo3bjdyLzlqOHVCZG9NOFU3R3p6UVdKY25XUmp4TUxUUWE3aXpJMkdFRm1nWUhlL3BFbUdBRT0="
       }
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_request",
-      "id": "toolu_01MHTAHR5Thud2WUfZvtNZkT",
+      "id": "toolu_01Q5R1Q5qfvuQs8gCsvS1hZm",
       "name": "run_me",
       "arguments": {
         "bar": "Zm9v"
@@ -401,14 +401,14 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "tool_call_response",
-      "id": "toolu_01MHTAHR5Thud2WUfZvtNZkT",
+      "id": "toolu_01Q5R1Q5qfvuQs8gCsvS1hZm",
       "content": "VGhlIHNlY3JldCBjb2RlIGlzOiA0Mg==",
       "is_error": false
     },
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "The tool ran with `bar` set to `\"foo\"` and returned: \"The secret code is: 42.\""
+      "message": "The tool ran with `bar` set to `\"foo\"` and returned: \"The secret code is: 42\""
     },
     {
       "type": "config_delta",
@@ -438,7 +438,7 @@ expression: v
     {
       "timestamp": "2020-01-01 00:00:00.0",
       "type": "chat_response",
-      "message": "The previous tool call (`mcp__jp__run_me` with `bar` set to `\"foo\"`) returned: \"The secret code is: 42.\""
+      "message": "The previous tool call returned: \"The secret code is: 42\""
     }
   ]
 }

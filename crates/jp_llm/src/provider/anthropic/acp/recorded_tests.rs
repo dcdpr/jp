@@ -55,6 +55,7 @@ use crate::{
         tests::test_support::{UsageCapture, context, only_connection, recording_login},
         transcript::PreparedRequest,
         transport::{self, Connection, NativeArtifact},
+        usage::UNREAD_BOUNDARY_TOKENS,
     },
     query::ChatQuery,
     tests::test_support::assert_no_private_paths,
@@ -416,12 +417,17 @@ fn notes_query(
 /// its first request must read everything the first turn's request cached: the
 /// attached notes, the reply Claude Code inserted after them, and the context
 /// records JP writes after the first prompt.
-/// The first turn is a single request, whose last cache breakpoint would sit on
-/// Claude Code's `# Environment` system message unless JP disables
-/// mid-conversation system messages (anthropics/anthropic-sdk-python#2080).
+/// The first turn is a single request, so with Claude Code 2.1.321 its last
+/// cache breakpoint sits on the `# Environment` system message sent after the
+/// first prompt.
+/// This test measures the cache read, not the request layout.
+/// If a runtime update moves `# Environment`, the test still passes without
+/// covering a request that ends with a system message.
+/// See W-00dxybe#context-switches for how to verify the request layout.
 ///
-/// Replayed, this test verifies that the recorded traffic still decodes; the
-/// cache comparison only runs in live `RECORD=1` mode.
+/// In replay mode, this test verifies that the recorded traffic still decodes
+/// and that each turn makes one request.
+/// The cache comparison runs only in live `RECORD=1` mode.
 #[tokio::test]
 async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     let recording = cassette::recording();
@@ -465,6 +471,16 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
     let connection = connect(&second, scripts.next());
     let (_, second_usage) = exchange(second, connection).await;
 
+    // A second request in a turn would add its reads and writes to the sums
+    // compared below.
+    for (turn, usage) in [(1, &first_usage), (2, &second_usage)] {
+        assert_eq!(
+            usage["requests"].as_object().map(serde_json::Map::len),
+            Some(1),
+            "turn {turn} should make one request: {usage}"
+        );
+    }
+
     if !recording {
         return;
     }
@@ -479,7 +495,7 @@ async fn a_follow_up_turn_reads_the_previous_turn_from_cache() {
         "the first turn cached nothing, so the comparison proves no reuse"
     );
     assert!(
-        read >= cached,
+        read + UNREAD_BOUNDARY_TOKENS >= cached,
         "the follow-up turn read {read} cached tokens; the turn before it cached {cached}"
     );
 }

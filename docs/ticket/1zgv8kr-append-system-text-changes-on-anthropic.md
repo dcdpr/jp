@@ -29,7 +29,7 @@ system` message placed after the first user message at or after the change.
 - [ ] Omit every thinking block in the repair when the rejected request holds
       system messages
 - [ ] Measure the cache read of the request after a system message that ended
-      the previous one (anthropics/anthropic-sdk-python#2080)
+      the previous one
 
 Done when the scenario of `test_prefix_mismatch_after_a_system_prompt_change`,
 with the change made through a config delta, extends its first request and keeps

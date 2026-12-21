@@ -61,6 +61,45 @@ fn a_request_that_reads_less_than_the_previous_one_cached_raises_a_notice() {
     );
 }
 
+// A request that ends with a system message is read back one token short when
+// the reply starts with text, as in a tool round that opens with "I'll look
+// that up".
+#[test]
+fn a_request_one_token_short_raises_no_notice() {
+    let start = Instant::now();
+    let mut continuity = CacheContinuity::default();
+    continuity.check("claude-sonnet-5-5", &cached(0, 8_475), start);
+
+    let notice = continuity.check(
+        "claude-sonnet-5-5",
+        &cached(8_474, 120),
+        start + Duration::from_secs(10),
+    );
+
+    assert_eq!(notice, None);
+}
+
+#[test]
+fn a_request_two_tokens_short_raises_a_notice() {
+    let start = Instant::now();
+    let mut continuity = CacheContinuity::default();
+    continuity.check("claude-sonnet-5-5", &cached(0, 8_475), start);
+
+    let notice = continuity.check(
+        "claude-sonnet-5-5",
+        &cached(8_473, 120),
+        start + Duration::from_secs(10),
+    );
+
+    assert_eq!(
+        notice.as_deref(),
+        Some(
+            "prompt cache not reused within the turn: read 8473 cached tokens, the previous \
+             request cached 8475; please report this to JP"
+        )
+    );
+}
+
 // A model change starts a new cache, so a smaller read is expected.
 #[test]
 fn a_model_change_raises_no_notice() {
