@@ -121,9 +121,9 @@ request, as [RFD 105] requires.
 ### System text
 
 Top-level `system` holds the units of `initial.system`.
-Each directive's system changes become text blocks in one `role: system`
-message: first a removal notice for each removed unit, then each added unit's
-text in the order the units have in the directive's state.
+System changes from a directive become text blocks in one `role: system`
+message: first a removal notice for each removed unit, then the text of each
+added unit in the order it appears in `directive.state`.
 A change that only reorders units is not a directive ([RFD 105]) and sends
 nothing, because text the model has already read cannot be moved.
 
@@ -245,8 +245,8 @@ A system message with content must directly follow a user message (including one
 carrying tool results), and must either end `messages` or directly precede an
 assistant message.
 
-The provider places each directive's system message directly after the user
-message answered by the first response after the directive's anchor:
+The provider places the system message for each directive directly after the
+user message that precedes the first response following the anchor:
 
 | The anchor follows                                      | The message goes after |
 | ------------------------------------------------------- | ---------------------- |
@@ -417,8 +417,8 @@ That is where removed system text is dropped from the request.
 - **The beta headers cannot be disabled.** A gateway behind `base_url` that
   rejects a beta header fails every request carrying it, as with any other
   protocol field JP sends.
-- **A changed definition is sent again.** That costs the definition's tokens at
-  that position.
+- **A changed definition is sent again.** That spends the definition tokens
+  again at that position.
 - **Each model's removal wording is empirical.** Each wording is chosen by
   probing the model, and every conversation retains the wording of the notices
   it holds.
@@ -439,8 +439,8 @@ earlier reasoning.
 
 ### One removal wording for every model
 
-Rejected because none of the five wordings tested held on all five models with
-preserved thinking.
+Using a single removal wording across all models was rejected because none of
+the five tested wordings held on all five models with preserved thinking.
 
 ### A wording that every model in the conversation follows
 
@@ -452,8 +452,9 @@ The model answering the turn is the one reader known at write time.
 
 ### A setting that chooses between appending and rewriting
 
-Rejected for now because the choice must hold for every later request in a
-conversation, and one behavior is simpler to reason about.
+Adding a config toggle between appending and rewriting is deferred because the
+choice must hold for every later request in a conversation, and a single
+behavior is simpler to reason about.
 A leading summary already rebuilds `system` and `tools` ([RFD 105]) at a point
 where earlier reasoning is dropped anyway.
 
@@ -473,19 +474,22 @@ same request.
 
 ### Require users to opt in through `beta_headers`
 
-Rejected because the fix would stay off until each user configured the headers.
+Requiring users to add the beta headers in `beta_headers` was rejected because
+the fix would stay off until each user configured them.
 
 ### Include the headers in the default `beta_headers`
 
-Rejected because a user-configured list replaces the default, and a conversation
-stores its list, so the fix would stay off for users with custom headers and for
-existing conversations.
+Adding the headers to the default `beta_headers` list was rejected because a
+user-configured list replaces the default, and a conversation stores its list,
+so the fix would stay off for users with custom headers and for existing
+conversations.
 Preserving the default beneath a user-configured list would make `beta_headers`
 the only list field whose default survives an override.
 
 ### A setting to disable the headers
 
-Rejected for now because no other protocol field JP sends has a toggle.
+Adding a setting to disable these headers is deferred because no other protocol
+field JP sends has a toggle.
 
 ### Record the forced tool on `ChatRequest`
 
@@ -501,9 +505,10 @@ reasoning completed before the interruption, trading one block for another.
 
 ### Record a restarted response's reasoning without its signature
 
-Rejected because later requests would send the failed attempt's reasoning in
-place of the reasoning behind the actual answer, directly before a tool call or
-text it did not produce.
+Leaving the failed attempt intact and dropping the signature on the restarted
+response was rejected because later requests would send the failed attempt's
+reasoning in place of the reasoning behind the actual answer, directly before a
+tool call or text it did not produce.
 Whether the API accepts that block is unknown.
 
 ### Declare every configured tool in `tools` with `defer_loading`
@@ -620,8 +625,8 @@ interprets the error position.
 Tests pin that a later section reusing a tag leaves an earlier removal notice
 unchanged, and that a change of order alone sends nothing.
 Done when the scenario of `test_prefix_mismatch_after_a_system_prompt_change`,
-using a config delta, extends its first request and keeps both answers'
-thinking.
+using a config delta, extends its first request and keeps the thinking from both
+answers.
 Depends on [RFD 105] phase 1 and phases 1 and 2.
 
 ### Phase 4: Tools
@@ -631,8 +636,8 @@ Populate top-level `tools` from `initial`, append tool blocks, and add the
 Recorded tests cover a tool that is offered, withdrawn, and offered again, a
 definition that changes, and a conversation that starts without tools.
 Done when the scenario of `test_prefix_mismatch_after_a_tool_is_added`, with the
-tool enabled through a config delta, extends its first request and keeps both
-answers' thinking.
+tool enabled through a config delta, extends its first request and keeps the
+thinking from both answers.
 Depends on [RFD 105] phase 2 and phase 3.
 
 ### Phase 5: Forced tool calls

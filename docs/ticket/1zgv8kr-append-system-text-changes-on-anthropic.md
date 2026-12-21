@@ -17,8 +17,8 @@ RFD 152, phase 3.
 that checks a request extends the previous one (the ticket under T-1xt7t6v).
 
 Top-level `system` holds `initial.system`, and each later change is a `role:
-system` message placed after the user message answered by the first response
-after the change.
+system` message placed directly after the user message that precedes the first
+response following the change.
 
 - [ ] Take top-level `system` from `initial`
 - [ ] Render added units, in the order of the directive's state, and the removal
@@ -56,7 +56,7 @@ after the change.
 
 Done when the scenario of `test_prefix_mismatch_after_a_system_prompt_change`,
 with the change made through a config delta, extends its first request and keeps
-both answers' thinking.
+the thinking from both answers.
 
 W-0syy232 holds the requests that tested this phase: the prompt cache
 (W-0syy232#a-system-message-that-ends-a-request), the sentences

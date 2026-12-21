@@ -43,8 +43,8 @@ definition travels in the block that first offers it.
       draft id
 
 Done when the scenario of `test_prefix_mismatch_after_a_tool_is_added`, with the
-tool enabled through a config delta, extends its first request and keeps both
-answers' thinking.
+tool enabled through a config delta, extends its first request and keeps the
+thinking from both answers.
 
 W-0syy232 holds the requests that tested these forms
 (W-0syy232#tools-defined-in-a-message) and what they cost in the prompt cache
