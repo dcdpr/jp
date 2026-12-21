@@ -1,6 +1,49 @@
 use std::io;
 
+use reqwest::ResponseBuilderExt as _;
+
 use super::*;
+
+/// Build a 503 [`reqwest::Error`] for `url`.
+fn status_error_for(url: &str) -> reqwest::Error {
+    let response = http::Response::builder()
+        .status(503)
+        .url(url.parse().expect("valid url"))
+        .body(String::new())
+        .expect("valid response");
+
+    reqwest::Response::from(response)
+        .error_for_status()
+        .expect_err("a 503 is an error status")
+}
+
+// The message reaches the terminal and trace logs, and a query string can hold
+// an API key.
+#[test]
+fn stream_error_redacts_url_query_and_fragment() {
+    let err = StreamError::from(status_error_for(
+        "https://example.com/v1beta/models/m:streamGenerateContent?alt=sse&key=secret#part",
+    ));
+
+    assert_eq!(
+        err.to_string(),
+        "HTTP status server error (503 Service Unavailable) for url \
+         (https://example.com/v1beta/models/m:streamGenerateContent)"
+    );
+}
+
+#[test]
+fn request_error_redacts_url_query() {
+    let err = Error::from(status_error_for(
+        "https://example.com/v1beta/models?pageSize=1000&key=secret",
+    ));
+
+    assert_eq!(
+        err.to_string(),
+        "Request error: HTTP status server error (503 Service Unavailable) for url \
+         (https://example.com/v1beta/models)"
+    );
+}
 
 /// A `reqwest_eventsource::Error::InvalidStatusCode` carrying `status` and
 /// `body`, as the provider stream paths receive it.

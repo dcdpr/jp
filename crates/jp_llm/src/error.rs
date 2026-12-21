@@ -287,6 +287,7 @@ impl std::error::Error for StreamError {
 /// logic.
 impl From<reqwest::Error> for StreamError {
     fn from(err: reqwest::Error) -> Self {
+        let err = redact_url(err);
         if err.is_timeout() {
             StreamError::timeout(err.to_string()).with_source(err)
         } else if err.is_connect() {
@@ -312,6 +313,22 @@ impl From<reqwest::Error> for StreamError {
             StreamError::other(err.to_string()).with_source(err)
         }
     }
+}
+
+/// Strip the query string and fragment from the URL attached to a
+/// [`reqwest::Error`].
+///
+/// Some APIs accept credentials as query parameters, and `reqwest::Error`'s
+/// `Display` implementation prints the full URL.
+/// Preserving the scheme, host, and path keeps the failing endpoint in the
+/// error message without leaking secrets.
+fn redact_url(mut err: reqwest::Error) -> reqwest::Error {
+    if let Some(url) = err.url_mut() {
+        url.set_query(None);
+        url.set_fragment(None);
+    }
+
+    err
 }
 
 impl StreamError {
@@ -616,7 +633,7 @@ pub enum Error {
     Json(#[from] serde_json::Error),
 
     #[error("Request error: {0}")]
-    Request(#[from] reqwest::Error),
+    Request(#[source] reqwest::Error),
 
     /// The Claude Code subscription flow failed its compatibility checks.
     #[error(transparent)]
@@ -660,6 +677,12 @@ pub enum Error {
     /// An API-key-only provider's chain resolved nothing.
     #[error(transparent)]
     ApiKeyChain(crate::provider::api_key_chain::ChainError),
+}
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Request(redact_url(error))
+    }
 }
 
 impl From<jp_conversation::StreamError> for Error {
