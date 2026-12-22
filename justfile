@@ -2968,20 +2968,20 @@ _browser-crates:
 @_docs CMD="dev --host --allowedHosts" *FLAGS: _docs-install
     yarn vitepress {{CMD}} {{FLAGS}}
 
-# cargo-binstall tries each request three times, 200ms apart, so a network
-# outage of more than a second fails the crates.io index lookup and the whole
-# install with it.
+# cargo-binstall retries each request three times, 200ms apart, so a network
+# outage longer than a second fails the crates.io index lookup and aborts the
+# install.
 #
-# cargo-binstall logs to stdout, which belongs to the recipe depending on this
-# one (`just build-changelog > change-log.md`), so its output goes to stderr.
-# The installers in `_install-binstall` do the same.
+# cargo-binstall logs to stdout, so redirect output to stderr to avoid polluting
+# recipes that capture stdout (such as `just build-changelog > change-log.md`).
+# `_install-binstall` redirects its output for the same reason.
 @_install +CRATES: _install-binstall
     just _retry cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm --only-signed {{CRATES}} >&2
 
-# Run COMMAND, running it again after a failure, up to 3 attempts.
+# Run COMMAND, retrying on failure up to 3 attempts with linear backoff.
 #
-# COMMAND runs from its arguments as given, so an argument holding a space or a
-# shell metacharacter reaches the command unchanged.
+# Uses positional arguments (`"$@"`) so arguments containing spaces or shell
+# metacharacters are passed unchanged.
 [positional-arguments]
 [script("bash")]
 _retry +COMMAND:
@@ -3182,20 +3182,20 @@ _install-comfort *args:
     fi
     cargo install {{quiet_flag}} --locked --path crates/contrib/comfort {{args}}
 
-# The installer downloads the release archive with `curl --retry`, which does not
-# retry a failed connection: curl counts only timeouts and a few HTTP statuses as
-# transient. A connection GitHub refuses for a moment is the usual way a CI run
-# loses the network, so the whole installer is run again on failure.
+# The upstream installer downloads the release archive with `curl --retry`,
+# which only retries timeouts and transient HTTP errors, not refused
+# connections. Retry the whole installer so transient connection errors to
+# GitHub do not fail the job.
 #
-# The installer is saved to a file before it runs. Piped straight into `sh`, a
-# failed download hands `sh` an empty script, which exits zero.
+# Save the installer to a file before running it. Piping `curl` directly into
+# `sh` passes an empty script on download failure, causing `sh` to exit 0.
 [unix]
 _install-binstall:
     #!/usr/bin/env sh
     set -eu
 
-    # Any version will do locally. CI restores `~/.cargo/bin` from caches written
-    # before a `binstall_version` bump, so there the version has to match.
+    # Any installed version is fine locally. CI restores `~/.cargo/bin` from
+    # cache, so require an exact match against `binstall_version` there.
     if command -v cargo-binstall >/dev/null 2>&1 \
         && { [ -z "${CI:-}" ] || [ "$(cargo-binstall -V)" = "{{binstall_version}}" ]; }; then
         exit 0
@@ -3209,18 +3209,18 @@ _install-binstall:
 
     just _retry env BINSTALL_VERSION={{binstall_version}} sh "$installer" >&2
 
-# Windows downloads the release archive for `binstall_version` and unpacks it
-# with Windows' own `tar.exe`, rather than running an installer script fetched
-# from cargo-binstall's `main` branch. The PowerShell installer fails when
-# `powershell.exe` is started from PowerShell 7 through another process, as CI
-# starts it: it inherits PowerShell 7's module path and cannot find
+# Download the release archive for `binstall_version` and unpack it with
+# Windows' built-in `tar.exe` instead of running an installer script from
+# cargo-binstall's `main` branch. The PowerShell installer fails when
+# `powershell.exe` is launched from PowerShell 7 via another process (as in CI)
+# because it inherits PowerShell 7's module path and cannot find
 # `New-TemporaryFile`.
 [windows]
 [script("bash")]
 _install-binstall:
     set -euo pipefail
 
-    # See the unix recipe for why only CI requires `binstall_version`.
+    # See the Unix recipe for why only CI requires `binstall_version`.
     if command -v cargo-binstall >/dev/null 2>&1 \
         && { [ -z "${CI:-}" ] || [ "$(cargo-binstall -V)" = "{{binstall_version}}" ]; }; then
         exit 0
