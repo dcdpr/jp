@@ -5,6 +5,7 @@ extends = [
     "../knowledge/code-comments.toml",
     "../knowledge/testing.toml",
     "../knowledge/ubiquitous-language.toml",
+    "../knowledge/technical-writing.toml",
     "../knowledge/jp-config.toml",
     "../knowledge/rfd-priority.toml",
     "../skill/web.toml",
@@ -52,7 +53,9 @@ items = [
     correctness. Add new unit or integration tests for new functionality.\
     """,
     """\
-    **5. Verify**: Double-check that all requirements have been met and that the code is clean and \
-    well-documented.\
+    **5. Verify**: Double-check that all requirements have been met, that the code is clean and \
+    well-documented, and that newly written comments, identifiers, and user-facing strings (CLI \
+    help, error messages, prompts, UI copy) follow `code-comments.toml` and \
+    `technical-writing.toml`.\
     """,
 ]

@@ -1066,6 +1066,10 @@ stage-this *ARGS: _install-jp
 
 # Evaluate and refactor prose in an RFD, pull request, branch, or file.
 #
+# When a matching `prose:*` conversation already exists, prompts whether to
+# continue (for a second pass using the cached context), archive-and-start-fresh,
+# or quit.
+#
 # Examples:
 #   just prose                     # audit prose touched in the working tree or current branch
 #   just prose branch              # same as above
@@ -1073,7 +1077,8 @@ stage-this *ARGS: _install-jp
 #   just prose pr 1234             # audit prose in PR #1234, including title and description
 #   just prose docs/wiki/foo.md    # evaluate and refactor prose in a specific file or directory
 #
-# Extra flags or notes are forwarded to `jp query` (e.g. `just prose rfd 150 -m opus`).
+# Extra flags or notes are forwarded to `jp query` and override defaults
+# (e.g. `just prose pr 1234 -r xhigh`, `just prose branch -- check foo.rs extra carefully`).
 [group('jp')]
 [positional-arguments]
 prose *ARGS: _install-jp _install-tools
@@ -1081,19 +1086,29 @@ prose *ARGS: _install-jp _install-tools
     set -eu
 
     target="${1:-branch}"
+    attach_target=""
+    checkout_note=""
+    effort="medium"
+
     case "$target" in
         rfd)
             if [ $# -lt 2 ]; then
                 echo "Usage: just prose rfd <ID> [jp query args...]" >&2
                 exit 1
             fi
-            id="$2"
+            just _install-rfd
+            info=$(jp -F json rfd show "$2") || exit 1
             shift 2
-            title="prose:rfd-$id"
-            msg="Evaluate and refactor RFD $id. Tighten both sentence-level prose and document \
+            id=$(echo "$info" | jq -r '.num')
+            attach_target=$(echo "$info" | jq -r '.file')
+            title="prose:rfd:$id"
+            effort="medium"
+            new_msg="Evaluate and refactor RFD $id. Tighten both sentence-level prose and document \
             structure: cut cross-section repetition, convert standalone bolded topic-sentence \
             paragraphs or multi-sentence bullet walls to subheadings, and trim implementation-spec \
             trivia while preserving every technical decision and contract."
+            continue_msg="Make another pass over RFD $id. Check the current file on disk for \
+            anything missed in the previous pass, and leave already-clean prose untouched."
             ;;
         pr)
             if [ $# -lt 2 ]; then
@@ -1107,40 +1122,101 @@ prose *ARGS: _install-jp _install-tools
                     exit 1 ;;
             esac
             shift 2
-            title="prose:pr-$num"
-            msg="Evaluate and fix all prose added or updated in pull request #$num (product \
+            title="prose:pr:$num"
+            attach_target="gh:pull/$num/diff"
+            effort="high"
+            new_msg="Evaluate and fix all prose added or updated in pull request #$num (product \
             prose, identifiers, comments, docs, and the PR title and description) without \
             changing program logic."
+            continue_msg="Make another pass over the prose touched in pull request #$num. The \
+            attached diff is from the first turn, and its header names the head commit it was \
+            taken at. List commits added since then with git_log when the working tree is at the \
+            PR head, or with github_pr_commits otherwise. Read the current contents of every \
+            changed file instead of relying on the attached diff or git_diff, verify the PR title \
+            and description, and leave already-clean prose untouched."
             ;;
-        branch)
-            if [ $# -ge 1 ]; then
+        branch|-*)
+            if [ "$target" = "branch" ] && [ $# -ge 1 ]; then
                 shift
             fi
             branch=$(git rev-parse --abbrev-ref HEAD)
-            title="prose:$branch"
-            msg="Evaluate and fix all prose added or updated in the working tree or current \
+            title="prose:branch:$branch"
+            changed_count=$( { git diff --name-only main...HEAD 2>/dev/null; git status --porcelain 2>/dev/null | awk '{print $NF}'; } | sort -u | wc -l | tr -d ' ' )
+            if [ "${changed_count:-0}" -gt 3 ]; then
+                effort="high"
+            else
+                effort="medium"
+            fi
+            new_msg="Evaluate and fix all prose added or updated in the working tree or current \
             branch relative to main (product prose, identifiers, comments, and docs) without \
             changing program logic."
-            ;;
-        -*)
-            branch=$(git rev-parse --abbrev-ref HEAD)
-            title="prose:$branch"
-            msg="Evaluate and fix all prose added or updated in the working tree or current \
-            branch relative to main (product prose, identifiers, comments, and docs) without \
-            changing program logic."
+            continue_msg="Make another pass over the prose touched in the working tree or current \
+            branch relative to main. Check every changed file to make sure nothing was missed, \
+            and leave already-clean prose untouched."
             ;;
         *)
             path="$1"
             shift
-            title="prose:$path"
-            msg="Evaluate and refactor the prose in $path. Tighten both sentence-level prose and \
-            document structure while preserving technical accuracy and all decisions."
+            title="prose:path:$path"
+            if [ -f "$path" ]; then
+                attach_target="$path"
+                effort="medium"
+            elif [ -d "$path" ]; then
+                effort="high"
+            fi
+            new_msg="Evaluate and refactor the prose in $path. Tighten both sentence-level prose \
+            and document structure while preserving technical accuracy and all decisions."
+            continue_msg="Make another pass over the prose in $path. Check the current files on \
+            disk for anything missed in the previous pass, and leave already-clean prose untouched."
             ;;
     esac
 
-    args=$(just _shape-args "$msg" "$@")
+    existing=""
+    out=$(just _resolve-conversation "$title")
+    case "$out" in
+        "CONTINUE "*) existing="${out#CONTINUE }" ;;
+        "ARCHIVE "*)  jp conversation archive --no-confirm "${out#ARCHIVE }" ;;
+        NEW)          ;;
+        QUIT)         exit 0 ;;
+        *)            echo "Unexpected from _resolve-conversation: $out" >&2; exit 1 ;;
+    esac
 
-    jp query --new --title "$title" --cfg=personas/prose $args
+    if [ "$target" = "pr" ]; then
+        state=$(just _pr-checkout-state "$num")
+        case "$state" in
+            "LOCAL "*) checkout_note="\n\nThe working tree is checked out at this PR's head \
+            (${state#LOCAL }) and clean. Prefer the local fs_* and git_* tools over github_* \
+            for reading full files." ;;
+            "DIRTY "*) checkout_note="\n\nThe working tree is checked out at this PR's head \
+            (${state#DIRTY }) with uncommitted local modifications. Call git_status to see \
+            which files differ locally." ;;
+            *) checkout_note="\n\nLocal HEAD does not match the remote PR head (it may be ahead \
+            with unpushed commits or checked out on another branch). Check git_status and git_log \
+            before editing local files, and use github_pr_commits if the remote PR moved ahead." ;;
+        esac
+    fi
+
+    if [ -n "$existing" ]; then
+        printf "Continuing prose pass '%s' (%s)\n\n" "$title" "$existing" >&2
+        args=$(just _shape-args "$continue_msg" "$@")
+        args="${args}${checkout_note}"
+        jp query --id "$existing" --cfg=personas/prose \
+            --cfg "assistant.model.parameters.reasoning.effort=$effort" \
+            $args
+    else
+        args=$(just _shape-args "$new_msg" "$@")
+        args="${args}${checkout_note}"
+        if [ -n "$attach_target" ]; then
+            jp query --new --title "$title" --cfg=personas/prose \
+                --cfg "assistant.model.parameters.reasoning.effort=$effort" \
+                --attach "$attach_target" \
+                $args
+        else
+            jp query --new --title "$title" --cfg=personas/prose \
+                --cfg "assistant.model.parameters.reasoning.effort=$effort" \
+                $args
+        fi
+    fi
 
 # Review a GitHub pull request, queueing inline comments to a draft review.
 #
@@ -1191,7 +1267,7 @@ pr-review NNN *ARGS: _install-jp _install-tools
     out=$(just _resolve-conversation "$title")
     case "$out" in
         "CONTINUE "*) existing="${out#CONTINUE }" ;;
-        "ARCHIVE "*)  jp conversation archive "${out#ARCHIVE }" || true ;;
+        "ARCHIVE "*)  jp conversation archive --no-confirm "${out#ARCHIVE }" ;;
         NEW)          ;;
         QUIT)         exit 0 ;;
         *)            echo "Unexpected from _resolve-conversation: $out" >&2; exit 1 ;;
@@ -1296,7 +1372,7 @@ pr-triage NNN *ARGS: _install-jp _install-tools
     out=$(just _resolve-conversation "$title")
     case "$out" in
         "CONTINUE "*) existing="${out#CONTINUE }" ;;
-        "ARCHIVE "*)  jp conversation archive "${out#ARCHIVE }" || true ;;
+        "ARCHIVE "*)  jp conversation archive --no-confirm "${out#ARCHIVE }" ;;
         NEW)          ;;
         QUIT)         exit 0 ;;
         *)            echo "Unexpected from _resolve-conversation: $out" >&2; exit 1 ;;
@@ -1608,7 +1684,7 @@ rfd-review NNN *ARGS: _install-jp _install-rfd
     out=$(just _resolve-conversation "$title")
     case "$out" in
         "CONTINUE "*) existing="${out#CONTINUE }" ;;
-        "ARCHIVE "*)  jp conversation archive "${out#ARCHIVE }" || true ;;
+        "ARCHIVE "*)  jp conversation archive --no-confirm "${out#ARCHIVE }" ;;
         NEW)          ;;
         QUIT)         exit 0 ;;
         *)            echo "Unexpected from _resolve-conversation: $out" >&2; exit 1 ;;
@@ -1734,7 +1810,7 @@ rfd-triage NNN *ARGS: _install-jp _install-rfd
         out=$(just _resolve-conversation "$title")
         case "$out" in
             "CONTINUE "*) target="--id ${out#CONTINUE }" ;;
-            "ARCHIVE "*)  jp conversation archive "${out#ARCHIVE }" || true
+            "ARCHIVE "*)  jp conversation archive --no-confirm "${out#ARCHIVE }"
                           target="--new --title $title" ;;
             NEW)          target="--new --title $title" ;;
             QUIT)         exit 0 ;;
@@ -1814,7 +1890,7 @@ rfd-implement NNN *ARGS: _install-jp _install-rfd
     out=$(just _resolve-conversation "$title")
     case "$out" in
         "CONTINUE "*) existing="${out#CONTINUE }" ;;
-        "ARCHIVE "*)  jp conversation archive "${out#ARCHIVE }" || true ;;
+        "ARCHIVE "*)  jp conversation archive --no-confirm "${out#ARCHIVE }" ;;
         NEW)          ;;
         QUIT)         exit 0 ;;
         *)            echo "Unexpected from _resolve-conversation: $out" >&2; exit 1 ;;
@@ -3258,9 +3334,10 @@ _install-binstall:
 #   NEW             - no existing match, just start fresh
 #   QUIT            - caller should exit cleanly
 #
-# The actual archive is left to the caller because `jp conversation archive`
-# may itself prompt for confirmation (e.g. on the active conversation), and
-# its prompt has to be visible to the user, not captured by `$()`.
+# The caller archives the conversation with `jp conversation archive
+# --no-confirm`, because choosing [n]ew already confirmed it. A failed archive
+# stops the caller, so it never starts a second conversation with the same
+# title.
 [no-exit-message]
 [private]
 _resolve-conversation TITLE:
