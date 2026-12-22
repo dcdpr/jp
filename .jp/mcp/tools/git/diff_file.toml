@@ -1,7 +1,7 @@
 [conversation.tools.git_diff_file]
 enable = "explicit"
 run = "allow"
-style.inline_results = "full"
+style.inline_results = "off"
 style.parameters = "function_call"
 
 source = "local"
@@ -51,17 +51,20 @@ Show the full staged diff for multiple files:
 
 Search within a large unstaged diff:
 ```json
-{"status": "unstaged", "paths": ["crates/jp_config/src/lib.rs"], "pattern": "fn parse", "context": 5}
+{"status": "unstaged", "paths": ["crates/jp_config/src/lib.rs"], "pattern": "fn parse", "context": \
+5}
 ```
 
 Page through a large diff (lines 500-999):
 ```json
-{"status": "unstaged", "paths": ["crates/jp_llm/src/stream.rs"], "start_line": 500, "end_line": 999}
+{"status": "unstaged", "paths": ["crates/jp_llm/src/stream.rs"], "start_line": 500, "end_line": \
+999}
 ```
 
 Grep within a window of a large diff:
 ```json
-{"status": "staged", "paths": ["src/main.rs"], "start_line": 500, "end_line": 1500, "pattern": "TODO"}
+{"status": "staged", "paths": ["src/main.rs"], "start_line": 500, "end_line": 1500, "pattern": \
+"TODO"}
 ```
 """
 

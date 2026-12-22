@@ -1,7 +1,7 @@
 [conversation.tools.git_diff_commit]
 enable = "explicit"
 run = "allow"
-style.inline_results = "full"
+style.inline_results = "off"
 style.parameters = "function_call"
 
 source = "local"
@@ -53,17 +53,20 @@ Show the diff for multiple files:
 
 Search within a diff:
 ```json
-{"revision": "abc1234", "paths": ["crates/jp_config/src/lib.rs"], "pattern": "fn parse", "context": 5}
+{"revision": "abc1234", "paths": ["crates/jp_config/src/lib.rs"], "pattern": "fn parse", \
+"context": 5}
 ```
 
 Page through a large commit diff (lines 500-999):
 ```json
-{"revision": "abc1234", "paths": ["crates/jp_llm/src/stream.rs"], "start_line": 500, "end_line": 999}
+{"revision": "abc1234", "paths": ["crates/jp_llm/src/stream.rs"], "start_line": 500, "end_line": \
+999}
 ```
 
 Grep within a window of a large commit diff:
 ```json
-{"revision": "HEAD", "paths": ["src/main.rs"], "start_line": 500, "end_line": 1500, "pattern": "TODO"}
+{"revision": "HEAD", "paths": ["src/main.rs"], "start_line": 500, "end_line": 1500, "pattern": \
+"TODO"}
 ```
 """
 

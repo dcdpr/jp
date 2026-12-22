@@ -1,7 +1,7 @@
 [conversation.tools.git_blame]
 enable = "explicit"
 run = "allow"
-style.inline_results = "full"
+style.inline_results = "off"
 style.parameters = "function_call"
 
 source = "local"
