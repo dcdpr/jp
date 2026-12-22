@@ -14,29 +14,22 @@ use openai_responses::types::{self, Request};
 pub(super) fn prepare_subscription_request(request: &mut Request) {
     fold_system_into_instructions(request);
     strip_unsupported_parameters(request);
-    strip_explicit_cache_controls(request);
+    strip_cache_controls(request);
 }
 
-/// Strip explicit prompt-cache breakpoints and `mode: Explicit`.
+/// Strip `prompt_cache_options` and every `prompt_cache_breakpoint`.
 ///
-/// The subscription host rejects `prompt_cache_breakpoint` on content blocks
-/// with `400 prompt_cache_breakpoint is not supported on this model`, even on
-/// models that accept it via the platform API.
-/// `prompt_cache_options.mode` is dropped as well, so `cache = "off"` cannot
-/// disable caching on this route.
+/// The subscription host rejects both fields with `400 <field> is not supported
+/// on this model` (for example, `prompt_cache_options` on GPT-6.3 Astra), even
+/// on models that accept them via the platform API.
+/// Without them the host caches with its defaults, so `cache = "off"` cannot
+/// disable caching on this route and `cache = "long"` cannot extend the
+/// lifetime.
 ///
-/// `prompt_cache_options.ttl` and `prompt_cache_key` are preserved: the
-/// subscription host accepts `ttl` without `mode` and echoes `prompt_cache_key`
-/// on the response as its cache key.
-fn strip_explicit_cache_controls(request: &mut Request) {
-    request.prompt_cache_options = request
-        .prompt_cache_options
-        .take()
-        .and_then(|options| options.ttl)
-        .map(|ttl| types::PromptCacheOptions {
-            mode: None,
-            ttl: Some(ttl),
-        });
+/// `prompt_cache_key` is preserved because the host echoes it on the response
+/// as its cache key.
+fn strip_cache_controls(request: &mut Request) {
+    request.prompt_cache_options = None;
 
     let types::Input::List(items) = &mut request.input else {
         return;
