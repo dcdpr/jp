@@ -61,13 +61,13 @@ pub enum Moved {
 }
 
 impl Review {
-    /// Move range-anchored comment `number` to `to` on behalf of `(role,
-    /// author)`; for a proposed reply, the thread it replies in.
+    /// Move range-anchored comment `number` to `to` on behalf of `who`.
     ///
+    /// If `number` is a proposed reply, moves its parent thread and updates all
+    /// proposed replies in that thread to the new anchor.
     /// Resolved comments must be reopened first, and pending proposals must be
     /// endorsed first.
     /// Only the reviewer can move a draft.
-    /// The proposed replies in the moved comment's thread take its new anchor.
     pub fn move_comment(
         &mut self,
         number: u32,
@@ -94,7 +94,7 @@ impl Review {
         Ok(moved)
     }
 
-    /// Move comment `number`, which replies in no thread, to `to`.
+    /// Move top-level comment `number` to `to`.
     fn move_one(
         &mut self,
         number: u32,
@@ -150,10 +150,9 @@ impl Comment {
         Ok(())
     }
 
-    /// Mark the reviewer moves reported in one of the passes `unread` as not
-    /// yet reported: those passes ended without the assistant reading their
-    /// message.
-    pub(crate) fn untell(&mut self, unread: &[u32]) {
+    /// Clear the reported pass marker for reviewer moves assigned to any pass
+    /// in `unread`, because those passes ended before the assistant read them.
+    pub(crate) fn clear_moves_told(&mut self, unread: &[u32]) {
         for entry in &mut self.moves {
             if entry.told.is_some_and(|pass| unread.contains(&pass)) {
                 entry.told = None;

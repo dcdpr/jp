@@ -67,7 +67,7 @@ impl Action {
 /// one again.
 /// Draft and open range-anchored comments can also be moved (including endorsed
 /// proposals), unless they are suggestions; moving a proposed reply moves its
-/// thread ([`moves`]).
+/// thread ([`move_target`]).
 ///
 /// An answered proposal from a delegated review waits for the next pass as
 /// written: its body cannot be edited, though its anchor can still be moved.
@@ -88,25 +88,25 @@ pub fn actions(comment: &Comment) -> Vec<Action> {
     actions
 }
 
-/// Whether `comment` itself can move: a draft or open comment on a range, and
-/// no suggestion, whose replacement text is for the text it was written on.
+/// Return whether `comment` can be moved: a draft or open range-anchored
+/// comment that is not a suggestion.
 fn movable(comment: &Comment) -> bool {
     comment.anchor.range.is_some()
         && comment.suggestion.is_none()
         && matches!(comment.status, Status::Draft | Status::Open)
 }
 
-/// The number of the comment moving `comment` moves: the thread a proposed
-/// reply replies in, whose anchor it has; `comment` itself otherwise.
+/// Return the comment number that moving `comment` re-anchors: the parent
+/// thread for a proposed reply, or `comment` itself otherwise.
 #[must_use]
-pub fn moves(comment: &Comment) -> Option<u32> {
+pub fn move_target(comment: &Comment) -> Option<u32> {
     comment.reply_to.or_else(|| number(comment))
 }
 
-/// The proposed replies in `comments` whose thread can't move, which moving
-/// them would move: their cards offer no Move.
+/// Return the numbers of proposed replies in `comments` whose parent thread
+/// cannot be moved, so their cards omit the Move button.
 #[must_use]
-pub fn stuck(comments: &[Comment]) -> Vec<u32> {
+pub fn unmovable_replies(comments: &[Comment]) -> Vec<u32> {
     comments
         .iter()
         .filter(|comment| {

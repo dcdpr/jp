@@ -99,8 +99,8 @@ pub fn under_line(pane: &Element, source: &str, bytes: [usize; 2]) -> Option<Sea
     seat_of(pane, &element)
 }
 
-/// The element the last text of the bytes `bytes` of `source` is drawn in, in
-/// the file drawn in `pane`.
+/// Return the DOM element containing the end of `bytes` in `source` within
+/// `pane`.
 fn last_element(pane: &Element, source: &str, bytes: [usize; 2]) -> Option<Element> {
     let spans = highlight::spans(pane);
     let last = highlight::ranges(&spans, source, bytes).pop()?;
@@ -108,7 +108,7 @@ fn last_element(pane: &Element, source: &str, bytes: [usize; 2]) -> Option<Eleme
     highlight::element_of(&last.end_container().ok()?)
 }
 
-/// The seat under `element`, text of the file drawn in `pane`.
+/// Return the [`Seat`] beneath `element` within `pane`.
 fn seat_of(pane: &Element, element: &Element) -> Option<Seat> {
     let item = element
         .closest(ITEM)
@@ -154,9 +154,9 @@ fn before(node: &Node, other: &Node) -> bool {
     node.compare_document_position(other) & Node::DOCUMENT_POSITION_FOLLOWING != 0
 }
 
-/// The code block `element` is a line or a token of a line of, and the text
-/// node holding the line ending after it; `None` when `element` is no text of a
-/// code block, or ends its code block's last line without a line ending.
+/// Return the enclosing `<pre>` element and the text node containing the
+/// newline after `element`, or `None` if `element` is not inside a code block
+/// or has no trailing newline.
 fn line_ending(element: &Element) -> Option<(Element, Node)> {
     let code = element.closest(CODE).ok().flatten()?;
     let pre = code.parent_element()?;
@@ -319,8 +319,8 @@ fn code_of(pre: &Element) -> Option<Element> {
     pre.query_selector(":scope > code").ok().flatten()
 }
 
-/// Mark as the first part of a split code block each code block in `pane` that
-/// has a split part after it, past what sits between them, and no other.
+/// Update the [`SPLIT_TOP`] class on every `<pre>` in `pane` so only blocks
+/// followed by a [`SPLIT`] continuation carry it.
 fn mark_tops(pane: &Element) {
     let Ok(found) = pane.query_selector_all("pre") else {
         return;

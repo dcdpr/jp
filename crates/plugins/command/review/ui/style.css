@@ -493,8 +493,7 @@
   background-color: var(--jp-mark-proposed);
 }
 
-/* A proposal waiting for the reviewer's answer, underlined over whichever tint
-   its text has, where the browser draws decorations in highlights. */
+/* Dashed underline for pending proposals, layered over any background tint. */
 ::highlight(jp-unanswered) {
   text-decoration: underline dashed var(--jp-draft);
 }
@@ -515,8 +514,7 @@
   background-color: var(--jp-mark-approved);
 }
 
-/* The lines that took the place of a comment's text, which is not the text the
-   comment was written on: tinted apart. */
+/* Replacement lines for an outdated comment. */
 ::highlight(jp-replaced) {
   background-color: var(--jp-mark-replaced);
 }

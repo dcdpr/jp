@@ -378,8 +378,8 @@ impl Review {
         }
 
         let number = self.passes.list.last().map_or(1, |pass| pass.number + 1);
-        // A pass that ended without its turn running reported its moves to no
-        // one: this one reports them again.
+        // Passes that ended before running a turn never delivered their move
+        // notes; re-report them in this pass.
         let unread: Vec<u32> = self
             .passes
             .list
@@ -389,7 +389,7 @@ impl Review {
             .collect();
         for &sent in &comments {
             let comment = self.comment_mut(sent)?;
-            comment.untell(&unread);
+            comment.clear_moves_told(&unread);
             comment.send(number);
         }
         let mut comments: Vec<u32> = comments

@@ -1,7 +1,7 @@
 //! What sits in the file's text, right under a passage of it: the thread of the
 //! comment picked, and the composer while it writes about that passage.
-//! On a narrow screen, the thread of the comment picked shows in a sheet over
-//! the bottom of the screen instead ([`sheet`]).
+//! On narrow screens, the selected comment's thread opens in a bottom sheet
+//! instead ([`sheet`]).
 //!
 //! [`layout::inline`] decides what sits there, [`host`] draws it in one element
 //! outside the file's text, and [`seat()`] moves that element under the
@@ -52,16 +52,17 @@ pub(super) fn inline(page: Page) -> Memo<Option<Inline>> {
             })
         });
 
-        // The width is no signal: read after every signal, so a change to any
-        // of them reads it again once the window crossed the breakpoint.
+        // Viewport width is not a reactive signal; check it after reading
+        // reactive signals so breakpoint changes take effect on the next signal
+        // update.
         inline.filter(|_| dom::wide() && !changes)
     })
 }
 
-/// Return whether selecting comment `number` shows its thread: inline in the
-/// file pane on a wide screen, rather than keeping an open composer in place,
-/// and in its sheet ([`sheet`]) on a narrow one, which shows while nothing else
-/// holds the bottom of the screen.
+/// Return whether selecting comment `number` will display its thread: inline in
+/// the file pane on wide screens (when no composer holds that slot), or in the
+/// bottom sheet ([`sheet`]) on narrow screens when no other bottom-anchored UI
+/// is open.
 pub(super) fn would_show(page: Page, number: u32) -> bool {
     let compose = page.compose();
     let sheet_taken = page.panel.get_untracked()
@@ -139,8 +140,9 @@ pub(super) fn sheet(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
         let moving = compose.moving.with(Option::is_some);
         let pending = compose.pending.with(Option::is_some);
 
-        // The width is no signal: read after every signal, so a change to any
-        // of them reads it again once the window crossed the breakpoint.
+        // Viewport width is not a reactive signal; check it after reading
+        // reactive signals so breakpoint changes take effect on the next signal
+        // update.
         if dom::wide() || panel || composing || moving || pending {
             return None;
         }
@@ -263,9 +265,8 @@ pub(super) fn place(page: Page, under: Option<[usize; 2]>) {
     ) else {
         return;
     };
-    // Place the thread above the read-progress line when both share a seat;
-    // in a code block, right under the line it is about, the rest of the block
-    // under it.
+    // Seat beneath the passage (above any read-progress line); inside a
+    // code block, split directly beneath the target line.
     let under = under.map(|bytes| (bytes, Order::First));
     drop(seat_under(
         page,

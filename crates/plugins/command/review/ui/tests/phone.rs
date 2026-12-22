@@ -1,17 +1,14 @@
-//! The review page at a phone's size, mounted with the server's answers made up
-//! here, and driven as a reader on a phone drives it.
+//! Browser tests for the review UI at a phone viewport width, using mocked
+//! server responses.
 //!
-//! The browser tests' runner, `.config/webdriver/run`, runs a file named
-//! `phone*.rs` in Chrome emulating a phone (`.config/webdriver/phone.json`):
-//! the page asks the window's width, as the UI does to tell a phone from a
-//! wider screen, and gets a phone's.
-//! Without Chrome, the runner skips it.
+//! `.config/webdriver/run` runs test binaries named `phone*.rs` in Chrome
+//! mobile emulation (`.config/webdriver/phone.json`) so `window.innerWidth`
+//! reports a phone width; without Chrome, the runner skips these tests.
 //!
-//! The test page loads none of the UI's stylesheet, so these tests check what
-//! the page draws and which of its parts show, not where the browser places
-//! them.
-//! Taps are synthetic clicks: what iOS itself does with a touch is out of reach
-//! here.
+//! The test page does not load the UI stylesheet, so these tests verify DOM
+//! state and visibility rather than visual layout.
+//! Taps are dispatched as synthetic click events and do not exercise iOS touch
+//! handling.
 
 #![cfg(target_arch = "wasm32")]
 
@@ -276,8 +273,8 @@ fn picked_sheet(container: &Element) -> Option<String> {
     Some(sheet.unchecked_into::<HtmlElement>().inner_text())
 }
 
-/// A tap on a comment's passage opens its thread at the bottom of the screen,
-/// and leaves the comments' sheet shut.
+/// Tapping a comment's passage opens its thread in a bottom sheet while leaving
+/// the comments sheet closed.
 #[wasm_bindgen_test]
 async fn a_tap_on_a_passage_opens_its_thread_at_the_bottom() {
     let (mounted, container) = open().await;
@@ -302,8 +299,8 @@ async fn a_tap_on_a_passage_opens_its_thread_at_the_bottom() {
     container.remove();
 }
 
-/// A tap on a link a comment is on opens the comment's thread, which offers to
-/// follow the link, rather than following it.
+/// Tapping a commented link opens the comment's thread with a link action
+/// instead of navigating immediately.
 #[wasm_bindgen_test]
 async fn a_tap_on_a_commented_link_opens_its_thread() {
     let (mounted, container) = open().await;
@@ -346,11 +343,9 @@ fn card_picked(container: &Element, number: u32) -> bool {
     current
 }
 
-/// The comments' sheet opens only from the top bar, and is a place of its own
-/// to look through the comments: a tap on a card picks it there, and the sheet
-/// stays open.
-/// Shutting the sheet puts the comment picked away with it, rather than opening
-/// its thread in the sheet's place.
+/// Opening the comments sheet from the top bar and tapping a card selects it in
+/// place; closing the sheet deselects the comment without opening the thread
+/// sheet.
 #[wasm_bindgen_test]
 async fn a_tap_on_a_card_picks_it_in_the_comments() {
     let (mounted, container) = open().await;
@@ -375,9 +370,9 @@ async fn a_tap_on_a_card_picks_it_in_the_comments() {
     container.remove();
 }
 
-/// The actions offered for a selection are docked at the bottom of the screen,
-/// clear of the menu a phone draws by the selection, rather than placed beside
-/// it.
+/// On narrow viewports, the selection toolbar docks at the bottom of the screen
+/// rather than floating beside the selection, keeping it clear of the OS
+/// selection callout.
 #[wasm_bindgen_test]
 async fn the_actions_for_a_selection_are_docked_at_the_bottom() {
     let (mounted, container) = open().await;

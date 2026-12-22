@@ -403,8 +403,8 @@ fn a_moved_comment_says_where_it_was() {
     );
 }
 
-/// A pass that failed before its turn ran told the assistant nothing: the pass
-/// that sends the comment again says where it was.
+/// A pass that failed before its turn ran never delivered its move notes, so
+/// the next pass that sends the comment reports the move again.
 #[test]
 fn a_move_a_failed_pass_reported_is_reported_again() {
     let mut review = first_pass();
@@ -455,9 +455,8 @@ fn a_move_a_failed_pass_reported_is_reported_again() {
     );
 }
 
-/// A comment the reviewer moved while pass 1 ran, before the assistant answered
-/// it: pass 1's message predates the move, so the next pass that sends the
-/// comment says where it was.
+/// When the reviewer moves a comment while pass 1 is already running, pass 1's
+/// prompt did not include the move, so the next pass reports it.
 #[test]
 fn a_comment_moved_during_a_pass_says_where_it_was_in_the_next() {
     let mut review = first_pass();

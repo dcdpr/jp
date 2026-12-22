@@ -174,10 +174,10 @@ fn a_proposed_reply_moves_with_its_thread() {
         reply_in(4, 2),
     ];
 
-    assert_eq!(moves(&comments[2]), Some(1), "the thread moves");
-    assert_eq!(moves(&comments[0]), Some(1));
+    assert_eq!(move_target(&comments[2]), Some(1), "the thread moves");
+    assert_eq!(move_target(&comments[0]), Some(1));
     assert_eq!(
-        stuck(&comments),
+        unmovable_replies(&comments),
         [4],
         "a reply in a suggestion's thread offers no Move"
     );

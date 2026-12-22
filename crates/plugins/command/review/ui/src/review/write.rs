@@ -73,16 +73,16 @@ pub(super) fn writable(page: Page) -> bool {
 pub(super) fn actor(
     page: Page,
 ) -> Option<Actor<impl Fn(Action, &Comment) + Clone + Send + Sync + 'static>> {
-    let stuck = page.review.with_untracked(|review| {
+    let unmovable_replies = page.review.with_untracked(|review| {
         review
             .as_ref()
-            .map_or_default(|review| actions::stuck(&review.comments))
+            .map_or_default(|review| actions::unmovable_replies(&review.comments))
     });
 
     writable(page).then_some(Actor {
         act: move |action: Action, comment: &Comment| act(page, action, comment),
         moving: page.compose().moving,
-        stuck,
+        unmovable_replies,
     })
 }
 
@@ -109,7 +109,7 @@ fn act(page: Page, action: Action, comment: &Comment) {
         }
         Action::Withdraw => withdraw(page, &id, number, Drafted::Comment),
         Action::WithdrawReply => withdraw(page, &id, number, Drafted::Reply),
-        Action::Move => start_move(page, actions::moves(comment).unwrap_or(number)),
+        Action::Move => start_move(page, actions::move_target(comment).unwrap_or(number)),
         Action::MoveOntoChange => move_onto_change(page, &id, comment),
         Action::Resolve => write(page, Call::post_empty(client::resolve_url(&id, number))),
         Action::Reopen => write(
@@ -129,8 +129,8 @@ fn act(page: Page, action: Action, comment: &Comment) {
 /// Toggle move mode for comment `number` so the next text selection offers to
 /// move it there.
 ///
-/// Picking the comment leaves a changes view for the file, where no text can be
-/// selected ([`pick`]).
+/// Calls [`pick`] so a changes view switches back to the file view where text
+/// can be selected.
 fn start_move(page: Page, number: u32) {
     let moving = page.compose().moving;
     if moving.get_untracked() == Some(number) {
@@ -553,9 +553,10 @@ fn pick(page: Page, number: u32) {
 /// Handle a click in the file pane: select the clicked comment passage, follow
 /// a clicked link, or clear the selection.
 ///
-/// A plain click on a link inside a comment's passage selects the comment, so
-/// its thread, inline on a wide screen and in a sheet on a narrow one, can
-/// offer the link; when the thread can't show, the click follows the link.
+/// A plain click on a link inside a comment's passage selects the comment so
+/// its thread (inline on wide screens, or in a bottom sheet on narrow screens)
+/// can offer the link.
+/// If the thread cannot open, the click follows the link directly.
 /// A modified click follows the link directly.
 ///
 /// Clicking the already-selected passage cycles to the next overlapping
@@ -587,10 +588,9 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
     tap_passages(page, event, link.as_ref());
 }
 
-/// Take a plain click `event` in the file's text, on `link` when it fell on
-/// one, by the passages under it: pick the next comment on them, close the
-/// comment picked after the last, or, on no passage, follow the link or offer
-/// taking back the approval there.
+/// Handle a plain click in the file pane against overlapping passages: cycle to
+/// the next comment, deselect after the last one, or (when no passage was hit)
+/// follow `link` or offer to remove an overlapping approval.
 fn tap_passages(page: Page, event: &MouseEvent, link: Option<&Element>) {
     let (Some(pane), Some(file)) = (page.pane.get_untracked(), page.shown.get_untracked()) else {
         return;
@@ -602,8 +602,8 @@ fn tap_passages(page: Page, event: &MouseEvent, link: Option<&Element>) {
     let hits = passages_at(page, &pane, &file, at);
     let next = layout::next(&hits, page.picked.get_untracked());
 
-    // A click on the passage of the last comment picked there closes it, and
-    // does nothing else: neither follows the link nor offers an approval.
+    // Clicking the passage after the last overlapping comment deselects it
+    // without following any link or toggling an approval.
     if next.is_none() && !hits.is_empty() {
         if link.is_some() {
             event.prevent_default();
@@ -629,8 +629,8 @@ fn tap_passages(page: Page, event: &MouseEvent, link: Option<&Element>) {
 
 /// Select comment `number` after a click on its passage.
 ///
-/// On a narrow screen its thread opens in a sheet over the lower part of the
-/// file, which the passage may be in: the file scrolls it into view.
+/// On narrow screens the thread opens in a bottom sheet that may cover the
+/// lower part of the file, so scroll the passage into view.
 fn pick_passage(page: Page, number: u32) {
     if offers_approval(page) {
         page.compose().pending.set(None);

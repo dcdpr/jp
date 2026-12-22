@@ -123,7 +123,7 @@ fn on_page(comment: &Comment, file: &str) -> bool {
 /// Return the byte range in `file` that `comment` targets in the displayed
 /// version, falling back to its [`replacement`] when the original text changed;
 /// returns `None` for comments on another file, without a range, whose text was
-/// deleted, or whose range the page draws no text for.
+/// deleted, or whose range produces no rendered text.
 #[must_use]
 pub fn passage<'a>(comment: &Comment, file: impl Into<Shown<'a>>) -> Option<[usize; 2]> {
     let file = file.into();
@@ -141,10 +141,12 @@ pub fn passage<'a>(comment: &Comment, file: impl Into<Shown<'a>>) -> Option<[usi
 }
 
 /// Return the byte range in `file` standing in place of an outdated `comment`'s
-/// text in the displayed version: the change anchor from the latest reply
-/// ([`reply_change`]) when the page draws text of it, else the diff successor
-/// lines; returns `None` if the comment is not outdated or its text was deleted
-/// with no replacement.
+/// text in the displayed version.
+///
+/// Prefers the change anchor from the latest reply ([`reply_change`]) when it
+/// overlaps rendered text, falling back to the diff successor lines.
+/// Returns `None` if the comment is not outdated or its text was deleted
+/// without replacement.
 #[must_use]
 pub fn replacement<'a>(comment: &Comment, file: impl Into<Shown<'a>>) -> Option<[usize; 2]> {
     let file = file.into();
@@ -292,10 +294,9 @@ pub fn passages<'a>(
 /// number, the comment to bring out: the one with the shortest passage, which
 /// is the inner one of two that nest, and the first of those as short.
 ///
-/// When `picked` is one of them, it is the comment after `picked` instead, from
-/// the shortest passage to the longest, so clicking the same text again brings
-/// out each comment on it in turn; `None` after the longest, which puts the
-/// comment picked away, and the next click starts from the shortest again.
+/// When `picked` is already in `hits`, returns the next comment in order from
+/// shortest to longest passage, returning `None` after the last one to deselect
+/// so the following click starts from the shortest again.
 #[must_use]
 pub fn next(hits: &[(u32, [usize; 2])], picked: Option<u32>) -> Option<u32> {
     let mut order = hits.to_vec();
@@ -583,9 +584,9 @@ pub fn scroll_for([top, bottom]: [f64; 2], [from, until]: [f64; 2]) -> f64 {
 /// on a range of it with a passage in the version shown, those resolved only
 /// when `resolved` says so.
 ///
-/// A passage that took the place of changed text is highlighted as
-/// [`REPLACED`], whatever its comment's status; a proposal waiting for an
-/// answer is underlined as [`UNANSWERED`] besides, whatever its tint.
+/// Replacement passages for outdated comments use [`REPLACED`] regardless of
+/// status.
+/// Pending proposals also receive [`UNANSWERED`] for their dashed underline.
 #[must_use]
 pub fn highlights<'a>(
     comments: &[Comment],
