@@ -15,21 +15,23 @@ optional = true
 
 # The server's tools, under a `safari_` prefix: their own names (`screenshot`,
 # `close_tab`) don't say what they act on. The server defines their parameters.
+# Render each call as a function call without inline results, since the return
+# payload is meant for the assistant rather than the terminal.
 [conversation.tools]
-safari_browser_console_messages = { enable = false, source = "mcp.safari.browser_console_messages" }
-safari_browser_dialogs = { enable = false, source = "mcp.safari.browser_dialogs" }
-safari_close_tab = { enable = false, source = "mcp.safari.close_tab" }
-safari_create_tab = { enable = false, source = "mcp.safari.create_tab" }
-safari_evaluate_javascript = { enable = false, source = "mcp.safari.evaluate_javascript" }
-safari_get_network_request = { enable = false, source = "mcp.safari.get_network_request" }
-safari_get_page_content = { enable = false, source = "mcp.safari.get_page_content" }
-safari_list_network_requests = { enable = false, source = "mcp.safari.list_network_requests" }
-safari_list_tabs = { enable = false, source = "mcp.safari.list_tabs" }
-safari_navigate_to_url = { enable = false, source = "mcp.safari.navigate_to_url" }
-safari_page_info = { enable = false, source = "mcp.safari.page_info" }
-safari_page_interactions = { enable = false, source = "mcp.safari.page_interactions" }
-safari_screenshot = { enable = false, source = "mcp.safari.screenshot" }
-safari_set_emulated_media = { enable = false, source = "mcp.safari.set_emulated_media" }
-safari_set_viewport_size = { enable = false, source = "mcp.safari.set_viewport_size" }
-safari_switch_tab = { enable = false, source = "mcp.safari.switch_tab" }
-safari_wait_for_navigation = { enable = false, source = "mcp.safari.wait_for_navigation" }
+safari_browser_console_messages = { enable = false, source = "mcp.safari.browser_console_messages", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_browser_dialogs = { enable = false, source = "mcp.safari.browser_dialogs", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_close_tab = { enable = false, source = "mcp.safari.close_tab", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_create_tab = { enable = false, source = "mcp.safari.create_tab", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_evaluate_javascript = { enable = false, source = "mcp.safari.evaluate_javascript", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_get_network_request = { enable = false, source = "mcp.safari.get_network_request", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_get_page_content = { enable = false, source = "mcp.safari.get_page_content", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_list_network_requests = { enable = false, source = "mcp.safari.list_network_requests", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_list_tabs = { enable = false, source = "mcp.safari.list_tabs", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_navigate_to_url = { enable = false, source = "mcp.safari.navigate_to_url", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_page_info = { enable = false, source = "mcp.safari.page_info", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_page_interactions = { enable = false, source = "mcp.safari.page_interactions", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_screenshot = { enable = false, source = "mcp.safari.screenshot", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_set_emulated_media = { enable = false, source = "mcp.safari.set_emulated_media", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_set_viewport_size = { enable = false, source = "mcp.safari.set_viewport_size", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_switch_tab = { enable = false, source = "mcp.safari.switch_tab", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }
+safari_wait_for_navigation = { enable = false, source = "mcp.safari.wait_for_navigation", style = { parameters = "function_call", inline_results = "off", results_file_link = "off" } }

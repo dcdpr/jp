@@ -8,6 +8,7 @@ mod debug_jp;
 mod fs;
 mod git;
 mod github;
+mod ios;
 mod markdown;
 mod plan;
 mod swift;
@@ -37,6 +38,7 @@ pub async fn run(ctx: Context, t: Tool) -> util::ToolResult {
         s if s.starts_with("code_") => code::run(ctx, t),
         s if s.starts_with("markdown_") => markdown::run(ctx, t),
         s if s.starts_with("unix_") => unix::run(ctx, t),
+        s if s.starts_with("ios_") => ios::run(ctx, t).await,
         "bash" => bash::run(ctx, t),
         "plan" => plan::run(ctx, t),
         _ => util::unknown_tool(t),
