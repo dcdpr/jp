@@ -211,11 +211,12 @@ pub struct TurnCoordinator {
     /// When set, emit each completed event as NDJSON.
     json_emitter: Option<JsonEmitter>,
 
-    /// Buffered structured-output events for the current response, emitted as
-    /// NDJSON once the response finishes so a provider-rejected response is
+    /// Structured-output and tool-call events of the current response, emitted
+    /// as NDJSON once the response finishes so a provider-rejected response is
     /// never emitted.
     ///
     /// These records are emitted after the response's other NDJSON records.
+    /// A tool call cannot run before its response finishes either.
     buffered_json: Vec<ConversationEvent>,
 
     /// Display name to stamp onto interrupt-reply [`ChatRequest`]s for
@@ -518,7 +519,16 @@ impl TurnCoordinator {
                 self.event_builder.clear();
                 self.buffered_json.clear();
                 self.view.discard_response();
-                stream.pop_while(|event| event.is_chat_response() || event.is_tool_call_request());
+                // A call's question is recorded while the response still
+                // streams, so it sits between the response's events.
+                // Questions from earlier rounds come before those rounds'
+                // results, where the discard stops.
+                stream.pop_while(|event| {
+                    event.is_chat_response()
+                        || event.is_tool_call_request()
+                        || event.is_inquiry_request()
+                        || event.is_inquiry_response()
+                });
             }
             _ => {
                 for event in self.event_builder.drain() {
@@ -867,14 +877,15 @@ impl TurnCoordinator {
 
     /// Push an event to the stream and emit as JSON if in JSON mode.
     ///
-    /// Structured responses are buffered until the response finishes; see
-    /// `buffered_json`.
+    /// Structured responses and tool calls are buffered until the response
+    /// finishes; see `buffered_json`.
     fn push_event(&mut self, stream: &mut ConversationStream, event: impl Into<ConversationEvent>) {
         let event = event.into();
         if self.json_emitter.is_some()
-            && event
-                .as_chat_response()
-                .is_some_and(ChatResponse::is_structured)
+            && (event.is_tool_call_request()
+                || event
+                    .as_chat_response()
+                    .is_some_and(ChatResponse::is_structured))
         {
             self.buffered_json.push(event.clone());
         } else {

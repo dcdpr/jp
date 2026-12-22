@@ -5,7 +5,10 @@ use jp_config::{
 };
 use jp_conversation::{
     EventKind,
-    event::{ChatResponse, ToolCallRequest},
+    event::{
+        ChatResponse, InquiryQuestion, InquiryRequest, InquiryResponse, InquirySource,
+        ToolCallRequest,
+    },
 };
 use jp_llm::{event::FinishReason, event_builder::InvalidArguments};
 use jp_printer::{OutputFormat, Printer};
@@ -750,6 +753,115 @@ fn schema_mismatch_discards_finished_tool_calls_and_resends() {
              request again.\n"
         )
     );
+}
+
+/// A call that finished streaming can ask its question before the response
+/// fails its schema.
+/// The discard reaches past that question, so neither the call nor its question
+/// survives into the resend, and nothing is left to execute.
+#[test]
+fn schema_mismatch_discards_a_question_asked_during_the_response() {
+    let mut stream = ConversationStream::new_test();
+    let (printer, _out, _err) = Printer::memory(OutputFormat::Text);
+    let mut coordinator = TurnCoordinator::new(
+        Arc::new(printer),
+        AppConfig::new_test().style,
+        None,
+        None,
+        None,
+    );
+
+    coordinator.start_turn(&mut stream, ChatRequest::from("edit both files"));
+    coordinator.handle_event(&mut stream, Event::tool_call_start(0, "call_1", "edit"));
+    coordinator.handle_event(&mut stream, Event::tool_call_args(0, "{\"path\": \"a\"}"));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    // The tool coordinator records the call's question while the response
+    // still streams.
+    stream
+        .current_turn_mut()
+        .add_inquiry_request(InquiryRequest::new(
+            "call_1.confirm",
+            InquirySource::tool("edit"),
+            InquiryQuestion::boolean("Overwrite a?".into()),
+        ))
+        .add_inquiry_response(InquiryResponse::boolean("call_1.confirm", true))
+        .build()
+        .unwrap();
+    coordinator.handle_event(&mut stream, Event::tool_call_start(1, "call_2", "edit"));
+    coordinator.handle_event(&mut stream, Event::tool_call_args(1, "{\"pa"));
+
+    let first =
+        coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
+
+    assert!(matches!(first.action, Action::Resend));
+    assert!(!stream.iter().any(ConversationEvent::is_tool_call_request));
+    assert!(!stream.iter().any(ConversationEvent::is_inquiry_request));
+    assert!(!stream.iter().any(ConversationEvent::is_inquiry_response));
+
+    // The same again on the last allowed attempt: the turn ends, and does not
+    // go on to execute the call.
+    coordinator.handle_event(&mut stream, Event::tool_call_start(0, "call_3", "edit"));
+    coordinator.handle_event(&mut stream, Event::tool_call_args(0, "{\"path\": \"a\"}"));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    stream
+        .current_turn_mut()
+        .add_inquiry_request(InquiryRequest::new(
+            "call_3.confirm",
+            InquirySource::tool("edit"),
+            InquiryQuestion::boolean("Overwrite a?".into()),
+        ))
+        .build()
+        .unwrap();
+    let second =
+        coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
+
+    assert!(matches!(second.action, Action::Done));
+    assert!(!stream.iter().any(ConversationEvent::is_tool_call_request));
+    assert!(!stream.iter().any(ConversationEvent::is_inquiry_request));
+}
+
+/// In JSON mode a tool call that finished before the response failed its schema
+/// is never emitted: a consumer pairing requests with results gets no request
+/// that nothing answers.
+#[test]
+fn schema_mismatch_emits_no_discarded_tool_call() {
+    let mut stream = ConversationStream::new_test();
+    let (printer, out, _err) = Printer::memory(OutputFormat::Json);
+    let printer = Arc::new(printer);
+    let mut coordinator = TurnCoordinator::new(
+        printer.clone(),
+        AppConfig::new_test().style,
+        None,
+        None,
+        None,
+    );
+
+    coordinator.start_turn(&mut stream, ChatRequest::from("read both files"));
+    coordinator.handle_event(&mut stream, Event::tool_call_start(0, "call_1", "read"));
+    coordinator.handle_event(&mut stream, Event::tool_call_args(0, "{\"path\": \"a\"}"));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    coordinator.handle_event(&mut stream, Event::tool_call_start(1, "call_2", "read"));
+    coordinator.handle_event(&mut stream, Event::tool_call_args(1, "{\"pa"));
+    coordinator.handle_event(&mut stream, Event::Finished(FinishReason::SchemaMismatch));
+    coordinator.handle_event(&mut stream, Event::message(0, "Both files are empty."));
+    coordinator.handle_event(&mut stream, Event::flush(0));
+    coordinator.handle_event(&mut stream, Event::Finished(FinishReason::Completed));
+    printer.flush();
+
+    // Records carry the wall-clock time they were emitted at.
+    let records = out
+        .lock()
+        .lines()
+        .map(|line| {
+            let mut record: Value = serde_json::from_str(line).unwrap();
+            record.as_object_mut().unwrap().remove("timestamp");
+            record
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(records, [
+        json!({"type": "chat_request", "content": "read both files"}),
+        json!({"type": "chat_response", "message": "Both files are empty."}),
+    ]);
 }
 
 /// A schema failure discards only the response it ended: earlier tool rounds in
