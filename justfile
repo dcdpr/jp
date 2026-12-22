@@ -2326,7 +2326,7 @@ plugin-registry-fetch:
     #!/usr/bin/env sh
     set -eu
     mkdir -p docs/public
-    curl -fL --retry 3 --retry-all-errors https://raw.githubusercontent.com/dcdpr/jp/plugin-registry/plugins.json \
+    curl -fL --retry 10 --retry-all-errors --retry-max-time 60 https://raw.githubusercontent.com/dcdpr/jp/plugin-registry/plugins.json \
         -o docs/public/plugins.json
 
 # Build plugins for the host and install to the local plugin directory.
@@ -2540,7 +2540,7 @@ _install-tailwindcss:
     esac
 
     mkdir -p "${target}/tools"
-    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "${bin}.download" \
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 10 --retry-all-errors --retry-max-time 60 -o "${bin}.download" \
         "https://github.com/tailwindlabs/tailwindcss/releases/download/v{{tailwindcss_version}}/${asset}"
     if ! echo "${sum}  ${bin}.download" | shasum -a 256 --check --status -; then
         rm -f "${bin}.download"
@@ -2975,17 +2975,21 @@ _browser-crates:
     just _retry cargo binstall {{quiet_flag}} --locked --disable-telemetry --no-confirm --only-signed {{CRATES}}
 
 # Run COMMAND, running it again after a failure, up to 3 attempts.
+#
+# COMMAND runs from its arguments as given, so an argument holding a space or a
+# shell metacharacter reaches the command unchanged.
+[positional-arguments]
 [script("bash")]
 _retry +COMMAND:
     set -euo pipefail
 
     attempt=1
-    until {{COMMAND}}; do
+    until "$@"; do
         if [ "$attempt" -ge 3 ]; then
-            echo "Giving up after $attempt attempts: {{COMMAND}}" >&2
+            echo "Giving up after $attempt attempts: $*" >&2
             exit 1
         fi
-        echo "Attempt $attempt failed; retrying in $((attempt * 2))s: {{COMMAND}}" >&2
+        echo "Attempt $attempt failed; retrying in $((attempt * 2))s: $*" >&2
         sleep $((attempt * 2))
         attempt=$((attempt + 1))
     done
@@ -3181,19 +3185,22 @@ _install-comfort *args:
 #
 # The installer is saved to a file before it runs. Piped straight into `sh`, a
 # failed download hands `sh` an empty script, which exits zero.
+#
+# Any other version than `binstall_version` is replaced, not only a missing one:
+# CI restores `~/.cargo/bin` from caches written before a version bump.
 [unix]
 _install-binstall:
     #!/usr/bin/env sh
     set -eu
 
-    if command -v cargo-binstall >/dev/null 2>&1; then
+    if [ "$(cargo-binstall -V 2>/dev/null || true)" = "{{binstall_version}}" ]; then
         exit 0
     fi
 
     installer=$(mktemp)
     trap 'rm -f "$installer"' EXIT
 
-    curl -L --proto '=https' --tlsv1.2 -sSf --retry 3 --retry-all-errors -o "$installer" \
+    curl -L --proto '=https' --tlsv1.2 -sSf --retry 10 --retry-all-errors --retry-max-time 60 -o "$installer" \
         https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh
 
     just _retry env BINSTALL_VERSION={{binstall_version}} sh "$installer"
@@ -3209,7 +3216,7 @@ _install-binstall:
 _install-binstall:
     set -euo pipefail
 
-    if command -v cargo-binstall >/dev/null 2>&1; then
+    if [ "$(cargo-binstall -V 2>/dev/null || true)" = "{{binstall_version}}" ]; then
         exit 0
     fi
 
@@ -3218,7 +3225,7 @@ _install-binstall:
     cd "$dir"
 
     asset="cargo-binstall-$(uname -m)-pc-windows-msvc.zip"
-    curl -L --proto '=https' --tlsv1.2 -sSf --retry 3 --retry-all-errors -o "$asset" \
+    curl -L --proto '=https' --tlsv1.2 -sSf --retry 10 --retry-all-errors --retry-max-time 60 -o "$asset" \
         "https://github.com/cargo-bins/cargo-binstall/releases/download/v{{binstall_version}}/$asset"
 
     # Git Bash's own `tar` is GNU tar, which cannot read a zip archive.

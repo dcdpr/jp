@@ -32,6 +32,8 @@ env:
   # its cache keys. rust-cache exports this same value, but the Windows job
   # skips rust-cache, so setting it here keeps the keys identical across jobs.
   CARGO_INCREMENTAL: "0"
+permissions:
+  contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
