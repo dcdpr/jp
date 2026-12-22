@@ -1,0 +1,32 @@
+[conversation.tools.ios_run]
+enable = false
+format = "allow"
+run = "ask"
+source = "local"
+command = "just serve-tools {{context}} {{tool}}"
+summary = "Run JavaScript in the active Safari page on the iOS Simulator and return its result. macOS only."
+
+description = """
+Runs the script as the body of an async function. You can use `await` and `return` \
+a value, which is serialized as JSON unless it is already a string. Batch related \
+reads into one script because each tool call has round-trip overhead.
+
+Use `ios_touch` to interact with the page. Synthetic clicks dispatched from \
+JavaScript bypass iOS touch hit-testing.
+"""
+
+examples = """
+```json
+{"script": "return { width: innerWidth, overflow: document.documentElement.scrollWidth > innerWidth };"}
+```
+"""
+
+[conversation.tools.ios_run.style]
+parameters = "function_call"
+inline_results = "off"
+results_file_link = "off"
+
+[conversation.tools.ios_run.parameters.script]
+type = "string"
+required = true
+summary = "JavaScript async function body to execute in the active page."
