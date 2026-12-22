@@ -154,12 +154,12 @@ async fn a_first_tap_calibrates_then_taps_the_line_box() {
     assert_eq!(
         load_record(dir.path()).unwrap().unwrap().calibration,
         Some(CALIBRATED),
-        "the offset is kept for the next touch"
+        "the calibration is persisted for the next touch"
     );
 }
 
 #[tokio::test]
-async fn a_kept_offset_is_reused_while_the_viewport_keeps_its_height() {
+async fn a_cached_calibration_is_reused_while_the_viewport_matches() {
     let dir = tempdir().unwrap();
     started_record(dir.path(), Some(CALIBRATED));
     let appium = MockAppium::new(vec![

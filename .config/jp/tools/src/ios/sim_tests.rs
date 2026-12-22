@@ -43,7 +43,7 @@ fn worktree() -> &'static Worktree {
     &WORKTREE
 }
 
-fn places(dir: &Utf8TempDir) -> SimPaths {
+fn sim_paths(dir: &Utf8TempDir) -> SimPaths {
     SimPaths {
         devices: dir.path().join("devices"),
         derived_data: dir.path().join("derived"),
@@ -65,9 +65,9 @@ fn never_spawn(_: &Utf8Path) -> Result<u32, String> {
     panic!("Appium is not started")
 }
 
-fn machine<'a, A>(
+fn make_sim<'a, A>(
     dir: &'a Utf8Path,
-    places: &'a SimPaths,
+    paths: &'a SimPaths,
     worktree: &'a Worktree,
     runner: &'a dyn ProcessRunner,
     appium: &'a A,
@@ -75,7 +75,7 @@ fn machine<'a, A>(
 ) -> Sim<'a, A> {
     Sim {
         session_dir: dir,
-        paths: places,
+        paths,
         worktree,
         runner,
         appium,
@@ -137,7 +137,7 @@ fn first_start() -> MockProcessRunner {
     )
 }
 
-fn headless_asked(appium: &MockAppium) -> Value {
+fn requested_headless(appium: &MockAppium) -> Value {
     let calls = appium.calls.borrow();
     let (_, _, body) = calls
         .iter()
@@ -162,7 +162,7 @@ const SPAWNED: fn(&Utf8Path) -> Result<u32, String> = |_| Ok(4242);
 #[tokio::test]
 async fn a_first_start_makes_the_worktrees_simulator_and_opens_everything() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     let worktree = worktree();
     let runner = first_start();
     let appium = fresh_appium();
@@ -171,23 +171,23 @@ async fn a_first_start_makes_the_worktrees_simulator_and_opens_everything() {
         spawned.set(spawned.get() + 1);
         Ok(4242)
     };
-    let sim = machine(dir.path(), &places, worktree, &runner, &appium, &spawn);
+    let sim = make_sim(dir.path(), &paths, worktree, &runner, &appium, &spawn);
 
     let outcome = start(&sim, "http://localhost:3001", None).await.unwrap();
 
     assert_eq!(spawned.get(), 1, "Appium is started once");
     assert_eq!(load_record(dir.path()).unwrap(), Some(record(Some("S1"))));
     assert_eq!(
-        fs::read_to_string(places.shared.join("appium.pid")).unwrap(),
+        fs::read_to_string(paths.shared.join("appium.pid")).unwrap(),
         "4242"
     );
     assert_eq!(
-        fs::read_to_string(places.shared.join("opened-app")).unwrap(),
+        fs::read_to_string(paths.shared.join("opened-app")).unwrap(),
         "com.apple.iphonesimulator",
         "the app was opened here"
     );
     let plist = fs::read_to_string(
-        places
+        paths
             .devices
             .join("MINE/data/var/db/com.apple.xpc.launchd/disabled.plist"),
     )
@@ -231,30 +231,30 @@ async fn a_first_start_makes_the_worktrees_simulator_and_opens_everything() {
 #[tokio::test]
 async fn a_headless_start_opens_no_window() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     let runner = opening_safari(booted_with_appium());
     let appium = fresh_appium();
     let sim = Sim {
         headless: true,
-        ..machine(dir.path(), &places, worktree(), &runner, &appium, &SPAWNED)
+        ..make_sim(dir.path(), &paths, worktree(), &runner, &appium, &SPAWNED)
     };
 
     start(&sim, "http://localhost:3001", None).await.unwrap();
 
-    assert!(!places.shared.join("opened-app").exists());
+    assert!(!paths.shared.join("opened-app").exists());
     assert!(
         !runner
             .calls()
             .iter()
             .any(|call| call.program == "open" || call.program == "osascript")
     );
-    assert_eq!(headless_asked(&appium), true);
+    assert_eq!(requested_headless(&appium), true);
 }
 
 #[tokio::test]
 async fn without_the_simulator_app_device_hub_shows_the_simulator() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     let runner = opening_safari(
         booted_with_appium()
             .expect("osascript")
@@ -272,21 +272,21 @@ async fn without_the_simulator_app_device_hub_shows_the_simulator() {
             .returns_success(""),
     );
     let appium = fresh_appium();
-    let sim = machine(dir.path(), &places, worktree(), &runner, &appium, &SPAWNED);
+    let sim = make_sim(dir.path(), &paths, worktree(), &runner, &appium, &SPAWNED);
 
     start(&sim, "http://localhost:3001", None).await.unwrap();
 
     assert_eq!(
-        fs::read_to_string(places.shared.join("opened-app")).unwrap(),
+        fs::read_to_string(paths.shared.join("opened-app")).unwrap(),
         "com.apple.dt.Devices"
     );
-    assert_eq!(headless_asked(&appium), false);
+    assert_eq!(requested_headless(&appium), false);
 }
 
 #[tokio::test]
 async fn with_no_app_to_show_it_the_simulator_runs_without_a_window() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     let runner = opening_safari(
         booted_with_appium()
             .expect("osascript")
@@ -299,7 +299,7 @@ async fn with_no_app_to_show_it_the_simulator_runs_without_a_window() {
             .returns_error("Unable to find application"),
     );
     let appium = fresh_appium();
-    let sim = machine(dir.path(), &places, worktree(), &runner, &appium, &SPAWNED);
+    let sim = make_sim(dir.path(), &paths, worktree(), &runner, &appium, &SPAWNED);
 
     let Outcome::Success { content } = start(&sim, "http://localhost:3001", None).await.unwrap()
     else {
@@ -312,14 +312,14 @@ async fn with_no_app_to_show_it_the_simulator_runs_without_a_window() {
         ),
         "{content}"
     );
-    assert!(!places.shared.join("opened-app").exists());
-    assert_eq!(headless_asked(&appium), true);
+    assert!(!paths.shared.join("opened-app").exists());
+    assert_eq!(requested_headless(&appium), true);
 }
 
 #[tokio::test]
 async fn a_start_on_another_simulator_shuts_down_the_one_before() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     save_record(dir.path(), &SessionRecord {
         udid: "PAD".to_owned(),
         name: "JP iPad Pro iOS 26.3 12345678".to_owned(),
@@ -357,7 +357,7 @@ async fn a_start_on_another_simulator_shuts_down_the_one_before() {
     ]);
     let sim = Sim {
         headless: true,
-        ..machine(dir.path(), &places, worktree(), &runner, &appium, &SPAWNED)
+        ..make_sim(dir.path(), &paths, worktree(), &runner, &appium, &SPAWNED)
     };
 
     let Outcome::Success { content } = start(&sim, "http://localhost:3001", Some("iPhone 17 Pro"))
@@ -380,7 +380,7 @@ async fn a_start_on_another_simulator_shuts_down_the_one_before() {
 #[tokio::test]
 async fn a_start_reuses_a_session_still_attached() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     save_record(dir.path(), &record(Some("S1"))).unwrap();
     let runner = MockProcessRunner::never_called();
     let appium = MockAppium::new(vec![reply(
@@ -388,9 +388,9 @@ async fn a_start_reuses_a_session_still_attached() {
         "/session/S1/url",
         Ok(json!(null)),
     )]);
-    let sim = machine(
+    let sim = make_sim(
         dir.path(),
-        &places,
+        &paths,
         worktree(),
         &runner,
         &appium,
@@ -415,7 +415,7 @@ async fn a_start_reuses_a_session_still_attached() {
 #[tokio::test]
 async fn a_stop_ends_only_the_session_by_default() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     save_record(dir.path(), &SessionRecord {
         calibration: Some(Calibration {
             offset_x: 0.0,
@@ -429,9 +429,9 @@ async fn a_stop_ends_only_the_session_by_default() {
     .unwrap();
     let runner = MockProcessRunner::never_called();
     let appium = MockAppium::new(vec![reply(Method::Delete, "/session/S1", Ok(json!(null)))]);
-    let sim = machine(
+    let sim = make_sim(
         dir.path(),
-        &places,
+        &paths,
         worktree(),
         &runner,
         &appium,
@@ -462,16 +462,16 @@ fn shutting_down(other: Option<&str>) -> MockProcessRunner {
 #[tokio::test]
 async fn a_shutdown_leaves_what_another_worktree_still_uses() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     save_record(dir.path(), &record(Some("S1"))).unwrap();
-    fs::create_dir_all(&places.shared).unwrap();
-    fs::write(places.shared.join("appium.pid"), "4242").unwrap();
-    fs::write(places.shared.join("opened-app"), "").unwrap();
+    fs::create_dir_all(&paths.shared).unwrap();
+    fs::write(paths.shared.join("appium.pid"), "4242").unwrap();
+    fs::write(paths.shared.join("opened-app"), "").unwrap();
     let runner = shutting_down(Some("JP iPhone 17 Pro 9abcdef0"));
     let appium = MockAppium::new(vec![reply(Method::Delete, "/session/S1", Ok(json!(null)))]);
-    let sim = machine(
+    let sim = make_sim(
         dir.path(),
-        &places,
+        &paths,
         worktree(),
         &runner,
         &appium,
@@ -486,19 +486,19 @@ async fn a_shutdown_leaves_what_another_worktree_still_uses() {
                   the Simulator app open because JP iPhone 17 Pro 9abcdef0 is still booted.\n"
             .to_owned()
     });
-    assert!(places.shared.join("appium.pid").exists());
-    assert!(places.shared.join("opened-app").exists());
+    assert!(paths.shared.join("appium.pid").exists());
+    assert!(paths.shared.join("opened-app").exists());
     assert_eq!(load_record(dir.path()).unwrap(), None, "the record is gone");
 }
 
 #[tokio::test]
 async fn the_last_shutdown_closes_what_the_tools_opened() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     save_record(dir.path(), &record(None)).unwrap();
-    fs::create_dir_all(&places.shared).unwrap();
-    fs::write(places.shared.join("appium.pid"), "4242").unwrap();
-    fs::write(places.shared.join("opened-app"), "").unwrap();
+    fs::create_dir_all(&paths.shared).unwrap();
+    fs::write(paths.shared.join("appium.pid"), "4242").unwrap();
+    fs::write(paths.shared.join("opened-app"), "").unwrap();
     let runner = shutting_down(None)
         .expect("ps")
         .args(&["-p", "4242", "-o", "command="])
@@ -513,9 +513,9 @@ async fn the_last_shutdown_closes_what_the_tools_opened() {
         ])
         .returns_success("");
     let appium = MockAppium::new(vec![]);
-    let sim = machine(
+    let sim = make_sim(
         dir.path(),
-        &places,
+        &paths,
         worktree(),
         &runner,
         &appium,
@@ -529,25 +529,25 @@ async fn the_last_shutdown_closes_what_the_tools_opened() {
                   4242).\nQuit the Simulator app.\n"
             .to_owned()
     });
-    assert!(!places.shared.join("appium.pid").exists());
-    assert!(!places.shared.join("opened-app").exists());
+    assert!(!paths.shared.join("appium.pid").exists());
+    assert!(!paths.shared.join("opened-app").exists());
 }
 
 #[tokio::test]
 async fn the_last_shutdown_quits_the_app_that_was_opened() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     save_record(dir.path(), &record(None)).unwrap();
-    fs::create_dir_all(&places.shared).unwrap();
-    fs::write(places.shared.join("opened-app"), "com.apple.dt.Devices").unwrap();
+    fs::create_dir_all(&paths.shared).unwrap();
+    fs::write(paths.shared.join("opened-app"), "com.apple.dt.Devices").unwrap();
     let runner = shutting_down(None)
         .expect("osascript")
         .args(&["-e", "tell application id \"com.apple.dt.Devices\" to quit"])
         .returns_success("");
     let appium = MockAppium::new(vec![]);
-    let sim = machine(
+    let sim = make_sim(
         dir.path(),
-        &places,
+        &paths,
         worktree(),
         &runner,
         &appium,
@@ -559,20 +559,20 @@ async fn the_last_shutdown_quits_the_app_that_was_opened() {
     };
 
     assert!(content.ends_with("Quit Device Hub.\n"), "{content}");
-    assert!(!places.shared.join("opened-app").exists());
+    assert!(!paths.shared.join("opened-app").exists());
 }
 
 #[tokio::test]
 async fn a_shutdown_leaves_what_the_tools_did_not_start() {
     let dir = tempdir().unwrap();
-    let places = places(&dir);
+    let paths = sim_paths(&dir);
     save_record(dir.path(), &record(None)).unwrap();
     let appium = MockAppium::new(vec![]);
 
     let runner = shutting_down(Some("iPhone 16"));
-    let sim = machine(
+    let sim = make_sim(
         dir.path(),
-        &places,
+        &paths,
         worktree(),
         &runner,
         &appium,
@@ -586,14 +586,14 @@ async fn a_shutdown_leaves_what_the_tools_did_not_start() {
     });
 
     save_record(dir.path(), &record(None)).unwrap();
-    fs::create_dir_all(&places.shared).unwrap();
-    fs::write(places.shared.join("appium.pid"), "4242").unwrap();
+    fs::create_dir_all(&paths.shared).unwrap();
+    fs::write(paths.shared.join("appium.pid"), "4242").unwrap();
     let runner = shutting_down(None)
         .expect("ps")
         .returns_success("/usr/bin/vim\n");
-    let sim = machine(
+    let sim = make_sim(
         dir.path(),
-        &places,
+        &paths,
         worktree(),
         &runner,
         &appium,

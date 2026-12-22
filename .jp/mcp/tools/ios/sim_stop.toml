@@ -9,7 +9,7 @@ summary = "End the active Appium session, leaving the simulator running; pass `s
 description = """
 By default, Appium, the simulator, and Safari remain running so the next \
 `ios_sim_start` attaches in seconds rather than 30 seconds. With `shutdown: true`, \
-this shuts down the worktree's simulator and stops Appium and the viewer app if \
+this shuts down the worktree simulator and stops Appium and the viewer app if \
 `ios_sim_start` started them and no other booted simulator still needs them.
 """
 

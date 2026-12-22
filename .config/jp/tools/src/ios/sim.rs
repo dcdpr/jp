@@ -1,14 +1,14 @@
 //! Lifecycle management for `ios_sim_start` and `ios_sim_stop`.
 //!
-//! `ios_sim_start` boots the worktree's simulator ([`device`]), ensures Appium
-//! is running, opens the viewer app unless running headless, opens Safari at
-//! the requested URL, and attaches an Appium session.
+//! `ios_sim_start` boots the worktree simulator ([`device`]), ensures Appium is
+//! running, opens the viewer app unless running headless, opens Safari at the
+//! requested URL, and attaches an Appium session.
 //! Booting the simulator before relying on Appium prevents a concurrent
 //! shutdown in another worktree from stopping Appium while this worktree needs
 //! it.
 //!
 //! `ios_sim_stop` ends the Appium session.
-//! With `shutdown = true`, it shuts down the worktree's simulator and stops
+//! With `shutdown = true`, it shuts down the worktree simulator and stops
 //! Appium and the viewer app if these tools started them and no other booted
 //! simulator needs them.
 //! Shared startup markers live in [`SimPaths::shared`].
@@ -107,7 +107,7 @@ pub(crate) enum WdaSource {
 ///   stalls on polling pages).
 /// - `autoAcceptAlerts` is disabled to skip alert checks around every command.
 /// - `newCommandTimeout` keeps the session alive across assistant turns.
-/// - `wdaLocalPort` and `mjpegServerPort` isolate this worktree's runner.
+/// - `wdaLocalPort` and `mjpegServerPort` isolate the worktree runner.
 /// - `usePreinstalledWDA` (and `prebuiltWDAPath`) skip the ~20s `xcodebuild`
 ///   launch path when a runner is already installed or built.
 pub(crate) fn build_capabilities(
@@ -223,14 +223,14 @@ pub(crate) async fn start<A: Appium>(
 ) -> ToolResult {
     let Sim {
         session_dir: dir,
-        paths: places,
+        paths,
         worktree,
         runner,
         appium,
         spawn_appium: spawn,
         headless,
     } = *sim;
-    let began = Instant::now();
+    let started_at = Instant::now();
     let previous = load_record(dir)?.unwrap_or_default();
 
     // Reuse an active session if the requested device matches.
@@ -259,7 +259,7 @@ pub(crate) async fn start<A: Appium>(
     notes.extend(shutdown_previous_device(runner, appium, &previous, &device).await);
 
     if !device.booted {
-        device::slim_device(runner, &places.devices, &device.udid)?;
+        device::slim_device(runner, &paths.devices, &device.udid)?;
     }
     // `bootstatus -b` boots the simulator if needed and waits until boot completes.
     run_checked(runner, "xcrun", &[
@@ -268,7 +268,7 @@ pub(crate) async fn start<A: Appium>(
         &device.udid,
         "-b",
     ])?;
-    let booted = began.elapsed();
+    let boot_duration = started_at.elapsed();
     // Persist before starting Appium so `ios_sim_stop` can shut down the
     // simulator if later steps fail.
     let mut record = SessionRecord {
@@ -280,17 +280,17 @@ pub(crate) async fn start<A: Appium>(
     };
     save_record(dir, &record)?;
 
-    fs::create_dir_all(&places.shared)
-        .map_err(|e| format!("Failed to create {}: {e}", places.shared))?;
-    ensure_appium(runner, dir, &places.shared, appium, spawn).await?;
+    fs::create_dir_all(&paths.shared)
+        .map_err(|e| format!("Failed to create {}: {e}", paths.shared))?;
+    ensure_appium(runner, dir, &paths.shared, appium, spawn).await?;
     let viewer = if headless {
         None
     } else {
-        open_viewer_with_note(runner, &places.shared, &device.udid, &mut notes)?
+        open_viewer_with_note(runner, &paths.shared, &device.udid, &mut notes)?
     };
     run_checked(runner, "xcrun", &["simctl", "openurl", &device.udid, url])?;
 
-    let wda = resolve_wda(runner, &device.udid, &places.derived_data);
+    let wda = resolve_wda(runner, &device.udid, &paths.derived_data);
     let capabilities = build_capabilities(
         &device,
         &wda,
@@ -315,8 +315,8 @@ pub(crate) async fn start<A: Appium>(
         "Safari on {} ({}) opened {url}. Booted in {:.1}s, ready in {:.1}s.\n",
         device.name,
         template.name,
-        booted.as_secs_f64(),
-        began.elapsed().as_secs_f64()
+        boot_duration.as_secs_f64(),
+        started_at.elapsed().as_secs_f64()
     );
     for note in notes {
         out.push_str(&note);
@@ -331,10 +331,10 @@ pub(crate) async fn start<A: Appium>(
 /// On a simulator's first Safari launch, Safari opens a blank tab that the
 /// session attaches to instead of the URL passed to `simctl openurl`.
 async fn navigate_to_url<A: Appium>(appium: &A, session: &str, url: &str) -> Result<(), String> {
-    let shown = appium
+    let current_url = appium
         .call(Method::Get, &format!("/session/{session}/url"), None)
         .await?;
-    if shown.as_str() == Some(url) {
+    if current_url.as_str() == Some(url) {
         return Ok(());
     }
 
@@ -496,19 +496,19 @@ fn open_viewer(
 ///
 /// Without `shutdown`, Appium, `WebDriverAgent`, the simulator, and Safari keep
 /// running so the next `ios_sim_start` attaches in seconds.
-/// With `shutdown`, shuts down the worktree's simulator and stops Appium and
-/// the viewer app if these tools started them and no other booted simulator
-/// needs them.
+/// With `shutdown`, shuts down the worktree simulator and stops Appium and the
+/// viewer app if these tools started them and no other booted simulator needs
+/// them.
 pub(crate) async fn stop<A: Appium>(sim: &Sim<'_, A>, shutdown: bool) -> ToolResult {
     let Sim {
         session_dir: dir,
-        paths: places,
+        paths,
         runner,
         appium,
         ..
     } = *sim;
     let Some(mut record) = load_record(dir)? else {
-        return error("No session record found; nothing to stop.");
+        return error("No simulator session is recorded; nothing to stop.");
     };
 
     if let Some(session) = record.session.take() {
@@ -537,8 +537,8 @@ pub(crate) async fn stop<A: Appium>(sim: &Sim<'_, A>, shutdown: bool) -> ToolRes
         .into_iter()
         .filter(|device| device.booted && device.udid != record.udid)
         .collect();
-    notes.push(stop_appium(runner, &places.shared, &booted_devices)?);
-    notes.push(quit_viewer_app(runner, &places.shared, &booted_devices)?);
+    notes.push(stop_appium(runner, &paths.shared, &booted_devices)?);
+    notes.push(quit_viewer_app(runner, &paths.shared, &booted_devices)?);
 
     let path = record_path(dir);
     fs::remove_file(&path).map_err(|e| format!("Failed to remove {path}: {e}"))?;

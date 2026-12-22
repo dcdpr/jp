@@ -64,8 +64,8 @@ items = [
     callout, the on-screen keyboard and visual viewport, and touch target \
     sizes (`pointer-coarse:`). The `ios-safari` skill drives Safari in the \
     iOS Simulator with native touch events and is not loaded by default. When \
-    a change depends on any of these, ask the user to load it \
-    (`-c skill/ios-safari`) rather than leaving it unchecked.\
+    a change depends on any of these, ask the user to load the skill \
+    (`-c skill/ios-safari`) rather than leaving the behavior unchecked.\
     """,
     """\
     **Report what you could not check.** Without the `ios-safari` skill, \

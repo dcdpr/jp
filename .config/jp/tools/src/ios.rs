@@ -1,8 +1,8 @@
 //! The `ios_*` tools for driving Safari in the iOS Simulator through Appium
-//! with real touch events.
+//! with native touch events.
 //!
 //! - `ios_sim_start` and `ios_sim_stop` (in [`sim`]) manage Appium, the
-//!   worktree's simulator ([`device`]), Safari, and the Appium session.
+//!   worktree simulator ([`device`]), Safari, and the Appium session.
 //! - `ios_run` and `ios_touch` (in [`page`]) run JavaScript in the page and
 //!   tap, long-press, or type into elements.
 //! - [`appium`] implements Appium's `WebDriver` HTTP API.
@@ -34,7 +34,7 @@ pub(crate) struct SessionRecord {
     pub udid: String,
     pub name: String,
 
-    /// Name of the Xcode simulator this worktree's simulator was created from.
+    /// Name of the Xcode simulator this worktree simulator was created from.
     #[serde(default)]
     pub template: String,
 
@@ -110,7 +110,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
     }
     let dir = ctx.root.join("tmp/ios-sim");
     let appium = appium::HttpClient::new();
-    let places = sim::SimPaths::for_user()?;
+    let paths = sim::SimPaths::for_user()?;
     let worktree = device::Worktree::from_root(&ctx.root);
     let headless = t
         .options
@@ -119,7 +119,7 @@ pub async fn run(ctx: Context, t: Tool) -> ToolResult {
         .unwrap_or(true);
     let sim = sim::Sim {
         session_dir: &dir,
-        paths: &places,
+        paths: &paths,
         worktree: &worktree,
         runner: &SystemProcessRunner,
         appium: &appium,

@@ -253,7 +253,7 @@ pub(crate) fn ensure_device(
         return Ok(device.clone());
     }
 
-    let made = run_checked(runner, "xcrun", &[
+    let udid = run_checked(runner, "xcrun", &[
         "simctl",
         "create",
         &name,
@@ -262,7 +262,7 @@ pub(crate) fn ensure_device(
     ])?;
 
     Ok(Device {
-        udid: made.trim().to_owned(),
+        udid: udid.trim().to_owned(),
         name,
         booted: false,
         type_id: template.type_id.clone(),

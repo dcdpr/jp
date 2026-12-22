@@ -7,18 +7,18 @@ command = "just serve-tools {{context}} {{tool}}"
 summary = "Open a URL in Safari on an iOS Simulator for use with `ios_run` and `ios_touch`. macOS only."
 
 description = """
+Boots the worktree simulator, starts Appium if it is not running, opens the URL \
+in Safari, and attaches an Appium session. If a session is already attached for \
+the same device, this navigates to the URL in that session. Requesting a different \
+device shuts down the previous simulator first.
+
 Each worktree gets its own simulator (`JP <model> iOS <version> <key>`), created \
 from the configured template device on first run so concurrent worktrees stay \
 isolated. The first start in a worktree takes about a minute; subsequent starts \
 take a few seconds while the simulator is running, or under 30 seconds after a \
 shutdown.
 
-Boots the worktree's simulator, starts Appium if it is not running, opens the URL \
-in Safari, and attaches an Appium session. If a session is already attached for \
-the same device, this navigates to the URL in that session. Requesting a different \
-device shuts down the previous simulator first.
-
-The simulator runs headless by default. Set the tool's `headless` option to \
+The simulator runs headless by default. Set the `headless` tool option to \
 `false` to show it in the Simulator app (or Device Hub on Xcode versions without \
 the Simulator app).
 """
@@ -29,9 +29,9 @@ examples = """
 ```
 """
 
-# `device`: Exact name of the Xcode simulator to clone for this worktree (for
-# example, "iPhone 18 Pro Max"). Overridden by the `device` parameter. Defaults
-# to the first iPhone on the newest available iOS runtime.
+# `device`: Exact name of the Xcode simulator to use as a template for this
+# worktree (for example, "iPhone 18 Pro Max"). Overridden by the `device`
+# parameter. Defaults to the first iPhone on the newest available iOS runtime.
 # options.device = "iPhone 18 Pro Max"
 #
 # `headless`: Run the simulator without a viewer window. Defaults to `true`;
@@ -51,4 +51,4 @@ summary = "URL to open in Safari. The simulator shares the Mac's network, so `lo
 
 [conversation.tools.ios_sim_start.parameters.device]
 type = "string"
-summary = "Exact name of the Xcode simulator to clone for this worktree. Defaults to the configured `device` option, or the first iPhone on the newest iOS runtime."
+summary = "Exact name of the Xcode simulator to use as a template for this worktree. Defaults to the configured `device` option, or the first iPhone on the newest iOS runtime."
