@@ -50,6 +50,13 @@ sets no background.
 Its colors follow the terminal's color scheme, including on output already
 printed.
 
+This decision leaves out:
+
+- **Color depth and `NO_COLOR`**: T-2473khk and T-2473p7v.
+- **Color expressions in config values**: T-1zqptrr.
+- **Whether display settings belong in a conversation's stored config**:
+  T-23xf53e.
+
 ## Decision
 
 ### The default follows the terminal
@@ -203,6 +210,16 @@ style.markdown.elements.code_block.theme=<name>`.
   stylesheet (alternative C).
   Here the stylesheet stays, every element remains individually configurable,
   and the theme is one layer within it.
+- **Chrome can be styled the same way later** (T-247hyq6).
+  Role headers, tool call headers, and notices already use palette entries with
+  bold or dim, so they follow the first rule.
+  Making them configurable reuses the layers, with elements under
+  `style.<section>.elements.*`, and a `style.theme` key above
+  `style.markdown.elements.theme` extends the chain of theme keys without
+  breaking a config file.
+- **The syntax characters of one element can be styled later** (T-247hyq7).
+  Spans share one `delimiter` element today, and a per-element `delimiter`
+  falling back to it is a set of new optional keys that a theme can also set.
 
 ## Alternatives
 
@@ -213,7 +230,7 @@ style.markdown.elements.code_block.theme=<name>`.
   shared with other frontends.
   The theme files JP loads already define colors for markdown, role names in
   config are a permanent contract, and no second frontend reads `style.*`.
-  Future Work explains how chrome can use theme colors without a role palette.
+  Chrome can take theme colors without one (see Consequences).
 - **A global `style.theme`.** Because a theme colors markdown only, moving it
   now is a breaking rename with no extra scope.
   `style.theme` can be added once a theme colors elements outside markdown, with
@@ -239,80 +256,11 @@ style.markdown.elements.code_block.theme=<name>`.
   different color.
   It can be added as an opt-in later.
 
-## Non-Goals
-
-- **Color depth and `NO_COLOR`**: T-2473khk and T-2473p7v.
-- **Color expressions in config values**: T-1zqptrr.
-- **Whether display settings belong in a conversation's stored config**:
-  T-23xf53e.
-
-## Implementation Plan
-
-### Phase 1: The default and the code theme
-
-Tracked in T-2473khm.
-
-- Add `code_block.theme` supporting both string and table values, and remove
-  `style.markdown.theme`, `theme_light`, and `theme_dark`.
-- Resolve an unset code theme to `ansi`, and resolve a table using the
-  terminal's reported colors.
-- Make inline code and quoted text ordinary elements with the defaults above.
-- Shade code blocks and inline code from the terminal's reported background.
-
-This phase can be merged on its own.
-
-### Phase 2: The markdown theme
-
-Tracked in T-2473p7w.
-
-- Add `elements.theme` and the `text` element.
-- Add the theme as the middle layer of the stylesheet.
-
-This phase depends on Phase 1.
-
-A theme picker in `jp init` is T-2473qkw.
-
-## Future Work
-
-Neither item is part of this decision, and neither requires changing it.
-
-### Styling the CLI's chrome
-
-T-247hyq6.
-Role headers, tool call headers, timers, notices, and prompts are styled in
-code, mostly with palette entries and bold or dim, so they already follow the
-first rule.
-Making them configurable reuses what markdown has:
-
-- **The style of an element.** `Style` and its color and intensity values depend
-  only on `jp_term`, and move there from `jp_md::style` when chrome becomes
-  their second user.
-- **The layers.** A chrome element resolves in the same order as a markdown
-  element: default, then theme, then user overrides under
-  `style.<section>.elements.*`.
-- **The theme keys.** An unset `code_block.theme` follows `elements.theme`.
-  A `style.theme` key above both extends that chain without breaking existing
-  config files.
-
-A theme file has no color for a tool name or a timer.
-`gruvbox-dark` and `ansi` both define colors for function names, strings,
-comments, and inserted and deleted lines, which chrome elements can reuse.
-
-### Styling the syntax characters of one element
-
-T-247hyq7.
-Every marker is an element with a style of its own ([RFD 084]).
-The syntax characters of spans (`**`, backticks, fences, the brackets of a link)
-share one `delimiter` element.
-Adding a per-element `delimiter` style that falls back to `delimiter` only
-requires new optional keys.
-A theme can then style markers and syntax characters in its layer, since some
-theme files color markdown punctuation separately from the text it marks.
-
 ## References
 
 - [RFD 084]: the stylesheet, presets, and display modes this decision amends.
 - T-1xfj8xb: the investigation this decision came out of.
+- T-249t3mx: the work this decision calls for.
 - [bat's 8-bit themes]: where the `ansi` theme comes from, and what it promises.
 
 [RFD 084]: 084-markdown-display-modes-and-element-styling.md

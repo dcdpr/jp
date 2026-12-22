@@ -251,8 +251,15 @@ template:
 All categories share the same numbering scheme, directory, lifecycle, and review
 process.
 They differ only in structure: a Design includes a design section and
-implementation plan, a Decision records concise context and consequences, and a
-Guide or Process document is free-form.
+implementation plan, a Decision records concise context, consequences, and the
+alternatives it set aside, and a Guide or Process document is free-form.
+
+A Decision has no implementation plan.
+The work it calls for is filed as tickets labelled `relevant-rfd=NNN`, under its
+tracking ticket once it is accepted, so the plan lives in one place and moves
+with the work.
+What the decision leaves out ends its Context section, and what it enables later
+is a consequence.
 
 To create a new draft:
 
@@ -355,6 +362,8 @@ When `just rfd-promote` advances an RFD from Discussion to Accepted, it offers
 to create a tracking ticket labelled `tracking-rfd=NNN`, using the RFD's
 Implementation Plan section as the ticket description so you can review it
 before creation.
+A Decision has no such section; file its tickets under the tracking ticket
+instead.
 
 Because accepting an RFD records an agreed direction rather than a commitment to
 start building immediately, creating the tracking ticket at promotion time is
