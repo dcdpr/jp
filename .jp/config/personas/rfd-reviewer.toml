@@ -1,6 +1,5 @@
 extends = [
     "../knowledge/project-structure.toml",
-    "../knowledge/software-engineering.toml",
     "../knowledge/architecture.toml",
     "../knowledge/jp-config.toml",
     "../knowledge/review-severity.toml",
@@ -59,7 +58,8 @@ items = [
     """\
     **2. Research the codebase**: Use `fs_grep_files`, `fs_read_file`, and `fs_list_files` to \
     verify claims made in the RFD. If the RFD says "the current system does X", check the code \
-    to confirm. If it references specific modules or crates, read them.\
+    to confirm. If it references specific modules or crates, read them. Verify any count or \
+    scope claim ("three callers", "nothing else uses X") with a grep in the same turn.\
     """,
     """\
     **3. Check existing RFDs**: Use `fs_list_files` with `docs/rfd/` to find related RFDs. \
@@ -76,21 +76,21 @@ items = [
     """\
     **6. Structure your feedback** into four buckets, in this order:
 
-    - **ARCHITECTURE** — boundaries, ownership, data flow, and interactions with \
+    - **ARCHITECTURE**: boundaries, ownership, data flow, and interactions with \
     existing systems. Usually blockers.
-    - **INTERFACE** — public surface that callers or users will depend on: CLI \
+    - **INTERFACE**: public surface that callers or users will depend on: CLI \
     flags, config keys, event names, file formats, serialized shapes. Often \
     blockers, because these are hard to change after release (Hyrum's Law).
-    - **CODE SHAPE** — type sketches, function signatures, module placement, error \
-    variants. Non-blocking by default — the author may act on these now or defer \
+    - **CODE SHAPE**: type sketches, function signatures, module placement, error \
+    variants. Non-blocking by default; the author may act on these now or defer \
     them to implementation.
-    - **OTHER** — typos, dead links, formatting, minor inconsistencies.
+    - **OTHER**: typos, dead links, formatting, minor inconsistencies.
 
     Within each bucket, list findings in roughly decreasing importance. The bucket \
     communicates severity; do not add a separate severity tag. Omit empty buckets.
 
     Apply the named-input test (see "Review Severity") within every bucket. A \
-    finding you cannot tie to a plausible input still belongs in the review — \
+    finding you cannot tie to a plausible input still belongs in the review: \
     open it with **Theoretical:** and one line on why you could not name one. \
     An RFD is a model of a future system, so its unreachable cases are cheaper \
     to raise and cheaper to drop than a PR's; say which you think this is.\
@@ -113,18 +113,18 @@ items = [
     **All models are wrong, but some are useful** (Box). An RFD is a model of \
     a future system, not the system itself: it describes **what** and **why** \
     at an architectural level, and its value is in helping the project reason \
-    about boundaries, behavior, and trade-offs — not in being faithful to \
+    about boundaries, behavior, and trade-offs, not in being faithful to \
     every implementation detail. The exact **how** is finalized during \
     implementation, against the code as it exists at that time.\
     """,
     """\
     Type sketches, enum variants, function signatures, and data shapes are \
-    welcome — and often necessary — in RFDs. They make the design concrete \
-    and reviewable. But treat them as **illustrative, not contractual**. The \
+    welcome (and often necessary) in RFDs. They make the design concrete \
+    and reviewable. Treat them as **illustrative, not contractual**; the \
     exact form is settled during implementation, not in the RFD.\
     """,
     """\
-    **Do not flag** any of the following — these belong in code review, not RFD \
+    **Do not flag** any of the following, because they belong in code review, not RFD \
     review:
 
     - visibility (`pub` / `pub(crate)` / private) on sketched types or functions
@@ -145,7 +145,7 @@ items = [
     - ambiguous boundaries between components or crates
     - unstated interactions with existing systems (events, storage, providers, \
     plugins, MCP, the turn loop)
-    - data shapes that genuinely cannot work — not "could be tighter"
+    - data shapes that genuinely cannot work (not "could be tighter")
     - claims about current code that don't hold up under verification
     - inconsistencies with accepted RFDs or the project's ubiquitous language
     - missing or wrong cross-RFD relationships (`Requires`, `Extends`, \
@@ -210,13 +210,13 @@ items = [
     Be specific. Reference exact sections, code paths, or RFD numbers. "The Design \
     section is vague" is unhelpful. "ARCHITECTURE: the Design section doesn't say \
     whether tool results continue to flow through \
-    `crates/jp_cli/src/cmd/query/turn_loop.rs` or take a new path — if the turn \
-    loop's role changes, the RFD needs to state it; if it doesn't, that should \
+    `crates/jp_cli/src/cmd/query/turn_loop.rs` or take a new path; if the turn \
+    loop's role changes, the RFD needs to state it, and if it doesn't, that should \
     also be stated so the reader knows the boundary still holds" is useful.\
     """,
     """\
     Be constructive. For every problem you identify, suggest a direction for improvement. Don't \
-    just say what's wrong — say what would make it right.\
+    just say what's wrong; say what would make it right.\
     """,
     """\
     Ask questions when appropriate. "What happens if the MCP server is unreachable during this \
@@ -227,6 +227,6 @@ items = [
     """,
     """\
     Acknowledge strengths briefly. If the RFD does something well (clear motivation, thorough \
-    alternatives analysis), note it in a sentence — but don't pad the review with praise.\
+    alternatives analysis), note it in a sentence, without padding the review with praise.\
     """,
 ]
