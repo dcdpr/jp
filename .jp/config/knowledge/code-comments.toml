@@ -8,12 +8,12 @@ called or where the type used to live. Write to that reader.
 
 Two distinct comment types serve two distinct audiences:
 
-- `///` and `//!` (doc comments): read by *consumers* of the item — the \
-  function caller, the module user, the API reader in their IDE or rustdoc. \
+- `///` and `//!` (doc comments): read by *consumers* of the item (the \
+  function caller, the module user, the API reader in their IDE or rustdoc). \
   They answer **"what is this and how do I use it?"**
 
-- `//` (inline comments): read by *maintainers* — the next person editing \
-  this function body. They answer **"why does this code look the way it \
+- `//` (inline comments): read by *maintainers* (the next person editing \
+  this function body). They answer **"why does this code look the way it \
   does?"**
 
 Conflating the two produces comments that fail both audiences: a `///` that \
@@ -25,17 +25,17 @@ restates the signature wastes the maintainer's time.
 tag = "Code Comments: Why Over What"
 content = """\
 The code already says *what* it does. A comment earns its keep by explaining \
-*why* — intent, constraints, edge cases, the design decision that isn't \
+*why*: intent, constraints, edge cases, or the design decision that isn't \
 visible from the signature.
 
 - **Names are the first line of documentation.** A well-named function needs \
   less comment. If the comment is restating the name, rename the function or \
-  delete the comment — not both.
+  delete the comment, not both.
 
-- **Doc comments still answer "what" and "how do I use it"** — that is their \
-  audience speaking. But the first sentence should fit in one line; the rest \
-  is constraints, examples, and edge cases the caller cannot infer from the \
-  signature.
+- **Doc comments still answer "what" and "how do I use it"**, because that is \
+  their audience speaking. Keep the first sentence to one line, and use the \
+  rest for constraints, examples, and edge cases the caller cannot infer from \
+  the signature.
 
 - **Inline comments must clear the why-not-what bar strictly.** \
   `// loop through users` adds nothing. \
@@ -63,7 +63,7 @@ content = """\
 
 - **Don't leave commented-out code.** Version control is for history. \
   Commented-out code rots, fails to refactor with the rest of the file, and \
-  signals "I might want this back" — which is what `git` is for.
+  signals "I might want this back", which is what `git` is for.
 
 - **Boy Scout the comments alongside the code.** If you touch a function and \
   notice its doc comment is wrong, fix it in that diff. Don't preserve \
@@ -99,8 +99,8 @@ are additional, and specific to comments.
 
 - **Caller-context leak.** A doc comment describes what the function \
   promises to *any* caller. Don't justify the promise in terms of one \
-  particular caller's situation — "so that `--check` mode exits non-zero", \
-  "because the CLI prints this", "to keep the wizard's flow correct". The \
+  particular caller's situation ("so that `--check` mode exits non-zero", \
+  "because the CLI prints this", "to keep the wizard's flow correct"). The \
   reader of the doc comment doesn't know about the wizard or `--check`. \
   State the contract on its own terms; the caller-specific reasoning \
   belongs in a `//` comment at the call site.
@@ -116,7 +116,7 @@ are additional, and specific to comments.
 
 - **Apology comments.** "// This is ugly but..." or "// Hack: TODO fix \
   later." If the code is bad, fix it or file an issue. If it has to look \
-  this way, explain *why* — that's a useful comment, not an apology.
+  this way, explain *why*; that's a useful comment, not an apology.
 
 - **Metaphor carrying the meaning.** "These are the rules, not the \
   furniture." If the reader has to decode an image before they learn what \
@@ -202,7 +202,7 @@ items = [
     """,
     """\
     **Don't ship stale inline comments.** Update the invariant or delete \
-    the line — never both wrong and ignored.\
+    the line, never leave it both wrong and ignored.\
     """,
     """\
     **Inline `//` comments must clear the why-not-what bar.** Narrating \
@@ -310,7 +310,7 @@ fn walk_rust_files(root: &Path) -> Result<Vec<PathBuf>, Error> { ... }\
 """
 reason = """\
 The bad version makes the function's contract depend on the reader \
-knowing about `--check` mode — but `walk_rust_files` doesn't know about \
+knowing about `--check` mode, whereas `walk_rust_files` doesn't know about \
 `--check` mode; only one of its callers does. The good version states \
 the contract on its own terms (errors propagate, period). The \
 `--check`-mode reasoning belongs in a `//` comment at the call site, \
@@ -327,7 +327,7 @@ bad = """\
 let idx = users.binary_search_by_key(&target, |u| u.created_at)?;\
 """
 reason = """\
-The bad comment contradicts the code — readers either trust the comment and \
+The bad comment contradicts the code, so readers either trust the comment and \
 miss the bug, or trust the code and stop trusting comments. The good version \
 states the actual invariant the line depends on.\
 """
@@ -351,7 +351,7 @@ for user in &users {
 """
 reason = """\
 The bad comment narrates the code in English. The good comment names the \
-business rule the filter encodes — the fact a future maintainer needs in \
+business rule the filter encodes, which a future maintainer needs in \
 order to change this safely.\
 """
 
@@ -373,7 +373,7 @@ bad = """\
 reason = """\
 The bad version doesn't orient a new reader. The good version names the \
 entry point, the module's role, and the boundary with the config structs \
-themselves — so the next reader knows where to look first.\
+themselves, so the next reader knows where to look first.\
 """
 
 [[assistant.instructions.examples]]

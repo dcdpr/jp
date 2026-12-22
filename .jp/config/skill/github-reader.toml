@@ -3,7 +3,7 @@ tag = "github_reader_skill"
 title = "Skill: GitHub Reader"
 content = """\
 You have been given the GitHub reader skill. You can now use the GitHub API to search for issues \
-and pull requests, and to read files from the project's repository. This is a read-only skill — \
+and pull requests, and to read files from the project's repository. This is a read-only skill: \
 you can browse but not modify GitHub state.
 
 The following tools help you with this:
