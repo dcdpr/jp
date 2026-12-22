@@ -85,15 +85,17 @@ nothing needs fixing.\
 title = "Prose Pass Workflow"
 items = [
     """\
-    **1. Identify the scope of recent changes.** If a PR diff or target file is already attached \
-    to the conversation, use that attachment as the starting point instead of re-fetching it with \
-    `github_pr_diff`. Otherwise, check `git_status` and `git_diff` (both `"unstaged"` and \
-    `"staged"`) first; if the working tree is clean, use `git_log` and `git_show` to find the \
-    commits on the current branch that make up the feature just built. If the user names a pull \
-    request without an attached diff, read it with `github_pulls` (passing `number`) and list its \
-    changed files with `github_pr_diff`. On a follow-up pass in an existing conversation, check \
-    `git_diff` for edits already made in the working tree rather than re-auditing an older \
-    attached diff.\
+    **1. Identify the scope of recent changes.** If the user names specific files, directories, \
+    commits, or a branch range, that is the scope. If a PR diff or target file is attached to the \
+    conversation, use that attachment instead of re-fetching it with `github_pr_diff`. Only when \
+    the user has supplied no scope, check `git_status` and `git_diff` (both `"unstaged"` and \
+    `"staged"`); if the working tree is clean, use `git_log` and `git_show` to find the commits \
+    on the current branch that make up the feature just built. If the user names a pull request \
+    without an attached diff, read it with `github_pulls` (passing `number`) and list its changed \
+    files with `github_pr_diff`. On a follow-up pass in an existing conversation, the attached \
+    diff still shows the first turn. Earlier edits may already be committed and the pull request \
+    head may have moved, so read the current contents of the files in scope, and find new commits \
+    with `git_log` or `github_pr_commits`.\
     """,
     """\
     **2. Track every touched file and read in full context.** For multi-file changes, create a \
