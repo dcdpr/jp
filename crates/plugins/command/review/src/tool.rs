@@ -4,10 +4,10 @@
 //! "plugin.command.review.<name>"`).
 //! `review_start` starts a review bound to the conversation the call comes
 //! from.
-//! `review_reply`, `review_apply`, and `review_comment` are accepted only from
-//! the conversation bound to the review (or its currently running pass), and
-//! `review_propose` only from the conversation of the delegated review running
-//! on it.
+//! `review_reply`, `review_apply`, `review_comment`, and `review_move` are
+//! accepted only from the conversation bound to the review (or its currently
+//! running pass), and `review_propose` only from the conversation of the
+//! delegated review running on it.
 //! `review_apply` writes workspace files, each checked against the call's
 //! access policy.
 //! Each persists what it writes immediately under the review's lock, so partial
@@ -34,6 +34,7 @@ use crate::{
     comments,
     id::{CommentRef, ReviewId},
     model::{Content, NewComment, Reply, Review, Role, Status, Verdict},
+    moves::Moved,
     options::Options,
     pass::PassRef,
     paths, render, snapshot,
@@ -46,7 +47,7 @@ mod suggestions;
 
 /// The tools this plugin serves, by the name a `source` gives them.
 pub(crate) const TOOLS: &[&str] = &[
-    "apply", "comment", "diff", "propose", "reply", "show", "start",
+    "apply", "comment", "diff", "move", "propose", "reply", "show", "start",
 ];
 
 /// Answer one tool call.
@@ -115,6 +116,7 @@ fn answer(init: &InitMessage, call: &ToolCall, options: &Options) -> Result<Stri
         "propose" => writer.propose(arguments(&call.arguments)?),
         "show" => writer.show(&arguments(&call.arguments)?),
         "diff" => writer.diff(&arguments(&call.arguments)?),
+        "move" => writer.move_comment(arguments(&call.arguments)?),
         _ => writer.comment(arguments(&call.arguments)?),
     }
 }
@@ -339,6 +341,22 @@ struct DiffArguments {
     path: Option<String>,
 }
 
+/// Arguments for the `review_move` tool.
+#[derive(Debug, Deserialize)]
+struct MoveArguments {
+    comment: String,
+
+    /// Tracked file to move the comment to; defaults to the comment's current
+    /// file.
+    #[serde(default)]
+    path: Option<String>,
+
+    lines: String,
+
+    #[serde(default)]
+    quote: Option<String>,
+}
+
 /// What `review_comment` takes.
 #[derive(Debug, Deserialize)]
 struct CommentArguments {
@@ -462,6 +480,43 @@ impl Writer<'_> {
         Ok(Anchor {
             version,
             target: place.target(self.root, review, blobs, version)?,
+        })
+    }
+
+    /// Move a sent comment to updated text on behalf of the assistant,
+    /// recording the previous anchor in its thread.
+    ///
+    /// Line numbers refer to the current working tree, which is snapshotted as
+    /// a new version first if it differs from the latest version.
+    fn move_comment(&self, args: MoveArguments) -> Result<String, String> {
+        let comment: CommentRef = args.comment.parse()?;
+        let place = Place {
+            path: args.path,
+            lines: Some(whole_lines(&args.lines)?),
+            quote: args.quote,
+        };
+        let at = now();
+
+        let id = comment.review;
+        let (moved, anchor) = self.store.update(id, |review, blobs| {
+            admit(review, id, self.conversation)?;
+            let anchor = self.place_at(review, blobs, comment, place, at)?;
+            let moved = review
+                .move_comment(
+                    comment.number,
+                    anchor.clone(),
+                    (Role::Assistant, self.options.assistant.clone()),
+                    at,
+                )
+                .map_err(|refusal| refusal.message(id))?;
+
+            Ok::<_, String>((moved, anchor))
+        })?;
+
+        let on = render::written(&anchor);
+        Ok(match moved {
+            Moved::Unchanged => format!("{comment} is already on {on}."),
+            Moved::Draft | Moved::Sent => format!("Moved {comment} to {on}."),
         })
     }
 

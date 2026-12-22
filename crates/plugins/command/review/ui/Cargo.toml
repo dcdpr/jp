@@ -79,6 +79,8 @@ pretty_assertions = { workspace = true, features = ["std"] }
 # `wasm-bindgen-test-runner`; the host has nothing to run them in.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = { workspace = true, features = ["std"] }
+# The phone tests answer the page's requests themselves.
+web-sys = { workspace = true, features = ["MouseEventInit", "ResponseInit"] }
 
 [lints]
 workspace = true

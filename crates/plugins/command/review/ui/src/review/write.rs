@@ -23,15 +23,16 @@ use tachys::{
 use wasm_bindgen::JsCast;
 use web_sys::{Element, Event, KeyboardEvent, MouseEvent, Node, PointerEvent};
 
-use super::{Page, Reveal, thread};
+use super::{Page, Reveal, thread, with_shown_untracked};
 use crate::{
     actions::{self, Action},
     capture,
+    card::{self, Actor},
     client::{self, Call},
     compose::{Mark, PLAIN, Pending, SETTLE},
     composer::{Draft, Target},
     dom::{self, document_listener},
-    layout::{self, Site},
+    layout::{self, Outside, Site},
     link,
     popover::{Anchor, Point, Rect},
     route::{ReviewView, Route},
@@ -71,8 +72,18 @@ pub(super) fn writable(page: Page) -> bool {
 /// What a card does with its comment, while the review takes changes.
 pub(super) fn actor(
     page: Page,
-) -> Option<impl Fn(Action, &Comment) + Clone + Send + Sync + 'static> {
-    writable(page).then_some(move |action: Action, comment: &Comment| act(page, action, comment))
+) -> Option<Actor<impl Fn(Action, &Comment) + Clone + Send + Sync + 'static>> {
+    let unmovable_replies = page.review.with_untracked(|review| {
+        review
+            .as_ref()
+            .map_or_default(|review| actions::unmovable_replies(&review.comments))
+    });
+
+    writable(page).then_some(Actor {
+        act: move |action: Action, comment: &Comment| act(page, action, comment),
+        moving: page.compose().moving,
+        unmovable_replies,
+    })
 }
 
 /// Do `action` with `comment`: open the composer on it, or ask the server.
@@ -96,23 +107,10 @@ fn act(page: Page, action: Action, comment: &Comment) {
                 page.compose().open(draft);
             }
         }
-        Action::Withdraw | Action::WithdrawReply => {
-            let question = if action == Action::Withdraw {
-                format!("Withdraw draft #{number}?")
-            } else {
-                format!("Withdraw your draft reply to #{number}?")
-            };
-            if dom::confirm(&question) {
-                // Pass the expected draft kind so the server rejects the
-                // withdrawal if the comment changed state in the meantime.
-                let draft = if action == Action::Withdraw {
-                    Drafted::Comment
-                } else {
-                    Drafted::Reply
-                };
-                write(page, Call::delete(client::withdraw_url(&id, number, draft)));
-            }
-        }
+        Action::Withdraw => withdraw(page, &id, number, Drafted::Comment),
+        Action::WithdrawReply => withdraw(page, &id, number, Drafted::Reply),
+        Action::Move => start_move(page, actions::move_target(comment).unwrap_or(number)),
+        Action::MoveOntoChange => move_onto_change(page, &id, comment),
         Action::Resolve => write(page, Call::post_empty(client::resolve_url(&id, number))),
         Action::Reopen => write(
             page,
@@ -126,6 +124,57 @@ fn act(page: Page, action: Action, comment: &Comment) {
             }
         }
     }
+}
+
+/// Toggle move mode for comment `number` so the next text selection offers to
+/// move it there.
+///
+/// Calls [`pick`] so a changes view switches back to the file view where text
+/// can be selected.
+fn start_move(page: Page, number: u32) {
+    let moving = page.compose().moving;
+    if moving.get_untracked() == Some(number) {
+        return moving.set(None);
+    }
+
+    pick(page, number);
+    moving.set(Some(number));
+    // Close the comments sheet on narrow screens so the file is visible for
+    // text selection.
+    if !dom::wide() {
+        page.panel.set(false);
+    }
+}
+
+/// Move outdated `comment` in review `id` onto its replacement lines in the
+/// displayed version ([`layout::onto_change`]).
+fn move_onto_change(page: Page, id: &str, comment: &Comment) {
+    let version = page
+        .review
+        .with_untracked(|review| Some(review.as_ref()?.version));
+    let onto = version.and_then(|version| layout::onto_change(comment, version));
+    let (Some(number), Some(onto)) = (actions::number(comment), onto) else {
+        return;
+    };
+
+    page.compose().moving.set(None);
+    write(page, Call::post(client::move_url(id, number), &onto));
+}
+
+/// Withdraw the `draft` of comment `number` in review `id`, once the reader
+/// confirms it.
+fn withdraw(page: Page, id: &str, number: u32, draft: Drafted) {
+    let question = match draft {
+        Drafted::Comment => format!("Withdraw draft #{number}?"),
+        Drafted::Reply => format!("Withdraw your draft reply to #{number}?"),
+    };
+    if !dom::confirm(&question) {
+        return;
+    }
+
+    // The expected draft kind makes the server refuse the withdrawal if the
+    // comment changed state in the meantime.
+    write(page, Call::delete(client::withdraw_url(id, number, draft)));
 }
 
 /// Open the composer that endorses the proposals `numbers`, the ones the page
@@ -180,8 +229,12 @@ pub(super) fn mark(page: Page, mark: Mark) {
         Mark::ReadTo(target) => place(&target, block_end(page, &target))
             .map(|place| Call::put(client::read_url(&id), &place)),
         Mark::Unapprove(number) => Some(Call::delete(client::approval_url(&id, number))),
+        Mark::MoveTo(number, target) => {
+            place(&target, None).map(|place| Call::post(client::move_url(&id, number), &place))
+        }
     };
 
+    compose.moving.set(None);
     compose.pending.set(None);
     capture::clear();
     if let Some(call) = call {
@@ -280,13 +333,20 @@ fn send(page: Page) -> AnyView {
         let (wide, narrow) = text::proposals_waiting(proposals);
         return button()
             .attr("type", "button")
-            .class(widget::button_class(Tone::Primary))
+            .class(format!(
+                "{} min-w-0 shrink",
+                widget::button_class(Tone::Primary)
+            ))
             .attr("disabled", true)
             .attr(
                 "title",
                 "Endorse or dismiss all proposals before sending a pass.",
             )
-            .child(widget::wide_or_narrow(wide, narrow))
+            .child(
+                span()
+                    .class("min-w-0 truncate")
+                    .child(widget::wide_or_narrow(wide, narrow)),
+            )
             .into_any();
     }
 
@@ -477,7 +537,7 @@ fn record(page: Page) {
 /// Pick the comment numbered `number`, whose card was clicked: bring it out,
 /// and scroll the file to its passage, leaving a changes view for the file
 /// first.
-pub(super) fn pick(page: Page, number: u32) {
+fn pick(page: Page, number: u32) {
     page.reveal.set_value(Some(Reveal::Passage(number)));
     page.picked.set(Some(number));
 
@@ -493,12 +553,14 @@ pub(super) fn pick(page: Page, number: u32) {
 /// Handle a click in the file pane: select the clicked comment passage, follow
 /// a clicked link, or clear the selection.
 ///
-/// On a wide viewport, a plain click on a link inside a comment's passage
-/// selects the comment so its inline thread can offer the link.
-/// A modified click or a click on a narrow viewport follows the link directly.
+/// A plain click on a link inside a comment's passage selects the comment so
+/// its thread (inline on wide screens, or in a bottom sheet on narrow screens)
+/// can offer the link.
+/// If the thread cannot open, the click follows the link directly.
+/// A modified click follows the link directly.
 ///
-/// Clicking the already-selected passage cycles to the next overlapping comment
-/// ([`layout::next`]).
+/// Clicking the already-selected passage cycles to the next overlapping
+/// comment, and after the last one closes it ([`layout::next`]).
 pub(super) fn tap(page: Page, event: &MouseEvent) {
     let target = event
         .target()
@@ -513,9 +575,8 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
         return;
     }
     let link = within(LINK);
-    // Narrow viewports do not render inline threads, so follow the link directly.
     if let Some(link) = &link
-        && (!dom::wide() || !dom::plain(event) || capture::selecting())
+        && (!dom::plain(event) || capture::selecting())
     {
         return follow(page, event, link);
     }
@@ -523,6 +584,14 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
     if capture::selecting() {
         return;
     }
+
+    tap_passages(page, event, link.as_ref());
+}
+
+/// Handle a plain click in the file pane against overlapping passages: cycle to
+/// the next comment, deselect after the last one, or (when no passage was hit)
+/// follow `link` or offer to remove an overlapping approval.
+fn tap_passages(page: Page, event: &MouseEvent, link: Option<&Element>) {
     let (Some(pane), Some(file)) = (page.pane.get_untracked(), page.shown.get_untracked()) else {
         return;
     };
@@ -531,13 +600,21 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
         y: f64::from(event.client_y()),
     };
     let hits = passages_at(page, &pane, &file, at);
+    let next = layout::next(&hits, page.picked.get_untracked());
 
-    // Follow the link directly if selecting this comment would not open its
-    // inline thread (e.g. while replying to another comment).
-    let number = layout::next(&hits, page.picked.get_untracked())
-        .filter(|number| link.is_none() || thread::would_show(page, *number));
+    // Clicking the passage after the last overlapping comment deselects it
+    // without following any link or toggling an approval.
+    if next.is_none() && !hits.is_empty() {
+        if link.is_some() {
+            event.prevent_default();
+        }
+        return page.picked.set(None);
+    }
+    // Follow the link directly if selecting this comment would not show its
+    // thread (e.g. while replying to another comment).
+    let number = next.filter(|number| link.is_none() || thread::would_show(page, *number));
     let Some(number) = number else {
-        if let Some(link) = &link {
+        if let Some(link) = link {
             return follow(page, event, link);
         }
         page.picked.set(None);
@@ -550,18 +627,17 @@ pub(super) fn tap(page: Page, event: &MouseEvent) {
     pick_passage(page, number);
 }
 
-/// Select comment `number` after a click on its passage and open the comments
-/// panel.
+/// Select comment `number` after a click on its passage.
+///
+/// On narrow screens the thread opens in a bottom sheet that may cover the
+/// lower part of the file, so scroll the passage into view.
 fn pick_passage(page: Page, number: u32) {
     if offers_approval(page) {
         page.compose().pending.set(None);
     }
-    // On a narrow screen the comments open over the lower part of the file,
-    // which the passage may be in.
     if !dom::wide() {
         page.reveal.set_value(Some(Reveal::Passage(number)));
     }
-    page.panel.set(true);
     page.picked.set(Some(number));
 }
 
@@ -570,9 +646,11 @@ fn pick_passage(page: Page, number: u32) {
 fn passages_at(page: Page, pane: &Element, file: &str, at: Point) -> Vec<(u32, [usize; 2])> {
     let resolved = page.view.with_untracked(|view| view.resolved);
     let passages = page.review.with_untracked(|review| {
-        review
-            .as_ref()
-            .map_or_default(|review| layout::passages(&review.comments, file, resolved))
+        review.as_ref().map_or_default(|review| {
+            with_shown_untracked(page, file, |file| {
+                layout::passages(&review.comments, file, resolved)
+            })
+        })
     });
 
     page.file.with_untracked(|shown| {
@@ -754,6 +832,8 @@ pub(super) fn follow_keys(page: Page) {
         if compose.pending.with_untracked(Option::is_some) {
             compose.pending.set(None);
             capture::clear();
+        } else if compose.moving.with_untracked(Option::is_some) {
+            compose.moving.set(None);
         } else if page.picked.get_untracked().is_some() {
             page.picked.set(None);
         } else if !compose.dismiss() {
@@ -763,28 +843,38 @@ pub(super) fn follow_keys(page: Page) {
     on_cleanup(move || listening.remove());
 }
 
-/// Clear the selected comment when a click outside the file pane does not match
-/// [`KEEPS_PICK`] (for example, on the page margins or between comment cards).
+/// Handle a click outside the file pane (clicks inside the pane are handled by
+/// [`tap`]): select the clicked comment card or deselect the current comment
+/// according to [`layout::outside`].
 ///
-/// Clicks inside the file pane are handled by [`tap`].
-pub(super) fn drop_pick(page: Page) {
-    let listening = window_event_listener_untyped("click", move |event| {
-        // The signal owner may already be disposed when the click fires.
-        if page.picked.try_get_untracked().flatten().is_none() || in_pane(page, &event) {
-            return;
-        }
-        let kept = event
-            .target()
-            .and_then(|target| target.dyn_into::<Element>().ok())
-            .is_some_and(|target| target.closest(KEEPS_PICK).ok().flatten().is_some());
-        // Ignore the click event fired at the end of a text-selection drag.
-        if kept || capture::selecting() {
-            return;
-        }
+/// Attached to the `<main>` container rather than `window` because iOS Safari
+/// only synthesizes click events on elements with an ancestor click listener.
+/// Reads `composed_path()` before selection changes re-render and detach the
+/// clicked card element.
+pub(super) fn click(page: Page, event: &MouseEvent) {
+    if in_pane(page, event) {
+        return;
+    }
+    let path = event.composed_path();
+    let path = path
+        .iter()
+        .filter_map(|node| node.dyn_into::<Element>().ok())
+        .map(|element| {
+            let card = element
+                .matches("article")
+                .unwrap_or_default()
+                .then(|| card::number_of(&element.id()))
+                .flatten();
+            (card, element.matches(KEEPS_PICK).unwrap_or_default())
+        });
 
-        page.picked.set(None);
-    });
-    on_cleanup(move || listening.remove());
+    match layout::outside(path) {
+        Outside::Pick(number) => pick(page, number),
+        Outside::Keep => {}
+        // The click that ends a drag selected text, and puts nothing away.
+        Outside::Drop if capture::selecting() || page.picked.get_untracked().is_none() => {}
+        Outside::Drop => page.picked.set(None),
+    }
 }
 
 /// Read the selection in the file once it is made, to offer a comment on it.

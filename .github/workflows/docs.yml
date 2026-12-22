@@ -119,6 +119,9 @@ jobs:
       - if: ${{ steps.task.outputs.run == 'true' }}
         run: corepack enable
       - if: ${{ steps.task.outputs.run == 'true' }}
+        # For cargo-binstall's GitHub API lookups; see `rust.yml`.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: just build-changelog > change-log.md
       # Fetch the plugin registry before the build so VitePress copies it from
       # the public directory into the deployed site (served at /plugins.json).

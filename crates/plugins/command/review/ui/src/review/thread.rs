@@ -1,8 +1,11 @@
 //! What sits in the file's text, right under a passage of it: the thread of the
 //! comment picked, and the composer while it writes about that passage.
+//! On narrow screens, the selected comment's thread opens in a bottom sheet
+//! instead ([`sheet`]).
 //!
 //! [`layout::inline`] decides what sits there, [`host`] draws it in one element
-//! outside the file's text, and [`seat`] moves that element under the passage.
+//! outside the file's text, and [`seat()`] moves that element under the
+//! passage.
 //! The element is moved rather than drawn in place, since the file's text is
 //! HTML the server rendered, which each block holds as it came.
 
@@ -11,14 +14,14 @@ use leptos_dom::helpers::request_animation_frame;
 use reactive_graph::{computed::Memo, effect::Effect, prelude::*};
 use tachys::{html::element::div, prelude::*};
 
-use super::{Page, seat_under, write};
+use super::{Page, seat_under, with_shown, with_shown_untracked, write};
 use crate::{
     actions,
     card::thread,
     compose::{self, PLAIN},
     dom, highlight,
     layout::{self, Inline, Site},
-    seat::Order,
+    seat::{self, Order},
 };
 
 /// What sits in the file's text, on a screen wide enough for the text to stay
@@ -30,30 +33,45 @@ pub(super) fn inline(page: Page) -> Memo<Option<Inline>> {
     let kind = compose::kind(page.compose());
 
     Memo::new(move |_| {
-        if !dom::wide() || page.view.with(|view| view.changes.is_some()) {
-            return None;
-        }
+        let changes = page.view.with(|view| view.changes.is_some());
         let file = page.shown.get()?;
         let shown = page
             .file
             .with(|file| Some(file.as_ref()?.as_ref().ok()?.version))?;
         let picked = page.picked.get();
 
-        kind.with(|kind| {
+        let inline = kind.with(|kind| {
             page.review.with(|review| {
                 let review = review.as_ref()?;
-                layout::inline(kind.as_ref(), picked, &review.comments, &file, [
-                    shown,
-                    review.version,
-                ])
+                with_shown(page, &file, |file| {
+                    layout::inline(kind.as_ref(), picked, &review.comments, file, [
+                        shown,
+                        review.version,
+                    ])
+                })
             })
-        })
+        });
+
+        // Viewport width is not a reactive signal; check it after reading
+        // reactive signals so breakpoint changes take effect on the next signal
+        // update.
+        inline.filter(|_| dom::wide() && !changes)
     })
 }
 
-/// Return whether selecting comment `number` renders its inline thread in the
-/// file pane (rather than keeping an open composer in place).
+/// Return whether selecting comment `number` will display its thread: inline in
+/// the file pane on wide screens (when no composer holds that slot), or in the
+/// bottom sheet ([`sheet`]) on narrow screens when no other bottom-anchored UI
+/// is open.
 pub(super) fn would_show(page: Page, number: u32) -> bool {
+    let compose = page.compose();
+    let sheet_taken = page.panel.get_untracked()
+        || compose.draft.with_untracked(Option::is_some)
+        || compose.moving.with_untracked(Option::is_some)
+        || compose.pending.with_untracked(Option::is_some);
+    if !dom::wide() && sheet_taken {
+        return false;
+    }
     let Some(file) = page.shown.get_untracked() else {
         return false;
     };
@@ -67,10 +85,12 @@ pub(super) fn would_show(page: Page, number: u32) -> bool {
         page.review.with_untracked(|review| {
             let review = review.as_ref()?;
             let kind = draft.as_ref().map(|draft| &draft.kind);
-            layout::inline(kind, Some(number), &review.comments, &file, [
-                shown,
-                review.version,
-            ])
+            with_shown_untracked(page, &file, |file| {
+                layout::inline(kind, Some(number), &review.comments, file, [
+                    shown,
+                    review.version,
+                ])
+            })
         })
     });
 
@@ -97,6 +117,48 @@ pub(super) fn host(
         move || shown.get().map(|number| card(page, number)),
         compose::at(compose, site, Site::File),
     ))
+}
+
+/// Bottom sheet container for the selected comment's thread on narrow screens,
+/// matching the comments sheet height so the file scrolls passages clear of it.
+const SHEET: &str = "fixed inset-x-0 bottom-0 z-30 max-h-[55dvh] overflow-y-auto rounded-t-xl \
+                     border-t border-line bg-canvas px-3 pt-3 \
+                     pb-[calc(0.75rem+env(safe-area-inset-bottom))] \
+                     shadow-[0_-8px_24px_rgb(0_0_0/0.18)] lg:hidden";
+
+/// Render the selected comment's thread in a bottom sheet on narrow screens
+/// when the comments sheet is closed.
+///
+/// Defers to other bottom-anchored UI (the composer sheet, selection toolbar,
+/// or move-mode toolbar).
+pub(super) fn sheet(page: Page, site: Memo<Option<Site>>) -> impl RenderHtml {
+    let compose = page.compose();
+    let shown = Memo::new(move |_| {
+        let picked = page.picked.get();
+        let panel = page.panel.get();
+        let composing = site.get() == Some(Site::Sheet);
+        let moving = compose.moving.with(Option::is_some);
+        let pending = compose.pending.with(Option::is_some);
+
+        // Viewport width is not a reactive signal; check it after reading
+        // reactive signals so breakpoint changes take effect on the next signal
+        // update.
+        if dom::wide() || panel || composing || moving || pending {
+            return None;
+        }
+
+        picked
+    });
+
+    move || {
+        shown.get().map(|number| {
+            div()
+                .class(SHEET)
+                .attr("role", "region")
+                .attr("aria-label", "Selected comment")
+                .child(card(page, number))
+        })
+    }
 }
 
 /// Render the inline thread for comment `number`, including controls to follow
@@ -139,7 +201,8 @@ fn links(page: Page, comment: &Comment) -> Vec<String> {
     let (Some(pane), Some(file)) = (page.pane.get_untracked(), page.shown.get_untracked()) else {
         return vec![];
     };
-    let Some(passage) = layout::passage(comment, &file) else {
+    let Some(passage) = with_shown_untracked(page, &file, |file| layout::passage(comment, file))
+    else {
         return vec![];
     };
     let spans = highlight::spans(&pane);
@@ -202,13 +265,15 @@ pub(super) fn place(page: Page, under: Option<[usize; 2]>) {
     ) else {
         return;
     };
-    // Place the thread above the read-progress line when both share a seat.
+    // Seat beneath the passage (above any read-progress line); inside a
+    // code block, split directly beneath the target line.
     let under = under.map(|bytes| (bytes, Order::First));
     drop(seat_under(
         page,
         &host,
-        page.pane.get_untracked(),
+        page.pane.get_untracked().as_ref(),
         &stage,
         under,
+        seat::under_line,
     ));
 }

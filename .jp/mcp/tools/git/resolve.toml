@@ -1,7 +1,8 @@
 [conversation.tools.git_resolve]
 enable = "explicit"
 run = "ask"
-style.inline_results = "full"
+style.inline_results = "off"
+style.results_file_link = "off"
 
 source = "local"
 command = "just serve-tools {{context}} {{tool}}"

@@ -23,6 +23,10 @@
 //! comment body or replies added by the reviewer since the assistant last
 //! replied.
 //!
+//! Comments moved by the reviewer since the previous pass include a move note
+//! (`Moved here from docs/a.md:12 in version 4 by ...`), including moves made
+//! while an earlier pass was running.
+//!
 //! A comment a delegated review proposed says so in its heading, in a pass's
 //! message and a delegated review's alike, with the reviewer's answer: `, by
 //! rfd's delegated review, endorsed by the reviewer`.
@@ -274,6 +278,10 @@ fn comment(prompt: &Prompt<'_>, found: &Comment) -> String {
     let (body, unanswered) = found.unanswered();
     if body && !view.body.is_empty() {
         out.push_str(&format!("\n{}\n", view.body));
+    }
+    let moved = found.moves_told_in(prompt.pass.number);
+    for moved in moved.filter_map(view::move_view) {
+        out.push_str(&render::moved(&moved));
     }
     // The reviewer's reply after a delegate's comment or reply is their note on
     // it.

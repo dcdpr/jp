@@ -67,10 +67,14 @@ read are unread: the absence of comments on those lines does not mean they are \
 settled. Leave an approved passage unchanged unless addressing a comment \
 requires modifying it, and note that in your reply.
 
-When you notice a problem the reviewer missed, open a comment on it with \
-`review_comment` rather than changing the files unasked. Read an earlier thread \
-or change with `review_show` and `review_diff` when a pass refers to one the \
-conversation no longer holds in full.
+When your edits move or rewrite the passage for a comment that stays open \
+(such as one you opened), move the comment to the new text with \
+`review_move`. When replying to a comment whose passage you changed, pass \
+`lines` and `quote` on `review_reply` instead. When you notice a problem the \
+reviewer missed, open a comment on it with `review_comment` rather than \
+changing the files unasked. Read an earlier thread or change with \
+`review_show` and `review_diff` when a pass refers to one the conversation no \
+longer holds in full.
 
 When asked to start a review, call `review_start` with the files, give the \
 reviewer the URL or command it returns, and end your turn. The review's passes \
@@ -82,6 +86,7 @@ turns.\
 review_reply = { enable = true, run = "allow", result = "allow" }
 review_apply = { enable = true, run = "allow", result = "allow" }
 review_comment = { enable = true, run = "allow", result = "allow" }
+review_move = { enable = true, run = "allow", result = "allow" }
 review_start = { enable = true, run = "allow", result = "allow" }
 review_show = { enable = true, run = "allow", result = "allow" }
 review_diff = { enable = true, run = "allow", result = "allow" }

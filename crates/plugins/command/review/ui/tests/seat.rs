@@ -7,7 +7,7 @@
 
 #![cfg(target_arch = "wasm32")]
 
-use jp_review_ui::seat::{Order, end, park, take, under};
+use jp_review_ui::seat::{Order, Seat, end, mend, park, take, under, under_line};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use web_sys::{Document, Element, HtmlElement};
@@ -160,6 +160,196 @@ fn a_line_inside_a_code_block_seats_after_the_block_that_runs_past_it() {
 
     assert_eq!(children(&pane), ["DIV.jp-text", "DIV.host", "DIV.jp-text"]);
     assert_eq!(end(&seat), Some(36), "past the line read, which ends at 16");
+}
+
+/// A code block of three lines, `line one` to `line three`, and a paragraph
+/// after it.
+const CODE_SOURCE: &str = "```rust\nline one\nline two\nline three\n```\n\nNext\n";
+
+const CODE_HTML: &str = concat!(
+    r#"<pre><code class="language-rust"><span data-s="8" data-e="16">line one</span>"#,
+    "\n",
+    r#"<span data-s="17" data-e="25">line two</span>"#,
+    "\n",
+    r#"<span data-s="26" data-e="36">line three</span>"#,
+    "\n</code></pre>",
+);
+
+const NEXT: &str = r#"<p><span data-s="42" data-e="46">Next</span></p>"#;
+
+/// The text of each line of each code block in `pane`, block by block.
+fn code_lines(pane: &Element) -> Vec<String> {
+    let found = pane.query_selector_all("code").unwrap();
+    (0..found.length())
+        .map(|index| found.item(index).unwrap().text_content().unwrap())
+        .collect()
+}
+
+/// A comment on the first line sits under it, the rest of the block under the
+/// comment, and the block is whole again once the comment is put away.
+#[wasm_bindgen_test]
+fn under_a_line_of_a_code_block_splits_the_block_until_parked() {
+    let pane = pane(&[CODE_HTML, NEXT]);
+    let (home, host) = seated("thread");
+
+    let seat = under_line(&pane, CODE_SOURCE, [8, 16]).unwrap();
+    assert!(matches!(seat, Seat::Line { .. }));
+    assert_eq!(end(&seat), Some(16));
+    assert!(take(&host, &seat, Order::First), "split");
+    assert!(!mend(&pane), "the comment keeps it split");
+
+    let block = pane.first_element_child().unwrap();
+    assert_eq!(children(&block), [
+        "PRE.jp-split-top",
+        "DIV.jp-plain thread jp-splits",
+        "PRE.jp-split"
+    ]);
+    assert_eq!(code_lines(&pane), ["line one\n", "line two\nline three\n"]);
+
+    park(&host, &home);
+    assert!(mend(&pane), "joined");
+
+    assert_eq!(children(&block), ["PRE."]);
+    assert_eq!(code_lines(&pane), ["line one\nline two\nline three\n"]);
+}
+
+/// `x`, a list item holding a code block of two lines, `a` and `b`.
+const ITEM_SOURCE: &str = "- x\n  ```\n  a\n  b\n  ```\n";
+
+const ITEM_HTML: &str = concat!(
+    r#"<ul><li class="item"><span data-s="2" data-e="3">x</span>"#,
+    r#"<pre><code><span data-s="12" data-e="13">a</span>"#,
+    "\n",
+    r#"<span data-s="16" data-e="17">b</span>"#,
+    "\n</code></pre></li></ul>",
+);
+
+/// A code block in a list item is split in the item, as one at the top of the
+/// file is in its block.
+#[wasm_bindgen_test]
+fn a_code_block_in_a_list_item_splits_inside_the_item() {
+    let pane = pane(&[ITEM_HTML]);
+    let (_home, host) = seated("thread");
+
+    take(
+        &host,
+        &under_line(&pane, ITEM_SOURCE, [12, 13]).unwrap(),
+        Order::First,
+    );
+
+    let item = pane.query_selector(".item").unwrap().unwrap();
+    assert_eq!(children(&item), [
+        "SPAN.",
+        "PRE.jp-split-top",
+        "DIV.jp-plain thread jp-splits",
+        "PRE.jp-split"
+    ]);
+    assert_eq!(code_lines(&pane), ["a\n", "b\n"]);
+}
+
+/// A highlighted line's tokens sit in spans of the grammar's scopes; the line
+/// still splits off whole.
+#[wasm_bindgen_test]
+fn a_highlighted_code_block_splits_between_its_lines() {
+    let html = concat!(
+        r#"<pre><code class="language-rust hl"><span class="hl-source hl-rust">"#,
+        r#"<span class="hl-storage hl-type hl-rust"><span data-s="8" data-e="11">let</span></span>"#,
+        r#"<span data-s="11" data-e="16"> one;</span></span>"#,
+        "\n",
+        r#"<span class="hl-source hl-rust"><span data-s="17" data-e="25">line two</span></span>"#,
+        "\n</code></pre>",
+    );
+    let source = "```rust\nlet one;\nline two\n```\n";
+    let pane = pane(&[html]);
+    let (_home, host) = seated("thread");
+
+    // `let`, the first token of the first line.
+    let seat = under_line(&pane, source, [8, 11]).unwrap();
+    assert_eq!(end(&seat), Some(16), "the whole first line");
+    assert!(take(&host, &seat, Order::First));
+
+    assert_eq!(code_lines(&pane), ["let one;\n", "line two\n"]);
+}
+
+/// Seated again under the same line, the comment stays where it is, and the
+/// block stays split once.
+#[wasm_bindgen_test]
+fn a_split_block_is_split_once_however_often_the_seat_is_taken() {
+    let pane = pane(&[CODE_HTML, NEXT]);
+    let (_home, host) = seated("thread");
+
+    for _ in 0..3 {
+        take(
+            &host,
+            &under_line(&pane, CODE_SOURCE, [8, 16]).unwrap(),
+            Order::First,
+        );
+        mend(&pane);
+    }
+
+    assert_eq!(code_lines(&pane), ["line one\n", "line two\nline three\n"]);
+}
+
+/// Moving to another line of the block splits it there instead.
+#[wasm_bindgen_test]
+fn moving_to_another_line_splits_the_block_there() {
+    let pane = pane(&[CODE_HTML, NEXT]);
+    let (_home, host) = seated("thread");
+    take(
+        &host,
+        &under_line(&pane, CODE_SOURCE, [8, 16]).unwrap(),
+        Order::First,
+    );
+    mend(&pane);
+
+    take(
+        &host,
+        &under_line(&pane, CODE_SOURCE, [17, 25]).unwrap(),
+        Order::First,
+    );
+    mend(&pane);
+
+    assert_eq!(code_lines(&pane), ["line one\nline two\n", "line three\n"]);
+}
+
+/// The last line has nothing of the block under it to split off.
+#[wasm_bindgen_test]
+fn under_the_last_line_of_a_code_block_is_after_the_block() {
+    let pane = pane(&[CODE_HTML, NEXT]);
+
+    let seat = under_line(&pane, CODE_SOURCE, [26, 36]).unwrap();
+
+    assert!(matches!(seat, Seat::Block(_)));
+}
+
+/// The read line keeps no block split: once the comment that split it leaves,
+/// the block is joined and the read line sits after it.
+#[wasm_bindgen_test]
+fn what_else_sits_in_a_split_block_does_not_keep_it_split() {
+    let pane = pane(&[CODE_HTML, NEXT]);
+    let (home, thread) = seated("thread");
+    let (_other, line) = seated("line");
+    take(
+        &thread,
+        &under_line(&pane, CODE_SOURCE, [8, 16]).unwrap(),
+        Order::First,
+    );
+    take(
+        &line,
+        &under(&pane, CODE_SOURCE, [0, 16]).unwrap(),
+        Order::Last,
+    );
+    mend(&pane);
+
+    park(&thread, &home);
+    mend(&pane);
+
+    assert_eq!(children(&pane), [
+        "DIV.jp-text",
+        "DIV.jp-plain line",
+        "DIV.jp-text"
+    ]);
+    assert_eq!(code_lines(&pane), ["line one\nline two\nline three\n"]);
 }
 
 #[wasm_bindgen_test]

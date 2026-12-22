@@ -66,11 +66,20 @@ fn a_drag_forward_gets_the_actions_under_the_line_it_ended_on() {
 }
 
 /// The mouse is on the first line selected, and the rest lies under it.
+///
+/// The actions' shadow falls under them, onto that line: they sit as far over
+/// the line as they would under it, and their shadow further.
 #[test]
+#[expect(clippy::float_cmp, reason = "whole pixels subtract exactly")]
 fn a_drag_backward_gets_the_actions_over_the_line_it_ended_on() {
     let corner = place(released(600.0, true), BUTTONS, WINDOW);
 
-    assert_eq!(corner, Point { x: 530.0, y: 360.0 });
+    assert_eq!(corner, Point { x: 530.0, y: 351.0 });
+    assert_eq!(
+        LINES.top - (corner.y + BUTTONS.height) - SHADOW,
+        481.0 - LINES.bottom,
+        "as far over the line as a drag forward puts them under it"
+    );
 }
 
 #[test]
@@ -87,7 +96,7 @@ fn a_drag_ending_at_the_bottom_of_the_window_gets_the_actions_over_the_selection
 
     let corner = place(low, BUTTONS, WINDOW);
 
-    assert_eq!(corner, Point { x: 530.0, y: 780.0 });
+    assert_eq!(corner, Point { x: 530.0, y: 771.0 });
 }
 
 #[test]
@@ -167,7 +176,7 @@ fn a_selection_at_the_top_of_the_screen_leaves_room_for_the_menu_under_it() {
 fn a_selection_at_the_bottom_of_the_screen_gets_the_actions_over_the_menu() {
     let corner = place(selected(640.0, 700.0), TOUCH, PHONE);
 
-    assert_eq!(corner, Point { x: 58.0, y: 526.0 });
+    assert_eq!(corner, Point { x: 58.0, y: 517.0 });
 }
 
 /// A selection with room over it for the actions and not for the menu too gets
@@ -181,7 +190,7 @@ fn a_selection_with_little_room_over_it_gets_the_actions_right_over_it() {
 
     let corner = place(selected(100.0, 180.0), TOUCH, short);
 
-    assert_eq!(corner, Point { x: 58.0, y: 38.0 });
+    assert_eq!(corner, Point { x: 58.0, y: 29.0 });
 }
 
 #[test]

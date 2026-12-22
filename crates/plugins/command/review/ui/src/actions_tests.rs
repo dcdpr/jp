@@ -38,6 +38,7 @@ fn comment(status: Status, role: Role, replies: &[Role], draft_reply: bool) -> C
         suggestion: None,
         question: false,
         replies: replies.iter().copied().map(reply).collect(),
+        moves: vec![],
         draft_reply: draft_reply.then(|| reply(Role::Reviewer)),
         resolved_at: None,
         proposal: None,
@@ -87,6 +88,99 @@ fn a_card_offers_what_its_comment_allows() {
         Action::Resolve
     ]);
     assert_eq!(actions(&resolved), [Action::Reopen]);
+}
+
+/// A comment on a range of a file moves while it is a draft or open, a
+/// delegate's once endorsed; one on the review or a whole file, a resolved one,
+/// and a proposal waiting for an answer don't.
+#[test]
+fn a_comment_on_a_range_moves_while_draft_or_open() {
+    let on_range = |status| Comment {
+        anchor: AnchorView {
+            path: Some("a.md".to_owned()),
+            range: Some("2".to_owned()),
+            ..comment(status, Role::Reviewer, &[], false).anchor
+        },
+        ..comment(status, Role::Reviewer, &[Role::Assistant], false)
+    };
+    let endorsed = Comment {
+        proposal: Some(Proposal {
+            delegation: 1,
+            profile: "rfd".to_owned(),
+            endorsed_at: Some("2026-11-17T10:00:00Z".parse().unwrap()),
+            dismissed_at: None,
+            shared: false,
+        }),
+        ..on_range(Status::Draft)
+    };
+
+    assert_eq!(actions(&on_range(Status::Draft)), [
+        Action::Edit,
+        Action::Withdraw,
+        Action::Move
+    ]);
+    assert_eq!(actions(&on_range(Status::Open)), [
+        Action::Reply,
+        Action::Resolve,
+        Action::Move
+    ]);
+    assert_eq!(actions(&on_range(Status::Resolved)), [Action::Reopen]);
+    assert_eq!(actions(&endorsed), [Action::Move]);
+    assert_eq!(actions(&on_range(Status::Proposed)), [
+        Action::Endorse,
+        Action::Dismiss
+    ]);
+    let suggestion = Comment {
+        suggestion: Some("Shorter.".to_owned()),
+        ..on_range(Status::Open)
+    };
+    assert_eq!(
+        actions(&suggestion),
+        [Action::Reply, Action::Resolve],
+        "a suggestion stays on its text"
+    );
+}
+
+/// Moving a proposed reply moves the thread it replies in: its card offers Move
+/// while the thread can move, and its move is the thread's.
+#[test]
+fn a_proposed_reply_moves_with_its_thread() {
+    let on_range = |number: u32, suggestion: Option<&str>| Comment {
+        id: format!("R-1h4k2m9#{number}"),
+        anchor: AnchorView {
+            path: Some("a.md".to_owned()),
+            range: Some("2".to_owned()),
+            ..comment(Status::Open, Role::Reviewer, &[], false).anchor
+        },
+        suggestion: suggestion.map(ToOwned::to_owned),
+        ..comment(Status::Open, Role::Reviewer, &[Role::Assistant], false)
+    };
+    let reply_in = |number: u32, thread: u32| Comment {
+        status: Status::Draft,
+        reply_to: Some(thread),
+        proposal: Some(Proposal {
+            delegation: 1,
+            profile: "rfd".to_owned(),
+            endorsed_at: Some("2026-11-17T10:00:00Z".parse().unwrap()),
+            dismissed_at: None,
+            shared: false,
+        }),
+        ..on_range(number, None)
+    };
+    let comments = [
+        on_range(1, None),
+        on_range(2, Some("Shorter.")),
+        reply_in(3, 1),
+        reply_in(4, 2),
+    ];
+
+    assert_eq!(move_target(&comments[2]), Some(1), "the thread moves");
+    assert_eq!(move_target(&comments[0]), Some(1));
+    assert_eq!(
+        unmovable_replies(&comments),
+        [4],
+        "a reply in a suggestion's thread offers no Move"
+    );
 }
 
 #[test]

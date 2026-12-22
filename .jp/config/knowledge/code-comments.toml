@@ -1,6 +1,11 @@
 [[assistant.system_prompt_sections]]
 tag = "Code Comments: Audience"
 content = """\
+Write plain, explicit technical English. Name concrete types, fields, and \
+operations, and use standard engineering terms (`truncate`, `collapse \
+whitespace`, `release the lock`, `maximum`, `omit`). Repeating a concrete noun \
+is always better than a pronoun riddle or compressed clause.
+
 A code comment is read by someone seeing the file for the first time. They do \
 not know how the code looked yesterday. They do not know which alternatives \
 you considered and rejected. They do not know what the function used to be \

@@ -379,7 +379,7 @@ fn a_tool_call_is_answered_with_its_outcome() {
                 json!({
                     "type": "error",
                     "message": "`jp review` serves no tool named `resolve`. It serves: apply, \
-                                comment, diff, propose, reply, show, start.",
+                                comment, diff, move, propose, reply, show, start.",
                     "trace": [],
                     "transient": true
                 })
@@ -603,7 +603,10 @@ fn a_comment_on_a_changed_line_is_outdated() {
 
     let shown = run_args(root.path(), &["show", &id]).text;
     assert!(
-        shown.contains("On docs/a.md:4 in version 1, outdated since version 2, by Jane Doe"),
+        shown.contains(
+            "On docs/a.md:4 in version 1, outdated since version 2, replaced by docs/a.md:4, by \
+             Jane Doe"
+        ),
         "{shown}"
     );
     assert!(
@@ -625,7 +628,8 @@ fn a_comment_on_a_changed_line_is_outdated() {
                 "version": 2,
                 "range": "4",
                 "bytes": [21, 41],
-                "text": "Second line, edited."
+                "text": "Second line, edited.",
+                "was": "Second line."
             }
         })
     );
@@ -670,7 +674,9 @@ fn an_outdated_comment_names_the_last_version_its_text_stood_in() {
     let detail = run_json(root.path(), &["show", &id]);
 
     assert!(
-        shown.contains("On docs/a.md:4 in version 1, outdated since version 3, by "),
+        shown.contains(
+            "On docs/a.md:4 in version 1, outdated since version 3, replaced by docs/a.md:4, by "
+        ),
         "{shown}"
     );
     assert_eq!(detail["version"], 3);

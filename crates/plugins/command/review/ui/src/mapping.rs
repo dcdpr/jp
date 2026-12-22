@@ -135,6 +135,33 @@ pub fn marks(spans: &[Span], removed: &[usize]) -> Vec<Mark> {
     marks
 }
 
+/// Extract the non-empty source byte ranges (`data-s` / `data-e`) rendered in
+/// `html` produced by `md-html`, in document order.
+///
+/// Source syntax that produces no rendered text (such as code block fences or
+/// link reference definitions) is excluded.
+#[must_use]
+pub fn drawn(html: &str) -> Vec<[usize; 2]> {
+    const START: &str = "data-s=\"";
+    const END: &str = "data-e=\"";
+
+    html.match_indices(START)
+        .filter_map(|(at, _)| {
+            let (start, rest) = number(&html[at + START.len()..])?;
+            let (end, _) = number(rest.trim_start().strip_prefix(END)?)?;
+            (start < end).then_some([start, end])
+        })
+        .collect()
+}
+
+/// The number at the start of `text`, closed by a quote, and what follows the
+/// quote.
+fn number(text: &str) -> Option<(usize, &str)> {
+    let digits = text.find('"')?;
+
+    Some((text[..digits].parse().ok()?, &text[digits + 1..]))
+}
+
 /// The length of `text` in UTF-16 code units, saturating at `u32::MAX`.
 fn utf16(text: &str) -> u32 {
     u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX)
