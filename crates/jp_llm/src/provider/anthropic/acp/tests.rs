@@ -223,8 +223,8 @@ fn a_version_claude_code_does_not_offer_is_unavailable() {
     assert_matches!(&error, Error::ModelUnavailable { model, .. } if model.as_ref() == "claude-opus-5-6");
     assert_eq!(
         error.to_string(),
-        "Claude Code cannot use model `claude-opus-5-6`: this Claude Code release does not offer \
-         it; it offers opus (Opus 5.5) and claude-opus-4-8 (Opus 4.8)"
+        "Claude Code cannot use model `claude-opus-5-6`: not offered by this Claude Code release; \
+         available: opus (Opus 5.5) and claude-opus-4-8 (Opus 4.8)"
     );
     assert_matches!(
         subscription_model("claude-opus-4-1", &offers),
@@ -232,7 +232,7 @@ fn a_version_claude_code_does_not_offer_is_unavailable() {
     );
 }
 
-/// A name without a version asks for the family, so its preferred offer serves.
+/// An unversioned family name selects the preferred offer in that family.
 #[test]
 fn a_family_name_without_a_version_is_sent_as_its_family() {
     let offers = offered(RECORDED);

@@ -38,9 +38,9 @@ fn attachments_are_the_records_claude_code_writes() {
     ]);
 }
 
-// Claude Code 2.1.354 marks the environment of a session that has no tools.
-// Without the mark, it appends a record noting the change after the newest
-// prompt, and the request no longer extends the previous turn's prefix.
+// Claude Code 2.1.354 sets `hasNoTools` on the environment when a session has
+// no tools. Without it, Claude Code appends a change record after the newest
+// prompt, breaking the prompt cache prefix from the previous turn.
 #[test]
 fn a_session_without_tools_says_so_in_its_environment() {
     let mut context = context(None);

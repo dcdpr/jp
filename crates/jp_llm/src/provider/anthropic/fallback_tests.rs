@@ -221,10 +221,10 @@ fn unsupported_runtime(
     })
 }
 
-/// An unsupported runtime still serves the request, and the turn opens with a
-/// notice naming its version.
-/// Later requests the same turn sends, such as the ones after tool calls, do
-/// not repeat it.
+/// An unsupported runtime still serves the request, opening the turn with a
+/// version notice.
+/// Subsequent requests in the same turn, such as those after tool calls, do not
+/// repeat the notice.
 #[tokio::test]
 async fn an_unsupported_runtime_is_reported_at_the_start_of_the_turn() {
     let (mut provider, model, _store) = provider(&["sub:sub"]);

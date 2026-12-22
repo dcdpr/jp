@@ -760,9 +760,9 @@ fn schema_enforcement_failure_is_not_reported_as_completion() {
 
 /// Claude Code validates structured output through its `StructuredOutput` tool
 /// and, after exhausting its own retries, ends the turn as a success with no
-/// structured result.
+/// structured output.
 #[test]
-fn a_structured_turn_without_a_result_is_an_error() {
+fn a_structured_turn_without_output_is_an_error() {
     let mut state = State::new("claude-opus-5".parse().unwrap(), std::iter::empty(), true);
     state.session = Some("session-fixed".into());
     state.authenticated = true;
@@ -776,7 +776,7 @@ fn a_structured_turn_without_a_result_is_an_error() {
 
     let error = state.sdk(notification(json!({"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","structured_output":null,"result":"I couldn't return this through `StructuredOutput`."}))).unwrap_err();
 
-    assert_eq!(error.message(), "Claude Code returned no structured result");
+    assert_eq!(error.message(), "Claude Code returned no structured output");
     assert!(!error.is_retryable());
     assert_eq!(state.final_events, None);
 }

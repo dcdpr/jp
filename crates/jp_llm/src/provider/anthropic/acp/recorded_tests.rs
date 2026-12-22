@@ -680,7 +680,7 @@ async fn unknown_model_is_refused_as_unknown() {
 /// Claude Code validates structured output via its `StructuredOutput` tool
 /// rather than sending the schema as an API output format.
 /// After exhausting its retries, it ends the turn as a success with no
-/// structured result, which JP reports as an error.
+/// structured output, which JP reports as an error.
 #[tokio::test]
 async fn an_unmatchable_schema_fails_the_request() {
     let recording = cassette::recording();
@@ -748,7 +748,7 @@ async fn an_unmatchable_schema_fails_the_request() {
     let Err(Error::Stream(error)) = result else {
         panic!("expected a stream error, got {result:?}")
     };
-    assert_eq!(error.message(), "Claude Code returned no structured result");
+    assert_eq!(error.message(), "Claude Code returned no structured output");
     assert!(!error.is_retryable());
     assert_eq!(finish, None);
 
@@ -762,7 +762,7 @@ async fn an_unmatchable_schema_fails_the_request() {
 /// A request for `claude-sonnet-5-6` must select that offer and be answered by
 /// that model, not by another model of the family.
 #[tokio::test]
-async fn a_family_alias_serves_its_labelled_version() {
+async fn a_family_alias_serves_its_labeled_version() {
     let recording = cassette::recording();
     let login = recording.then(recording_login).flatten();
     if recording {

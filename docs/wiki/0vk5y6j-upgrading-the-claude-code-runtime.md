@@ -6,9 +6,9 @@
 - **Parent**: W-00pe50b
 - **Label**: domain=llm
 - **Label**: relevant-rfd=110
-- **Summary**: The commands for moving the Anthropic subscription route to a new
-  `claude-agent-acp` and Claude Code release: installing it, updating JP,
-  re-recording the fixtures, and running the checks a recording cannot make.
+- **Summary**: Procedure for upgrading the Anthropic subscription route to a new
+  `claude-agent-acp` and Claude Code release: installing, updating JP,
+  re-recording fixtures, and running manual checks.
 
 JP sends Anthropic subscription requests through Claude Code using the
 `claude-agent-acp` adapter.

@@ -667,7 +667,7 @@ impl State {
                         // retries, ends the turn as a success with no
                         // `structured_output` payload.
                         let data = structured_output.ok_or_else(|| {
-                            StreamError::other("Claude Code returned no structured result")
+                            StreamError::other("Claude Code returned no structured output")
                         })?;
                         events.push(Event::Part {
                             index: self.next_index,
@@ -785,8 +785,8 @@ impl State {
         }
         let is_message_delta = matches!(event, MessagesStreamEvent::MessageDelta { .. });
         let mapped = map_event(event, false);
-        // A `message_delta` maps only to how the response ended, which this
-        // route reads from Claude Code's final `result` message instead.
+        // `message_delta` only reports the stop reason, which this route reads
+        // from Claude Code's final `result` message instead.
         if is_message_delta {
             return Ok(events);
         }

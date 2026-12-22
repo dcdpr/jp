@@ -354,8 +354,7 @@ impl AgentTestRoute for SubscriptionTestRoute {
     }
 }
 
-/// Describe `name` as the subscription route sees it, for a recorded test that
-/// needs a model other than the route's own.
+/// Return [`ModelDetails`] for `name` on the subscription route.
 pub(crate) fn subscription_model(name: &str) -> ModelDetails {
     acp::model_details(&name.parse().expect("a valid model name"))
 }

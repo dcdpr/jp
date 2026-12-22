@@ -390,8 +390,8 @@ pub(super) fn inspect_login(
 
 /// Verify the installed runtime and its active subscription login.
 ///
-/// Returns a notice for each runtime version that differs from the one JP is
-/// qualified against; see [`version_notices`].
+/// Returns a notice for each runtime version that differs from the qualified
+/// version; see [`version_notices`].
 pub(super) async fn inspect(directory: Option<&Utf8Path>) -> Result<Vec<String>, Error> {
     let notices = inspect_versions(directory).await?;
     let login = match directory {
@@ -719,7 +719,7 @@ fn subscription_model(name: &str, offers: &[SessionConfigSelectOption]) -> Resul
     };
     Err(Error::ModelUnavailable {
         model: Name(name.to_owned()),
-        detail: format!("this Claude Code release does not offer it; it offers {offered}"),
+        detail: format!("not offered by this Claude Code release; available: {offered}"),
     })
 }
 

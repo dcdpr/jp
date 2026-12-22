@@ -2564,10 +2564,7 @@ fn test_map_model_opus_5_5() {
     assert!(!details.supports_prefill());
 }
 
-/// Verify the `map_model` arm for Claude Opus 5.6.
-///
-/// Opus 5.6 always thinks and validates replayed thinking against the prefix,
-/// so it takes the same flags as Opus 5.5 with a later knowledge cutoff.
+/// Opus 5.6 always thinks and preserves thinking across turns.
 #[test]
 fn test_map_model_opus_5_6() {
     let model = adaptive_api_model("claude-opus-5-6", "Claude Opus 5.6", true, true);
@@ -2664,10 +2661,7 @@ fn test_map_model_sonnet_5_5() {
     assert!(!details.supports_prefill());
 }
 
-/// Verify the `map_model` arm for Claude Sonnet 5.6.
-///
-/// Sonnet 5.6 always thinks and rejects `between_tools`, so it carries no
-/// `between_tools` flag.
+/// Sonnet 5.6 always thinks and rejects `between_tools`.
 #[test]
 fn test_map_model_sonnet_5_6() {
     let model = adaptive_api_model("claude-sonnet-5-6", "Claude Sonnet 5.6", true, true);

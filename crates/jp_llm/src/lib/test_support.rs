@@ -940,7 +940,7 @@ impl Session<'_> {
     ) -> Option<(TestRequest, Arc<PartialAppConfig>)> {
         let mut request = resolve(request, self.provider_id, &transcript.history)?;
 
-        // A request that names a model of its own keeps it.
+        // Only apply the route's default model when the request has not overridden it.
         if let Some(model) = &self.route_model
             && let TestRequest::Chat {
                 model: requested, ..

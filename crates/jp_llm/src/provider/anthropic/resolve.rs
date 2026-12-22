@@ -141,7 +141,7 @@ pub(super) struct Attempt {
     pub switches: Vec<Switch>,
 
     /// Notices about the selected credential that do not stop it from serving
-    /// the request, such as an ACP runtime JP is not qualified against.
+    /// the request, such as an unqualified ACP runtime.
     ///
     /// Each is a standing condition, shown once per provider.
     pub warnings: Vec<String>,
