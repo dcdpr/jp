@@ -680,9 +680,9 @@ async fn unknown_model_is_refused_as_unknown() {
 /// Claude Code validates structured output via its `StructuredOutput` tool
 /// rather than sending the schema as an API output format.
 /// After exhausting its retries, it ends the turn as a success with no
-/// structured result, which JP maps to [`FinishReason::SchemaMismatch`].
+/// structured result, which JP reports as an error.
 #[tokio::test]
-async fn an_unmatchable_schema_ends_as_a_schema_mismatch() {
+async fn an_unmatchable_schema_fails_the_request() {
     let recording = cassette::recording();
     let login = recording.then(recording_login).flatten();
     if recording {
@@ -745,8 +745,12 @@ async fn an_unmatchable_schema_ends_as_a_schema_mismatch() {
     .await
     .expect("the ACP conversation exceeded two minutes");
 
-    result.unwrap();
-    assert_eq!(finish, Some(FinishReason::SchemaMismatch));
+    let Err(Error::Stream(error)) = result else {
+        panic!("expected a stream error, got {result:?}")
+    };
+    assert_eq!(error.message(), "Claude Code returned no structured result");
+    assert!(!error.is_retryable());
+    assert_eq!(finish, None);
 
     if recording {
         assert_no_private_paths(&fixtures_dir().join("acp"), "unmatchable_schema");

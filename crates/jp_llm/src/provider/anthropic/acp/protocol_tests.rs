@@ -749,18 +749,20 @@ fn exhausted_runtime_output_limit_is_not_a_generic_or_retryable_error() {
 #[test]
 fn schema_enforcement_failure_is_not_reported_as_completion() {
     let mut state = state();
-    state.sdk(notification(json!({"type":"result","subtype":"success","is_error":true,"stop_reason":"schema_enforcement_failed"}))).unwrap();
-    assert_eq!(state.final_events.take().unwrap(), vec![Event::Finished(
-        FinishReason::SchemaMismatch
-    )]);
+    let error = state.sdk(notification(json!({"type":"result","subtype":"success","is_error":true,"stop_reason":"schema_enforcement_failed"}))).unwrap_err();
+    assert_eq!(
+        error.message(),
+        "The model's response did not match the requested output schema or a strict tool schema"
+    );
+    assert!(!error.is_retryable());
+    assert_eq!(state.final_events, None);
 }
 
 /// Claude Code validates structured output through its `StructuredOutput` tool
 /// and, after exhausting its own retries, ends the turn as a success with no
 /// structured result.
-/// Treat that as a schema mismatch rather than a stream error.
 #[test]
-fn a_structured_turn_without_a_result_is_a_schema_mismatch() {
+fn a_structured_turn_without_a_result_is_an_error() {
     let mut state = State::new("claude-opus-5".parse().unwrap(), std::iter::empty(), true);
     state.session = Some("session-fixed".into());
     state.authenticated = true;
@@ -772,11 +774,11 @@ fn a_structured_turn_without_a_result_is_a_schema_mismatch() {
         .unwrap();
     state.partial_messages_seen = true;
 
-    state.sdk(notification(json!({"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","structured_output":null,"result":"I couldn't return this through `StructuredOutput`."}))).unwrap();
+    let error = state.sdk(notification(json!({"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","structured_output":null,"result":"I couldn't return this through `StructuredOutput`."}))).unwrap_err();
 
-    assert_eq!(state.final_events.take().unwrap(), vec![Event::Finished(
-        FinishReason::SchemaMismatch
-    )]);
+    assert_eq!(error.message(), "Claude Code returned no structured result");
+    assert!(!error.is_retryable());
+    assert_eq!(state.final_events, None);
 }
 
 /// A tool call still streaming when its schema check fails never finishes, so

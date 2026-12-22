@@ -24,7 +24,10 @@ use super::{
 use crate::{
     error::{StreamError, StreamErrorKind, looks_like_context_window_error},
     event::{Event, EventPart, FinishReason, ToolCallPart},
-    provider::anthropic::{fallback_refusal, map_event, quota::reset_at},
+    provider::anthropic::{
+        SCHEMA_ENFORCEMENT_FAILED, fallback_refusal, map_event, quota::reset_at,
+        schema_enforcement_error,
+    },
 };
 
 /// The adapter's effective authentication, independent of JP's token store.
@@ -628,8 +631,8 @@ impl State {
                     }
                 } else if stop_reason.as_deref() == Some("max_tokens") {
                     FinishReason::MaxTokens
-                } else if stop_reason.as_deref() == Some("schema_enforcement_failed") {
-                    FinishReason::SchemaMismatch
+                } else if stop_reason.as_deref() == Some(SCHEMA_ENFORCEMENT_FAILED) {
+                    return Err(schema_enforcement_error());
                 } else if is_error || subtype != "success" {
                     if let Some(detail) = self.rate_limit_error.take() {
                         return Err(StreamError::other(detail));
@@ -658,24 +661,23 @@ impl State {
                              without them",
                         ));
                     }
-                    match (self.structured, structured_output) {
+                    if self.structured {
                         // Claude Code validates structured output through its
                         // `StructuredOutput` tool and, after exhausting its own
                         // retries, ends the turn as a success with no
                         // `structured_output` payload.
-                        (true, None) => FinishReason::SchemaMismatch,
-                        (true, Some(data)) => {
-                            events.push(Event::Part {
-                                index: self.next_index,
-                                part: EventPart::Structured(data.to_string()),
-                                metadata: Map::new(),
-                            });
-                            events.push(Event::flush(self.next_index));
-                            self.next_index += 1;
-                            FinishReason::Completed
-                        }
-                        (false, _) => FinishReason::Completed,
+                        let data = structured_output.ok_or_else(|| {
+                            StreamError::other("Claude Code returned no structured result")
+                        })?;
+                        events.push(Event::Part {
+                            index: self.next_index,
+                            part: EventPart::Structured(data.to_string()),
+                            metadata: Map::new(),
+                        });
+                        events.push(Event::flush(self.next_index));
+                        self.next_index += 1;
                     }
+                    FinishReason::Completed
                 };
                 events.push(Event::Finished(finish));
                 self.final_events = Some(events);
@@ -724,7 +726,7 @@ impl State {
                 }
                 if matches!(
                     delta.stop_reason.as_deref(),
-                    Some("max_tokens" | "refusal" | "schema_enforcement_failed")
+                    Some("max_tokens" | "refusal" | SCHEMA_ENFORCEMENT_FAILED)
                 ) {
                     events.extend(self.retire_previews());
                 }
@@ -781,7 +783,14 @@ impl State {
             }
             _ => {}
         }
-        for event in map_event(event, false) {
+        let is_message_delta = matches!(event, MessagesStreamEvent::MessageDelta { .. });
+        let mapped = map_event(event, false);
+        // A `message_delta` maps only to how the response ended, which this
+        // route reads from Claude Code's final `result` message instead.
+        if is_message_delta {
+            return Ok(events);
+        }
+        for event in mapped {
             let mut event = event?;
             match &mut event {
                 Event::Part { index, .. } | Event::Flush { index, .. } => *index += self.index_base,

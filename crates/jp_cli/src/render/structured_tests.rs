@@ -31,45 +31,6 @@ fn renders_json_in_code_fence() {
     assert_eq!(*out.lock(), "```json\n{\"name\": \"Alice\"}\n```\n");
 }
 
-/// A buffered renderer prints a block only when flushed, even after the code
-/// fence is closed.
-#[test]
-fn buffered_output_prints_when_flushed() {
-    let (renderer, out, printer) = create_renderer();
-    let mut renderer = renderer.buffered();
-
-    renderer.render_chunk(&ChatResponse::Structured {
-        data: Value::String("{\"name\": \"Alice\"}".into()),
-    });
-    renderer.close();
-    printer.flush();
-    assert_eq!(*out.lock(), "");
-
-    renderer.flush();
-    printer.flush();
-    assert_eq!(*out.lock(), "```json\n{\"name\": \"Alice\"}\n```\n");
-}
-
-/// A discarded response leaves nothing behind, and the next one renders whole.
-#[test]
-fn discarded_output_never_prints() {
-    let (renderer, out, printer) = create_renderer();
-    let mut renderer = renderer.buffered();
-
-    renderer.render_chunk(&ChatResponse::Structured {
-        data: Value::String("{\"name\": \"Al".into()),
-    });
-    renderer.close();
-    renderer.discard();
-    renderer.render_chunk(&ChatResponse::Structured {
-        data: Value::String("{\"name\": \"Bob\"}".into()),
-    });
-    renderer.flush();
-    printer.flush();
-
-    assert_eq!(*out.lock(), "```json\n{\"name\": \"Bob\"}\n```\n");
-}
-
 #[test]
 fn flush_without_chunks_is_noop() {
     let (mut renderer, out, printer) = create_renderer();

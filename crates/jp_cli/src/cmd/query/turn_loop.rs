@@ -916,18 +916,14 @@ async fn drive_turn(
 
                             let is_finished = matches!(event, Event::Finished(_));
 
-                            // A refusal or a schema mismatch revokes assistant
-                            // content the flush below already wrote: the turn
-                            // coordinator pops the discarded response events. Flushing
+                            // A refusal revokes assistant content the flush below
+                            // already wrote: the turn coordinator pops the trailing
+                            // chat responses, per `FinishReason::Refused`. Flushing
                             // on that event keeps the removal with the event that
                             // caused it, rather than leaving disk to a later flush
                             // on whichever path the loop takes out of here.
-                            let revokes_content = matches!(
-                                event,
-                                Event::Finished(
-                                    FinishReason::Refused { .. } | FinishReason::SchemaMismatch
-                                )
-                            );
+                            let revokes_content =
+                                matches!(event, Event::Finished(FinishReason::Refused { .. }));
 
                             // `handle_llm_event` returns turn control plus
                             // any newly committed event that needs immediate

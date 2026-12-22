@@ -21,7 +21,7 @@ use std::sync::{
 use jp_config::style::StyleConfig;
 use jp_conversation::event::{ChatRequest, ChatResponse};
 use jp_printer::Printer;
-use jp_term::{background::DefaultBackground, sanitize::SanitizeMode};
+use jp_term::background::DefaultBackground;
 
 use super::{ChatRenderer, RenderFlow, StructuredRenderer};
 use crate::{format::sanitize_mode, output::notice_line};
@@ -95,7 +95,7 @@ impl TurnView {
         let sanitize = sanitize_mode(style.sanitize);
         Self {
             chat: ChatRenderer::new(printer.clone(), style, flow),
-            structured: structured_renderer(printer, sanitize, flow),
+            structured: StructuredRenderer::new(printer, sanitize),
             assistant_name,
             model_id,
             flow,
@@ -231,17 +231,7 @@ impl TurnView {
     ///
     /// [`render_chat_response`]: Self::render_chat_response
     pub fn end_chat_response(&mut self) {
-        self.structured.close();
-    }
-
-    /// Discard buffered structured output from a rejected response before it
-    /// reaches the terminal.
-    ///
-    /// In [`RenderFlow::Live`], structured output is buffered until the
-    /// response finishes.
-    /// Text already printed is unaffected.
-    pub fn discard_response(&mut self) {
-        self.structured.discard();
+        self.structured.flush();
     }
 
     /// Resolve the tool-call boundary, returning the background the tool's
@@ -384,7 +374,7 @@ impl TurnView {
         if let Some(flag) = &self.tool_drawn {
             self.chat.set_tool_drawn(Arc::clone(flag));
         }
-        self.structured = structured_renderer(printer, sanitize, self.flow);
+        self.structured = StructuredRenderer::new(printer, sanitize);
         self.assistant_name = assistant_name;
         self.model_id = model_id;
     }
@@ -421,23 +411,6 @@ impl TurnView {
         let suffix = self.model_id.clone();
         self.emit_role_header(&label, suffix.as_deref());
         self.assistant_header_rendered = true;
-    }
-}
-
-/// Build a [`StructuredRenderer`] for `flow`.
-///
-/// Live responses buffer structured output until the response finishes so a
-/// rejected response can be discarded.
-/// Replayed responses are already accepted and print immediately.
-fn structured_renderer(
-    printer: Arc<Printer>,
-    sanitize: SanitizeMode,
-    flow: RenderFlow,
-) -> StructuredRenderer {
-    let renderer = StructuredRenderer::new(printer, sanitize);
-    match flow {
-        RenderFlow::Live => renderer.buffered(),
-        RenderFlow::Replay => renderer,
     }
 }
 

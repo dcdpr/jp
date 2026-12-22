@@ -3,7 +3,7 @@ use jp_conversation::{EventKind, event::ChatResponse};
 use serde_json::{Map, Value, json};
 
 use super::*;
-use crate::event::{EventPart, FinishReason, ToolCallPart};
+use crate::event::{EventPart, ToolCallPart};
 
 #[test]
 fn test_accumulates_reasoning_chunks() {
@@ -393,38 +393,6 @@ fn test_structured_malformed_json_falls_back_to_string() {
         resp.as_structured_data(),
         Some(&Value::String("{\"truncated".into()))
     );
-}
-
-#[test]
-fn structured_data_reads_a_completed_response() {
-    let events = vec![
-        Event::Part {
-            index: 0,
-            part: EventPart::Structured("{\"name\": \"Alice\"}".into()),
-            metadata: Map::new(),
-        },
-        Event::flush(0),
-        Event::Finished(FinishReason::Completed),
-    ];
-
-    assert_eq!(structured_data(events), Some(json!({"name": "Alice"})));
-}
-
-/// A response that failed its schema can contain truncated JSON, which
-/// `EventBuilder` would otherwise return as a plain string.
-#[test]
-fn structured_data_rejects_a_schema_mismatch() {
-    let events = vec![
-        Event::Part {
-            index: 0,
-            part: EventPart::Structured("{\"name\": \"Al".into()),
-            metadata: Map::new(),
-        },
-        Event::flush(0),
-        Event::Finished(FinishReason::SchemaMismatch),
-    ];
-
-    assert_eq!(structured_data(events), None);
 }
 
 #[test]

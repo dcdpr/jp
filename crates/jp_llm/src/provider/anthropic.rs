@@ -73,6 +73,13 @@ use crate::{
 
 static PROVIDER: ProviderId = ProviderId::Anthropic;
 
+/// Stop reason of a response whose structured output or strict tool call never
+/// matched its schema.
+///
+/// See:
+/// <https://platform.claude.com/docs/en/build-with-claude/structured-outputs/output-that-never-matches>
+const SCHEMA_ENFORCEMENT_FAILED: &str = "schema_enforcement_failed";
+
 /// Anthropic limits the number of explicit cache breakpoints to 4 per request,
 /// returning an API error if the request exceeds this limit.
 ///
@@ -2439,6 +2446,11 @@ fn map_event(
             vec![Ok(map_content_delta(delta, index, is_structured))]
         }
         ContentBlockStop { index } => vec![Ok(Event::flush(index))],
+        MessageDelta { delta, .. }
+            if delta.stop_reason.as_deref() == Some(SCHEMA_ENFORCEMENT_FAILED) =>
+        {
+            vec![Err(schema_enforcement_error())]
+        }
         MessageDelta { delta, .. } => map_message_delta(&delta).into_iter().map(Ok).collect(),
         // `message_stop` is Anthropic's terminal event. Emit `Finished` here so
         // the stream carries its own completion signal: a stream that ends
@@ -3010,6 +3022,18 @@ fn map_content_delta(delta: types::ContentBlockDelta, index: usize, is_structure
     }
 }
 
+/// Build the error for a response that ended with
+/// [`SCHEMA_ENFORCEMENT_FAILED`].
+///
+/// The response is unusable, including any tool calls that finished before it
+/// ended.
+/// The error is not retryable.
+fn schema_enforcement_error() -> StreamError {
+    StreamError::other(
+        "The model's response did not match the requested output schema or a strict tool schema",
+    )
+}
+
 fn map_message_delta(delta: &types::MessageDelta) -> Option<Event> {
     match delta.stop_reason.as_deref()? {
         "max_tokens" => Some(Event::Finished(FinishReason::MaxTokens)),
@@ -3026,9 +3050,6 @@ fn map_message_delta(delta: &types::MessageDelta) -> Option<Event> {
                 explanation,
             }))
         }
-        // Structured output or a strict tool call could not match its schema.
-        // Unlike a refusal, this carries no `stop_details`.
-        "schema_enforcement_failed" => Some(Event::Finished(FinishReason::SchemaMismatch)),
         _ => None,
     }
 }

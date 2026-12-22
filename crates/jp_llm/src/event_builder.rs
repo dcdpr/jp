@@ -48,7 +48,7 @@ use tracing::warn;
 
 use crate::{
     decoding::ArgumentDecoding,
-    event::{Event, EventPart, FinishReason, ToolCallPart},
+    event::{Event, EventPart, ToolCallPart},
 };
 
 /// Extract the structured JSON payload from a completed list of stream events.
@@ -57,8 +57,7 @@ use crate::{
 /// [`EventBuilder`] concatenates and parses them into a single value rather
 /// than leaving a sequence of string fragments.
 ///
-/// Returns `None` when the response carried no structured data, or ended with
-/// [`FinishReason::SchemaMismatch`], where structured output may be truncated.
+/// Returns `None` when the response carried no structured data.
 #[must_use]
 pub fn structured_data(events: Vec<Event>) -> Option<Value> {
     let mut builder = EventBuilder::new();
@@ -75,7 +74,6 @@ pub fn structured_data(events: Vec<Event>) -> Option<Value> {
                 // A rejected tool call carries no structured payload.
                 flushed.extend(builder.handle_flush(index, metadata).ok().flatten());
             }
-            Event::Finished(FinishReason::SchemaMismatch) => return None,
             Event::Finished(_) => flushed.extend(builder.drain()),
             // Control and progress events carry no structured payload.
             Event::Patch(_)

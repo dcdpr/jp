@@ -574,48 +574,6 @@ impl jp_llm::Provider for FailingWhileAskedProvider {
     }
 }
 
-/// A provider whose responses request `call` to `tool` and then fail schema
-/// validation once the inquiry has reached the assistant.
-///
-/// Requests alternate between the response (the initial attempt and the resend)
-/// and the inquiry it raised, which notifies `asked` and stays pending.
-struct SchemaFailingWhileAskedProvider {
-    call: &'static str,
-    asked: Arc<Notify>,
-    requests: AtomicUsize,
-}
-
-impl jp_llm::Provider for SchemaFailingWhileAskedProvider {
-    async fn model_details(&self, name: &id::Name) -> Result<ModelDetails, LlmError> {
-        let mut model = inquiry_mock_model();
-        model.id.name = name.clone();
-        Ok(model)
-    }
-
-    async fn models(&self) -> Result<Vec<ModelDetails>, LlmError> {
-        Ok(vec![inquiry_mock_model()])
-    }
-
-    async fn chat_completion_stream(
-        &self,
-        _model: &ModelDetails,
-        _query: ChatQuery,
-    ) -> Result<EventStream, LlmError> {
-        if self.requests.fetch_add(1, Ordering::SeqCst) % 2 == 1 {
-            self.asked.notify_one();
-            return Ok(Box::pin(stream::pending()));
-        }
-        let calls = call_events(&[(self.call, "tool")]);
-        let asked = Arc::clone(&self.asked);
-        let failure = stream::once(async move {
-            asked.notified().await;
-            Ok(Event::Finished(FinishReason::SchemaMismatch))
-        });
-        let calls = stream::iter(calls.into_iter().flatten().map(Ok));
-        Ok(Box::pin(calls.chain(failure)))
-    }
-}
-
 /// What one turn left behind.
 struct Turn {
     /// How the turn ended.
@@ -1427,90 +1385,6 @@ async fn a_call_cut_short_by_the_token_limit_is_answered_without_an_executor() {
             provider.call_index.load(Ordering::SeqCst),
             2,
             "the response was sent back to the assistant"
-        );
-    }))
-    .await
-    .unwrap();
-}
-
-/// A response that fails its schema after one of its calls finished streaming
-/// is unusable as a whole: the call, already being prepared, is stopped rather
-/// than run, nothing of it is recorded, and the request is sent again.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_call_from_a_response_that_failed_its_schema_never_runs() {
-    Box::pin(timeout(Duration::from_secs(10), async {
-        let config = described_tool(&json!({"run": "allow"}));
-        let runs = Arc::new(AtomicUsize::new(0));
-        let stalled = Arc::new(Notify::new());
-        // The call stalls while preparing until it is cancelled, so it is in
-        // flight when the failure arrives.
-        let source = StagedExecutor::source({
-            let runs = Arc::clone(&runs);
-            let stalled = Arc::clone(&stalled);
-            move |request, _| {
-                StagedExecutor::new(request, false, &runs)
-                    .preparing(Preparing::Stalling(Arc::clone(&stalled)))
-            }
-        });
-        let provider = Arc::new(GatedProvider {
-            first: call_events(&[("call_1", "tool")]).remove(0),
-            rest: vec![Event::Finished(FinishReason::SchemaMismatch)],
-            gate: stalled,
-            requests: AtomicUsize::new(0),
-        });
-
-        let turn = Scenario::new(&config, source, provider.clone(), &[])
-            .run()
-            .await;
-
-        turn.result.unwrap();
-        assert_eq!(turn.responses, Vec::<ToolCallResponse>::new());
-        assert_eq!(runs.load(Ordering::SeqCst), 0, "the call never ran");
-        assert_eq!(
-            provider.requests.load(Ordering::SeqCst),
-            2,
-            "the request was sent again"
-        );
-    }))
-    .await
-    .unwrap();
-}
-
-/// A call with a pending inquiry when its response fails schema validation is
-/// discarded along with the inquiry: the resend carries no trace of it, and
-/// after the last allowed attempt fails too, the turn ends without running it.
-#[tokio::test]
-async fn a_call_asking_a_question_when_its_response_fails_its_schema_never_runs() {
-    Box::pin(timeout(Duration::from_secs(10), async {
-        let config = described_tool(&json!({
-            "run": "allow",
-            "questions": {"confirm": {"target": "assistant"}},
-        }));
-        let runs = Arc::new(AtomicUsize::new(0));
-        let source = StagedExecutor::source({
-            let runs = Arc::clone(&runs);
-            move |request, _| {
-                StagedExecutor::new(request, false, &runs)
-                    .asking(Question::boolean("confirm", "Continue?").unwrap())
-            }
-        });
-        let provider = Arc::new(SchemaFailingWhileAskedProvider {
-            call: "call_1",
-            asked: Arc::new(Notify::new()),
-            requests: AtomicUsize::new(0),
-        });
-
-        let turn = Scenario::new(&config, source, provider.clone(), &[])
-            .run()
-            .await;
-
-        turn.result.unwrap();
-        assert_eq!(turn.responses, Vec::<ToolCallResponse>::new());
-        assert_eq!(runs.load(Ordering::SeqCst), 0, "the call never ran");
-        assert_eq!(
-            provider.requests.load(Ordering::SeqCst),
-            4,
-            "two responses, each with its question"
         );
     }))
     .await

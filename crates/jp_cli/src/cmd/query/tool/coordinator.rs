@@ -919,8 +919,6 @@ impl ToolCoordinator {
     /// failed mid-stream is requested again.
     /// A question still open is recorded on `conv` as withdrawn: whatever would
     /// have answered it reports to a batch that no longer exists.
-    /// A question already removed from `conv` is skipped, such as when a
-    /// response that failed its schema was discarded along with its inquiries.
     pub(crate) fn abandon(&mut self, conv: &ConversationMut) {
         // Clear rejected calls so IDs reused by the provider in the next
         // response are not treated as rejected.
@@ -929,9 +927,7 @@ impl ToolCoordinator {
             return;
         };
         for call in &mut batch.calls {
-            if let Some(open) = call.question.take()
-                && Self::is_pending(conv, &open.inquiry_id)
-            {
+            if let Some(open) = call.question.take() {
                 Self::record_inquiry_cancelled(
                     conv,
                     &open.inquiry_id,
@@ -2488,15 +2484,6 @@ impl ToolCoordinator {
                 .build()
                 .expect("Invalid ConversationStream state");
         });
-    }
-
-    /// Whether `inquiry_id` is still an unanswered inquiry request in `conv`.
-    fn is_pending(conv: &ConversationMut, inquiry_id: &InquiryId) -> bool {
-        conv.events()
-            .pending_inquiries()
-            .iter()
-            .filter_map(|event| event.as_inquiry_request())
-            .any(|request| request.id == *inquiry_id)
     }
 
     /// Record an `InquiryResponse::Cancelled` for a request recorded earlier in

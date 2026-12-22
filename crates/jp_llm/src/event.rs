@@ -472,16 +472,6 @@ pub enum FinishReason {
         explanation: Option<String>,
     },
 
-    /// The response did not match the requested structured output schema or a
-    /// strict tool schema.
-    ///
-    /// The provider stopped generating and the response is unusable: discard
-    /// the entire response, including completed tool calls, without executing
-    /// them.
-    /// Any structured output may be truncated or missing.
-    /// Because the request itself is valid, resending it may succeed.
-    SchemaMismatch,
-
     /// The assistant has stopped generating tokens for some reason.
     Other(Value),
 }

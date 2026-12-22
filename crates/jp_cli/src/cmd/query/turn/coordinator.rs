@@ -168,12 +168,6 @@ pub enum Action {
     /// Send tool responses back to the LLM (starts a new cycle).
     SendFollowUp,
 
-    /// Discard the response and send the same request again.
-    ///
-    /// The turn stays in the streaming phase; the shell ends the current stream
-    /// and requests a new one from the conversation as it stands.
-    Resend,
-
     /// Turn finished successfully.
     Done,
 }
@@ -211,13 +205,6 @@ pub struct TurnCoordinator {
     /// When set, emit each completed event as NDJSON.
     json_emitter: Option<JsonEmitter>,
 
-    /// Structured-output and tool-call events for the current response,
-    /// buffered until the response finishes so a provider-rejected response is
-    /// never emitted as NDJSON.
-    ///
-    /// These records are emitted after the response's other NDJSON records.
-    buffered_json: Vec<ConversationEvent>,
-
     /// Display name to stamp onto interrupt-reply [`ChatRequest`]s for
     /// transcript attribution.
     /// `None` means the request stays unattributed.
@@ -235,10 +222,6 @@ pub struct TurnCoordinator {
     ///
     /// Reset when a continuation starts a new streaming cycle.
     stopped: bool,
-
-    /// Whether this turn has already resent the request after a schema
-    /// mismatch.
-    resent_after_schema_mismatch: bool,
 }
 
 impl TurnCoordinator {
@@ -270,11 +253,9 @@ impl TurnCoordinator {
             event_builder: EventBuilder::new(),
             view,
             json_emitter,
-            buffered_json: vec![],
             author,
             printer,
             stopped: false,
-            resent_after_schema_mismatch: false,
         }
     }
 
@@ -297,7 +278,6 @@ impl TurnCoordinator {
         stream.start_turn(request);
 
         self.state = TurnPhase::Streaming;
-        self.resent_after_schema_mismatch = false;
     }
 
     /// Process one event from a Provider stream.
@@ -395,7 +375,18 @@ impl TurnCoordinator {
                 // call truncated by max_tokens) so the notice can name them.
                 let dropped_tools = self.event_builder.incomplete_tool_calls();
 
-                self.commit_or_discard_response(stream, &reason);
+                if matches!(reason, FinishReason::Refused { .. }) {
+                    // `FinishReason::Refused` contract: any partial output
+                    // already streamed must be discarded. Drop the unflushed
+                    // buffer instead of pushing it, and remove any assistant
+                    // content already flushed into the current turn this cycle.
+                    self.event_builder.clear();
+                    stream.pop_while(ConversationEvent::is_chat_response);
+                } else {
+                    for event in self.event_builder.drain() {
+                        self.push_event(stream, event);
+                    }
+                }
 
                 // A turn that still owes tool execution continues this response
                 // past the cycle boundary, so a separator owed by reasoning
@@ -415,18 +406,6 @@ impl TurnCoordinator {
                 // cycle's first chunk resets the controller back to live
                 // mode.
                 self.view.signal_typewriter_drain();
-
-                if matches!(reason, FinishReason::SchemaMismatch)
-                    && !self.resent_after_schema_mismatch
-                {
-                    self.resent_after_schema_mismatch = true;
-                    self.printer.eprintln(
-                        "The model's response did not match its schema and was discarded. Sending \
-                         the request again.",
-                    );
-                    self.prepare_continuation();
-                    return HandleEventOutcome::new(Action::Resend);
-                }
 
                 // Surface a chrome line for a non-standard finish (truncation,
                 // refusal, unknown stop reason), or for a clean completion
@@ -471,7 +450,7 @@ impl TurnCoordinator {
     /// Drops the call if its ID or tool name is empty, because a response
     /// cannot be paired with an unnamed or ID-less request.
     fn record_invalid_tool_call(
-        &mut self,
+        &self,
         stream: &mut ConversationStream,
         call: InvalidToolCall,
     ) -> HandleEventOutcome {
@@ -494,48 +473,6 @@ impl TurnCoordinator {
         self.push_event(stream, event);
 
         HandleEventOutcome::committed(Action::Continue, CommittedEvent::InvalidToolCall(call))
-    }
-
-    /// Commit buffered events from the current response, or discard the
-    /// response if `reason` marks it unusable.
-    ///
-    /// A refusal discards all assistant content from this cycle.
-    /// A schema mismatch discards the entire response, including completed tool
-    /// calls and buffered structured output.
-    /// Any tool call already started by the tool coordinator is cancelled when
-    /// the turn abandons its batch before resending.
-    fn commit_or_discard_response(
-        &mut self,
-        stream: &mut ConversationStream,
-        reason: &FinishReason,
-    ) {
-        match reason {
-            FinishReason::Refused { .. } => {
-                self.event_builder.clear();
-                stream.pop_while(ConversationEvent::is_chat_response);
-            }
-            FinishReason::SchemaMismatch => {
-                self.event_builder.clear();
-                self.buffered_json.clear();
-                self.view.discard_response();
-                // Tool inquiries are recorded while the response is still
-                // streaming, so they appear between response events. Inquiries
-                // from earlier rounds precede those tool results, where
-                // `pop_while` stops.
-                stream.pop_while(|event| {
-                    event.is_chat_response()
-                        || event.is_tool_call_request()
-                        || event.is_inquiry_request()
-                        || event.is_inquiry_response()
-                });
-            }
-            _ => {
-                for event in self.event_builder.drain() {
-                    self.push_event(stream, event);
-                }
-            }
-        }
-        self.flush_buffered_json();
     }
 
     fn transition_from_streaming(
@@ -646,8 +583,6 @@ impl TurnCoordinator {
 
     /// Drop the per-request event buffer and re-enter the streaming phase.
     fn prepare_next_cycle(&mut self) {
-        // An interrupted or retried response is kept, not rejected.
-        self.flush_buffered_json();
         // The committed partial response replaces these per-request buffers.
         self.event_builder = EventBuilder::new();
         self.state = TurnPhase::Streaming;
@@ -661,7 +596,6 @@ impl TurnCoordinator {
     /// printer and becomes visible before the interrupt menu appears.
     pub fn flush_renderer(&mut self) {
         self.view.flush();
-        self.flush_buffered_json();
     }
 
     /// Flush the renderer at a streaming-cycle boundary the same response
@@ -875,34 +809,14 @@ impl TurnCoordinator {
     }
 
     /// Push an event to the stream and emit as JSON if in JSON mode.
-    ///
-    /// Structured responses and tool calls are buffered until the response
-    /// finishes; see `buffered_json`.
-    fn push_event(&mut self, stream: &mut ConversationStream, event: impl Into<ConversationEvent>) {
+    fn push_event(&self, stream: &mut ConversationStream, event: impl Into<ConversationEvent>) {
         let event = event.into();
-        if self.json_emitter.is_some()
-            && (event.is_tool_call_request()
-                || event
-                    .as_chat_response()
-                    .is_some_and(ChatResponse::is_structured))
-        {
-            self.buffered_json.push(event.clone());
-        } else {
-            self.emit_json(&event);
-        }
+        self.emit_json(&event);
         stream
             .current_turn_mut()
             .add_event(event)
             .build()
             .expect("Invalid ConversationStream state");
-    }
-
-    /// Emit buffered structured-output and tool-call events for the current
-    /// response.
-    fn flush_buffered_json(&mut self) {
-        for event in std::mem::take(&mut self.buffered_json) {
-            self.emit_json(&event);
-        }
     }
 
     /// Emit a conversation event as NDJSON if in JSON mode.
@@ -991,9 +905,6 @@ fn finish_notice(reason: &FinishReason, dropped_tools: &[String]) -> Option<Stri
                 "The model declined this request{category}{explanation}. Reword the request, or \
                  retry it on another model with `--model`."
             ))
-        }
-        FinishReason::SchemaMismatch => {
-            Some("The model's response did not match its schema and was discarded.".to_owned())
         }
         FinishReason::Other(value) => {
             let detail = value

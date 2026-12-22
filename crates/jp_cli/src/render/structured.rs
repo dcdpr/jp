@@ -35,13 +35,6 @@ pub struct StructuredRenderer {
     /// Boxed because the parser state is a few hundred bytes, and this renderer
     /// lives inside every turn loop's future.
     filter: Box<ContentWriter<String>>,
-
-    /// Output buffer flushed by [`flush`] or cleared by [`discard`], or `None`
-    /// when output prints immediately.
-    ///
-    /// [`discard`]: Self::discard
-    /// [`flush`]: Self::flush
-    buffer: Option<String>,
 }
 
 impl StructuredRenderer {
@@ -51,19 +44,7 @@ impl StructuredRenderer {
             started: false,
             mode,
             filter: model_output_filter(mode),
-            buffer: None,
         }
-    }
-
-    /// Buffer output until [`flush`] so a response rejected by the provider can
-    /// be dropped with [`discard`] before it reaches the terminal.
-    ///
-    /// [`discard`]: Self::discard
-    /// [`flush`]: Self::flush
-    #[must_use]
-    pub fn buffered(mut self) -> Self {
-        self.buffer = Some(String::new());
-        self
     }
 
     /// Render a single structured chunk.
@@ -79,7 +60,7 @@ impl StructuredRenderer {
         };
 
         if !self.started {
-            self.emit("```json\n".to_owned());
+            self.printer.print("```json\n");
             self.started = true;
         }
 
@@ -94,74 +75,40 @@ impl StructuredRenderer {
                 // as they are.
                 let text =
                     serde_json::to_string_pretty(other).unwrap_or_else(|_| other.to_string());
-                self.emit(sanitize_str(&text, ContentClass::ModelOutput, self.mode));
+                self.printer
+                    .print(sanitize_str(&text, ContentClass::ModelOutput, self.mode));
             }
         }
     }
 
-    /// Close the fenced code block, if open, and print any buffered output.
+    /// Close the fenced code block, if one was opened.
     ///
-    /// Drops any incomplete escape sequence left by the last fragment ahead of
-    /// the closing fence.
+    /// A sequence the last fragment left unfinished is dropped ahead of the
+    /// fence, so it cannot swallow it.
     pub fn flush(&mut self) {
-        self.close();
-        self.flush_buffer();
-    }
-
-    /// Close the fenced code block, if open, leaving buffered output unflushed.
-    pub fn close(&mut self) {
         if self.started {
             // Writing to a `String` is infallible.
             let _ = self.filter.finish();
             self.print_filtered();
-            self.emit("\n```\n".to_owned());
+            self.printer.print("\n```\n");
             self.started = false;
         }
     }
 
-    /// Discard buffered output without printing it.
+    /// Reset the renderer state, discarding tracking of whether a code fence is
+    /// open.
     ///
-    /// Output already written to the printer is unaffected.
-    pub fn discard(&mut self) {
-        if let Some(buffer) = &mut self.buffer {
-            buffer.clear();
-        }
-        self.started = false;
-        self.filter = model_output_filter(self.mode);
-    }
-
-    /// Reset the renderer state and clear open code-fence tracking.
-    ///
-    /// Flushes any buffered output as-is, including an open fence.
-    /// Drops any incomplete escape sequence from an interrupted stream.
+    /// A sequence the interrupted stream left unfinished is discarded with it.
     pub fn reset(&mut self) {
-        self.flush_buffer();
         self.started = false;
         self.filter = model_output_filter(self.mode);
-    }
-
-    /// Write any buffered output to the printer.
-    fn flush_buffer(&mut self) {
-        if let Some(buffer) = self.buffer.as_mut().map(std::mem::take)
-            && !buffer.is_empty()
-        {
-            self.printer.print(buffer);
-        }
     }
 
     /// Print what the filter has let through so far.
     fn print_filtered(&mut self) {
         let shown = std::mem::take(self.filter.get_mut());
         if !shown.is_empty() {
-            self.emit(shown);
-        }
-    }
-
-    /// Write `text` to the buffer when buffering, or directly to the printer.
-    fn emit(&mut self, text: String) {
-        match &mut self.buffer {
-            Some(buffer) => buffer.push_str(&text),
-            None => self.printer.print(text),
+            self.printer.print(shown);
         }
     }
 }

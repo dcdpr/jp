@@ -3524,18 +3524,28 @@ fn test_map_message_delta_refusal() {
 /// A response that could not match its structured output or strict tool schema
 /// arrives with `stop_reason: "schema_enforcement_failed"` and no
 /// `stop_details`.
+/// It fails the request, so the `message_stop` that follows cannot report the
+/// response as completed.
 #[test]
-fn test_map_message_delta_schema_enforcement_failed() {
-    let delta: types::MessageDelta = serde_json::from_value(serde_json::json!({
-        "stop_reason": "schema_enforcement_failed",
-        "stop_details": null,
+fn test_map_event_schema_enforcement_failed_is_an_error() {
+    let event: types::MessagesStreamEvent = serde_json::from_value(serde_json::json!({
+        "type": "message_delta",
+        "delta": {
+            "stop_reason": "schema_enforcement_failed",
+            "stop_details": null,
+        },
     }))
     .unwrap();
 
+    let mut mapped = map_event(event, true);
+    let error = mapped.remove(0).unwrap_err();
+
+    assert!(mapped.is_empty());
     assert_eq!(
-        map_message_delta(&delta),
-        Some(Event::Finished(FinishReason::SchemaMismatch))
+        error.message(),
+        "The model's response did not match the requested output schema or a strict tool schema"
     );
+    assert!(!error.is_retryable());
 }
 
 /// An uncategorized refusal (no `stop_details`) still maps to `Refused`, with
